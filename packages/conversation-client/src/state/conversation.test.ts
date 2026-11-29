@@ -4,7 +4,7 @@
  * record is not sealed, the stop past the grace, every way a record shows when it cannot be
  * shown whole, and the refusal of a command. The switch from a live host is `../conversation.test.ts`'s.
  */
-import { ThreadId } from "@consola/conversation";
+import { EnvironmentId, ThreadId } from "@consola/conversation";
 import {
   CONVERSATION_RECORD_CUT_OFF_REASONS,
   CONVERSATION_RECORD_FORMAT,
@@ -22,16 +22,25 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  AVAILABLE_CONNECTION_STATE,
+  HostConnectionTarget,
+  type PreparedConnection,
+} from "../connection/model.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import {
   type Conversation,
   type ConversationRecordAnswer,
   ConversationRecordReadError,
   type ConversationState,
   foldConversationRecord,
+  openLiveConversation,
   openStoredConversation,
   RECORD_READ_GRACE,
   RECORD_READ_INTERVAL,
+  RECORD_READ_TIMEOUT,
   withSealedRecord,
 } from "./conversation.ts";
 import { initialThreadStreamState } from "./threadStream.ts";
@@ -239,6 +248,78 @@ describe("switching from what was seen live to the sealed record", () => {
   });
 });
 
+/**
+ * A supervisor that never connects, so a live conversation stays live with no host, and that
+ * counts what asks it to let its host go.
+ */
+const idleSupervisor = Effect.fnUntraced(function* () {
+  const disconnects = yield* Ref.make(0);
+  const service = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: new HostConnectionTarget({
+      environmentId: EnvironmentId.make(THREAD),
+      label: "Sprocket's host",
+    }),
+    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    session: yield* SubscriptionRef.make(Option.none<RpcSession>()),
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Ref.update(disconnects, (count) => count + 1),
+    retryNow: Effect.void,
+  });
+  return { service, disconnects: Ref.get(disconnects) };
+});
+
+describe("a live conversation once its session ends", () => {
+  it.effect(
+    "takes commands until the app says the session ended, lets its host go, and reads for the grace from then",
+    () =>
+      Effect.gen(function* () {
+        // The client's clock is wherever it is: the grace counts from the app's word, on it.
+        yield* TestClock.adjust("1 hour");
+        const route = yield* playedRoute([{ state: "copying" }]);
+        const supervisor = yield* idleSupervisor();
+        yield* Effect.gen(function* () {
+          const conversation = yield* openLiveConversation(threadId, { source: route.source });
+          const live = yield* SubscriptionRef.get(conversation.state);
+          expect(live).toMatchObject({ phase: "live", thread: "loading", record: { kind: "not-read" } });
+
+          // While live, a command runs on the session's supervisor.
+          const label = yield* conversation.command(
+            Effect.map(
+              Effect.service(EnvironmentSupervisor.EnvironmentSupervisor),
+              (service) => service.target.label,
+            ),
+          );
+          expect(label).toBe("Sprocket's host");
+          // And nothing reads the record.
+          yield* TestClock.adjust(RECORD_READ_GRACE);
+          expect(yield* route.reads).toBe(0);
+
+          yield* conversation.ended;
+          yield* conversation.ended;
+          expect(yield* supervisor.disconnects).toBe(1);
+          const ended = yield* SubscriptionRef.get(conversation.state);
+          expect(ended).toMatchObject({ phase: "ended", thread: null });
+          const refused = yield* conversation.command(Effect.void).pipe(Effect.flip);
+          expect(refused._tag).toBe("ConversationEndedError");
+
+          yield* TestClock.adjust(RECORD_READ_GRACE);
+          const neverKept = yield* stateWhere(
+            conversation,
+            (state) => state.record.kind === "never-kept",
+          );
+          expect(neverKept.record).toEqual({ kind: "never-kept", answer: "copying" });
+          expect(yield* route.reads).toBe(
+            1 + Duration.toMillis(RECORD_READ_GRACE) / Duration.toMillis(RECORD_READ_INTERVAL),
+          );
+          expect(yield* supervisor.disconnects).toBe(1);
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor.service),
+        );
+      }),
+  );
+});
+
 describe("a conversation read from its stored record", () => {
   it.effect("draws an ended session from its sealed record, with no host, and takes no command", () =>
     Effect.gen(function* () {
@@ -354,6 +435,66 @@ describe("a conversation read from its stored record", () => {
       expect(neverKept.record).toEqual({ kind: "never-kept", answer: "none" });
       yield* TestClock.adjust(RECORD_READ_GRACE);
       expect(yield* route.reads).toBe(1);
+    }),
+  );
+
+  it.effect("a server end ahead of the client's clock never stretches the reads past the grace", () =>
+    Effect.gen(function* () {
+      const route = yield* playedRoute([{ state: "copying" }]);
+      // The browser's clock is an hour behind the server's, which wrote the end just now.
+      const conversation = yield* openStoredConversation(threadId, {
+        source: route.source,
+        endedAt: DateTime.makeUnsafe(Duration.toMillis("1 hour")),
+      });
+      yield* TestClock.adjust(RECORD_READ_GRACE);
+      const neverKept = yield* stateWhere(
+        conversation,
+        (state) => state.record.kind === "never-kept",
+      );
+      expect(neverKept.record).toEqual({ kind: "never-kept", answer: "copying" });
+      const reads = yield* route.reads;
+      expect(reads).toBe(
+        1 + Duration.toMillis(RECORD_READ_GRACE) / Duration.toMillis(RECORD_READ_INTERVAL),
+      );
+      yield* TestClock.adjust("1 hour");
+      expect(yield* route.reads).toBe(reads);
+    }),
+  );
+
+  it.effect("a read that stalls fails at its timeout, and a Retry asked meanwhile reads at once", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0);
+      const conversation = yield* openStoredConversation(threadId, {
+        source: { read: Ref.update(reads, (count) => count + 1).pipe(Effect.andThen(Effect.never)) },
+        endedAt: endedNow,
+      });
+      while ((yield* Ref.get(reads)) === 0) yield* Effect.yieldNow;
+      yield* conversation.readRecordNow;
+      yield* TestClock.adjust(RECORD_READ_TIMEOUT);
+      const failed = yield* stateWhere(
+        conversation,
+        (state) => state.record.kind === "waiting" && state.record.error !== null,
+      );
+      expect(failed.record).toEqual({
+        kind: "waiting",
+        answer: null,
+        error: "The conversation's record did not come within 30 seconds.",
+      });
+      // The Retry was not held behind the stalled read: it reads now, not an interval later.
+      while ((yield* Ref.get(reads)) === 1) yield* Effect.yieldNow;
+      expect(yield* Ref.get(reads)).toBe(2);
+
+      // Stalled reads end too: past the grace the reads stop, saying why.
+      yield* TestClock.adjust(RECORD_READ_GRACE);
+      yield* TestClock.adjust(RECORD_READ_TIMEOUT);
+      const unavailable = yield* stateWhere(
+        conversation,
+        (state) => state.record.kind === "unavailable",
+      );
+      expect(unavailable.record).toEqual({
+        kind: "unavailable",
+        error: "The conversation's record did not come within 30 seconds.",
+      });
     }),
   );
 

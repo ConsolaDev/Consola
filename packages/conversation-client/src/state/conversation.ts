@@ -17,7 +17,8 @@
  * `interval` while its route answers `none` or `copying`, until `grace` after the end. Either can
  * stay so for good (no batch was ever kept, or the runner never said `hello` again), so past the
  * grace the reads stop, and the state says the record was never kept. A `sealed` or `unreadable`
- * answer never changes, so it is read once.
+ * answer never changes, so it is read once. The grace is measured on the client's own clock, never
+ * against a time the server wrote: a browser's clock can be minutes off the server's.
  */
 import type { OrchestrationV2ThreadProjection, ThreadId } from "@consola/conversation";
 import {
@@ -106,12 +107,20 @@ export const RECORD_READ_INTERVAL = Duration.seconds(5);
 /** How long after the session's end a record not sealed yet is still read. */
 export const RECORD_READ_GRACE = Duration.minutes(5);
 
+/**
+ * How long one read may take before it counts as a failed one, so a stalled request never holds
+ * the reads past the grace, nor a person's `readRecordNow` behind it.
+ */
+export const RECORD_READ_TIMEOUT = Duration.seconds(30);
+
 export interface ConversationRecordOptions {
   readonly source: ConversationRecordSource;
   /** `RECORD_READ_INTERVAL` when left out. */
   readonly interval?: Duration.Input;
   /** `RECORD_READ_GRACE` when left out. */
   readonly grace?: Duration.Input;
+  /** `RECORD_READ_TIMEOUT` when left out. */
+  readonly readTimeout?: Duration.Input;
 }
 
 /** An MCP app document the record leaves out: its tool shows as a plain row. */
@@ -195,11 +204,11 @@ export interface Conversation {
   /** The projection once there is one, as it changes. */
   readonly projections: Stream.Stream<OrchestrationV2ThreadProjection>;
   /**
-   * Says the session ended at `endedAt` (the app read it ended): from now on the conversation
-   * takes no command, its host's connection is let go (the supervisor disconnects), and its record
-   * is read. Only the first call counts.
+   * Says the session has ended (the app read it ended): from now on the conversation takes no
+   * command, its host's connection is let go (the supervisor disconnects), and its record is read,
+   * for `grace` from now on the client's clock. Only the first call counts.
    */
-  readonly ended: (endedAt: DateTime.Utc) => Effect.Effect<void>;
+  readonly ended: Effect.Effect<void>;
   /** Reads the record again now (a person's Retry): once the session has ended, else nothing. */
   readonly readRecordNow: Effect.Effect<void>;
   /**
@@ -290,6 +299,16 @@ const make = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Conversation, never, Scope.Scope> {
   const interval = options.interval ?? RECORD_READ_INTERVAL;
   const grace = Duration.toMillis(options.grace ?? RECORD_READ_GRACE);
+  const readTimeout = options.readTimeout ?? RECORD_READ_TIMEOUT;
+  const timedOut = () =>
+    new ConversationRecordReadError(
+      translatableMessage(
+        msg(
+          "The conversation's record did not come within {seconds, plural, one {# second} other {# seconds}}.",
+          { seconds: Math.round(Duration.toMillis(readTimeout) / 1000) },
+        ),
+      ),
+    );
   const state = yield* SubscriptionRef.make<ConversationState>({
     threadId,
     phase: endedAt === undefined ? "live" : "ended",
@@ -299,8 +318,14 @@ const make = Effect.fnUntraced(function* (
     projectionFrom: null,
     stream: initialThreadStreamState,
   });
-  const end = yield* Deferred.make<DateTime.Utc>();
-  if (endedAt !== undefined) yield* Deferred.succeed(end, endedAt);
+  // When the reads stop, on the client's clock. A session that ended before the page opened has
+  // only the server's time of its end, so it counts from that, but never from later than now: a
+  // browser clock behind the server's must not stretch the reads by the difference.
+  const graceEnds = yield* Deferred.make<number>();
+  if (endedAt !== undefined) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* Deferred.succeed(graceEnds, Math.min(DateTime.toEpochMillis(endedAt), now) + grace);
+  }
   // One pending wake-up is enough: a read asked for while one is under way reads once more.
   const wakeups = yield* Queue.sliding<void>(1);
 
@@ -349,7 +374,11 @@ const make = Effect.fnUntraced(function* (
   const readOnce = Effect.fnUntraced(function* (
     graceEndsAt: number,
   ): Effect.fn.Return<ReadOutcome> {
-    const exit = yield* Effect.exit(options.source.read);
+    const exit = yield* Effect.exit(
+      options.source.read.pipe(
+        Effect.timeoutOrElse({ duration: readTimeout, orElse: () => Effect.fail(timedOut()) }),
+      ),
+    );
     const pastGrace = (yield* Clock.currentTimeMillis) >= graceEndsAt;
     if (Exit.isFailure(exit)) {
       const error = readErrorText(exit.cause);
@@ -388,8 +417,7 @@ const make = Effect.fnUntraced(function* (
 
   // The reads, from the session's end until the record settles.
   yield* Effect.gen(function* () {
-    const at = yield* Deferred.await(end);
-    const graceEndsAt = DateTime.toEpochMillis(at) + grace;
+    const graceEndsAt = yield* Deferred.await(graceEnds);
     while (true) {
       const outcome = yield* readOnce(graceEndsAt);
       if (outcome === "settled") return;
@@ -421,8 +449,8 @@ const make = Effect.fnUntraced(function* (
     );
   }
 
-  const ended = Effect.fnUntraced(function* (at: DateTime.Utc) {
-    if (yield* Deferred.isDone(end)) return;
+  const ended = Effect.gen(function* () {
+    if (yield* Deferred.isDone(graceEnds)) return;
     yield* SubscriptionRef.update(state, (current): ConversationState =>
       current.phase === "live"
         ? {
@@ -433,13 +461,15 @@ const make = Effect.fnUntraced(function* (
           }
         : current,
     );
-    yield* Deferred.succeed(end, at);
+    // From now, on the client's clock: the app learned the end just now, whatever time the server
+    // wrote for it.
+    yield* Deferred.succeed(graceEnds, (yield* Clock.currentTimeMillis) + grace);
     // Nothing is left to connect to: no reconnect, and no pass asked for.
     if (live !== undefined) yield* live.supervisor.disconnect;
   });
 
   const readRecordNow = Effect.gen(function* () {
-    if (yield* Deferred.isDone(end)) yield* Queue.offer(wakeups, undefined);
+    if (yield* Deferred.isDone(graceEnds)) yield* Queue.offer(wakeups, undefined);
   });
 
   const command = <A, E, R>(
@@ -493,8 +523,11 @@ export const openLiveConversation = Effect.fn("Conversation.openLive")(function*
 });
 
 /**
- * A conversation whose session has ended (at `endedAt`): read from its record alone, with no host
- * and no pass, in the caller's scope. It takes no command.
+ * A conversation whose session has ended (at `endedAt`, the server's time of it): read from its
+ * record alone, with no host and no pass, in the caller's scope. It takes no command. The reads stop
+ * `grace` after `endedAt` or after now on the client's clock, whichever is earlier: a browser clock
+ * ahead of the server's shortens them by the difference, as no time but the server's says how long
+ * ago the session ended.
  */
 export const openStoredConversation = Effect.fn("Conversation.openStored")(function* (
   threadId: ThreadId,

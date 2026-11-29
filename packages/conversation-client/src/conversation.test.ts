@@ -14,7 +14,7 @@ import {
   OrchestrationV2ThreadProjection,
   ThreadId,
 } from "@consola/conversation";
-import { loadReplay } from "@consola/host/src/testing/replay.ts";
+import { loadReplay, REPLAY_TITLE } from "@consola/host/src/testing/replay.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -90,16 +90,6 @@ const stateWhere = (conversation: Conversation, holds: (state: ConversationState
     Effect.map(Option.getOrThrow),
   );
 
-/** The conversation's state once its thread has stored nothing new for a second. */
-const quiet = Effect.fn("quiet")(function* (conversation: Conversation) {
-  let seen = (yield* SubscriptionRef.get(conversation.state)).stream.sequence;
-  while (true) {
-    yield* Effect.sleep(Duration.seconds(1));
-    const now = yield* SubscriptionRef.get(conversation.state);
-    if (now.stream.sequence === seen) return now;
-    seen = now.stream.sequence;
-  }
-});
 
 describe("a conversation with a session's host", () => {
   it.live(
@@ -235,7 +225,12 @@ describe("a conversation with a session's host", () => {
           }),
         };
 
+        // Every pass the client asks for, as cloud-web's would ask cloud-api for one.
+        const passes = yield* Ref.make(0);
+        const pass = Ref.update(passes, (count) => count + 1).pipe(Effect.as(host.pass));
+
         yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
           const conversation = yield* openLiveConversation(threadId, {
             source,
             interval: "200 millis",
@@ -243,26 +238,54 @@ describe("a conversation with a session's host", () => {
           yield* stateWhere(conversation, (state) => state.thread === "live");
           yield* conversation.command(turn(1));
 
-          // Live, to its end: the run completes and the answer is there; then nothing more comes
-          // (a title is still written after the run).
-          yield* stateWhere(
-            conversation,
-            (state) =>
-              state.stream.projection?.runs.some((run) => run.status === "completed") === true &&
-              state.stream.projection.turnItems.some(
+          // Live, to its end, each of the thread's last events seen arriving: the answer, the
+          // generated title, the run completed, then its nodes completed and its provider thread
+          // idle (the fixture's last event), so nothing the record holds comes after `seen`.
+          const seen = yield* stateWhere(conversation, (state) => {
+            const projection = state.stream.projection;
+            return (
+              projection !== null &&
+              projection.turnItems.some(
                 (item) => item.type === "assistant_message" && answered(item.text),
-              ),
-          );
-          const seen = yield* quiet(conversation);
+              ) &&
+              projection.thread.title === REPLAY_TITLE &&
+              projection.runs.length > 0 &&
+              projection.runs.every((run) => run.status === "completed") &&
+              projection.nodes.every((node) => node.status === "completed") &&
+              projection.providerThreads.length > 0 &&
+              projection.providerThreads.every((thread) => thread.status === "idle")
+            );
+          });
           expect(seen.phase).toBe("live");
           expect(seen.projectionFrom).toBe("host");
           expect(seen.record).toEqual({ kind: "not-read" });
           // Nothing reads the record while the session runs.
           expect(yield* Ref.get(reads)).toBe(0);
 
-          // The session ends: its host stops and keeps its record, and the app says so.
+          // The session ends: its host stops and keeps its record. Until the app says so, the
+          // supervisor keeps trying the host.
           yield* host.stop;
-          yield* conversation.ended(yield* DateTime.now);
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "backoff"),
+            Stream.runHead,
+          );
+          yield* conversation.ended;
+
+          // Once ended, the supervisor lets the host go: no attempt, so no pass asked for.
+          const letGo = yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => !state.desired && state.phase === "available"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+          const passesAtEnd = yield* Ref.get(passes);
+          yield* Effect.sleep(Duration.seconds(5));
+          expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+            desired: false,
+            phase: "available",
+            generation: letGo.generation,
+          });
+          expect(yield* Ref.get(passes)).toBe(passesAtEnd);
 
           // An ended conversation takes no message, in words, and sends nothing.
           const refused = yield* conversation.command(turn(2)).pipe(Effect.flip);
@@ -293,7 +316,7 @@ describe("a conversation with a session's host", () => {
           expect(projectionJson(again.stream.projection)).toEqual(
             projectionJson(seen.stream.projection),
           );
-        }).pipe(Effect.provide(clientLayer(host)), Effect.timeout(WAIT));
+        }).pipe(Effect.provide(clientLayer(host, pass)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
     120_000,
   );

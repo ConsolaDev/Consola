@@ -152,27 +152,39 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   to the route's answer the port does not take fails the app's typecheck. A
   read that gets no answer fails with `ConversationRecordReadError`, in the
   app's words; a defect is shown as the client's own sentence, never its text.
-- **When it is read.** Never while the session runs. The app says when the
-  session ended (`ended(endedAt)`, from the end its session poll reads); from
-  then on the conversation takes no command, its supervisor disconnects (there
-  is no host left, and no pass is asked for), and the record is read at once,
-  then every `interval` (5 s, `RECORD_READ_INTERVAL`) while it answers `none`
-  or `copying`, until `grace` (5 minutes, `RECORD_READ_GRACE`) after the end.
-  Either can stay so for good (no batch was ever kept, or the runner never
-  said `hello` again), so past the grace the reads stop and the record is
-  `never-kept`; a read that keeps failing then is `unavailable`. A conversation
-  opened long after its end therefore reads once. `readRecordNow` (a person's
-  Retry) reads again. A `sealed` or `unreadable` answer never changes, and is
-  read once.
+- **When it is read.** Never while the session runs. The app says the session
+  ended (`ended`, once its session poll reads it ended; without that call the
+  record is never read); from then on the conversation takes no command, its
+  supervisor disconnects (there is no host left: no attempt is made, so no
+  pass is asked for), and the record is read at once, then every `interval`
+  (5 s, `RECORD_READ_INTERVAL`) while it answers `none` or `copying`, until
+  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can stay so
+  for good (no batch was ever kept, or the runner never said `hello` again),
+  so past the grace the reads stop and the record is `never-kept`; a read that
+  keeps failing then is `unavailable`. A read that takes longer than
+  `readTimeout` (30 s, `RECORD_READ_TIMEOUT`) fails, so a stalled request
+  holds neither the reads past the grace nor a person's Retry
+  (`readRecordNow`, which reads again at once). A `sealed` or `unreadable`
+  answer never changes, and is read once.
+- **The grace is on the client's clock.** A browser's clock can be minutes off
+  the server's, so it is never compared with a time cloud-api wrote. For a
+  live conversation it runs from the moment of `ended`. A stored one has only
+  the server's `endedAt`, so it runs from that, but never from later than the
+  client's now (`min(endedAt, now)`): a clock behind the server's never
+  stretches the reads, and one ahead of it shortens them by the difference,
+  so a page opened long after the end reads once.
 - **The switch.** A sealed record is read with `conversation`'s
   `readConversationRecord` (which never throws), checked to be this thread's,
   and folded as the stream a client joining at the thread's creation would
   have read (`conversationRecordStream`), with the reducer the live stream is
   folded with (`foldConversationRecord`). It replaces what was seen live
-  (`withSealedRecord`) once
-  it holds at least as much (its last sequence is at least the live one's),
-  which a whole record of a session followed to its end always does, with the
-  same projection (`conversation.test.ts`). A record's events are always its
+  (`withSealedRecord`) once it holds at least as much (its last sequence is at
+  least the live one's), which a whole record of a session followed to its end
+  always does. The projection is then the same when the live view held the
+  whole thread (`conversation.test.ts`); a page that joined a long thread
+  mid-way holds a window of it (`partial`, a `historyCursor` to older turns),
+  and the record holds all of it, so at the switch the older turns appear and
+  there is no older history left to load. A record's events are always its
   thread's first, so a cut-off record that holds less leaves what was seen in
   place (`projectionFrom` says which is shown). A fold that throws on what the
   host wrote makes the record `unreadable`, never the page.
@@ -327,11 +339,14 @@ message, follows the thread to its end, then drops the socket (the thread says
 `reconnecting`) and follows the thread on the next one from its last sequence;
 a second case signs in with a wrong pass, sees the connection blocked, and
 connects once a retry brings the right one. A third follows a session live
-to its end (`openLiveConversation`), stops its host, which keeps the session's
+to its end (`openLiveConversation`; each of the fixture's last events, the
+title and the provider thread gone idle, seen arriving), stops its host, which keeps the session's
 thread as an ended session's whole record as it stops (`startReplayHost`'s
 `keepRecord`: `CONSOLA_TEST_RECORD_FILE`, read by the host's
 `testing/replaySession.ts`, the record made by its `testing/conversationRecord.ts`'
-`keptRecord`), says the session ended, sees a message refused, and reads the
+`keptRecord`), sees the supervisor try the host again, says the session ended,
+sees the supervisor let the host go and ask for no pass in the seconds after,
+sees a message refused, and reads the
 record through a played route (`copying` until the host has kept it, then
 `sealed`): once the conversation has switched, its projection is the one seen
 live, in the wire's JSON and at the same sequence, and so is a conversation
@@ -340,8 +355,11 @@ opened from the record alone. Until the session host prints its record
 as the host's own record tests make it. `state/conversation.test.ts` holds the
 switch's rule (a record that holds what was seen, or more, replaces it; one
 cut off shorter does not), and plays the
-route on Effect's test clock: the reads while a record is not sealed, the stop
-past the grace, a failed and a dying read, Consola's and the reader's
+route on Effect's test clock: a live conversation over a supervisor that never
+connects (a command runs while live; `ended` disconnects once, and the grace
+runs from it wherever the clock is), the reads while a record is not sealed,
+the stop past the grace, a server end ahead of the client's clock, a failed,
+a dying and a stalled read (a Retry asked meanwhile reads at once), Consola's and the reader's
 refusals, every cut-off reason, a record cut off before any event, and the app
 documents its sealer and its reader left out. `rpc/hostWire.test.ts` asks a
 replay host for its descriptor, a ticket (with its pass and with a wrong one),
