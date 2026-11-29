@@ -346,6 +346,7 @@ type ThreadHandle = {
   ): Effect<{ sequence: number }, NotOfferedError | ThreadRuntimeError>;
   commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
+  turnItem(itemId: TurnItemId): Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>; // read whole
   server: ThreadServerView; // what the server-config and provider RPCs read
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
@@ -393,6 +394,11 @@ type ThreadServerView = {
   session that ran its tool, refuses a tool hidden from the app
   (`_meta.ui.visibility`), and keeps the app's context for the model as the
   app's.
+- `turnItem(itemId)` is one of the thread's items as t3's client reads it on
+  demand (the orchestrator's `getTurnItem`, projected for detail as t3's
+  `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
+  leaves out, such as the result an MCP app's tool returned, which its frame
+  hands the app.
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
   `snapshot()` current (t3's `streamStoredEvents`, which runs as long as the
   orchestration does) ends or fails: from then on the snapshot, and the status
@@ -517,7 +523,10 @@ port does not close an idle chat.
   resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
   app drawn in the session's own thread; another thread, or a context for
   another conversation, is `McpAppRequestError` `not-an-app` before the
-  orchestration is asked). Whether a tool that writes may run is the person's,
+  orchestration is asked), and `orchestration.getTurnItem` (one of the
+  session's thread's items read whole, `ThreadHandle.turnItem`: the frame
+  reads the result an app's tool returned, which the projection leaves out;
+  another thread is t3's typed not-found error). Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
   what an app may reach. Each follows its
   `ws.ts` handler; what the host leaves out is named at the handler

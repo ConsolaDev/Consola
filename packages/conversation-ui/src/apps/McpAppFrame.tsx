@@ -107,10 +107,18 @@ const argumentsText = (args: unknown): string => {
     : text;
 };
 
-/** The tool's result, as the host stored it beside the app's reference (`{ t3McpApp, result }`). */
+/**
+ * The tool's result, as the host stored it beside the app's reference (`{ t3McpApp, result }`):
+ * MCP's `CallToolResult`, or, when it was too large for the wire, what the host's projection cut
+ * it to (its text, or text and image blocks without their data: the orchestration's
+ * `WireProjection`), handed to the app as text content. The bridge drops any block MCP does not
+ * define.
+ */
 const resultOf = (output: unknown): McpAppCallToolResult | undefined => {
   if (typeof output !== 'object' || output === null || !('result' in output)) return undefined;
   const { result } = output;
+  if (typeof result === 'string') return { content: [{ type: 'text', text: result }] };
+  if (Array.isArray(result)) return { content: result };
   if (typeof result !== 'object' || result === null || !('content' in result)) return undefined;
   const { content } = result;
   return Array.isArray(content) ? { ...result, content } : undefined;
@@ -461,8 +469,29 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
     hostRef.current?.updateHostContext();
   }, [theme]);
 
-  // The call the app was drawn for: its arguments, then its result once the tool has run.
-  const result = resultOf(item.output);
+  // The call the app was drawn for: its arguments, then its result once the tool has run. The
+  // thread's projection leaves a tool's result out (`outputOmitted`), so the row is read whole
+  // once its tool has ended (`drawn-call`).
+  const projected = resultOf(item.output);
+  const [stored, setStored] = useState<McpAppCallToolResult | undefined>(undefined);
+  const ended = item.status === 'completed' || item.status === 'failed';
+  useEffect(() => {
+    if (projected !== undefined || !ended) return undefined;
+    let current = true;
+    void latest.current.appHost
+      .run({ type: 'drawn-call', input: { threadId: item.threadId, itemId: item.id } })
+      .then(
+        (answer) => {
+          if (!current || answer.item?.type !== 'dynamic_tool') return;
+          setStored(resultOf(answer.item.output));
+        },
+        () => undefined,
+      );
+    return () => {
+      current = false;
+    };
+  }, [projected, ended, item.threadId, item.id]);
+  const result = projected ?? stored;
   useEffect(() => {
     hostRef.current?.setToolCall({ arguments: item.input, result });
   }, [item.input, result]);

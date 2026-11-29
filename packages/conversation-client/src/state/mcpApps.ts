@@ -19,6 +19,9 @@
 import {
   type CommandId,
   MCP_APPS_WS_METHODS,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2GetTurnItemInput,
+  type OrchestrationV2GetTurnItemResult,
   messageStartsWithCommand,
   type MessageId,
   type McpAppCallToolInput,
@@ -52,6 +55,17 @@ export const readResource = Effect.fn("McpApps.readResource")(function* (
   input: McpAppReadResourceInput,
 ) {
   return yield* request(MCP_APPS_WS_METHODS.mcpAppsReadResource, input);
+});
+
+/**
+ * The row that drew the app, read whole (t3's `orchestration.getTurnItem`): the thread's
+ * projection leaves a tool's result out, and the frame hands it to the app (t3's frame reads it
+ * the same way, `useTurnItemDetail`).
+ */
+export const drawnCall = Effect.fn("McpApps.drawnCall")(function* (
+  input: OrchestrationV2GetTurnItemInput,
+) {
+  return yield* request(ORCHESTRATION_V2_WS_METHODS.getTurnItem, input);
 });
 
 /** Sets what the app tells the model, kept as the app's, never as the person's message. */
@@ -135,6 +149,7 @@ export const sendAppMessage = Effect.fn("McpApps.sendAppMessage")(function* (
 export type McpAppCommand =
   | { readonly type: "call-tool"; readonly input: McpAppCallToolInput }
   | { readonly type: "tool-info"; readonly input: McpAppToolInfoInput }
+  | { readonly type: "drawn-call"; readonly input: OrchestrationV2GetTurnItemInput }
   | { readonly type: "read-resource"; readonly input: McpAppReadResourceInput }
   | { readonly type: "update-model-context"; readonly input: McpAppUpdateModelContextInput }
   | { readonly type: "send-message"; readonly input: SendAppMessageInput };
@@ -143,6 +158,7 @@ export type McpAppCommand =
 export interface McpAppCommandAnswers {
   readonly "call-tool": McpAppCallToolResult;
   readonly "tool-info": McpAppToolInfo;
+  readonly "drawn-call": OrchestrationV2GetTurnItemResult;
   readonly "read-resource": McpAppReadResourceResult;
   readonly "update-model-context": void;
   readonly "send-message": { readonly sequence: number };
@@ -154,6 +170,8 @@ const runAppCommand = (command: McpAppCommand) => {
       return callTool(command.input);
     case "tool-info":
       return toolInfo(command.input);
+    case "drawn-call":
+      return drawnCall(command.input);
     case "read-resource":
       return readResource(command.input);
     case "update-model-context":

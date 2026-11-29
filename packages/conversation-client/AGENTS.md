@@ -100,7 +100,9 @@ There is no root export; import the narrowest subpath, as in t3.
   its document's private port, every answer goes over that port alone, and a
   later message is delivered only once the document that holds the port
   confirms it) and `./state/mcp-apps` (the app's tool calls, resource reads and
-  model context, as effects over the session; `sendAppMessage`, an app's
+  model context, as effects over the session; `drawnCall`, the row that drew
+  the app read whole, since the thread's projection leaves the tool's result
+  out; `sendAppMessage`, an app's
   `ui/message` sent as the app's, `context.app`, never as the person's, and
   refused when it reads as a command; and `McpAppCommand`, the same as data,
   which a view that may not load the socket client names by type and the app

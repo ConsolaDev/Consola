@@ -39,7 +39,7 @@ import type { TestProject } from 'vite-plus/test/node';
 import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
 import { startAppDocumentServer } from './appDocuments.ts';
 import type { AppDocumentServer } from './appDocuments.ts';
-import { REPLAY_APP } from './apps.ts';
+import { REPLAY_APP } from './replayApp.ts';
 import { APP_HOST_KEY, COMPOSER_HOST_KEY, HOST_SESSION_KEY } from './hostSessionKey.ts';
 import type { ProvidedAppHost, ProvidedComposerHost, ProvidedHost } from './hostSessionKey.ts';
 

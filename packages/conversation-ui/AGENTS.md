@@ -342,7 +342,10 @@ Consola's window, and it can show text someone else wrote.
   (the app left its page) stops the app.
 - **Requests are data.** The frame names each as `conversation-client`'s
   `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
-  `update-model-context`, `send-message`), imported as a type, and the app's
+  `update-model-context`, `send-message`, and `drawn-call`: the row that drew
+  the app read whole once its tool has ended, since the thread's projection
+  leaves the tool's result out, which the frame hands the app), imported as a
+  type, and the app's
   runner runs it with `mcpAppCommand`, as the composer's commands run. The host
   serves only an app of its session's thread, reaches only that app's own
   server, and refuses tools hidden from it (`@consola/host`'s `AGENTS.md`).
@@ -535,8 +538,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   conversation's `command` with `composerCommand`, and the timeline draws the
   turn through to the answer, after which only Send is left. A third replays
   an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`: t3's
-  `claude_mcp_tool_presentation` fixture, the stand-in server `apps.ts`'
-  `REPLAY_APP` written to the file `CONSOLA_TEST_MCP_APP` names, its state
+  `claude_mcp_tool_presentation` fixture, the stand-in server `replayApp.ts`'
+  `REPLAY_APP`, in Node's program only, written to the file `CONSOLA_TEST_MCP_APP` names, its state
   folder the setup's, `CONSOLA_TEST_STATE_DIR`), and is sent its fixture's
   message; the tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them

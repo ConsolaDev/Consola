@@ -1,7 +1,7 @@
 /**
  * An MCP app from a real host, end to end (42.42, CON-210): the global setup's third replay host
  * (`testing/hostSession.ts`) replays t3's `claude_mcp_tool_presentation` fixture with a stand-in
- * MCP server whose scrape names a `ui://` document (`testing/apps.ts`' `REPLAY_APP`). Claude's
+ * MCP server whose scrape names a `ui://` document (`testing/replayApp.ts`' `REPLAY_APP`). Claude's
  * adapter captures the document through the CLI's MCP connection, the orchestration saves it with
  * its policy, the tests' server of app documents serves the saved copy on an origin of its own, and
  * the page follows the thread with `conversation-client`, as an app's services do, running the
@@ -19,6 +19,7 @@ import {
 import { openLiveConversation } from '@consola/conversation-client/state/conversation';
 import type { ConversationState } from '@consola/conversation-client/state/conversation';
 import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
+import type { McpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -62,6 +63,17 @@ const clientLayer = EnvironmentSupervisor.layer(
   ),
 );
 
+/** What the app said, as `key: value` lines (`testing/apps.ts`' `report`), in its context. */
+const said: string[] = [];
+const recordReport = (command: McpAppCommand) => {
+  if (command.type !== 'update-model-context') return;
+  for (const block of command.input.content ?? []) {
+    if (typeof block === 'object' && block !== null && 'text' in block) {
+      if (typeof block.text === 'string') said.push(block.text);
+    }
+  }
+};
+
 /** What an app's services do: follow the conversation, and run its apps' commands through it. */
 function ConversationWithApps() {
   const threadId = ThreadId.make(host.sessionId);
@@ -73,8 +85,10 @@ function ConversationWithApps() {
       const conversation = yield* openLiveConversation(threadId, {
         source: { read: Effect.never },
       });
-      const run = ((command) =>
-        runtime.runPromise(conversation.command(mcpAppCommand(command)))) as McpAppCommandRunner;
+      const run = ((command: McpAppCommand) => {
+        recordReport(command);
+        return runtime.runPromise(conversation.command(mcpAppCommand(command)));
+      }) as McpAppCommandRunner;
       setAppHost({
         documentUrl: (app) => `${host.appDocumentsOrigin}/saved/${app.attachmentId}`,
         run,
@@ -108,14 +122,15 @@ describe("a Claude tool's ui:// document, replayed", () => {
     ).not.toBeNull();
     // The map names no document, so it is a plain row.
     expect(container.textContent).toContain('firecrawl_map');
-    const app = page.frameLocator(drawn);
-    await expect.element(app.getByText('host: consola'), { timeout: 30_000 }).toBeVisible();
-    await expect.element(app.getByText('tool result: received')).toBeVisible();
-    await expect
-      .element(app.getByText('map: mcp__claude_ai_Firecrawl__firecrawl_map'), { timeout: 30_000 })
-      .toBeVisible();
-    await expect
-      .element(app.getByText('hidden refused: This app cannot call that tool.'))
-      .toBeVisible();
+    // The app's context goes to the real host too, which keeps it as the app's.
+    const heard = () => [...said];
+    for (const line of [
+      'host: consola',
+      'tool result: received',
+      'map: mcp__claude_ai_Firecrawl__firecrawl_map',
+      'hidden refused: This app cannot call that tool.',
+    ]) {
+      await expect.poll(heard, { timeout: 30_000 }).toContain(line);
+    }
   });
 });

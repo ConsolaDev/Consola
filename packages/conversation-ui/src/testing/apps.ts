@@ -4,11 +4,8 @@
  * port), running a scenario and saying what happened as `key: value` lines: written into its own
  * page, and told its host as its context for the model (`ui/update-model-context`, which runs
  * unasked), so a test reads them from the commands its runner saw (the frame is on another origin,
- * where the page's locators cannot read). And the stand-in MCP server the replay host answers for
- * (`REPLAY_APP`, `@consola/host`'s `testing/mcpAppReplay.ts`).
+ * where the page's locators cannot read). The replay host's stand-in server is `replayApp.ts`.
  */
-import type { ReplayMcpApp } from '@consola/host/src/testing/mcpAppReplay.ts';
-
 /**
  * The app's runtime, then `scenario` (a script's body, run once the host has initialised it):
  * `send(method, params)` asks the host and resolves with its result (or rejects with its error),
@@ -90,15 +87,3 @@ export const REPLAY_APP_SCENARIO = `
         }
       });
 `;
-
-/** The claude.ai connector the replay fixture's Claude calls, its scrape drawn as an app. */
-export const REPLAY_APP: ReplayMcpApp = {
-  server: 'claude.ai Firecrawl',
-  tools: [
-    { name: 'firecrawl_scrape', _meta: { ui: { resourceUri: 'ui://firecrawl/scrape.html' } } },
-    { name: 'firecrawl_map', annotations: { readOnly: true } },
-    { name: 'firecrawl_agent_only', _meta: { ui: { visibility: ['model'] } } },
-  ],
-  documents: { 'ui://firecrawl/scrape.html': appDocument(REPLAY_APP_SCENARIO) },
-  results: { firecrawl_map: { content: [{ type: 'text', text: 'mapped' }] } },
-};

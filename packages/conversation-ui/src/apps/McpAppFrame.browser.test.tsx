@@ -53,6 +53,8 @@ function fakeHost(documentUrl: string | undefined) {
     switch (command.type) {
       case 'tool-info':
         return SPROCKET_TOOLS[command.input.name] ?? { callable: false, readOnly: false };
+      case 'drawn-call':
+        return { item: null };
       case 'call-tool':
         return { content: [{ type: 'text', text: `ran ${command.input.name}` }] };
       case 'read-resource':

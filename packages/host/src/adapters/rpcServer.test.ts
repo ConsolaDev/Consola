@@ -1061,6 +1061,17 @@ describe('serveHost', () => {
             });
             const { client } = yield* connect();
             const target = { threadId: ThreadId.make(spec.sessionId), itemId: item.id };
+            // The thread's projection leaves the tool's result out; the item read on demand holds
+            // it, for the frame to hand the app.
+            const detail = yield* client[ORCHESTRATION_V2_WS_METHODS.getTurnItem](target);
+            const stored = detail.item;
+            expect(stored?.type).toBe('dynamic_tool');
+            expect(
+              stored?.type === 'dynamic_tool'
+                ? (stored.output as { readonly result?: { readonly content?: unknown } }).result
+                    ?.content
+                : undefined,
+            ).toEqual(expect.any(Array));
             expect(
               yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({
                 ...target,

@@ -111,6 +111,9 @@ import { subscribeHostShell } from './hostShell.ts';
  *   (`@consola/conversation-client`'s `state/mcpApps.ts`, which `@consola/conversation-ui`'s
  *   frame runs through the app that holds the connection), for an app drawn in the session's own
  *   thread, answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
+ * - `orchestration.getTurnItem`: one of the session's thread's items as t3's client reads it on
+ *   demand (`ThreadHandle.turnItem`): the result an MCP app's tool returned, which the thread's
+ *   projection leaves out, for the app's frame to hand the app.
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -120,6 +123,7 @@ export const SERVED_METHODS = [
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
   WS_METHODS.serverRefreshProviders,
+  ORCHESTRATION_V2_WS_METHODS.getTurnItem,
   MCP_APPS_WS_METHODS.mcpAppsCallTool,
   MCP_APPS_WS_METHODS.mcpAppsToolInfo,
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
@@ -587,6 +591,21 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
           : Effect.fail(new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }));
 
       const served = ServedRpcGroup.of({
+        // t3's `ws.ts` handler, for the session's own thread alone.
+        [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
+          input.threadId === threadId
+            ? runtime.turnItem(input.itemId).pipe(
+                Effect.map((item) => ({ item })),
+                Effect.mapError((cause) =>
+                  projectionError(`Failed to read item ${input.itemId}`, cause),
+                ),
+              )
+            : Effect.fail(
+                new OrchestrationV2GetThreadProjectionError({
+                  threadId: input.threadId,
+                  message: `This host serves one thread, not ${input.threadId}.`,
+                }),
+              ),
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
         [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>
