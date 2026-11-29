@@ -13,7 +13,11 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
+import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
+import type { RecordCopyLimits } from '../core/recordCopies.ts';
+import { makeRecordCopier } from './recordCopies.ts';
+import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
 import type { SandboxSessions } from './sandboxSessions.ts';
 
@@ -67,6 +71,9 @@ type Harnessed = {
    * stop the sandbox anyway.
    */
   readonly untilEnded: (sessionId: string) => Effect.Effect<void>;
+  /** Every record message the sessions' copies sent the cell, parsed, in order. */
+  readonly recorded: () => ReadonlyArray<Record<string, unknown>>;
+  readonly records: RecordCopier;
 };
 
 const UPDATE_TIMEOUT = Duration.seconds(10);
@@ -127,12 +134,26 @@ const harness = Effect.fn('harness')(function* (
     readonly leaseRenewEvery?: Duration.Input;
     readonly offer?: { readonly repositories: string[]; readonly harnesses: Harness[] };
     readonly template?: string;
+    readonly recordLimits?: Partial<RecordCopyLimits>;
   } = {},
 ) {
   const fake = new FakeProvider({ templates: { 'consola-session': {} }, ...options.fake });
   const updates = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
   const sent: SessionUpdate[] = [];
   const logged: string[] = [];
+  const recordedTexts: string[] = [];
+  const records = yield* makeRecordCopier({
+    send: (text) => {
+      recordedTexts.push(text);
+      return true;
+    },
+    log: (message) => Effect.sync(() => logged.push(message)),
+    limits: { batchWaitMs: 0, ...options.recordLimits },
+    tick: Duration.millis(10),
+  });
+  // A cell connected from the start, so every message goes as it is built.
+  yield* records.onSocket.greeted;
+  yield* Effect.forkScoped(records.run);
   const sessions = yield* makeSandboxSessions({
     sandboxes: sandboxesFrom(options.provider?.(fake) ?? fake),
     ...(options.template === undefined ? {} : { template: options.template }),
@@ -153,6 +174,7 @@ const harness = Effect.fn('harness')(function* (
         sent.push(update);
         Queue.offerUnsafe(updates, update);
       }),
+    records,
     log: (message) => Effect.sync(() => logged.push(message)),
   });
   const harnessed: Harnessed = {
@@ -179,11 +201,14 @@ const harness = Effect.fn('harness')(function* (
             Effect.die(new Error(`session ${sessionId} did not end; logged ${logged.join(' | ')}`)),
         }),
       ),
+    recorded: () => recordedTexts.map((text) => JSON.parse(text) as Record<string, unknown>),
+    records,
   };
   return harnessed;
 });
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.runPromise(Effect.scoped(effect));
 
 /** Nothing secret was sent to the cell or logged. */
 const expectNoSecret = (h: Harnessed) => {

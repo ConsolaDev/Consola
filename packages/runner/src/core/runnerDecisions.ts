@@ -7,6 +7,7 @@
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_SUMMARY_MAX,
+  CONVERSATION_RECORD_LINE_MAX_BYTES,
   HARNESSES,
   isRepository,
   REDACTED,
@@ -173,20 +174,61 @@ export function cellUrlProblem(cellUrl: string): string | null {
   return `--cell-url must use wss: (or ws: to this machine's loopback), not ${url.protocol}`;
 }
 
-/** The longest line a sandbox may print that the runner reads; a longer one is dropped whole. */
-export const MAX_LINE_LENGTH = 64 * 1024;
+/**
+ * How many bytes `text` takes in UTF-8, as a pipe or a socket carries it. A lone surrogate counts
+ * as the three bytes of U+FFFD, which an encoder writes in its place.
+ */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x8_00) {
+      bytes += 2;
+    } else if (code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc_00 && next <= 0xdf_ff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * The longest line a sandbox may print that the runner reads, in bytes of UTF-8 without its
+ * newline: the protocol's longest record line (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's
+ * frame limit less 64 KiB), since each of a record's events comes in a line of its own. A longer
+ * line is dropped whole.
+ */
+export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
 
 /**
  * Turns a command's stdout, which arrives in chunks of any size, into its lines: a line split
  * across chunks is joined, and a chunk holding several is split. A line is handed on once its
  * newline arrives, without it (or a carriage return before it); empty lines are dropped, and so
- * is a line longer than `MAX_LINE_LENGTH`, up to its end, so a sandbox printing without newlines
- * cannot fill the runner's memory.
+ * is a line longer than `maxBytes` (`MAX_LINE_BYTES`), up to its end, so a sandbox printing
+ * without newlines cannot fill the runner's memory. A line is measured in bytes of UTF-8, as the
+ * pipe carries it and the host counts what it prints, never in UTF-16 code units, which count a
+ * character of three bytes as one.
  */
 export class HostLineBuffer {
+  private readonly maxBytes: number;
   private partial = '';
+  /** `partial`'s length in bytes of UTF-8. */
+  private partialBytes = 0;
   /** Dropping a line that grew too long, until its newline. */
   private skipping = false;
+
+  constructor(maxBytes: number = MAX_LINE_BYTES) {
+    this.maxBytes = maxBytes;
+  }
 
   push(chunk: string): string[] {
     const lines: string[] = [];
@@ -200,14 +242,21 @@ export class HostLineBuffer {
         this.skipping = false;
         continue;
       }
-      const line = `${this.partial}${piece}`.replace(/\r$/, '');
+      const joined = `${this.partial}${piece}`;
+      const joinedBytes = this.partialBytes + utf8Length(piece);
       this.partial = '';
-      if (line.length <= MAX_LINE_LENGTH && line.trim() !== '') lines.push(line);
+      this.partialBytes = 0;
+      const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
+      const bytes = line === joined ? joinedBytes : joinedBytes - 1;
+      if (bytes <= this.maxBytes && line.trim() !== '') lines.push(line);
     }
     if (!this.skipping) {
       this.partial += rest;
-      if (this.partial.length > MAX_LINE_LENGTH) {
+      this.partialBytes += utf8Length(rest);
+      // One byte over: the carriage return a line may end in before its newline is not its own.
+      if (this.partialBytes > this.maxBytes + 1) {
         this.partial = '';
+        this.partialBytes = 0;
         this.skipping = true;
       }
     }
@@ -219,8 +268,9 @@ export class HostLineBuffer {
  * What one stdout line tells the cell: a `title` its title, an `agent-run` the run's report, the
  * start script's `clone-failed` a failure with its message. Nothing for `status` and `dev-pass`
  * (the cell keeps neither), the host's `exit` (the end is told when the sandbox's command ends,
- * `updateForExit`), or a line it cannot read. `ready` is answered by the runner once it has
- * exposed the port the line names.
+ * `updateForExit`), the record's lines (copied out in batches instead, `recordCopies.ts`), or a
+ * line it cannot read. `ready` is answered by the runner once it has exposed the port the line
+ * names.
  */
 export function updateForLine(sessionId: string, text: string): SessionUpdate | null {
   const read = readSessionLine(text);

@@ -28,6 +28,7 @@ import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
 import { makeCellSocket } from './adapters/cellSocket.ts';
+import { makeRecordCopier } from './adapters/recordCopies.ts';
 import { makeSandboxSessions } from './adapters/sandboxSessions.ts';
 import {
   cellUrlProblem,
@@ -253,7 +254,7 @@ export const runRunner = (
       Effect.sync(() => {
         process.stderr.write(`${PREFIX}: ${scrubSecrets(message, args.secretValues)}\n`);
       });
-    const { socket, sessions } = yield* Effect.acquireRelease(
+    const { socket, sessions, records } = yield* Effect.acquireRelease(
       Effect.gen(function* () {
         const socket = yield* makeCellSocket({
           url: args.cellUrl,
@@ -262,6 +263,7 @@ export const runRunner = (
           offer: args.offer,
           log,
         });
+        const records = yield* makeRecordCopier({ send: socket.sendRecord, log });
         const sessions = yield* makeSandboxSessions({
           sandboxes: sandboxesFrom(provider),
           template: args.template,
@@ -271,13 +273,17 @@ export const runRunner = (
           idleMinutes: args.idleMinutes,
           maxLifetime: Duration.minutes(args.maxSessionMinutes),
           report: socket.send,
+          records,
           log,
         });
-        return { socket, sessions };
+        return { socket, sessions, records };
       }),
-      // Every sandbox first, its end said on the open socket; the socket last.
+      // Every sandbox first, its end said and its record sealed on the open socket; the socket
+      // last.
       ({ socket, sessions }) => sessions.stopAll.pipe(Effect.andThen(socket.close)),
     );
+    // Batches that waited, answers overdue, copies given up: for the runner's life.
+    yield* Effect.forkScoped(records.run);
     // Added last, so the first to run as the scope closes: the forced exit is armed before any
     // sandbox is asked to stop, on a replacement or a failure as on a signal.
     const stopping = yield* RunnerStopping;
@@ -293,9 +299,10 @@ export const runRunner = (
         if (message.type === 'session.stop') {
           return sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid);
         }
-        // A record's ack, resend or refusal: the runner copies no record until 42.22 (CON-190).
-        return log(`a ${message.type} from the cell, dropped: the runner copies no record yet`);
+        // A record's ack, resend or refusal, for the copy of the session it names.
+        return records.answer(message);
       },
+      records: records.onSocket,
     });
     yield* socket.replaced;
     return yield* new RunnerReplaced({

@@ -1,5 +1,6 @@
 import {
   AGENT_RUN_SUMMARY_MAX,
+  CONVERSATION_RECORD_LINE_MAX_BYTES,
   readAgentRunReport,
   SESSION_TEMPLATE,
 } from '@consola/runner-protocol';
@@ -15,7 +16,7 @@ import {
   lifetimeStopAfterMs,
   MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
-  MAX_LINE_LENGTH,
+  MAX_LINE_BYTES,
   offerRefusal,
   Pings,
   RECONNECT_CAP_MS,
@@ -34,6 +35,7 @@ import {
   sessionTemplateFrom,
   updateForExit,
   updateForLine,
+  utf8Length,
 } from './runnerDecisions.ts';
 import type { SandboxEnd } from './runnerDecisions.ts';
 
@@ -146,8 +148,38 @@ describe('HostLineBuffer', () => {
 
   it('drops a line longer than it keeps, up to its end, and reads the next one', () => {
     const buffer = new HostLineBuffer();
-    expect(buffer.push('x'.repeat(MAX_LINE_LENGTH))).toEqual([]);
+    expect(buffer.push('x'.repeat(MAX_LINE_BYTES))).toEqual([]);
     expect(buffer.push('more\n{"type":"ready","port":2}\n')).toEqual(['{"type":"ready","port":2}']);
+  });
+
+  it("reads a line up to the protocol's longest record line, in bytes", () => {
+    expect(MAX_LINE_BYTES).toBe(CONVERSATION_RECORD_LINE_MAX_BYTES);
+    const longest = 'x'.repeat(MAX_LINE_BYTES);
+    const buffer = new HostLineBuffer();
+    expect(buffer.push(`${longest}\r`)).toEqual([]);
+    expect(buffer.push('\n')).toEqual([longest]);
+    expect(buffer.push(`${longest}x\n`)).toEqual([]);
+  });
+
+  it('counts a line in bytes of UTF-8, never in UTF-16 code units', () => {
+    // Three bytes each (U+20AC), and four for a character outside the BMP (two code units).
+    const buffer = new HostLineBuffer(12);
+    expect(buffer.push('€€€€\n')).toEqual(['€€€€']);
+    expect(buffer.push('€€€€€\n')).toEqual([]);
+    expect(buffer.push('😀😀😀\n')).toEqual(['😀😀😀']);
+    expect(buffer.push('😀😀😀😀x\n')).toEqual([]);
+    // Split across chunks, counted the same, and the next line read.
+    expect(buffer.push('€€')).toEqual([]);
+    expect(buffer.push('€€€')).toEqual([]);
+    expect(buffer.push('€\n{"a":1}\n')).toEqual(['{"a":1}']);
+  });
+});
+
+describe('utf8Length', () => {
+  it('counts what an encoder writes', () => {
+    for (const text of ['', 'ascii', 'ñ', '€', '😀', 'a\u{10FFFF}b', '\ud800', 'x\udc00y']) {
+      expect(utf8Length(text)).toBe(new TextEncoder().encode(text).length);
+    }
   });
 });
 
