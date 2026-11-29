@@ -220,12 +220,21 @@ export function createRunServer(options: {
 
   const closeHeld = (held: Held): Promise<void> => {
     if (held.closing !== undefined) return held.closing;
+    // Held before anything runs: closing the transport calls back here (the SDK's `onclose`).
+    let closed: () => void = () => {};
+    held.closing = new Promise((done) => {
+      closed = done;
+    });
     held.ending = true;
     if (held.id !== undefined) sessions.delete(held.id);
-    held.closing = (async () => {
-      // Its streams first, then its session with the server (a `DELETE`, within its time).
-      await held.transport.close().catch(() => undefined);
-      await held.session.close();
+    void (async () => {
+      try {
+        // Its streams first, then its session with the server (a `DELETE`, within its time).
+        await held.transport.close().catch(() => undefined);
+        await held.session.close();
+      } finally {
+        closed();
+      }
     })();
     return held.closing;
   };
