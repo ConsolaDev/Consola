@@ -70,12 +70,6 @@ export interface WebSocketHostOptions {
   readonly pass: PassProvider;
 }
 
-/**
- * The address's origin, as `http(s)://host:port`. Throws, as `new URL` does, on a non-URL. It
- * checks nothing else: the driver checks the address with `readHostAddress`.
- */
-export const hostHttpOrigin = (address: string): string => new URL(address).origin;
-
 export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriver")(function* (
   options: WebSocketHostOptions,
 ) {
