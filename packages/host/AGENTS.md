@@ -213,13 +213,16 @@ root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
 `session/adapters/x.test.ts` `session/adapters`'s, `session/bin.test.ts`
 `session/bin`'s), or of the one it tests (`session/bundle.test.ts` `session/bin`'s,
+`machine/machineBundle.test.ts` and `machine/machineStage.test.ts` `machine/bin`'s,
 `TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
-is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
-scripts ("The bundle and the session template"); `scripts/build-template.ts`
+is the runner's. `scripts/`, outside `src/` and the rings, holds the build
+scripts ("The bundle and the session template", "The machine host"); `scripts/build-template.ts`
 imports `@consola/sandbox/e2b` to build the session template, so
-`@consola/sandbox` is a devDependency of the host.
+`@consola/sandbox` is a devDependency of the host. No ring imports a script; a
+test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
+functions), the one path out of `src/` the boundary test lets a file take.
 
 No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
 as `t3`), tests included, and `package.json`'s `dependencies` name none of it
@@ -1513,7 +1516,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   on any socket, refuses to start (`Another machine host has the state folder <dir> open.`)
   rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
-  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
+  folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`,
+  always set (Claude's `makeClaudeQueryOptions`: the record's binary, else the person's own
+  `claude` on the `PATH`), so the SDK never looks for a Claude Code of its own. A Mac with no
+  `claude` there says so in the turn's error, in words (Claude's `ClaudeCodeNotFoundError`): Claude
+  Code is not installed on the `PATH`, or at the record's binary path, and to install it or set the
+  harness's binary path, rather than that a CLI exited.
   Building the composition composes Codex's installation service, which runs `codex --version`
   from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
   (a lazy one is CON-236). Everything in "What `open` does" and "What a turn does on the
@@ -1541,7 +1549,25 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   SDK's JavaScript beside the bundle as an ordinary production dependency (42.34, CON-202), never
   inside it, and never the SDK's own Claude Code executables (the workspace's overrides never
   install them). `@ff-labs/fff-node` and `ffi-rs` are external too, as in the session host's
-  bundle, and so must sit beside it.
+  bundle, and so must sit beside it. What is external is `MACHINE_RUN_TIME_PACKAGES`
+  (`scripts/stage-machine.ts`).
+- **The stage**, as the installer carries it: `node scripts/stage-machine.ts --out <dir>
+  [--platform darwin] [--arch arm64|x64]` (this machine's by default) writes the bundle's two files
+  (no metafile), and in `node_modules/`, as real files in a flat layout, each run-time package with
+  what it loads, at the version the workspace package that depends on it resolves (the lockfile's,
+  with pnpm's patches applied, fff-node's included): its `dependencies`, and the
+  `optionalDependencies` whose `os`, `cpu` and `libc` fit the target (each native build). It takes
+  them from the workspace's own install and downloads nothing: an optional package the target needs
+  that the install lacks (another architecture's native build, which the lockfile names with its
+  platform) stops it, naming the install that adds it (`pnpm install --frozen-lockfile
+  --cpu=arm64,x64`). A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
+  holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
+  `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
+  stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
+  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`, root
+  `AGENTS.md`, "Build Outputs"), and the app carries the stage in
+  `Contents/Resources/machine-host/`, where Electron's own Node (`ELECTRON_RUN_AS_NODE`, Node 24
+  in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
   paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
   `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
@@ -1558,8 +1584,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
   and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
   cap). `machine/machineBundle.test.ts` builds the
-  bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
-  refuse to start without the SDK beside it.
+  bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
+  packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
+  refuses to start without the SDK beside it, and a Claude session on a record that pins nothing
+  runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
+  there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
+  from a workspace of its own: a native build for the target and not another's, a target the
+  install lacks refused with the install that adds it, the SDK's own executables never carried,
+  an earlier stage replaced and nothing else cleared.
 
 ## Running it
 
@@ -1570,6 +1602,7 @@ node packages/host/src/session/main.ts session --dev --harness claude --cwd <fol
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock
 pnpm --filter @consola/host bundle:machine   # dist/machine/consola-machine-host.mjs ("The machine host")
+node packages/host/scripts/stage-machine.ts --out <dir>   # that bundle as the installer carries it
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1667,15 +1700,17 @@ t3 that it builds on keep t3's MIT licence (each with t3's `LICENSE`).
   in the provider snapshot. It reads Claude's `settings.json` files, whose
   `env` may hold an API key, and keeps only their non-secret `env` keys
   (`readClaudeSettingsEnv`, above). It passes `pathToClaudeCodeExecutable` for Claude,
-  never the SDK's bundled copy.
+  always, never leaving the SDK to find a Claude Code of its own.
 - The Cursor SDK (`@cursor/sdk`) is never bundled into anything the host builds.
-- The machine host's bundle holds no closed-source SDK: the desktop installer
-  carries the Claude Agent SDK's JavaScript beside it, as an ordinary
-  dependency (42.34, CON-202), never its native executables.
 - `@anthropic-ai/claude-agent-sdk` is a closed-source SDK Consola uses as an
-  ordinary dependency and never hands out (root `AGENTS.md`, "Licensing").
-  The host's bundle holds it ("The bundle and the session template"),
-  which is allowed because the bundle and the `consola-session` template
-  live only in Consola's own E2B account. Local builds are fine.
+  ordinary dependency of `@consola/harness-claude` (root `AGENTS.md`,
+  "Licensing"). The machine host's bundle holds none of it: the desktop
+  installer carries its JavaScript beside the bundle, as an ordinary
+  production dependency (the stage, "The machine host"; 42.34, CON-202). The
+  session host's bundle holds it inline ("The bundle and the session
+  template"), which only Consola's own deployments may do: that bundle and the
+  `consola-session` template live only in Consola's own E2B account and are
+  never published. Neither ever carries the SDK's own Claude Code
+  executables. Local builds are fine.
 - Fixtures and examples use Acme, Sprocket and the `sprocket` org, never real
   names.
