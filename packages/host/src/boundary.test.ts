@@ -26,7 +26,8 @@ const NODE_BUILTINS = 'node:*';
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
  * package's `testing` entry (`@consola/harness-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
- * only.
+ * only. A kit is known by those names alone: a package that exports one under another name (a
+ * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
  * Codex's app-server replay was one too until it left the copy with its package: as
  * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
@@ -118,26 +119,22 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
     }
   ).exports,
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
-
 /**
- * Claude as a harness (MIT), forked out of t3's server: its driver and adapter (`server`), its
- * settings and its browser-safe client (`client`), and its replay kit (`testing`), read from its
- * `exports`. Its `client` and `settings` do no I/O, so every ring may name them; its `server` is
- * Node code (the Claude Agent SDK's, too), which the rings that run t3's runtime may name, never
- * `core`; its `testing` is a test kit (`TEST_KITS`), which only `testing` and the tests name.
+ * The harnesses the host registers that have left the copy (MIT, forked out of t3's provider
+ * packages): their drivers and run adapters, Node code, each entry point read from its
+ * `exports` (none has a root). The rings that run t3's runtime may name them, as they name
+ * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
+ * (`TEST_KITS`), refused outside `testing` and the tests.
  */
-const HARNESS_CLAUDE = '@consola/harness-claude';
-const HARNESS_CLAUDE_ENTRIES = Object.keys(
-  (
-    JSON.parse(readFileSync(join(SRC, '../../harness-claude/package.json'), 'utf8')) as {
-      exports: Record<string, unknown>;
-    }
-  ).exports,
-).map((entry) => `${HARNESS_CLAUDE}/${entry.slice(2)}`);
-const HARNESS_CLAUDE_TESTING = `${HARNESS_CLAUDE}/testing`;
-const HARNESS_CLAUDE_CONTRACT = [`${HARNESS_CLAUDE}/client`, `${HARNESS_CLAUDE}/settings`];
-const HARNESS_CLAUDE_RUNTIME = HARNESS_CLAUDE_ENTRIES.filter(
-  (entry) => entry !== HARNESS_CLAUDE_TESTING,
+const HARNESSES = ['@consola/harness-claude', '@consola/harness-opencode', '@consola/harness-pi'];
+const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
+  Object.keys(
+    (
+      JSON.parse(
+        readFileSync(join(SRC, `../../${name.slice('@consola/'.length)}/package.json`), 'utf8'),
+      ) as { exports: Record<string, unknown> }
+    ).exports,
+  ).map((entry) => (entry === '.' ? name : `${name}/${entry.slice(2)}`)),
 );
 
 const LAYERS: Layer[] = [
@@ -150,12 +147,7 @@ const LAYERS: Layer[] = [
     noGlobals: MACHINE_GLOBALS,
     // The protocol's and the wire's types and readers, and the harnesses' shapes, never the
     // harnesses' Node side.
-    consola: [
-      RUNNER_PROTOCOL,
-      ...CONVERSATION_ENTRIES,
-      ...HARNESS_CORE_CONTRACT,
-      ...HARNESS_CLAUDE_CONTRACT,
-    ],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT],
   },
   {
     // Effect services over the vendored packages. Free to use them and `core`, never the
@@ -168,7 +160,7 @@ const LAYERS: Layer[] = [
       RUNNER_PROTOCOL,
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_CLAUDE_RUNTIME,
+      ...HARNESS_ENTRIES,
     ],
   },
   {
@@ -180,7 +172,7 @@ const LAYERS: Layer[] = [
       RUNNER_PROTOCOL,
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_CLAUDE_RUNTIME,
+      ...HARNESS_ENTRIES,
     ],
   },
   {
@@ -196,8 +188,8 @@ const LAYERS: Layer[] = [
       RUNNER_PROTOCOL,
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
       ...HARNESS_TESTING_ENTRIES,
-      ...HARNESS_CLAUDE_ENTRIES,
     ],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
@@ -219,7 +211,7 @@ const LAYERS: Layer[] = [
       RUNNER_PROTOCOL,
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_CLAUDE_RUNTIME,
+      ...HARNESS_ENTRIES,
     ],
   },
 ];
@@ -451,17 +443,15 @@ const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin
 /**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
  * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
- * no module takes none), and the test kits, `@consola/harness-testing` and Claude's replay kit
- * (`@consola/harness-claude/testing`), as every test could name t3's `provider-testing` and
- * `provider-claude/testing` before they left the copy.
+ * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
+ * t3's `provider-testing` before it left the copy. A harness's own kit (its `testing` entry) is
+ * in its layer's list, where `TEST_KITS` refuses it to all but tests and `testing`.
  */
 function consolaAllowedIn(file: string): string[] {
   const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
   const layer = layerOf(module);
   if (!layer) return [];
-  return isTestFile(file)
-    ? [...layer.consola, ...HARNESS_TESTING_ENTRIES, HARNESS_CLAUDE_TESTING]
-    : layer.consola;
+  return isTestFile(file) ? [...layer.consola, ...HARNESS_TESTING_ENTRIES] : layer.consola;
 }
 
 /**
@@ -655,6 +645,24 @@ describe('the dependency rule', () => {
     ['x.test.ts', '@consola/harness-core', false],
     ['runtime/x.ts', '@consola/harness-core/src/index.ts', false],
     ['runtime/x.ts', '@consola/harness-core/server', false],
+    // The harnesses forked out of the copy: where t3's runtime runs, never in `core`, each entry
+    // point by its own name, and a `testing` entry only where a test kit may be.
+    ['runtime/x.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.ts', '@consola/harness-opencode/server/OpenCodeRuntime', true],
+    ['runtime/x.ts', '@consola/harness-pi/server', true],
+    ['adapters/x.ts', '@consola/harness-pi/client', true],
+    ['testing/x.ts', '@consola/harness-opencode/testing', true],
+    ['bin.ts', '@consola/harness-pi/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/testing', true],
+    ['core/x.ts', '@consola/harness-opencode/server', false],
+    ['core/x.ts', '@consola/harness-pi/client', false],
+    ['main.ts', '@consola/harness-pi/server', false],
+    ['x.test.ts', '@consola/harness-opencode/server', false],
+    ['runtime/x.ts', '@consola/harness-opencode/testing', false],
+    ['runtime/x.ts', '@consola/harness-opencode', false],
+    ['runtime/x.ts', '@consola/harness-pi/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-opencode/server/usage', false],
     // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
     // each entry point by its own name (it has no root).
     ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],
@@ -687,16 +695,16 @@ describe('the dependency rule', () => {
       ].map((specifier): [string, string, boolean] => [file, specifier, false]),
     ),
     ['adapters/x.ts', '@consola/runner-protocol/dist/index.js', false],
-    // Claude as a harness: its contract side in every ring, its Node side where t3's runtime runs,
-    // its replay kit in `testing` and the tests, each entry point by its own name.
-    ['core/x.ts', '@consola/harness-claude/client', true],
-    ['core/x.ts', '@consola/harness-claude/settings', true],
+    // Claude as a harness, like the others: where t3's runtime runs, never in `core`, its replay
+    // kit in `testing` and the tests, each entry point by its own name.
+    ['core/x.ts', '@consola/harness-claude/client', false],
     ['core/x.ts', '@consola/harness-claude/server', false],
     ['adapters/x.ts', '@consola/harness-claude/server', true],
     ['bin.ts', '@consola/harness-claude/server', true],
     ['bin.ts', '@consola/harness-claude/testing', false],
     ['testing/x.ts', '@consola/harness-claude/server', true],
-    ['core/x.test.ts', '@consola/harness-claude/testing', true],
+    ['runtime/x.test.ts', '@consola/harness-claude/server', true],
+    ['adapters/x.ts', '@consola/harness-claude/client', true],
     ['main.ts', '@consola/harness-claude/server', false],
     ['runtime/x.ts', '@consola/harness-claude', false],
     ['runtime/x.ts', '@consola/harness-claude/src/server.ts', false],
