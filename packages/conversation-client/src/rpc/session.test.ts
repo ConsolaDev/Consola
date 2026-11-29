@@ -151,7 +151,7 @@ const providerStatuses = (checkedAt: string): HostConfigStreamEvent => ({
 });
 const encodeEvent = (event: HostConfigStreamEvent): unknown =>
   event.type === "providerStatuses"
-    ? { ...event, payload: { providers: event.payload.providers.map(encodeProvider) } }
+    ? { ...event, payload: { providers: event.payload.providers.map((provider) => encodeProvider(provider)) } }
     : event;
 
 const makeFactory = Effect.fn("TestRpcSessionFactory.make")(function* (

@@ -22,14 +22,12 @@ import {
 } from "./hostWire.ts";
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
-/** Each answer read from its JSON, as the client's `HttpClient` and `RpcSerialization` read it. */
-const fromJson = <S extends Schema.Top>(schema: S) =>
-  Schema.decodeUnknownSync(Schema.toCodecJson(schema));
-const decodeDescriptor = fromJson(HostEnvironmentDescriptor);
-const decodeTicket = fromJson(AuthWebSocketTicketResult);
-const decodeRefusal = fromJson(EnvironmentAuthInvalidBody);
-const decodeConfigEvent = fromJson(HostConfigStreamEvent);
-const decodeProbe = fromJson(WsServerProbeRpc.successSchema);
+// Each answer is read from its JSON, as the client's `HttpClient` and `RpcSerialization` read it.
+const decodeDescriptor = Schema.decodeUnknownSync(Schema.toCodecJson(HostEnvironmentDescriptor));
+const decodeTicket = Schema.decodeUnknownSync(Schema.toCodecJson(AuthWebSocketTicketResult));
+const decodeRefusal = Schema.decodeUnknownSync(Schema.toCodecJson(EnvironmentAuthInvalidBody));
+const decodeConfigEvent = Schema.decodeUnknownSync(Schema.toCodecJson(HostConfigStreamEvent));
+const decodeProbe = Schema.decodeUnknownSync(Schema.toCodecJson(WsServerProbeRpc.successSchema));
 
 interface RpcAnswer {
   readonly _tag: string;
@@ -40,19 +38,20 @@ interface RpcAnswer {
 
 /**
  * A raw socket to the host, as RpcClient's JSON serialization speaks it: requests out, each
- * answer collected by request id, until `until` holds.
+ * answer collected, until `until` holds. Plain promises, as a page's script would use the socket.
  */
-const askOverSocket = (
+function askOverSocket(
   socketUrl: string,
   requests: ReadonlyArray<{ readonly id: string; readonly tag: string; readonly payload: unknown }>,
   until: (answers: ReadonlyArray<RpcAnswer>) => boolean,
-) =>
-  Effect.callback<ReadonlyArray<RpcAnswer>, Error>((resume) => {
+): Promise<ReadonlyArray<RpcAnswer>> {
+  return new Promise((resolve, reject) => {
     const answers: RpcAnswer[] = [];
     const socket = new WebSocket(socketUrl);
+    // @effect-diagnostics-next-line globalTimers:off - a page's socket script, with no Effect in it.
     const timer = setTimeout(() => {
       socket.close();
-      resume(Effect.fail(new Error(`No answer in time: ${JSON.stringify(answers)}`)));
+      reject(new Error(`No answer in time: ${JSON.stringify(answers)}`));
     }, 30_000);
     socket.addEventListener("open", () => {
       for (const request of requests) {
@@ -69,18 +68,26 @@ const askOverSocket = (
       if (until(answers)) {
         clearTimeout(timer);
         socket.close();
-        resume(Effect.succeed(answers));
+        resolve(answers);
       }
     });
     socket.addEventListener("error", () => {
       clearTimeout(timer);
-      resume(Effect.fail(new Error("The socket failed.")));
-    });
-    return Effect.sync(() => {
-      clearTimeout(timer);
-      socket.close();
+      reject(new Error("The socket failed."));
     });
   });
+}
+
+/** A request to the host's HTTP routes, its status and its JSON body. */
+async function fetchJson(
+  httpBaseUrl: string,
+  path: string,
+  init?: RequestInit,
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  // @effect-diagnostics-next-line globalFetch:off - a page's request to the host, with no Effect in it.
+  const response = await fetch(new URL(path, httpBaseUrl), init);
+  return { status: response.status, body: (await response.json()) as unknown };
+}
 
 describe("the host's answers, read with hostWire's schemas", () => {
   it.live(
@@ -89,21 +96,18 @@ describe("the host's answers, read with hostWire's schemas", () => {
       Effect.gen(function* () {
         const sessionId = "session-sprocket-host-wire";
         const host = yield* startReplayHost(sessionId);
-        const fetchJson = (path: string, init?: RequestInit) =>
-          Effect.promise(async () => {
-            const response = await fetch(new URL(path, host.httpBaseUrl), init);
-            return { status: response.status, body: (await response.json()) as unknown };
-          });
+        const ask = (path: string, init?: RequestInit) =>
+          Effect.promise(() => fetchJson(host.httpBaseUrl, path, init));
 
         // Its descriptor, asked with no pass.
-        const descriptor = yield* fetchJson("/.well-known/t3/environment");
+        const descriptor = yield* ask("/.well-known/t3/environment");
         expect(descriptor.status).toBe(200);
         const read = decodeDescriptor(descriptor.body);
         expect(read.environmentId).toBe(sessionId);
         expect(read.orchestrationProtocolVersion ?? 1).toBe(ORCHESTRATION_PROTOCOL_VERSION);
 
         // A wrong pass: a 401 whose body is t3's refusal.
-        const refused = yield* fetchJson("/api/auth/websocket-ticket/rpc", {
+        const refused = yield* ask("/api/auth/websocket-ticket/rpc", {
           method: "POST",
           headers: { authorization: "Bearer not-the-pass" },
         });
@@ -114,7 +118,7 @@ describe("the host's answers, read with hostWire's schemas", () => {
         });
 
         // Its pass: a ticket for one socket.
-        const issued = yield* fetchJson("/api/auth/websocket-ticket/rpc", {
+        const issued = yield* ask("/api/auth/websocket-ticket/rpc", {
           method: "POST",
           headers: { authorization: `Bearer ${host.pass}` },
         });
@@ -130,7 +134,7 @@ describe("the host's answers, read with hostWire's schemas", () => {
           ORCHESTRATION_PROTOCOL_QUERY_PARAM,
           String(ORCHESTRATION_PROTOCOL_VERSION),
         );
-        const answers = yield* askOverSocket(
+        const answers = yield* Effect.promise(() => askOverSocket(
           socketUrl.toString(),
           [
             {
@@ -143,7 +147,7 @@ describe("the host's answers, read with hostWire's schemas", () => {
           (received) =>
             received.some((answer) => answer.requestId === "1" && answer._tag === "Chunk") &&
             received.some((answer) => answer.requestId === "2" && answer._tag === "Exit"),
-        );
+        ));
 
         const configChunk = answers.find(
           (answer) => answer.requestId === "1" && answer._tag === "Chunk",
