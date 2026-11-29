@@ -85,7 +85,10 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   its `src/testing/replayHost.ts` imports `machine.ts` (`writeFakeClis`,
   `readCalls`, `cliVariablesIn`, `homeVariables`, `pathWith`) and spawns
   `replaySession.ts` with node (`simple full-access session --dev --session-id
-  … --harness claude --port 0`, signing in with the `dev-pass` it prints), and
+  … --harness claude --port 0`, signing in with the `dev-pass` it prints;
+  with `CONSOLA_TEST_RECORD_FILE=<file>`, which `replaySession.ts` reads, the
+  session's thread is kept in that file as it closes, as an ended session's
+  whole record made by `conversationRecord.ts`' `keptRecord`), and
   its `src/conversation.test.ts` imports `replay.ts` (`loadReplay`). Its
   typecheck reads these modules too. Run
   `pnpm --filter @consola/conversation-client test` after changing any of
@@ -358,6 +361,9 @@ port does not close an idle chat.
   `onPassExpired` and reconnects with the pass it answers
   (`AgentChat.passExpiry.browser.test.tsx`; `rpcServer.test.ts` "closes a
   connection it let in with 4401 when its pass expires").
+  `@consola/conversation-client` gets there first: it renews its pass before
+  the `exp` and opens a socket with the new one in the old one's place
+  (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there: `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
   `orchestration.subscribeCommandOutput` (the thread),

@@ -46,6 +46,10 @@
       "types": "./src/state/composerDispatch.ts",
       "import": "./src/state/composerDispatch.ts"
     },
+    "./state/conversation": {
+      "types": "./src/state/conversation.ts",
+      "import": "./src/state/conversation.ts"
+    },
     "./state/mcp-apps": {
       "types": "./src/state/mcpApps.ts",
       "import": "./src/state/mcpApps.ts"
@@ -137,6 +141,7 @@
   },
   "devDependencies": {
     "@consola/host": "workspace:*",
+    "@consola/session-gateway": "workspace:*",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "typescript": "^5.9.3",

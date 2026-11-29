@@ -9,11 +9,14 @@ Paths below are relative to `packages/conversation-client`.
 
 A conversation's headless client: no React, no socket of its own, nothing a
 browser cannot load. It connects to one session's host over the transport the
-app hands in, signs in with a pass, keeps the connection up (reconnects with
+app hands in, signs in with a pass it renews before it runs out, keeps the
+connection up (reconnects with
 backoff, probes a live socket instead of replacing it), follows the session's
 thread from the last sequence it applied, sends the thread's commands with a
-`commandId` and resends a message by it after a lost socket, and holds the
-presentation helpers and the MCP app host a view draws with. The desktop's
+`commandId` and resends a message by it after a lost socket, reads a session
+that has ended from the record Consola keeps of it (and switches a live one to
+it), and holds the presentation helpers and the MCP app host a view draws
+with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
@@ -36,10 +39,14 @@ There is no root export; import the narrowest subpath, as in t3.
   label, whether the host runs beside the client), the supervisor
   (`EnvironmentSupervisor`, its `state` and `session` as `SubscriptionRef`s,
   `connect`, `disconnect`, `retryNow`), the driver seam it reaches its host
-  through (`ConnectionDriver`: one attempt's lease, and a check of a quiet
-  socket's host), the WebSocket driver (`HostConnection.layerWebSocket`, below),
-  `Connectivity` and `Wakeups` with layers for an app that reports neither
-  (`layerUnknown`, `layerNone`), and the connection's errors.
+  through (`ConnectionDriver`: one attempt's lease, which may end when its
+  credential is renewed, and a check of a quiet socket's host), the WebSocket
+  driver (`HostConnection.layerWebSocket`, below), the address rules
+  (`readHostAddress`, `isLoopbackHost`), the pass's provider type and timing
+  (`PassProvider`, `passLifetimeMs`, `renewalTimeMs`,
+  `RENEW_BEFORE_EXPIRY_MS`), `Connectivity` and `Wakeups` with layers for an
+  app that reports neither (`layerUnknown`, `layerNone`), and the connection's
+  errors.
 - `./authorization`: the host's routes before the socket (its descriptor, a
   socket ticket for a bearer pass, the socket URL a ticket opens).
 - `./rpc`: the session (`RpcSession`, `RpcSessionFactory`), requests and
@@ -48,8 +55,14 @@ There is no root export; import the narrowest subpath, as in t3.
   (`hostWire.ts`: `ConversationRpcGroup`, `HostConfig`, the ticket's shapes).
 - `./state/thread`: `followThread`, a thread followed on every session from
   its last sequence; `./state/thread-stream`, t3's reducer of a thread's
-  stream (`applyThreadStreamItem`), which a stored record can be read with
-  too (42.27).
+  stream (`applyThreadStreamItem`), which a stored record is folded with
+  too.
+- `./state/conversation`: a conversation from either source, the host or its
+  stored record (`openLiveConversation`, `openStoredConversation`, below), the
+  port it reads the record through (`ConversationRecordSource`, answering
+  `ConversationRecordAnswer`), its errors (`ConversationRecordReadError`,
+  `ConversationEndedError`), `foldConversationRecord` and the switch's rule
+  (`withSealedRecord`).
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`.
@@ -81,23 +94,60 @@ The app provides the machine: `Socket.WebSocketConstructor` (a page's
 `fetch`), `SecureRandom` (a command's id), and the runtime's clock. The
 client itself names none of them (the boundary, below).
 
-`HostConnection.layerWebSocket({ httpBaseUrl, pass })` is the driver for a
-host at an address: only the address's origin is kept, so a gateway's
-per-session address and a sandbox's own both work. Each attempt reads the
-host's descriptor with no pass (`GET /.well-known/t3/environment`: a host that
-serves another session, or another orchestration protocol, is refused before
-any pass is sent), asks for a socket ticket with the pass (`POST
-/api/auth/websocket-ticket/rpc`, `Authorization: Bearer`), and opens `/ws`
-with the ticket alone (`wsTicket`), the orchestration protocol and the
-frame-parts flag. `pass` is an effect read again at every attempt, so a
-reconnect asks for a fresh one; a refused ticket (`401`) is a blocked
-connection, which waits, with no attempt of its own, until `retryNow`, a
-wake-up (`Wakeups`) or a network change (`Connectivity`). The pass travels
-only in that header. Neither the descriptor's label nor its id reaches
-Consola's sentences (both are the host's to choose): a sentence names the host
-by the target's label. Renewing a pass before it runs out is 42.25 (CON-193);
-a `MessagePort` transport for the desktop is 42.26 (CON-194), another
-`ConnectionDriver` whose `checkHost` answers `unchecked`.
+`HostConnection.layerWebSocket({ httpBaseUrl, gateway, pass })` is the driver
+for a host at an address, the session gateway's for the session (cloud-web's
+case, `gateway: true`) or a sandbox's own:
+
+- **The address** is checked before anything is sent (`connection/address.ts`):
+  an origin over `https:`, or `http:` on loopback alone (`localhost` and every
+  `*.localhost` name, `127.0.0.0/8`, `[::1]`), since the pass travels as a
+  request header and plain HTTP elsewhere would carry it in clear. An address
+  with a path, a query, a fragment or user info, and a socket's `ws:` or `wss:`
+  one, is refused rather than cut down. With `gateway`, the host name's first
+  label must be the target's session id, a dash and a 20-hex tag, under at
+  least one more label, as the gateway reads it (its `domain/sessionHost.ts`);
+  whether the tag is the API's is the gateway's to say. A refusal is a blocked
+  connection (`configuration`) that asks the app for no pass, and its sentence
+  names the host by its label, never the address, which may carry a
+  credential.
+- **Each attempt** reads the host's descriptor with no pass (`GET
+  /.well-known/t3/environment`: a host that serves another session, or another
+  orchestration protocol, is refused before any pass is sent), asks for a
+  socket ticket with the pass (`POST /api/auth/websocket-ticket/rpc`,
+  `Authorization: Bearer`), and opens `/ws` with the ticket alone (`wsTicket`),
+  the orchestration protocol and the frame-parts flag.
+- **The pass** (`connection/pass.ts`) comes from `pass`, the app's provider, an
+  effect that fetches a fresh one (cloud-web: cloud-api's pass route; its
+  failure is the attempt's, transient or blocked as the app words it). The
+  client holds it in memory, as a `Redacted` value, and asks again only when
+  it is due for renewal or refused. Its renewal is timed by its own claims,
+  `exp - iat` (both the signer's clock, so a page whose clock is off renews on
+  time), counted from when the provider answered: `RENEW_BEFORE_EXPIRY_MS` (30
+  s) before it runs out, or a quarter of its life for a pass under two
+  minutes. Once the new pass is in hand the lease's `renewed` ends, and the
+  supervisor replaces the session with one opened on it, as it replaces a
+  silent socket (at once, no failure, the retry ladder reset), before the host
+  would close the old one at its pass's `exp` (`4401`); the thread follows on
+  from its last sequence. A renewal that fails (logged, with no pass) or hands
+  back the same pass leaves the socket to the host, and the reconnect asks
+  again. A pass whose `iat` and `exp` cannot be read is kept until refused.
+- **A refused ticket** (`401`) asks the provider once more, in the same
+  attempt, and tries the ticket again with its answer; a second refusal, or the
+  same pass handed back, is a blocked connection, which waits, with no attempt
+  of its own, until `retryNow`, a wake-up (`Wakeups`) or a network change
+  (`Connectivity`), and then asks the provider again (a refused pass is never
+  reused).
+- **Where the pass goes:** only into the ticket request's `Authorization`
+  header. It is in no URL, log line, error, span attribute or storage; the
+  ticket request runs with `authorization` among `Headers.CurrentRedactedNames`
+  whatever the app's list says, so an app that traces request headers sees
+  `<redacted>`.
+
+Neither the descriptor's label nor its id reaches Consola's sentences (both
+are the host's to choose): a sentence names the host by the target's label. A
+`MessagePort` transport for the desktop is 42.26 (CON-194), another
+`ConnectionDriver` with no pass, no `renewed`, and a `checkHost` that answers
+`unchecked`.
 
 The session is t3's (`rpc/session.ts`): ready once the host's config
 subscription sends its first snapshot, ended when that subscription ends,
@@ -122,6 +172,80 @@ kept) until the next session subscribes again. A host serves
 its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
+
+## A live session, then its record
+
+A cloud session is live while its sandbox runs, and readable afterwards from
+the record cloud-api keeps (`packages/conversation/AGENTS.md` and
+`apps/cloud-api/AGENTS.md`, "An ended session's record"). A view should not
+care which, so `state/conversation.ts` (42.27, CON-195) gives it one
+`Conversation` either way: a `state` (`ConversationState`) whose `stream` is
+the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
+
+- **Two ways in.** `openLiveConversation(threadId, { source })` follows the
+  session on the supervisor's sessions (`followThread`), and the projection is
+  the host's. `openStoredConversation(threadId, { source, endedAt })` has no
+  host and no pass: it reads the record alone.
+- **The record comes through a port.** `source.read` is the app's own call to
+  the record route (cloud-web's typed client for `getCloudSessionRecord`),
+  answering `ConversationRecordAnswer`, which is the route's
+  `CloudSessionRecord` (`none`, `copying`, `sealed`, `unreadable`) with the
+  record left unread (`record: unknown`). So the client never names
+  cloud-api, and the app hands its typed client's answer in as it is: a change
+  to the route's answer the port does not take fails the app's typecheck. A
+  read that gets no answer fails with `ConversationRecordReadError`, in the
+  app's words; a defect is shown as the client's own sentence, never its text.
+- **When it is read.** Never while the session runs. The app says the session
+  ended (`ended`, once its session poll reads it ended; without that call the
+  record is never read); from then on the conversation takes no command, its
+  supervisor disconnects (there is no host left: no attempt is made, so no
+  pass is asked for), and the record is read at once, then every `interval`
+  (5 s, `RECORD_READ_INTERVAL`) while it answers `none` or `copying`, until
+  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can stay so
+  for good (no batch was ever kept, or the runner never said `hello` again),
+  so past the grace the reads stop and the record is `never-kept`; a read that
+  keeps failing then is `unavailable`. A read that takes longer than
+  `readTimeout` (30 s, `RECORD_READ_TIMEOUT`) fails, so a stalled request
+  holds neither the reads past the grace nor a person's Retry
+  (`readRecordNow`, which reads again at once). A `sealed` or `unreadable`
+  answer never changes, and is read once.
+- **The grace is on the client's clock.** A browser's clock can be minutes off
+  the server's, so it is never compared with a time cloud-api wrote. For a
+  live conversation it runs from the moment of `ended`. A stored one has only
+  the server's `endedAt`, so it runs from that, but never from later than the
+  client's now (`min(endedAt, now)`): a clock behind the server's never
+  stretches the reads, and one ahead of it shortens them by the difference,
+  so a page opened long after the end reads once.
+- **The switch.** A sealed record is read with `conversation`'s
+  `readConversationRecord` (which never throws), checked to be this thread's,
+  and folded as the stream a client joining at the thread's creation would
+  have read (`conversationRecordStream`), with the reducer the live stream is
+  folded with (`foldConversationRecord`). It replaces what was seen live
+  (`withSealedRecord`) once it holds at least as much (its last sequence is at
+  least the live one's), which a whole record of a session followed to its end
+  always does. The projection is then the same when the live view held the
+  whole thread (`conversation.test.ts`); a page that joined a long thread
+  mid-way holds a window of it (`partial`, a `historyCursor` to older turns),
+  and the record holds all of it, so at the switch the older turns appear and
+  there is no older history left to load. A record's events are always its
+  thread's first, so a cut-off record that holds less leaves what was seen in
+  place (`projectionFrom` says which is shown). A fold that throws on what the
+  host wrote makes the record `unreadable`, never the page.
+- **Never an empty conversation.** `record` says where the record stands:
+  `not-read` (live), `waiting` (its last answer, and the last read's error),
+  `never-kept` (`none` or `copying` past the grace), `unavailable`,
+  `unreadable` (by `consola`, the route's reason, or by the `reader`, which
+  names the field), or `sealed`, with `cutOff` (`copy-fell-behind`,
+  `too-large`, `unfinished`, or null for a whole record), `sealedBy`,
+  `refusal`, its times, the app documents it names, and the ones left out
+  (`droppedAppDocuments`, each `by` the `sealer`, at its place among the
+  documents the copy named, or this client's `reader`, at its place in the
+  record). The words a page shows for each are the app's (CON-200).
+- **No command once ended.** `command(effect)` runs one of `./operations`'
+  commands on the session's host while the conversation is `live`, and
+  otherwise fails with `ConversationEndedError` ("This session has ended: its
+  conversation can be read, but it takes no more messages.") and sends
+  nothing. Views send every command through it.
 
 ## Where each file came from
 
@@ -156,13 +280,20 @@ fork drops or what a browser bundle may not hold:
   does not store) and `state/mcpApps.ts` (effects, not atoms).
 - **New:** `connection/driver.ts` (the seam, from t3's driver's interface),
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
-  path), `connection/errors.ts` (the few t3's errors the path names),
+  path), `connection/address.ts` and `connection/pass.ts` (42.25, Consola's:
+  the address rules and the pass's keeper), `connection/errors.ts` (the few
+  t3's errors the path names),
   `rpc/hostWire.ts`, `state/thread.ts` (the follower, from t3's
-  `state/threads.ts`' `followThread`), `state/threadPullRequestLink.ts` (a
+  `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
+  session, then its record; Consola's own, 42.27), `state/threadPullRequestLink.ts` (a
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `rpc/hostWire.test.ts` (the host's own
+  host's replay session, below), `state/conversation.test.ts` (a stored
+  record's every state, on the test clock), `gateway.test.ts` (through the session
+  gateway, below), `connection/host.test.ts`, `connection/pass.test.ts` and
+  `connection/address.test.ts` (the driver's pass and address, on the test
+  clock, with `testing/fakePass.ts`), `rpc/hostWire.test.ts` (the host's own
   answers read with `hostWire.ts`'s schemas), `i18n.test.ts`,
   `boundary.test.ts`. The cut-down files keep t3's tests for what they keep
   (`connection/supervisor.test.ts`, `rpc/session.test.ts`,
@@ -216,7 +347,8 @@ fork drops or what a browser bundle may not hold:
   entry), `@consola/harness-core`'s root, `client`, `modelShortName` and
   `shared/…`, each harness's `client` and `settings`, and the modules of
   `effect` in `EFFECT_MODULES` (of `Socket`, `SecureRandom`, `DateTime`,
-  `HttpClient`, `RpcClient` and `RpcSerialization`, only the members listed):
+  `HttpClient`, `Headers`, `RpcClient` and `RpcSerialization`, only the
+  members listed):
   no `@t3tools/*`, no other `@consola/*`, no `server/` or `testing` entry, no
   Node builtin, no SDK;
 - it names no global that reaches the machine (`MACHINE_GLOBALS`: the list
@@ -233,7 +365,8 @@ fork drops or what a browser bundle may not hold:
   and `effect` alone.
 
 Tests (and `src/testing/`) may reach the machine and import the package's
-`devDependencies` (`@consola/host`, whose replay session they start), never
+`devDependencies` (`@consola/host`, whose replay session they start, and
+`@consola/session-gateway`, whose gateway `gateway.test.ts` runs), never
 `@t3tools/*`.
 
 `@consola/agent-ui`'s build guard (`build/bundleGuards.ts`) lets this package
@@ -254,8 +387,45 @@ replaying t3's recorded Claude `simple` fixture, on a machine of its own),
 signs in with the pass it prints, probes the session, sends the fixture's
 message, follows the thread to its end, then drops the socket (the thread says
 `reconnecting`) and follows the thread on the next one from its last sequence;
-a second case signs in with a wrong pass, sees the connection blocked, and
-connects once a retry brings the right one. `rpc/hostWire.test.ts` asks a
+a second case is handed a wrong pass twice, sees the connection blocked, and
+connects once a retry brings the right one; a third is handed a wrong pass
+and then the right one, and connects without parking. A fourth follows a session live
+to its end (`openLiveConversation`; each of the fixture's last events, the
+title and the provider thread gone idle, seen arriving), stops its host, which keeps the session's
+thread as an ended session's whole record as it stops (`startReplayHost`'s
+`keepRecord`: `CONSOLA_TEST_RECORD_FILE`, read by the host's
+`testing/replaySession.ts`, the record made by its `testing/conversationRecord.ts`'
+`keptRecord`), sees the supervisor try the host again, says the session ended,
+sees the supervisor let the host go and ask for no pass in the seconds after,
+sees a message refused, and reads the
+record through a played route (`copying` until the host has kept it, then
+`sealed`): once the conversation has switched, its projection is the one seen
+live, in the wire's JSON and at the same sequence, and so is a conversation
+opened from the record alone. Until the session host prints its record
+(42.23, CON-191), that record is the host's stored events sealed by the test,
+as the host's own record tests make it. `gateway.test.ts` is a
+cloud session's path: the session gateway's own code (`startGateway`, its test
+API standing in for cloud-api's gateway routes) in front of a replay host
+that takes passes signed by a key the test makes (`startReplayHost`'s
+`passPublicKeyFile`, no `--dev`), reached at the gateway's address for the
+session (`http://<id>-<tag>.sessions.localhost:<port>`, so it runs only where
+`*.localhost` resolves to loopback, and says so otherwise) with a provider of
+eight-second passes; one thread is followed across three renewals with no
+failure or backoff, nothing lost or repeated, and no pass in either side's
+logs. `connection/host.test.ts` runs the driver under the supervisor against
+a fake host on the test clock: renewal timing, a refused ticket asked again
+once, parking, every refused address, and no pass in any error, log line or
+span (with an app that traces every header and redacts none).
+`state/conversation.test.ts` holds the
+switch's rule (a record that holds what was seen, or more, replaces it; one
+cut off shorter does not), and plays the
+route on Effect's test clock: a live conversation over a supervisor that never
+connects (a command runs while live; `ended` disconnects once, and the grace
+runs from it wherever the clock is), the reads while a record is not sealed,
+the stop past the grace, a server end ahead of the client's clock, a failed,
+a dying and a stalled read (a Retry asked meanwhile reads at once), Consola's and the reader's
+refusals, every cut-off reason, a record cut off before any event, and the app
+documents its sealer and its reader left out. `rpc/hostWire.test.ts` asks a
 replay host for its descriptor, a ticket (with its pass and with a wrong one),
 its config and its probe, and decodes each answer with `hostWire.ts`'s
 schemas, so the wire the client declares for itself cannot drift from the
