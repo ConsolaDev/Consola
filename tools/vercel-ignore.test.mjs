@@ -45,12 +45,18 @@ test('the real .vercelignore names the website, the renderer it bundles and this
     'apps/website/demo',
     'apps/desktop/src/renderer',
     'apps/desktop/src/shared',
+    // The demo's conversation pane, built from these packages' source.
+    'packages/conversation/src',
+    'packages/conversation-client/src',
+    'packages/conversation-ui/src',
+    'packages/harness-core/src',
     'tools/vercel-ignore.mjs',
   ]) {
     assert.ok(inputs.includes(input), `${input} is an input`);
   }
   assert.ok(!inputs.includes('apps'));
   assert.ok(!inputs.includes('apps/desktop/src'));
+  assert.ok(!inputs.includes('packages'));
 });
 
 test("a preview's inputs are the website's uploaded files and the deployment's configuration", () => {

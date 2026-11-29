@@ -34,3 +34,25 @@
 !apps/desktop/src/renderer/**
 !apps/desktop/src/shared
 !apps/desktop/src/shared/**
+# The demo's conversation pane (the renderer's lazy ConversationPane chunk) is built from these
+# packages' source. The renderer's connection to the machine host is replaced by the demo's
+# stand-in, so nothing only it imports is needed. Their tsconfig.json files stay behind: each
+# extends t3's base under vendor/t3code, a folder pnpm would then take for a project with no
+# package.json. Vite compiles the source with esbuild's defaults, which those settings match.
+!packages
+!packages/conversation
+!packages/conversation/package.json
+!packages/conversation/src
+!packages/conversation/src/**
+!packages/conversation-client
+!packages/conversation-client/package.json
+!packages/conversation-client/src
+!packages/conversation-client/src/**
+!packages/conversation-ui
+!packages/conversation-ui/package.json
+!packages/conversation-ui/src
+!packages/conversation-ui/src/**
+!packages/harness-core
+!packages/harness-core/package.json
+!packages/harness-core/src
+!packages/harness-core/src/**
