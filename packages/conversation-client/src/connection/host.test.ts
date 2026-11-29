@@ -226,6 +226,24 @@ describe("the WebSocket driver's pass", () => {
     }),
   );
 
+  it.effect("replaces a session no more often than every five seconds, however short its passes", () =>
+    Effect.gen(function* () {
+      const host = makeFakeHost();
+      const issued = yield* Ref.make<Array<string>>([]);
+      yield* Effect.gen(function* () {
+        yield* stateWhere((state) => state.phase === "connected");
+        // Passes of one second would be renewed every 750 ms: 80 sessions in a minute.
+        for (let second = 0; second < 60; second++) yield* TestClock.adjust("1 second");
+        yield* stateWhere((state) => state.phase === "connected");
+      }).pipe(
+        Effect.provide(clientLayer(host, { pass: fakePassProvider(issued, 1) })),
+        Effect.scoped,
+      );
+      expect(host.sessions.length).toBeGreaterThanOrEqual(12);
+      expect(host.sessions.length).toBeLessThanOrEqual(13);
+    }),
+  );
+
   it.effect("asks the app once more when the host refuses a ticket, and connects on its answer", () =>
     Effect.gen(function* () {
       const host = makeFakeHost();
