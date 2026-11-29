@@ -72,7 +72,7 @@ import {
   toolValue,
 } from '../core/agentRunTools.ts';
 import type { ToolAnswer, ToolCall, ToolListing } from '../core/agentRunTools.ts';
-import { hostCommandId, hostMessageId } from '../core/commandPolicy.ts';
+import { hostCommandId, hostMessageId } from '../../core/commandPolicy.ts';
 
 /** How long a model a run names may wait for the provider to list its models. */
 const MODELS_WAIT = Duration.seconds(15);

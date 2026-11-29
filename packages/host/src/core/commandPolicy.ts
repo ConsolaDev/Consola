@@ -15,8 +15,8 @@ export function decideCommand(type: string): 'run' | 'not-offered' {
 
 /**
  * The prefix of every command and message id an agent run's host dispatches itself
- * (`runtime/agentRun.ts`): its prompt, its reports, a person's follow-up, and its dispatched
- * agents' threads, briefs, follow-ups and cancels. t3 runs a command id once, whatever thread it
+ * (`session/runtime/agentRun.ts`): its prompt, its reports, a person's follow-up, and its
+ * dispatched agents' threads, briefs, follow-ups and cancels. t3 runs a command id once, whatever thread it
  * names, so a client that took one of these ids first would make the host's own command read as
  * already run, or as a conflict. t3's client makes its ids from UUIDs, so it never names one.
  */
