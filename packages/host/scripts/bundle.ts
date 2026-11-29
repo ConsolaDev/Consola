@@ -1,16 +1,25 @@
 // @effect-diagnostics nodeBuiltinImport:off - A build script: it reads the source tree and writes the bundle.
 /**
- * Builds the host as the `consola-session` sandbox template runs it (`sandbox-template/`), for
- * Node 26, from the repository root:
+ * Builds the session host as the `consola-session` sandbox template runs it (`sandbox-template/`),
+ * for Node 26, from the repository root:
  *
  *   pnpm --filter @consola/host bundle
  *
- * - `dist/consola-host.mjs`: the host, one ESM file from the bin (`src/main.ts`), which listens for
- *   SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
- * - `dist/claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
+ * It writes the session host's bundle, `dist/session/`, the folder whose two files the template
+ * copies into `/opt/consola`:
+ *
+ * - `consola-host.mjs`: the session host, one ESM file from its own entry (`src/session/main.ts`),
+ *   which listens for SIGTERM and SIGINT before it loads the program (`AGENTS.md`, "Signals").
+ * - `claude-history-worker.mjs`: Claude's history worker (`@consola/harness-claude`'s
  *   `src/server/claude-history-worker.ts`), which Claude's adapter runs as a process of its own,
  *   from beside the file it runs in (`./claude-history-worker.mjs`), to read a Claude conversation
  *   it resumes.
+ * - `consola-host.meta.json`: esbuild's metafile, what went into each (`bundle.test.ts` reads it).
+ *
+ * Of the host's own code it holds the shared core (`src/core/`, `src/runtime/`, `src/adapters/`)
+ * and the session program (`src/session/`), and nothing else: no machine program (`src/machine/`,
+ * which has an entry and a bundle of its own), no test kit (`src/testing/`) and no test. The build
+ * fails on any other file of the host's `src/` in what it wrote, naming it (`SESSION_HOST_CODE`).
  *
  * Each holds everything it runs but Node's own modules, so the two run from a folder of their own
  * (`/opt/consola` in the template), with these exceptions:
@@ -38,10 +47,12 @@ import { join, relative } from 'node:path';
 import * as esbuild from 'esbuild';
 
 const PACKAGE = join(import.meta.dirname, '..');
-const DIST = join(PACKAGE, 'dist');
+/** The session host's bundle: the folder the template's two files come from. */
+const DIST = join(PACKAGE, 'dist', 'session');
 /** Each file written, by name, from its entry. */
 const ENTRIES: Readonly<Record<string, string>> = {
-  'consola-host': join(PACKAGE, 'src', 'main.ts'),
+  // The session host's own entry: no other program's is in this bundle.
+  'consola-host': join(PACKAGE, 'src', 'session', 'main.ts'),
   // Claude's worker, a file of its package (not an entry point: nothing imports it).
   'claude-history-worker': join(
     PACKAGE,
@@ -60,6 +71,14 @@ const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 
 /** What the bundle may never hold. */
 const CURSOR_SDK = '@cursor/sdk';
+
+/**
+ * The folders of the host's own `src/` the session host is built from, as the metafile names them:
+ * the shared core and the session program. Any other file of `src/` (the machine program's, the
+ * test kit's, a test) means something reaches it, and the build fails.
+ */
+const SESSION_HOST_CODE = ['src/core/', 'src/runtime/', 'src/adapters/', 'src/session/'];
+const TEST_FILE = /\.test\.ts$/;
 
 /** Cursor's harness, which no harness of the host's is: nothing bundled may import it. */
 const CURSOR_HARNESS = /^@consola\/harness-cursor(?:\/.*)?$/;
@@ -114,6 +133,18 @@ const built = await esbuild.build({
   metafile: true,
 });
 writeFileSync(METAFILE, JSON.stringify(built.metafile));
+
+// Of the host's own code, the shared core and the session program alone.
+const strays = Object.keys(built.metafile.inputs).filter(
+  (input) =>
+    input.startsWith('src/') &&
+    (!SESSION_HOST_CODE.some((folder) => input.startsWith(folder)) || TEST_FILE.test(input)),
+);
+if (strays.length > 0) {
+  throw new Error(
+    `The session host's bundle holds code that is neither the session program's nor the shared core's (${strays.join(', ')}): find what reaches it, and cut it.`,
+  );
+}
 
 for (const name of Object.keys(ENTRIES)) {
   const file = join(DIST, `${name}.mjs`);

@@ -31,7 +31,7 @@ export interface SessionServerOptions {
   /** The cell's Ed25519 public key, as an SPKI PEM, that every pass is signed by. */
   readonly publicKeyPem: string;
   /**
-   * A `--dev` host (`bin.ts`): its key pair is its own, and it takes the long pass it signed with
+   * A `--dev` host (`session/bin.ts`): its key pair is its own, and it takes the long pass it signed with
    * it (`PassLifetime` `dev`). Only on loopback: `listenSessionHost` refuses one bound anywhere
    * else.
    */
@@ -99,7 +99,7 @@ export const listenSessionHost = (
   options: SessionServerOptions,
 ): Effect.Effect<HostListening, HostListenError | PassKeyInvalid, Scope.Scope> =>
   Effect.gen(function* () {
-    // A dev host's long pass never reaches a public address (`bin.ts` refuses the flags first).
+    // A dev host's long pass never reaches a public address (`session/bin.ts` refuses the flags first).
     if (options.dev === true && !isLoopback(options.host)) {
       return yield* Effect.die(
         new Error(`A --dev host listens only on loopback, not on ${options.host}.`),
