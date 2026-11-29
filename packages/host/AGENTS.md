@@ -1457,8 +1457,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
   folder, so a second session in a folder joins the project the first filed. Titles go to the
   folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
-  session's instance there. **Until the orchestration takes a title model per thread** (a
-  follow-up), a session in a folder whose project titles on another instance (another account,
+  session's instance there. **Until the orchestration takes a title model per thread**
+  (CON-235), a session in a folder whose project titles on another instance (another account,
   maybe another vendor) asks no one for a title: the handle sends its first message without its
   seed and sets the seed as the thread's title itself (`thread.metadata.update` under the host's
   own id), so t3 starts no title generation and the thread keeps the title its first message
@@ -1489,9 +1489,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
   Building the composition composes Codex's installation service, which runs `codex --version`
   from the `PATH` once as the machine host starts, whether or not a Codex harness is configured
-  (a lazy one is a follow-up). Everything in "What `open` does" and "What a turn does on the
+  (a lazy one is CON-236). Everything in "What `open` does" and "What a turn does on the
   person's machine" holds for each session.
-- **Folder trust (42.35, CON-203) is not enforced yet.** Decided: a conversation loads the
+- **Folder trust (42.35, CON-203) is not enforced yet** (CON-234, before CON-205). Decided: a conversation loads the
   folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
   trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
   conversation waits for it; one rule for every harness; a session with a tool policy loads

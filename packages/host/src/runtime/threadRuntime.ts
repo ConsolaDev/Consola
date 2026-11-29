@@ -630,8 +630,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   // Titles go to the folder's project (`OpenPolicy.titles` `project`), which titles on the
   // instance of the first session that filed it: a session there on another instance (another
   // account, maybe another vendor) would have its first message titled on that one. Until the
-  // orchestration takes a title model per thread, such a session asks no one for a title: its
-  // thread keeps the one its first message seeds, as where a harness has no title generation.
+  // orchestration takes a title model per thread (CON-235), such a session asks no one for a
+  // title: its thread keeps the one its first message seeds, as where a harness has no title
+  // generation.
   const titlesElsewhere = settings.getSettings.pipe(
     Effect.map((now) => {
       if (policy.titles !== 'project') return false;
