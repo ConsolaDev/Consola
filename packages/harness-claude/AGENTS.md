@@ -55,7 +55,10 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   Claude Code 2.1.332; `ClaudeCapabilitiesProbe.test.ts` checks it with a
   stand-in CLI), and the adapter's and driver's own reads of settings
   (`claudeResolvedSettingSources`: mode availability, the subagent cache TTL,
-  model routes) read those alone. The machine host sets `["user"]` on an
+  model routes; the settings files a turn's env overrides are read from,
+  `settingsFilesByPrecedence`; and the skills the composer lists,
+  `discoverClaudeSkills`, none of the folder's on an instance that loads
+  neither `project` nor `local`) read those alone. The machine host sets `["user"]` on an
   instance for folders the person said no to, which then loads nothing from
   the folder (`packages/host/AGENTS.md`, "Folder trust").
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no

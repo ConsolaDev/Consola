@@ -854,16 +854,26 @@ export function claudeLaunchArgPluginDirectories(launchArgs?: string): ReadonlyA
   return directories;
 }
 
-/** First name wins: managed skills, then user skills, then project skills. */
+/**
+ * First name wins: managed skills, then user skills, then project skills. An instance that loads
+ * neither of the folder's sources (`settingSources` without `project` or `local`) is given none of
+ * the folder's: Claude Code loads none of them there.
+ */
 export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* (
-  config: Pick<ClaudeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
-  cwd?: string,
+  config: Pick<ClaudeSettings, "homePath"> &
+    Partial<Pick<ClaudeSettings, "launchArgs" | "settingSources">>,
+  sessionCwd?: string,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = environment ?? process.env;
-  const configDirPath = yield* resolveClaudeConfigDirPath(config, env, cwd);
+  const configDirPath = yield* resolveClaudeConfigDirPath(config, env, sessionCwd);
+  const loadsFolder =
+    config.settingSources === undefined ||
+    config.settingSources.includes("project") ||
+    config.settingSources.includes("local");
+  const cwd = loadsFolder ? sessionCwd : undefined;
   const { skillOverrides, enabledPlugins, managedPluginNames, syncedPluginsHidden } =
     yield* readSkillSettings(configDirPath, cwd, env);
   const managedDirectory = claudeManagedDirectory(path, yield* HostProcess.Platform, env);

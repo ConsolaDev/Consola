@@ -201,6 +201,7 @@ import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import {
   claudeLocalSettingsDirectory,
   claudeResolvedSettingSources,
+  claudeSettingSources,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -6331,10 +6332,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       }),
       Effect.orElseSucceed(() => undefined),
     );
+  // Only the sources the instance loads: on one that loads the user's alone (the machine host's
+  // `nofolder-<id>`), no file of the folder is read.
+  const loadedSources = claudeSettingSources(adapterOptions.settings);
   const settingsFilesByPrecedence = Effect.fn("ClaudeAdapterV2.settingsFilesByPrecedence")(
     function* (cwd: string | null) {
       const localDirectory =
-        cwd === null
+        cwd === null || !loadedSources.includes("local")
           ? null
           : yield* claudeLocalSettingsDirectory(cwd).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -6346,9 +6350,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           : [
               path.join(localDirectory, ".claude", "settings.local.json"),
               ...(localDirectory === cwd ? [] : [path.join(cwd, ".claude", "settings.local.json")]),
-              path.join(cwd, ".claude", "settings.json"),
             ]),
-        path.join(homePath, "settings.json"),
+        ...(cwd === null || !loadedSources.includes("project")
+          ? []
+          : [path.join(cwd, ".claude", "settings.json")]),
+        ...(loadedSources.includes("user") ? [path.join(homePath, "settings.json")] : []),
       ];
     },
   );

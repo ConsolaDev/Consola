@@ -5850,12 +5850,18 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           cwd = CLAUDE_TEST_RUNTIME_POLICY.cwd,
           environment?: NodeJS.ProcessEnv,
           launchArgs = "",
+          settingSources?: ReadonlyArray<"user" | "project" | "local">,
         ) =>
           Effect.scoped(
             Effect.gen(function* () {
               yield* fileSystem.writeFileString(path.join(home, "settings.json"), settingsJson);
               const harness = yield* makeWakeHarnessWithOptions({
-                settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home, launchArgs },
+                settings: {
+                  ...DEFAULT_CLAUDE_SETTINGS,
+                  homePath: home,
+                  launchArgs,
+                  ...(settingSources === undefined ? {} : { settingSources }),
+                },
                 ...(environment === undefined ? {} : { environment }),
               });
               yield* harness.runtime.startTurn(
@@ -5936,6 +5942,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         );
         assert.equal(
           yield* openedToolSearch('{"env":{"ENABLE_TOOL_SEARCH":"false"}}', project),
+          "true",
+        );
+        // An instance that loads the user's source alone reads none of the folder's files: the
+        // project's and the repository's local settings change nothing (CON-234).
+        assert.isUndefined(
+          yield* openedToolSearch('{"env":{"ENABLE_TOOL_SEARCH":"false"}}', project, undefined, "", [
+            "user",
+          ]),
+        );
+        assert.isUndefined(yield* openedToolSearch("{}", project, undefined, "", ["user"]));
+        yield* rootLocal("false");
+        assert.equal(
+          yield* openedToolSearch(userAuto, repo, undefined, "", ["user"]),
           "true",
         );
         assert.equal(
