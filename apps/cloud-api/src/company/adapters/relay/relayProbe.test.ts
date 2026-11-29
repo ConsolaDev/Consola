@@ -57,14 +57,16 @@ const json =
     response.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
 
-afterEach(async () => {
+async function closeStandIn(): Promise<void> {
   const closing = server;
   server = null;
   if (closing) {
     closing.closeAllConnections();
     await new Promise<void>((resolve) => closing.close(() => resolve()));
   }
-});
+}
+
+afterEach(closeStandIn);
 
 const probeAt = (internalUrl: string, reported: string[] = [], timeoutMs = 15_000) =>
   createRelayProbe({ internalUrl, secret: SECRET, timeoutMs, report: (l) => reported.push(l) });
@@ -98,6 +100,43 @@ describe('the relay probe', () => {
       expect(await probeAt(at).probe(TARGET)).toEqual({ kind, message: 'The server said no.' });
     },
   );
+
+  it('cuts what is long and refuses a tool list it cannot tell apart', async () => {
+    const tool = (name: string, extra: Record<string, unknown> = {}) => ({
+      name,
+      inputSchema: {},
+      readOnly: true,
+      ...extra,
+    });
+    const answered = (tools: unknown[]) => json(200, { kind: 'tools', tools, toolsHash: HASH });
+
+    const cutAt = await standIn(
+      answered([tool('a', { title: 't'.repeat(300), description: 'd'.repeat(20_000) })]),
+    );
+    const read = await probeAt(cutAt).probe(TARGET);
+    expect(read).toMatchObject({ kind: 'tools' });
+    if (read.kind !== 'tools') throw new Error('not tools');
+    expect(read.tools[0]?.title).toHaveLength(200);
+    expect(read.tools[0]?.description).toHaveLength(10_000);
+    await closeStandIn();
+
+    for (const tools of [
+      [tool('a'), tool('a')],
+      [tool('')],
+      [tool('n'.repeat(129))],
+    ]) {
+      const reported: string[] = [];
+      const at = await standIn(answered(tools));
+      expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
+      expect(reported).toHaveLength(1);
+      await closeStandIn();
+    }
+    const long = await standIn(json(200, { kind: 'unreachable', message: 'm'.repeat(900) }));
+    expect(await probeAt(long).probe(TARGET)).toEqual({
+      kind: 'unreachable',
+      message: 'm'.repeat(500),
+    });
+  });
 
   it('refuses a redirect, and asks nowhere else', async () => {
     const at = await standIn((each, response) => {
