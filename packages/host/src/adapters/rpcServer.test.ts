@@ -100,6 +100,7 @@ import {
   listenSessionHost,
   sessionHostAccess,
   sessionHostEnvironment,
+  sessionHostServed,
 } from '../session/adapters/sessionServer.ts';
 import type { SessionServerOptions } from '../session/adapters/sessionServer.ts';
 import {
@@ -261,10 +262,8 @@ const listenInspectingSessionHost = Effect.fn('listenInspectingSessionHost')(fun
 ) {
   const access = yield* sessionHostAccess(options);
   return yield* listenHost({
-    port: options.port,
-    host: options.host,
-    sessionId: options.sessionId,
-    environment: sessionHostEnvironment(options),
+    address: { port: options.port, host: options.host },
+    httpSession: sessionHostServed(options),
     access: {
       ...access,
       route: (url) =>
@@ -276,7 +275,6 @@ const listenInspectingSessionHost = Effect.fn('listenInspectingSessionHost')(fun
             })
           : (access.route?.(url) ?? null),
     },
-    runtime: options.runtime,
   });
 });
 

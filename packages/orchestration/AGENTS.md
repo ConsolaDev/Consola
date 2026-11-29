@@ -42,7 +42,11 @@ server named every harness; where it did, it now asks the host:
   infrastructure, includes })`, where `infrastructure` is what the drivers'
   adapters need that only their harnesses make (Claude's query runner, Codex's
   app-server client factory, the ACP registry's catalog), and
-  `deriveProviderInstanceConfigMap(settings, drivers)`.
+  `deriveProviderInstanceConfigMap(settings, drivers)`. Its settings watcher
+  (`layerSettingsWatcher(changes, initial, drivers, includes)`, which the
+  machine host composes) keeps to the same `includes`
+  (`includedProviderInstanceConfigMap`), so a settings change never hydrates an
+  instance the host left out.
   `ProviderOrchestrationAdapterInfrastructure.ts` keeps only the id allocator,
   so the chain t3 had from `RunExecutionService` to the Cursor SDK is cut.
 - **Ports the host fills**, each a `Context.Reference` whose default knows no
@@ -76,9 +80,9 @@ server named every harness; where it did, it now asks the host:
   and `cliproxyApi.ts`), which no host composes, is gone; its reset fallback,
   which the ingestion reads, is `usage/UsageLimitResetFallback.ts`.
 
-The session host's composition is `packages/host/src/runtime/orchestration.ts`
-(`packages/host/AGENTS.md`, "The thread runtime"), its harnesses and what it
-hands in are `runtime/drivers.ts`.
+The host's compositions, the session host's and the machine host's, are
+`packages/host/src/runtime/orchestration.ts` (`packages/host/AGENTS.md`, "The
+thread runtime"), its harnesses and what it hands in are `runtime/drivers.ts`.
 
 ## Its entry points
 

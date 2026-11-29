@@ -91,6 +91,35 @@ export const replayClaudeDriver = (
   create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
 });
 
+/**
+ * `replayClaudeDriver` for a composition with many instances (the machine host's): each instance
+ * replays its own copy of the recording, every UUID in it moved by the instance's place in the
+ * order the instances were made (the first plays it as recorded). t3 keys a provider's turn items
+ * by the native ids the CLI gave them, so one recording played in two threads of one record would
+ * write both answers under one id, which no real CLI does.
+ */
+export const replayClaudeDriverPerInstance = (
+  transcript: ReplayTranscript,
+): AnyProviderDriver<HostDriversEnv> => {
+  const order: string[] = [];
+  const shifted = (instanceId: string): ReplayTranscript => {
+    if (!order.includes(instanceId)) order.push(instanceId);
+    const place = order.indexOf(instanceId);
+    if (place === 0) return transcript;
+    const text = JSON.stringify(transcript).replaceAll(
+      /\b([0-9a-f]{8})(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/g,
+      (_uuid, head: string, rest: string) =>
+        `${((Number.parseInt(head, 16) + place) % 2 ** 32).toString(16).padStart(8, '0')}${rest}`,
+    );
+    return JSON.parse(text) as ReplayTranscript;
+  };
+  return {
+    ...hostClaudeDriver,
+    create: (input) =>
+      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), [], undefined),
+  };
+};
+
 const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   created: Effect.Effect<ProviderInstance, E, R>,
   transcript: ReplayTranscript,
@@ -124,6 +153,23 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   };
 });
 
+/**
+ * One CLI process's share of a recording that ran the CLI more than once (`multi_turn_restart`:
+ * a turn, a restart, then a turn that resumes the first one's conversation): part `n` (from 1) is
+ * the entries from the `n`th `query.open` up to the next, so a host that stops between the two
+ * plays each part whole.
+ */
+export const transcriptPart = (transcript: ReplayTranscript, part: number): ReplayTranscript => {
+  const opens = transcript.entries.flatMap((entry, index) =>
+    entry.type === 'expect_outbound' && entry.label?.startsWith('query.open') === true
+      ? [index]
+      : [],
+  );
+  const start = opens[part - 1];
+  if (start === undefined) throw new Error(`the recording has no part ${part}`);
+  return { ...transcript, entries: transcript.entries.slice(start, opens[part]) };
+};
+
 /** One of t3's recorded fixtures, as its Claude variant replays it. */
 export type LoadedReplay = {
   /** The fixture's Claude variant: its model and t3's own checks of the replay. */
@@ -131,6 +177,8 @@ export type LoadedReplay = {
   readonly transcript: ReplayTranscript;
   /** The fixture's first message. */
   readonly text: string;
+  /** Every message the fixture sends, in order (the first is `text`). */
+  readonly messages: readonly string[];
   /** A git workspace of the fixture's own, with its files. */
   readonly cwd: string;
 };
@@ -140,6 +188,9 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
   const fixture = ORCHESTRATOR_REPLAY_FIXTURES.find((candidate) => candidate.name === name);
   const variant = fixture?.providers.find((provider) => provider.driver === 'claudeAgent');
   const input = fixture?.buildInput();
+  const messages = (input?.steps ?? []).flatMap((step) =>
+    step.type === 'message' ? [step.text] : [],
+  );
   const message = input?.steps.find((step) => step.type === 'message');
   if (variant === undefined || message?.type !== 'message') {
     return yield* Effect.die(new Error(`t3 has no Claude replay of ${name}`));
@@ -154,7 +205,7 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
     }),
   );
   const cwd = yield* checkpointWorkspace(name, input?.workspaceFiles);
-  const loaded: LoadedReplay = { variant, transcript, text: message.text, cwd };
+  const loaded: LoadedReplay = { variant, transcript, text: message.text, messages, cwd };
   return loaded;
 });
 
@@ -169,20 +220,24 @@ export const sessionSpec = (
   ...(modelSelection === undefined ? {} : { modelSelection }),
 });
 
-/** A thread's first message, as t3's chat sends it: its text seeds the thread's title. */
+/**
+ * A thread's message, as t3's chat sends it: its first (`order` 1, the default), whose text seeds
+ * the thread's title, or a later one.
+ */
 export const sendMessage = (
   spec: SessionSpec,
   text: string,
   modelSelection: ModelSelection,
+  order = 1,
 ): OrchestrationV2Command => ({
   type: 'message.dispatch',
   createdBy: 'user',
   creationSource: 'web',
-  commandId: CommandId.make(`command:${spec.sessionId}:message-1`),
+  commandId: CommandId.make(`command:${spec.sessionId}:message-${order}`),
   threadId: ThreadId.make(spec.sessionId),
-  messageId: MessageId.make(`message:${spec.sessionId}:1`),
+  messageId: MessageId.make(`message:${spec.sessionId}:${order}`),
   text,
-  titleSeed: text,
+  ...(order === 1 ? { titleSeed: text } : {}),
   attachments: [],
   modelSelection,
   dispatchMode: { type: 'start_immediately' },
