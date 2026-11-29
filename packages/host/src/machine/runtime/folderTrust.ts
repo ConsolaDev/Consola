@@ -71,7 +71,7 @@ export const cliVersion = (
  * session's folder, parsed as its harness parses its launch arguments (Claude's:
  * `claudeLaunchArgPathsInFolder`); none for a CLI that keeps folders out itself.
  */
-export const argumentsIntoFolder = (record: HarnessRecord): ReadonlyArray<ClaudeLaunchArgPath> =>
+export const argumentsIntoFolder = (record: HarnessRecord): readonly ClaudeLaunchArgPath[] =>
   record.driverId === 'claude' ? claudeLaunchArgPathsInFolder(launchArgsOf(record.extraArgs)) : [];
 
 /** What of `cwd` the record's CLI would load, relative to it, for the person's question. */
