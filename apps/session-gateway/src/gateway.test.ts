@@ -692,14 +692,25 @@ describe("an ended session's saved app document", () => {
     expect((await load(await grantFor({ personId: 'person-5' }))).status).toBe(200);
   });
 
-  it('is refused to a person the API refused a socket to, with a grant they still hold', async () => {
+  it('is served to the person who watched the session end, whose socket the end closed', async () => {
     keep();
     const socket = await openSocket(
       await signPass(keys, { sessionId: SESSION, personId: 'person-7' }),
     );
     const closing = closeOf(socket);
-    api.keep = (check) => check.personId !== 'person-7';
+    // The session ended: the sockets' check keeps none of its sockets, whoever holds them.
+    api.keep = (check) => check.sessionId !== SESSION;
     expect((await closing).code).toBe(4403);
-    expect((await load(await grantFor({ personId: 'person-7' }))).status).toBe(401);
+    const answer = await load(await grantFor({ personId: 'person-7' }));
+    expect(answer.status).toBe(200);
+    expect(answer.body).toBe(
+      mcpAppDocumentResponse({ html: HTML, csp: CSP, frameAncestors: [WEB_URL] }).body,
+    );
+    // Whether they still see it is the API's to say, live, for each document.
+    expect(api.asked.documents).toEqual([
+      { sessionId: SESSION, attachmentId: ATTACHMENT, personId: 'person-7' },
+    ]);
+    api.sees = ({ personId }) => personId !== 'person-7';
+    expect((await load(await grantFor({ personId: 'person-7' }))).status).toBe(404);
   });
 });

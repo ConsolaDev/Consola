@@ -210,8 +210,11 @@ an app origin:
    with the pass key's public half, EdDSA alone, `readGrant`), then
    `judgeGrant` (`domain/appDocuments.ts`): its `sid` the address's session,
    its `att` the path's document, `exp <= now` expired, the pass's skew for
-   `iat` only, and its person not refused since by the sockets' check
-   (`revocations`). Any refusal is 401, and the API is not asked.
+   `iat` only. Any refusal is 401, and the API is not asked. The sockets'
+   check's revocations are not read here: that check refuses every socket of
+   a session that ended, so it would refuse the very person who watched the
+   session end, as its record seals. Whether the person still sees the
+   session is the API's to say, live, for each document (step 5).
 4. **Bounds**: each person's documents (`DOCUMENT_REQUESTS_PER_SECOND`,
    `DOCUMENT_REQUEST_BURST`; 429 past them), and the reads at once across
    everyone (`DOCUMENT_READS_MAX`; 503 past it), since each holds a document of
@@ -352,7 +355,8 @@ exactly as `mcpAppDocumentResponse` answers them, with the policy the API
 keeps and never one the request names, asked of the API for the grant's
 person and never of the host; refused, with the API never asked, for no
 grant, a pass, another key's, another session's or document's, an expired or
-a future one, a person the sockets' check refused; found at no other address,
+a future one; served to the person whose socket the session's end closed,
+the API asked for them; found at no other address,
 path or method, an app origin reaching no host and a session's address
 serving no document; 404 once the API says the person no longer sees it, 502
 for bytes that are not the entry's, 503 while the API is down, 429 past a

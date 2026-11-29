@@ -217,7 +217,7 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
       ? null
       : {
           hostSuffix: settings.appDocuments.hostSuffix,
-          server: appDocumentServer(ports, settings.appDocuments, refused),
+          server: appDocumentServer(ports, settings.appDocuments),
         };
 
   const nowSeconds = () => Math.floor(ports.clock.nowMs() / 1000);

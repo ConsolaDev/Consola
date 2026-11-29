@@ -16,7 +16,7 @@ import {
   DOCUMENT_REQUESTS_PER_SECOND,
 } from '../domain/limits.js';
 import type { SessionAddress } from '../domain/sessionHost.js';
-import type { AppDocuments, Clock, GrantVerifier, Log, SocketCheck } from './ports.js';
+import type { AppDocuments, Clock, GrantVerifier, Log } from './ports.js';
 import { ticketRequests } from './tickets.js';
 
 export type AppDocumentPorts = {
@@ -44,8 +44,10 @@ export type AppDocumentSettings = {
  *    (`appDocumentOfPath`, 404 otherwise).
  * 2. **The grant**, in the address (`APP_DOCUMENT_GRANT_PARAM`, since a frame loads by address
  *    alone): its signature checked offline (`GrantVerifier`), its claims by `judgeGrant` for the
- *    address's session and the path's document, and its person not refused since (`isRevoked`,
- *    the sockets' check's). A refusal is 401, and the API is not asked.
+ *    address's session and the path's document. A refusal is 401, and the API is not asked. The
+ *    sockets' check's revocations are not read: it refuses every socket of a session that ended,
+ *    so it would refuse the very person who watched the session end, and whether a person may
+ *    still see the session is the API's to say, live, below.
  * 3. **Bounds**: each person's documents (`DOCUMENT_REQUESTS_PER_SECOND`, 429) and the reads at
  *    once across everyone (`DOCUMENT_READS_MAX`, 503).
  * 4. **The document**, asked of the API for the grant's person (`AppDocuments`), which answers it
@@ -61,11 +63,7 @@ export type AppDocumentSettings = {
  * Nothing is logged of a grant, a person or a document: a line names a session's id and what
  * became of it.
  */
-export function appDocumentServer(
-  ports: AppDocumentPorts,
-  settings: AppDocumentSettings,
-  refused: { isRevoked(check: SocketCheck): boolean },
-) {
+export function appDocumentServer(ports: AppDocumentPorts, settings: AppDocumentSettings) {
   const readsMax = settings.readsMax ?? DOCUMENT_READS_MAX;
   const asks = ticketRequests(ports.clock, {
     perSecond: settings.perSecond ?? DOCUMENT_REQUESTS_PER_SECOND,
@@ -85,9 +83,6 @@ export function appDocumentServer(
     if (claims === null) return { ok: false, reason: 'invalid' };
     const verdict = judgeGrant(claims, document, nowSeconds());
     if (!verdict.ok) return verdict;
-    if (refused.isRevoked({ sessionId: document.sessionId, personId: claims.sub })) {
-      return { ok: false, reason: 'revoked' };
-    }
     return { ok: true, personId: claims.sub };
   }
 

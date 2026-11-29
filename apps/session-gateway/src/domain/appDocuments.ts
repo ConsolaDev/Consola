@@ -36,9 +36,9 @@ export function readGrant(typ: unknown, payload: unknown): AppDocumentGrantClaim
 /**
  * Why a grant was refused: none sent (`missing`); not one the API signed, or no grant at all
  * (`invalid`); for another session than the address's (`wrong-session`), or another document than
- * the path's (`wrong-document`); past its `exp` (`expired`); issued ahead of the clock
- * (`not-yet-valid`); or for a person the API said, since, may no longer reach the session
- * (`revoked`). The browser is told none of them.
+ * the path's (`wrong-document`); past its `exp` (`expired`); or issued ahead of the clock
+ * (`not-yet-valid`). Whether its person still sees the session is the API's to say, live, as the
+ * document is asked for. The browser is told none of them.
  */
 export type GrantRefusal =
   | 'missing'
@@ -46,8 +46,7 @@ export type GrantRefusal =
   | 'wrong-session'
   | 'wrong-document'
   | 'expired'
-  | 'not-yet-valid'
-  | 'revoked';
+  | 'not-yet-valid';
 
 /**
  * Judges a grant's claims for the document an address names, as a pass is judged: `sid`, then
