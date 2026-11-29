@@ -1,3 +1,4 @@
+import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
 import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
 
 /*
@@ -87,4 +88,93 @@ export function toolsUnderGrant(
   if (connection.access === 'write') return [...given];
   const listed = connection.tools?.tools ?? [];
   return given.filter((name) => listed.some((tool) => tool.name === name && tool.readOnly));
+}
+
+const ID_MAX = 128;
+/** As long as a tool's name may be: the relay cuts a longer one before it reports it. */
+export const RELAY_TOOL_NAME_MAX = 128;
+const DATE_MAX = 40;
+const INT_MAX = 2_147_483_647;
+const REFUSAL = /^[a-z][a-z0-9_]{0,63}$/;
+const HASH = /^[0-9a-f]{64}$/;
+const CALL_FIELDS = [
+  'workspaceId',
+  'sessionId',
+  'connectionId',
+  'server',
+  'tool',
+  'startedAt',
+  'durationMs',
+  'outcome',
+  'refusal',
+  'responseBytes',
+  'liveHash',
+] as const;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value.length <= ID_MAX;
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= INT_MAX;
+const isOutcome = (value: unknown): value is RelayCallOutcome =>
+  typeof value === 'string' && (RELAY_CALL_OUTCOMES as readonly string[]).includes(value);
+const isDate = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= DATE_MAX && !Number.isNaN(Date.parse(value));
+
+function readCall(value: unknown): RelayCall | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== CALL_FIELDS.length || !CALL_FIELDS.every((name) => keys.includes(name))) {
+    return null;
+  }
+  const { workspaceId, sessionId, connectionId, server, tool, startedAt } = value;
+  const { durationMs, outcome, refusal, responseBytes, liveHash } = value;
+  if (!isId(workspaceId) || !isId(sessionId) || !isId(connectionId)) return null;
+  if (typeof server !== 'string' || !MCP_SERVER_NAME_PATTERN.test(server)) return null;
+  if (
+    tool !== null &&
+    (typeof tool !== 'string' || tool === '' || tool.length > RELAY_TOOL_NAME_MAX)
+  ) {
+    return null;
+  }
+  if (!isDate(startedAt) || !isCount(durationMs) || !isCount(responseBytes)) return null;
+  if (!isOutcome(outcome)) return null;
+  if (refusal !== null && (typeof refusal !== 'string' || !REFUSAL.test(refusal))) return null;
+  if (liveHash !== null && (typeof liveHash !== 'string' || !HASH.test(liveHash))) return null;
+  return {
+    workspaceId,
+    sessionId,
+    connectionId,
+    server,
+    tool,
+    startedAt: new Date(startedAt).toISOString(),
+    durationMs,
+    outcome,
+    refusal,
+    responseBytes,
+    liveHash,
+  };
+}
+
+/**
+ * A report's body: exactly `{ calls }`, at most `RELAY_CALLS_MAX` of them, each exactly a
+ * `RelayCall`: ids of at most 128 characters, a server's name as files write it, a tool's name of
+ * at most `RELAY_TOOL_NAME_MAX` characters or null, a date, whole non-negative counts, an outcome
+ * of `RELAY_CALL_OUTCOMES`, a refusal's code (`snake_case`) or null, and a SHA-256 in hex or null.
+ * Never throws.
+ */
+export function readRelayCalls(body: unknown): { ok: true; value: RelayCall[] } | { ok: false } {
+  if (!isRecord(body)) return { ok: false };
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'calls') return { ok: false };
+  const { calls } = body;
+  if (!Array.isArray(calls) || calls.length > RELAY_CALLS_MAX) return { ok: false };
+  const read: RelayCall[] = [];
+  for (const each of calls as unknown[]) {
+    const call = readCall(each);
+    if (call === null) return { ok: false };
+    read.push(call);
+  }
+  return { ok: true, value: read };
 }

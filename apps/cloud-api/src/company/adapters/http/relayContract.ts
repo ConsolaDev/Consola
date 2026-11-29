@@ -1,0 +1,167 @@
+import { createRoute, z } from '@hono/zod-openapi';
+import {
+  RELAY_ANSWER_SECONDS,
+  RELAY_CALL_OUTCOMES,
+  RELAY_CALLS_MAX,
+  RELAY_TOOL_NAME_MAX,
+} from '../../domain/relay.js';
+
+/**
+ * The relay's routes (`apps/relay`), which `relay.ts` implements. The relay is no person: it
+ * presents `RELAY_SECRET` as a bearer token, compared as SHA-256 hashes in constant time, and takes
+ * no session or `x-consola-workspace`, so the routes sit beside the session gateway's, in the
+ * company suite's `OPEN_ROUTES`, and both POSTs outside the origin check (`ORIGIN_EXEMPT`). Every
+ * answer is `Cache-Control: no-store`: a resolve carries a connection's credential. Answers are
+ * strict objects.
+ */
+
+export const RELAY_RESOLVE_PATH = '/api/relay/resolve';
+export const RELAY_CALLS_PATH = '/api/relay/calls';
+
+const failure = <const Code extends string>(code: Code) =>
+  z.strictObject({ error: z.literal(code) });
+
+const noStore = {
+  'Cache-Control': {
+    schema: { type: 'string' as const, enum: ['no-store'] },
+    description: 'Never kept by a cache.',
+  },
+};
+
+const json = <Schema extends z.ZodType>(schema: Schema, description: string) => ({
+  content: { 'application/json': { schema } },
+  description,
+  headers: noStore,
+});
+
+const refused = json(
+  failure('relay_refused'),
+  'No `Authorization: Bearer <RELAY_SECRET>`, another secret, or no relay configured.',
+);
+
+const shapes = {
+  400: json(failure('invalid_request'), 'A body of another shape.'),
+  401: refused,
+  413: json(failure('too_large'), 'A body over what the app reads.'),
+  415: json(
+    failure('unsupported_media_type'),
+    'The body is not JSON (`Content-Type: application/json`).',
+  ),
+};
+
+export const RelayResolveRequest = z
+  .object({
+    token: z.string().openapi({
+      description: "The run's token, as its agent's CLI presented it to the relay.",
+    }),
+    server: z.string().openapi({
+      description:
+        "The server's name, as the agent's file writes it and the relay's path holds it.",
+    }),
+  })
+  .openapi('RelayResolveRequest', { description: 'What a run token reaches on one server.' });
+
+export const RelayResolve = z
+  .strictObject({
+    sessionId: z.string().openapi({ description: "The run's cloud session." }),
+    workspaceId: z.string(),
+    factoryId: z.string().openapi({ description: 'The factory the run is of.' }),
+    connectionId: z.string().openapi({ description: 'The connection the server resolved to.' }),
+    url: z.string().openapi({ description: "The server's address, as its connection holds it." }),
+    headers: z.record(z.string(), z.string()).openapi({
+      description:
+        "The headers that carry the connection's credential, to add to every request to `url`. Never logged, and never sent to a sandbox.",
+    }),
+    tools: z.array(z.string()).openapi({
+      description:
+        "The tools the run may call on this server: those it was given as it started (from the connection's checked tool list, the agents' files and the grant), narrowed by the grant as it is now, so a grant lowered to read keeps only the read-only ones. Never empty. The relay lists and admits these alone.",
+    }),
+    until: z.string().openapi({
+      description: `How long the relay may keep this answer, at most ${RELAY_ANSWER_SECONDS} seconds from now; then it asks again.`,
+    }),
+  })
+  .openapi('RelayResolve', {
+    description: 'Where a run reaches a server, with what credential and which tools.',
+  });
+
+export const postRelayResolve = createRoute({
+  method: 'post',
+  path: RELAY_RESOLVE_PATH,
+  summary: 'What a run token reaches on a server, for the relay',
+  description:
+    "The relay asks for every MCP session it opens for a run, and again once its answer's `until` passes. The grant is read again at every ask: a grant removed or a connection deleted since answers `not_found`, and a grant lowered to read takes the write tools away. Nothing the run was not given as it started is ever added. The connection's health is not asked. The secret is checked before the body is read.",
+  request: {
+    body: { content: { 'application/json': { schema: RelayResolveRequest } }, required: true },
+  },
+  responses: {
+    200: json(RelayResolve, 'The run reaches the server.'),
+    ...shapes,
+    404: json(
+      failure('not_found'),
+      "A token the app did not make, a server the run was not given, a connection gone or no longer granted to the run's factory, or none of the run's tools left under the grant as it is now. The relay drops what it kept for the token.",
+    ),
+    410: json(
+      failure('ended'),
+      "The run's session ended: its token reaches nothing more. The relay drops what it kept for the token.",
+    ),
+    503: json(
+      failure('unavailable'),
+      "The connection's key does not open (sealed under a key the app no longer has, or with no `CONNECTION_SECRETS_KEY`), so the connection reads `needs_reconnect`; or the database does not answer.",
+    ),
+  },
+});
+
+// Shape only: `readRelayCalls` holds a report to exactly what a call is.
+const RelayCallShape = z.object({
+  workspaceId: z.string(),
+  sessionId: z.string().openapi({ description: "The run's cloud session." }),
+  connectionId: z.string(),
+  server: z.string().openapi({ description: "The server's name, as the agent's file writes it." }),
+  tool: z.union([z.string(), z.null()]).openapi({
+    description: `The tool the agent called, at most ${RELAY_TOOL_NAME_MAX} characters (the relay cuts a longer name); null for a request that named none.`,
+  }),
+  startedAt: z.string().openapi({ description: 'When the call started, as an ISO date.' }),
+  durationMs: z.number().openapi({ description: 'How long it took, in whole milliseconds.' }),
+  outcome: z.enum(RELAY_CALL_OUTCOMES),
+  refusal: z.union([z.string(), z.null()]).openapi({
+    description: 'Why the relay refused it, as a `snake_case` code, when `outcome` is `refused`.',
+  }),
+  responseBytes: z.number().openapi({ description: 'The size of what came back, in bytes.' }),
+  liveHash: z.union([z.string(), z.null()]).openapi({
+    description:
+      'The SHA-256, in hex, of the tool list the server gave live, hashed as the probe hashes a checked one; null when the relay read none.',
+  }),
+});
+
+export const RelayCalls = z
+  .object({
+    calls: z.array(RelayCallShape).openapi({
+      description: `At most ${RELAY_CALLS_MAX}; a relay holding more reports them in more calls.`,
+    }),
+  })
+  .openapi('RelayCalls', {
+    description: 'Calls agents made through the relay, never their arguments or results.',
+  });
+
+export const postRelayCalls = createRoute({
+  method: 'post',
+  path: RELAY_CALLS_PATH,
+  summary: 'The calls agents made through the relay',
+  description:
+    "The relay reports every few seconds. A call whose run, or whose connection, the app does not hold is dropped, not refused. A live tool list that differs from the connection's checked one is noted, so its page says the server's tools changed. The secret is checked before the body is read.",
+  request: {
+    body: { content: { 'application/json': { schema: RelayCalls } }, required: true },
+  },
+  responses: {
+    204: { description: 'Recorded.', headers: noStore },
+    ...shapes,
+    400: json(
+      failure('invalid_request'),
+      `Not exactly \`{ calls }\`, each exactly a call, or more than ${RELAY_CALLS_MAX} of them.`,
+    ),
+    503: json(
+      failure('unavailable'),
+      'The database does not answer. The relay reports them again.',
+    ),
+  },
+});
