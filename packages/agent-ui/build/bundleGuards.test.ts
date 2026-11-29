@@ -13,6 +13,7 @@ import {
   packageDirOf,
   renderNotices,
   sameTextAs,
+  serverSdkGuard,
 } from './bundleGuards.ts';
 import { problemsIn } from './checkNotices.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
@@ -143,8 +144,10 @@ describe('serverSdkGuard, in the package build', () => {
   for (const source of [
     '@consola/harness-core/server/HostProcess',
     '@consola/harness-core/server/shell',
+    '@consola/harness-cursor/server',
+    '@consola/harness-muse/testing',
   ]) {
-    it(`fails a build whose file imports harness-core's Node side (${source})`, {
+    it(`fails a build whose file imports a harness's Node side (${source})`, {
       timeout: BUILD_TIMEOUT,
     }, async () => {
       const entry = join(root, `import-${source.replaceAll(/\W/g, '-')}.ts`);
@@ -152,6 +155,28 @@ describe('serverSdkGuard, in the package build', () => {
       await refusedNaming(entry, entry, source);
     });
   }
+
+  it("lets every harness's contract side through, and refuses its Node side, as it resolves", () => {
+    const resolveId = serverSdkGuard().resolveId as (source: string, importer?: string) => unknown;
+    for (const source of [
+      '@consola/harness-core',
+      '@consola/harness-core/client',
+      '@consola/harness-core/shared/model',
+      '@consola/harness-cursor/client',
+      '@consola/harness-cursor/settings',
+      '@consola/harness-muse/client',
+    ]) {
+      expect(resolveId(source), source).toBeNull();
+    }
+    for (const source of [
+      '@consola/harness-core/server',
+      '@consola/harness-cursor/server/CursorSdk',
+      '@consola/harness-cursor/testing',
+      '@consola/harness-muse/server/usage',
+    ]) {
+      expect(() => resolveId(source, 'entry.ts'), source).toThrow(`entry.ts imports ${source}`);
+    }
+  });
 
   it('lets a build with no such import through', { timeout: BUILD_TIMEOUT }, async () => {
     const entry = join(root, 'fine.ts');

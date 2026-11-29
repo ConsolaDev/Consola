@@ -27,6 +27,8 @@ export default defineConfig({
     'packages/codex-protocol/**',
     'packages/conversation/**',
     'packages/harness-core/**',
+    'packages/harness-cursor/**',
+    'packages/harness-muse/**',
     'packages/harness-testing/**',
     // Generated and compared byte for byte.
     'apps/cloud-web/src/domain/apiContract.ts',
