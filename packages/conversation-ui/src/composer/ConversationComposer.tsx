@@ -247,7 +247,10 @@ export function ConversationComposer({
         activeTurnDefault: 'queue',
       }),
     };
-    if (facts.firstMessage) command = { ...command, titleSeed: body };
+    // A message of attachments alone seeds the title with the first one's name: a seed is never
+    // empty.
+    const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
+    if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
     return {
       text: body,

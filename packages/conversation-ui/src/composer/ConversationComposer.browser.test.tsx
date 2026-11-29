@@ -308,6 +308,8 @@ describe('attachments', () => {
     await expect.poll(() => runner.commands.length).toBe(1);
     const input = sent(runner.commands[0]);
     expect(input.message.text).toBe('');
+    // A title is never seeded with nothing: the first attachment's name stands in.
+    expect(input.titleSeed).toBe('pasted image.png');
     expect(input.message.attachments.map((attachment) => attachment.name)).toEqual([
       'pasted image.png',
       'build.log',
