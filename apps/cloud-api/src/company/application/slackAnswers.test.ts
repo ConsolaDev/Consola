@@ -97,6 +97,7 @@ beforeEach(async () => {
       clock,
       factories: stores.factories,
       runs: stores.runs,
+      serversForRun: async () => ({ problems: new Map() }),
       teams: stores.teams,
       membership,
       apps: slackStores.apps,
