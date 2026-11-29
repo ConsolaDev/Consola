@@ -19,9 +19,11 @@ import {
   MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
   MAX_LINE_BYTES,
+  MAX_OTHER_LINE_BYTES,
   offerRefusal,
   Pings,
   RECONNECT_CAP_MS,
+  RECORD_LINE_START,
   RUNNER_SECRET_VARIABLES,
   readRepositories,
   reconnectDelayMs,
@@ -154,18 +156,34 @@ describe('HostLineBuffer', () => {
     expect(buffer.push('more\n{"type":"ready","port":2}\n')).toEqual(['{"type":"ready","port":2}']);
   });
 
-  it("reads a line up to the protocol's longest record line, in bytes", () => {
+  it("reads a record line up to the protocol's longest, in bytes", () => {
     expect(MAX_LINE_BYTES).toBe(CONVERSATION_RECORD_LINE_MAX_BYTES);
-    const longest = 'x'.repeat(MAX_LINE_BYTES);
+    const start = `${RECORD_LINE_START}event","event":"`;
+    const longest = `${start}${'x'.repeat(MAX_LINE_BYTES - start.length - 2)}"}`;
+    expect(longest.length).toBe(MAX_LINE_BYTES);
     const buffer = new HostLineBuffer();
     expect(buffer.push(`${longest}\r`)).toEqual([]);
     expect(buffer.push('\n')).toEqual([longest]);
     expect(buffer.push(`${longest}x\n`)).toEqual([]);
   });
 
+  it('reads any other line up to 64 KiB, however it arrives', () => {
+    expect(MAX_OTHER_LINE_BYTES).toBe(64 * 1024);
+    const shell = '{"type":"title","title":""}';
+    const title = `${shell.slice(0, -2)}${'t'.repeat(MAX_OTHER_LINE_BYTES - shell.length)}"}`;
+    expect(title.length).toBe(MAX_OTHER_LINE_BYTES);
+    const buffer = new HostLineBuffer();
+    expect(buffer.push(`${title}\n`)).toEqual([title]);
+    expect(buffer.push(`${title}x\n`)).toEqual([]);
+    // Split, before its start can tell: held as a record line's start until it cannot be one.
+    expect(buffer.push('{"ty')).toEqual([]);
+    expect(buffer.push(`pe":"title","title":"${'t'.repeat(MAX_OTHER_LINE_BYTES)}`)).toEqual([]);
+    expect(buffer.push('"}\n{"type":"ready","port":3}\n')).toEqual(['{"type":"ready","port":3}']);
+  });
+
   it('counts a line in bytes of UTF-8, never in UTF-16 code units', () => {
     // Three bytes each (U+20AC), and four for a character outside the BMP (two code units).
-    const buffer = new HostLineBuffer(12);
+    const buffer = new HostLineBuffer({ otherMaxBytes: 12 });
     expect(buffer.push('€€€€\n')).toEqual(['€€€€']);
     expect(buffer.push('€€€€€\n')).toEqual([]);
     expect(buffer.push('😀😀😀\n')).toEqual(['😀😀😀']);

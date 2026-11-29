@@ -202,32 +202,56 @@ export function utf8Length(text: string): number {
 }
 
 /**
- * The longest line a sandbox may print that the runner reads, in bytes of UTF-8 without its
- * newline: the protocol's longest record line (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's
- * frame limit less 64 KiB), since each of a record's events comes in a line of its own. A longer
- * line is dropped whole.
+ * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's frame limit less
+ * 64 KiB), since each of a record's events comes in a line of its own.
  */
 export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
+
+/** The longest line of any other kind the runner reads (a title, a status, `ready`…): 64 KiB. */
+export const MAX_OTHER_LINE_BYTES = 64 * 1024;
+
+/**
+ * How a record line starts, as the host writes one (`JSON.stringify` of an object whose first key
+ * is `type`): only a line that starts so is read up to `MAX_LINE_BYTES`.
+ */
+export const RECORD_LINE_START = '{"type":"record-';
 
 /**
  * Turns a command's stdout, which arrives in chunks of any size, into its lines: a line split
  * across chunks is joined, and a chunk holding several is split. A line is handed on once its
  * newline arrives, without it (or a carriage return before it); empty lines are dropped, and so
- * is a line longer than `maxBytes` (`MAX_LINE_BYTES`), up to its end, so a sandbox printing
- * without newlines cannot fill the runner's memory. A line is measured in bytes of UTF-8, as the
- * pipe carries it and the host counts what it prints, never in UTF-16 code units, which count a
- * character of three bytes as one.
+ * is a line longer than it may be, up to its end, so a sandbox printing without newlines cannot
+ * fill the runner's memory: a record line (one that starts `RECORD_LINE_START`) up to
+ * `recordMaxBytes` (`MAX_LINE_BYTES`), any other up to `otherMaxBytes` (`MAX_OTHER_LINE_BYTES`). A
+ * line is measured in bytes of UTF-8, as the pipe carries it and the host counts what it prints,
+ * never in UTF-16 code units, which count a character of three bytes as one.
  */
 export class HostLineBuffer {
-  private readonly maxBytes: number;
+  private readonly recordMaxBytes: number;
+  private readonly otherMaxBytes: number;
   private partial = '';
   /** `partial`'s length in bytes of UTF-8. */
   private partialBytes = 0;
   /** Dropping a line that grew too long, until its newline. */
   private skipping = false;
 
-  constructor(maxBytes: number = MAX_LINE_BYTES) {
-    this.maxBytes = maxBytes;
+  constructor(limits: { readonly recordMaxBytes?: number; readonly otherMaxBytes?: number } = {}) {
+    this.recordMaxBytes = limits.recordMaxBytes ?? MAX_LINE_BYTES;
+    this.otherMaxBytes = limits.otherMaxBytes ?? MAX_OTHER_LINE_BYTES;
+  }
+
+  /**
+   * The most a line that starts with `start` may take: a record line's, or any other's. A start
+   * still shorter than `RECORD_LINE_START` that could become one is given the record line's, for
+   * now, and measured again as it grows.
+   */
+  private maxFor(start: string): number {
+    const maybeRecord =
+      start.length < RECORD_LINE_START.length
+        ? RECORD_LINE_START.startsWith(start)
+        : start.startsWith(RECORD_LINE_START);
+    return maybeRecord ? this.recordMaxBytes : this.otherMaxBytes;
   }
 
   push(chunk: string): string[] {
@@ -248,13 +272,13 @@ export class HostLineBuffer {
       this.partialBytes = 0;
       const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
       const bytes = line === joined ? joinedBytes : joinedBytes - 1;
-      if (bytes <= this.maxBytes && line.trim() !== '') lines.push(line);
+      if (bytes <= this.maxFor(line) && line.trim() !== '') lines.push(line);
     }
     if (!this.skipping) {
       this.partial += rest;
       this.partialBytes += utf8Length(rest);
       // One byte over: the carriage return a line may end in before its newline is not its own.
-      if (this.partialBytes > this.maxBytes + 1) {
+      if (this.partialBytes > this.maxFor(this.partial) + 1) {
         this.partial = '';
         this.partialBytes = 0;
         this.skipping = true;

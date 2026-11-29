@@ -4,9 +4,10 @@
  * `sandboxSessions.ts`, keyed by the sandbox's session), its end seals it (`end`), and the
  * messages go out on the cell's socket (`send`, `cellSocket.ts`'s `sendRecord`), whose
  * connections the copies hear of (`onSocket`): `hello` lists the sessions still copying and is
- * followed by every unacknowledged message, and a close stops the time connected. The cell's
- * answers come back through `answer`. `run`, forked for the runner's life, builds the batches
- * whose first line waited, sends again what is overdue and gives up what never moves.
+ * followed by the unacknowledged messages, as far as the budget out on a connection goes
+ * (`RECORD_IN_FLIGHT_MAX_BYTES`), and a close stops the time connected. The cell's answers come
+ * back through `answer`, and each lets more go. `run`, forked for the runner's life, builds the
+ * batches whose first line waited, sends again what is overdue and gives up what never moves.
  *
  * Every step is one synchronous move of the copies and its sends, so two fibers (a session's
  * lines, the tick, a `hello`) never interleave a copy's messages out of order.
@@ -60,6 +61,8 @@ export type RecordCopier = {
   readonly run: Effect.Effect<never>;
   /** What the runner holds of every copy, in bytes, for tests. */
   readonly heldBytes: () => number;
+  /** What is out on the current connection and not answered yet, in bytes, for tests. */
+  readonly inFlight: () => number;
 };
 
 export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<RecordCopier> =>
@@ -101,6 +104,7 @@ export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<Re
         Effect.sleep(tick).pipe(Effect.andThen(step((nowMs) => copies.tick(nowMs)))),
       ),
       heldBytes: () => copies.heldBytes,
+      inFlight: () => copies.inFlight,
     };
     return copier;
   });

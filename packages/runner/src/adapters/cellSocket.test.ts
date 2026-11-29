@@ -14,6 +14,7 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type { LiveSessions } from './sandboxSessions.ts';
 import { CELL_FRAME_LIMIT_BYTES, makeCellSocket } from './cellSocket.ts';
+import type { RecordCopyLimits } from '../core/recordCopies.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import type { CellSocket } from './cellSocket.ts';
@@ -466,7 +467,10 @@ describe("makeCellSocket and the sessions' records", () => {
   const SESSION = 'session-acme-rec';
 
   /** A runner's socket with record copies on it, the cell's record answers handed to them. */
-  const recordingRunner = Effect.fn('recordingRunner')(function* (cell: FakeCell) {
+  const recordingRunner = Effect.fn('recordingRunner')(function* (
+    cell: FakeCell,
+    limits: Partial<RecordCopyLimits> = {},
+  ) {
     const logged: string[] = [];
     const log = (message: string) => Effect.sync(() => logged.push(message));
     const socket = yield* Effect.acquireRelease(
@@ -484,6 +488,7 @@ describe("makeCellSocket and the sessions' records", () => {
       send: socket.sendRecord,
       log,
       secretValues: [SECRET],
+      limits,
     });
     return { socket, records, logged };
   });
@@ -561,6 +566,54 @@ describe("makeCellSocket and the sessions' records", () => {
         expect(yield* third.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
         yield* runner.socket.send(running('session-acme-9'));
         expect(yield* third.next).toEqual(running('session-acme-9'));
+      }),
+    ));
+
+  it('drains a backlog held through a disconnect within its budget, each message once, as the cell answers', () =>
+    run(
+      Effect.gen(function* () {
+        const cell = yield* fakeCell();
+        // Six batches of about 300 KiB (two do not fit in one), and a budget of two of them.
+        const runner = yield* recordingRunner(cell, {
+          batchMaxBytes: 400 * 1024,
+          inFlightMaxBytes: 700 * 1024,
+        });
+        yield* runner.records.take(SESSION, {
+          type: 'record-head',
+          head: conversationRecordHead({
+            threadId: SESSION,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          }),
+        });
+        for (let n = 0; n < 6; n += 1) {
+          yield* runner.records.take(SESSION, {
+            type: 'record-event',
+            event: { n, text: 'y'.repeat(300 * 1024) },
+          });
+        }
+        yield* runner.records.end(SESSION);
+        expect(runner.records.heldBytes()).toBeGreaterThan(6 * 300 * 1024);
+        yield* connectRecording(runner, () => ({ sessionIds: [], states: [] }));
+
+        const connection = yield* cell.next;
+        expect(yield* connection.next).toMatchObject({
+          type: 'hello',
+          copyingSessionIds: [SESSION],
+        });
+        const seen: number[] = [];
+        for (;;) {
+          const frame = yield* connection.next;
+          expect(frame.sessionId).toBe(SESSION);
+          const sequence = Number(frame.sequence);
+          seen.push(sequence);
+          // Never more out than the budget: two batches at most, unanswered.
+          expect(runner.records.inFlight()).toBeLessThanOrEqual(700 * 1024);
+          connection.socket.send(json({ type: 'record.ack', sessionId: SESSION, sequence }));
+          if (frame.type === 'record.seal') break;
+        }
+        // A batch for each event, then the seal, each once and in order.
+        expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        yield* waitUntil(() => runner.records.heldBytes() === 0, 'the seal acknowledged');
       }),
     ));
 

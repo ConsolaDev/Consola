@@ -574,6 +574,116 @@ describe('RecordCopies', () => {
   });
 });
 
+describe('RecordCopies on a connection: the budget out, and resending', () => {
+  /** A batch of about 850 bytes: one event of 700. */
+  const sized = (n: number) => eventLine(event(n, 'x'.repeat(700)));
+
+  /** `count` batches of `sessionId`'s record, built at `atMs`, each one event. */
+  const backlog = (copies: RecordCopies, sessionId: string, count: number, atMs: number) => {
+    const sent: Message[] = [];
+    sent.push(...sentIn(copies.take(sessionId, headLine(sessionId), atMs)));
+    for (let n = 1; n <= count; n += 1) {
+      sent.push(...sentIn(copies.take(sessionId, sized(n), atMs)));
+      sent.push(...sentIn(copies.tick(atMs)));
+    }
+    return sent;
+  };
+
+  const ackOf = (sessionId: string, sequence: number): RecordAck => ({
+    type: 'record.ack',
+    sessionId,
+    sequence,
+  });
+
+  it('keeps at most its budget out on a connection, and sends the rest as the cell answers', () => {
+    expect(RECORD_COPY_LIMITS.inFlightMaxBytes).toBe(16 * 1024 * 1024);
+    const copies = new RecordCopies({ limits: { batchWaitMs: 0, inFlightMaxBytes: 2000 } });
+    // Built while no socket was open: held, all six.
+    expect(backlog(copies, SESSION, 6, 0)).toEqual([]);
+    const hello = copies.greeted(10);
+    expect(numbersIn(hello)).toEqual([0, 1]);
+    expect(copies.inFlight).toBeLessThanOrEqual(2000);
+    expect(numbersIn(copies.answer(ack(0), 20))).toEqual([2]);
+    expect(numbersIn(copies.answer(ack(1), 30))).toEqual([3]);
+    expect(copies.inFlight).toBeLessThanOrEqual(2000);
+    expect(numbersIn(copies.answer(ack(3), 40))).toEqual([4, 5]);
+    expect(copies.answer(ack(5), 50).send).toEqual([]);
+    expect(copies.inFlight).toBe(0);
+  });
+
+  it("drains a long disconnect's backlog through a slow cell without sending again what is out", () => {
+    const copies = new RecordCopies({
+      limits: { batchWaitMs: 0, inFlightMaxBytes: 2000, overdueMs: 1000 },
+    });
+    backlog(copies, SESSION, 8, 0);
+    const sends = new Map<number, number>();
+    const count = (step: RecordStep) => {
+      for (const sequence of numbersIn(step)) sends.set(sequence, (sends.get(sequence) ?? 0) + 1);
+    };
+    count(copies.greeted(100_000));
+    // The cell answers one message every 900 ms: slower than the overdue wait from the last
+    // send, never than the wait from its last answer.
+    let now = 100_000;
+    for (let sequence = 0; sequence < 8; sequence += 1) {
+      now += 900;
+      count(copies.tick(now));
+      count(copies.answer(ack(sequence), now));
+    }
+    expect([...sends.entries()]).toEqual(Array.from({ length: 8 }, (_, index) => [index, 1]));
+    expect(copies.inFlight).toBe(0);
+    expect(copies.heldBytes).toBe(0);
+  });
+
+  it("sends a copy's message again once the cell has said nothing for the overdue wait since its last answer", () => {
+    const copies = new RecordCopies({
+      limits: { batchWaitMs: 0, overdueMs: 1000, overdueMaxMs: 1000 },
+    });
+    copies.greeted(0);
+    backlog(copies, SESSION, 2, 0);
+    backlog(copies, OTHER, 1, 0);
+    // Out in that order: this session's 0 and 1, then the other's 0.
+    copies.answer(ack(0), 900);
+    expect(copies.tick(1800).send).toEqual([]);
+    copies.answer(ack(1), 1800);
+    // The other's message went before the cell's last answer: its wait counts from that answer.
+    expect(copies.tick(2799).send).toEqual([]);
+    expect(sentIn(copies.tick(2800))).toEqual([
+      expect.objectContaining({ sessionId: OTHER, sequence: 0 }),
+    ]);
+  });
+
+  it('sends again at once a message the cell read past and never answered', () => {
+    const copies = connected({ batchWaitMs: 0 });
+    backlog(copies, SESSION, 1, 0);
+    backlog(copies, OTHER, 1, 0);
+    // The cell answers the other session's message, read after this one's: this one was lost
+    // (its store failed, say), and goes again with no wait.
+    const step = copies.answer(ackOf(OTHER, 0), 10);
+    expect(sentIn(step)).toEqual([expect.objectContaining({ sessionId: SESSION, sequence: 0 })]);
+    // Not a message read before the answered one: an answer to it does not send the other again.
+    expect(copies.answer(ack(0), 20).send).toEqual([]);
+  });
+
+  it('sends a message larger than the budget alone, once nothing else is out', () => {
+    const copies = new RecordCopies({ limits: { batchWaitMs: 0, inFlightMaxBytes: 500 } });
+    backlog(copies, SESSION, 3, 0);
+    expect(numbersIn(copies.greeted(1))).toEqual([0]);
+    expect(numbersIn(copies.answer(ack(0), 2))).toEqual([1]);
+    expect(numbersIn(copies.answer(ack(1), 3))).toEqual([2]);
+  });
+
+  it('sends again only within the budget after a resend, and after a hello', () => {
+    const copies = new RecordCopies({ limits: { batchWaitMs: 0, inFlightMaxBytes: 2000 } });
+    backlog(copies, SESSION, 4, 0);
+    expect(numbersIn(copies.greeted(1))).toEqual([0, 1]);
+    // A gap at 0: both are out no more, and go again within the budget.
+    expect(numbersIn(copies.answer(resend(0), 2))).toEqual([0, 1]);
+    copies.closed(3);
+    expect(copies.inFlight).toBe(0);
+    expect(numbersIn(copies.greeted(4))).toEqual([0, 1]);
+  });
+});
+
 describe("RecordCopies and the runner's secrets", () => {
   const GIT_TOKEN = 'ghp_sprocketGitToken0123';
   const API_KEY = 'sk-ant-sprocket-0123';

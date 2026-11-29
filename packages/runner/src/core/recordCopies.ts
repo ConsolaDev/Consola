@@ -6,8 +6,13 @@
  * into numbered batches (`record.batch`), each under the socket's frame limit, and seals the
  * record when the session ends (`record.seal`, its end the runner's to write). It holds every
  * message the cell has not acknowledged, and sends it again after each `hello`, when the cell asks
- * (`record.resend`), and when an answer is overdue, until it is acknowledged (`record.ack`), the
- * cell refuses the record (`record.refused`), or the copy is given up.
+ * (`record.resend`), when the cell answered a message sent after it but not it, and when an answer
+ * is overdue, until it is acknowledged (`record.ack`), the cell refuses the record
+ * (`record.refused`), or the copy is given up.
+ *
+ * At most `inFlightMaxBytes` of messages are out on a connection and not yet answered: the cell
+ * reads every runner's messages in one queue, so a backlog (a long disconnect, a cell that is
+ * slow) drains as the cell answers, never all at once.
  *
  * It never reads an event for what it means, never assembles the record and never seals it whole:
  * the cell does, from the batches and the seal. What a line carries (the head, each event, each
@@ -35,11 +40,9 @@ import {
 } from '@consola/runner-protocol';
 import type {
   ConversationRecordCutOff,
-  ConversationRecordHead,
   HostLine,
   HostRecordDone,
   RecordAck,
-  RecordBatch,
   RecordRefusal,
   RecordResend,
   RecordSeal,
@@ -53,14 +56,24 @@ import { JsonScrubber, utf8Length } from './runnerDecisions.ts';
 export const RECORD_BATCH_WAIT_MS = 1000;
 
 /**
- * How long the runner waits for the cell to answer a copy's oldest unacknowledged message before
- * it sends every unacknowledged message of the copy again (the cell answers nothing while its
- * store fails). Each overdue resend in a row doubles the wait, up to `RECORD_ANSWER_OVERDUE_MAX_MS`,
- * so a cell whose database is down is not sent the same megabytes every half-minute; an answer
- * that moves the copy starts it over.
+ * How long the cell may go without answering any record message on a connection before the
+ * runner sends a copy's unanswered messages again (a cell whose store fails answers nothing). It
+ * counts from the later of the oldest message's last send and the cell's last answer, so a cell
+ * that answers, however slowly, is never resent to. Each overdue resend of a copy in a row doubles
+ * the wait, up to `RECORD_ANSWER_OVERDUE_MAX_MS`, so a cell whose database is down is not sent the
+ * same megabytes every half-minute; an ack that moves the copy starts it over.
  */
 export const RECORD_ANSWER_OVERDUE_MS = 30_000;
 export const RECORD_ANSWER_OVERDUE_MAX_MS = 5 * 60_000;
+
+/**
+ * The most of the records' messages out on one connection and not yet answered, in bytes: 16
+ * MiB. More waits, and goes as answers come. The cell reads every message of its runners in one
+ * queue, and keeps at most 32 MiB of one socket's in it (`apps/cloud-api`, "The runner's socket"),
+ * so a runner within this never trips that, and a backlog never pushes hundreds of megabytes
+ * through the cell at once. A message larger than the budget goes when nothing else is out.
+ */
+export const RECORD_IN_FLIGHT_MAX_BYTES = 16 * 1024 * 1024;
 
 /** The bounds a copy keeps: the protocol's, and the runner's own timing. A test may shorten them. */
 export type RecordCopyLimits = {
@@ -70,6 +83,8 @@ export type RecordCopyLimits = {
   readonly recordMaxBytes: number;
   /** The most the runner holds of all its copies (`CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES`). */
   readonly holdsMaxBytes: number;
+  /** The most out on a connection and not yet answered (`RECORD_IN_FLIGHT_MAX_BYTES`). */
+  readonly inFlightMaxBytes: number;
   /** How long, connected, a copy's oldest message may go unacknowledged (`…_GIVE_UP_MS`). */
   readonly giveUpMs: number;
   /** How many times that message may be sent, the first included (`…_RESENDS_MAX`). */
@@ -83,6 +98,7 @@ export const RECORD_COPY_LIMITS: RecordCopyLimits = {
   batchMaxBytes: CONVERSATION_RECORD_BATCH_MAX_BYTES,
   recordMaxBytes: CONVERSATION_RECORD_MAX_BYTES,
   holdsMaxBytes: CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
+  inFlightMaxBytes: RECORD_IN_FLIGHT_MAX_BYTES,
   giveUpMs: CONVERSATION_RECORD_GIVE_UP_MS,
   sendsMax: CONVERSATION_RECORD_RESENDS_MAX,
   batchWaitMs: RECORD_BATCH_WAIT_MS,
@@ -127,6 +143,10 @@ type HeldMessage = {
   lastSentAt: number | null;
   /** When it was built: past the runner's holds, the copy whose oldest is oldest goes first. */
   readonly builtAt: number;
+  /** Out on the current connection and not answered yet: it counts against the budget. */
+  inFlight: boolean;
+  /** Its last send's place among every send of the runner's (`RecordCopies.sends`). */
+  sendNumber: number;
 };
 
 type ItemKind = 'events' | 'appDocuments';
@@ -134,12 +154,12 @@ type ItemKind = 'events' | 'appDocuments';
 /** One session's copy. */
 type Copy = {
   readonly sessionId: string;
-  /** The head the host printed, once: batch 0 carries it. */
-  head: ConversationRecordHead | null;
-  /** What the record gained since the last batch, and its items' bytes (each as JSON). */
+  /** The head the host printed, scrubbed, as JSON: batch 0 carries it. */
+  head: string | null;
+  /** What the record gained since the last batch, each item its JSON, and their bytes. */
   pending: {
-    events: unknown[];
-    appDocuments: unknown[];
+    events: string[];
+    appDocuments: string[];
     eventsBytes: number;
     documentsBytes: number;
   };
@@ -151,6 +171,8 @@ type Copy = {
   recordBytes: number;
   /** The messages the cell has not acknowledged, in order. */
   held: HeldMessage[];
+  /** What it holds, in bytes: its held messages and its pending items. */
+  bytes: number;
   /** The event and document lines it took into the record. */
   taken: { events: number; appDocuments: number };
   /** The host's last word on its copy (`record-done`): after it, nothing is taken. */
@@ -183,6 +205,23 @@ const emptyPending = (): Copy['pending'] => ({
 /** A list of items in JSON, given their bytes and how many: their commas between. */
 const listBytes = (bytes: number, count: number): number => bytes + Math.max(0, count - 1);
 
+/**
+ * A batch's JSON, as `JSON.stringify` writes the `RecordBatch` it is (its keys in that order),
+ * from the JSON of its head and items, which `JSON.stringify` wrote: the items are never parsed
+ * again to be written.
+ */
+const batchText = (
+  sessionId: string,
+  sequence: number,
+  head: string | null,
+  events: readonly string[],
+  appDocuments: readonly string[],
+): string => {
+  const opening = JSON.stringify({ type: 'record.batch', sessionId, sequence }).slice(0, -1);
+  const withHead = sequence === 0 && head !== null ? `"head":${head},` : '';
+  return `${opening},"part":{${withHead}"events":[${events.join(',')}],"appDocuments":[${appDocuments.join(',')}]}}`;
+};
+
 class Steps {
   readonly send: string[] = [];
   readonly log: string[] = [];
@@ -202,6 +241,19 @@ export class RecordCopies {
   private readonly copies = new Map<string, Copy>();
   /** When the socket's current connection was greeted, or null while there is none. */
   private connectedSince: number | null = null;
+  /** What every copy holds together, in bytes: kept as it changes, never counted again. */
+  private totalBytes = 0;
+  /** What is out on the current connection and not answered yet, in bytes. */
+  private inFlightBytes = 0;
+  /** How many messages went, ever: each send's number is the next. */
+  private sends = 0;
+  /**
+   * The cell answers a socket's messages in the order it read them: every send numbered below
+   * this was read by the cell before a message it answered, so one still unanswered was lost.
+   */
+  private answeredBelow = 0;
+  /** When the cell last answered any record message on this connection, or null. */
+  private lastAnswerAt: number | null = null;
 
   /**
    * `secrets` are every secret the runner holds (`secretValuesOf`): what a record line carries is
@@ -219,27 +271,9 @@ export class RecordCopies {
   }
 
   /**
-   * What a line carries of the record (its head, an event, a document), with every secret the
-   * runner holds taken out of its strings and keys (`JsonScrubber`), and its JSON's bytes, as a
-   * batch holds it: measured after the scrub, which can make it longer or shorter. Null for a
-   * value JSON cannot write, or one nested too deep to walk.
-   */
-  private prepared(value: unknown): { readonly value: unknown; readonly bytes: number } | null {
-    try {
-      const text = JSON.stringify(value);
-      if (text === undefined) return null;
-      if (!this.scrubber.mayHold(text)) return { value, bytes: utf8Length(text) };
-      const scrubbed = this.scrubber.scrub(value);
-      return { value: scrubbed, bytes: utf8Length(JSON.stringify(scrubbed)) };
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * The sessions whose record the runner is still copying, for `hello`'s `copyingSessionIds`:
-   * every copy with a head that is neither dropped nor done. A session is listed from its
-   * record's head, so before it leaves `runningSessionIds`, until the cell acknowledges its seal.
+   * every copy with a head that is not dropped. A session is listed from its record's head, so
+   * before it leaves `runningSessionIds`, until the cell acknowledges its seal.
    */
   copyingSessionIds(): string[] {
     return [...this.copies.values()]
@@ -249,9 +283,12 @@ export class RecordCopies {
 
   /** What the runner holds of every copy, in bytes: its unacknowledged messages and what it read. */
   get heldBytes(): number {
-    let bytes = 0;
-    for (const copy of this.copies.values()) bytes += this.bytesOf(copy);
-    return bytes;
+    return this.totalBytes;
+  }
+
+  /** What is out on the current connection and not answered yet, in bytes. */
+  get inFlight(): number {
+    return this.inFlightBytes;
   }
 
   /** Whether the runner holds a copy of `sessionId`'s record (dropped ones too, until it ends). */
@@ -275,23 +312,22 @@ export class RecordCopies {
     }
     if (copy.dropped || copy.ended || copy.cut || copy.done !== null) return steps.result();
     switch (line.type) {
-      case 'record-head':
+      case 'record-head': {
         if (copy.head !== null) {
           steps.log.push(`session ${sessionId}: a second record head, left out`);
           break;
         }
-        {
-          // Scrubbed like the rest: a head whose thread held a secret then names no session's,
-          // and its own reader refuses the first batch.
-          const head = this.prepared(line.head);
-          if (head === null) {
-            this.drop(copy, 'its head could not be written', steps);
-            break;
-          }
-          copy.head = head.value as ConversationRecordHead;
+        // Scrubbed like the rest: a head whose thread held a secret then names no session's,
+        // and its own reader refuses the first batch.
+        const head = this.prepared(line.head);
+        if (head === null) {
+          this.drop(copy, 'its head could not be written', steps);
+          break;
         }
+        copy.head = head.text;
         copy.pendingSince = nowMs;
         break;
+      }
       case 'record-event':
         if (copy.head !== null) this.takeItem(copy, 'events', line.event, nowMs, steps);
         break;
@@ -305,6 +341,7 @@ export class RecordCopies {
       }
     }
     this.keepWithinHolds(steps);
+    this.pump(nowMs, steps);
     return steps.result();
   }
 
@@ -321,7 +358,8 @@ export class RecordCopies {
     copy.ended = true;
     if (!copy.dropped) this.flush(copy, nowMs, steps);
     if (copy.dropped || copy.built === 0) {
-      this.copies.delete(sessionId);
+      this.forget(copy);
+      this.pump(nowMs, steps);
       return steps.result();
     }
     const cutOff: ConversationRecordCutOff | null = copy.cut
@@ -339,60 +377,72 @@ export class RecordCopies {
       this.drop(copy, 'its end could not be written', steps);
       return steps.result();
     }
-    if (this.hold(copy, seal, nowMs, steps)) copy.sealed = true;
+    if (this.hold(copy, 'record.seal', JSON.stringify(seal), nowMs, steps)) copy.sealed = true;
+    this.pump(nowMs, steps);
     return steps.result();
   }
 
   /** The cell's answer to one of a copy's messages. */
   answer(message: RecordAck | RecordResend | RecordRefusal, nowMs: number): RecordStep {
     const steps = new Steps();
+    // The cell answered: it is reading this connection's messages, whichever copy this is.
+    this.lastAnswerAt = nowMs;
     const copy = this.copies.get(message.sessionId);
-    if (copy === undefined || copy.dropped) return steps.result();
-    switch (message.type) {
-      case 'record.ack':
-        this.acknowledged(copy, message.sequence, nowMs, steps);
-        break;
-      case 'record.resend':
-        this.resendFrom(copy, message.sequence, nowMs, steps);
-        break;
-      case 'record.refused':
-        this.drop(copy, `the cell refused it at ${message.sequence} (${message.reason})`, steps);
-        break;
+    if (copy !== undefined && !copy.dropped) {
+      switch (message.type) {
+        case 'record.ack':
+          this.acknowledged(copy, message.sequence, nowMs, steps);
+          break;
+        case 'record.resend':
+          this.resendFrom(copy, message.sequence, steps);
+          break;
+        case 'record.refused':
+          this.answered(copy, (held) => held.sequence === message.sequence);
+          this.drop(copy, `the cell refused it at ${message.sequence} (${message.reason})`, steps);
+          break;
+      }
     }
+    this.releaseLost();
+    this.pump(nowMs, steps);
     return steps.result();
   }
 
   /**
-   * A connection said `hello`: every copy's unacknowledged messages go again, in order, and the
-   * time connected counts from now.
+   * A connection said `hello`: every copy's unacknowledged messages go again, in order, as far as
+   * the budget goes, and the time connected counts from now.
    */
   greeted(nowMs: number): RecordStep {
     const steps = new Steps();
     this.connectedSince = nowMs;
-    for (const copy of [...this.copies.values()]) {
-      if (copy.dropped) continue;
+    this.lastAnswerAt = null;
+    this.inFlightBytes = 0;
+    for (const copy of this.copies.values()) {
       copy.lastResendFrom = null;
-      this.sendFrom(copy, 0, nowMs, steps);
+      for (const message of copy.held) message.inFlight = false;
     }
+    this.pump(nowMs, steps);
     return steps.result();
   }
 
-  /** The connection closed: the time connected stops counting until the next `hello`. */
+  /** The connection closed: nothing is out on it any more, and the time connected stops. */
   closed(nowMs: number): void {
     const since = this.connectedSince;
-    if (since === null) return;
     for (const copy of this.copies.values()) {
-      if (copy.held.length > 0) {
+      if (since !== null && copy.held.length > 0) {
         copy.oldestConnectedMs += nowMs - Math.max(since, copy.oldestSince);
       }
+      for (const message of copy.held) message.inFlight = false;
     }
+    this.inFlightBytes = 0;
+    this.lastAnswerAt = null;
     this.connectedSince = null;
   }
 
   /**
-   * What time alone moves: each batch whose first line has waited `batchWaitMs` is built and sent;
-   * while connected, a copy whose oldest message went unacknowledged for `giveUpMs` connected is
-   * given up, and one whose answer is overdue is sent again from its oldest message.
+   * What time alone moves: each batch whose first line has waited `batchWaitMs` is built; while
+   * connected, a copy whose oldest message went unacknowledged for `giveUpMs` connected is given
+   * up, and one whose oldest message is out with no answer from the cell for the overdue wait is
+   * sent again; then what the budget allows goes.
    */
   tick(nowMs: number): RecordStep {
     const steps = new Steps();
@@ -412,15 +462,18 @@ export class RecordCopies {
         );
         continue;
       }
+      if (!oldest.inFlight || oldest.lastSentAt === null) continue;
+      const since = Math.max(oldest.lastSentAt, this.lastAnswerAt ?? Number.NEGATIVE_INFINITY);
       const wait = Math.min(
         this.limits.overdueMs * 2 ** copy.overdueResends,
         this.limits.overdueMaxMs,
       );
-      if (oldest.lastSentAt === null || nowMs - oldest.lastSentAt >= wait) {
+      if (nowMs - since >= wait) {
         copy.overdueResends += 1;
-        this.sendFrom(copy, 0, nowMs, steps);
+        this.release(copy, () => true);
       }
     }
+    this.pump(nowMs, steps);
     return steps.result();
   }
 
@@ -433,6 +486,7 @@ export class RecordCopies {
       built: 0,
       recordBytes: 0,
       held: [],
+      bytes: 0,
       taken: { events: 0, appDocuments: 0 },
       done: null,
       cut: false,
@@ -446,10 +500,34 @@ export class RecordCopies {
     };
   }
 
-  private bytesOf(copy: Copy): number {
-    let bytes = copy.pending.eventsBytes + copy.pending.documentsBytes;
-    for (const message of copy.held) bytes += message.bytes;
-    return bytes;
+  /** `copy` holds `delta` bytes more (or fewer), and so does the runner. */
+  private grow(copy: Copy, delta: number): void {
+    copy.bytes += delta;
+    this.totalBytes += delta;
+  }
+
+  /** Forgets `copy`, and what it held. */
+  private forget(copy: Copy): void {
+    this.release(copy, () => true);
+    this.grow(copy, -copy.bytes);
+    this.copies.delete(copy.sessionId);
+  }
+
+  /**
+   * What a line carries of the record (its head, an event, a document), with every secret the
+   * runner holds taken out of its strings and keys (`JsonScrubber`), as its JSON and that JSON's
+   * bytes, as a batch holds it: measured after the scrub, which can make it longer or shorter.
+   * Null for a value JSON cannot write, or one nested too deep to walk.
+   */
+  private prepared(value: unknown): { readonly text: string; readonly bytes: number } | null {
+    try {
+      const raw = JSON.stringify(value);
+      if (raw === undefined) return null;
+      const text = this.scrubber.mayHold(raw) ? JSON.stringify(this.scrubber.scrub(value)) : raw;
+      return { text, bytes: utf8Length(text) };
+    } catch {
+      return null;
+    }
   }
 
   /** The time connected the oldest held message has gone unacknowledged. */
@@ -459,29 +537,6 @@ export class RecordCopies {
     return copy.oldestConnectedMs + now;
   }
 
-  /** The batch `pending` makes, numbered `sequence`, with `extra` added to it. */
-  private batchOf(
-    copy: Copy,
-    sequence: number,
-    extra?: { readonly kind: ItemKind; readonly item: unknown },
-  ): RecordBatch {
-    const events =
-      extra?.kind === 'events' ? [...copy.pending.events, extra.item] : copy.pending.events;
-    const appDocuments =
-      extra?.kind === 'appDocuments'
-        ? [...copy.pending.appDocuments, extra.item]
-        : copy.pending.appDocuments;
-    return {
-      type: 'record.batch',
-      sessionId: copy.sessionId,
-      sequence,
-      part:
-        sequence === 0 && copy.head !== null
-          ? { head: copy.head, events, appDocuments }
-          : { events, appDocuments },
-    };
-  }
-
   /**
    * What the next batch would take with `itemBytes` more of `kind`, counted as
    * `conversationRecordBatchBytes` counts it: the batch with no item, then each list's items and
@@ -489,15 +544,7 @@ export class RecordCopies {
    */
   private bytesWith(copy: Copy, kind: ItemKind | null, itemBytes: number): number {
     const { pending } = copy;
-    const shell = conversationRecordBatchBytes({
-      type: 'record.batch',
-      sessionId: copy.sessionId,
-      sequence: copy.built,
-      part:
-        copy.built === 0 && copy.head !== null
-          ? { head: copy.head, events: [], appDocuments: [] }
-          : { events: [], appDocuments: [] },
-    });
+    const shell = utf8Length(batchText(copy.sessionId, copy.built, copy.head, [], []));
     const events = kind === 'events' ? 1 : 0;
     const documents = kind === 'appDocuments' ? 1 : 0;
     return (
@@ -529,17 +576,16 @@ export class RecordCopies {
    * Takes an event or a document into the next batch. One that does not fit beside what is
    * pending goes in a batch of its own, after the pending one is built; one that fits in no batch
    * (over the frame limit, or past the record's cap), or that JSON cannot write, cuts the copy:
-   * nothing more is taken, and the seal says `too-large`. It is held scrubbed of the runner's
-   * secrets, and measured as it is held.
+   * nothing more is taken, and the seal says `too-large`. It is held as its JSON, scrubbed of the
+   * runner's secrets, and measured as it is held.
    */
   private takeItem(copy: Copy, kind: ItemKind, raw: unknown, nowMs: number, steps: Steps): void {
     const prepared = this.prepared(raw);
-    const item = prepared?.value;
     const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
-    if (!this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
-      if (this.hasPending(copy)) this.flush(copy, nowMs, steps);
+    if (prepared === null || !this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
+      if (prepared !== null && this.hasPending(copy)) this.flush(copy, nowMs, steps);
       if (copy.dropped) return;
-      if (!this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
+      if (prepared === null || !this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
         copy.cut = true;
         steps.log.push(
           `session ${copy.sessionId}: its record's next ${kind === 'events' ? 'event' : 'app document'} fits in no batch, or takes the record past its cap; the copy stops there, and is sealed too-large`,
@@ -548,49 +594,57 @@ export class RecordCopies {
       }
     }
     if (kind === 'events') {
-      copy.pending.events.push(item);
-      copy.pending.eventsBytes += itemBytes;
+      copy.pending.events.push(prepared.text);
+      copy.pending.eventsBytes += prepared.bytes;
     } else {
-      copy.pending.appDocuments.push(item);
-      copy.pending.documentsBytes += itemBytes;
+      copy.pending.appDocuments.push(prepared.text);
+      copy.pending.documentsBytes += prepared.bytes;
     }
+    this.grow(copy, prepared.bytes);
     copy.taken[kind] += 1;
     copy.pendingSince ??= nowMs;
   }
 
-  /** Builds what is pending into the next batch, holds it and sends it when connected. */
+  /** Builds what is pending into the next batch and holds it. */
   private flush(copy: Copy, nowMs: number, steps: Steps): void {
     if (copy.dropped || !this.hasPending(copy)) {
       copy.pendingSince = null;
       return;
     }
-    const batch = this.batchOf(copy, copy.built);
+    const { pending } = copy;
+    const text = batchText(
+      copy.sessionId,
+      copy.built,
+      copy.head,
+      pending.events,
+      pending.appDocuments,
+    );
+    this.grow(copy, -(pending.eventsBytes + pending.documentsBytes));
     copy.pending = emptyPending();
     copy.pendingSince = null;
-    this.hold(copy, batch, nowMs, steps);
+    this.hold(copy, 'record.batch', text, nowMs, steps);
   }
 
   /**
-   * Holds `message`, the copy's next, once its own reader takes it as the cell will
-   * (`readRunnerMessage` of its JSON) and it fits; a message either refuses ends the copy, which
-   * is dropped, unsent. Sent at once when connected. Answers whether it was held.
+   * Holds `text`, the copy's next message, once its own reader takes it as the cell will
+   * (`readRunnerMessage` of its JSON), measured as the cell measures it
+   * (`conversationRecordBatchBytes` of what it read), and it fits; one either refuses ends the
+   * copy, which is dropped, unsent. Answers whether it was held.
    */
   private hold(
     copy: Copy,
-    message: RecordBatch | RecordSeal,
+    type: 'record.batch' | 'record.seal',
+    text: string,
     nowMs: number,
     steps: Steps,
   ): boolean {
-    const text = JSON.stringify(message);
     const read = readRunnerMessage(JSON.parse(text));
-    if (!read.ok) {
-      this.drop(
-        copy,
-        `its ${message.type} ${message.sequence} is not one the cell reads (${read.reason})`,
-        steps,
-      );
+    if (!read.ok || read.value.type !== type) {
+      const why = read.ok ? `it reads as a ${read.value.type}` : read.reason;
+      this.drop(copy, `its ${type} ${copy.built} is not one the cell reads (${why})`, steps);
       return false;
     }
+    const message = read.value;
     const isBatch = message.type === 'record.batch';
     const bytes = isBatch ? conversationRecordBatchBytes(message) : utf8Length(text);
     if (isBatch && !this.fits(copy, bytes)) {
@@ -605,10 +659,12 @@ export class RecordCopies {
       sends: 0,
       lastSentAt: null,
       builtAt: nowMs,
+      inFlight: false,
+      sendNumber: -1,
     });
+    this.grow(copy, bytes);
     copy.built += 1;
     if (isBatch) copy.recordBytes += bytes;
-    if (this.connectedSince !== null) this.send(copy, copy.held.length - 1, nowMs, steps);
     return true;
   }
 
@@ -619,32 +675,71 @@ export class RecordCopies {
   }
 
   /**
-   * Sends the held message at `index`. The oldest one, already sent `sendsMax` times, is not sent
-   * again: the copy is given up instead. Answers whether it went.
+   * Sends what waits, while connected, as far as the budget goes: every copy's held messages
+   * that are not out, each copy's in order, the copies oldest first, stopping at the first that
+   * does not fit beside what is out (one goes whatever its size when nothing is). A copy's oldest
+   * message, sent `sendsMax` times already, is not sent again: the copy is given up instead.
    */
-  private send(copy: Copy, index: number, nowMs: number, steps: Steps): boolean {
-    const message = copy.held[index];
-    if (message === undefined) return false;
-    if (index === 0 && message.sends >= this.limits.sendsMax) {
-      this.drop(
-        copy,
-        `its message ${message.sequence} went ${message.sends} times unacknowledged`,
-        steps,
-      );
-      return false;
+  private pump(nowMs: number, steps: Steps): void {
+    if (this.connectedSince === null) return;
+    for (const copy of [...this.copies.values()]) {
+      if (copy.dropped) continue;
+      for (let index = 0; index < copy.held.length; index += 1) {
+        const message = copy.held[index];
+        if (message === undefined || message.inFlight) continue;
+        const out = this.inFlightBytes;
+        if (out > 0 && out + message.bytes > this.limits.inFlightMaxBytes) return;
+        if (index === 0 && message.sends >= this.limits.sendsMax) {
+          this.drop(
+            copy,
+            `its message ${message.sequence} went ${message.sends} times unacknowledged`,
+            steps,
+          );
+          break;
+        }
+        this.sends += 1;
+        message.sends += 1;
+        message.lastSentAt = nowMs;
+        message.inFlight = true;
+        message.sendNumber = this.sends;
+        this.inFlightBytes += message.bytes;
+        steps.send.push(message.text);
+      }
     }
-    message.sends += 1;
-    message.lastSentAt = nowMs;
-    steps.send.push(message.text);
-    return true;
   }
 
-  /** Sends every held message numbered `from` or later, in order. */
-  private sendFrom(copy: Copy, from: number, nowMs: number, steps: Steps): void {
-    for (let index = 0; index < copy.held.length; index += 1) {
-      const message = copy.held[index];
-      if (message === undefined || message.sequence < from) continue;
-      if (!this.send(copy, index, nowMs, steps)) return;
+  /** `copy`'s messages out that `which` names are out no more: they go again as the budget allows. */
+  private release(copy: Copy, which: (message: HeldMessage) => boolean): void {
+    for (const message of copy.held) {
+      if (message.inFlight && which(message)) {
+        message.inFlight = false;
+        this.inFlightBytes -= message.bytes;
+      }
+    }
+  }
+
+  /**
+   * The cell answered one of `copy`'s messages out that `which` names. The earliest sent of them
+   * is the least the answer can be for, since the cell reads a copy's messages in the order they
+   * went: every send before it was read before it.
+   */
+  private answered(copy: Copy, which: (message: HeldMessage) => boolean): void {
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const message of copy.held) {
+      if (message.inFlight && which(message)) earliest = Math.min(earliest, message.sendNumber);
+    }
+    if (earliest !== Number.POSITIVE_INFINITY) {
+      this.answeredBelow = Math.max(this.answeredBelow, earliest);
+    }
+  }
+
+  /**
+   * Every message out that went before one the cell answered, and is unanswered, was read and
+   * never answered (a store that failed, a copy that moved): it is out no more, and goes again.
+   */
+  private releaseLost(): void {
+    for (const copy of this.copies.values()) {
+      this.release(copy, (message) => message.sendNumber < this.answeredBelow);
     }
   }
 
@@ -656,20 +751,30 @@ export class RecordCopies {
       );
       return;
     }
+    this.answered(copy, (message) => message.sequence <= sequence);
     const before = copy.held[0]?.sequence;
-    copy.held = copy.held.filter((message) => message.sequence > sequence);
+    const kept: HeldMessage[] = [];
+    for (const message of copy.held) {
+      if (message.sequence > sequence) {
+        kept.push(message);
+        continue;
+      }
+      if (message.inFlight) this.inFlightBytes -= message.bytes;
+      this.grow(copy, -message.bytes);
+    }
+    copy.held = kept;
     if (copy.held[0]?.sequence !== before) this.becameOldest(copy, nowMs);
     if (copy.lastResendFrom !== null && sequence >= copy.lastResendFrom) copy.lastResendFrom = null;
-    if (copy.sealed && copy.held.length === 0) this.copies.delete(copy.sessionId);
+    if (copy.sealed && copy.held.length === 0) this.forget(copy);
   }
 
   /**
-   * The cell holds every message below `sequence` and none from it on: the held ones from it go
-   * again, in order, once per gap. A resend from the number the cell last asked one from is
-   * ignored until an ack moves past it, since the cell asks once for each message it read past
-   * the gap; should that resend be lost too, the overdue resend covers it.
+   * The cell holds every message below `sequence` and none from it on: the held ones from it are
+   * out no more, and go again, in order, as the budget allows, once per gap. A resend from the
+   * number the cell last asked one from is ignored until an ack moves past it, since the cell asks
+   * once for each message it read past the gap.
    */
-  private resendFrom(copy: Copy, sequence: number, nowMs: number, steps: Steps): void {
+  private resendFrom(copy: Copy, sequence: number, steps: Steps): void {
     if (copy.lastResendFrom === sequence) return;
     if (sequence >= copy.built) {
       steps.log.push(
@@ -677,8 +782,10 @@ export class RecordCopies {
       );
       return;
     }
+    // It answers a message past the gap.
+    this.answered(copy, (message) => message.sequence > sequence);
     copy.lastResendFrom = sequence;
-    this.sendFrom(copy, sequence, nowMs, steps);
+    this.release(copy, (message) => message.sequence >= sequence);
   }
 
   /**
@@ -688,6 +795,8 @@ export class RecordCopies {
    * lines start nothing.
    */
   private drop(copy: Copy, why: string, steps: Steps): void {
+    this.release(copy, () => true);
+    this.grow(copy, -copy.bytes);
     copy.dropped = true;
     copy.held = [];
     copy.pending = emptyPending();
@@ -701,16 +810,14 @@ export class RecordCopies {
    * unacknowledged message, or whose first unbatched line, came first), until the rest fit.
    */
   private keepWithinHolds(steps: Steps): void {
-    let bytes = this.heldBytes;
-    if (bytes <= this.limits.holdsMaxBytes) return;
+    if (this.totalBytes <= this.limits.holdsMaxBytes) return;
     const sinceOf = (copy: Copy): number =>
       copy.held[0]?.builtAt ?? copy.pendingSince ?? Number.POSITIVE_INFINITY;
     const oldestFirst = [...this.copies.values()]
-      .filter((copy) => !copy.dropped && this.bytesOf(copy) > 0)
+      .filter((copy) => !copy.dropped && copy.bytes > 0)
       .sort((a, b) => sinceOf(a) - sinceOf(b));
     for (const copy of oldestFirst) {
-      if (bytes <= this.limits.holdsMaxBytes) return;
-      bytes -= this.bytesOf(copy);
+      if (this.totalBytes <= this.limits.holdsMaxBytes) return;
       this.drop(
         copy,
         `the runner holds more of its records than it may (${this.limits.holdsMaxBytes} bytes), and this copy is its oldest`,
