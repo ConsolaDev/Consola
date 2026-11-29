@@ -278,8 +278,8 @@ export function createRunServer(options: {
   /** The SDK's server for one session, answering tools through the door's session. */
   const serverFor = (session: RunSession): Server => {
     const mcp = new Server(SERVER_INFO, { capabilities: { tools: { listChanged: true } } });
-    mcp.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => {
-      const tools = await session.listTools(extra.signal);
+    mcp.setRequestHandler(ListToolsRequestSchema, async () => {
+      const tools = await session.listTools();
       if (tools instanceof Refusal) throw refusalError(tools);
       return ListToolsResultSchema.parse({ tools });
     });

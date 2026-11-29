@@ -309,6 +309,18 @@ describe('the relay', () => {
     ).toBe(404);
   });
 
+  it('lists asked together in one session reach the server once', async () => {
+    const { relay, server } = await setUp({ stub: { listDelayMs: 300 } });
+    const { client } = await agent(relay);
+    const lists = await Promise.all(Array.from({ length: 20 }, () => client.listTools()));
+    for (const { tools } of lists) {
+      expect(tools.map((tool) => tool.name)).toEqual(['list_issues', 'get_issue']);
+    }
+    expect(
+      server.requests.filter((request) => request.rpc === 'tools/list').length,
+    ).toBeLessThanOrEqual(2);
+  });
+
   it('the API received a report for every call', async () => {
     const { relay, api, server } = await setUp();
     const { client } = await agent(relay);

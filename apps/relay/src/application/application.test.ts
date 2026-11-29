@@ -463,8 +463,11 @@ type FakeServer = {
   opened: Array<{ target: UpstreamTarget; events: UpstreamEvents | undefined }>;
   calls: Array<{ name: string; args: unknown }>;
   closed: number;
-  /** What it lists now. */
+  /** What it lists now, and how many lists it was asked. */
   tools: ToolDefinition[];
+  lists: number;
+  /** Each list waits for this, when set. */
+  listGate?: Promise<void>;
   /** How it answers a call: a result, or a throw. */
   answer: (name: string, progress?: (progress: Progress) => void) => Promise<CallResult>;
   /** Fails the next open with this. */
@@ -478,12 +481,17 @@ function fakeServer(): FakeServer {
     calls: [],
     closed: 0,
     tools: LIVE,
+    lists: 0,
     answer: async (name) => ({ content: [{ type: 'text', text: `${name} done` }] }),
     open: async (target, _signal, events) => {
       if (server.failOpen !== undefined) throw server.failOpen;
       server.opened.push({ target, events });
       const upstream: Upstream = {
-        list: async () => server.tools,
+        list: async () => {
+          server.lists += 1;
+          await server.listGate;
+          return server.tools;
+        },
         call: async (name, args, _callSignal, onProgress) => {
           server.calls.push({ name, args });
           return server.answer(name, onProgress);
@@ -660,6 +668,69 @@ describe('the run door', () => {
     );
     expect(await session.listTools()).toEqual([LIVE[0]]);
     expect(session.ended).toBe(false);
+  });
+
+  it('answers lists asked together in one session with one list of the server’s', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    let open: () => void = () => {};
+    run.server.listGate = new Promise((done) => {
+      open = done;
+    });
+    const lists = Array.from({ length: 20 }, () => session.listTools());
+    await clock.advance(0);
+    open();
+    for (const tools of await Promise.all(lists)) expect(tools).toEqual([LIVE[0], LIVE[1]]);
+    expect(run.server.lists).toBe(1);
+    expect(run.reports.filter((each) => each.tool === null)).toHaveLength(1);
+    // Once answered, the next list asks the server again.
+    run.server.listGate = undefined;
+    await session.listTools();
+    expect(run.server.lists).toBe(2);
+  });
+
+  it('counts a list toward the run’s calls at once', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const other = await run.open();
+    const release: Array<() => void> = [];
+    run.server.answer = (name) =>
+      new Promise((done) => {
+        release.push(() => done({ content: [{ type: 'text', text: name }] }));
+      });
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      session.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await other.listTools()).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: null,
+      outcome: 'refused',
+      refusal: 'too_many_calls',
+    });
+    expect(run.server.lists).toBe(0);
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
+
+    // A list in flight holds a slot too.
+    let open: () => void = () => {};
+    run.server.listGate = new Promise((done) => {
+      open = done;
+    });
+    const listing = other.listTools();
+    await clock.advance(0);
+    const more = Array.from({ length: LIMITS.callsPerRun - 1 }, () =>
+      session.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    open();
+    for (const done of release.splice(0)) done();
+    await Promise.all([listing, ...more]);
   });
 
   it('refuses to open a session for a token the API does not know, a run that ended, or while it is down', async () => {

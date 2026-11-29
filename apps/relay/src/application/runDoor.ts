@@ -35,7 +35,9 @@ import type {
  *   address or key changed ends it too, so the agent's next session uses the new one.
  * - **The tools are the API's**: a list is the server's live list cut to the names the API gave
  *   (`onlyGranted`), and a call to any other tool is refused in words, never sent.
- * - **At most `LIMITS.callsPerRun` calls at once for one token**, every session of it together.
+ * - **At most `LIMITS.callsPerRun` calls at once for one token**, every session of it together, a
+ *   list counted as one; and **one list at a time in a session**, every list asked meanwhile
+ *   sharing its answer, so an agent cannot fill a server's connections, which every run shares.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -84,7 +86,11 @@ export type RunSessionEvents = {
 export type RunSession = {
   /** Whether it ended: its access, its connection or its server's session did. */
   readonly ended: boolean;
-  listTools(signal?: AbortSignal): Promise<ToolDefinition[] | Refusal>;
+  /**
+   * The server's tools the run may call. Lists asked while one is open share its answer (one
+   * list of the server's), so no one asker's stop ends it: it is bounded by its own time.
+   */
+  listTools(): Promise<ToolDefinition[] | Refusal>;
   callTool(
     name: string,
     args: unknown,
@@ -207,6 +213,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         return new Refusal('upstream_failed', wordsOf(error));
       }
       const connected = upstream;
+      /** The list open in this session, which every list asked meanwhile shares. */
+      let listing: Promise<ToolDefinition[] | Refusal> | undefined;
       // A session its server ended before the opener returned is closed with it.
       if (ended) void connected.close();
 
@@ -235,26 +243,40 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           return ended;
         },
 
-        async listTools(callers) {
-          const started = clock.now();
-          const reach = await now();
-          if (reach instanceof Refusal) {
-            reported(started, null, 'refused', reach.code, 0);
-            return reach;
-          }
-          let tools: ToolDefinition[];
-          try {
-            tools = await connected.list(callers);
-          } catch (error) {
-            if (!(error instanceof UpstreamFailed)) throw error;
-            reported(started, null, OUTCOME_OF[error.kind], null, 0);
-            return new Refusal('upstream_failed', wordsOf(error));
-          }
-          // The hash is of the list as the server gave it; the agent sees it granted and masked.
-          liveHash = toolsHash(tools, hash);
-          const granted = redactedEverywhere(onlyGranted(tools, reach.tools), secrets);
-          reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(granted)));
-          return granted;
+        listTools() {
+          listing ??= (async (): Promise<ToolDefinition[] | Refusal> => {
+            const started = clock.now();
+            const reach = await now();
+            if (reach instanceof Refusal) {
+              reported(started, null, 'refused', reach.code, 0);
+              return reach;
+            }
+            // A list is a request to the server like a call: it takes one of the run's slots.
+            const open = callsOpen.get(token) ?? 0;
+            if (open >= LIMITS.callsPerRun) {
+              reported(started, null, 'refused', 'too_many_calls', 0);
+              return new Refusal('too_many_calls', RUN_WORDS.tooManyCalls);
+            }
+            callsOpen.set(token, open + 1);
+            let tools: ToolDefinition[];
+            try {
+              tools = await connected.list();
+            } catch (error) {
+              if (!(error instanceof UpstreamFailed)) throw error;
+              reported(started, null, OUTCOME_OF[error.kind], null, 0);
+              return new Refusal('upstream_failed', wordsOf(error));
+            } finally {
+              release(token);
+            }
+            // The hash is of the list as the server gave it; the agent sees it granted, masked.
+            liveHash = toolsHash(tools, hash);
+            const granted = redactedEverywhere(onlyGranted(tools, reach.tools), secrets);
+            reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(granted)));
+            return granted;
+          })().finally(() => {
+            listing = undefined;
+          });
+          return listing;
         },
 
         async callTool(name, args, callers, onProgress) {

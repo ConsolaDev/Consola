@@ -103,6 +103,8 @@ export type StubOptions = {
   hugeList?: { count?: number; descriptionBytes?: number };
   /** Lists the tools on pages of this many. */
   pageSize?: number;
+  /** Answers each `tools/list` this many milliseconds late. */
+  listDelayMs?: number;
   /** Answers 401, with a body, to any request whose `header` is not `value`. */
   key?: { header: string; value: string };
 };
@@ -181,7 +183,10 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
       { name: 'sprocket-stub', version: '0.0.0' },
       { capabilities: { tools: { listChanged: true } } },
     );
-    mcp.server.setRequestHandler(ListToolsRequestSchema, (request) => {
+    mcp.server.setRequestHandler(ListToolsRequestSchema, async (request) => {
+      if (options.listDelayMs !== undefined) {
+        await new Promise((later) => setTimeout(later, options.listDelayMs));
+      }
       const start = Number(request.params?.cursor ?? 0);
       const size = options.pageSize ?? Math.max(listed.length, 1);
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a test wrote is sent unchecked, as a server the relay cannot trust would send it
