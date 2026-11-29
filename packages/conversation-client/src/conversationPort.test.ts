@@ -25,9 +25,10 @@ import * as MessagePortConnection from "./connection/messagePort.ts";
 import { HostConnectionTarget } from "./connection/model.ts";
 import * as EnvironmentSupervisor from "./connection/supervisor.ts";
 import * as Wakeups from "./connection/wakeups.ts";
-import { startThreadTurn } from "./operations/commands.ts";
+import { startThreadTurn, uploadAttachment } from "./operations/commands.ts";
 import { getInitialServerConfig } from "./rpc/client.ts";
 import { followThread } from "./state/thread.ts";
+import { imageToUpload, pngBytes } from "./testing/attachments.ts";
 import { makePortRelay, type PortRelay } from "./testing/portRelay.ts";
 import { ASSISTANT_TEXT, startReplayHost } from "./testing/replayHost.ts";
 
@@ -49,6 +50,36 @@ const clientLayer = (sessionId: string, relay: PortRelay) =>
 const answered = (text: string | null) => text !== null && text.includes(ASSISTANT_TEXT);
 
 describe("a conversation over a MessagePort", () => {
+  it.live(
+    "uploads an attachment over the port, in chunks, never in a message's frame",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-port-attachments";
+        const host = yield* startReplayHost(sessionId);
+        const relay = makePortRelay(host);
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          const reads: Array<readonly [number, number]> = [];
+          const stored = yield* uploadAttachment(
+            ThreadId.make(sessionId),
+            imageToUpload(pngBytes(700_000), "6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a", reads),
+          );
+          expect(stored).toMatchObject({ type: "image", sizeBytes: 700_000 });
+          expect(reads).toEqual([
+            [0, 524_288],
+            [524_288, 175_712],
+          ]);
+          expect(relay.portsOpened()).toBe(1);
+        }).pipe(Effect.provide(clientLayer(sessionId, relay)), Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
   it.live(
     "loses its port mid-turn, resends the message by its id on the next one, and resumes the thread",
     () =>

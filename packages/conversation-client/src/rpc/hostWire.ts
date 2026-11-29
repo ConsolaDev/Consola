@@ -18,6 +18,7 @@ import {
   IsoDateTime,
   WsThreadRpcGroup,
 } from "@consola/conversation";
+import { AttachmentUploadRpcGroup } from "@consola/conversation/attachmentUpload";
 import { ServerProvider } from "@consola/harness-core";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
@@ -106,8 +107,14 @@ export const WsSubscribeServerConfigRpc = Rpc.make(HOST_WS_METHODS.subscribeServ
   stream: true,
 });
 
-/** Every method the client calls: the thread's, and the session's two. */
-export const ConversationRpcGroup = WsThreadRpcGroup.add(WsServerProbeRpc, WsSubscribeServerConfigRpc);
+/**
+ * Every method the client calls: the thread's, the session's two, and an attachment's upload
+ * (`@consola/conversation/attachmentUpload`, Consola's own: a host without it refuses it).
+ */
+export const ConversationRpcGroup = WsThreadRpcGroup.add(
+  WsServerProbeRpc,
+  WsSubscribeServerConfigRpc,
+).merge(AttachmentUploadRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */
 export type AuthWebSocketTicketUse = "rpc" | "media";
