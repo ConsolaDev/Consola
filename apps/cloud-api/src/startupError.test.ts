@@ -9,6 +9,10 @@ const config: CloudConfig = {
   port: 3100,
   region: 'eu',
   google: { clientId: 'sprocket-test-client-id', clientSecret: 'sprocket-test-client-secret' },
+  githubSignIn: {
+    clientId: 'Ov23liSprocketSignIn',
+    clientSecret: 'sprocket-test-github-sign-in-secret',
+  },
   github: {
     clientId: 'Iv23liSprocketTest',
     clientSecret: 'sprocket-test-github-client-secret',
@@ -73,6 +77,14 @@ describe('describeStartupFailure', () => {
     const failure = new Error(`GitHub refused ${config.github?.clientSecret}`);
     expect(describeStartupFailure(failure, config)).toBe('GitHub refused <hidden>');
     expect(describeStartupFailure(failure, { ...config, github: null })).toContain('refused');
+  });
+
+  it("never shows the GitHub sign-in app's client secret", () => {
+    const failure = new Error(`GitHub refused ${config.githubSignIn?.clientSecret}`);
+    expect(describeStartupFailure(failure, config)).toBe('GitHub refused <hidden>');
+    expect(describeStartupFailure(failure, { ...config, githubSignIn: null })).toContain(
+      'sprocket-test-github-sign-in-secret',
+    );
   });
 
   it("never shows the GitHub App's webhook secret", () => {

@@ -25,3 +25,25 @@ export function personAsking(session: SignedIn | null): PersonAsking | null {
     activeWorkspaceId: session.activeWorkspaceId,
   };
 }
+
+/** The longest name a new account takes from its sign-in; a longer one is cut. */
+export const ACCOUNT_NAME_MAX = 80;
+
+/**
+ * The name a new account is made with: the one its sign-in gave (Google's, GitHub's, or the one
+ * typed beside an emailed code), with no control characters, its spaces collapsed and cut to
+ * `ACCOUNT_NAME_MAX`; or, when it gave none, the part of the address before the `@`, so nobody
+ * is listed with no name at all.
+ */
+export function nameForNewAccount(account: {
+  name?: string | null | undefined;
+  email: string;
+}): string {
+  const clean = (account.name ?? '')
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+  if (clean !== '') return Array.from(clean).slice(0, ACCOUNT_NAME_MAX).join('').trim();
+  const local = account.email.split('@')[0]?.trim() ?? '';
+  return local === '' ? account.email : local;
+}

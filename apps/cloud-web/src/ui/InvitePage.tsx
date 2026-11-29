@@ -8,17 +8,17 @@ import {
   NOT_FOUND_WORDS,
   otherAccountWords,
   SIGN_IN_WITH_ANOTHER_ACCOUNT,
-  SIGN_IN_WITH_GOOGLE,
 } from '../domain/inviteMessages';
 import { hashOfInvite, invitePageView } from '../domain/invites';
 import type { InvitationPreview } from '../domain/invites';
 import type { MeState } from '../domain/me';
 import { messageForRefusal } from '../domain/refusal';
-import { signInWithAnotherAccount, signInWithGoogle } from '../services/authClient';
+import { signInWithAnotherAccount } from '../services/authClient';
 import { leaveInvite } from '../services/inviteAddress';
 import { acceptInvitation, declineInvitation, previewInvitation } from '../services/invites';
 import { Footer } from './Footer';
 import './InvitePage.css';
+import { SignInMethods } from './SignInMethods';
 import { SignOutButton } from './SignOutButton';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
@@ -104,11 +104,12 @@ export function InvitePage({
     setPending(null);
   }
 
-  async function signInAs(call: () => Promise<string | null>, kind: 'join' | 'switch') {
-    setPending(kind);
+  /** Signs out, so the page offers every way to sign in again, as the invited account. */
+  async function switchAccount() {
+    setPending('switch');
     setFailure(null);
-    const result = await call();
-    // On success the browser is on its way to Google, so the button may stay disabled.
+    const result = await signInWithAnotherAccount();
+    // Signed out, the page reloads, so the button may stay disabled.
     if (result !== null) {
       setFailure(result);
       setPending(null);
@@ -188,15 +189,8 @@ export function InvitePage({
             </>
           )}
           {view.kind === 'sign-in' && (
-            <div className="actions invite-actions">
-              <button
-                type="button"
-                className="button primary"
-                disabled={pending !== null}
-                onClick={() => void signInAs(() => signInWithGoogle(returnTo), 'join')}
-              >
-                {SIGN_IN_WITH_GOOGLE}
-              </button>
+            <div className="invite-sign-in">
+              <SignInMethods returnTo={returnTo} />
             </div>
           )}
           {view.kind === 'join' && (
@@ -228,7 +222,7 @@ export function InvitePage({
                   type="button"
                   className="button primary"
                   disabled={pending !== null}
-                  onClick={() => void signInAs(() => signInWithAnotherAccount(returnTo), 'switch')}
+                  onClick={() => void switchAccount()}
                 >
                   {SIGN_IN_WITH_ANOTHER_ACCOUNT}
                 </button>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   messageForActionFailure,
+  messageForCodeRefusal,
+  messageForSendCodeRefusal,
   messageForSignInError,
   messageForSwitchFailure,
   messagesForCreateRefusal,
@@ -34,20 +36,56 @@ describe('messageForSignInError', () => {
     expect(messageForSignInError(null)).toBeNull();
   });
 
-  it('says the sign-in was cancelled', () => {
-    expect(messageForSignInError('access_denied')).toBe('Google sign-in was cancelled.');
+  it('says the sign-in was cancelled, whichever provider it was', () => {
+    expect(messageForSignInError('access_denied')).toBe(
+      'Sign-in was cancelled. Pick a way to sign in when you’re ready.',
+    );
   });
 
-  it('asks for a verified Google account', () => {
-    const sentence = 'Consola Cloud needs a Google account with a verified email address.';
+  it('asks for an account with a verified address', () => {
+    const sentence =
+      'Consola Cloud needs an account with a verified email address. Verify it there, or use another way to sign in.';
     expect(messageForSignInError('unable_to_create_user')).toBe(sentence);
     expect(messageForSignInError('email_not_verified')).toBe(sentence);
+    expect(messageForSignInError('email_not_found')).toBe(sentence);
+  });
+
+  it('says to sign in as before when the address has an account it could not join', () => {
+    expect(messageForSignInError('account_not_linked')).toBe(
+      'That address already has a Consola Cloud account. Sign in the way you did before, then try again.',
+    );
   });
 
   it('asks to try again for a stale state and for any unknown code', () => {
-    const sentence = 'Google sign-in didn’t finish. Try again.';
+    const sentence = 'Sign-in didn’t finish. Try again.';
     expect(messageForSignInError('state_mismatch')).toBe(sentence);
     expect(messageForSignInError('something_new')).toBe(sentence);
+  });
+});
+
+describe('messageForSendCodeRefusal', () => {
+  it('has a sentence for each refusal', () => {
+    expect(messageForSendCodeRefusal('invalid-email')).toBe(
+      'Enter an email address like name@company.com.',
+    );
+    expect(messageForSendCodeRefusal('too-many-requests')).toBe(
+      'Too many codes asked for. Wait a minute and try again.',
+    );
+    expect(messageForSendCodeRefusal('unavailable')).toBe(notAnswering);
+  });
+});
+
+describe('messageForCodeRefusal', () => {
+  it('says what went wrong with the code, and what to do next', () => {
+    expect(messageForCodeRefusal('wrong')).toBe(
+      'That code isn’t right. Check the email and type it again.',
+    );
+    expect(messageForCodeRefusal('expired')).toBe('That code has expired. Send a new one.');
+    expect(messageForCodeRefusal('too-many-tries')).toBe('Too many wrong codes. Send a new one.');
+    expect(messageForCodeRefusal('too-many-requests')).toBe(
+      'Too many sign-in attempts. Wait a minute and try again.',
+    );
+    expect(messageForCodeRefusal('unavailable')).toBe(notAnswering);
   });
 });
 

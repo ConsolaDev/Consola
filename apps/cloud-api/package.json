@@ -2,7 +2,7 @@
   "name": "@consola/cloud-api",
   "version": "0.0.0",
   "private": true,
-  "description": "Consola Cloud's API: Google sign-in and workspaces, and what each workspace holds.",
+  "description": "Consola Cloud's API: sign-in and workspaces, and what each workspace holds.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

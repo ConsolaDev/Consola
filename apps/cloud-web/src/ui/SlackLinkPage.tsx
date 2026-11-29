@@ -24,7 +24,7 @@ import { leaveSlackLink } from '../services/slackAddress';
 import { BrandMark } from './BrandMark';
 import type { MyInvitation } from '../domain/invites';
 import { ServiceMark } from './serviceMarks';
-import { SignInCard } from './SignInCard';
+import { SignInScreen } from './SignInScreen';
 import { SignOutButton } from './SignOutButton';
 import './SlackLinkPage.css';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -94,7 +94,7 @@ export function SlackLinkPage({
 
   if (view.kind === 'signed-out') {
     return (
-      <SignInCard
+      <SignInScreen
         error={signInError}
         title="Link your Slack account"
         hint={LINK_SIGN_IN_HINT}

@@ -1,18 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { APIError, betterAuth } from 'better-auth';
-import type { BetterAuthPlugin } from 'better-auth';
-import { organization } from 'better-auth/plugins';
-import type { MembershipStore, PeopleStore, SessionStore } from '../../application/ports.js';
-import { mayCreateAccount, mayStartSession } from '../../application/signIn.js';
+import type { BetterAuthOptions, BetterAuthPlugin } from 'better-auth';
+import { emailOTP, lastLoginMethod, organization } from 'better-auth/plugins';
+import type { LastLoginMethodOptions } from 'better-auth/plugins';
+import type {
+  InvitationMailer,
+  MembershipStore,
+  PeopleStore,
+  SessionStore,
+} from '../../application/ports.js';
+import { accountToCreate, mayStartSession, sendSignInCode } from '../../application/signIn.js';
 import { workspaceForNewSession } from '../../application/workspaces.js';
 import type { CloudConfig } from '../../../config.js';
 import { personAsking } from '../../domain/person.js';
 import type { PersonAsking, SignedIn } from '../../domain/person.js';
+import {
+  SIGN_IN_CODE_ATTEMPTS,
+  SIGN_IN_CODE_LENGTH,
+  SIGN_IN_CODE_MINUTES,
+} from '../../domain/signInMethods.js';
+import type { SignInMethod } from '../../domain/signInMethods.js';
 import type { Database } from '../persistence/database.js';
 import { schema } from '../persistence/schema.js';
 
-// The code is what Google's callback sends the web app as `?error=`; without one the callback
-// answers the error as JSON instead of redirecting.
+// The code is what Google's or GitHub's callback sends the web app as `?error=`; without one the
+// callback answers the error as JSON instead of redirecting.
 const notAllowedToJoin = () =>
   new APIError('FORBIDDEN', {
     code: 'email_not_verified',
@@ -57,13 +70,101 @@ export function closedPaths(plugin: BetterAuthPlugin): string[] {
   );
 }
 
-/** What Better Auth needs of the configuration: where the web app is, the secret, and Google. */
-export type AuthSettings = Pick<CloudConfig, 'publicUrl' | 'authSecret' | 'google'>;
+/**
+ * The two routes of the emailed code that stay open: sending a code to sign in with, and signing
+ * in with it. Everything else the plugin brings (verifying an address, a password reset, changing
+ * an address) is closed: there are no passwords here, and an address is verified by signing in.
+ */
+export const EMAIL_CODE_PATHS = ['/email-otp/send-verification-otp', '/sign-in/email-otp'];
 
 /**
- * Better Auth for this deployment, which owns sign-in and sessions and nothing else: Google is
- * the only way in, and `mayJoin` is asked before an account is created (`mayCreateAccount`) and
- * before every new session (`mayStartSession`). A new session starts in the workspace
+ * Codes sent to an address to sign in with: six digits, kept hashed, each working once, for ten
+ * minutes and three wrong tries. Signing in with one makes the account the first time
+ * (`accountToCreate`), with the name typed beside it if any. A code is sent only to sign in: a
+ * request for any other kind sends nothing. A send that fails is reported in a line that names
+ * neither the address nor the code, and the page is told nothing of it (the plugin answers every
+ * request alike), so it offers a new code.
+ */
+function emailedCodes(ports: {
+  mailer: InvitationMailer;
+  publicUrl: string;
+  report: (line: string) => void;
+}) {
+  return emailOTP({
+    otpLength: SIGN_IN_CODE_LENGTH,
+    expiresIn: SIGN_IN_CODE_MINUTES * 60,
+    allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
+    storeOTP: 'hashed',
+    async sendVerificationOTP({ email, otp, type }) {
+      if (type !== 'sign-in') return;
+      const sent = await sendSignInCode(ports, {
+        email,
+        code: otp,
+        idempotencyKey: `sign-in-code-${randomUUID()}`,
+      });
+      if (sent === 'failed') ports.report('A sign-in code’s email did not go.');
+    },
+  });
+}
+
+/** The paths a plugin serves but `keep`. */
+function closedPathsBut(plugin: BetterAuthPlugin, keep: readonly string[]): string[] {
+  return closedPaths(plugin).filter((path) => !keep.includes(path));
+}
+
+/** The cookie that remembers how this browser last signed in: the sign-in page reads it. */
+export const LAST_SIGN_IN_COOKIE = 'better-auth.last_used_login_method';
+
+type ResolveContext = Parameters<NonNullable<LastLoginMethodOptions['customResolveMethod']>>[0];
+
+/**
+ * The way a request signs in, by Better Auth's path, in the page's words (`SignInMethod`): a
+ * provider's callback is that provider, and signing in with an emailed code is `email`. Null for
+ * any other request.
+ */
+export function signInMethodOf(
+  context: Pick<ResolveContext, 'path' | 'params'>,
+): SignInMethod | null {
+  const path = context.path ?? '';
+  if (path === '/sign-in/email-otp') return 'email';
+  if (!path.startsWith('/callback/')) return null;
+  const id: unknown = context.params?.id;
+  const provider = typeof id === 'string' ? id : path.split('/').pop();
+  return provider === 'google' || provider === 'github' ? provider : null;
+}
+
+/**
+ * The "Last used" mark on the sign-in page: once a sign-in sets the session's cookie, Better
+ * Auth's plugin sets another beside it, readable by the page (not httpOnly, the session's other
+ * attributes, 30 days), holding only the way it was (`signInMethodOf`). Nothing is written to the
+ * database. Signing out leaves it, so the page still knows next time.
+ */
+function rememberedSignIn() {
+  return lastLoginMethod({
+    cookieName: LAST_SIGN_IN_COOKIE,
+    // An empty answer is no method: the plugin then sets nothing.
+    customResolveMethod: (context) => signInMethodOf(context) ?? '',
+  });
+}
+
+/**
+ * What Better Auth needs of the configuration: where the web app is, the secret, Google, and
+ * GitHub's sign-in app if there is one.
+ */
+export type AuthSettings = Pick<
+  CloudConfig,
+  'publicUrl' | 'authSecret' | 'google' | 'githubSignIn'
+>;
+
+/**
+ * Better Auth for this deployment, which owns sign-in and sessions and nothing else. People sign in
+ * with Google, with GitHub when its sign-in app is configured (`githubSignIn`), and with a code
+ * emailed to them when there is a mailer (`emailedCodes`); each makes the account the first time.
+ * A person whose verified address is the same on two of them is one account: Better Auth links a
+ * provider's account to theirs when the provider says the address is verified. `mayJoin` is asked
+ * before an account is created (`accountToCreate`, which also names it) and before every new
+ * session (`mayStartSession`). How a browser last signed in is remembered in a cookie the page
+ * reads (`rememberedSignIn`). A new session starts in the workspace
  * `workspaceForNewSession` picks, or in none. Signing in joins no workspace. Every error Better
  * Auth would show on a page of its own goes to the web app instead, as `?error=<code>`. The
  * hooks only call use cases; the queries are the stores'.
@@ -82,11 +183,33 @@ export function createAuth(
     people: PeopleStore;
     memberships: MembershipStore;
     sessions: SessionStore;
+    /** Sends the sign-in codes; with none, nobody signs in with an emailed code. */
+    mailer: InvitationMailer | null;
+    /** Says, in one line holding nothing of a person, what went wrong out of a request's sight. */
+    report: (line: string) => void;
   },
   extraPlugins: BetterAuthPlugin[] = [],
 ) {
-  const { db, config, people, memberships, sessions } = deps;
+  const { db, config, people, memberships, sessions, mailer, report } = deps;
   const tables = workspaceTables();
+  const codes = mailer ? emailedCodes({ mailer, publicUrl: config.publicUrl, report }) : null;
+  const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {
+    google: {
+      clientId: config.google.clientId,
+      clientSecret: config.google.clientSecret,
+      prompt: 'select_account',
+      overrideUserInfoOnSignIn: true,
+    },
+  };
+  if (config.githubSignIn) {
+    socialProviders.github = {
+      clientId: config.githubSignIn.clientId,
+      clientSecret: config.githubSignIn.clientSecret,
+      prompt: 'select_account',
+    };
+  }
+  const disabledPaths = closedPaths(tables);
+  if (codes) disabledPaths.push(...closedPathsBut(codes, EMAIL_CODE_PATHS));
   return betterAuth({
     baseURL: config.publicUrl,
     secret: config.authSecret,
@@ -94,22 +217,16 @@ export function createAuth(
     rateLimit: { enabled: true },
     onAPIError: { errorURL: config.publicUrl },
     database: drizzleAdapter(db, { provider: 'pg', schema }),
-    disabledPaths: closedPaths(tables),
-    socialProviders: {
-      google: {
-        clientId: config.google.clientId,
-        clientSecret: config.google.clientSecret,
-        prompt: 'select_account',
-        overrideUserInfoOnSignIn: true,
-      },
-    },
-    plugins: [tables, ...extraPlugins],
+    disabledPaths,
+    socialProviders,
+    plugins: [tables, rememberedSignIn(), ...(codes ? [codes] : []), ...extraPlugins],
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            if (!mayCreateAccount(user)) throw notAllowedToJoin();
-            return { data: user };
+            const account = accountToCreate(user);
+            if (account === null) throw notAllowedToJoin();
+            return { data: account };
           },
         },
       },
