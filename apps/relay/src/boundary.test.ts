@@ -13,11 +13,14 @@ import { describe, expect, it } from 'vitest';
  * - Each adapter holds one thing the relay speaks to, with the one library that speaks it:
  *   `adapters/api` the API (`openapi-fetch`), `adapters/net` every connection out (`node:dns`,
  *   `node:net`, `undici`: the guard), `adapters/mcp` the MCP servers and the agents' CLIs (the MCP
- *   SDK), `adapters/node` the listeners (`node:http`). So the guard is the one place that may
- *   resolve a name or open a socket.
+ *   SDK), `adapters/node` the listeners (`node:http`, by name, never its client).
+ * - Only the guard reaches the network: a builtin that connects (`NETWORK_BUILTINS`) is imported
+ *   only where a layer names it, and no layer refers to a global that connects
+ *   (`NETWORK_GLOBALS`) but `adapters/api`, whose client calls the API with `fetch`.
  * - The ring: `config.ts`, a pure parser; `compose.ts`, the one place adapters are built; `main.ts`,
  *   the Node entry.
- * - `testing/` is the tests' own, reached only by a test.
+ * - `testing/` is the tests' own, reached only by a test: stub servers on loopback (`node:http`,
+ *   `node:net`). Tests, and it, are never built.
  * - No file, a test's included, imports another app, a workspace package, `jose`, a database
  *   client or a sandbox provider's SDK (`NEVER`): the relay holds no key, no data and no sandbox.
  */
@@ -28,10 +31,15 @@ type Layer = {
   at: string;
   /** The layers its relative imports may reach. */
   reaches: string[];
-  /** The packages it may import, by name; `node:*` for every builtin, or one builtin by name. */
+  /**
+   * The packages it may import, by name, and the builtins: `node:*` for every builtin but those
+   * that connect (`NETWORK_BUILTINS`), which a layer names one by one.
+   */
   allows: string[];
   /** Globals it may not refer to. */
   noGlobals: string[];
+  /** Modules it may import only by name, with the names it may not take. */
+  byNameOnly?: Record<string, string[]>;
 };
 
 /** Globals that reach the machine, the network or the clock without an import. */
@@ -42,6 +50,7 @@ const MACHINE_GLOBALS = [
   'Buffer',
   'fetch',
   'WebSocket',
+  'EventSource',
   'XMLHttpRequest',
   'setTimeout',
   'setInterval',
@@ -73,6 +82,27 @@ const NODE_GLOBALS = [
 
 /** What reads the environment or loads code by hand: only `main.ts` reads the environment. */
 const ENVIRONMENT_GLOBALS = ['process', 'require', 'module'];
+
+/** Globals that connect to the network. */
+const NETWORK_GLOBALS = ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest'];
+
+/**
+ * Builtins that connect to the network, or start a program that could. `node:*` allows none of
+ * them: a layer names each it may import.
+ */
+const NETWORK_BUILTINS = new Set([
+  'node:child_process',
+  'node:dgram',
+  'node:dns',
+  'node:http',
+  'node:http2',
+  'node:https',
+  'node:net',
+  'node:tls',
+]);
+
+/** What of `node:http` makes requests, not listeners. */
+const HTTP_CLIENT = ['Agent', 'ClientRequest', 'get', 'globalAgent', 'request'];
 
 const SDK = '@modelcontextprotocol/sdk';
 const NODE = 'node:*';
@@ -108,45 +138,47 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/api',
     reaches: ['domain', 'application', 'adapters/api'],
-    // The API's client, typed by its generated contract (`apiContract.ts`).
+    // The API's client, typed by its generated contract (`apiContract.ts`). It calls the API, at
+    // `API_URL`, with the global `fetch`: the one connection out that is not the guard's.
     allows: ['openapi-fetch'],
-    noGlobals: NODE_GLOBALS,
+    noGlobals: [...NODE_GLOBALS, ...NETWORK_GLOBALS.filter((name) => name !== 'fetch')],
   },
   {
     at: 'adapters/net',
     reaches: ['domain', 'application', 'adapters/net'],
     allows: ['node:dns', 'node:net', 'undici'],
-    noGlobals: ENVIRONMENT_GLOBALS,
+    noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
   },
   {
     at: 'adapters/mcp',
     reaches: ['domain', 'application', 'adapters/mcp'],
     allows: [SDK],
-    noGlobals: ENVIRONMENT_GLOBALS,
+    noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
   },
   {
     at: 'adapters/node',
     reaches: ['domain', 'application', 'adapters/node'],
     allows: ['node:http'],
-    noGlobals: ENVIRONMENT_GLOBALS,
+    noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
+    byNameOnly: { 'node:http': HTTP_CLIENT },
   },
   { at: 'config', reaches: ['domain'], allows: [], noGlobals: MACHINE_GLOBALS },
   {
     at: 'compose',
     reaches: ['domain', 'application', 'adapters', 'config'],
     allows: [],
-    noGlobals: ENVIRONMENT_GLOBALS,
+    noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
   },
   {
     at: 'main',
     reaches: ['compose', 'config'],
     allows: [NODE],
-    noGlobals: [],
+    noGlobals: NETWORK_GLOBALS,
   },
   {
     at: 'testing',
     reaches: ['domain', 'application', 'adapters', 'config', 'compose', 'testing'],
-    allows: [NODE, SDK, 'undici'],
+    allows: [NODE, SDK, 'node:http', 'node:net'],
     noGlobals: [],
   },
 ];
@@ -161,34 +193,63 @@ const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test(?:-helpers)?\.(?:[cm]?[jt]s)$/.test(file);
 const NON_LITERAL = '<non-literal specifier>';
 
-/** Every module specifier a file imports, read from its syntax tree. */
-function importsOf(source: string): string[] {
+/** A module a file imports, and which of its names: `whole` when it can reach any of them. */
+type Binding = { specifier: string; names: string[] | 'whole' };
+
+/** Every module a file imports, and what of it, read from its syntax tree. */
+function bindingsOf(source: string): Binding[] {
   const tree = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
-  const specifiers: string[] = [];
+  const bindings: Binding[] = [];
   const literal = (node: ts.Node | undefined): string =>
     node && ts.isStringLiteralLike(node) ? node.text : NON_LITERAL;
+  const named = (elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>): string[] =>
+    elements.map((element) => (element.propertyName ?? element.name).text);
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      if (node.moduleSpecifier) specifiers.push(literal(node.moduleSpecifier));
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const bindingsOfClause = clause?.namedBindings;
+      const names: Binding['names'] =
+        clause === undefined
+          ? []
+          : clause.name !== undefined ||
+              (bindingsOfClause !== undefined && ts.isNamespaceImport(bindingsOfClause))
+            ? 'whole'
+            : bindingsOfClause === undefined
+              ? []
+              : named(bindingsOfClause.elements);
+      bindings.push({ specifier: literal(node.moduleSpecifier), names });
+    } else if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) {
+        const clause = node.exportClause;
+        bindings.push({
+          specifier: literal(node.moduleSpecifier),
+          names:
+            clause !== undefined && ts.isNamedExports(clause) ? named(clause.elements) : 'whole',
+        });
+      }
     } else if (ts.isExternalModuleReference(node)) {
-      specifiers.push(literal(node.expression));
+      bindings.push({ specifier: literal(node.expression), names: 'whole' });
     } else if (ts.isImportTypeNode(node)) {
-      specifiers.push(
-        ts.isLiteralTypeNode(node.argument) ? literal(node.argument.literal) : NON_LITERAL,
-      );
+      // A type reaches nothing at run time.
+      bindings.push({
+        specifier: ts.isLiteralTypeNode(node.argument)
+          ? literal(node.argument.literal)
+          : NON_LITERAL,
+        names: [],
+      });
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (
         callee.kind === ts.SyntaxKind.ImportKeyword ||
         (ts.isIdentifier(callee) && callee.text === 'require')
       ) {
-        specifiers.push(literal(node.arguments[0]));
+        bindings.push({ specifier: literal(node.arguments[0]), names: 'whole' });
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  return specifiers;
+  return bindings;
 }
 
 const GLOBAL_OBJECTS = new Set(['globalThis', 'global', 'window', 'self']);
@@ -230,6 +291,8 @@ function referencesOf(source: string): string[] {
     return false;
   };
   const visit = (node: ts.Node): void => {
+    // A type (`typeof fetch`) refers to nothing at run time; a class's `extends` does.
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
       const globalMember =
@@ -261,10 +324,27 @@ const layerOf = (path: string): Layer | null =>
 const reachesLayer = (own: Layer, target: string): boolean =>
   own.reaches.some((at) => target === at || target.startsWith(`${at}/`));
 
+/** A builtin's name as layers name it: `node:` and its module, `node:dns/promises` as `node:dns`. */
+const builtinOf = (specifier: string): string =>
+  `node:${specifier.replace(/^node:/, '').split('/')[0] ?? specifier}`;
+
 const allowsBuiltin = (own: Layer | null, specifier: string): boolean => {
-  const name = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-  return own !== null && (own.allows.includes(NODE) || own.allows.includes(name));
+  const name = builtinOf(specifier);
+  if (own === null) return false;
+  if (NETWORK_BUILTINS.has(name)) return own.allows.includes(name);
+  return own.allows.includes(NODE) || own.allows.includes(name);
 };
+
+/** What a layer takes of a module it may import by name only, past what it may take. */
+function byNameProblems(own: Layer | null, file: string, binding: Binding): string[] {
+  const key = isBuiltin(binding.specifier) ? builtinOf(binding.specifier) : binding.specifier;
+  const refused = own?.byNameOnly?.[key];
+  if (refused === undefined) return [];
+  if (binding.names === 'whole') return [`${file} imports ${binding.specifier} whole`];
+  return binding.names
+    .filter((name) => refused.includes(name))
+    .map((name) => `${file} imports ${binding.specifier}'s ${name}`);
+}
 
 /** Every way one file (relative to `src/`) breaks the rules. Nothing is read from disk. */
 function violationsOf(file: string, source: string): string[] {
@@ -286,14 +366,17 @@ function violationsOf(file: string, source: string): string[] {
     if (isBuiltin(specifier)) return !allowsBuiltin(own, specifier);
     return !(own?.allows.includes(packageName(specifier)) ?? false);
   };
-  const imports = importsOf(source)
+  const bindings = bindingsOf(source);
+  const imports = bindings
+    .map((binding) => binding.specifier)
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
+  const byName = test ? [] : bindings.flatMap((binding) => byNameProblems(own, file, binding));
   const globals =
     test || !own
       ? []
       : [...new Set(referencesOf(source).filter((name) => own.noGlobals.includes(name)))];
-  return [...imports, ...globals.map((name) => `${file} uses ${name}`)];
+  return [...imports, ...byName, ...globals.map((name) => `${file} uses ${name}`)];
 }
 
 function sourceFiles(folder: string): string[] {
@@ -361,6 +444,34 @@ describe('the rings', () => {
     ['x.test.ts', "import { PGlite } from '@electric-sql/pglite';", 'imports @electric-sql/pglite'],
     ['x.test.ts', "import { x } from '@consola/cloud-api';", 'imports @consola/cloud-api'],
     ['adapters/net/x.test.ts', "import { x } from '../../../../cloud-api/src/x.js';", 'imports'],
+    // Only the guard reaches the network: no other layer imports a builtin that connects…
+    ['main.ts', "import { connect } from 'node:net';", 'imports node:net'],
+    ['main.ts', "import { lookup } from 'node:dns/promises';", 'imports node:dns/promises'],
+    ['main.ts', "import { spawn } from 'node:child_process';", 'imports node:child_process'],
+    ['compose.ts', "import { createSocket } from 'node:dgram';", 'imports node:dgram'],
+    ['adapters/node/x.ts', "import { connect } from 'node:tls';", 'imports node:tls'],
+    ['adapters/node/x.ts', "import { connect } from 'node:http2';", 'imports node:http2'],
+    ['adapters/mcp/x.ts', "import { createServer } from 'node:http';", 'imports node:http'],
+    ['testing/x.ts', "import { connect } from 'node:tls';", 'imports node:tls'],
+    ['testing/x.ts', "import { Agent } from 'undici';", 'imports undici'],
+    // …nor the http client, though the listeners use node:http…
+    ['adapters/node/x.ts', "import { request } from 'node:http';", "node:http's request"],
+    ['adapters/node/x.ts', "import { get as fetchIt } from 'http';", "http's get"],
+    ['adapters/node/x.ts', "import { Agent } from 'node:http';", "node:http's Agent"],
+    ['adapters/node/x.ts', "import * as http from 'node:http';", 'node:http whole'],
+    ['adapters/node/x.ts', "import http from 'node:http';", 'node:http whole'],
+    ['adapters/node/x.ts', "export * from 'node:http';", 'node:http whole'],
+    ['adapters/node/x.ts', "export const h = () => import('node:http');", 'node:http whole'],
+    // …nor a global that connects.
+    ['adapters/mcp/x.ts', 'export const go = () => fetch("https://x");', 'uses fetch'],
+    ['adapters/mcp/x.ts', 'export const s = new EventSource("https://x");', 'uses EventSource'],
+    ['adapters/node/x.ts', 'export const s = new WebSocket("wss://x");', 'uses WebSocket'],
+    ['adapters/net/x.ts', 'export const go = () => fetch("https://x");', 'uses fetch'],
+    ['compose.ts', 'export const x = new XMLHttpRequest();', 'uses XMLHttpRequest'],
+    ['compose.ts', 'export const go = () => globalThis.fetch("https://x");', 'uses fetch'],
+    ['main.ts', 'export const go = () => fetch("https://x");', 'uses fetch'],
+    ['adapters/api/x.ts', 'export const s = new WebSocket("wss://x");', 'uses WebSocket'],
+    ['domain/x.ts', 'export const s = new EventSource("https://x");', 'uses EventSource'],
     ['elsewhere.ts', 'export {};', 'is in no layer'],
   ])('refuse %s with %s', (file, source, problem) => {
     expect(violationsOf(file, source)).toEqual(
@@ -389,6 +500,36 @@ describe('the rings', () => {
       [],
     );
     expect(violationsOf('x.test.ts', "import { createServer } from 'node:http';")).toEqual([]);
+    // The API's client reaches the API through the global fetch: the one exception.
+    expect(
+      violationsOf('adapters/api/x.ts', 'export const go = () => fetch("https://api");'),
+    ).toEqual([]);
+    // A type is no use of a global, and the guard's fetch is passed under a name of its own.
+    expect(
+      violationsOf(
+        'adapters/net/x.ts',
+        "import { resolve4 } from 'node:dns/promises';\nexport type Fetch = typeof fetch;",
+      ),
+    ).toEqual([]);
+    expect(
+      violationsOf(
+        'adapters/mcp/x.ts',
+        'export const open = (guarded: typeof fetch) => ({ fetch: guarded });',
+      ),
+    ).toEqual([]);
+    expect(
+      violationsOf(
+        'adapters/node/x.ts',
+        "import { createServer } from 'node:http';\nimport type { IncomingMessage, ServerResponse } from 'node:http';",
+      ),
+    ).toEqual([]);
+    expect(violationsOf('main.ts', "import { readFileSync } from 'node:fs';")).toEqual([]);
+    expect(
+      violationsOf(
+        'testing/x.ts',
+        "import { createServer } from 'node:http';\nimport { createServer as tcp } from 'node:net';",
+      ),
+    ).toEqual([]);
   });
 
   it('cover every layer the source has, and the build leaves test code out', () => {

@@ -53,9 +53,27 @@ CON-227; until then there is nothing to start.
   404 or 410 for its token. It signs nothing and holds no key of its own; its
   one secret is `RELAY_SECRET`, compared, never stored elsewhere.
 - **Every connection out goes through the guard** (`adapters/net/guardedFetch.ts`,
-  below), from both doors. The MCP SDK's client is always handed it: left to
-  itself, the SDK follows same-origin redirects, with the body and headers.
-  No other file may resolve a name or open a socket (`boundary.test.ts`).
+  below), from both doors, but one: `adapters/api` calls the API, Consola's
+  own, at `API_URL`, with the global `fetch` that `openapi-fetch` uses. What
+  `boundary.test.ts` enforces, for every file but tests and `src/testing/`:
+  - `node:dns`, `node:net` and `undici` are imported only in `adapters/net`;
+    `node:http` only in `adapters/node`, and there by name alone and never
+    its client (`request`, `get`, `Agent`, `globalAgent`, `ClientRequest`),
+    so for listeners; `node:https`, `node:http2`, `node:tls`, `node:dgram`
+    and `node:child_process` nowhere (`NETWORK_BUILTINS`: `node:*` in a
+    layer's list allows none of them).
+  - No layer refers to a global that connects (`fetch`, `WebSocket`,
+    `EventSource`, `XMLHttpRequest`), except `fetch` in `adapters/api`.
+    `adapters/net` itself uses undici's own `fetch`, never the global one.
+
+  What it cannot see. Inside a package: the MCP SDK's client transports fall
+  back to the global `fetch` when given none, and follow same-origin
+  redirects, with the body and headers, so `adapters/mcp` always hands them
+  the guard's `fetch` (its own test proves it). And scopes: it reads names,
+  so a value holding the guard's `fetch` is named for what it is
+  (`guarded`), never `fetch`, or it reads as the global; a type
+  (`typeof fetch`) is no use of one. Tests and `src/testing/` (stub servers
+  on loopback, over `node:http` and `node:net`) are never built.
 - **Logs carry no token, header, argument or result.** A line names a
   session's id, a server's or a tool's name, an outcome, a count, or an
   error's name or code, never an error's message, which can quote what a
@@ -67,7 +85,9 @@ CON-227; until then there is nothing to start.
 ## The guard
 
 `guardedFetch({ lookup?, allowLoopback, maxBytes, timeoutMs })` is a `fetch`
-over undici, with an `Agent` of its own:
+over undici, with two `Agent`s of its own (https and http). They are never
+closed, so a process makes one guard and hands it to everything that
+connects:
 
 - **https only.** `http` goes only to `127.0.0.1`, `::1` or `localhost`, and
   only with `RELAY_ALLOW_LOOPBACK=true` (development and tests). Anything else is
@@ -84,8 +104,13 @@ over undici, with an `Agent` of its own:
   this machine, the private ranges, link-local and the cloud's metadata
   address, CGNAT, multicast, unique-local and the ranges that never route); an
   IPv4-mapped address (`::ffff:0:0/96`) leads where the IPv4 address it
-  carries does, a NAT64 one (`64:ff9b::/96`) is public only when its IPv4
-  address is, and `::/96` never is. With `allowLoopback`, loopback passes over
+  carries does; NAT64's well-known prefix (`64:ff9b::/96`) and SIIT's
+  (`::ffff:0:0:0/96`) are public only when the IPv4 address they carry is;
+  and the rest of `64:ff9b::/32` (local-use NAT64, whose prefix length, so
+  where it carries an IPv4 address, only its network knows), 6to4
+  (`2002::/16`) and Teredo (`2001::/32`, both deprecated), site-local
+  (`fec0::/10`), discard (`100::/64`) and `::/96` never are
+  (`placeOf`). With `allowLoopback`, loopback passes over
   https too; nothing else private ever does. Over `http`, every answer must be
   loopback.
 - **No redirect is followed.** Every 3xx is `Refused('redirect')`, its body
@@ -119,17 +144,19 @@ that speaks it:
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…).
-- `src/adapters/api` is the API, over `openapi-fetch` alone.
+- `src/adapters/api` is the API, over `openapi-fetch` alone, which calls it
+  with the global `fetch`: the one connection out that is not the guard's.
 - `src/adapters/net` is every connection out: `node:dns`, `node:net` and
   `undici`, and only there.
 - `src/adapters/mcp` is MCP, both ways, over `@modelcontextprotocol/sdk`
   alone: it is handed the guard's `fetch`, never builds one.
-- `src/adapters/node` is the listeners, over `node:http`.
+- `src/adapters/node` is the listeners, over `node:http`'s server alone.
 - No adapter reads the environment: `src/config.ts` is a pure parser of it,
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
   Node entry, the one file that reads `process.env`.
-- `src/testing/` is the tests' own (stub servers); only a test reaches it, and
-  the build leaves it out.
+- `src/testing/` is the tests' own (stub servers on loopback, over
+  `node:http` and `node:net`); only a test reaches it, and the build leaves it
+  out.
 - AGPL-3.0-only, Consola's own; the MCP SDK, undici and openapi-fetch are MIT.
 
 A layer with no file yet is listed in `TO_COME`, and the test fails once its
