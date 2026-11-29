@@ -167,16 +167,19 @@ stay until 42.51 (CON-219).
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
-    `codexAuthHandoff`, `generatedImageMarkdown`, `providerAuthReturnUrl`
-    (Codex's), and the test kits
+    `generatedImageMarkdown` (below), and the test kits
     `testing/symlinks` and `testing/gitRepositoryEnv`, which are
     `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
     to `harness-acp` (42.7, CON-175). Muse and Cursor took theirs as they
     forked (42.10, CON-178): `orchestrationTiming`'s `formatDuration` is
     `harness-muse`'s (`shared` keeps `deriveSubagentElapsedMs`, which t3's
     views read), and `usageLimits`' `CURSOR_USAGE_WINDOWS` is on
-    `harness-cursor`'s client side, which `shared` imports. Claude took
-    `claudeCompaction` for its `client` entry (42.11, CON-179).
+    `harness-cursor`'s client side, which `shared` imports. `codexAuthHandoff`
+    and `providerAuthReturnUrl`, Codex's, went to `harness-codex` (42.12,
+    CON-180), and `claudeCompaction` to `harness-claude`'s `client` entry
+    (42.11, CON-179). `generatedImageMarkdown` stays in `shared`: it reads the
+    chat's Markdown pipeline, so Codex's adapter asks the host for it
+    (`ProviderHost.appendGeneratedImageEmbeds`, below).
 - **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
   `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
   `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
@@ -189,28 +192,46 @@ stay until 42.51 (CON-219).
   `process/providerProcesses.ts`, which the adapters' shared infrastructure
   reads and which provides `ProviderProcesses` (below) to Claude's adapter.
   `posixProcessTree.test.ts` is new.
-- **From t3's server** (`vendor/t3code/apps/server/src`), with
-  `harness-claude` (42.11, CON-179): the server's files Claude's adapter read
-  that the server, or another harness, reads too. Whole (`git mv`):
-  `provider/ProviderInstallationGate.ts`, `processRunner.ts`,
-  `provider/resetCreditCoordinator.ts`,
-  `orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts` and
+- **From t3's lifted server** (42.12, CON-180, when Codex became
+  `harness-codex`): what Codex's adapter reached in the server and Claude's
+  reaches too, one copy each, the same as Claude's fork (42.11, CON-179) takes
+  where both need one: whole, `server/ProviderTextDeltaCoalescer.ts`,
+  `server/resetCreditCoordinator.ts` and `server/ProviderCredentialStore.ts`;
+  split, the part a harness names (the server keeps the rest and re-exports
+  it), `server/ServerSecretStore.ts` (the store's contract and errors),
+  `server/ServerEnvironment.ts` (`ServerEnvironmentIdentity`),
+  `server/providerEventLogging.ts` (which provider events a log keeps, and how
+  large one record may be, from `provider/EventNdjsonLogger.ts`),
+  `shared/mcpElicitation.ts` (the answer to an MCP elicitation, from
+  `provider/CodexMcpElicitation.ts`, whose Codex part went to
+  `harness-codex`), `server/compatibility.ts`'s `brokenRuntimeError`, and
+  `server/ProviderHost.ts`'s `AGENT_THREAD_ENV` and `AgentCommandStopWatcher`
+  (from `preview/PortScanner.ts`); from `shared`'s `preview.ts`,
+  `shared/preview.ts` (`isLoopbackHost`). **New ports**, which the host fills
+  (t3's `ProviderHostLive.ts`): on `ProviderHost`, `snapshotMcpApp` (the
+  orchestration's store a harness hands an MCP app's `ui://` document to) and
+  `discardMcpApp` (one a settled row will not show), `watchAgentCommandStops`,
+  `appendGeneratedImageEmbeds` and `webAppUrl`, each optional; and
+  `server/ProviderAnalytics.ts`, a harness's product events, which a harness
+  reads optionally and no Consola host fills. Their keys start with
+  `@consola/harness-core/`.
+- **From t3's lifted server, with `harness-claude`** (42.11, CON-179): the rest
+  of the server's files Claude's adapter read that the server, or another
+  harness, reads too (the four above both forks needed are one copy). Whole
+  (`git mv`): `provider/ProviderInstallationGate.ts`, `processRunner.ts` and
   `provider/model-manifest.json`, into `src/server/`; their keys renamed
-  (`@consola/harness-core/server/ProviderInstallationGate`,
-  `…/processRunner`, `…/resetCreditCoordinator`) and every importer in the
-  server and the host pointed here. The part a harness reads (the rest stays
-  in the server, which imports or re-exports it from here):
-  `server/ProviderProcesses.ts` (the `ProviderProcesses` reference of
-  `process/providerProcesses.ts`, which still provides it),
-  `server/providerEventLogging.ts` (`shouldPersistProviderEvent`,
-  `boundProviderEventForLogging` and what they read, of
-  `provider/EventNdjsonLogger.ts`), `server/modelManifest.ts` (the model
-  manifest's catalog schemas, `resolveProviderCatalog`, the bundled manifest
-  and its catalogs, of `provider/ModelManifest.ts`, which keeps the whole
-  manifest, its compatibility policies and Claude's adapter check) and
-  `shared/mcpElicitation.ts` (`toMcpElicitationResponse` and the form helpers
-  it reads, of `provider/CodexMcpElicitation.ts`, which keeps Codex's card, with
-  its own `McpElicitationResponse` in place of codex-protocol's type).
+  (`@consola/harness-core/server/ProviderInstallationGate`, `…/processRunner`)
+  and every importer in the server and the host pointed here. The part a
+  harness reads (the rest stays in the server, which imports or re-exports it
+  from here): `server/ProviderProcesses.ts` (the `ProviderProcesses` reference
+  of `process/providerProcesses.ts`, which still provides it) and
+  `server/modelManifest.ts` (the model manifest's catalog schemas,
+  `resolveProviderCatalog`, the bundled manifest and its catalogs, of
+  `provider/ModelManifest.ts`, which keeps the whole manifest, its
+  compatibility policies and Claude's adapter check). One more port on
+  `ProviderHost`, `processIdentities` (`ProviderHostProcess`: the desktop's
+  native process monitor, which t3's `ProviderHostLive.ts` fills when there is
+  one).
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -274,10 +295,14 @@ importing only this package and `conversation`. Next are the other harnesses
 run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
 that reaches into t3's server turns that reach into a port here that the host
-fills ("What a harness asks of its host"): `harness-claude` (42.11,
-`packages/harness-claude/AGENTS.md`) did for Claude's adapter, which read the
-server's config, settings, attachment store, process runner, port scanner and
-MCP app snapshot.
+fills ("What a harness asks of its host"): `harness-codex` (42.12, CON-180)
+reads the attachments, the MCP app store (`snapshotMcpApp`, `discardMcpApp`),
+the image embeds and the command stops through `ProviderHost`, and its
+ChatGPT sign-in the secret store, the environment identity and the analytics
+port ("Where each file came from"); `harness-claude` (42.11,
+`packages/harness-claude/AGENTS.md`) did the same for Claude's adapter, which
+read the server's config, settings, attachment store, process runner, port
+scanner and MCP app snapshot.
 
 ## The rule
 

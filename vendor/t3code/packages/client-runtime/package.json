@@ -682,6 +682,7 @@
     "@consola/harness-acp-registry": "workspace:*",
     "@consola/harness-antigravity": "workspace:*",
     "@consola/harness-claude": "workspace:*",
+    "@consola/harness-codex": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@consola/harness-cursor": "workspace:*",
     "@consola/harness-fx": "workspace:*",

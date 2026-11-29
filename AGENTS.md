@@ -94,6 +94,8 @@ ACP harnesses on it, forked out of t3's copy),
 `packages/harness-antigravity` (`@consola/harness-antigravity`, MIT,
 Antigravity's harness on `harness-acp`, out of t3's lifted server; no host
 registers it yet),
+`packages/harness-codex` (`@consola/harness-codex`, MIT, the Codex harness,
+forked out of t3's lifted server),
 `packages/runner` (`@consola/runner`, AGPL, a
 `packages/harness-claude` (`@consola/harness-claude`, MIT, Claude as a harness,
 forked out of t3's lifted server), `packages/runner` (`@consola/runner`, AGPL, a
@@ -488,6 +490,15 @@ every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK), 
 workspace package but `harness-core` and `conversation`. Every harness's client side (`client`,
 `settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
 entry of a harness package, and no path to its other files. And
+`packages/harness-codex` (`@consola/harness-codex`, MIT, t3's `LICENSE`), the Codex harness
+(42.12): Codex's driver and adapter, which drive `codex app-server` over `codex-protocol`, with
+what only Codex uses (its home layouts, managed ChatGPT sign-in and token listener,
+installation service, usage, text generation), out of t3's lifted server, where Codex lived;
+where it reached the server it reads harness-core's ports (`ProviderHost`, the secret store, the
+environment identity), which t3's `ProviderHostLive` fills, importing no workspace package but
+`harness-core`, `conversation` and `codex-protocol` (its `boundary.test.ts`), with a browser-safe
+client side (`client`: Codex's label and settings form; `settings`) and a replay test kit
+(`./testing`) that the orchestration's replays of Codex build on. And
 `packages/harness-antigravity` (`@consola/harness-antigravity`, MIT, t3's `LICENSE`),
 Antigravity's harness (42.13): the Antigravity files of t3's lifted server (its adapter and
 driver over `harness-acp`, sign-in, managed runtime, status probe, skills, usage reader and text
@@ -519,8 +530,8 @@ copy:
 serves t3's RPC behind a session pass, the Consola packages it imports being
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core` and the harnesses
 it registers that have left the copy (`@consola/harness-acp-registry`,
-`@consola/harness-claude`, `@consola/harness-opencode`, `@consola/harness-pi`), and, in its
-tests, `@consola/harness-testing` and their replay kits, and
+`@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`,
+`@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
@@ -546,8 +557,8 @@ in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this f
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
-`harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse`, `harness-cursor` and
-`harness-claude` (above), the forks so far are the two generated protocol clients,
+`harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse`, `harness-cursor`,
+`harness-claude` and `harness-codex` (above), the forks so far are the two generated protocol clients,
 `packages/acp-protocol` (the Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's

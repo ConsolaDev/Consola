@@ -158,6 +158,10 @@
       "types": "./src/server/ProviderAdapter.ts",
       "import": "./src/server/ProviderAdapter.ts"
     },
+    "./server/ProviderAnalytics": {
+      "types": "./src/server/ProviderAnalytics.ts",
+      "import": "./src/server/ProviderAnalytics.ts"
+    },
     "./server/providerAuthFlow": {
       "types": "./src/server/providerAuthFlow.ts",
       "import": "./src/server/providerAuthFlow.ts"
@@ -165,6 +169,10 @@
     "./server/ProviderContinuationRequests": {
       "types": "./src/server/ProviderContinuationRequests.ts",
       "import": "./src/server/ProviderContinuationRequests.ts"
+    },
+    "./server/ProviderCredentialStore": {
+      "types": "./src/server/ProviderCredentialStore.ts",
+      "import": "./src/server/ProviderCredentialStore.ts"
     },
     "./server/ProviderEventLoggers": {
       "types": "./src/server/ProviderEventLoggers.ts",
@@ -213,6 +221,14 @@
     "./server/selectionTransition": {
       "types": "./src/server/selectionTransition.ts",
       "import": "./src/server/selectionTransition.ts"
+    },
+    "./server/ServerEnvironment": {
+      "types": "./src/server/ServerEnvironment.ts",
+      "import": "./src/server/ServerEnvironment.ts"
+    },
+    "./server/ServerSecretStore": {
+      "types": "./src/server/ServerSecretStore.ts",
+      "import": "./src/server/ServerSecretStore.ts"
     },
     "./server/shell": {
       "types": "./src/server/shell.ts",
@@ -353,6 +369,10 @@
     "./shared/path": {
       "types": "./src/shared/path.ts",
       "import": "./src/shared/path.ts"
+    },
+    "./shared/preview": {
+      "types": "./src/shared/preview.ts",
+      "import": "./src/shared/preview.ts"
     },
     "./shared/relaySigning": {
       "types": "./src/shared/relaySigning.ts",

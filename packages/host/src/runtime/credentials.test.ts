@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-p
 import { withoutCliCredentials, withoutCliCredentialsDriver } from './credentials.ts';
 import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
 import { ClaudeDriver, ClaudeResetCredits } from '@consola/harness-claude/server';
-import { CodexDriver } from '@t3tools/provider-codex/server';
+import { CodexDriver } from '@consola/harness-codex/server';
 import { OpenCodeDriver } from '@consola/harness-opencode/server';
 import { PiDriver } from '@consola/harness-pi/server';
 import { HOST_DRIVERS } from './drivers.ts';

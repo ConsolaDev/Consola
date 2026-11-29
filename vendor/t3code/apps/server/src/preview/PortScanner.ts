@@ -8,7 +8,10 @@ import {
 import { ThreadId } from "@consola/conversation";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { AGENT_THREAD_ENV } from "@consola/harness-core/server/ProviderHost";
+import {
+  AGENT_THREAD_ENV,
+  type AgentCommandStopWatcher,
+} from "@consola/harness-core/server/ProviderHost";
 import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from "@t3tools/shared/preview";
 import * as Cause from "effect/Cause";
@@ -74,16 +77,9 @@ export class PortDiscovery extends Context.Service<
   }
 >()("t3/preview/PortScanner/PortDiscovery") {}
 
-// Agents launch with this set to their thread (`@consola/harness-core/server/ProviderHost`).
-export { AGENT_THREAD_ENV };
-
-export interface AgentCommandStopWatcher {
-  /** The variable the CLI sets on each command it starts, naming that command. */
-  readonly variable: string;
-  readonly onStop: (command: string) => Effect.Effect<void>;
-  /** The signal never reached the command, so it is still running or ended by itself. */
-  readonly onStopAbandoned: (command: string) => Effect.Effect<void>;
-}
+// The thread variable and the stop watcher are the harnesses' too (`ProviderHost`), so they are
+// harness-core's: one copy.
+export { AGENT_THREAD_ENV, type AgentCommandStopWatcher };
 
 /** `0` turns off listener discovery; configured preview URLs are still probed. */
 const PORT_DISCOVERY_ENV = "T3CODE_PORT_DISCOVERY";

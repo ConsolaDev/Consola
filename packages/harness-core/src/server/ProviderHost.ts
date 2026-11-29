@@ -45,6 +45,15 @@ export interface ProviderHostProcess {
   readonly startTimeMicros?: number | undefined;
 }
 
+/** Which of an agent CLI's commands a user stop is about to signal (`watchAgentCommandStops`). */
+export interface AgentCommandStopWatcher {
+  /** The variable the CLI sets on each command it starts, naming that command. */
+  readonly variable: string;
+  readonly onStop: (command: string) => Effect.Effect<void>;
+  /** The signal never reached the command, so it is still running or ended by itself. */
+  readonly onStopAbandoned: (command: string) => Effect.Effect<void>;
+}
+
 export interface ProviderCredentials {
   /** Instances whose bindings are equal share these credentials. */
   readonly binding: { readonly owner: "t3"; readonly key: string };
@@ -93,6 +102,32 @@ export class ProviderHost extends Context.Service<
      * the host has one (t3's desktop resource monitor, on macOS). Absent, a harness reads `ps`.
      */
     readonly processIdentities?: Effect.Effect<ReadonlyArray<ProviderHostProcess>, unknown>;
+    /**
+     * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
+     * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is
+     * not an error. Absent, the document stays until its thread is deleted.
+     */
+    readonly discardMcpApp?: (attachmentId: string) => Effect.Effect<void>;
+    /**
+     * Tells an agent CLI's adapter which of its commands a user stop is about to signal, so the
+     * exit is not reported to the agent as the command finishing by itself. Absent, a command
+     * the user stopped reads as one that finished.
+     */
+    readonly watchAgentCommandStops?: (
+      watcher: AgentCommandStopWatcher,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Appends a Markdown image embed for each saved image a reply does not already show, read
+     * as the chat's Markdown renderer reads the reply (Codex saves the images it generates to
+     * files). The renderer's pipeline is the chat's, which no harness carries, so the host
+     * answers it; absent, a reply is left as the CLI wrote it.
+     */
+    readonly appendGeneratedImageEmbeds?: (text: string, savedPaths: Iterable<string>) => string;
+    /**
+     * Where this server's web app answers (its dev server, else its own origin): the page a
+     * sign-in that leaves the app (Codex's managed ChatGPT sign-in) returns to by default.
+     */
+    readonly webAppUrl?: string;
     readonly credentials: (
       namespace: string,
       bindingId: string,

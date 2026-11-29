@@ -4,7 +4,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ClaudeAdapterV2 } from "@consola/harness-claude/server";
-import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexAdapterV2 } from "@consola/harness-codex/server";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import type * as CursorAgentSdk from "@consola/harness-cursor/server/CursorAgentSdk";
 import * as CursorAgentSdkProcessRunner from "@consola/harness-cursor/server/CursorAgentSdkProcessRunner";

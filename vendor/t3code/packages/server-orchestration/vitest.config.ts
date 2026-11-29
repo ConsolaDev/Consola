@@ -2,9 +2,9 @@
 // ingestion and projection tests live in the lifted server tree, which `test`
 // runs from (`--dir .` in apps/server). They are named one by one, as paths
 // under it: their file names have no common prefix. The list is disjoint from
-// provider-codex's glob (`{Codex,codex}*.test.ts`): no name below starts with
-// it (Claude's tests left with `@consola/harness-claude`). The server's own
-// config supplies the tests that are not run here.
+// the Claude and Codex tests, which left the tree with `@consola/harness-claude`
+// and `@consola/harness-codex`: no name below starts with either. The server's
+// own config supplies the rest of the test settings.
 import serverConfig from "../../apps/server/vitest.config.ts";
 
 export default {

@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - The test gives the composition its own folders.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ThreadId } from '@consola/conversation';
@@ -82,9 +82,12 @@ describe('layerOrchestration', () => {
     }
   }, 60_000);
 
-  // Claude's adapter draws an MCP app only through this save (`ProviderHost.snapshotMcpApp`);
-  // a host without it shows every app as a plain tool row.
-  it("gives the drivers t3's save of an MCP app's document, under the session's attachments", async () => {
+  // The harnesses reach the host's MCP app store and the other optional ports only through
+  // `ProviderHost`: Claude's and Codex's adapters draw an app through `snapshotMcpApp` (Codex
+  // removes one a settled row will not show with `discardMcpApp`), and Codex reads the image
+  // embeds, the command stops and the web app's address there. A host that leaves one out shows
+  // every app as a plain tool row, or loses what that port does, so each must be filled.
+  it("fills the harnesses' optional ports with t3's own: the MCP app store, its CSP, and Codex's", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), 'consola-host-state-'));
     mkdirSync(join(stateDir, 'userdata'), { recursive: true });
     writeFileSync(join(stateDir, 'userdata', 'settings.json'), JSON.stringify(SETTINGS));
@@ -93,8 +96,15 @@ describe('layerOrchestration', () => {
         const context = yield* Layer.build(layerOrchestration({ stateDir, harness: 'claude' }));
         const host = Context.get(context, ProviderHost.ProviderHost);
         const config = Context.get(context, ServerConfig.ServerConfig);
-        const snapshotMcpApp = host.snapshotMcpApp;
+        const { snapshotMcpApp, discardMcpApp, appendGeneratedImageEmbeds } = host;
         if (snapshotMcpApp === undefined) throw new Error('The host saves no MCP app.');
+        if (discardMcpApp === undefined) throw new Error('The host removes no MCP app.');
+        if (appendGeneratedImageEmbeds === undefined) throw new Error('The host embeds no image.');
+        expect(host.watchAgentCommandStops).toBeTypeOf('function');
+        expect(() => new URL(host.webAppUrl ?? '')).not.toThrow();
+
+        // The real store (`mcpApps/McpAppSnapshot.ts`): the document is saved under the session's
+        // attachments with the content security policy the tool declared written into it.
         const reference = yield* snapshotMcpApp({
           threadId: ThreadId.make('session-sprocket-mcp-app'),
           server: 'sprocket.weather',
@@ -105,6 +115,7 @@ describe('layerOrchestration', () => {
               uri: 'ui://sprocket/weather.html',
               mimeType: 'text/html;profile=mcp-app',
               text: '<html><body>Acme weather</body></html>',
+              _meta: { ui: { csp: { connectDomains: ['https://api.sprocket.example'] } } },
             },
           ],
         });
@@ -112,13 +123,26 @@ describe('layerOrchestration', () => {
           server: 'sprocket.weather',
           tool: 'show_weather',
           resourceUri: 'ui://sprocket/weather.html',
+          csp: { connectDomains: ['https://api.sprocket.example'] },
         });
-        expect(reference?.attachmentId).toMatch(/-html$/);
-        const saved = readFileSync(
-          join(config.attachmentsDir, `${reference?.attachmentId}.html`),
-          'utf8',
-        );
+        const attachmentId = reference?.attachmentId ?? '';
+        expect(attachmentId).toMatch(/-html$/);
+        const savedPath = join(config.attachmentsDir, `${attachmentId}.html`);
+        const saved = readFileSync(savedPath, 'utf8');
         expect(saved).toContain('Acme weather');
+        expect(saved).toMatch(
+          /<meta http-equiv="Content-Security-Policy" content="[^"]*default-src 'none'/,
+        );
+        expect(saved).toContain('connect-src https://api.sprocket.example');
+
+        // Codex's discard removes that document, and a second discard finds nothing to remove.
+        yield* discardMcpApp(attachmentId);
+        expect(existsSync(savedPath)).toBe(false);
+        yield* discardMcpApp(attachmentId);
+
+        // The chat's Markdown pipeline decides which saved images a reply already shows.
+        const image = join(config.attachmentsDir, 'sprocket-chart.png');
+        expect(appendGeneratedImageEmbeds('Here is the chart.', [image])).toContain(image);
       }).pipe(Effect.scoped, Effect.runPromise);
     } finally {
       rmSync(stateDir, { recursive: true, force: true });

@@ -101,18 +101,19 @@ selection) every ring may name, and whose Node side
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
 `adapters`, `testing`, `bin.ts`), never `core`; the harnesses the host
 registers that have left the copy, `@consola/harness-acp-registry`,
-`@consola/harness-claude`, `@consola/harness-opencode` and `@consola/harness-pi`
-(MIT, forked out of t3's `provider-acp-registry`, its lifted server's Claude
-files, `provider-opencode` and `provider-pi`:
-`packages/harness-acp-registry/AGENTS.md`, `packages/harness-claude/AGENTS.md`,
-`packages/harness-opencode/AGENTS.md`,
-`packages/harness-pi/AGENTS.md`), Node code which the same rings may name,
-never `core`, each entry point by its own name (`@consola/harness-pi/server`;
-none has a root), an entry named `testing` staying a test kit (below,
-`HARNESSES` in `boundary.test.ts`; `TEST_KITS` knows a harness's kit only by
-that name, so a fork that exports a kit under another name extends
-`TEST_KITS` in the same change, or the rings take it for Node code; Grok's,
-Kiro's and FX's harnesses, which the host does not register, are refused); and
+`@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
+and `@consola/harness-pi` (MIT; Claude and Codex forked out of t3's lifted
+server, the others out of `provider-acp-registry`, `provider-opencode` and
+`provider-pi`: `packages/harness-acp-registry/AGENTS.md`,
+`packages/harness-claude/AGENTS.md`, `packages/harness-codex/AGENTS.md`,
+`packages/harness-opencode/AGENTS.md`, `packages/harness-pi/AGENTS.md`), Node
+code which the same rings may name, never `core`, each entry point by its own
+name (`@consola/harness-codex/server`; none has a root), an entry named
+`testing` staying a test kit (below, `HARNESSES` in `boundary.test.ts`;
+`TEST_KITS` knows a harness's kit only by that name, so a fork that exports a
+kit under another name extends `TEST_KITS` in the same change, or the rings
+take it for Node code; Grok's, Kiro's and FX's harnesses, which the host does
+not register, are refused); and
 `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
@@ -183,7 +184,8 @@ handling, ingestion or projection of its own.
   config and settings, the model manifest, git and source control, and t3's
   `ProviderInstanceRegistry` hydrated from one driver, the session's harness's
   (`hostDriverFor`), with t3's `ProviderRegistry` (its provider list) over it.
-  t3's Codex installation service is composed only for a Codex session
+  Codex's installation service (`@consola/harness-codex`'s
+  `CodexInstallation`) is composed only for a Codex session
   (`layerNoCodexInstallation`, "Stand-ins").
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
   settings, recovery, delegated tasks, then the effect worker; closing the
@@ -582,7 +584,8 @@ Per driver (lines at t3's `c1bc3845`):
   what keeps it closed; until the last copy (`c1bc3845`), when t3 had no such
   gate, Consola's copy of the driver passed `enabled: false` to the read (a
   local change, dropped then, `vendor/t3code/UPSTREAM.md`).
-- **Codex.** In its default (`existing`) mode t3 reads no login: usage and
+- **Codex** (`packages/harness-codex/src/server/`, lines as at t3's `c1bc3845`,
+  before the files moved there). In its default (`existing`) mode t3 reads no login: usage and
   reset credits go through `codex app-server` (`CodexDriver.ts:371-400`), and
   `auth.json` is only watched by name (`:419-422`). Its `managed` mode
   (`CodexDriver.ts:173`) has t3 sign a ChatGPT account in itself, keep the
@@ -731,8 +734,9 @@ version that keeps what is built on it working.
   title setting above); the random values t3 makes for itself (an environment
   id) live in memory.
 - `layerNoCodexInstallation` for `CodexInstallation`, in every session but a
-  Codex one: t3's runs the machine's `codex` as it is built (`codex --version`,
-  `codex app-server --help`; `reuseLocal`, `CodexInstallation.ts`). Only
+  Codex one: Codex's (`@consola/harness-codex`) runs the machine's `codex` as it
+  is built (`codex --version`, `codex app-server --help`; `reuseLocal`,
+  `CodexInstallation.ts`). Only
   Codex's driver (and t3's managed Codex, never hydrated) reads it; this one
   runs nothing, finds no Codex and installs none.
 - `layerMcp` for `McpSessionRegistry` and `McpProviderSessions`: t3 gives each

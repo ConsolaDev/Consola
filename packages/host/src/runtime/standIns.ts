@@ -9,7 +9,7 @@ import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as ServerSecretStore from 't3/auth/ServerSecretStore.ts';
 import * as McpSessionRegistry from 't3/mcp/McpSessionRegistry.ts';
-import * as CodexInstallation from 't3/provider/CodexInstallation.ts';
+import { CodexInstallation } from '@consola/harness-codex/server';
 import * as TerminalManager from 't3/terminal/Manager.ts';
 
 /**

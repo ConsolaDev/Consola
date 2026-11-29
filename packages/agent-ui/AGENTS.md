@@ -621,9 +621,10 @@ holds the harness packages (`@consola/harness-<name>`) to an allow-list too, nam
 same way: a browser bundle may import only harness-core's contract side (its root, `client`,
 `modelShortName` and `shared/` entry points) and each other harness's client entry points
 (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`, which t3's `client-runtime` reads for
-Claude, OpenCode, Pi, Grok, Kiro, FX, the ACP registry, Antigravity, Muse Code and Cursor, and
-`shared`'s usage limits for Cursor's usage windows), each held to no I/O by its package's
+Claude, Codex, OpenCode, Pi, Grok, Kiro, FX, the ACP registry, Antigravity, Muse Code and Cursor,
+and `shared`'s usage limits for Cursor's usage windows), each held to no I/O by its package's
 boundary test. Every other entry is a harness's Node side (`server…`, the `testing` of Claude,
+Codex,
 OpenCode, the four ACP harnesses, Muse Code and Cursor) and is refused, and so is every entry of
 `@consola/harness-testing` (fake CLIs, the test provider host, replays, fixture helpers), whatever
 its name. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
@@ -650,6 +651,7 @@ instead of repeated):
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
   forked out of that copy (`@consola/conversation`, `@consola/harness-core`, and
   `@consola/harness-acp-registry`, `@consola/harness-antigravity`, `@consola/harness-claude`,
+  `@consola/harness-codex`,
   `@consola/harness-fx`, `@consola/harness-grok`, `@consola/harness-kiro`,
   `@consola/harness-opencode`, `@consola/harness-pi`, `@consola/harness-muse` and
   `@consola/harness-cursor`, whose client sides `client-runtime` reads, each under the t3
