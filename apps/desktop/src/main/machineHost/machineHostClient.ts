@@ -39,7 +39,7 @@ export const APP_DOCUMENT_SANDBOX = 'allow-scripts allow-forms';
  * the host answers with (pinned by this module's test). Main sends these and the policy, and
  * nothing else of the host's.
  */
-export const APP_DOCUMENT_HEADERS: Readonly<Record<string, string>> = {
+export const APP_DOCUMENT_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',

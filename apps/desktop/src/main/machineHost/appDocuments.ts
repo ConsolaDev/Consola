@@ -62,7 +62,7 @@ export function appDocumentLabel(sessionId: string): string {
 }
 
 /** What main serves and checks for a refusal: plain words, sandboxed, run nowhere. */
-const REFUSAL_HEADERS: Readonly<Record<string, string>> = {
+const REFUSAL_HEADERS = {
   'Content-Type': 'text/plain; charset=utf-8',
   'Content-Security-Policy': "sandbox; default-src 'none'",
   'X-Content-Type-Options': 'nosniff',
