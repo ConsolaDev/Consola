@@ -1,9 +1,20 @@
 // The rules of where the closed-source agent SDKs may go (closed-source-sdks.mjs), and that each
 // browser build Consola makes runs its guard where it bites: fixtures built through each app's own
-// Vite config, with the app's own Vite, fail on an SDK, a harness's Node side and an SDK's name in
-// what they would write, naming the file.
+// Vite config, with the app's own Vite, fail on an SDK, a harness's Node side and an SDK's name or
+// code in what they would write, naming the file. Then that the output checks find an SDK by its
+// code where its name is gone: each installed SDK's entry points hold a fingerprint, and the
+// Claude Agent SDK's browser entry, bundled and minified with no guard, is found.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,10 +26,11 @@ import {
   browserFileRefusal,
   browserImportRefusal,
   builtOutputProblems,
+  SDK_FINGERPRINTS,
   SDK_HARNESSES,
-  sdkNamesIn,
   sdkOfPackage,
   sdkOfSpecifier,
+  sdksIn,
 } from './closed-source-sdks.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -133,12 +145,22 @@ describe('what a browser bundle may import', () => {
 });
 
 describe('the built output', () => {
-  test("names each SDK a file's text names, once", () => {
-    assert.deepEqual(sdkNamesIn(`import "${CURSOR_SDK}"; "${CLAUDE_SDK}"; "${CURSOR_SDK}"`), [
+  test("finds each SDK a file's text names, once", () => {
+    assert.deepEqual(sdksIn(`import "${CURSOR_SDK}"; "${CLAUDE_SDK}"; "${CURSOR_SDK}"`), [
       CLAUDE_SDK,
       CURSOR_SDK,
     ]);
-    assert.deepEqual(sdkNamesIn('@anthropic-ai/sdk @cursor/sdx claude-agent-sdk'), []);
+    assert.deepEqual(sdksIn('@anthropic-ai/sdk @cursor/sdx claude-agent-sdk'), []);
+  });
+
+  test('finds each SDK by any string of its code, where its name is gone', () => {
+    assert.deepEqual(Object.keys(SDK_FINGERPRINTS), Object.keys(SDK_HARNESSES));
+    for (const [sdk, prints] of Object.entries(SDK_FINGERPRINTS)) {
+      assert.ok(prints.length > 0, sdk);
+      for (const print of prints) {
+        assert.deepEqual(sdksIn(`throw Error(${JSON.stringify(print)})`), [sdk], print);
+      }
+    }
   });
 
   test('passes a folder with no SDK, and fails on each file that names one, a worker included', () => {
@@ -149,8 +171,8 @@ describe('the built output', () => {
     write(join(dist, 'assets', 'worker.js'), `const sdk = "${CLAUDE_SDK}";`);
     write(join(dist, 'assets', 'blob.wasm'), Buffer.from(`\0\x01${CURSOR_SDK}\xff`, 'latin1'));
     assert.deepEqual(builtOutputProblems([dist]), [
-      `${join(dist, 'assets', 'blob.wasm')} names ${CURSOR_SDK}, which no browser bundle may hold (root AGENTS.md, "Licensing").`,
-      `${join(dist, 'assets', 'worker.js')} names ${CLAUDE_SDK}, which no browser bundle may hold (root AGENTS.md, "Licensing").`,
+      `${join(dist, 'assets', 'blob.wasm')} holds ${CURSOR_SDK} (its name or its code), which no browser bundle may hold (root AGENTS.md, "Licensing").`,
+      `${join(dist, 'assets', 'worker.js')} holds ${CLAUDE_SDK} (its name or its code), which no browser bundle may hold (root AGENTS.md, "Licensing").`,
     ]);
   });
 
@@ -223,7 +245,12 @@ for (const target of BROWSER_BUILDS) {
         "an SDK's name in what it would write",
         // A side effect, so the string stays in the chunk an app's build writes.
         `globalThis.sdkName = '${CURSOR_SDK}';\n`,
-        () => `names ${CURSOR_SDK}, which no browser bundle may hold`,
+        () => `holds ${CURSOR_SDK} (its name or its code), which no browser bundle may hold`,
+      ],
+      [
+        "an SDK's code in what it would write, with no name",
+        `globalThis.sdkCode = ${JSON.stringify(SDK_FINGERPRINTS[CLAUDE_SDK][0])};\n`,
+        () => `holds ${CLAUDE_SDK} (its name or its code), which no browser bundle may hold`,
       ],
     ];
     for (const [what, text, message] of cases) {
@@ -254,6 +281,102 @@ for (const target of BROWSER_BUILDS) {
     });
   });
 }
+
+/** An SDK's folder, as its own harness has it installed. */
+const installedSdk = (sdk) =>
+  realpathSync(
+    join(
+      ROOT,
+      'packages',
+      SDK_HARNESSES[sdk].replace('@consola/', ''),
+      'node_modules',
+      ...sdk.split('/'),
+    ),
+  );
+
+/** The `exports` map of an installed SDK's `package.json`. */
+const exportsOf = (sdk) =>
+  JSON.parse(readFileSync(join(installedSdk(sdk), 'package.json'), 'utf8')).exports;
+
+/** Every file an `exports` map names, through every condition. */
+const exportedFiles = (exports) =>
+  typeof exports === 'string' ? [exports] : Object.values(exports ?? {}).flatMap(exportedFiles);
+
+/** The Claude Agent SDK's browser entry, which never writes the SDK's name. */
+const CLAUDE_BROWSER_FILE = join(
+  installedSdk(CLAUDE_SDK),
+  exportsOf(CLAUDE_SDK)['./browser'].default,
+);
+
+/** Every file under `folder`, recursively, by its full path. */
+const filesIn = (folder) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+
+describe('an SDK whose name is gone', () => {
+  test('each JavaScript entry point of each installed SDK holds one of its fingerprints', () => {
+    for (const [sdk, prints] of Object.entries(SDK_FINGERPRINTS)) {
+      const files = [...new Set(exportedFiles(exportsOf(sdk)))].filter((file) =>
+        /\.[cm]?js$/.test(file),
+      );
+      assert.ok(files.length > 0, sdk);
+      for (const file of files) {
+        const text = readFileSync(join(installedSdk(sdk), file), 'latin1');
+        assert.ok(
+          prints.some((print) => text.includes(print)),
+          `${sdk}'s ${file} holds none of SDK_FINGERPRINTS: add a string literal its code holds.`,
+        );
+      }
+    }
+  });
+
+  test("a copy of an SDK's file under another name, as in public/, is found by its code", () => {
+    const dist = folder();
+    write(join(dist, 'index.html'), '<script type="module" src="vendor/agent.js"></script>');
+    const copy = write(join(dist, 'vendor', 'agent.js'), '');
+    copyFileSync(CLAUDE_BROWSER_FILE, copy);
+    assert.equal(readFileSync(copy, 'latin1').includes(CLAUDE_SDK), false);
+    assert.deepEqual(builtOutputProblems([dist]), [
+      `${copy} holds ${CLAUDE_SDK} (its name or its code), which no browser bundle may hold (root AGENTS.md, "Licensing").`,
+    ]);
+  });
+
+  test("the Claude Agent SDK's browser entry, bundled and minified with no guard, is found by its code", async () => {
+    const out = folder();
+    const entry = write(
+      join(out, 'entry.js'),
+      `import { query } from ${JSON.stringify(CLAUDE_BROWSER_FILE)};\nglobalThis.query = query;\n`,
+    );
+    const { build } = await viteOf('apps/cloud-web');
+    const settings = { configFile: false, root: out, logLevel: 'silent' };
+    const options = { minify: true, rollupOptions: { input: entry } };
+    const found = new RegExp(`holds ${escapeRegExp(CLAUDE_SDK)} \\(its name or its code\\)`);
+
+    // The guard's check of what a build writes fails it, naming the chunk.
+    const outputCheck = {
+      name: 'output-check',
+      generateBundle: browserBundleGuard().generateBundle,
+    };
+    await assert.rejects(
+      build({ ...settings, plugins: [outputCheck], build: { ...options, write: false } }),
+      (error) => {
+        assert.match(String(error?.message), found);
+        return true;
+      },
+    );
+
+    // Written with no check at all, no file names the SDK, and CI's reading of the folder finds it.
+    const dist = join(out, 'dist');
+    await build({ ...settings, build: { ...options, outDir: dist } });
+    for (const file of filesIn(dist)) {
+      assert.equal(readFileSync(file, 'latin1').includes(CLAUDE_SDK), false, file);
+    }
+    const problems = builtOutputProblems([dist]);
+    assert.ok(problems.length > 0, 'the bundle was not found');
+    for (const problem of problems) assert.match(problem, found);
+  });
+});
 
 function escapeRegExp(text) {
   return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);

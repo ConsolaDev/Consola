@@ -321,9 +321,9 @@ jobs:
       - name: Build
         run: pnpm exec turbo run build --filter="$PACKAGE" --env-mode=loose
       # A package that builds a browser bundle (apps/cloud-web) checks what
-      # it wrote holds no closed-source agent SDK (tools/closed-source-sdks.mjs),
-      # a second check beside the guard its build runs. Packages without the
-      # script skip it.
+      # it wrote holds no closed-source agent SDK, by name or by a string of
+      # its code (tools/closed-source-sdks.mjs), beside the guard its build
+      # runs. Packages without the script skip it.
       - name: No closed-source SDK in a browser bundle
         run: pnpm --filter "$PACKAGE" run --if-present check:browser-bundle
 

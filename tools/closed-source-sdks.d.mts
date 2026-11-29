@@ -5,6 +5,9 @@
 /** Each closed-source agent SDK, by its npm name, and the harness package that drives it. */
 export declare const SDK_HARNESSES: Readonly<Record<string, string>>;
 
+/** Strings each SDK's own code holds, by which a built file carries it where its name is gone. */
+export declare const SDK_FINGERPRINTS: Readonly<Record<string, readonly string[]>>;
+
 /** The entry points of a harness package (any but harness-core and the test kit) a browser may import. */
 export declare const HARNESS_CLIENT_ENTRIES: readonly string[];
 
@@ -23,8 +26,8 @@ export declare function browserImportRefusal(source: string): string | null;
 /** Why a browser bundle may not hold the module at `id`, however it was reached, or null. */
 export declare function browserFileRefusal(id: string): string | null;
 
-/** The closed-source SDKs a built file's text names, each once. */
-export declare function sdkNamesIn(text: string): string[];
+/** The closed-source SDKs a built file's text holds, by name or by a fingerprint, each once. */
+export declare function sdksIn(text: string): string[];
 
 /** What is wrong with the built output in each folder, in words; empty when nothing is. */
 export declare function builtOutputProblems(folders: string[]): string[];

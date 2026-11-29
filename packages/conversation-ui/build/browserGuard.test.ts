@@ -2,8 +2,9 @@
 /**
  * The view's browser bundle, built as an embedder's bundler builds it (`src/index.ts`, React,
  * React DOM and Radix Themes left to the page), holds nothing a browser may not: the build
- * passes `browserBundleGuard`, and its output names no closed-source SDK. Then fixtures show the
- * guard refuses each kind of import, and a file reached by its path.
+ * passes `browserBundleGuard`, and its output holds no closed-source SDK, by name or by its code
+ * (`sdksIn`). Then fixtures show the guard refuses each kind of import, and a file reached by its
+ * path.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite-plus';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
 
+import { sdksIn } from '../../../tools/closed-source-sdks.mjs';
 import { browserBundleGuard, refusedFile, refusedImport } from './browserGuard.ts';
 
 const PACKAGE_DIR = join(import.meta.dirname, '..');
@@ -55,7 +57,7 @@ describe('the browser bundle', () => {
     async () => {
       const text = textOf(await bundle(join(PACKAGE_DIR, 'src/index.ts')));
       expect(text).toContain('Image not loaded');
-      expect(text).not.toMatch(/@cursor\/sdk|@anthropic-ai\/claude-agent-sdk/);
+      expect(sdksIn(text)).toEqual([]);
     },
     BUILD_TIMEOUT,
   );

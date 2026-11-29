@@ -2195,8 +2195,12 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
     `@consola/conversation-ui` as an embedder builds it) runs one guard,
     `browserBundleGuard`, which fails it on an import of an SDK, a
     harness's Node side or what runs the harnesses, naming the importing
-    file, and CI reads what each build wrote for the SDKs' names
-    (`check:browser-bundle`);
+    file, and on an SDK in what it writes; CI reads what each build wrote
+    again (`check:browser-bundle`). Both output checks find an SDK by its
+    name or by a string of its code (`SDK_FINGERPRINTS`), so a renamed copy
+    or a file dropped in `public/` fails them, but not a sliver of an SDK
+    tree-shaken down to code with no such string: the guard's import rules,
+    and the test that each app's config runs it first, are what hold;
   - a copy inside a published package, which declares the SDK as a
     dependency instead: each SDK is a `dependencies` entry of its own
     harness and of no other package, in no field
@@ -2239,7 +2243,7 @@ license, an MIT carve-out — possible, so never bypass it.
 - Preload: `dist/preload/preload/preload.js`
 - Renderer: `dist/renderer/`, built through `browserBundleGuard` (no closed-source agent SDK, no
   harness's Node side, its lazy chunks included; `tools/closed-source-sdks.mjs`), which
-  `pnpm --filter consola run check:browser-bundle` reads again for the SDKs' names
+  `pnpm --filter consola run check:browser-bundle` reads again for the SDKs' names and code
 - Machine host (the packaged app only, 42.34): `Contents/Resources/machine-host/`, outside the
   asar archive, holding `@consola/host`'s machine host bundle (`consola-machine-host.mjs`,
   `claude-history-worker.mjs`) and, as real files in `node_modules/`, the packages it loads from

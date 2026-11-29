@@ -13,10 +13,15 @@
 //   (`apps/website/vite.config.mjs`), and `@consola/conversation-ui`'s as an embedder builds it
 //   (`packages/conversation-ui/build/browserGuard.ts`, which adds its own refusals). The build
 //   fails, naming the importing file, on an import of an SDK, a harness's Node side or the
-//   programs that run the harnesses, on a module it loads from one however it was named, and on
-//   an SDK's name in what it writes. Then CI runs this file on what each build wrote
-//   (`check:browser-bundle`), a second check that does not depend on the build's config.
-//   `tools/closed-source-sdks.test.mjs` builds fixtures through each app's own config.
+//   programs that run the harnesses, and on a module it loads from one however it was named.
+//   `tools/closed-source-sdks.test.mjs` builds fixtures through each app's own config, and fails
+//   when the guard is missing or not first among its plugins: that is what holds it.
+//   Behind it, the build fails on an SDK in what it writes, and CI runs this file on what each
+//   build wrote (`check:browser-bundle`): both read the output for an SDK's name or a string of
+//   its code (`SDK_FINGERPRINTS`), so they find the SDK in a chunk, a renamed copy or a file
+//   dropped in `public/`, whatever the config. They find only what a fingerprint survives in: a
+//   bundle that keeps a sliver of an SDK's code, tree-shaken down to a helper with no such
+//   string, passes them.
 // - Package manifests: an SDK is a `dependencies` entry of its own harness and of no other
 //   package, in no field, so nothing bundles or inlines a copy of it by its manifest
 //   (`.github/scripts/check-closed-source-sdks.mjs`, CI's lint job). Every workspace package is
@@ -46,8 +51,9 @@
 //
 //   node tools/closed-source-sdks.mjs <folder>...
 //
-// reads every file under each folder, a build's output, and fails naming each one that names an
-// SDK, and on a folder that is missing or empty, so a build that wrote nothing is not a pass.
+// reads every file under each folder, a build's output, and fails naming each one that holds an
+// SDK (`sdksIn`), and on a folder that is missing or empty, so a build that wrote nothing is not a
+// pass.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -56,6 +62,35 @@ import { join, relative } from 'node:path';
 export const SDK_HARNESSES = Object.freeze({
   '@anthropic-ai/claude-agent-sdk': '@consola/harness-claude',
   '@cursor/sdk': '@consola/harness-cursor',
+});
+
+/**
+ * Strings each SDK's own code holds, by which a built file carries the SDK even where its name is
+ * gone: the Claude Agent SDK's `/browser` entry, its `bridge` and the `core-*` chunks never write
+ * `@anthropic-ai/claude-agent-sdk`, and a minifier drops the comments that do. Each is a string
+ * literal of the SDK's code, not a comment, so it survives minification, and no other installed
+ * package and no file of Consola's own holds it. Every JavaScript entry point an SDK's `exports`
+ * names holds at least one, which `tools/closed-source-sdks.test.mjs` checks against the installed
+ * SDK, so an upgrade that drops one fails there; it also bundles the `/browser` entry, minified,
+ * and finds it by these alone.
+ */
+export const SDK_FINGERPRINTS = Object.freeze({
+  '@anthropic-ai/claude-agent-sdk': Object.freeze([
+    // Its `Query`: the `.`, `./core` and `./browser` entries.
+    'Query closed before initialize was sent',
+    // Its telemetry: `.`, `./browser` and `./bridge`.
+    'Cost of the Claude Code session',
+    // `./extract`.
+    'Failed to extract CLI from $bunfs',
+  ]),
+  '@cursor/sdk': Object.freeze([
+    // Its local runtime's module ids: every entry but the bundled `./sqlite`.
+    'cursor-sdk-local-runtime',
+    // Its agent store: every entry.
+    'Invalid agent list cursor',
+    // Its API client: the `.` and `./agent` entries.
+    'Failed to parse Cursor API response',
+  ]),
 });
 
 const SDK_NAMES = Object.keys(SDK_HARNESSES);
@@ -169,22 +204,24 @@ export function browserFileRefusal(id) {
   return REFUSED_FILES.find(([pattern]) => pattern.test(path))?.[1] ?? null;
 }
 
-/** An SDK's name, as a bundle that holds or imports one carries it. */
-const SDK_NAME = new RegExp(SDK_ALTERNATIVES, 'g');
-
 /**
- * The closed-source SDKs a built file's text names, each once, in the order `SDK_HARNESSES` lists
- * them.
+ * The closed-source SDKs a built file's text holds, by name (as a bundle that imports one carries
+ * it) or by one of its `SDK_FINGERPRINTS` (as a bundle that holds its code does), each once, in the
+ * order `SDK_HARNESSES` lists them.
  *
  * @param {string} text
  * @returns {string[]}
  */
-export function sdkNamesIn(text) {
-  const found = new Set(text.match(SDK_NAME) ?? []);
-  return SDK_NAMES.filter((name) => found.has(name));
+export function sdksIn(text) {
+  return Object.entries(SDK_FINGERPRINTS)
+    .filter(([name, prints]) => text.includes(name) || prints.some((print) => text.includes(print)))
+    .map(([name]) => name);
 }
 
 const LICENSING = 'which no browser bundle may hold (root AGENTS.md, "Licensing")';
+
+/** What a built file is found holding, in words: `holds @cursor/sdk (its name or its code)`. */
+const holding = (sdks) => `holds ${sdks.join(' and ')} (its name or its code)`;
 
 /**
  * The guard every browser build runs, as a Vite (Rollup or Rolldown) plugin. It must come first
@@ -217,8 +254,8 @@ export function browserBundleGuard() {
             : typeof output.source === 'string'
               ? output.source
               : Buffer.from(output.source).toString('latin1');
-        const names = sdkNamesIn(text);
-        if (names.length > 0) this.error(`${fileName} names ${names.join(' and ')}, ${LICENSING}.`);
+        const sdks = sdksIn(text);
+        if (sdks.length > 0) this.error(`${fileName} ${holding(sdks)}, ${LICENSING}.`);
       }
     },
   };
@@ -239,7 +276,7 @@ function filesUnder(folder) {
 
 /**
  * What is wrong with the built output in each of `folders`, in words: a folder that is missing or
- * holds no file, and each file that names a closed-source SDK. Empty when nothing is.
+ * holds no file, and each file that holds a closed-source SDK (`sdksIn`). Empty when nothing is.
  *
  * @param {string[]} folders
  * @returns {string[]}
@@ -258,10 +295,8 @@ export function builtOutputProblems(folders) {
       continue;
     }
     for (const file of files) {
-      const names = sdkNamesIn(readFileSync(join(folder, file), 'latin1'));
-      if (names.length > 0) {
-        problems.push(`${join(folder, file)} names ${names.join(' and ')}, ${LICENSING}.`);
-      }
+      const sdks = sdksIn(readFileSync(join(folder, file), 'latin1'));
+      if (sdks.length > 0) problems.push(`${join(folder, file)} ${holding(sdks)}, ${LICENSING}.`);
     }
   }
   return problems;

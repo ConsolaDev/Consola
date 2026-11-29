@@ -58,7 +58,8 @@ Three things keep it where it belongs:
   makes refuses `@consola/harness-cursor/server…` and `/testing`, and any
   `@cursor/sdk` import (its platform packages too), naming the file
   (`browserBundleGuard`, `tools/closed-source-sdks.mjs`), and CI reads each
-  build's output for the SDK's name; `@consola/agent-ui`'s build does the same
+  build's output for the SDK's name or a string of its code
+  (`SDK_FINGERPRINTS`); `@consola/agent-ui`'s build refuses it too
   (`serverSdkGuard`) until it goes. The SDK is a `dependencies` entry of this
   package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 - **The host's bundles refuse the Node side** (above).

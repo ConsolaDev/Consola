@@ -904,11 +904,14 @@ in the Slack thread). Every member opens and may stop one.
   `@anthropic-ai/claude-agent-sdk` or `@cursor/sdk` (subpaths and platform
   packages included), of a harness's Node side (anything but a harness's
   `client` and `settings`, and harness-core's contract side), or of the
-  orchestration or the host, on a module it loads from one however it was
-  named, and on an SDK's name in what it writes. CI's `package` job then runs
-  `check:browser-bundle` on `dist/`, a second check that does not depend on
-  the config. `tools/closed-source-sdks.test.mjs` builds fixtures through this
-  config.
+  orchestration or the host, and on a module it loads from one however it was
+  named. `tools/closed-source-sdks.test.mjs` builds fixtures through this
+  config and fails when the guard is missing or not first, which is what
+  holds it. Behind it, the build fails on an SDK in what it writes, and CI's
+  `package` job runs `check:browser-bundle` on `dist/`: both find an SDK by
+  its name or by a string of its code (`SDK_FINGERPRINTS`), so a chunk, a
+  renamed copy or a file in `public/` fails them whatever the config, though
+  not a sliver of an SDK tree-shaken down to code with no such string.
 - **The bundle's notices ship with the build** (`build/thirdPartyNotices.ts`,
   a plugin of `vite.config.ts`, ported from agent-ui's): `dist/THIRD-PARTY-NOTICES`
   has an entry for every package the bundle's modules come from, npm's (React,
