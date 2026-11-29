@@ -9,7 +9,9 @@
  * it needs no `node_modules` of its own; it names no SDK and no Node builtin but what the client's
  * MessagePort transport and `effect` reach for.
  *
- *   node scripts/bundle-follower.mjs   (run by `build:main`)
+ *   node scripts/bundle-follower.mjs           (run by `build:main`)
+ *   node scripts/bundle-follower.mjs --watch   (run by `dev`: rebuilt whenever the follower or
+ *                                               what it bundles changes, which restarts Electron)
  */
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -22,8 +24,37 @@ const OUT = join(APP, 'dist', 'main', 'main', 'machineHost', 'conversation-follo
 /** Closed-source SDKs never reach main's bundle: the follower reads a thread, it runs no agent. */
 const REFUSED = ['@anthropic-ai/claude-agent-sdk', '@cursor/sdk'];
 
+const watch = process.argv.includes('--watch');
+
+/** Holds the bundle to what main may load, and says what was written. */
+function check() {
+  const text = readFileSync(OUT, 'utf8');
+  for (const name of REFUSED) {
+    if (text.includes(name)) {
+      throw new Error(`${relative(APP, OUT)} names ${name}, which main's follower never holds.`);
+    }
+  }
+  const megabytes = (statSync(OUT).size / 1024 / 1024).toFixed(1);
+  process.stdout.write(`Wrote ${relative(APP, OUT)} (${megabytes} MB).\n`);
+}
+
+/** Checks each rebuild in watch mode; a refused bundle is reported, and the watch goes on. */
+const checkEachBuild = {
+  name: 'check-follower-bundle',
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length > 0) return;
+      try {
+        check();
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      }
+    });
+  },
+};
+
 mkdirSync(dirname(OUT), { recursive: true });
-await esbuild.build({
+const options = {
   absWorkingDir: APP,
   entryPoints: [ENTRY],
   outfile: OUT,
@@ -33,13 +64,12 @@ await esbuild.build({
   target: 'node22',
   keepNames: true,
   logLevel: 'warning',
-});
-
-const text = readFileSync(OUT, 'utf8');
-for (const name of REFUSED) {
-  if (text.includes(name)) {
-    throw new Error(`${relative(APP, OUT)} names ${name}, which main's follower never holds.`);
-  }
+};
+if (watch) {
+  const context = await esbuild.context({ ...options, plugins: [checkEachBuild] });
+  await context.watch();
+  process.stdout.write('Watching the conversation follower for changes.\n');
+} else {
+  await esbuild.build(options);
+  check();
 }
-const megabytes = (statSync(OUT).size / 1024 / 1024).toFixed(1);
-process.stdout.write(`Wrote ${relative(APP, OUT)} (${megabytes} MB).\n`);

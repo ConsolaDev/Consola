@@ -51,7 +51,9 @@ pnpm run build:renderer   # Renderer (Vite) only
 
 Only the renderer hot-reloads. `src/main`, `src/preload` and the packages main
 loads (`packages/factory-spec`, `packages/automation-engine`) are compiled and
-loaded once per launch, so `scripts/dev-electron.cjs` restarts Electron when
+loaded once per launch, and so is main's conversation follower, one bundle of
+`@consola/conversation-client` that `dev:follower` rebuilds as it or the
+client changes; so `scripts/dev-electron.cjs` restarts Electron when
 their output changes — otherwise a new UI ends up talking to a main process
 built hours earlier, and the mismatch reads as a renderer bug. It restarts only
 when the code the app loads actually changes: compiled tests (`*.test.js`) and
