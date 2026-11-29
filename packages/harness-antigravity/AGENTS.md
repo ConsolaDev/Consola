@@ -117,7 +117,9 @@ messages, temporary folders' prefixes and the client name sent to `agy`
 "Vendored t3code"): above all the MCP server t3's adapters give an agent
 (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
 records hold. So does `.t3-rule-copies.json`, the list of rules it copied into a
-profile folder, which an instance's earlier copies are found by.
+profile folder, which an instance's earlier copies are found by, and
+`t3-runtime-modes.json` beside it, the runtime modes `agy` last offered, which
+the next start reads.
 
 ### The tests
 

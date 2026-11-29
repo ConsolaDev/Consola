@@ -678,18 +678,25 @@ for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of 
   `T3CODE_RELEASE_BASE_URL`, `T3CODE_VERSION`, and those `t3.json`'s scripts get, such as
   `T3_PROJECT_ROOT`); a client of t3's reads it on the wire (`t3McpApp` beside an app's tool
   result, the `<t3_context>` envelope, the credential owner `"t3"`, the
-  `x-t3-orchestration-protocol` header); or t3's own services define it (its model manifest's
-  `t3CodeRange`, rated against the orchestration's `version`, `0.1.13`, t3's release, which the
-  version a CLI is told stays at too).
+  `x-t3-orchestration-protocol` header and the MCP route's other headers, such as
+  `t3-mode-limit`; the `t3-color-scheme` parameter and `t3-mcp-app-document` message of an MCP
+  app's document, which the host builds and a page deployed apart frames); or t3's own services
+  define it (its model manifest's `t3CodeRange`, rated against the orchestration's `version`,
+  `0.1.13`, t3's release, which the version a CLI is told stays at too, and Codex's originator,
+  `"T3 Code"`, which Codex's backend tailors the model catalog to, until a catalog read under
+  "Consola" is checked).
 - **A record or a model depends on it.** The MCP server t3's adapters give an agent (`t3-code`,
   `t3_code`) and its tools (`t3_thread_send`, `delegate_task`, …): models are taught the names,
   threads store them in their tool rows, the presentation reads them back, and factory-spec's
   team prompt names `t3_thread_send`. Renaming them is a follow-up that serves new names and
-  reads the old (the desktop's own server is already `consola`). The same holds for
+  reads the old (the desktop's own server is already `consola`, so the forks' constants for
+  t3's are `T3_CODE_MCP_SERVER` and the like). The same holds for
   harness-acp's option ids (`_t3/session-mode`, `_t3/empty`), stored in model selections;
   `refs/t3/orchestration-v2/checkpoints`, which a thread's checkpoints are found by; t3's
-  project files in a repository (`t3.json`, `.t3code/vcs.json`); and Antigravity's
-  `.t3-rule-copies.json`.
+  project files in a repository (`t3.json`, `.t3code/vcs.json`, the git setting
+  `branch.<name>.t3-merge-base-ref`); the links a message's text holds (`t3-context:`,
+  `t3-citation:`) and the tool content kind `_t3_unknown`; and Antigravity's
+  `.t3-rule-copies.json` and `t3-runtime-modes.json` in a profile folder.
 - **It is t3's own product, which the plan leaves behind.** The orchestration's `cloud/`,
   `cli/`, `device/`, `desktopUpdate/`, `telemetry/` and `serviceLauncher.ts` name t3's
   services (t3.codes, its install script, its `t3` CLI, its launchd and systemd units, its
@@ -699,6 +706,7 @@ for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of 
   `@t3tools/*`), t3's client in the host's tests (`testing/t3Client.ts`), the copy's own
   imports (`@t3tools/*`, cut by 42.54, CON-222), and recordings made on t3's machines
   (`/home/replay-user/t3code/…`).
+
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,

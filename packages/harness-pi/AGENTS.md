@@ -78,7 +78,10 @@ variables Pi's extension reads (`CONSOLA_MCP_URL`, `CONSOLA_MCP_BEARER_TOKEN`,
 `CONSOLA_PI_RUNTIME_MODE`, `CONSOLA_THREAD_ID`), written by the same package.
 What keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored
 t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and
-its tools (`t3_thread_send`, …), which models are taught and records hold.
+its tools (`t3_thread_send`, …), which models are taught and records hold. The
+file the harness writes Pi's extension to (`pi-consola-mcp-extension.ts`) and the
+command the extension registers (`/consola-service-tier`) are Consola's, as both
+are written afresh at every launch.
 
 ## The rule
 
