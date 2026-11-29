@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Clock } from './application/ports.js';
-import { startRelay, systemClock } from './compose.js';
+import { SWEEP_EVERY_MS, startRelay, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
@@ -360,6 +360,45 @@ describe('the relay', () => {
     });
     expect(result).toEqual({ content: [{ type: 'text', text: 'The key [redacted] worked.' }] });
     expect(heard).toEqual([{ progress: 1, message: 'using [redacted]' }]);
+  });
+
+  it('stops an agent whose run ended at its next call once the minute passes', async () => {
+    const clock = fakeClock(Date.now());
+    const { relay, api } = await setUp({ clock });
+    // Ten seconds in, as below: the agent's call, not a sweep, finds the end.
+    await clock.advance(10_000);
+    const { client } = await agent(relay);
+    await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } });
+    const run = api.runs.get(TOKEN);
+    if (run !== undefined) run.ended = true;
+    await clock.advance(LIMITS.resolveCacheMs);
+    const refused = await mcpErrorOf(
+      client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } }),
+    );
+    expect(refused.message).toContain(RUN_WORDS.accessEnded('linear'));
+    const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
+    expect((await post(url, { authorization: `Bearer ${TOKEN}` }, INITIALIZE)).status).toBe(401);
+  });
+
+  it('ends a session idle for ten minutes, with its server’s, and the agent’s next request is 404', async () => {
+    const clock = fakeClock(Date.now());
+    const { relay, server } = await setUp({ clock });
+    const { transport } = await agent(relay);
+    const settled = () => new Promise((done) => setTimeout(done, 100));
+    // The agent's standing stream opens a moment after it connects: before the clock moves.
+    await settled();
+    // The first sweeps find it in use; the one past ten idle minutes ends it.
+    await clock.advance(LIMITS.idleSessionMs);
+    await settled();
+    await clock.advance(SWEEP_EVERY_MS);
+    await settled();
+    expect(server.ended).toHaveLength(1);
+    const after = await post(
+      `http://127.0.0.1:${relay.runPort}/mcp/linear`,
+      { authorization: `Bearer ${TOKEN}`, 'mcp-session-id': transport.sessionId ?? '' },
+      { jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} },
+    );
+    expect(after.status).toBe(404);
   });
 
   it('stops an agent whose grant was removed within the minute it keeps an answer', async () => {
