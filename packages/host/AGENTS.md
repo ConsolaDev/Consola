@@ -113,7 +113,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
   node), `replayMachine.ts` (the machine host's command over a replay, which
   `machine/adapters/machineServer.test.ts` starts with node; with
   `CONSOLA_TEST_OUTBOUND_FILE=<file>` it appends every frame the replay's
-  adapter sends the SDK to that file, a JSON line each),
+  adapter sends the SDK to that file, a JSON line each, and with
+  `CONSOLA_TEST_REPLAY_PACE_MS` each recorded frame waits before it is
+  emitted, as `replaySession.ts`'s does: `pacedTranscript`),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;

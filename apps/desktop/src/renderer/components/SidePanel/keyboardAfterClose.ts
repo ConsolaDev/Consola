@@ -1,5 +1,6 @@
 const FRONT_TAB = '.side-panel-tab-trigger[data-state="active"]';
-const CONVERSATION = '[data-conversation-terminal] .terminal-surface textarea';
+const CONVERSATION =
+  '[data-conversation-terminal] .terminal-surface textarea, [data-conversation-pane] .cui-composer textarea';
 
 /**
  * Where the keyboard goes when a tab or group that had it closes: from the

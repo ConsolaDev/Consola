@@ -150,6 +150,19 @@ export class TerminalManager {
   public onWorkingDirectory?: (instanceId: string, cwd: string) => void;
 
   /**
+   * Why a session's terminal may not start, in words, or null when it may. A conversation on
+   * the machine host never gets one (42.39, CON-207): a terminal would run a second agent in its
+   * folder and make it a terminal session (`hasStarted`). Asked before every new terminal, with a
+   * view (`ensure`) or without (`startHeadless`).
+   */
+  public refuseLaunch?: (instanceId: string) => string | null;
+
+  private assertMayLaunch(instanceId: string): void {
+    const refusal = this.refuseLaunch?.(instanceId) ?? null;
+    if (refusal !== null) throw new Error(refusal);
+  }
+
+  /**
    * Get the terminal for a session, starting it if needed.
    *
    * @returns The screen to repaint and its size, plus the terminal's current state.
@@ -159,6 +172,7 @@ export class TerminalManager {
     options: TerminalServiceOptions,
     owner: WebContents,
   ): TerminalSnapshot {
+    if (!this.terminals.has(instanceId)) this.assertMayLaunch(instanceId);
     // Set before starting: a terminal that emits during start() would
     // otherwise have nowhere to send its first bytes.
     this.owners.set(instanceId, owner);
@@ -196,6 +210,7 @@ export class TerminalManager {
    */
   public startHeadless(instanceId: string, options: TerminalServiceOptions): void {
     const existing = this.terminals.get(instanceId);
+    if (!existing) this.assertMayLaunch(instanceId);
     if (existing) {
       // An unattended turn needs a process of its own: queued into the
       // terminal a person opened, it would be typed into their composer,

@@ -5,13 +5,15 @@ import type {
   ConversationFolderAnswerResult,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
-import type { Session, Workspace } from '../../shared/workspace';
+import { MACHINE_DRIVERS } from '../../shared/machineConversation';
+import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import type {
   MachineHarnessRecord,
   MachineHostCalls,
   MachineOpenAnswer,
   MachineOpenRequest,
 } from './machineHostClient';
+import type { MachineHostState } from './MachineHostProcess';
 import type { Relay, RelayPort } from './relay';
 
 /**
@@ -38,8 +40,7 @@ import type { Relay, RelayPort } from './relay';
  * on in the host until it is deleted (`prune`) or Consola quits.
  */
 
-/** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
-export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
+export { MACHINE_DRIVERS };
 
 /** The prefix of the instance a session runs on when it loads its folder's own settings. */
 const FOLDER_LOADING_INSTANCE = 'harness-';
@@ -69,12 +70,37 @@ export function sessionFolder(workspace: Workspace, session: Session): string | 
   return workspace.scopes.find((scope) => scope.id === session.scopeId)?.path;
 }
 
+/** Why a session runs in a terminal, in words: it was made one, and stays one until it is closed. */
+export const TERMINAL_SESSION_WORDS =
+  'This session runs in a terminal, and stays one until it is closed.';
+
+/**
+ * Whether a session a window asks main to make starts as a conversation on the machine host
+ * (42.39, CON-207), from main's own records: an interactive session with no tool policy, on a
+ * harness the host runs, while this app has a machine host to run it on (`hostOffered`: a
+ * packaged or staged host, or the one a test run names, that is not failing to start). Every
+ * other new session is a terminal, as before. Main decides it as it creates the session; a
+ * window never does.
+ */
+export function startsAsConversation(
+  fields: Pick<NewSessionFields, 'kind' | 'toolPolicy' | 'automation'>,
+  harness: Harness | undefined,
+  hostOffered: boolean,
+): boolean {
+  if (!hostOffered || !harness || harness.archived) return false;
+  if (fields.toolPolicy || fields.automation) return false;
+  if ((fields.kind ?? 'interactive') !== 'interactive') return false;
+  return MACHINE_DRIVERS.includes(harness.driverId);
+}
+
 /**
  * Why a session cannot be a conversation on the machine host, in words; null when it can.
  *
- * A session that has run in a terminal (`hasStarted`), or has one running now, is a terminal
- * session, and stays one until it is closed (CON-204): its conversation is the CLI's transcript,
- * which the host never reads, and a thread opened beside it would be a second agent in its folder.
+ * Only a session main made a conversation (`onMachineHost`) is opened there. Every other is a
+ * terminal session, and stays one until it is closed (CON-204): its conversation is the CLI's
+ * transcript, which the host never reads, and a thread opened beside it would be a second agent
+ * in its folder. A conversation session that somehow ran in a terminal (`hasStarted`), or has one
+ * running now, is refused the same way.
  */
 export function conversationRefusal(
   session: Session,
@@ -85,8 +111,8 @@ export function conversationRefusal(
     return "A session with a tool policy runs in a terminal, under its policy, never on the Mac's machine host.";
   }
   if (session.kind === 'conductor') return 'A conductor runs in a terminal.';
-  if (session.hasStarted || terminalRunning) {
-    return 'This session runs in a terminal, and stays one until it is closed.';
+  if (!session.onMachineHost || session.hasStarted || terminalRunning) {
+    return TERMINAL_SESSION_WORDS;
   }
   if (!harness) return "This session's harness is gone.";
   if (!MACHINE_DRIVERS.includes(harness.driverId)) {
@@ -105,8 +131,11 @@ export interface ConversationWindow {
 }
 
 export interface ConversationServiceDeps {
-  /** The machine host's socket, once it is ready; rejects in words when it is not there. */
-  host: { ready(): Promise<string> };
+  /**
+   * The machine host's socket, once it is ready; rejects in words when it is not there. Its
+   * `status` says whether main gave up on it (`failed`).
+   */
+  host: { ready(): Promise<string>; readonly status?: MachineHostState };
   calls: MachineHostCalls;
   /** The session with this id, and the workspace that holds it, from main's records. */
   locate(sessionId: string): { workspace: Workspace; session: Session } | undefined;
@@ -208,7 +237,8 @@ export class ConversationService {
     try {
       socketPath = await this.deps.host.ready();
     } catch (error) {
-      return unavailable(words(error));
+      // A host main gave up on starts again only with Consola: "Trying again…" would be for good.
+      return this.deps.host.status === 'failed' ? refused(words(error)) : unavailable(words(error));
     }
     // The awaits above are a window: the session deleted, a terminal started in it, its
     // conversation replaced, or the window gone elsewhere, opens nothing.

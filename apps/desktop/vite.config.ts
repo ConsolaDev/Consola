@@ -11,6 +11,9 @@ export default defineConfig({
     emptyOutDir: true,
   },
   resolve: {
+    // A conversation's view (`@consola/conversation-ui`) names React and Radix Themes as peers:
+    // one copy of each, the page's, or its components miss the page's `<Theme>`.
+    dedupe: ['react', 'react-dom', '@radix-ui/themes'],
     alias: {
       '@': path.resolve(__dirname, './src/renderer'),
     },

@@ -1,0 +1,184 @@
+import { MessageChannel } from 'node:worker_threads';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import { describe, expect, it, vi } from 'vitest';
+import type { ConversationFolderQuestion } from '../../shared/machineConversation';
+import type { OpenedConversation } from './conversationBridge';
+import {
+  FOLDER_QUESTION_WORDS,
+  accessOf,
+  conversationKey,
+  openSessionConversation,
+  portProviderOf,
+} from './sessionConversation';
+import type { SessionConversation, SessionConversationView } from './sessionConversation';
+
+const question: ConversationFolderQuestion = {
+  cwd: '/Users/sprocket/catalog-portal',
+  harnessId: 'personal',
+  loads: ['.claude/settings.json', '.mcp.json'],
+};
+
+const answering = (answer: OpenedConversation) => ({
+  openPort: vi.fn(async () => answer),
+});
+
+const failureOf = async (provider: ReturnType<typeof portProviderOf>) => {
+  const exit = await Effect.runPromiseExit(provider);
+  if (Exit.isSuccess(exit)) throw new Error('The ask got a port.');
+  return JSON.parse(JSON.stringify(exit.cause)) as unknown;
+};
+
+describe("a conversation's port, asked of main by the session's id", () => {
+  it('names the session and nothing else, and takes the port main posted', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const ports = answering({ status: 'port', port: port1 as unknown as MessagePort });
+    const heard: unknown[] = [];
+    const port = await Effect.runPromise(
+      portProviderOf('session-1', ports, (answer) => heard.push(answer)),
+    );
+    expect(port).toBe(port1);
+    expect(ports.openPort).toHaveBeenCalledWith('session-1', { signal: expect.any(AbortSignal) });
+    expect(heard).toEqual([{ kind: 'none' }]);
+    port1.close();
+    port2.close();
+  });
+
+  it("blocks on the host's folder question until the person answers it, and says so", async () => {
+    const heard: unknown[] = [];
+    const cause = await failureOf(
+      portProviderOf('session-1', answering({ status: 'question', question }), (answer) =>
+        heard.push(answer),
+      ),
+    );
+    expect(JSON.stringify(cause)).toContain('ConnectionBlockedError');
+    expect(JSON.stringify(cause)).toContain(FOLDER_QUESTION_WORDS);
+    expect(heard).toEqual([{ kind: 'question', question }]);
+  });
+
+  it("blocks on main's refusal, in its words, and tries a host that is not there yet again", async () => {
+    const refused: unknown[] = [];
+    const words = 'This session runs in a terminal, and stays one until it is closed.';
+    const blocked = await failureOf(
+      portProviderOf('session-1', answering({ status: 'refused', reason: words }), (answer) =>
+        refused.push(answer),
+      ),
+    );
+    expect(JSON.stringify(blocked)).toContain('ConnectionBlockedError');
+    expect(refused).toEqual([{ kind: 'refused', words }]);
+
+    const later = await failureOf(
+      portProviderOf(
+        'session-1',
+        answering({ status: 'unavailable', reason: 'The machine host is starting.' }),
+        () => {},
+      ),
+    );
+    expect(JSON.stringify(later)).toContain('ConnectionTransientError');
+    expect(JSON.stringify(later)).toContain('The machine host is starting.');
+  });
+
+  it('gives the ask up when the attempt is interrupted, and closes a port that comes after', async () => {
+    let answer: (opened: OpenedConversation) => void = () => {};
+    let signal: AbortSignal | undefined;
+    const ports = {
+      openPort: (_sessionId: string, options: { signal?: AbortSignal }) => {
+        signal = options.signal;
+        return new Promise<OpenedConversation>((resolve) => {
+          answer = resolve;
+        });
+      },
+    };
+    const fiber = Effect.runFork(portProviderOf('session-1', ports, () => {}));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    expect(signal?.aborted).toBe(true);
+    const late = { close: vi.fn() };
+    answer({ status: 'port', port: late as unknown as MessagePort });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(late.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('what the window says of the connection', () => {
+  const idle = { busy: false, words: null };
+  const state = (phase: string, lastFailure: unknown = null) =>
+    ({ phase, lastFailure }) as unknown as Parameters<typeof accessOf>[0];
+
+  it("puts main's question first, then its refusal, then the supervisor's phase", () => {
+    expect(accessOf(state('connected'), { kind: 'question', question }, idle)).toEqual({
+      kind: 'question',
+      question,
+      answering: false,
+      words: null,
+    });
+    expect(
+      accessOf(state('blocked'), { kind: 'question', question }, { busy: true, words: null }),
+    ).toMatchObject({ kind: 'question', answering: true });
+    expect(accessOf(state('blocked'), { kind: 'refused', words: 'No.' }, idle)).toEqual({
+      kind: 'refused',
+      words: 'No.',
+    });
+    expect(accessOf(null, { kind: 'none' }, idle)).toEqual({ kind: 'connecting' });
+    expect(accessOf(state('connected'), { kind: 'none' }, idle)).toEqual({ kind: 'connected' });
+    expect(accessOf(state('connecting'), { kind: 'none' }, idle)).toEqual({ kind: 'connecting' });
+    expect(accessOf(state('backoff'), { kind: 'none' }, idle).kind).toBe('retrying');
+    expect(accessOf(state('blocked'), { kind: 'none' }, idle).kind).toBe('blocked');
+  });
+
+  it('holds a conversation by its session and the conversation it names', () => {
+    expect(conversationKey({ id: 's-1', claudeSessionId: 'c-1' })).not.toBe(
+      conversationKey({ id: 's-1', claudeSessionId: 'c-2' }),
+    );
+  });
+});
+
+/** Waits until the conversation's view is what `ready` asks for. */
+const until = (
+  conversation: SessionConversation,
+  ready: (view: SessionConversationView) => boolean,
+): Promise<SessionConversationView> =>
+  new Promise((resolve, reject) => {
+    const settle = () => {
+      if (!ready(conversation.view())) return;
+      clearTimeout(timer);
+      stop();
+      resolve(conversation.view());
+    };
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error(`The view stayed ${JSON.stringify(conversation.view().access)}.`));
+    }, 5000);
+    const stop = conversation.subscribe(settle);
+    settle();
+  });
+
+describe('a refusal, which may not last', () => {
+  it("asks main again on the person's Try again", async () => {
+    const words = "This session's folder is not there: /Users/sprocket/catalog-portal";
+    const answers: OpenedConversation[] = [
+      { status: 'refused', reason: words },
+      { status: 'question', question },
+    ];
+    const openPort = vi.fn(
+      async (): Promise<OpenedConversation> =>
+        answers.shift() ?? { status: 'refused', reason: words },
+    );
+    const conversation = openSessionConversation(
+      { id: 'session-1', claudeSessionId: 'thread-1' },
+      { openPort, answerFolder: vi.fn() },
+    );
+    try {
+      const refused = await until(conversation, (view) => view.access.kind === 'refused');
+      expect(refused.access).toEqual({ kind: 'refused', words });
+
+      conversation.retry();
+      const asked = await until(conversation, (view) => view.access.kind === 'question');
+      expect(asked.access).toMatchObject({ kind: 'question', question });
+      expect(openPort).toHaveBeenCalledTimes(2);
+    } finally {
+      conversation.close();
+    }
+  });
+});

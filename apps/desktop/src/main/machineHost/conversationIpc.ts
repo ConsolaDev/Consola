@@ -10,13 +10,13 @@ import type {
   ConversationFolderAnswerResult,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
-import type { Session, Workspace } from '../../shared/workspace';
+import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import { guardedIpc } from '../guardedIpc';
 import { getLoginEnv } from '../LoginEnvironment';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
-import { ConversationService, hostSessionIdOf } from './ConversationService';
+import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
@@ -49,6 +49,11 @@ export interface ConversationRecordsAccess {
 export interface Conversations {
   service: ConversationService;
   host: MachineHostProcess;
+  /**
+   * Whether a session a window asks for starts as a conversation on the machine host
+   * (`startsAsConversation`): main's decision, as it creates the session.
+   */
+  startsAsConversation(fields: NewSessionFields): boolean;
   /** A window left its workspace: its ports close. */
   detachWindow(contentsId: number): void;
   dispose(): void;
@@ -98,17 +103,18 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     tmpdir: os.tmpdir(),
     uid: typeof process.getuid === 'function' ? process.getuid() : 0,
   });
+  const program = () =>
+    machineHostProgram({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      execPath: process.execPath,
+      isTest,
+      testProgram: process.env.CONSOLA_TEST_MACHINE_HOST,
+      exists: (file) => fs.existsSync(file),
+    });
   const host = new MachineHostProcess({
-    program: () =>
-      machineHostProgram({
-        packaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath(),
-        execPath: process.execPath,
-        isTest,
-        testProgram: process.env.CONSOLA_TEST_MACHINE_HOST,
-        exists: (file) => fs.existsSync(file),
-      }),
+    program,
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
     env: getLoginEnv,
@@ -171,6 +177,9 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     });
   };
 
+  // How many ports main handed a window per session, for a test that a conversation stayed
+  // connected while its pane was away, rather than opened again.
+  const portsGiven = new Map<string, number>();
   guardedIpc.handle(
     IPC_CHANNELS.CONVERSATION_OPEN_PORT,
     async (event, sessionId: unknown, requestId: unknown): Promise<ConversationPortAnswer> => {
@@ -187,7 +196,11 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       }
       const window = windowOf(event.sender, event.senderFrame);
       watch(event.sender, window.id);
-      return service.openPort(window, sessionId, requestId);
+      const answer = await service.openPort(window, sessionId, requestId);
+      if (isTest && answer.status === 'port') {
+        portsGiven.set(sessionId, (portsGiven.get(sessionId) ?? 0) + 1);
+      }
+      return answer;
     },
   );
   guardedIpc.handle(
@@ -205,10 +218,23 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   const stopHost = () => void host.stop();
   app.on('will-quit', stopHost);
   if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
+  if (isTest) {
+    exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
+  }
 
   return {
     service,
     host,
+    // A host that is there to start (packaged, staged in development, or a test's) and can be
+    // counted on: one starting, or starting again after it ended once it was up, counts. A missing
+    // host, one whose last start ended before it was ready, and one main gave up on leave new
+    // sessions terminals, so the person can always make a session that works.
+    startsAsConversation: (fields) =>
+      startsAsConversation(
+        fields,
+        records.harnesses.getAll().find((harness) => harness.id === fields.harnessId),
+        'program' in program() && !host.failing,
+      ),
     detachWindow: (contentsId) => service.detachWindow(contentsId),
     dispose: () => {
       stopEndingWithHost();

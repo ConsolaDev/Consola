@@ -341,6 +341,13 @@ describe('the first-run explanation', () => {
     expect(preferences.get().pendingAutoSettle).toEqual(['a']);
   });
 
+  it('names a conversation on the machine host still called New Session: it is shelved, not removed', () => {
+    attention.set('c', 'exited');
+    settler([old('c', { name: NEW_SESSION_NAME, onMachineHost: true, hasStarted: false })]).sweep();
+    expect(ledger.get('c')?.settledAt).toBe(NOW);
+    expect(preferences.get().pendingAutoSettle).toEqual(['c']);
+  });
+
   it('is announced to every window, once per install', () => {
     const heard: string[][] = [];
     preferences.onChange((next) => heard.push(next.pendingAutoSettle));

@@ -126,6 +126,14 @@ export class MachineHostProcess {
     return this.options.socketPath;
   }
 
+  /**
+   * Whether the host cannot be counted on now: main gave up on it (`failed`), or its last start
+   * ended before it was ready. A start that reaches its ready line clears it.
+   */
+  public get failing(): boolean {
+    return this.state === 'failed' || this.unready > 0;
+  }
+
   /** Why there is no host, in words, while it is `missing` or `failed`. */
   public get problem(): string | undefined {
     return this.state === 'missing' || this.state === 'failed' ? this.problemWords : undefined;

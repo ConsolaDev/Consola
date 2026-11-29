@@ -6,6 +6,17 @@
  * so no binary, folder, harness or instance the renderer sends ever reaches the host.
  */
 
+/** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
+export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
+
+/**
+ * The origins an image in a conversation may load from: none. An agent's answer is untrusted, and
+ * an image URL can carry data out, so `@consola/conversation-ui` draws every image as a link
+ * instead; the renderer's page holds the same behind it (`img-src` in `index.html` names no
+ * remote origin). Widening it is main's decision and the page's policy's, never a window's.
+ */
+export const CONVERSATION_IMAGE_ORIGINS: readonly string[] = [];
+
 /** How the preload hands the renderer a port: `window.postMessage` with this `type`. */
 export const CONVERSATION_PORT_MESSAGE = 'consola:conversation-port';
 
