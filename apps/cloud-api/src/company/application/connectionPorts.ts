@@ -6,6 +6,7 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import type { McpCallRecord, RelayRun } from '../domain/relay.js';
 import type { Sealed } from '../domain/slack.js';
 
 /**
@@ -69,6 +70,32 @@ export type ConnectionStore = {
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
   /** The connection with its secret, grants, tools and calls. */
   remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
+  /**
+   * Keeps calls agents made through the relay, in one write. A call whose connection is not
+   * there fails the whole write (its foreign key): the caller drops those first.
+   */
+  recordCalls(calls: readonly McpCallRecord[]): Promise<void>;
+};
+
+/** Makes a run's relay token, and hashes one the relay presents. It never logs. */
+export type RelayTokens = {
+  /** A new token, 32 random bytes in base64url, and its hash: only the hash is kept. */
+  mint(): { token: string; hash: string };
+  /** A token's SHA-256, in hex. */
+  hashOf(token: string): string;
+};
+
+/**
+ * Where a run's relay token is kept: by its hash, never the token, one per session, with the
+ * servers the run was given. Every method throws when the database does not answer.
+ */
+export type RelayTokenStore = {
+  /** Keeps a run's token by its hash. A second token for one session throws: one per run. */
+  insert(run: RelayRun, tokenHash: string): Promise<void>;
+  /** The run whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
+  findByHash(tokenHash: string): Promise<RelayRun | null>;
+  /** The runs of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
+  findForSessions(sessionIds: readonly string[]): Promise<RelayRun[]>;
 };
 
 /**

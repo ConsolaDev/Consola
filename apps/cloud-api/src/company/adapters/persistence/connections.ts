@@ -13,6 +13,7 @@ import {
   connectionSecrets,
   connectionTools,
   connections,
+  mcpCalls,
 } from './connectionTables.js';
 import type { Database } from './database.js';
 import { UNIQUE_VIOLATION, failedWith } from './sqlState.js';
@@ -349,6 +350,26 @@ export function createConnectionStore(db: Database): ConnectionStore {
 
     async setHealth(workspaceId, connectionId, health) {
       await db.update(connections).set({ health }).where(here(workspaceId, connectionId));
+    },
+
+    async recordCalls(calls) {
+      if (calls.length === 0) return;
+      await db.insert(mcpCalls).values(
+        calls.map((call) => ({
+          workspaceId: call.workspaceId,
+          callId: call.callId,
+          sessionId: call.sessionId,
+          factoryId: call.factoryId,
+          connectionId: call.connectionId,
+          server: call.server,
+          tool: call.tool,
+          startedAt: new Date(call.startedAt),
+          durationMs: call.durationMs,
+          outcome: call.outcome,
+          refusal: call.refusal,
+          responseBytes: call.responseBytes,
+        })),
+      );
     },
 
     async remove(workspaceId, connectionId) {

@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { RelayTokenStore } from '../../application/connectionPorts.js';
+import type { CloudSession } from '../../domain/cloudSession.js';
+import type { RelayRun } from '../../domain/relay.js';
+import { createCloudSessionStore } from './cloudSessions.js';
+import { relayTokens } from './connectionTables.js';
+import type { Database } from './database.js';
+import { openTestDatabase } from './database.test-helpers.js';
+import { createRelayTokenStore } from './relayTokenStore.js';
+
+let db: Database;
+let close: () => Promise<void>;
+let store: RelayTokenStore;
+
+const W = 'workspace-sprocket';
+const HASH = 'a'.repeat(64);
+const OTHER_HASH = 'b'.repeat(64);
+
+const session = (id: string): CloudSession => ({
+  id,
+  workspaceId: W,
+  personId: null,
+  repository: 'sprocket/catalog-portal',
+  harness: 'claude',
+  status: 'starting',
+  title: null,
+  hostUrl: null,
+  error: null,
+  errorCode: null,
+  runnerId: 'runner-1',
+  createdAt: 1_795_000_000,
+  endedAt: null,
+  origin: null,
+  agentRun: null,
+});
+
+const run = (sessionId: string): RelayRun => ({
+  workspaceId: W,
+  sessionId,
+  factoryId: 'factory-support',
+  servers: [
+    { name: 'tracker', connectionId: 'c1', tools: ['list_issues', 'save_comment'] },
+    { name: 'docs', connectionId: 'c2', tools: ['search'] },
+  ],
+  createdAt: '2026-11-29T10:00:00.000Z',
+});
+
+beforeEach(async () => {
+  const opened = await openTestDatabase();
+  db = opened.db;
+  close = opened.close;
+  store = createRelayTokenStore(db);
+  const sessions = createCloudSessionStore(db);
+  await sessions.insert(session('s1'));
+  await sessions.insert(session('s2'));
+});
+afterEach(() => close());
+
+describe('the relay token store', () => {
+  it('keeps a run by its token’s hash, and finds it by its session', async () => {
+    await store.insert(run('s1'), HASH);
+    expect(await store.findByHash(HASH)).toEqual(run('s1'));
+    expect(await store.findByHash(OTHER_HASH)).toBeNull();
+    expect(await store.findForSessions(['s1', 's2', 'nobody'])).toEqual([run('s1')]);
+    expect(await store.findForSessions([])).toEqual([]);
+    const [row] = await db.select().from(relayTokens);
+    expect(row?.tokenHash).toBe(HASH);
+  });
+
+  it('keeps one token per session, and each hash once', async () => {
+    await store.insert(run('s1'), HASH);
+    await expect(store.insert(run('s1'), OTHER_HASH)).rejects.toThrow();
+    await expect(store.insert(run('s2'), HASH)).rejects.toThrow();
+    expect(await store.findForSessions(['s1', 's2'])).toEqual([run('s1')]);
+  });
+
+  it('keeps no token for a session the app does not hold', async () => {
+    await expect(store.insert(run('nobody'), HASH)).rejects.toThrow();
+  });
+
+  it('leaves out a row whose servers do not parse', async () => {
+    for (const [sessionId, servers] of [
+      ['s1', 'not json'],
+      ['s2', JSON.stringify({ factoryId: 'f', servers: [{ name: 'tracker', tools: [1] }] })],
+    ] as const) {
+      await db.insert(relayTokens).values({
+        workspaceId: W,
+        sessionId,
+        tokenHash: `${sessionId}-${HASH}`,
+        servers,
+        createdAt: new Date('2026-11-29T10:00:00.000Z'),
+      });
+    }
+    expect(await store.findByHash(`s1-${HASH}`)).toBeNull();
+    expect(await store.findByHash(`s2-${HASH}`)).toBeNull();
+    expect(await store.findForSessions(['s1', 's2'])).toEqual([]);
+  });
+});

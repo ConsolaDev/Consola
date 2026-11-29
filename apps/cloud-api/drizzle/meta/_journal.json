@@ -36,6 +36,13 @@
       "when": 1795909564750,
       "tag": "0004_mcp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795916262422,
+      "tag": "0005_relay_token",
+      "breakpoints": true
     }
   ]
 }

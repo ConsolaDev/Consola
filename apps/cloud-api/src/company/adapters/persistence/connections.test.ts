@@ -309,6 +309,35 @@ describe('the connection store', () => {
     expect(await store.listMcp(W)).toEqual([]);
   });
 
+  it('records calls in one write, a tool or none, and none for a connection that is gone', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    const call = (callId: string, connectionId: string, tool: string | null) => ({
+      workspaceId: W,
+      callId,
+      sessionId: 's1',
+      factoryId: 'factory-support',
+      connectionId,
+      server: 'slack',
+      tool,
+      startedAt: '2026-11-29T11:00:00.000Z',
+      durationMs: 12,
+      outcome: 'ok' as const,
+      refusal: null,
+      responseBytes: 100,
+    });
+    await store.recordCalls([]);
+    await store.recordCalls([call('call-1', 'c1', 'post'), call('call-2', 'c1', null)]);
+    const rows = await db.select().from(mcpCalls).orderBy(mcpCalls.callId);
+    expect(rows.map((r) => [r.callId, r.tool, r.factoryId, r.startedAt.toISOString()])).toEqual([
+      ['call-1', 'post', 'factory-support', '2026-11-29T11:00:00.000Z'],
+      ['call-2', null, 'factory-support', '2026-11-29T11:00:00.000Z'],
+    ]);
+    await expect(
+      store.recordCalls([call('call-3', 'c1', 'post'), call('call-4', 'gone', 'post')]),
+    ).rejects.toThrow();
+    expect(await db.select().from(mcpCalls)).toHaveLength(2);
+  });
+
   it('keeps one workspace’s connections from another’s', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     expect(await store.remove('other', 'c1')).toBe('not_found');
