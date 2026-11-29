@@ -146,15 +146,18 @@ stay until 42.51 (CON-219).
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
-    `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Claude's and Codex's), and the test kits
+    `claudeCompaction` (Claude's), and the test kits
     `testing/symlinks` and `testing/gitRepositoryEnv`, which are
     `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
     to `harness-acp` (42.7, CON-175). Muse and Cursor took theirs as they
     forked (42.10, CON-178): `orchestrationTiming`'s `formatDuration` is
     `harness-muse`'s (`shared` keeps `deriveSubagentElapsedMs`, which t3's
     views read), and `usageLimits`' `CURSOR_USAGE_WINDOWS` is on
-    `harness-cursor`'s client side, which `shared` imports.
+    `harness-cursor`'s client side, which `shared` imports. `codexAuthHandoff`
+    and `providerAuthReturnUrl`, Codex's, went to `harness-codex` (42.12,
+    CON-180). `generatedImageMarkdown` stays in `shared`: it reads the chat's
+    Markdown pipeline, so Codex's adapter asks the host for it
+    (`ProviderHost.appendGeneratedImageEmbeds`, below).
 - **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
   `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
   `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
@@ -166,6 +169,29 @@ stay until 42.51 (CON-219).
   read it: `harness-acp`'s session runtime and the lifted server's
   `process/providerProcesses.ts`, which Claude's adapter and the adapters'
   shared infrastructure read. `posixProcessTree.test.ts` is new.
+- **From t3's lifted server** (42.12, CON-180, when Codex became
+  `harness-codex`): what Codex's adapter reached in the server and Claude's
+  reaches too, one copy each, the same as Claude's fork (42.11, CON-179) takes
+  where both need one: whole, `server/ProviderTextDeltaCoalescer.ts`,
+  `server/resetCreditCoordinator.ts` and `server/ProviderCredentialStore.ts`;
+  split, the part a harness names (the server keeps the rest and re-exports
+  it), `server/ServerSecretStore.ts` (the store's contract and errors),
+  `server/ServerEnvironment.ts` (`ServerEnvironmentIdentity`),
+  `server/providerEventLogging.ts` (which provider events a log keeps, and how
+  large one record may be, from `provider/EventNdjsonLogger.ts`),
+  `shared/mcpElicitation.ts` (the answer to an MCP elicitation, from
+  `provider/CodexMcpElicitation.ts`, whose Codex part went to
+  `harness-codex`), `server/compatibility.ts`'s `brokenRuntimeError`, and
+  `server/ProviderHost.ts`'s `AGENT_THREAD_ENV` and `AgentCommandStopWatcher`
+  (from `preview/PortScanner.ts`); from `shared`'s `preview.ts`,
+  `shared/preview.ts` (`isLoopbackHost`). **New ports**, which the host fills
+  (t3's `ProviderHostLive.ts`): on `ProviderHost`, `snapshotMcpApp` (the
+  orchestration's store a harness hands an MCP app's `ui://` document to) and
+  `discardMcpApp` (one a settled row will not show), `watchAgentCommandStops`,
+  `appendGeneratedImageEmbeds` and `webAppUrl`, each optional; and
+  `server/ProviderAnalytics.ts`, a harness's product events, which a harness
+  reads optionally and no Consola host fills. Their keys start with
+  `@consola/harness-core/`.
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -227,9 +253,13 @@ importing only this package and `conversation`. Next are the other harnesses
 `conversation`, its protocol and, for the ACP ones, `harness-acp`, whose tests
 run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
-that reaches into t3's server (Claude's adapter reads `config.ts`,
-`serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that
-reach into a port here that the host fills.
+that reaches into t3's server turns that reach into a port here that the host
+fills: `harness-codex` (42.12, CON-180) reads the attachments, the MCP app
+store (`snapshotMcpApp`, `discardMcpApp`), the image embeds and the command
+stops through `ProviderHost`, and its
+ChatGPT sign-in the secret store, the environment identity and the analytics
+port ("Where each file came from"); Claude's adapter reads `config.ts`,
+`serverSettings.ts`, `processRunner.ts` and `mcpApps/McpAppSnapshot.ts` today.
 
 ## The rule
 

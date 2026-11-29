@@ -121,13 +121,14 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
 /**
  * The harnesses the host registers that have left the copy (MIT, forked out of t3's provider
- * packages): their drivers and run adapters, Node code, each entry point read from its
- * `exports` (none has a root). The rings that run t3's runtime may name them, as they name
+ * packages, and Codex out of its lifted server): their drivers and run adapters, Node code,
+ * each entry point read from its `exports` (none has a root). The rings that run t3's runtime may name them, as they name
  * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
  * (`TEST_KITS`), refused outside `testing` and the tests.
  */
 const HARNESSES = [
   '@consola/harness-acp-registry',
+  '@consola/harness-codex',
   '@consola/harness-opencode',
   '@consola/harness-pi',
 ];
@@ -686,6 +687,14 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/harness-kiro/server', false],
     ['runtime/x.ts', '@consola/harness-fx/server', false],
     ['runtime/x.ts', '@consola/harness-acp/server/adapter', false],
+    ['runtime/x.ts', '@consola/harness-codex/server', true],
+    ['runtime/x.test.ts', '@consola/harness-codex/server', true],
+    ['testing/x.ts', '@consola/harness-codex/testing', true],
+    ['core/x.ts', '@consola/harness-codex/server', false],
+    ['runtime/x.ts', '@consola/harness-codex/testing', false],
+    ['runtime/x.ts', '@consola/harness-codex/src/server.ts', false],
+    // Codex's protocol stays a Consola package no ring names, the harness that speaks it aside.
+    ['runtime/x.ts', '@consola/codex-protocol/schema', false],
     // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
     // each entry point by its own name (it has no root).
     ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],

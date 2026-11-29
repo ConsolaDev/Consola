@@ -44,7 +44,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
-import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
+import { resolveCodexHomeLayout } from "@consola/harness-codex/server";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
 import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@consola/harness-pi/server/usage";

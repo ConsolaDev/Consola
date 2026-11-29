@@ -1,0 +1,210 @@
+# AGENTS.md
+
+This file guides coding agents working in `packages/harness-codex`
+(`@consola/harness-codex`). `CLAUDE.md` imports it with `@AGENTS.md`, so Claude
+Code reads it too. The repository's guide is the root `AGENTS.md`. Paths below
+are relative to `packages/harness-codex`.
+
+## What it is
+
+The Codex harness: Codex's driver, which a host registers, and its adapter,
+which drives `codex app-server` over `@consola/codex-protocol`, with everything
+around them that only Codex uses (its home layout and managed home, its ChatGPT
+sign-in and the token listener a managed Codex reads its tokens from, its
+installation service, its launch arguments, model catalog, usage and usage
+limits, its thread revert, tool presentation and token usage, and its text
+generation). It is the Codex part of t3code's server, which Track 0 lifted into
+`vendor/t3code/apps/server` and re-exported from `@t3tools/provider-codex`,
+forked out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of
+this folder") by 42.12 (Linear CON-180) of project 42 ("The t3 fork"). It is a
+package for the first time: in t3, Codex lives inside its server.
+
+It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
+`AGENTS.md`, "Licensing").
+
+## Its entries
+
+- `./server` (`src/server.ts`): `CodexDriver` and `CodexDriverEnv`, the
+  adapter's module as `CodexAdapterV2` (as t3's server imports it) and its
+  `createCodexAdapterV2`, `CODEX_DRIVER_KIND`, `CodexProviderCapabilitiesV2`
+  and `normalizeCodexThreadLoadModelSelection`; the services a Codex session
+  composes (`CodexInstallation`, `CodexManagedTokenBroker`); and the helpers
+  t3's server reads beside them (`resolveCodexHomeLayout`,
+  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`).
+  MCP elicitations (`CodexMcpElicitation.ts`) are Codex's card over
+  harness-core's answer (`@consola/harness-core/shared/mcpElicitation`).
+- `./settings`: `CodexSettings`, which stays in harness-core with the other
+  harnesses' settings, since `ServerSettings` names it.
+- `./client` (`src/client.ts`): `codexClient`, Codex's provider client entry
+  (its label, the model families its short names drop, the ACP registry agent
+  it stands for, its settings form), which `client-runtime`'s `providerClients`
+  lists. A browser reads it, so it imports harness-core's contract side and the
+  wire alone. t3 kept it as an unnamed entry of that registry, with no icon (the
+  web app draws Codex's own).
+- `./testing` (`src/testing.ts`): the replay test kit, for tests only. Codex's
+  adapter over an app-server that replays a recorded transcript
+  (`replayAdapter`, `makeReplayDriver`, `decodeCodexReplayTranscript`), the
+  provider host it runs on (`makeReplayProviderHost`, harness-testing's test
+  host with a store for MCP apps and the replay's image embeds), and the
+  transcripts the adapter's tests build (`CodexReplayTranscripts.testkit.ts`: a
+  session's preamble and turns, the config reads Codex asks before a turn, the
+  background command fixtures). The orchestration's replays of Codex (in t3's
+  server tree, `orchestration-v2/testkit/CodexOrchestratorReplayHarness.ts`,
+  `CodexReplayFixtures.integration.test.ts`, `CodexReplayRuns.integration.test.ts`)
+  are built on it, so the harness names no orchestration.
+
+Source files live flat in `src/server/` (t3's `provider/`, `provider/Drivers/`,
+`orchestration-v2/Adapters/`, `textGeneration/` and `usage/` files, under their
+own names), tests beside them; `src/testing/` holds the setup files the tests
+run with (below).
+
+## What it reaches of the host
+
+Where Codex reached into t3's server, it now reads harness-core's ports, which
+the host fills (t3's `ProviderHostLive` does for the lifted server and the
+Consola host):
+
+- `ProviderHost` (`@consola/harness-core/server/ProviderHost`): where a
+  thread's attachments are (`resolveAttachmentPath`, the folders in `paths`),
+  the extracted text beside one (`resolveExtractedTextPath`), the agent count
+  and command stops port discovery reads (`trackAgent`,
+  `watchAgentCommandStops`, and the thread variable `AGENT_THREAD_ENV`), the
+  host's store for MCP apps (`snapshotMcpApp` saves a tool's `ui://`
+  document, `discardMcpApp` removes one the row will not show), the image embeds a reply gains for
+  the images Codex saved (`appendGeneratedImageEmbeds`, which reads the chat's
+  Markdown pipeline, so the host answers it), the web app's URL a managed
+  sign-in returns to (`webAppUrl`), its compatibility policy (`compatibility`,
+  read by the installation service) and its settings (read by the ChatGPT
+  sign-in to count the environment's accounts). Each optional member that is
+  absent turns off only what it serves: no MCP app capture, no image embeds,
+  no default return page.
+- `ServerSecretStore` and `ProviderCredentialStore`
+  (`@consola/harness-core/server/…`): where the ChatGPT sign-in keeps its
+  sessions. The Consola host's store keeps nothing (`packages/host/AGENTS.md`,
+  "Stand-ins"), and the host never hydrates a managed Codex.
+- `ServerEnvironmentIdentity` (`@consola/harness-core/server/ServerEnvironment`):
+  the environment the sign-in and the token listener name.
+- `ProviderAnalytics` (`@consola/harness-core/server/ProviderAnalytics`),
+  read optionally: the sign-in's product events. No Consola host fills it.
+
+## MCP apps
+
+The adapter keeps t3's capture (Codex's `mcpAppUi`): when a tool's call names
+a `ui://` resource, it reads the document through app-server
+(`mcpServer/resource/read`) and hands the answer to the host's store
+(`ProviderHost.snapshotMcpApp`), which saves it with the content security policy
+the tool asked for and answers the reference the tool row carries. Saving is
+the orchestration's (`mcpApps/McpAppSnapshot.ts` in t3's server, 42.14), the
+harness only reads.
+
+## The rule
+
+`src/boundary.test.ts` enforces it from the syntax tree:
+
+- no file, tests included, imports another workspace package than
+  `@consola/harness-core`, `@consola/conversation` and `@consola/codex-protocol`
+  (and, in test code, `@consola/harness-testing`), each by its name or an entry
+  point, never a path inside it; nothing of t3's server (`t3/…`), nothing
+  outside `src/`, no SDK, no other harness;
+- a source file imports only those, `effect`, `proper-lockfile` (the ChatGPT
+  sign-in's lease), Node's builtins by their `node:` names and its own source
+  files, never test code;
+- the client side, `client.ts` and `settings.ts` (both reach a browser),
+  imports harness-core's contract side (its root, `client`, `modelShortName`,
+  `shared/…`), the wire, the modules of `effect` listed in
+  `CLIENT_EFFECT_MODULES` (none today; never one that does I/O, such as
+  `effect/http` or `effect/process`) and the other client-side file alone, and
+  uses no global that reaches the machine (`MACHINE_GLOBALS`), as every
+  harness's client side;
+- test code is the tests, `src/testing/`, the test kits (`*.testkit.ts`) and
+  `testing.ts`; it may import the package's `devDependencies`;
+- every Effect key it declares starts with `@consola/harness-codex/`;
+- `package.json` is private and MIT, depends on those five packages alone, and
+  exports `./client`, `./server`, `./settings` and `./testing`.
+
+The host's boundary test lists the package among the harnesses it registers
+(`HARNESSES`): the rings that run t3's runtime may name its entries, never
+`core`, and its `testing` entry stays a test kit. Agent-ui's build lets in a
+harness's `client` and `settings` entries alone (`serverSdkGuard`'s allow-list),
+so a browser reads `./client` and `./settings`, never `./server` or `./testing`.
+
+## Where each file came from
+
+Every file moved whole (`git mv`, its history follows), with these changes:
+
+- Every Effect key starts with `@consola/harness-codex/` (t3's were
+  `t3/provider/CodexInstallation`, `t3/provider/CodexManagedTokenBroker`,
+  `t3/usage/CodexUsageHistory`,
+  `t3/orchestration-v2/Adapters/CodexAdapterV2/CodexAppServerClientFactory`).
+- What reached t3's server reads harness-core's ports ("What it reaches of
+  the host"): the adapter takes a `host` (`CodexAdapterHost`, the
+  `ProviderHost` members a turn reads) where it took the server's config, and
+  `createCodexAdapterV2` and the app-server client factory read `ProviderHost`
+  where they read `ServerConfig` and `PortScanner.PortDiscovery`; the
+  installation service takes its folder and compatibility from `ProviderHost`
+  where it took `ServerConfig` and the model manifest; text generation, the
+  managed runtime and the sign-in likewise.
+- The client version Codex is told at `initialize` is a constant,
+  `CODEX_CLIENT_VERSION` (`0.1.13`, t3's server version at the last copy,
+  which it read from the server's `package.json`).
+- From `shared`, Codex's alone: `codexAuthHandoff.ts`, `providerAuthReturnUrl.ts`
+  (with their tests). `codexAuthCallback.ts` (the desktop's loopback helper,
+  which nothing in Consola imported) and three test fixtures no test read
+  (`codexCollabMockPeer.mjs`, `.sh`, `codexMultiAgentWire.json`) were deleted.
+  `generatedImageMarkdown.ts` stayed in `shared`: it reads the chat's Markdown
+  pipeline (`markdownPipeline.ts`, `markdownLinks.ts`), which no harness carries,
+  so the adapter asks the host (`ProviderHost.appendGeneratedImageEmbeds`).
+- To harness-core, which Claude's harness reads too (one copy, the same as
+  42.11 takes): the answer to an MCP elicitation (`shared/mcpElicitation.ts`,
+  out of `CodexMcpElicitation.ts`, whose Codex part, the approval card's
+  options, stays here and imports it), the text delta coalescer, the reset
+  credit coordinator, the broken runtime refusal and the event logging rules
+  (`server/providerEventLogging.ts`).
+- **New:** `src/client.ts`, `src/testing.ts`,
+  `src/server/CodexReplayTranscripts.testkit.ts` (the transcript builders,
+  hoisted from the adapter's tests), and in the test kit the replay provider
+  host and `replayAdapter`, in place of the orchestration's registry layer;
+  `src/testing/` (copies of the setup files t3's root test config ran:
+  `longTempDir.ts`, `providerEnv.ts`, `gitEnv.ts` over harness-testing's
+  `gitRepositoryEnv`); `vite.config.ts`, `tsconfig.json`,
+  `tsconfig.effect.json` (below); `src/boundary.test.ts`.
+
+Left in t3's server tree, as the orchestration's: the Codex replay fixtures
+(each scenario's `codex_transcript.ndjson` and `codex_output.ts`, beside the
+other drivers', with `fixtures/index.ts`), which run Codex's adapter through
+the orchestrator; the four adapter cases that run the orchestrator too
+(`CodexReplayRuns.integration.test.ts`); the text generation routing cases
+(`textGeneration/TextGeneration.test.ts`), which test t3's text generation
+service; the manifest's fallback to its bundled Codex policy
+(`provider/ModelManifest.test.ts`), which the server's `ProviderHostLive`
+answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) takes them with the
+orchestration.
+
+Names, file names and temporary folders' prefixes are t3's (`T3 Code` as
+Codex's client name, `t3-…`) until 42.51 (CON-219).
+
+## Toolchain and checks
+
+The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
+Vite+ for tests and `effect-tsgo` for types, over the vendored
+`tsconfig.base.json`, as harness-core does:
+
+- `vite.config.ts`: t3's test settings (a node environment, 60 s timeouts, the
+  timers it fakes, no retries), its setup files from `src/testing/`, and the
+  one case not run here (`NOT_RUN_HERE`: it starts t3's CLI entry, which is not
+  in Consola), as the lifted server's config skipped it;
+- `tsconfig.json` extends `tsconfig.effect.json`, a copy of t3's Effect
+  language service rules, with t3's server `lib`.
+
+```bash
+pnpm --filter @consola/harness-codex test        # vp test run
+pnpm --filter @consola/harness-codex typecheck   # effect-tsgo tsrs --noEmit
+```
+
+It is not under `vendor/`, so CI checks it in the per-package matrix
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
+affects the vendored packages that import it (t3's server, `client-runtime`),
+so CI's `vendor` job runs too, with the orchestration's Codex replays. Biome,
+Oxlint and CodeQL skip the package, as they skip `vendor/`, until 42.52
+(CON-220) brings the forks under them (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`).

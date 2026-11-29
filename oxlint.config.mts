@@ -29,6 +29,7 @@ export default defineConfig({
     'packages/harness-acp/**',
     'packages/harness-acp-registry/**',
     'packages/harness-antigravity/**',
+    'packages/harness-codex/**',
     'packages/harness-core/**',
     'packages/harness-cursor/**',
     'packages/harness-fx/**',
