@@ -3,15 +3,16 @@ import type {
   OrchestrationV2TurnItem,
 } from "@consola/conversation";
 import { commandItemOutput } from "../shared/commandOutput.ts";
-import { MCP_APP_OUTPUT_KEY } from "@consola/conversation/mcpApp";
+import { toolOutputImages } from "@consola/harness-core/shared/toolOutput";
 import {
-  mcpToolResultOutput,
-  toolOutputImageBlocks,
-  toolOutputImages,
-} from "@consola/harness-core/shared/toolOutput";
+  dynamicToolItemOutputText,
+  formatToolValue,
+
+  isSummarizedToolValue,
+} from "@consola/harness-core/shared/toolOutputText";
 import * as DateTime from "effect/DateTime";
 
-const MAX_TEXT_BLOCK_DEPTH = 4;
+export { isJsonToolText } from "@consola/harness-core/shared/toolOutputText";
 
 /** One image of a tool's output, as t3's asset route names it (`contracts`' `AssetResource`). */
 export interface ToolOutputImageAsset {
@@ -23,129 +24,6 @@ export interface ToolOutputImageAsset {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isSummarizedValue(value: unknown): boolean {
-  return isRecord(value) && value.truncated === true && typeof value.summary === "string";
-}
-
-function textFromBlocks(
-  value: unknown,
-  depth: number,
-  imageBlocks: ReadonlyArray<unknown>,
-): string | null {
-  if (depth > MAX_TEXT_BLOCK_DEPTH) return null;
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    const parts = value.map((block) => textFromBlocks(block, depth + 1, imageBlocks));
-    return parts.every((part) => part !== null)
-      ? parts.filter((part) => part !== "").join("\n")
-      : null;
-  }
-  if (!isRecord(value)) return null;
-  if (value.type === "text" && typeof value.text === "string") return value.text;
-  if (value.type === "image") return imageBlocks.includes(value) ? "" : "[image]";
-  if (value.type === "resource_link" && typeof value.uri === "string") return value.uri;
-  if (value.type === "resource" && isRecord(value.resource)) {
-    const resource = value.resource;
-    if (typeof resource.text === "string") return resource.text;
-    if (typeof resource.uri === "string") return resource.uri;
-  }
-  const keys = Object.keys(value).filter((key) => key !== "isError" && key !== "is_error");
-  if (keys.length === 1 && keys[0] === "content")
-    return textFromBlocks(value.content, depth + 1, imageBlocks);
-  if (keys.length === 2 && keys.includes("content") && keys.includes("structuredContent")) {
-    const text = textFromBlocks(value.content, depth + 1, imageBlocks);
-    const images = Array.isArray(value.content)
-      ? value.content.filter((block) => isRecord(block) && block.type === "image")
-      : [];
-    const structured = formatJsonValue(value.structuredContent);
-    if (structured !== null && (images.length > 0 || !text?.trim())) {
-      const markers = textFromBlocks(images, depth + 1, imageBlocks);
-      return [structured, markers].filter(Boolean).join("\n");
-    }
-    return text?.trim() ? text : null;
-  }
-  return null;
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-export function isJsonToolText(text: string): boolean {
-  if (parseJson(text) !== undefined) return true;
-  const trimmed = text.trim();
-  const documents = trimmed.split(/\n\s*\n/);
-  if (documents.length > 1 && documents.every((part) => parseJson(part) !== undefined)) {
-    return true;
-  }
-  return trimmed
-    .split(/\n\s*/)
-    .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
-}
-
-// Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
-const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
-
-/** Keep raw JSON when numbers are unsafe integers, overflow, or underflow to zero. */
-function hasLossyJsonNumber(json: string): boolean {
-  for (const [token, mantissa] of json.matchAll(JSON_STRING_OR_NUMBER)) {
-    if (mantissa === undefined) continue;
-    const value = Number(token);
-    if (
-      !Number.isFinite(value) ||
-      (Number.isInteger(value) && !Number.isSafeInteger(value)) ||
-      (value === 0 && /[1-9]/.test(mantissa))
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function prettyJsonText(text: string): string {
-  const trimmed = text.trim();
-  if (!/^[[{]/.test(trimmed)) return text;
-  const whole = parseJson(trimmed);
-  if (whole !== undefined) {
-    return hasLossyJsonNumber(trimmed) ? text : JSON.stringify(whole, null, 2);
-  }
-  const lines = trimmed.split("\n").filter((line) => line.trim());
-  const documents = lines.map((line) => parseJson(line.trim()));
-  if (documents.some((part) => part === undefined) || hasLossyJsonNumber(trimmed)) {
-    return text;
-  }
-  return documents.map((part) => JSON.stringify(part, null, 2)).join("\n\n");
-}
-
-function formatJsonValue(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value === "string" && !value.trim()) return null;
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-  if (json === undefined || json === "{}" || json === "[]") return null;
-  return json;
-}
-
-function formatToolValue(
-  value: unknown,
-  hasImagePreview = false,
-  previewedImageBlocks = toolOutputImageBlocks(value),
-): string | null {
-  if (value === undefined || value === null) return null;
-  if (hasImagePreview && isRecord(value) && value.type === "image") return null;
-  const text = textFromBlocks(value, 0, previewedImageBlocks);
-  if (text !== null) return text.trim() ? prettyJsonText(text) : null;
-  return formatJsonValue(value);
 }
 
 export function toolCallLines(input: {
@@ -161,7 +39,7 @@ export function toolCallLines(input: {
     return { command: command || null, args: null, argsText: null };
   }
   const args = input.args;
-  if (isRecord(args) && !isSummarizedValue(args)) {
+  if (isRecord(args) && !isSummarizedToolValue(args)) {
     const entries = Object.entries(args).flatMap(
       ([key, value]): Array<readonly [string, string]> => {
         if (value === undefined) return [];
@@ -205,22 +83,10 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
     case "command_execution":
       return item.outputOmitted === true;
     case "dynamic_tool":
-      return item.outputOmitted === true || isSummarizedValue(item.input);
+      return item.outputOmitted === true || isSummarizedToolValue(item.input);
     default:
       return false;
   }
-}
-
-// App calls store the provider result beside the app reference; its images get no preview.
-function dynamicToolOutputText(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
-): string | null {
-  const output = item.output;
-  if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
-    return formatToolValue(output, item.viewedImagePath !== undefined);
-  }
-  const result = output.result;
-  return formatToolValue(isRecord(result) ? mcpToolResultOutput(result) : result, false, []);
 }
 
 export interface FileSearchResultGroup {
@@ -264,7 +130,7 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
       return output?.trim() ? output : null;
     }
     case "dynamic_tool":
-      return item.outputOmitted === true ? null : dynamicToolOutputText(item);
+      return dynamicToolItemOutputText(item);
     case "file_search":
       return item.results?.length ? fileSearchResultsText(item.results) : null;
     case "web_search":

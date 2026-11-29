@@ -402,6 +402,10 @@
       "types": "./src/shared/toolOutput.ts",
       "import": "./src/shared/toolOutput.ts"
     },
+    "./shared/toolOutputText": {
+      "types": "./src/shared/toolOutputText.ts",
+      "import": "./src/shared/toolOutputText.ts"
+    },
     "./shared/usageLimits": {
       "types": "./src/shared/usageLimits.ts",
       "import": "./src/shared/usageLimits.ts"

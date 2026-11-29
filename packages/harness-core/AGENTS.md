@@ -45,7 +45,11 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   - `@consola/harness-core/shared/<module>` (`src/shared/`): `shared`'s helpers
     that do no I/O, each an entry point of its own: model selections and
     options (`model.ts`), tool output and activity (`toolOutput.ts`,
-    `toolActivity.ts`), skill mentions (`composerInlineTokens.ts`), media
+    `toolActivity.ts`), the text a tool row shows for its output
+    (`toolOutputText.ts`, client-runtime's `dynamic_tool` case of
+    `turnItemOutputText`, moved here by 42.24, CON-192, so
+    `@consola/conversation-client` and `@consola/harness-pi`'s adapter test
+    read one copy), skill mentions (`composerInlineTokens.ts`), media
     previews (`mediaPreview.ts`, `image.ts`, `video.ts`), assistant citations,
     `semver.ts`, `cliArgs.ts`, `cliRelease.ts`, `schemaJson.ts`, `Struct.ts`,
     `KeyedLock.ts`, `hostClassification.ts`, `windowsSystem.ts`, and the rest
