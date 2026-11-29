@@ -41,6 +41,7 @@ import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import {
   claimsHostId,
   decideCommand,
+  decideQueuedRun,
   HOST_ID_PREFIX,
   hostCommandId,
 } from '../core/commandPolicy.ts';
@@ -81,8 +82,9 @@ export type ThreadHandle = {
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
    * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
-   * takes an id the host keeps for its own (`claimsHostId`), and every command once the session
-   * is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
+   * takes an id the host keeps for its own (`claimsHostId`), a removal or start of a queued run
+   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), and every command
+   * once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
    * were stored at (a command id already accepted is not run again, and answers its first
    * sequence).
    */
@@ -90,7 +92,7 @@ export type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | SessionClosed | ThreadRuntimeError
+    NotOfferedError | HostIdRefused | QueuedRunRefused | SessionClosed | ThreadRuntimeError
   >;
   /**
    * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
@@ -327,6 +329,18 @@ export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionC
 }) {
   override get message(): string {
     return `Session ${this.sessionId} is closed: it takes no more commands.`;
+  }
+}
+
+/**
+ * A client's `queued-run.cancel` or `queued-run.start` names a queued run whose message is not a
+ * person's (`decideQueuedRun`): the host's own, a subagent's report or a provider's notification.
+ */
+export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('QueuedRunRefused', {
+  commandType: Schema.String,
+}) {
+  override get message(): string {
+    return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed or run from here.';
   }
 }
 
@@ -707,6 +721,27 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
+          if (command.type === 'queued-run.cancel' || command.type === 'queued-run.start') {
+            // Read now, not from `snapshot()`, which may not hold a run the client just saw queued.
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(threadId)
+              .pipe(Effect.mapError(failed('dispatch')));
+            const run = projection.runs.find((candidate) => candidate.id === command.runId);
+            const message = projection.messages.find(
+              (candidate) => candidate.id === run?.userMessageId,
+            );
+            // A run the thread does not hold is t3's to refuse.
+            if (
+              run !== undefined &&
+              decideQueuedRun({
+                messageId: run.userMessageId,
+                delegatedCompletion: message?.delegatedCompletion !== undefined,
+                notification: message?.notification !== undefined,
+              }) === 'not-the-persons'
+            ) {
+              return yield* new QueuedRunRefused({ commandType: command.type });
+            }
+          }
           const sent =
             command.type === 'message.dispatch' &&
             command.titleSeed !== undefined &&

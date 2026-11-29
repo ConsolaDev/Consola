@@ -606,7 +606,10 @@ port does not close an idle chat.
   and folder are served (and, read-only, an agent run's dispatched agents'
   threads, "Agent runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
-  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`.
+  `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
+  except where t3's words for the queue's commands name what Consola does not
+  offer (t3's Continue, for a thread a usage limit stopped) or a run's id
+  (`hostRefusalWords`, `core/commandPolicy.ts`).
 - **Every other method** answers `NotOfferedByHost` (`{ method }`, message
   `This host does not offer <method>.`). Each method declares t3's own
   failures, and t3's unchanged client decodes only those, so the refusal
@@ -1297,6 +1300,15 @@ and nobody approves.
   command whose command id or message id starts with it is refused, whatever its type
   (`claimsHostId`, in `ThreadHandle.dispatch`), with t3's dispatch error; which types are offered
   is unchanged. t3's client makes its ids from UUIDs.
+- **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
+  queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
+  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
+  provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
+  snapshot): removed, the orchestrator would never read it; started, it would run out of its
+  order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
+  hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
+  no Remove on such a message (its `composerFacts`' `own`).
 - **What a browser reads**: the dispatched agents' threads, read-only
   (`subscribeThread`, `subscribeCommandOutput`, the bounded snapshot; `readableThread`), and
   their rows after the session's in the shell. Commands still reach only the session's thread.
@@ -1305,7 +1317,8 @@ Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 `session/runtime/agentRun.test.ts` (a fake orchestrator: exactly-once delivery, the cap,
 refusals, a follow-up once and after the prompt, and never swallowed under a used key),
 `core/commandPolicy.test.ts` and `rpcServer.test.ts` (a client's command under the host's prefix
-refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
+refused), `core/commandPolicy.test.ts` and `runtime/threadRuntime.test.ts` (a client's removal or
+start of a queued report the host dispatched refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`).

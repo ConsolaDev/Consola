@@ -18,6 +18,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import { hostCommandId, hostMessageId } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {
   foldThreadStream,
@@ -76,7 +77,15 @@ type Replay = {
   readonly assertT3Output: Effect.Effect<void, ThreadRuntime.ThreadRuntimeError>;
   /** Each thread title t3 asked the replayed Claude instance for (`replayClaudeDriver`). */
   readonly titleRequests: readonly ModelSelection[];
+  /**
+   * The orchestrator, as a program's addition is handed it (`SessionAddition.open`), for a test
+   * that dispatches what the host dispatches itself, past `dispatch`: only with `asProgram`.
+   */
+  readonly orchestrator: ThreadRuntime.OpenedThread['orchestrator'] | undefined;
 };
+
+/** An addition that starts no thread of its own: the session opened as a program opens one. */
+const NO_CHILDREN: ThreadRuntime.ChildThreads = { children: () => [], child: () => undefined };
 
 /**
  * Opens a session on t3's production orchestration whose Claude driver replays the recorded
@@ -89,6 +98,7 @@ const withReplay = <A, E>(
   name: string,
   runtimeMode: RuntimeMode | undefined,
   body: (replay: Replay) => Effect.Effect<A, E, Scope.Scope>,
+  { asProgram = false }: { readonly asProgram?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const { variant, transcript, text, cwd } = yield* loadReplay(name);
@@ -96,12 +106,22 @@ const withReplay = <A, E>(
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
-        const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+        const runtime = yield* ThreadRuntime.ThreadRuntime;
+        let orchestrator: Replay['orchestrator'];
+        const handle = asProgram
+          ? (yield* runtime.openWith(spec, {
+              open: (thread) =>
+                Effect.sync(() => {
+                  orchestrator = thread.orchestrator;
+                  return NO_CHILDREN;
+                }),
+            })).handle
+          : yield* runtime.open(spec);
         const assertT3Output = scenarioResult(handle).pipe(
           Effect.map((result) => variant.assertOutput(result, transcript)),
         );
         const prompt = sendMessage(spec, text, variant.modelSelection);
-        return yield* body({ spec, handle, prompt, assertT3Output, titleRequests });
+        return yield* body({ spec, handle, prompt, assertT3Output, titleRequests, orchestrator });
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -116,6 +136,13 @@ const withReplay = <A, E>(
       ),
     );
   }).pipe(Effect.scoped, Effect.runPromise);
+
+/**
+ * What a queued run let go turns into: a turn on its way. The recording holds no second turn, so
+ * the replay fails it soon after; waiting for that would fail the test with the replay's error,
+ * so what is checked is that it left the queue for a turn.
+ */
+const STARTED = ['preparing', 'starting', 'running'];
 
 /** The run that carries message `messageId`, as the projection holds it now. */
 const runOf = (
@@ -437,7 +464,9 @@ describe('ThreadRuntime', () => {
             handle,
             (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
           );
-          expect(runOf(started, messageIds[0] ?? '')?.queueHeld).not.toBe(true);
+          const run = runOf(started, messageIds[0] ?? '');
+          expect(STARTED).toContain(run?.status);
+          expect(run?.queueHeld).not.toBe(true);
           expect(runOf(started, messageIds[1] ?? '')?.status).toBe('cancelled');
         }),
       ),
@@ -480,8 +509,85 @@ describe('ThreadRuntime', () => {
             handle,
             (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
           );
-          expect(runOf(resumed, messageIds[0] ?? '')?.queueHeld).not.toBe(true);
+          const run = runOf(resumed, messageIds[0] ?? '');
+          expect(STARTED).toContain(run?.status);
+          expect(run?.queueHeld).not.toBe(true);
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // An agent run queues each dispatched agent's report, and a person's follow-up, into the
+  // orchestrator's thread under the host's own ids (`session/runtime/agentRun.ts`), and marks a
+  // report delivered as it queues it: a client that removed one, or ran it out of its order, would
+  // take from the orchestrator what it was told it would read.
+  it(
+    'turn_interrupt: refuses to remove or start a queued message the host dispatched itself',
+    () =>
+      withReplay(
+        'turn_interrupt',
+        'full-access',
+        ({ spec, handle, prompt, orchestrator }) =>
+          Effect.gen(function* () {
+            if (orchestrator === undefined) return yield* Effect.die(new Error('no orchestrator'));
+            const threadId = ThreadId.make(spec.sessionId);
+            yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+            yield* waitForSnapshot(handle, (current) =>
+              current.providerTurns.some((turn) => turn.status === 'running'),
+            );
+            const reportId = hostMessageId(spec.sessionId, 'report:run-sprocket-review');
+            yield* orchestrator.dispatch({
+              type: 'message.dispatch',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(
+                hostCommandId(spec.sessionId, 'report:run-sprocket-review'),
+              ),
+              threadId,
+              messageId: MessageId.make(reportId),
+              text: 'Report from agent `reviewer` (id review-1, status completed): looks good.',
+              attachments: [],
+              dispatchMode: { type: 'queue_after_active' },
+            });
+            const running = yield* waitForSnapshot(
+              handle,
+              (current) => runOf(current, reportId)?.status === 'queued',
+            );
+            const runId = runOf(running, reportId)?.id;
+            const turnId = running.runs[0]?.id;
+            if (runId === undefined || turnId === undefined) {
+              return yield* Effect.die(new Error('no queued report'));
+            }
+            // Stopped as the composer stops a turn, the report is held, as a person's message is.
+            yield* handle.dispatch({
+              type: 'run.interrupt',
+              commandId: CommandId.make(`command:${spec.sessionId}:interrupt-1`),
+              threadId,
+              runId: turnId,
+              holdQueue: true,
+            });
+            yield* waitForSnapshot(
+              handle,
+              (current) =>
+                current.runs.find((run) => run.id === turnId)?.status === 'interrupted' &&
+                runOf(current, reportId)?.queueHeld === true,
+            );
+
+            for (const type of ['queued-run.cancel', 'queued-run.start'] as const) {
+              const refused = yield* Effect.flip(
+                handle.dispatch({
+                  type,
+                  commandId: CommandId.make(`command:${spec.sessionId}:${type}`),
+                  threadId,
+                  runId,
+                }),
+              );
+              expect(refused).toBeInstanceOf(ThreadRuntime.QueuedRunRefused);
+              expect(refused).toMatchObject({ commandType: type });
+            }
+            expect(runOf(handle.snapshot(), reportId)?.status).toBe('queued');
+          }),
+        { asProgram: true },
       ),
     REPLAY_TIMEOUT_MS,
   );

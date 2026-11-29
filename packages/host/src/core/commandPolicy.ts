@@ -48,3 +48,50 @@ export function claimsHostId(command: {
     (command.messageId?.startsWith(HOST_ID_PREFIX) ?? false)
   );
 }
+
+/** What a client's command on one queued run (`queued-run.cancel`, `queued-run.start`) is checked by. */
+export interface QueuedRunMessage {
+  /** The id of the message the run carries (the run's `userMessageId`). */
+  readonly messageId: string;
+  /** The message is a subagent's report the orchestrator queued (t3's `delegatedCompletion`). */
+  readonly delegatedCompletion: boolean;
+  /** The message is a provider's notification, such as a background task's wake. */
+  readonly notification: boolean;
+}
+
+/**
+ * Whether a client may remove or start one queued run: only one that carries a person's own
+ * message. A message the host dispatched itself (`HOST_ID_PREFIX`: an agent run's report of a
+ * dispatched agent, or a person's follow-up it fenced), a subagent's report and a provider's
+ * notification are the orchestrator's to read. Removed, what it was told would come never does
+ * (the host marks a report delivered as it queues it); started, it runs out of its order. Letting
+ * the whole queue go (`queue.resume`) touches none of them but to release a stop's hold, which is
+ * what the host wants of its own queued messages too, so it is not checked.
+ */
+export function decideQueuedRun(message: QueuedRunMessage): 'run' | 'not-the-persons' {
+  return message.messageId.startsWith(HOST_ID_PREFIX) ||
+    message.delegatedCompletion ||
+    message.notification
+    ? 'not-the-persons'
+    : 'run';
+}
+
+/** What a refusal of t3's that names a control Consola does not offer reads as instead. */
+export const USAGE_LIMIT_HOLDS_QUEUE =
+  'This thread stopped on a usage limit, so its queue cannot run yet.';
+
+/** What t3's refusal of a removal of a run that has left the queue reads as instead. */
+export const NO_LONGER_QUEUED = 'That message is no longer queued.';
+
+/**
+ * The words a client is answered with for t3's refusal `t3Words` of one of the queue's commands:
+ * t3's own, but where they name what Consola's composer does not offer (t3's Continue, for a thread
+ * a usage limit stopped) or an internal id (a run's, for a message that has just left the queue).
+ */
+export function hostRefusalWords(t3Words: string): string {
+  if (t3Words === 'Continue the limited thread before resuming its queue.') {
+    return USAGE_LIMIT_HOLDS_QUEUE;
+  }
+  if (/^Run \S+ is not queued\.$/.test(t3Words)) return NO_LONGER_QUEUED;
+  return t3Words;
+}
