@@ -222,6 +222,19 @@ export async function composeApi(
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
+  // MCP connections: the routes manage them, and the runs of agent teams read what resolves.
+  const mcpConnections = createMcpConnections({
+    store: createConnectionStore(db.company),
+    sealer: config.connectionSecretsKey ? createBoundSealer(config.connectionSecretsKey) : null,
+    probe: null,
+    teams: company.teams,
+    factories: company.factories,
+    clock: systemClock,
+    ids: randomIds,
+    loopback: config.relayLoopback,
+    report,
+  });
+
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
 
   registerAccountRoutes(app, {
@@ -258,7 +271,14 @@ export async function composeApi(
       events: gitHubStores.events,
       // An event recorded for the first time starts the agent runs it fires, on the cloud
       // sessions' ports and the workspace's factories.
-      agentRuns: { ...cloudSessions, factories: company.factories, runs: company.runs, report },
+      agentRuns: {
+        ...cloudSessions,
+        factories: company.factories,
+        runs: company.runs,
+        serversForRun: (workspaceId, factoryId, team) =>
+          mcpConnections.serversForRun(workspaceId, factoryId, team),
+        report,
+      },
     },
   });
 
@@ -300,6 +320,8 @@ export async function composeApi(
                 ...cloudSessions,
                 factories: company.factories,
                 runs: company.runs,
+                serversForRun: (workspaceId, factoryId, team) =>
+                  mcpConnections.serversForRun(workspaceId, factoryId, team),
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,
@@ -322,21 +344,7 @@ export async function composeApi(
 
   // MCP connections. The probe stays null until the relay is wired in (a later change), so a
   // connection is saved `unchecked` and a check answers 503 `relay_not_configured`.
-  registerMcpConnectionRoutes(app, {
-    whoIsAsking,
-    membership,
-    connections: createMcpConnections({
-      store: createConnectionStore(db.company),
-      sealer: config.connectionSecretsKey ? createBoundSealer(config.connectionSecretsKey) : null,
-      probe: null,
-      teams: company.teams,
-      factories: company.factories,
-      clock: systemClock,
-      ids: randomIds,
-      loopback: config.relayLoopback,
-      report,
-    }),
-  });
+  registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.

@@ -2224,6 +2224,7 @@
               "repository_not_offered",
               "harness_not_offered",
               "agent_run_invalid",
+              "connections_unresolved",
               null
             ],
             "description": "A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`)."

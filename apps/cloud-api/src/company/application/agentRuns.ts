@@ -47,6 +47,8 @@ type Firing = {
   team: AgentTeam;
   automation: TeamAutomation;
   event: PullRequestEvent;
+  /** Why the run may not start: its agents' servers that do not resolve, said in words. */
+  blockedBy?: string;
 };
 
 const about = (event: GitHubEvent) =>
@@ -83,9 +85,23 @@ export async function startAgentRunsFor(
       );
       continue;
     }
-    for (const automation of matchPullRequestAutomations(team, event)) {
+    const matched = matchPullRequestAutomations(team, event);
+    if (matched.length === 0) continue;
+    let blockedBy: string | undefined;
+    try {
+      blockedBy = await connectionsProblem(ports, workspaceId, factory.id, team);
+    } catch (error) {
+      const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
+      ports.report(
+        `${about(message)}: the servers of factory ${factory.id} could not be read, so it starts nothing: ${why}`,
+      );
+      continue;
+    }
+    for (const automation of matched) {
       try {
-        started.push(await startAgentRun(ports, { workspaceId, factory, team, automation, event }));
+        started.push(
+          await startAgentRun(ports, { workspaceId, factory, team, automation, event, blockedBy }),
+        );
       } catch (error) {
         const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
         ports.report(
@@ -98,17 +114,36 @@ export async function startAgentRunsFor(
 }
 
 /**
+ * The sentences of every problem with the servers the team's agents name, in agent order, joined;
+ * `undefined` when every server resolves (or no agent names one).
+ */
+export async function connectionsProblem(
+  ports: Pick<AgentRunPorts, 'serversForRun'>,
+  workspaceId: string,
+  factoryId: string,
+  team: AgentTeam,
+): Promise<string | undefined> {
+  const { problems } = await ports.serversForRun(workspaceId, factoryId, team);
+  if (problems.size === 0) return undefined;
+  return team.agents
+    .flatMap((agent) => (problems.get(agent.name) ?? []).map((problem) => problem.message))
+    .join(' ');
+}
+
+/**
  * Starts one agent run: the row is recorded whatever happens, so a person sees that the event
  * arrived and why nothing ran. Its title is the app's (`agentRunTitle`), its origin the factory,
  * automation and pull request. It needs the workspace's connected runner to offer the event's
  * repository and the first agent's harness (`claude` when it names none), and a start the
  * protocol reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the
  * app's code for it (`runner_unavailable`, `repository_not_offered`, `harness_not_offered`,
- * `agent_run_invalid`, whose reason is logged), and nothing is sent. Otherwise it is recorded
+ * `agent_run_invalid`, whose reason is logged), and nothing is sent. So is a run whose agents name
+ * an MCP server that does not resolve (`connections_unresolved`, the problems in its error): it
+ * is checked first, and starts no token, no sandbox and no message to the runner. Otherwise it is recorded
  * `starting` and handed to the runner, as a person's session is (`handToRunner`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
-  const { workspaceId, factory, team, automation, event } = firing;
+  const { workspaceId, factory, team, automation, event, blockedBy } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
@@ -118,7 +153,12 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
 
   let code: CellFailureCode | null = null;
   const start = agentRunStart(team, automation, event, id);
-  if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
+  if (blockedBy !== undefined) {
+    code = CELL_FAILURE_CODES.connectionsUnresolved;
+    ports.report(
+      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: its agents' servers do not resolve.`,
+    );
+  } else if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
   else if (repository === undefined) code = CELL_FAILURE_CODES.repositoryNotOffered;
   else if (!offer.harnesses.includes(harness)) code = CELL_FAILURE_CODES.harnessNotOffered;
   else if (!start.ok) {
@@ -137,7 +177,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
-    error: null,
+    error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
     errorCode: code,
     runnerId: code === null && offer ? offer.runnerId : null,
     createdAt: now,

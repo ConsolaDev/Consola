@@ -1303,6 +1303,12 @@ in `company/domain/agentRun.ts`, the use cases in
   is logged, ids and names only, never the payload, and the event's answer
   stays. A mention of a factory's Slack bot, or a direct message to it, starts
   one too, for its orchestrator (below, "Requests from Slack").
+- **Its servers come first.** `startAgentRunsFor` asks `serversForRun` (below,
+  "MCP connections") before any run starts. When an agent of the team names a
+  server that does not resolve, each run the event fires is recorded `failed`
+  with `error_code` `connections_unresolved` and the problems' sentences in its
+  `error`, in agent order, and nothing is sent: no runner message, no pass, no
+  sandbox. A team whose agents name no server starts as before.
 - **The row** is a `cloud_session` with no `person_id`, its `origin`
   (`{ kind: 'automation', factoryId, factoryName, automation, agent, item:
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
@@ -1421,6 +1427,9 @@ answers in the same Slack thread. Slack is on only with
 `CONNECTION_SECRETS_KEY`; without it, the route answers 503
 `slack_not_configured`.
 
+- **Its servers come first.** `startSlackRequest` asks `serversForRun` after
+  it reads the orchestrator's team. A problem is a `connections` decline: the
+  thread hears the first problem's sentence, and nothing is recorded or sent.
 - **The route.** `POST /api/slack/events/{factoryId}` (`postSlackEvent` in
   `company/adapters/http/slackEventsContract.ts`, served by
   `slackEvents.ts`). It is in the contract, like GitHub's webhooks, with its
@@ -1521,6 +1530,53 @@ answers in the same Slack thread. Slack is on only with
   logs every failed call with ids and Slack's code; a dead token
   (`isDeadTokenError`) marks the factory's app `needs_reinstall`; and no
   Slack failure changes a session or a run.
+
+## MCP connections
+
+A workspace's MCP connections (CON-226): remote MCP servers an owner or admin
+connects by address and API key, for the whole workspace or for one factory,
+and grants to factories. The rules are in `company/domain/mcpConnections.ts`,
+the use cases in `company/application/mcpConnections.ts` (`createMcpConnections`),
+the routes in `company/adapters/http/mcpConnections.ts`, their contract in
+`mcpConnectionsContract.ts`.
+
+- **What the tables hold** (`adapters/persistence/connectionTables.ts`, each
+  with `workspace_id`): `connection` (the connection: its `factory_id`, null for
+  a workspace one and its owner's for a factory's own, its `name`, unique among
+  the workspace's and among a factory's, and its `settings` as JSON text: the
+  address, the header and its scheme), `connection_secret` (the sealed API key),
+  `connection_grant` (a workspace connection granted to a factory, `read` or
+  `write`), `connection_tools` (the checked tool list) and `mcp_call` (one
+  call an agent made: which, when, how long and how it ended, never its
+  arguments or result).
+- **The key is sealed for its row** (`createBoundSealer`, sealing v2):
+  `v2.<keyId>.<iv>.<ciphertext>.<tag>`, AES-256-GCM under
+  `CONNECTION_SECRETS_KEY` with the binding `sealBinding`
+  (`<workspaceId>|<connectionId>|api_token`) as associated data. A text copied
+  to another row, or sealed under another key, opens to `null`. Slack's v1
+  sealer does not open it. Without the key nothing is added, edited or checked
+  (`not_configured`). The key is opened only to hand it to the relay's probe;
+  no view, answer or report line holds it.
+- **Who may manage.** Only owners and admins add, edit, grant, check and remove
+  (`mayManageConnections`); a member is refused before anything is read. Every
+  member reads, but only what `factoriesSeenBy` lets them see: the workspace's
+  connections, the grants to factories they see and those factories' own
+  connections, never another team's.
+- **The checked tool list is the only source of what a run may call.** A check
+  asks the relay (`RelayProbe`: cloud-api never connects to a server) for the
+  server's tools and keeps them with their hash (`connection_tools`). An agent's
+  `mcpServers:` resolve against that list alone (`resolveAgentServers`): a
+  server not connected, a list never read, a tool the list lacks, or a write
+  tool without a `write` grant is a problem (`ServerProblem`), never a guess.
+  With no relay, a check is 503 `relay_not_configured` and a connection stays
+  `unchecked`.
+- **A run is refused while `MCP_IN_CLOUD_RUNS` is off.** The constant stays
+  `false` until cloud runs reach MCP servers, so `agentServerProblems` adds
+  `not_in_cloud_runs_yet` for every agent that names any server. A run starts
+  only when `serversForRun` has no problem (`problems.size === 0`; an agent
+  that names no server is in neither map). The agent-run and Slack-request use
+  cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
+  themselves; `compose.ts` passes it.
 
 ## The runner's socket
 
