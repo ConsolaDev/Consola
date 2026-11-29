@@ -22,18 +22,27 @@ export const NO_IMAGES: ImagePolicy = { origins: new Set() };
 export function makeImagePolicy(origins: readonly string[] = []): ImagePolicy {
   const allowed = new Set<string>();
   for (const origin of origins) {
-    const url = parseAbsolute(origin);
-    if (url !== null && (url.protocol === 'http:' || url.protocol === 'https:')) {
-      allowed.add(url.origin);
-    }
+    const url = webAddress(origin);
+    if (url !== null) allowed.add(url.origin);
   }
   return { origins: allowed };
 }
 
-function parseAbsolute(value: string): URL | null {
+/** What an absolute web address starts with, written out: a scheme, then `//`. */
+const ABSOLUTE_WEB_ADDRESS = /^https?:\/\//i;
+
+/**
+ * `value` as an absolute http or https address, or null. It must be written out in full
+ * (`https://host/…`): parsed with no base, `https:/host/x` or `https:host/x` reads as that host,
+ * while a page resolves it against its own address, so a check of the parsed origin would let
+ * a request to the page's own origin through. A relative address would load from there too.
+ */
+export function webAddress(value: string): URL | null {
+  const trimmed = value.trim();
+  if (!ABSOLUTE_WEB_ADDRESS.test(trimmed)) return null;
   try {
-    // No base: a relative URL would load from the page's own origin, which nobody allowed.
-    return new URL(value);
+    const url = new URL(trimmed);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
   } catch {
     return null;
   }
@@ -41,9 +50,8 @@ function parseAbsolute(value: string): URL | null {
 
 /** Whether `src` may load: an absolute http or https URL on an allowed origin. */
 export function imageSourceAllowed(policy: ImagePolicy, src: string): boolean {
-  const url = parseAbsolute(src.trim());
+  const url = webAddress(src);
   if (url === null) return false;
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   // Credentials in the address would be sent to that origin; nobody writes an image that way.
   if (url.username !== '' || url.password !== '') return false;
   return policy.origins.has(url.origin);
@@ -111,6 +119,5 @@ export function attachmentPreviewAllowed(url: string): boolean {
 
 /** The host a refused image names, or null when its address is not a web address. */
 export function imageHost(src: string): string | null {
-  const url = parseAbsolute(src.trim());
-  return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') ? url.host : null;
+  return webAddress(src)?.host ?? null;
 }

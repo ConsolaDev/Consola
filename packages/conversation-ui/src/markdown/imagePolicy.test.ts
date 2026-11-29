@@ -52,6 +52,22 @@ describe('imageSourceAllowed', () => {
     }
   });
 
+  it('refuses an address not written out in full, which a page reads against its own', () => {
+    // Parsed with no base these read as the allowed host; a page resolves them against its own
+    // address, so they would reach the page's origin, with its cookies.
+    for (const src of [
+      'https:/assets.sprocket.test/../api/x',
+      'https:assets.sprocket.test/logo.png',
+      'http:/127.0.0.1:4173/logo.png',
+      String.raw`https:\\assets.sprocket.test/logo.png`,
+      ' \u0001https://assets.sprocket.test/logo.png',
+    ]) {
+      expect(imageSourceAllowed(policy, src), src).toBe(false);
+      expect(imageHost(src), src).toBeNull();
+    }
+    expect(imageSourceAllowed(policy, ' HTTPS://assets.sprocket.test/logo.png ')).toBe(true);
+  });
+
   it('allows nothing by default', () => {
     expect(imageSourceAllowed(NO_IMAGES, 'https://assets.sprocket.test/logo.png')).toBe(false);
   });

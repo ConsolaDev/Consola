@@ -49,7 +49,11 @@ import '@consola/conversation-ui/styles.css';
   setting of its own.
 - The package ships source (`exports` point at `src/`): the app's bundler
   builds it, as it builds `conversation-client`. React, React DOM and Radix
-  Themes are peers.
+  Themes are peers. The app's own typecheck then reads both packages' source,
+  so its `tsconfig.json` needs `allowImportingTsExtensions` (with `noEmit`)
+  and a `lib` of ES2022 or later (`Object.hasOwn`, `replaceAll`).
+- The app's page should also set a content security policy with an `img-src`
+  of the same origins, as a wall behind the view's own image policy (below).
 - `ConversationViewContext` carries the image policy and the attachment
   preview to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
@@ -107,11 +111,22 @@ An agent's text, a tool's output and a file's content can carry anything.
 - **The tree becomes React elements**, never an HTML string: no
   `dangerouslySetInnerHTML`, `innerHTML` or `srcdoc` anywhere (the boundary
   test refuses them).
-- **Links say where they go.** Every link that leaves the page opens apart
-  from it (`target="_blank" rel="noopener noreferrer"`, which the boundary test
-  checks on every element with a `target`), carries its address as its title,
-  and names its host after its text when the text does not already show it. A
-  footnote's link stays on the page.
+- **Links say where they go.** A link is drawn only for an address written out
+  in full (`https://…`, `webAddress`) or an email; it opens apart from the page
+  (`target="_blank" rel="noopener noreferrer"`, which the boundary test checks
+  on every element with a `target`), carries its address as its title, and
+  names its host after its text unless the text, parsed as an address, is on
+  that host (`markdown/linkHost.ts`: never a search of the text, so
+  `[https://github.com/?evil.test](https://evil.test)` names `evil.test`). Any
+  other link (relative, or one a page reads against its own address) is text.
+- **Fragments never reach the address.** The desktop's renderer routes on the
+  hash (`createHashRouter`, one route), and a fragment fires no
+  `will-navigate`, so a `#…` link would replace the window with the router's
+  404. A footnote's reference and its way back are buttons that scroll to their
+  target inside the same item and move the keyboard there (`jumpWithin`); any
+  other `#…` link is text. The allowlist prefixes every id (`user-content-`),
+  so remark-rehype is told not to prefix them as well
+  (`clobberPrefix: ''`), and a jump looks for the prefixed id.
 
 ## Images load only from allowed origins
 
@@ -123,12 +138,18 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
 - **No proxy.** The app passes the origins images may load from
   (`imageOrigins`; `makeImagePolicy` keeps each http or https origin and drops
   anything else). By default there are none.
-- An image loads only when its address is absolute, http or https, has no
+- An image loads only when its address is written out in full (`http://` or
+  `https://`, checked on the text before it is parsed: `webAddress`), has no
   credentials in it, and is on an allowed origin. A relative address would
-  load from the app's own origin, which nobody allowed, so it is refused too.
+  load from the app's own origin, which nobody allowed, so it is refused; and
+  so is `https:/host/x` or `https:host/x`, which parse with no base as `host`
+  but which a page resolves against its own address, so a check of the parsed
+  origin would send a signed-in request to the app's own origin.
 - Every other image is never fetched: it is drawn as a link to it saying the
-  image was not loaded, with its alt text and its host (plain text when the
-  address is not a web address).
+  image was not loaded, with its alt text and its host; as the same words in
+  plain text when the address is not a web address, or when the image sits
+  inside a link already (`[![](image)](address)`), since a link may not hold
+  another.
 - A `<source>` loads only when every image of its `srcset` is allowed (the
   allowlist keeps `srcset` with any URL), and every `<source>` of a picture
   whose `<img>` was refused goes. An allowed image loads lazily and without a
@@ -168,9 +189,18 @@ follows the page's theme. Status chips are Radix `Badge`s.
 beyond each edge), so a long conversation scrolls without drawing every row.
 
 - It opens at the end, and follows the end while the person is there
-  (`FOLLOW_SLACK_PX`): a new item, or an answer that grows as it streams,
-  keeps the last line in view. Scrolled up, it stays where the person is and
-  offers "Jump to the latest", which never takes the keyboard by itself.
+  (`FOLLOW_SLACK_PX`): a new item, an answer that grows as it streams, or the
+  view itself getting shorter or taller (a resize, a panel, a growing
+  composer: a `ResizeObserver` on the list) keeps the last line in view.
+  Scrolled up, it stays where the person is and offers "Jump to the latest",
+  which never takes the keyboard by itself; pressing it moves the keyboard to
+  the list as the button goes.
+- For a screen reader it is a list (`<ul>`, each row an `<li>` with its place
+  in the whole, `aria-posinset`/`aria-setsize`) in a labelled region, never a
+  live region, since rows are drawn and dropped as it scrolls. A polite live
+  region beside it announces a summary of each item that arrives
+  (`timeline/announce.ts`: its kind in words, and its title when short), never
+  its text, and nothing of what the first projection held.
 - It says where the thread stands: loading, reconnecting, or what the host
   said when it refused the thread; and "Nothing has been said yet." for an
   empty one.
@@ -184,7 +214,11 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 
 - among packages, a source file imports only `@consola/conversation` (any
   entry), `@consola/conversation-client`'s entries but those that reach a host
-  (`REFUSED_CLIENT_ENTRIES`: `connection`, `authorization`, `rpc`),
+  (`REFUSED_CLIENT_ENTRIES`: `connection`, `authorization`, `rpc`), and of the
+  rest only by `import type` those whose files load the socket client
+  (`SOCKET_CODE`, walked through the client's value imports: `state/thread`,
+  `state/mcp-apps` and `operations` today, so a composer or an app's frame
+  cannot pull the socket client into cloud-web's `ui` by a value import),
   `@consola/harness-core`'s contract side (root, `client`, `modelShortName`,
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
@@ -193,8 +227,9 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `@consola/agent-ui`, no `node:` builtin, no SDK, no `effect` module (the
   composer adds the ones it reads, each read first);
 - it names no global that reaches the network, storage or another page
-  (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `navigator`, `window`,
-  `document`, storage, `postMessage`…; a local named like one reads as it, so
+  (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
+  `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
+  storage, `postMessage`…; a local named like one reads as it, so
   name it otherwise), never sets HTML from a string (`HTML_SINKS`), and gives
   every element with a `target` `rel="noopener noreferrer"`;
 - what each entry point reaches holds no test code (`*.test.*`, `testing/`);
@@ -209,7 +244,10 @@ would (React, React DOM and Radix Themes left to the page) through the guard,
 and checks the output names no closed-source SDK; fixtures show the guard
 fails a build on a Node builtin, a harness's Node side (by its name or by its
 path), `harness-testing`, `conversation-client`'s connection or the host,
-naming the importing file.
+naming the importing file, and on a value import of `state/thread`,
+`state/mcp-apps` or `operations`, whose files reach the client's socket
+folders (refused by path), while an `import type` of each, erased before
+bundling, builds.
 
 ## Tests
 
@@ -221,20 +259,24 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
-  policy (origins, `srcset` read as HTML reads one, attachment previews) and
-  the rows.
+  policy (origins, addresses not written out in full, `srcset` read as HTML
+  reads one, attachment previews), a link's host and the rows.
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app is a placeholder; hostile HTML
   (a `<script>`, an `onerror`, a `style`, an `<iframe>`, a form, a
   `javascript:` link, an embed) draws harmless and the allowlist's elements
-  draw; links open apart and name their host; an image on another origin is
-  never requested (Playwright's record of every request the page makes,
+  draw; links open apart and name the host they go to, a `#…`, relative or
+  half-written link is text, and a footnote jumps to its note and back inside
+  the item with the address unchanged; a refused image inside a link is text;
+  an image on another origin, or one not written out in full, is never
+  requested (Playwright's record of every request the page makes,
   `watchRequests`), from Markdown, raw `<img>`, `<picture>` or a `srcset`,
   while allowed ones load from a loopback image server the config starts
   (`imageServerPort`); 2,000 rows draw a few dozen, and the list follows the
-  end; both appearances read; and a replayed fixture's conversation is drawn
-  from a host.
+  end, through a resize too; it is a list with a live region that summarises
+  new items, and the keyboard lands on it from "Jump to the latest"; both
+  appearances read; and a replayed fixture's conversation is drawn from a host.
 - **The host.** The browser project's global setup (`testing/hostSession.ts`)
   starts `@consola/host`'s replay session (`consola-host session --dev`, t3's
   recorded Claude `simple` fixture) on a machine of its own, as the host's

@@ -13,13 +13,14 @@
 import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { UIEvent } from 'react';
 
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
+import { announcementFor } from './announce.ts';
 import { timelineRows } from './rows.ts';
 
 /** How near the end, in pixels, still counts as at the end. */
@@ -75,7 +76,7 @@ export function ConversationTimeline({
     [imagePolicy, attachmentPreviewUrl],
   );
 
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   /** Whether the view keeps the end in sight as the conversation grows. */
   const following = useRef(true);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
@@ -90,7 +91,7 @@ export function ConversationTimeline({
   });
   const totalSize = virtualizer.getTotalSize();
 
-  const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+  const onScroll = useCallback((event: UIEvent<HTMLElement>) => {
     const end = atEnd(event.currentTarget);
     following.current = end;
     setAwayFromEnd(!end);
@@ -100,9 +101,40 @@ export function ConversationTimeline({
     const element = scroller.current;
     if (element === null) return;
     following.current = true;
+    // The button goes once the end is in view, so the keyboard moves to the list first.
+    element.focus({ preventScroll: true });
     setAwayFromEnd(false);
     element.scrollTop = element.scrollHeight;
   }, []);
+
+  // The view itself getting shorter or taller (a window resized, a panel opened, a composer
+  // growing) keeps the end in sight too, while following.
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // A screen reader hears a summary of each item that arrives, never the list read out again:
+  // the rows the first projection holds are taken as read.
+  const announced = useRef<Set<string> | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    if (projection === null) return;
+    const seen = announced.current;
+    if (seen === null) {
+      announced.current = new Set(rows.map((row) => row.key));
+      return;
+    }
+    const arrived = rows.filter((row) => !seen.has(row.key));
+    if (arrived.length === 0) return;
+    for (const row of arrived) seen.add(row.key);
+    setAnnouncement(announcementFor(arrived.map((row) => row.item)));
+  }, [projection, rows]);
 
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
   // sight if the view was following it.
@@ -129,20 +161,23 @@ export function ConversationTimeline({
             {line}
           </div>
         )}
-        <div
+        {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
+        <section
           aria-label={ariaLabel}
           className="cui-timeline"
           onScroll={onScroll}
           ref={scroller}
-          role="log"
+          tabIndex={-1}
         >
           {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
-          <div className="cui-timeline-rows" style={{ height: totalSize }}>
+          <ul className="cui-timeline-rows" style={{ height: totalSize }}>
             {virtualizer.getVirtualItems().map((virtualRow) => {
               const row = rows[virtualRow.index];
               if (row === undefined) return null;
               return (
-                <div
+                <li
+                  aria-posinset={virtualRow.index + 1}
+                  aria-setsize={rows.length}
                   className="cui-timeline-row"
                   data-index={virtualRow.index}
                   key={virtualRow.key}
@@ -150,10 +185,13 @@ export function ConversationTimeline({
                   style={{ transform: `translateY(${virtualRow.start}px)` }}
                 >
                   <TurnItemView item={row.item} />
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
+        </section>
+        <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
+          {announcement}
         </div>
         {awayFromEnd ? (
           <button className="cui-to-end" onClick={toEnd} type="button">

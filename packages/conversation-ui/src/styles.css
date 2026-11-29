@@ -27,9 +27,34 @@
   overscroll-behavior: contain;
 }
 
+.consola-conversation .cui-timeline:focus {
+  outline: none;
+}
+
+.consola-conversation .cui-timeline:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
 .consola-conversation .cui-timeline-rows {
   position: relative;
   width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Read by a screen reader, never drawn. */
+.consola-conversation :is(.cui-visually-hidden, .cui-markdown .sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .consola-conversation .cui-timeline-row {
@@ -483,6 +508,24 @@
 
 .consola-conversation .cui-link-host::after {
   content: ")";
+}
+
+/* A footnote's way to its note and back: a link's look, a button's behaviour (it stays in the item). */
+.consola-conversation .cui-footnote-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-11);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-a6);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-footnote-link:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+  border-radius: var(--radius-1);
 }
 
 .consola-conversation .cui-blocked-image {

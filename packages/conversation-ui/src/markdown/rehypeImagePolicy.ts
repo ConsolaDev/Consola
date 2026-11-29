@@ -2,8 +2,10 @@
  * The image policy over a cleaned tree (after the allowlist, `sanitizeSchema.ts`), so no image
  * is fetched from an origin the app did not allow:
  *
- * - an `<img>` whose `src` is not allowed becomes a link to it (or plain text, when the address
- *   is not a web address), saying the image was not loaded, with its alt text and its host;
+ * - an `<img>` whose `src` is not allowed becomes a link to it, saying the image was not loaded,
+ *   with its alt text and its host; or plain text saying so, when the address is not a web
+ *   address or the image sits inside a link already (`[![](image)](address)`), since a link may
+ *   not hold another;
  * - an allowed `<img>` loads lazily, without a referrer, and loses a `srcset` that names any
  *   other origin;
  * - a `<source>` (inside `<picture>`) whose `srcset` names any image not allowed is removed, and
@@ -27,12 +29,27 @@ const stringProperty = (element: Element, name: string): string | undefined => {
   return undefined;
 };
 
-/** What a refused image is drawn as: a link naming its host, never the image. */
-export function blockedImageElement(src: string | undefined, alt: string | undefined): Element {
+/**
+ * What a refused image is drawn as, never the image: a link to it naming its host, or, inside a
+ * link (`asLink` false) or for an address that is not a web address, the same words as text.
+ */
+export function blockedImageElement(
+  src: string | undefined,
+  alt: string | undefined,
+  asLink = true,
+): Element {
   const label = alt?.trim() ? alt.trim() : 'image';
   const host = src === undefined ? null : imageHost(src);
   const children: ElementContent[] = [text(`Image not loaded: ${label}`)];
-  if (host === null || src === undefined) {
+  if (host !== null) {
+    children.push({
+      type: 'element',
+      tagName: 'span',
+      properties: { className: ['cui-link-host'] },
+      children: [text(host)],
+    });
+  }
+  if (host === null || src === undefined || !asLink) {
     return {
       type: 'element',
       tagName: 'span',
@@ -40,12 +57,6 @@ export function blockedImageElement(src: string | undefined, alt: string | undef
       children,
     };
   }
-  children.push({
-    type: 'element',
-    tagName: 'span',
-    properties: { className: ['cui-link-host'] },
-    children: [text(host)],
-  });
   return {
     type: 'element',
     tagName: 'a',
@@ -63,6 +74,7 @@ function visit(
   policy: ImagePolicy,
   children: Array<RootContent | ElementContent>,
   inPicture = false,
+  inLink = false,
 ): void {
   for (let index = 0; index < children.length; index += 1) {
     const child = children[index];
@@ -72,6 +84,7 @@ function visit(
         children[index] = blockedImageElement(
           stringProperty(child, 'src'),
           stringProperty(child, 'alt'),
+          !inLink,
         );
         continue;
       }
@@ -94,7 +107,7 @@ function visit(
         const srcSet = stringProperty(candidate, 'srcSet');
         return srcSet !== undefined && srcsetAllowed(policy, srcSet);
       });
-      visit(policy, child.children, true);
+      visit(policy, child.children, true, inLink);
       continue;
     }
     if (child.tagName === 'source' && !inPicture) {
@@ -103,7 +116,7 @@ function visit(
       index -= 1;
       continue;
     }
-    visit(policy, child.children);
+    visit(policy, child.children, false, inLink || child.tagName === 'a');
   }
 }
 

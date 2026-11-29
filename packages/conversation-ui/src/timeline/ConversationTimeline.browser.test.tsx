@@ -101,10 +101,54 @@ describe('a long conversation', () => {
     // Offered, never focused by itself.
     expect(document.activeElement).not.toBe(back);
 
+    await act(async () => back?.focus());
     await act(async () => back?.click());
     await settledAtEnd(scroller);
     expect(view.container.textContent).toContain('Something new');
     await expect.poll(() => view.container.querySelector('.cui-to-end')).toBeNull();
+    // The keyboard stays in the conversation, on the list, as the button goes.
+    expect(document.activeElement).toBe(scroller);
+  });
+
+  it('keeps the end in sight when the view itself gets shorter or taller, while following', async () => {
+    const items = conversation(200);
+    const view = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    const scroller = scrollerOf(view.container);
+    await settledAtEnd(scroller);
+    const box = view.container.querySelector<HTMLElement>('.radix-themes > div');
+    for (const height of ['300px', '450px', '200px']) {
+      await act(async () => {
+        if (box !== null) box.style.height = height;
+      });
+      await settledAtEnd(scroller);
+    }
+  });
+});
+
+describe('for a screen reader', () => {
+  it('is a list, not a live region, and announces a summary of each new item', async () => {
+    const items = conversation(4);
+    const view = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    expect(view.container.querySelector('[role="log"]')).toBeNull();
+    const list = view.container.querySelector('.cui-timeline-rows');
+    expect(list?.tagName).toBe('UL');
+    expect(list?.closest('[aria-live]')).toBeNull();
+    const live = view.container.querySelector('[aria-live="polite"]');
+    // What was there when the view opened is not read out.
+    expect(live?.textContent).toBe('');
+
+    await view.rerender(
+      <ConversationTimeline
+        projection={projectionOf([
+          ...items,
+          userMessage('user-asked', 4, 'Run the benchmark too.'),
+          assistantMessage('assistant-answered', 5, 'Running it now.'),
+        ])}
+      />,
+    );
+    await expect.poll(() => live?.textContent).toBe('A message was sent. The agent answered.');
+    // Never an item's own text.
+    expect(live?.textContent).not.toContain('benchmark');
   });
 });
 

@@ -91,6 +91,33 @@ describe('the browser bundle', () => {
   );
 });
 
+describe("conversation-client's entries that load its socket client", () => {
+  for (const [entry, member] of [
+    ['state/thread', 'followThread'],
+    ['state/mcp-apps', 'callTool'],
+    ['operations', 'startThreadTurn'],
+  ] as const) {
+    it(
+      `fail a build with a value import of ${entry}, and pass one of its types`,
+      async () => {
+        const valued = fixture(
+          `value-${entry.replaceAll('/', '-')}`,
+          `import * as client from '@consola/conversation-client/${entry}';\nexport const used = client;\n`,
+        );
+        await expect(bundle(valued)).rejects.toThrow(
+          /conversation-client[\\/]src[\\/](connection|rpc|authorization)[\\/]/,
+        );
+        const typed = fixture(
+          `type-${entry.replaceAll('/', '-')}`,
+          `import type * as client from '@consola/conversation-client/${entry}';\nexport type Used = typeof client.${member};\nexport const x = 1;\n`,
+        );
+        await expect(bundle(typed)).resolves.toBeDefined();
+      },
+      BUILD_TIMEOUT,
+    );
+  }
+});
+
 describe('refusedImport and refusedFile', () => {
   it("allow the wire, the client's view helpers and the harnesses' client sides", () => {
     for (const source of [

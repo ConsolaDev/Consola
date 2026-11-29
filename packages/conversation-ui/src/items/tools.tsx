@@ -11,28 +11,24 @@ import {
 } from '@consola/conversation-client/work-log/item-detail';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 
+import { webAddress } from '../markdown/imagePolicy.ts';
+import { linkHostHint } from '../markdown/linkHost.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { count, Disclosure, ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
 
-/** The host of a web address, or null for any other. */
-function webHost(href: string): string | null {
-  try {
-    const url = new URL(href);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : null;
-  } catch {
-    return null;
-  }
-}
-
-/** An address an agent or a page named, as a link that says where it goes. */
+/**
+ * An address an agent or a page named, as a link that says where it goes: only an address
+ * written out in full (`webAddress`) is a link, and its host follows unless the text is an
+ * address on that host (`linkHostHint`).
+ */
 function ExternalLink({ href, children }: { readonly href: string; readonly children: string }) {
-  const host = webHost(href);
-  if (host === null) return <span>{children}</span>;
+  if (webAddress(href) === null) return <span>{children}</span>;
+  const hint = linkHostHint(children, href);
   return (
     <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
       {children}
-      {children.includes(host) ? null : <span className="cui-link-host">{host}</span>}
+      {hint === null ? null : <span className="cui-link-host">{hint}</span>}
     </a>
   );
 }

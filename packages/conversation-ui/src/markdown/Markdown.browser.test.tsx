@@ -5,6 +5,7 @@
  * requests are Playwright's (`watchRequests`), so a refused image is seen not to be asked for at
  * all, and an allowed one is seen to load from the tests' image server.
  */
+import { act } from 'react';
 import { beforeAll, describe, expect, it } from 'vite-plus/test';
 import { server } from 'vite-plus/test/browser';
 
@@ -128,6 +129,73 @@ describe('links', () => {
     expect(links[0]?.querySelector('.cui-link-host')?.textContent).toBe('ci.sprocket.test');
     expect(links[1]?.querySelector('.cui-link-host')).toBeNull();
   });
+
+  it("name the host they go to, read from the text's own address, never found in it", async () => {
+    const { container } = await render(
+      <Markdown text={'[https://github.com/?evil.test](https://evil.test)'} />,
+    );
+    expect(container.querySelector('.cui-markdown a .cui-link-host')?.textContent).toBe(
+      'evil.test',
+    );
+  });
+
+  it('are text when they would move the page rather than open an address', async () => {
+    const hash = window.location.hash;
+    const { container } = await render(
+      <Markdown
+        text={'[a route](#/anything), [the settings](/settings) and [a trick](https:/evil.test/x)'}
+      />,
+    );
+    expect(container.querySelector('.cui-markdown a')).toBeNull();
+    expect(
+      [...container.querySelectorAll('.cui-link-dead')].map((link) => link.textContent),
+    ).toEqual(['a route', 'the settings', 'a trick']);
+    expect(window.location.hash).toBe(hash);
+  });
+});
+
+describe('footnotes', () => {
+  it('jump to the note and back inside the item, never through the address', async () => {
+    const hash = window.location.hash;
+    const scrolledTo: Element[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this);
+    };
+    try {
+      const { container } = await render(<Markdown text={'A claim[^1].\n\n[^1]: The note.'} />);
+      // Every link to a fragment is a button, so nothing moves the page's router.
+      expect(container.querySelector('a[href^="#"]')).toBeNull();
+      const reference = container.querySelector<HTMLButtonElement>('sup .cui-footnote-link');
+      await act(async () => reference?.click());
+      const note = scrolledTo.at(-1);
+      expect(note?.tagName).toBe('LI');
+      expect(note?.textContent).toContain('The note.');
+      expect(document.activeElement).toBe(note);
+
+      const back = note?.querySelector<HTMLButtonElement>('.cui-footnote-link');
+      await act(async () => back?.click());
+      expect(scrolledTo.at(-1)).toBe(reference);
+      expect(document.activeElement).toBe(reference);
+      expect(window.location.hash).toBe(hash);
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    }
+  });
+});
+
+describe('a linked image', () => {
+  it('refused, is text inside its link, never a link inside a link', async () => {
+    const { container } = await render(
+      <Markdown
+        text={'[![the badge](https://evil.sprocket.test/badge.png)](https://ci.sprocket.test)'}
+      />,
+    );
+    expect(container.querySelector('a a')).toBeNull();
+    const refused = container.querySelector('a.cui-link > span[data-blocked-image]');
+    expect(refused?.textContent).toBe('Image not loaded: the badgeevil.sprocket.test');
+    expect(container.querySelector('img')).toBeNull();
+  });
 });
 
 describe('images', () => {
@@ -146,6 +214,8 @@ describe('images', () => {
       `<img src="${allowed}/allowed/with-srcset.png" srcset="${other}/blocked/img-srcset.png 2x" alt="srcset">`,
       '![data](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)',
       `![relative](/blocked/relative.png)`,
+      // Parsed alone this reads as the allowed origin; the page reads it against its own.
+      `![bypass](http:/127.0.0.1:${port}/blocked/bypass.png)`,
     ].join('\n\n');
     const { container } = await render(
       <ConversationViewContext.Provider value={{ imagePolicy: makeImagePolicy([allowed]) }}>
@@ -194,6 +264,7 @@ describe('images', () => {
       `Image not loaded: blocked htmllocalhost:${port}`,
       'Image not loaded: data',
       'Image not loaded: relative',
+      'Image not loaded: bypass',
     ]);
     for (const link of container.querySelectorAll<HTMLAnchorElement>('a[data-blocked-image]')) {
       expect(link.rel.split(' ').sort()).toEqual(['noopener', 'noreferrer']);

@@ -15,11 +15,17 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 
 import { useConversationView } from '../context.ts';
-import { imageHost, imageSourceAllowed, srcsetAllowed } from './imagePolicy.ts';
+import { imageHost, imageSourceAllowed, srcsetAllowed, webAddress } from './imagePolicy.ts';
+import { linkHostHint } from './linkHost.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
 
 const REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [remarkGfm];
+/**
+ * Footnotes' ids unprefixed, as the allowlist prefixes every id itself (`CLOBBER_PREFIX`): with
+ * both, a note's id read `user-content-user-content-fn-1` while its link said `#user-content-fn-1`.
+ */
+const REMARK_REHYPE_OPTIONS: NonNullable<Options['remarkRehypeOptions']> = { clobberPrefix: '' };
 
 function textOf(node: Element | ElementContent | undefined): string {
   if (node === undefined) return '';
@@ -28,22 +34,68 @@ function textOf(node: Element | ElementContent | undefined): string {
   return '';
 }
 
-function webUrl(href: string): URL | null {
+/** The prefix the allowlist gives every `id` an item's HTML carries (`clobberPrefix`). */
+const CLOBBER_PREFIX = 'user-content-';
+
+function fragmentOf(href: string): string {
   try {
-    const url = new URL(href);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+    return decodeURIComponent(href.slice(1));
   } catch {
-    return null;
+    return href.slice(1);
   }
 }
 
-type LinkProps = ComponentProps<'a'> & ExtraProps & { readonly 'data-blocked-image'?: string };
+/**
+ * Takes a footnote's link to its target inside the same item: the note, or the reference a note
+ * leads back to. Never through the address: the page's router owns the fragment, and a jump
+ * there would leave the conversation. The allowlist prefixes every id, never a link's fragment,
+ * so the target is looked for under its prefixed id first.
+ */
+function jumpWithin(from: HTMLElement, fragment: string): void {
+  const root = from.closest('.cui-markdown');
+  if (root === null || fragment === '') return;
+  const elements = [...root.querySelectorAll<HTMLElement>('[id]')];
+  const target =
+    elements.find((element) => element.id === `${CLOBBER_PREFIX}${fragment}`) ??
+    elements.find((element) => element.id === fragment);
+  if (target === undefined) return;
+  target.scrollIntoView({ block: 'nearest' });
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
 
-function MarkdownLink({ node, href, children, className, id, ...rest }: LinkProps) {
+type LinkProps = ComponentProps<'a'> &
+  ExtraProps & {
+    readonly 'data-blocked-image'?: string;
+    readonly 'data-footnote-ref'?: unknown;
+    readonly 'data-footnote-backref'?: unknown;
+  };
+
+const isMail = (href: string) => /^mailto:/i.test(href.trim());
+
+function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
+  if (href?.startsWith('#')) {
+    const footnote =
+      rest['data-footnote-ref'] !== undefined || rest['data-footnote-backref'] !== undefined;
+    // Any other link to a fragment is text: it would move the page's router, not the item.
+    if (!footnote) return <span className="cui-link-dead">{children}</span>;
+    return (
+      <button
+        aria-describedby={rest['aria-describedby']}
+        aria-label={rest['aria-label']}
+        className="cui-footnote-link"
+        id={id}
+        onClick={(event) => jumpWithin(event.currentTarget, fragmentOf(href))}
+        type="button"
+      >
+        {children}
+      </button>
+    );
+  }
   if (rest['data-blocked-image'] !== undefined) {
     return (
       <a
-        className={className}
+        className="cui-blocked-image"
         data-blocked-image=""
         href={href}
         rel="noopener noreferrer"
@@ -53,56 +105,36 @@ function MarkdownLink({ node, href, children, className, id, ...rest }: LinkProp
       </a>
     );
   }
-  if (href === undefined || href === '') return <span className="cui-link-dead">{children}</span>;
-  // A footnote's reference and its way back stay on the page.
-  if (href.startsWith('#')) {
+  // A link goes only to an address written out in full, or to an email: a relative one, or one
+  // a page reads against its own address, does not say where it goes.
+  if (href === undefined || (webAddress(href) === null && !isMail(href))) {
     return (
-      <a href={href} id={id}>
+      <span className="cui-link-dead" title={href}>
         {children}
-      </a>
+      </span>
     );
   }
-  const url = webUrl(href);
-  const label = textOf(node).trim();
-  const showHost = url !== null && !label.includes(url.host);
+  const hint = linkHostHint(textOf(node).trim(), href);
   return (
-    <a
-      className="cui-link"
-      href={href}
-      id={id}
-      rel="noopener noreferrer"
-      target="_blank"
-      title={href}
-    >
+    <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
       {children}
-      {showHost ? <span className="cui-link-host">{url.host}</span> : null}
+      {hint === null ? null : <span className="cui-link-host">{hint}</span>}
     </a>
   );
 }
 
-/** A refused image, drawn as the rehype pass draws one (`blockedImageElement`). */
+/**
+ * A refused image, as text: the rehype pass has already drawn each refused image
+ * (`blockedImageElement`), so this only catches one it missed, and it may sit inside a link.
+ */
 export function BlockedImage({ src, alt }: { readonly src?: unknown; readonly alt?: unknown }) {
-  const address = typeof src === 'string' ? src : undefined;
   const label = typeof alt === 'string' && alt.trim() ? alt.trim() : 'image';
-  const host = address === undefined ? null : imageHost(address);
-  if (host === null) {
-    return (
-      <span className="cui-blocked-image" data-blocked-image="">
-        Image not loaded: {label}
-      </span>
-    );
-  }
+  const host = typeof src === 'string' ? imageHost(src) : null;
   return (
-    <a
-      className="cui-blocked-image"
-      data-blocked-image=""
-      href={address}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
+    <span className="cui-blocked-image" data-blocked-image="">
       Image not loaded: {label}
-      <span className="cui-link-host">{host}</span>
-    </a>
+      {host === null ? null : <span className="cui-link-host">{host}</span>}
+    </span>
   );
 }
 
@@ -184,6 +216,7 @@ function MarkdownView({ text, className }: MarkdownProps): ReactNode {
         components={COMPONENTS}
         rehypePlugins={rehypePlugins}
         remarkPlugins={REMARK_PLUGINS}
+        remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
       >
         {text}
       </ReactMarkdown>
