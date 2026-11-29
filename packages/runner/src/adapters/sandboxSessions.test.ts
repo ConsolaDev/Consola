@@ -1,3 +1,8 @@
+import {
+  conversationRecordHead,
+  readRunnerMessage,
+  sealConversationRecordParts,
+} from '@consola/runner-protocol';
 import type { AgentRun, Harness, SessionStart, SessionUpdate } from '@consola/runner-protocol';
 import {
   FAKE_PORT_HEADER,
@@ -13,7 +18,11 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
+import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
+import type { RecordCopyLimits } from '../core/recordCopies.ts';
+import { makeRecordCopier } from './recordCopies.ts';
+import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
 import type { SandboxSessions } from './sandboxSessions.ts';
 
@@ -67,6 +76,9 @@ type Harnessed = {
    * stop the sandbox anyway.
    */
   readonly untilEnded: (sessionId: string) => Effect.Effect<void>;
+  /** Every record message the sessions' copies sent the cell, parsed, in order. */
+  readonly recorded: () => ReadonlyArray<Record<string, unknown>>;
+  readonly records: RecordCopier;
 };
 
 const UPDATE_TIMEOUT = Duration.seconds(10);
@@ -127,12 +139,27 @@ const harness = Effect.fn('harness')(function* (
     readonly leaseRenewEvery?: Duration.Input;
     readonly offer?: { readonly repositories: string[]; readonly harnesses: Harness[] };
     readonly template?: string;
+    readonly recordLimits?: Partial<RecordCopyLimits>;
   } = {},
 ) {
   const fake = new FakeProvider({ templates: { 'consola-session': {} }, ...options.fake });
   const updates = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
   const sent: SessionUpdate[] = [];
   const logged: string[] = [];
+  const recordedTexts: string[] = [];
+  const records = yield* makeRecordCopier({
+    send: (text) => {
+      recordedTexts.push(text);
+      return true;
+    },
+    log: (message) => Effect.sync(() => logged.push(message)),
+    secretValues: SECRET_VALUES,
+    limits: { batchWaitMs: 0, ...options.recordLimits },
+    tick: Duration.millis(10),
+  });
+  // A cell connected from the start, so every message goes as it is built.
+  yield* records.onSocket.greeted;
+  yield* Effect.forkScoped(records.run);
   const sessions = yield* makeSandboxSessions({
     sandboxes: sandboxesFrom(options.provider?.(fake) ?? fake),
     ...(options.template === undefined ? {} : { template: options.template }),
@@ -153,6 +180,7 @@ const harness = Effect.fn('harness')(function* (
         sent.push(update);
         Queue.offerUnsafe(updates, update);
       }),
+    records,
     log: (message) => Effect.sync(() => logged.push(message)),
   });
   const harnessed: Harnessed = {
@@ -179,15 +207,18 @@ const harness = Effect.fn('harness')(function* (
             Effect.die(new Error(`session ${sessionId} did not end; logged ${logged.join(' | ')}`)),
         }),
       ),
+    recorded: () => recordedTexts.map((text) => JSON.parse(text) as Record<string, unknown>),
+    records,
   };
   return harnessed;
 });
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.runPromise(Effect.scoped(effect));
 
 /** Nothing secret was sent to the cell or logged. */
 const expectNoSecret = (h: Harnessed) => {
-  const said = JSON.stringify({ sent: h.sent, logged: h.logged });
+  const said = JSON.stringify({ sent: h.sent, logged: h.logged, recorded: h.recorded() });
   for (const secret of SECRET_VALUES) expect(said).not.toContain(secret);
 };
 
@@ -1479,6 +1510,223 @@ describe('makeSandboxSessions, for an agent run', () => {
         expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
         expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN');
         yield* h.sessions.stopAll;
+      }),
+    ));
+});
+
+const RECORD_STARTED_AT = '2026-11-29T10:00:00.000Z';
+const recordHead = (threadId: string) => ({
+  type: 'record-head',
+  head: conversationRecordHead({ threadId, startedAt: RECORD_STARTED_AT }),
+});
+const storedEvent = (n: number, text = `message ${n}`) => ({ n, type: 'thread.message', text });
+
+/** Waits for the first record message of `sessionId`'s copy; dies when none comes in time. */
+const untilRecorded = (h: Harnessed, sessionId: string) =>
+  Effect.gen(function* () {
+    while (!h.recorded().some((message) => message.sessionId === sessionId)) {
+      yield* Effect.sleep(Duration.millis(10));
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: ENDED_TIMEOUT,
+      orElse: () => Effect.die(new Error(`no record message of ${sessionId} in time`)),
+    }),
+  );
+
+/** What the cell would make of `sessionId`'s messages: each read as it reads them, then sealed. */
+const recordOf = (h: Harnessed, sessionId: string) => {
+  const messages = h
+    .recorded()
+    .filter((message) => message.sessionId === sessionId)
+    .map((message) => {
+      const read = readRunnerMessage(message);
+      if (!read.ok) throw new Error(`the cell would refuse it: ${read.reason}`);
+      return read.value;
+    });
+  expect(messages.map((message) => ('sequence' in message ? message.sequence : -1))).toEqual(
+    messages.map((_, index) => index),
+  );
+  const seal = messages.at(-1);
+  if (seal?.type !== 'record.seal') throw new Error(`no seal for ${sessionId}`);
+  const parts = messages.flatMap((message) =>
+    message.type === 'record.batch' ? [message.part] : [],
+  );
+  const sealed = sealConversationRecordParts({ parts, end: seal.end });
+  if (!sealed.ok) throw new Error(sealed.reason);
+  return sealed.value.record;
+};
+
+describe("makeSandboxSessions: each session's record", () => {
+  it("copies its host's record lines to its own copy, and seals it once its command's lines are all read, with the runner's end", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                // Split across chunks, as a pipe hands them over.
+                const second = line({ type: 'record-event', event: storedEvent(2) });
+                child.stdout(
+                  `${line({ type: 'record-event', event: storedEvent(1) })}${second.slice(0, 9)}`,
+                );
+                await delay(Duration.millis(30));
+                child.stdout(second.slice(9));
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                child.stdout(
+                  line({ type: 'record-done', copy: 'whole', events: 2, appDocuments: 0 }),
+                );
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-rec'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* h.untilEnded('session-acme-rec');
+        expect(finalsOf(h.sent, 'session-acme-rec')).toEqual([
+          { type: 'session.update', sessionId: 'session-acme-rec', status: 'stopped' },
+        ]);
+        const record = recordOf(h, 'session-acme-rec');
+        expect(record).toMatchObject({
+          threadId: 'session-acme-rec',
+          startedAt: RECORD_STARTED_AT,
+          events: [storedEvent(1), storedEvent(2)],
+          appDocuments: [],
+          cutOff: null,
+        });
+        expect(record.endedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+        // No record line is said to the cell as an update.
+        expect(h.sent.map((update) => update.status)).toEqual(['running', 'stopped']);
+        expect(h.sent.filter((update) => update.title !== undefined)).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("takes the runner's secrets out of the record's head, events and app documents, as out of every line", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                const head = recordHead(id);
+                child.stdout(line({ ...head, head: { ...head.head, note: GIT_TOKEN } }));
+                child.stdout(
+                  line({
+                    type: 'record-event',
+                    event: {
+                      n: 1,
+                      output: `GIT_TOKEN=${GIT_TOKEN} ${encodeURIComponent(ANTHROPIC_KEY)}`,
+                    },
+                  }),
+                );
+                child.stdout(
+                  line({
+                    type: 'record-app-document',
+                    document: {
+                      attachmentId: `doc-${OPENAI_KEY}`,
+                      sha256: 'b'.repeat(64),
+                      bytes: 10,
+                    },
+                  }),
+                );
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                child.stdout(
+                  line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 1 }),
+                );
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-leak'));
+        yield* h.untilEnded('session-acme-leak');
+        expect(recordOf(h, 'session-acme-leak')).toMatchObject({
+          events: [{ n: 1, output: 'GIT_TOKEN=[redacted] [redacted]' }],
+          appDocuments: [{ attachmentId: 'doc-[redacted]' }],
+          cutOff: null,
+        });
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("never lets a session's line reach another's record: a head naming another session's thread ends its own copy, logged, and leaves the other's whole", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                const own = id === 'session-acme-own';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                // The agent in the second sandbox prints a head naming the first one's thread.
+                child.stdout(line(recordHead('session-acme-own')));
+                child.stdout(line({ type: 'record-event', event: storedEvent(own ? 1 : 666) }));
+                if (own) await delay(Duration.millis(200));
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                child.stdout(
+                  line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }),
+                );
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-own'));
+        yield* h.sessions.start(startOf('session-acme-agent'));
+        yield* h.untilEnded('session-acme-agent');
+        yield* h.untilEnded('session-acme-own');
+        expect(
+          h.recorded().filter((message) => message.sessionId === 'session-acme-agent'),
+        ).toEqual([]);
+        expect(recordOf(h, 'session-acme-own')).toMatchObject({
+          threadId: 'session-acme-own',
+          events: [storedEvent(1)],
+          cutOff: null,
+        });
+        expect(h.logged).toContainEqual(
+          expect.stringMatching(
+            /^session session-acme-agent: its record's copy is dropped: its record\.batch 0 is not one the cell reads \(.*threadId/,
+          ),
+        );
+      }),
+    ));
+
+  it("seals unfinished a record whose host ended without its last word, and seals it on the runner's stop before stopAll returns", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                if (id === 'session-acme-crash') return 1;
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-crash'));
+        yield* h.untilEnded('session-acme-crash');
+        expect(finalsOf(h.sent, 'session-acme-crash')).toMatchObject([{ status: 'failed' }]);
+        expect(recordOf(h, 'session-acme-crash')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: 'unfinished',
+        });
+        yield* h.sessions.start(startOf('session-acme-stopping'));
+        yield* untilRecorded(h, 'session-acme-stopping');
+        yield* h.sessions.stopAll;
+        expect(recordOf(h, 'session-acme-stopping')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: 'unfinished',
+        });
       }),
     ));
 });

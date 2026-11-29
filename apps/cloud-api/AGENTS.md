@@ -1771,7 +1771,21 @@ calls this side of the socket the cell.
   unanswered, and the socket stays open: a message the reader refuses names no
   session the app can trust. A record's `record.batch` and `record.seal` go to
   `receiveRecordMessage`, and its answer back on the socket they came on
-  (below, "An ended session's record").
+  (below, "An ended session's record"). At most `RUNNER_QUEUED_MAX_BYTES`
+  (48 MiB) of the runner's frames wait to be handled, counted as they came,
+  before they are parsed, across all its sockets (the secret admits one
+  runner, so every socket is its): a socket that closes leaves its frames in
+  the queue, still counted, while the runner's next socket sends what was not
+  answered again. The frame that would pass it closes the socket it came on
+  with `RUNNER_SOCKET_CLOSE.backlogged` (4001), logged, and nothing that socket
+  sends after is read, while what was queued before is handled as ever. The cap
+  is three times the 16 MiB a runner keeps of its records out unanswered on a
+  connection (`RECORD_IN_FLIGHT_MAX_BYTES`, `packages/runner/AGENTS.md`,
+  "Copying a session's record out"), and the two move together: room for a
+  window still waiting, the one message a round a runner probes with while its
+  answers are overdue, and the next window after a reconnect while the last
+  one's frames still wait. So an honest one never reaches it; one that does
+  dials again and sends what was not answered.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they

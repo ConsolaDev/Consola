@@ -7,6 +7,7 @@
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_SUMMARY_MAX,
+  CONVERSATION_RECORD_LINE_MAX_BYTES,
   HARNESSES,
   isRepository,
   REDACTED,
@@ -173,20 +174,114 @@ export function cellUrlProblem(cellUrl: string): string | null {
   return `--cell-url must use wss: (or ws: to this machine's loopback), not ${url.protocol}`;
 }
 
-/** The longest line a sandbox may print that the runner reads; a longer one is dropped whole. */
-export const MAX_LINE_LENGTH = 64 * 1024;
+/**
+ * How many bytes `text` takes in UTF-8, as a pipe or a socket carries it. A lone surrogate counts
+ * as the three bytes of U+FFFD, which an encoder writes in its place.
+ */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x8_00) {
+      bytes += 2;
+    } else if (code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc_00 && next <= 0xdf_ff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's frame limit less
+ * 64 KiB), since each of a record's events comes in a line of its own.
+ */
+export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
+
+/** The longest line of any other kind the runner reads (a title, a status, `ready`…): 64 KiB. */
+export const MAX_OTHER_LINE_BYTES = 64 * 1024;
+
+/**
+ * How a record line starts, as the host writes one (`JSON.stringify` of an object whose first key
+ * is `type`): only a line that starts so is read up to `MAX_LINE_BYTES`.
+ */
+export const RECORD_LINE_START = '{"type":"record-';
 
 /**
  * Turns a command's stdout, which arrives in chunks of any size, into its lines: a line split
  * across chunks is joined, and a chunk holding several is split. A line is handed on once its
  * newline arrives, without it (or a carriage return before it); empty lines are dropped, and so
- * is a line longer than `MAX_LINE_LENGTH`, up to its end, so a sandbox printing without newlines
- * cannot fill the runner's memory.
+ * is a line longer than it may be, up to its end, so a sandbox printing without newlines cannot
+ * fill the runner's memory: a record line (one that starts `RECORD_LINE_START`) up to
+ * `recordMaxBytes` (`MAX_LINE_BYTES`), any other up to `otherMaxBytes` (`MAX_OTHER_LINE_BYTES`). A
+ * line is measured in bytes of UTF-8, as the pipe carries it and the host counts what it prints,
+ * never in UTF-16 code units, which count a character of three bytes as one.
+ *
+ * Each chunk costs its own length, however long the line grows: the line's pieces are kept apart
+ * and joined once, at its newline, and its kind is decided once, by its first
+ * `RECORD_LINE_START.length` characters, and kept until then. A string grown chunk by chunk and
+ * read again at each one would be copied whole every time, and a record line of megabytes read in
+ * small chunks would hold the runner (and every session's pong) for seconds.
  */
 export class HostLineBuffer {
-  private partial = '';
+  private readonly recordMaxBytes: number;
+  private readonly otherMaxBytes: number;
+  /** The line read so far, in the pieces it came in. */
+  private pieces: string[] = [];
+  /** The line's length so far, in bytes of UTF-8. */
+  private partialBytes = 0;
+  /** The line's first characters, until there are `RECORD_LINE_START.length` of them. */
+  private start = '';
+  /** The most the line may take, once its start has decided its kind; null until then. */
+  private max: number | null = null;
   /** Dropping a line that grew too long, until its newline. */
   private skipping = false;
+
+  constructor(limits: { readonly recordMaxBytes?: number; readonly otherMaxBytes?: number } = {}) {
+    this.recordMaxBytes = limits.recordMaxBytes ?? MAX_LINE_BYTES;
+    this.otherMaxBytes = limits.otherMaxBytes ?? MAX_OTHER_LINE_BYTES;
+  }
+
+  /**
+   * The most a line that starts with `start` may take: a record line's, or any other's. A start
+   * still shorter than `RECORD_LINE_START` that could become one is given the record line's, for
+   * now: so short a line is far under either.
+   */
+  private maxFor(start: string): number {
+    const maybeRecord =
+      start.length < RECORD_LINE_START.length
+        ? RECORD_LINE_START.startsWith(start)
+        : start.startsWith(RECORD_LINE_START);
+    return maybeRecord ? this.recordMaxBytes : this.otherMaxBytes;
+  }
+
+  /** Adds `piece` to the line, and decides its kind once its start has come. */
+  private add(piece: string): void {
+    if (piece === '') return;
+    this.pieces.push(piece);
+    this.partialBytes += utf8Length(piece);
+    if (this.max === null) {
+      this.start += piece.slice(0, RECORD_LINE_START.length - this.start.length);
+      if (this.start.length === RECORD_LINE_START.length) this.max = this.maxFor(this.start);
+    }
+  }
+
+  private reset(): void {
+    this.pieces = [];
+    this.partialBytes = 0;
+    this.start = '';
+    this.max = null;
+  }
 
   push(chunk: string): string[] {
     const lines: string[] = [];
@@ -200,14 +295,20 @@ export class HostLineBuffer {
         this.skipping = false;
         continue;
       }
-      const line = `${this.partial}${piece}`.replace(/\r$/, '');
-      this.partial = '';
-      if (line.length <= MAX_LINE_LENGTH && line.trim() !== '') lines.push(line);
+      this.add(piece);
+      const joined = this.pieces.join('');
+      const joinedBytes = this.partialBytes;
+      const max = this.max ?? this.maxFor(this.start);
+      this.reset();
+      const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
+      const bytes = line === joined ? joinedBytes : joinedBytes - 1;
+      if (bytes <= max && line.trim() !== '') lines.push(line);
     }
     if (!this.skipping) {
-      this.partial += rest;
-      if (this.partial.length > MAX_LINE_LENGTH) {
-        this.partial = '';
+      this.add(rest);
+      // One byte over: the carriage return a line may end in before its newline is not its own.
+      if (this.partialBytes > (this.max ?? this.maxFor(this.start)) + 1) {
+        this.reset();
         this.skipping = true;
       }
     }
@@ -219,8 +320,9 @@ export class HostLineBuffer {
  * What one stdout line tells the cell: a `title` its title, an `agent-run` the run's report, the
  * start script's `clone-failed` a failure with its message. Nothing for `status` and `dev-pass`
  * (the cell keeps neither), the host's `exit` (the end is told when the sandbox's command ends,
- * `updateForExit`), or a line it cannot read. `ready` is answered by the runner once it has
- * exposed the port the line names.
+ * `updateForExit`), the record's lines (copied out in batches instead, `recordCopies.ts`), or a
+ * line it cannot read. `ready` is answered by the runner once it has exposed the port the line
+ * names.
  */
 export function updateForLine(sessionId: string, text: string): SessionUpdate | null {
   const read = readSessionLine(text);
@@ -322,6 +424,54 @@ const replaceForms = (text: string, forms: readonly string[]): string => {
  */
 export function scrubSecrets(text: string, secrets: readonly string[]): string {
   return replaceForms(text, secretForms(secrets));
+}
+
+/**
+ * Takes the secrets out of a JSON value a sandbox printed (a record's head, an event, an app
+ * document's entry): out of every string in it, and every key, as `scrubSecrets` takes them out of
+ * text, each made `REDACTED`. It works on the value, never on its JSON text, so what it gives back
+ * is the same JSON with `REDACTED` where a secret was, however a string escaped the secret. Its
+ * forms are worked out once, for every value it scrubs.
+ */
+export class JsonScrubber {
+  private readonly forms: readonly string[];
+  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
+  private readonly inJson: readonly string[];
+
+  constructor(secrets: readonly string[]) {
+    this.forms = secretForms(secrets);
+    this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  }
+
+  /**
+   * Whether `json`, a value's JSON as `JSON.stringify` writes it, may hold a secret: a form, as it
+   * is or escaped, occurs in it. One that holds none needs no scrubbing.
+   */
+  mayHold(json: string): boolean {
+    return (
+      this.forms.some((form) => json.includes(form)) ||
+      this.inJson.some((form) => json.includes(form))
+    );
+  }
+
+  /**
+   * `value` with every secret taken out of its strings and keys; numbers, booleans and null as
+   * they are. Throws on a value nested too deep to walk, as `JSON.stringify` does.
+   */
+  scrub(value: unknown): unknown {
+    if (typeof value === 'string') return replaceForms(value, this.forms);
+    if (Array.isArray(value)) return value.map((item) => this.scrub(item));
+    if (value !== null && typeof value === 'object') {
+      // `Object.fromEntries` makes each key an own property, `__proto__` included.
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          replaceForms(key, this.forms),
+          this.scrub(item),
+        ]),
+      );
+    }
+    return value;
+  }
 }
 
 /** `text` with the start of a secret it ends in (`SECRET_FRAGMENT_MIN` or more) redacted. */
