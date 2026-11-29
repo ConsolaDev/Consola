@@ -130,7 +130,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `@consola/harness-claude/testing`'s `ClaudeReplayMcp`, with the CLI's
   session held open after the turn (`holdOpen`), as a live CLI waits, so the
   app's calls find it running. `replaySession.ts` reads the server from the
-  file `CONSOLA_TEST_MCP_APP` names, and takes the session's state folder from
+  file `CONSOLA_TEST_MCP_APP` names (or, for that fixture with no file, takes
+  `replayScrapeApp()`, the stand-in whose scrape declares a policy, as a local
+  sandbox's host is handed none of the test's variables:
+  `@consola/cloud-session-e2e`'s MCP app case), and takes the session's state folder from
   `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
   `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
   `@consola/conversation-ui`'s browser tests (`src/testing/hostSession.ts`)
@@ -402,6 +405,7 @@ type ThreadHandle = {
   commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
   turnItem(itemId: TurnItemId): Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>; // read whole
+  appDocument(attachmentId: string): Effect<Uint8Array | null>; // an MCP app's saved document
   server: ThreadServerView; // what the server-config and provider RPCs read
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
@@ -464,6 +468,11 @@ type ThreadServerView = {
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
   hands the app.
+- `appDocument(attachmentId)` is an MCP app's document as the orchestration
+  saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
+  found as its attachment store finds one, `resolveAttachmentPathById`): its
+  bytes, or null when none is saved under that id. The session's record
+  carries it ("The record", below).
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
   `snapshot()` current (t3's `streamStoredEvents`, which runs as long as the
   orchestration does) ends or fails: from then on the snapshot, and the status
@@ -1106,7 +1115,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
   as its report changes ("Agent runs"); and the session's record, `record-head`,
-  `record-event` lines and `record-done` ("The record", below). What the runner
+  `record-event` lines (each saved MCP app document's `record-app-document` and
+  `record-app-document-chunk` lines among them) and `record-done` ("The
+  record", below). What the runner
   makes of each line is
   `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
@@ -1142,9 +1153,28 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   exit, the printer's scope finalizer for a signal or a failure, which runs
   before the thread closes), it prints what the thread stored up to
   `snapshotSequence()` then, within `RECORD_CATCH_UP` (5 s), then `record-done`
-  with the copy and how many event lines it printed (`appDocuments` 0 until
-  42.46, CON-214), and nothing of the record after it. A head is printed with
-  the first event, so a host that stops before one prints no record at all.
+  with the copy and how many event and document lines it printed, and nothing
+  of the record after it. A head is printed with the first event, so a host
+  that stops before one prints no record at all.
+  - **Its MCP app documents** (42.46, CON-214). After the first event whose
+    tool item names an app (`turn-item.updated` of a `dynamic_tool` whose
+    output names one, `mcpAppFromToolItem`), the printer reads the document
+    the orchestration saved (`ThreadHandle.appDocument`) and prints its entry
+    (`record-app-document`: the attachment id, the SHA-256 and length of its
+    bytes, the policy the tool declared, read as the record's reader reads an
+    entry, or not printed at all), then its text in chunks
+    (`record-app-document-chunk`, `appDocumentChunks`: at most 512 KiB of
+    UTF-8 each, cut where a character starts), unless an entry before it
+    printed the same bytes. What fits is `admitAppDocument`'s
+    (`session/core/recordCopy.ts`): the documents' chunk lines may take half
+    the record's cap together (`APP_DOCUMENTS_MAX_BYTES`, 16 MiB), so they
+    never crowd out the conversation's events, and a document never stops the
+    copy. One whose bytes do not fit, or are not UTF-8, has its entry printed
+    alone (a warning on stderr says so), and the cell leaves it out of the
+    record and names it, so its tool shows as a plain row, never silently. A
+    document that is not saved (its tool's row names an id with no file) is
+    logged and printed not at all. Its lines are printed with the event's,
+    uninterruptibly.
   - **It never holds up a turn.** The events come from t3's bounded
     subscription (`streamStoredEventsFrom`): t3 publishes to an unbounded hub
     and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
@@ -1251,7 +1281,15 @@ idle exit's `exit` line, seals whole to the turn the session showed.
 `tool_call_denied_write` replay: sealed, it folds to what a client watching from
 the start folded; what is stored when it starts; `too-large` at either cap;
 `fell-behind` for a subscription that fails and for a catch-up that runs out;
-and no record for a thread with no event.
+and no record for a thread with no event. Over the MCP app replay
+(`withAppReplay`), a document past a chunk's 512 KiB, with characters of
+every UTF-8 length at the cuts, is printed after the event that names it and
+kept by the seal as the cell keeps it (`sealedPrintedRecord` gathers and
+checks the chunks as the cell does), byte for byte what the orchestration
+saved, its policy with it, and the stored conversation's tool row names it;
+and one whose bytes do not fit (`appDocumentsMaxBytes: 0`) is its entry alone,
+left out and named, the record still whole. `session/core/recordCopy.test.ts`
+holds `admitAppDocument`'s rules.
 
 ## Agent runs
 

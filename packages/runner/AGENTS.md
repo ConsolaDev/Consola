@@ -409,15 +409,25 @@ and log), the clock and the sends `adapters/recordCopies.ts`
 runner's life).
 
 - **Each stream is its own session's.** `sandboxSessions.ts` hands a record line
-  (`record-head`, `record-event`, `record-app-document`, `record-done`,
-  `isRecordLine`) to the copy of the session whose sandbox printed it, keyed by
-  that session's id, never by anything the line says. Nothing a line carries
+  (`record-head`, `record-event`, `record-app-document`,
+  `record-app-document-chunk`, `record-done`, `isRecordLine`) to the copy of the
+  session whose sandbox printed it, keyed by that session's id, never by
+  anything the line says. Nothing a line carries
   is read for what it means: the events and documents go on as they came.
 - **Scrubbed first.** What a line carries (the head, an event, a document's
   entry) has every secret the runner holds taken out of its strings and keys
   (`JsonScrubber`, the value scrubbed, never its JSON text, so the JSON stays
   whole), and is measured after the scrub. The agent can print a token into
   its conversation, and the record is kept by the cell for good.
+- **A document's chunks are never changed** (42.46, CON-214): the cell checks a
+  document's bytes against its hash, so a scrub would only spoil them. A chunk
+  that holds a secret, alone or joined to the end of the chunk before it of
+  the same bytes (`chunkTails`, as long as a secret's longest form,
+  `JsonScrubber.reach`, so one cut across two chunks is seen), is left out and
+  logged, and so is one that fits in no batch; neither cuts the copy, and the
+  cell, finding that document's bytes not whole, leaves it out and names it.
+  A batch carries its chunks in `appDocumentChunks`, after its documents, and
+  only when it has some. Chunks are not counted in `taken`.
 - **Batches.** The head starts the copy; each event and document joins the
   next batch, and a batch goes `RECORD_BATCH_WAIT_MS` (1 s) after its first
   line, or at once when the next would not fit beside it. Batch 0 carries the

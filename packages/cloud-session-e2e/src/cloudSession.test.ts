@@ -20,7 +20,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import type { JsonWebKey } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,6 +37,7 @@ import {
   readCalls,
   writeFakeClis,
 } from '@consola/host/src/testing/machine.ts';
+import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
 import { loadReplay, REPLAY_TITLE } from '@consola/host/src/testing/replay.ts';
 import {
   RUNNER_SECRET_VARIABLES,
@@ -49,6 +50,7 @@ import {
   standInRecordEvents,
 } from '@consola/runner/src/testing/standInRecord.ts';
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import {
   Connectivity,
   ConnectionTransientError,
@@ -105,6 +107,18 @@ const REPLAY_SESSION_HOST = [
   'simple',
   'full-access',
 ];
+/**
+ * The same, its Claude replaying t3's `claude_mcp_tool_presentation` fixture, whose scrape is
+ * drawn as an MCP app from the stand-in server `replayScrapeApp` holds (`@consola/host`'s
+ * `testing/mcpAppReplay.ts`, which `replaySession.ts` takes for that fixture).
+ */
+const REPLAY_APP_SESSION_HOST = [
+  REPLAY_SESSION_HOST[0] ?? '',
+  MCP_APP_REPLAY_FIXTURE,
+  'full-access',
+];
+/** The policy the stand-in's scrape declares, which travels with its document. */
+const SCRAPE_POLICY = { connectDomains: ['https://catalog-portal.sprocket.test'] };
 /** The session gateway as `pnpm --filter @consola/session-gateway build` writes it. */
 const GATEWAY_MAIN = join(
   dirname(resolve('@consola/session-gateway/package.json')),
@@ -1078,6 +1092,130 @@ describe("a cloud session's record", () => {
  * name to loopback, and so does the resolver of most systems (macOS's, systemd-resolved's), with
  * no DNS. Where it does not, the gateway's case cannot run, and says so.
  */
+describe("a cloud session's MCP app", () => {
+  it(
+    'is drawn from its stored record once the session ends, its document served from the copy the runner carried out, to the gateway alone',
+    async () => {
+      // This case's sandboxes replay a session whose tool is an MCP app.
+      const before = current().runner;
+      before.child.kill('SIGTERM');
+      expect(await before.exited).toEqual({ code: 0, signal: null });
+      const { machine: on, app } = current();
+      const runner = startRunner(on, app, REPLAY_APP_SESSION_HOST);
+      cloud = { ...current(), runner };
+      await untilRunnerConnected(runner);
+
+      const { id } = await startSession();
+      const running = await sessionOnceNot(id, 'starting');
+      expect(running).toMatchObject({ status: 'running', error: null });
+      const hostUrl = String(running.hostUrl);
+      const sandbox = sandboxProcesses();
+      const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
+      expect(issued.status).toBe(200);
+
+      const client = clientSeen();
+      const threadId = ThreadId.make(id);
+      const ended = await Effect.runPromise(
+        Effect.gen(function* () {
+          const conversation = yield* openLiveConversation(threadId, {
+            source: recordFromApp(id),
+            interval: '500 millis',
+          });
+          yield* stateWhere(conversation, 'the conversation to follow its host', (state) => {
+            return state.thread === 'live';
+          });
+          const { variant, text } = yield* loadReplay(MCP_APP_REPLAY_FIXTURE);
+          yield* conversation.command(
+            startThreadTurn({
+              threadId,
+              message: {
+                messageId: MessageId.make(`message:${threadId}:1`),
+                role: 'user',
+                text,
+                attachments: [],
+              },
+              modelSelection: variant.modelSelection,
+              titleSeed: text,
+            }),
+          );
+          yield* stateWhere(conversation, 'the run to complete', (state) => {
+            const runs = state.stream.projection?.runs ?? [];
+            return runs.length > 0 && runs.every((run) => run.status === 'completed');
+          });
+          yield* settled(conversation);
+          const stopped = yield* Effect.promise(() =>
+            askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`),
+          );
+          expect(stopped.status).toBe(202);
+          yield* conversation.ended;
+          // The record, with the app's document beside it, once the runner has sealed it.
+          return yield* stateWhere(conversation, 'the sealed record', (state) => {
+            const { record } = state;
+            if (record.kind === 'not-read') return false;
+            if (record.kind !== 'waiting' || record.error !== null) return true;
+            return record.answer !== null && record.answer !== 'copying';
+          });
+        }).pipe(
+          Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
+          Effect.scoped,
+        ),
+      );
+      expect(ended).toMatchObject({
+        phase: 'stored',
+        projectionFrom: 'record',
+        record: { kind: 'sealed', sealedBy: 'runner', cutOff: null, droppedAppDocuments: [] },
+      });
+      if (ended.record.kind !== 'sealed') throw new Error('the record is not sealed');
+      // The record names the app's document, with its hash and the policy the tool declared,
+      // and the stored conversation's tool row names it: the page draws the app from the record.
+      const [document] = ended.record.appDocuments;
+      if (document === undefined) throw new Error('the record names no app document');
+      expect(ended.record.appDocuments).toHaveLength(1);
+      expect(document.csp).toEqual(SCRAPE_POLICY);
+      expect(JSON.stringify(ended.stream.projection?.turnItems)).toContain(document.attachmentId);
+      await noneAlive(sandbox, "the sandbox's processes to end");
+
+      // The app serves the document it keeps beside the record, the copy the runner carried out,
+      // to the session gateway alone (`GATEWAY_SECRET`, once the app has a gateway).
+      await restartApp({ port: await freePort() });
+      const documentOf = (headers: Record<string, string>) =>
+        fetch(
+          `${current().app.url}/api/gateway/sessions/${id}/app-documents/${document.attachmentId}`,
+          { headers },
+        );
+      expect((await documentOf({})).status).toBe(401);
+      const served = await documentOf({ authorization: `Bearer ${GATEWAY_SECRET}` });
+      expect(served.status).toBe(200);
+      const saved = (await served.json()) as {
+        readonly attachmentId: string;
+        readonly sha256: string;
+        readonly bytes: number;
+        readonly csp?: typeof SCRAPE_POLICY;
+        readonly text: string;
+      };
+      expect(saved).toMatchObject({
+        attachmentId: document.attachmentId,
+        sha256: document.sha256,
+        bytes: document.bytes,
+        csp: SCRAPE_POLICY,
+      });
+      // It is the document its entry names, as the gateway checks before it serves it.
+      expect(createHash('sha256').update(saved.text, 'utf8').digest('hex')).toBe(document.sha256);
+      expect(Buffer.byteLength(saved.text, 'utf8')).toBe(document.bytes);
+      expect(saved.text).toContain('Sprocket scrape');
+      // And what a frame draws: the document answered with the bridge's bootstraps and the tool's
+      // policy (`mcpAppDocumentResponse`, as every server of saved documents answers one).
+      const drawn = mcpAppDocumentResponse({ html: saved.text, csp: saved.csp });
+      expect(drawn.headers['Content-Security-Policy']).toContain(
+        'https://catalog-portal.sprocket.test',
+      );
+      expect(drawn.body).toContain('Sprocket scrape');
+      expectNothingSecretPrinted([issued.body.pass, ...client.passes], client);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
 const LOCALHOST_RESOLVES = await lookup('probe.sessions.localhost').then(
   ({ address }) => address === '127.0.0.1' || address === '::1',
   () => false,

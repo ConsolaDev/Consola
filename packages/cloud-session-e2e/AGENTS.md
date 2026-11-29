@@ -106,6 +106,21 @@ a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
 (`packages/runner/AGENTS.md`, "A ready host finishes first").
 
+The MCP app's case (42.46, CON-214) starts the runner again with its
+sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
+host (`REPLAY_APP_SESSION_HOST`; `replaySession.ts` takes the stand-in server
+`replayScrapeApp` holds for that fixture, since a local sandbox gets none of
+the test's variables), whose scrape is an MCP app with a declared policy. The
+person's client sends the fixture's message, follows the turn to its end,
+stops the session and reads it back from its record: sealed by the runner,
+whole, no document left out, its one app document named with its hash and the
+scrape's policy, and the stored conversation's tool row naming it. Then the app
+restarts with a gateway configured, and its gateway route
+(`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`) refuses
+a caller with no secret and answers the gateway's: the copy the runner carried
+out, whose SHA-256 and length are its entry's, which `mcpAppDocumentResponse`
+answers with the policy, as a frame draws it.
+
 The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on
 its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`
