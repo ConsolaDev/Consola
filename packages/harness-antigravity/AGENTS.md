@@ -178,8 +178,14 @@ pnpm --filter @consola/harness-antigravity typecheck   # effect-tsgo tsrs --noEm
 ```
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the lifted server and `client-runtime`, which depend on it, so CI's
-`vendor` job runs too. Biome, Oxlint and CodeQL skip the package, as they skip
+(`.github/scripts/ci-scope.mjs`, on Linux), and `pnpm test` runs it; a change to
+it affects the lifted server and `client-runtime`, which depend on it, so CI's
+`vendor` job runs too. On macOS one case fails in most runs,
+`AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs
+4 KiB pages…": the mock runtime aborts itself (`kill -ABRT`), and the
+validation sees the ACP session interrupted before it sees the process's exit
+and stderr, so the install reads as cancelled rather than failed. The code that
+races is t3's, unchanged (`acp-protocol`'s `_internal/stdio.ts` is byte for byte
+t3's `effect-acp`'s). Biome, Oxlint and CodeQL skip the package, as they skip
 `vendor/`, until 42.52 (CON-220) brings the forks under them (`biome.jsonc`,
 `oxlint.config.mts`, `.github/workflows/codeql.yml`).

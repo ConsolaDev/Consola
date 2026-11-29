@@ -25,7 +25,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import type { ServerProviderCompatibilityAdvisory } from "@consola/harness-core";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
+import * as Context from "effect/Context";
 import { bundledAntigravityAdvisory } from "../testing/bundledManifest.ts";
 import { type AntigravityCliReleaseAsset } from "./antigravityCliRelease.ts";
 
@@ -167,6 +169,17 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
           )
         : installationFs.makeTempDirectoryScoped(settings),
   });
+  // The host answers how a version rates, from t3's bundled manifest unless the case says
+  // otherwise; it lives as long as the case, as the installation does.
+  const host = Context.get(
+    yield* Layer.build(
+      TestProviderHost.layer({
+        compatibility: (_driver, version) =>
+          options.compatibility?.(version) ?? Effect.succeed(bundledAntigravityAdvisory(version)),
+      }),
+    ),
+    ProviderHost.ProviderHost,
+  );
   const installation = yield* AntigravityInstallation.makeAntigravityInstallation({
     baseDir,
     ...(options.native ? {} : { releaseAsset: asset }),
@@ -189,12 +202,7 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
     Effect.provideService(HostProcess.Platform, platform),
     Effect.provideService(HostProcess.Architecture, arch),
     Effect.provideService(HostProcess.Environment, { PATH: options.path ?? "" }),
-    Effect.provide(
-      TestProviderHost.layer({
-        compatibility: (_driver, version) =>
-          options.compatibility?.(version) ?? Effect.succeed(bundledAntigravityAdvisory(version)),
-      }),
-    ),
+    Effect.provideService(ProviderHost.ProviderHost, host),
     Effect.provideService(
       HttpClient.HttpClient,
       HttpClient.make((request) =>
