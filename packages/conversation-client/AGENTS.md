@@ -46,7 +46,8 @@ There is no root export; import the narrowest subpath, as in t3.
   driver (`HostConnection.layerWebSocket`, below), the address rules
   (`readHostAddress`, `isLoopbackHost`), the pass's provider type and timing
   (`PassProvider`, `passLifetimeMs`, `renewalTimeMs`,
-  `RENEW_BEFORE_EXPIRY_MS`), `Connectivity` and `Wakeups` with layers for an
+  `RENEW_BEFORE_EXPIRY_MS`, `RENEW_NO_SOONER_THAN_MS` and the renewal's retry
+  waits), `Connectivity` and `Wakeups` with layers for an
   app that reports neither (`layerUnknown`, `layerNone`), and the connection's
   errors.
 - `./authorization`: the host's routes before the socket (its descriptor, a
@@ -126,13 +127,24 @@ case, `gateway: true`) or a sandbox's own:
   `exp - iat` (both the signer's clock, so a page whose clock is off renews on
   time), counted from when the provider answered: `RENEW_BEFORE_EXPIRY_MS` (30
   s) before it runs out, or a quarter of its life for a pass under two
-  minutes. Once the new pass is in hand the lease's `renewed` ends, and the
+  minutes, but never sooner than `RENEW_NO_SOONER_THAN_MS` (5 s) after its
+  session opened, so a provider of one-second passes cannot make the client
+  reconnect as fast as a connection completes (such a pass runs out first, and
+  the host's close is a lost session, retried with backoff). A renewal the
+  provider fails, or answers with the same pass, is tried again after 1, 2, 4
+  and then every 8 seconds while a try lands `RENEWAL_STOPS_BEFORE_EXPIRY_MS`
+  (3 s) before the pass runs out, so one blip is not a dropped socket. Once
+  the new pass is in hand the lease's `renewed` ends, and the
   supervisor replaces the session with one opened on it, as it replaces a
   silent socket (at once, no failure, the retry ladder reset), before the host
   would close the old one at its pass's `exp` (`4401`); the thread follows on
-  from its last sequence. A renewal that fails (logged, with no pass) or hands
-  back the same pass leaves the socket to the host, and the reconnect asks
-  again. A pass whose `iat` and `exp` cannot be read is kept until refused.
+  from its last sequence. A renewal still failing when the tries run out
+  (logged once, with no pass) leaves the socket to the host, and the reconnect
+  asks again. A pass whose `iat` and `exp` cannot be read is kept until
+  refused. The swap closes the old socket before the new one opens: a command
+  in flight then that is not resent by its `commandId` fails, and the view
+  says `reconnecting` once per pass life (CON-194's notes hold the
+  follow-up).
 - **A refused ticket** (`401`) asks the provider once more, in the same
   attempt, and tries the ticket again with its answer; a second refusal, or the
   same pass handed back, is a blocked connection, which waits, with no attempt
@@ -143,7 +155,9 @@ case, `gateway: true`) or a sandbox's own:
   header. It is in no URL, log line, error, span attribute or storage; the
   ticket request runs with `authorization` among `Headers.CurrentRedactedNames`
   whatever the app's list says, so an app that traces request headers sees
-  `<redacted>`.
+  `<redacted>`, and a request that failed is never kept as an error's cause
+  (`RemoteEnvironmentAuthFetchError` keeps what went wrong beneath the HTTP
+  client, never its error, which holds the request and its headers).
 
 Neither the descriptor's label nor its id reaches Consola's sentences (both
 are the host's to choose): a sentence names the host by the target's label. A
@@ -412,12 +426,22 @@ that takes passes signed by a key the test makes (`startReplayHost`'s
 `passPublicKeyFile`, no `--dev`), reached at the gateway's address for the
 session (`http://<id>-<tag>.sessions.localhost:<port>`, so it runs only where
 `*.localhost` resolves to loopback, and says so otherwise) with a provider of
-eight-second passes; one thread is followed across three renewals with no
-failure or backoff, nothing lost or repeated, and no pass in either side's
-logs. `connection/host.test.ts` runs the driver under the supervisor against
-a fake host on the test clock: renewal timing, a refused ticket asked again
-once, parking, every refused address, and no pass in any error, log line or
-span (with an app that traces every header and redacts none).
+eight-second passes. The host paces the fixture's frames 1.5 s apart
+(`startReplayHost`'s `paceMs`, the replay entry's
+`CONSOLA_TEST_REPLAY_PACE_MS`), so the turn streams across a socket swap; one
+thread is followed across three renewals with no failure or backoff, every
+event once and in order (each state's items begin with the last one's, the
+sequence never goes back), the message and its answer applied once, and no
+pass in either side's logs. `connection/host.test.ts` runs the driver under
+the supervisor against a fake host on the test clock: renewal timing, a
+session replaced no more than every five seconds with one-second passes, a
+refused ticket asked again once, parking, every refused address, and no pass
+in any error, log line or span. That last case runs as an app that traces
+every header and redacts none (`Headers.CurrentRedactedNames` empty), renders
+everything in that scope, and also walks the objects the client hands out for
+the pass's raw text, so a leaked `Headers` or request is seen however it would
+render; dropping the ticket request's forced redaction, or keeping the HTTP
+client's error (which holds the request) as an error's cause, fails it.
 `state/conversation.test.ts` holds the
 switch's rule (a record that holds what was seen, or more, replaces it; one
 cut off shorter does not), and plays the
