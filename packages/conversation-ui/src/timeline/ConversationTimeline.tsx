@@ -1,0 +1,156 @@
+/**
+ * A conversation's timeline: every visible item of the thread's projection, drawn by its kind,
+ * in a list that draws only the rows near the view (`@tanstack/react-virtual`, each row measured
+ * as it draws), so a long conversation scrolls without drawing every row.
+ *
+ * It follows the end while the person is at the end: a new item, or an answer that grows as it
+ * streams, keeps the last line in view. Once the person scrolls up it stays where they are, and
+ * offers a way back to the latest. It opens at the end.
+ *
+ * It holds no connection. The app follows the thread with `conversation-client` (live, or folded
+ * from a stored record) and hands the projection in, with the thread's status.
+ */
+import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
+import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { type UIEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { ConversationViewContext, type ConversationViewSettings } from '../context.ts';
+import { TurnItemView } from '../items/TurnItemView.tsx';
+import { makeImagePolicy } from '../markdown/imagePolicy.ts';
+import { timelineRows } from './rows.ts';
+
+/** How near the end, in pixels, still counts as at the end. */
+export const FOLLOW_SLACK_PX = 48;
+/** A row's height before it is measured. */
+const ESTIMATED_ROW_PX = 88;
+/** Rows drawn beyond each edge of the view. */
+const OVERSCAN_ROWS = 6;
+
+export interface ConversationTimelineProps {
+  /** The thread as `conversation-client` holds it (`ConversationThreadState.stream.projection`). */
+  readonly projection: OrchestrationV2ThreadProjection | null;
+  /** Where the followed thread stands (`ConversationThreadState.status`); a stored record omits it. */
+  readonly status?: ConversationThreadStatus | undefined;
+  /** What the host said when it refused the thread (`ConversationThreadState.error`). */
+  readonly error?: string | null | undefined;
+  /**
+   * The origins images may load from (`https://assets.sprocket.test`). By default none: an image
+   * on any other origin is not fetched, and is drawn as a link naming its host.
+   */
+  readonly imageOrigins?: ReadonlyArray<string> | undefined;
+  /** A `data:` or `blob:` URL the app made for an attachment's preview (`ConversationViewSettings`). */
+  readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  readonly 'aria-label'?: string | undefined;
+}
+
+const STATUS_LINES: Partial<Record<ConversationThreadStatus, string>> = {
+  loading: 'Loading the conversation…',
+  reconnecting: 'Reconnecting…',
+};
+
+function atEnd(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
+}
+
+export function ConversationTimeline({
+  projection,
+  status,
+  error,
+  imageOrigins,
+  attachmentPreviewUrl,
+  'aria-label': ariaLabel = 'Conversation',
+}: ConversationTimelineProps) {
+  const rows = useMemo(() => timelineRows(projection), [projection]);
+  // Keyed by the list's contents, so a list made again on every render keeps its policy.
+  const originsKey = (imageOrigins ?? []).join('\n');
+  const imagePolicy = useMemo(
+    () => makeImagePolicy(originsKey === '' ? [] : originsKey.split('\n')),
+    [originsKey],
+  );
+  const settings = useMemo<ConversationViewSettings>(
+    () => ({ imagePolicy, attachmentPreviewUrl }),
+    [imagePolicy, attachmentPreviewUrl],
+  );
+
+  const scroller = useRef<HTMLDivElement>(null);
+  /** Whether the view keeps the end in sight as the conversation grows. */
+  const following = useRef(true);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ESTIMATED_ROW_PX,
+    overscan: OVERSCAN_ROWS,
+    getItemKey: (index) => rows[index]?.key ?? index,
+  });
+  const totalSize = virtualizer.getTotalSize();
+
+  const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const end = atEnd(event.currentTarget);
+    following.current = end;
+    setAwayFromEnd(!end);
+  }, []);
+
+  const toEnd = useCallback(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    following.current = true;
+    setAwayFromEnd(false);
+    element.scrollTop = element.scrollHeight;
+  }, []);
+
+  // After every change of what is drawn (a row added, a row measured taller), keep the end in
+  // sight if the view was following it.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null || !following.current) return;
+    element.scrollTop = element.scrollHeight;
+  }, [totalSize, rows]);
+
+  const line =
+    status === 'failed'
+      ? (error ?? 'The conversation could not be loaded.')
+      : status === undefined
+        ? undefined
+        : STATUS_LINES[status];
+  const empty = rows.length === 0 && projection !== null && status !== 'loading';
+
+  return (
+    <ConversationViewContext.Provider value={settings}>
+      <div className="consola-conversation cui-timeline-frame">
+        {line === undefined ? null : (
+          <div className="cui-timeline-status" data-status={status} role="status">
+            {line}
+          </div>
+        )}
+        <div aria-label={ariaLabel} className="cui-timeline" onScroll={onScroll} ref={scroller} role="log">
+          {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
+          <div className="cui-timeline-rows" style={{ height: totalSize }}>
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const row = rows[virtualRow.index];
+              if (row === undefined) return null;
+              return (
+                <div
+                  className="cui-timeline-row"
+                  data-index={virtualRow.index}
+                  key={virtualRow.key}
+                  ref={virtualizer.measureElement}
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                >
+                  <TurnItemView item={row.item} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {awayFromEnd ? (
+          <button className="cui-to-end" onClick={toEnd} type="button">
+            Jump to the latest
+          </button>
+        ) : null}
+      </div>
+    </ConversationViewContext.Provider>
+  );
+}

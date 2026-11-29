@@ -1,0 +1,99 @@
+// @effect-diagnostics nodeBuiltinImport:off - Vite loads its config in Node, before any Effect runtime.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite-plus';
+import { playwright } from 'vite-plus/test/browser-playwright';
+
+/** A one-pixel PNG, what the tests' image server answers every request with. */
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+
+let imageServer: Promise<number> | undefined;
+/** Every request the tests' image server answered, as `host path`. */
+const imageRequests: string[] = [];
+/** Every address the tests' page asked for, since `watchRequests` first saw it. */
+const pageRequests: string[] = [];
+const watchedPages = new WeakSet<object>();
+
+/** Starts, once, the image server the image tests load from: loopback, any path, one PNG. */
+const startImageServer = (): Promise<number> => {
+  imageServer ??= new Promise<number>((resolve, reject) => {
+    const server: Server = createServer((request, response) => {
+      imageRequests.push(`${request.headers.host ?? ''} ${request.url ?? ''}`);
+      response.writeHead(200, {
+        'content-type': 'image/png',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      });
+      response.end(PIXEL);
+    });
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+    server.unref();
+  });
+  return imageServer;
+};
+
+type RequestPage = { on(event: 'request', listener: (request: { url(): string }) => void): void };
+
+/**
+ * Vitest's browser mode: Playwright's Chromium, as `@consola/agent-ui` runs its browser tests.
+ * One object per project, as Vitest names a project's instances in place.
+ */
+const browser = () => ({
+  enabled: true,
+  headless: true,
+  provider: playwright(),
+  instances: [{ browser: 'chromium' as const }],
+  screenshotFailures: false,
+  commands: {
+    /** The tests' image server's port (`127.0.0.1`), started on the first ask. */
+    imageServerPort: () => startImageServer(),
+    /** What the image server answered so far, as `host path`. */
+    imageServerRequests: () => [...imageRequests],
+    /** Starts recording every address the page asks for (Playwright's `request` event). */
+    watchRequests: ({ page }: { page: RequestPage }) => {
+      if (watchedPages.has(page)) return;
+      watchedPages.add(page);
+      page.on('request', (request) => pageRequests.push(request.url()));
+    },
+    /** Every address `watchRequests` recorded. */
+    pageRequests: () => [...pageRequests],
+  },
+});
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: { dedupe: ['react', 'react-dom'] },
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.test.ts', 'build/**/*.test.ts'],
+          environment: 'node',
+          testTimeout: 120_000,
+        },
+      },
+      {
+        extends: true,
+        optimizeDeps: {
+          include: ['vite-plus/test/browser', 'react', 'react-dom', 'react-dom/client'],
+        },
+        test: {
+          name: 'browser',
+          include: ['src/**/*.browser.test.tsx'],
+          fileParallelism: false,
+          globalSetup: ['./src/testing/hostSession.ts'],
+          hookTimeout: 60_000,
+          testTimeout: 60_000,
+          browser: browser(),
+        },
+      },
+    ],
+  },
+});

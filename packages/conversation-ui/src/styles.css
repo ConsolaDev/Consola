@@ -1,0 +1,497 @@
+/*
+ * The conversation's look: Radix Themes' tokens, read from the page's own `<Theme>`, so it follows
+ * the app's accent, radius and light or dark appearance. Every rule is scoped to
+ * `.consola-conversation`, and no rule names an element outside it.
+ *
+ * Inside `.radix-themes` a theme of radius "none" makes `var(--radius-full)` 0px, so a pill here
+ * gives its radius literally.
+ */
+
+.consola-conversation {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--gray-12);
+  font-family: var(--default-font-family);
+  font-size: var(--font-size-2);
+  line-height: var(--line-height-2);
+}
+
+.consola-conversation .cui-timeline {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+
+.consola-conversation .cui-timeline-rows {
+  position: relative;
+  width: 100%;
+}
+
+.consola-conversation .cui-timeline-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: var(--space-2) var(--space-4);
+  box-sizing: border-box;
+}
+
+.consola-conversation .cui-timeline-status,
+.consola-conversation .cui-timeline-empty {
+  padding: var(--space-2) var(--space-4);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-timeline-status[data-status='failed'] {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-to-end {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--gray-a6);
+  border-radius: 9999px;
+  background: var(--color-panel-solid);
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-1);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-to-end:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+/* One item. */
+
+.consola-conversation .cui-item {
+  max-width: 48rem;
+  margin: 0 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-item-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.consola-conversation .cui-item-label {
+  font-weight: 500;
+}
+
+.consola-conversation .cui-item-detail,
+.consola-conversation .cui-muted {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-item-detail {
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-tone-work > .cui-item-header .cui-item-label,
+.consola-conversation .cui-tone-plain > .cui-item-header .cui-item-label {
+  color: var(--gray-11);
+  font-weight: 400;
+}
+
+.consola-conversation .cui-user-message {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 85%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-4);
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-streaming {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-top: var(--space-1);
+  border-radius: 9999px;
+  background: var(--accent-9);
+  animation: cui-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes cui-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consola-conversation .cui-streaming {
+    animation: none;
+  }
+}
+
+.consola-conversation .cui-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+  background: var(--color-panel-solid);
+}
+
+.consola-conversation .cui-notice {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-3);
+  background: var(--gray-a2);
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-notice[data-level='warning'] {
+  background: var(--amber-a3);
+  color: var(--amber-11);
+}
+
+.consola-conversation .cui-notice[data-level='error'] {
+  background: var(--red-a3);
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-unknown,
+.consola-conversation .cui-app-placeholder {
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--gray-a6);
+  border-radius: var(--radius-3);
+}
+
+.consola-conversation .cui-status {
+  border-radius: 9999px;
+}
+
+.consola-conversation .cui-disclosure {
+  margin-top: var(--space-1);
+}
+
+.consola-conversation .cui-disclosure > summary {
+  width: fit-content;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-disclosure > summary:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+  border-radius: var(--radius-1);
+}
+
+.consola-conversation .cui-disclosure-body {
+  margin-top: var(--space-2);
+}
+
+.consola-conversation .cui-pre {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  max-height: 24rem;
+  overflow: auto;
+  border-radius: var(--radius-2);
+  background: var(--gray-a2);
+  color: var(--gray-12);
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-cut {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-diff-add {
+  color: var(--green-11);
+  background: var(--green-a2);
+}
+
+.consola-conversation .cui-diff-remove {
+  color: var(--red-11);
+  background: var(--red-a2);
+}
+
+.consola-conversation .cui-diff-hunk,
+.consola-conversation .cui-diff-file {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-path {
+  font-family: var(--code-font-family);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-list {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.consola-conversation .cui-steps {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consola-conversation .cui-step {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.consola-conversation .cui-step[data-step-status='completed'] {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-step-mark {
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-args {
+  margin: 0;
+}
+
+.consola-conversation .cui-args dt {
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-args dd {
+  margin: 0 0 var(--space-2);
+}
+
+.consola-conversation .cui-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consola-conversation .cui-attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-2);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-attachment-preview {
+  max-width: 6rem;
+  max-height: 4rem;
+  border-radius: var(--radius-1);
+}
+
+/* Markdown, and the elements GitHub's allowlist lets through. */
+
+.consola-conversation .cui-markdown {
+  min-width: 0;
+}
+
+.consola-conversation .cui-markdown > :first-child {
+  margin-top: 0;
+}
+
+.consola-conversation .cui-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.consola-conversation .cui-markdown :is(p, ul, ol, blockquote, pre, table, details, hr) {
+  margin: 0 0 var(--space-3);
+}
+
+.consola-conversation .cui-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-4) 0 var(--space-2);
+  font-weight: 600;
+  line-height: var(--line-height-3);
+}
+
+.consola-conversation .cui-markdown h1 {
+  font-size: var(--font-size-5);
+}
+
+.consola-conversation .cui-markdown h2 {
+  font-size: var(--font-size-4);
+}
+
+.consola-conversation .cui-markdown h3 {
+  font-size: var(--font-size-3);
+}
+
+.consola-conversation .cui-markdown :is(h4, h5, h6) {
+  font-size: var(--font-size-2);
+}
+
+.consola-conversation .cui-markdown :is(ul, ol) {
+  padding-left: var(--space-5);
+}
+
+.consola-conversation .cui-markdown li + li {
+  margin-top: var(--space-1);
+}
+
+.consola-conversation .cui-markdown blockquote {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--gray-a6);
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-markdown code {
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius-1);
+  background: var(--gray-a3);
+  font-family: var(--code-font-family);
+  font-size: 0.9em;
+}
+
+.consola-conversation .cui-markdown pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-2);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-markdown pre code {
+  padding: 0;
+  background: none;
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--gray-a5);
+}
+
+.consola-conversation .cui-table-scroll {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+
+.consola-conversation .cui-markdown table {
+  margin: 0;
+  border-collapse: collapse;
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-markdown :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--gray-a5);
+  text-align: left;
+}
+
+.consola-conversation .cui-markdown th {
+  background: var(--gray-a2);
+  font-weight: 600;
+}
+
+.consola-conversation .cui-markdown details {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-2);
+}
+
+.consola-conversation .cui-markdown summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.consola-conversation .cui-markdown details[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.consola-conversation .cui-markdown kbd {
+  display: inline-block;
+  padding: 0 0.35em;
+  border: 1px solid var(--gray-a7);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-1);
+  background: var(--gray-a2);
+  font-family: var(--code-font-family);
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.consola-conversation .cui-markdown :is(sub, sup) {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.consola-conversation .cui-markdown :is(img, picture) {
+  max-width: 100%;
+  height: auto;
+}
+
+.consola-conversation .cui-markdown img {
+  border-radius: var(--radius-2);
+}
+
+.consola-conversation .cui-markdown input[type='checkbox'] {
+  margin: 0 0.4em 0 0;
+  vertical-align: middle;
+}
+
+.consola-conversation .cui-markdown :is(ins) {
+  text-decoration-color: var(--green-9);
+}
+
+.consola-conversation .cui-markdown :is(del) {
+  text-decoration-color: var(--red-9);
+}
+
+/* Links say where they go. */
+
+.consola-conversation :is(.cui-link, .cui-markdown a) {
+  color: var(--accent-11);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-a6);
+  text-underline-offset: 2px;
+}
+
+.consola-conversation :is(.cui-link, .cui-markdown a):hover {
+  text-decoration-color: currentColor;
+}
+
+.consola-conversation .cui-link-host {
+  margin-left: 0.35em;
+  color: var(--gray-11);
+  font-size: 0.85em;
+  text-decoration: none;
+}
+
+.consola-conversation .cui-link-host::before {
+  content: '(';
+}
+
+.consola-conversation .cui-link-host::after {
+  content: ')';
+}
+
+.consola-conversation .cui-blocked-image {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--gray-a7);
+  border-radius: var(--radius-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
