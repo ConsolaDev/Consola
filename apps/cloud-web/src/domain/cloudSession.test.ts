@@ -8,6 +8,7 @@ import {
   conversationSlackSource,
   dispatchedAgents,
   isAgentRun,
+  isPassVia,
   keepsShownOn,
   originFacts,
   listPollIntervalMs,
@@ -228,6 +229,14 @@ describe('the chat and its pass', () => {
       { mounted: true, renew: true, poll: 10_000 },
       { mounted: false, renew: false, poll: null },
     ]);
+  });
+
+  it('reads where a pass leads only as the API names it', () => {
+    expect(isPassVia('gateway')).toBe(true);
+    expect(isPassVia('host')).toBe(true);
+    for (const via of ['Gateway', 'sandbox', '', undefined, null, 1, '__proto__', 'toString']) {
+      expect(isPassVia(via)).toBe(false);
+    }
   });
 });
 

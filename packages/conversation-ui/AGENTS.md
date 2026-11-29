@@ -13,8 +13,8 @@ CON-197). The timeline draws every item of a thread from the projection
 `@consola/conversation-client` keeps, live or folded from a stored record; the
 composer sends the person's messages and answers, as the client's commands,
 through a runner the app hands in. Neither opens a connection of its own.
-Consola's own item kinds join it in 42.30 (CON-198), and an MCP app's frame in
-42.42 (CON-210). It replaces `@consola/agent-ui` (42.55, CON-223):
+Consola's own item kinds join it in 42.30 (CON-198). An MCP app is drawn in a
+frame of its own (42.42, CON-210, "MCP apps" below). It replaces `@consola/agent-ui` (42.55, CON-223):
 cloud-web mounts it in 42.31 and 42.32 (CON-199, CON-200), the desktop's
 renderer in 42.39 (CON-207).
 
@@ -124,8 +124,12 @@ label, a question's answer).
   view lands) draws as a plain row naming its kind and title
   (`UnknownItemView`), never as nothing.
 - **An MCP app** (a `dynamic_tool` item whose output names one,
-  `harness-core`'s `mcpAppFromToolItem`) draws as a placeholder row naming its
-  server and tool, with no frame, until 42.42 draws the app.
+  `harness-core`'s `mcpAppFromToolItem`) draws in a sandboxed frame when the
+  embedding app hands the view an `appHost` ("MCP apps" below); without one,
+  or when the app cannot be drawn, its tool is a plain tool row.
+- **An app's message** (a user message whose `context.app` names one) says it
+  was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
+  never as the person's own.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
@@ -294,6 +298,87 @@ still waits and whose runtime request is still pending).
   app's, which hands the model in as `modelSelection`), and steering a running
   turn.
 
+## MCP apps
+
+An MCP tool can point at a `ui://` document (the MCP Apps extension). Claude's
+and Codex's harnesses read it through the CLI's own MCP connection, the
+orchestration saves it with the tool's content security policy written in
+(`McpAppSnapshot`), and the view draws it where the tool's row would be
+(`apps/McpAppFrame.tsx`, `McpAppView`). An app is third-party HTML in
+Consola's window, and it can show text someone else wrote.
+
+```tsx
+<ConversationTimeline
+  projection={projection}
+  appHost={{
+    documentUrl: (app) => appDocumentAddressOf(sessionId, app.attachmentId),
+    run: (command) => runtime.runPromise(conversation.command(mcpAppCommand(command))),
+    pageOrigin: window.location.origin,
+    openLink: (url) => openApart(url),  // optional: without it, apps open no link
+  }}
+/>
+```
+
+- **Where the document comes from** is the embedding app's (`ConversationAppHost`,
+  `apps/appHost.ts`): desktop main's protocol (42.43, CON-211) or the session
+  gateway's app origin (42.45, CON-213), which answer every saved document with
+  `@consola/conversation/mcpApp`'s `mcpAppDocumentResponse` (the bridge's
+  bootstraps, the frame's sandbox and the tool's policy as headers). The view
+  draws only an absolute address on another origin than the page's and none of
+  the schemes that would hand the frame the page's own (`javascript:`,
+  `data:`, `blob:`, `about:`, `file:`: `appDocumentAddress`); anything else,
+  or no address, is the plain tool row.
+- **The frame** is `sandbox="allow-scripts allow-forms"`
+  (`MCP_APP_FRAME_SANDBOX`), never `allow-same-origin`: its document's origin
+  is opaque, so it reads none of the page's cookies, storage or DOM, and it
+  cannot navigate the page, open a popup or download. No permission is
+  delegated (`allow=""`), and the app is told it has none. It is drawn from
+  `src`, never `srcdoc`.
+- **Messages** go through `conversation-client`'s link and bridge
+  (`mcp-apps/document-link`, `mcp-apps`): a message counts only when its
+  `source` is the frame's own window, and only over the private port the
+  frame's first document handed over, which every answer goes over too; a
+  message over the bridge's 256 KiB is refused. The app is stopped once that
+  first document leaves its page: when it says so over its port as it goes
+  (its bootstrap's `pagehide`), when a second document loads, and when, after
+  any load, it does not answer within `DOCUMENT_CHECK_MS` (2 s), since it can
+  hold its own load open and leave before it, so that the only load is the
+  next document's.
+- **Requests are data.** The frame names each as `conversation-client`'s
+  `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
+  `update-model-context`, `send-message`, and `drawn-call`: the row that drew
+  the app read whole once its tool has ended, since the thread's projection
+  leaves the tool's result out, which the frame hands the app), imported as a
+  type, and the app's
+  runner runs it with `mcpAppCommand`, as the composer's commands run. The host
+  serves only an app of its session's thread, reaches only that app's own
+  server, and refuses tools hidden from it (`@consola/host`'s `AGENTS.md`).
+- **The person decides what writes.** A tool call asks `tool-info` first: one
+  the app may not call is refused unasked, one its server marks read-only
+  runs, and every other asks the person, naming the tool and showing its
+  arguments (`decideMcpAppToolCall`). A message the app asks to send asks too,
+  and is sent as the app's (`sendAppMessage`: `context.app`, queued, never a
+  command), which the model reads after a line naming the app, fenced in an
+  `<mcp_app_message>` block and quoted (`withMessageSenderNote`,
+  `quoteMcpAppText`), so the app's words can neither end the block nor pose as
+  Consola's note or the person's; so does a link (`openLink`). What the app
+  tells the model as context runs unasked: the host keeps it as the app's, and
+  every provider gets it after a line naming the app, quoted
+  (`mcpAppModelContextText`), inside the tag it wraps an app's context in.
+- **A question cannot be answered by a press the app timed** (clickjacking):
+  it is drawn over the frame, covering it whole, and the frame neither moves nor
+  resizes while it is open (a height the app asks for meanwhile is applied
+  once it is answered), so the timeline, which keeps to its end, never moves the
+  question under the pointer; the frame is `inert` while it is open; its yes stays disabled
+  for `ASK_ARMING_MS` (700 ms) once drawn and then takes only a press that
+  began on it, or the keyboard; one question at a time, another while one
+  waits refused, and none sooner than `ASK_COOLDOWN_MS` (a second) after the
+  last was answered.
+- **What it does not do yet**: full screen and other display modes (an app
+  stays inline), downloads (not offered), the host's style variables, and
+  keeping an app across a row the list stops drawing (scrolled far away, the
+  frame is dropped and drawn again when it comes back, reloading the app).
+
 ## The look
 
 `src/styles.css`, every rule scoped to `.consola-conversation` (the root the
@@ -398,7 +483,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   provider cannot take live is answered, a recovered question included).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
-  draws, an unknown kind is a plain row, an app is a placeholder; hostile HTML
+  draws, an unknown kind is a plain row, an app without an app host is a plain
+  tool row; hostile HTML
   (a `<script>`, an `onerror`, a `style`, an `<iframe>`, a form, a
   `javascript:` link, an embed) draws harmless and the allowlist's elements
   draw; links open apart and name the host they go to, a `#…`, relative or
@@ -413,6 +499,30 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   end, through a resize too; it is a list with a live region that summarises
   new items, and the keyboard lands on it from "Jump to the latest"; both
   appearances read; and a replayed fixture's conversation is drawn from a host.
+  MCP apps (`apps/McpAppFrame.browser.test.tsx`), served by the tests' server
+  of app documents (`testing/appDocuments.ts`, on loopback, answered with
+  `mcpAppDocumentResponse`) over a runner that records each command, each app
+  written to try something (`testing/apps.ts`): it reads none of the page's
+  cookies, storage or DOM, its origin is opaque, its fetch, popup and page
+  navigation go nowhere; another frame and the page posting as it (its own port
+  offered as a document's) run nothing; a tool it may not call is refused
+  unasked; a write asks with its arguments, runs only on yes, and a second
+  question while one waits is refused; a press it timed to its request, begun
+  before the question was armed, never answers it, and the frame does not move
+  when the question opens, nor resize while it is open (the height the app
+  asked for comes once it is answered); a message is sent as the app's and
+  drawn as the app's; a question sooner than the cool-down is refused; a
+  message over the bridge's cap is refused; an app that leaves its page is
+  stopped, after a second load, as it leaves (its document and the next both
+  holding their loads open, so only its notice can stop it), and with no
+  notice (the server leaves it out, `leaveNotice=off`) once the next document
+  has loaded and the first does not answer, while an app that stays is kept
+  past that check; and no
+  address, the page's own origin or a `data:` document is a plain row. A
+  replayed app (`apps/McpAppReplay.browser.test.tsx`): Claude's tool with a
+  `ui://` document is captured, saved, served from where it was saved, drawn,
+  and its read-only call goes through the host to its own server and back, a
+  tool hidden from it refused.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
@@ -443,7 +553,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   `openLiveConversation`, the test types the fixture's message into the
   composer and presses Enter, the composer's command runs through the
   conversation's `command` with `composerCommand`, and the timeline draws the
-  turn through to the answer, after which only Send is left.
+  turn through to the answer, after which only Send is left. A third replays
+  an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`: t3's
+  `claude_mcp_tool_presentation` fixture, the stand-in server `replayApp.ts`'
+  `REPLAY_APP`, in Node's program only, written to the file `CONSOLA_TEST_MCP_APP` names, its state
+  folder the setup's, `CONSOLA_TEST_STATE_DIR`), and is sent its fixture's
+  message; the tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
 - The browser project prebundles every dependency the page loads in one pass

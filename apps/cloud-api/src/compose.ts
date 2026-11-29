@@ -381,7 +381,9 @@ export async function composeApi(
           clock: systemClock,
           later,
           // A mention of the bot or a direct message to it, from someone who may talk to the
-          // factory, starts a request for its orchestrator.
+          // factory, starts a request for its orchestrator, or, in the thread of one still open,
+          // goes to that orchestrator as a follow-up, straight to its host (the cloud sessions'
+          // pass signer, hosts and session sealer).
           handle: async (installed, callback) => {
             await handleSlackEvent(
               {

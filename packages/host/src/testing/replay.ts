@@ -10,6 +10,7 @@ import type {
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { ClaudeReplayHarness } from '@consola/harness-claude/testing';
+import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
 import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
@@ -84,9 +85,10 @@ const hostClaudeDriver = hostDriverFor('claude');
 export const replayClaudeDriver = (
   transcript: ReplayTranscript,
   titleRequests: ModelSelection[] = [],
+  mcp?: ClaudeReplayMcp,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
-  create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests),
+  create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
 });
 
 /**
@@ -114,7 +116,7 @@ export const replayClaudeDriverPerInstance = (
   return {
     ...hostClaudeDriver,
     create: (input) =>
-      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), []),
+      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), [], undefined),
   };
 };
 
@@ -122,9 +124,15 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   created: Effect.Effect<ProviderInstance, E, R>,
   transcript: ReplayTranscript,
   titleRequests: ModelSelection[],
+  mcp: ClaudeReplayMcp | undefined,
 ) {
   const instance = yield* created;
-  const adapter = yield* ClaudeReplayHarness.makeAdapter(transcript).pipe(Effect.orDie);
+  // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
+  // the app's calls find it running.
+  const adapter = yield* ClaudeReplayHarness.makeAdapter(
+    transcript,
+    mcp === undefined ? undefined : { mcp, holdOpen: true },
+  ).pipe(Effect.orDie);
   return {
     ...instance,
     snapshot: {

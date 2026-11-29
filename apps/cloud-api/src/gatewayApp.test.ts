@@ -256,7 +256,7 @@ describe("a person's pages, with a gateway", () => {
     });
     expect(pass.status).toBe(200);
     const issued = await answerOf(postCloudSessionPass, pass);
-    expect(issued).toMatchObject({ hostUrl: address });
+    expect(issued).toMatchObject({ hostUrl: address, via: 'gateway' });
 
     const read = await app.request(`/api/cloud-sessions/${sessionId}`, { headers: person.headers });
     expect(await answerOf(getCloudSession, read)).toMatchObject({ hostUrl: address });

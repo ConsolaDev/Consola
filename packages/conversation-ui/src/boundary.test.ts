@@ -345,6 +345,21 @@ describe("conversation-ui's boundary", () => {
     expect(problems).toEqual([]);
   });
 
+  // An MCP app's frame is the one place the view reaches another page: its window, to hear the
+  // messages its own document sends (`apps/McpAppFrame.tsx`, through `conversation-client`'s
+  // document link, which answers over the document's port alone). Nothing else names a frame's
+  // window or document, or the page's window through an element.
+  it("reaches another page's window only from an MCP app's frame", () => {
+    const FRAME_FILES = new Set(['apps/McpAppFrame.tsx']);
+    const FRAME_MEMBERS = /\b(contentWindow|contentDocument|defaultView)\b/;
+    const problems = sourceFiles.flatMap((file) =>
+      !FRAME_FILES.has(file) && FRAME_MEMBERS.test(readFileSync(join(SRC, file), 'utf8'))
+        ? [`${file} reaches another page's window`]
+        : [],
+    );
+    expect(problems).toEqual([]);
+  });
+
   it('never sets HTML from a string', () => {
     const problems = sourceFiles.flatMap((file) =>
       read(file).sinks.map((name) => `${file} uses ${name}`),

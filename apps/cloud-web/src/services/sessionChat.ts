@@ -39,7 +39,7 @@ import * as Socket from 'effect/socket/Socket';
 import type { CloudSessionPass, PassAnswer } from '../domain/cloudSession';
 import { CHAT_UNREACHABLE_WORDS, messageForPassAnswer } from '../domain/cloudSessionMessages';
 import { messageForRefusal } from '../domain/refusal';
-import { isGatewayAddress } from '../domain/sessionChat';
+import { throughGateway } from '../domain/sessionChat';
 import type { ChatConnection, ModelChoice } from '../domain/sessionChat';
 import type { ApiOptions } from './api';
 import { createCloudSessionsService } from './cloudSessions';
@@ -50,8 +50,9 @@ import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * which `ui/SessionChat.tsx` draws with `@consola/conversation-ui` and never touches itself.
  *
  * It signs in with the pass the page asked for as it read the session running, at the address
- * that pass names (the session gateway's, `isGatewayAddress`), and asks the API for a new one each
- * time the client wants one (renewal, a refused ticket, a reconnect), only while the session runs.
+ * that pass names (the session gateway's unless its `via` says the host's own, `throughGateway`),
+ * and asks the API for a new one each time the client wants one (renewal, a refused ticket, a
+ * reconnect), only while the session runs.
  * It follows the session's thread (`openLiveConversation`), runs the composer's commands through
  * it, and reads the host's models for the page's picker. The client reaches the host itself, with
  * the page's `WebSocket` and `fetch` (Effect's `Socket` and `FetchHttpClient`): the host is not
@@ -245,7 +246,7 @@ export function openSessionChat(
       Layer.provide(
         HostConnection.layerWebSocket({
           httpBaseUrl: first.hostUrl,
-          gateway: isGatewayAddress(first.hostUrl),
+          gateway: throughGateway(first),
           pass,
         }),
       ),
