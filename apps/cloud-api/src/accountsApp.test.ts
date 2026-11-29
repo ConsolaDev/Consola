@@ -1890,6 +1890,103 @@ describe('invites', () => {
     expect((await storedInvitations())[0]?.tokenHash).toBe(before?.tokenHash);
   });
 
+  /**
+   * Makes every request at once, with the mailer held, and lets it go only once each request is
+   * either waiting on it or has answered without it: so every email reserved is still unsent
+   * when the others ask.
+   */
+  async function atOnce(
+    mailer: RecordingMailer,
+    requests: Array<() => Promise<{ status: number; body: any }>>,
+  ) {
+    let open = () => {};
+    mailer.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const before = mailer.sent.length;
+    let answered = 0;
+    const running = requests.map((request) =>
+      request().finally(() => {
+        answered += 1;
+      }),
+    );
+    for (let waited = 0; mailer.sent.length - before + answered < requests.length; waited += 5) {
+      if (waited > 30_000) {
+        throw new Error('The requests never all reached the mailer or answered.');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    open();
+    mailer.gate = null;
+    return Promise.all(running);
+  }
+
+  it('holds the limits for emails asked for at the same moment', async () => {
+    const mailer = recordingMailer();
+    await restart({}, mailer);
+    const { dana, workspaceId } = await acme();
+
+    // Five resends of one invite at once: the address may have two more emails today.
+    const { invitation } = await invited(dana, workspaceId, {
+      email: 'cleo@example.test',
+      role: 'member',
+    });
+    const resent = await atOnce(
+      mailer,
+      Array.from({ length: 5 }, () => () => resend(invitation.id, dana, workspaceId)),
+    );
+    const statuses = (answers: Array<{ status: number }>) =>
+      answers.map((answer) => answer.status).sort((a, b) => a - b);
+    expect(statuses(resent)).toEqual([200, 200, 429, 429, 429]);
+    expect(mailer.sent).toHaveLength(3);
+
+    // Five invites from Dana at once, with 48 of her 50 emails today already sent.
+    const sprocket = await makeWorkspace(dana.headers, { name: 'Sprocket', slug: 'sprocket' });
+    await send('PUT', '/api/me/workspace', { workspaceId }, dana.headers);
+    const [elsewhere] = await seededInvitations(sprocket.id, dana.personId, 1);
+    if (!elsewhere) throw new Error('nothing seeded');
+    await seededSends(elsewhere, { workspaceId: sprocket.id, senderId: dana.personId, count: 45 });
+    const invites = await atOnce(
+      mailer,
+      ['a', 'b', 'c', 'd', 'e'].map(
+        (name) => () =>
+          invite(dana, workspaceId, { email: `${name}@example.test`, role: 'member' }),
+      ),
+    );
+    expect(statuses(invites)).toEqual([201, 201, 429, 429, 429]);
+    expect(mailer.sent).toHaveLength(5);
+    expect((await invitations(dana, workspaceId)).body.invitations).toHaveLength(3);
+  });
+
+  it('counts the emails to one address across its invites, revoked ones too', async () => {
+    const mailer = recordingMailer();
+    await restart({}, mailer);
+    const { dana, workspaceId } = await acme();
+    for (let i = 0; i < 3; i++) {
+      const { invitation } = await invited(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'member',
+      });
+      expect(await revoke(invitation.id, dana, workspaceId)).toEqual({
+        status: 204,
+        body: undefined,
+      });
+    }
+
+    expect(await invite(dana, workspaceId, { email: 'cleo@example.test', role: 'member' })).toEqual(
+      {
+        status: 429,
+        body: { error: 'invite_limit' },
+      },
+    );
+    expect(mailer.sent).toHaveLength(3);
+    expect((await storedInvitations()).map((row) => row.status)).toEqual([
+      'canceled',
+      'canceled',
+      'canceled',
+    ]);
+  });
+
   it('stops a workspace at 200 pending invites', async () => {
     const mailer = recordingMailer();
     await restart({}, mailer);

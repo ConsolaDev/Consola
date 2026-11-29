@@ -58,6 +58,47 @@ function recordingMailer(answer: 'sent' | 'failed' = 'sent') {
   };
 }
 
+/**
+ * A mailer whose every send waits until `open()`, keeping what it is handed: a slow mailer, so
+ * calls made at once are all in flight together.
+ */
+function gatedMailer() {
+  const sent: Message[] = [];
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    sent,
+    open: () => open(),
+    send: async (message: Message) => {
+      sent.push(message);
+      await gate;
+      return 'sent' as const;
+    },
+  };
+}
+
+/**
+ * Makes every call at once and opens the mailer only once each one is either waiting on it or
+ * has answered without it: so every email a call reserved is still unsent when the others ask.
+ */
+async function atOnce<T>(mailer: ReturnType<typeof gatedMailer>, calls: Array<() => Promise<T>>) {
+  const before = mailer.sent.length;
+  let answered = 0;
+  const running = calls.map((call) =>
+    call().finally(() => {
+      answered += 1;
+    }),
+  );
+  for (let waited = 0; mailer.sent.length - before + answered < calls.length; waited += 5) {
+    if (waited > 20_000) throw new Error('The calls never all reached the mailer or answered.');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  mailer.open();
+  return Promise.all(running);
+}
+
 const inAcme = (person: Person): SignedIn => ({
   sessionId: `s-${person.id}`,
   person,
@@ -390,6 +431,30 @@ describe('inviteToWorkspace', () => {
     expect((await invite(dana, { email: 'a@example.test', role: 'member' })).kind).toBe('invited');
   });
 
+  it('lets only as many emails through as the limit leaves, for invites made at once', async () => {
+    const elsewhere = await seededInvitation('sprocket', 'bo@example.test');
+    await seededSends(elsewhere, { workspaceId: 'sprocket', senderId: dana.id, count: 48 });
+    const mailer = gatedMailer();
+    ports.mailer = mailer;
+
+    const answers = await atOnce(
+      mailer,
+      ['a', 'b', 'c', 'd', 'e'].map(
+        (name) => () => invite(dana, { email: `${name}@example.test`, role: 'member' }),
+      ),
+    );
+
+    expect(answers.map((answer) => answer.kind).sort()).toEqual([
+      'invited',
+      'invited',
+      'limit',
+      'limit',
+      'limit',
+    ]);
+    expect(mailer.sent).toHaveLength(2);
+    expect(await ports.invitations.pendingOf('acme')).toHaveLength(2);
+  });
+
   it('stops a workspace at 50 emails a day, whoever sent them', async () => {
     const earlier = await seededInvitation('acme', 'bo@example.test');
     await seededSends(earlier, { workspaceId: 'acme', senderId: lee.id, count: 50 });
@@ -547,6 +612,68 @@ describe('resendInvitation', () => {
     expect(mailer.sent[1]?.text).toContain('token-2');
     expect(new Set(mailer.sent.map((message) => message.idempotencyKey)).size).toBe(2);
     expect(await sendsOf(first.invitation.id)).toHaveLength(2);
+  });
+
+  it('turns the email off when no mailer sends it', async () => {
+    ports.mailer = recordingMailer();
+    const first = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    ports.mailer = null;
+
+    const answer = await resendInvitation(ports, inAcme(dana), first.invitation.id);
+
+    expect(answer).toMatchObject({
+      kind: 'resent',
+      email: 'off',
+      invitation: { emailStatus: 'off' },
+    });
+    expect(await storedInvitation(first.invitation.id)).toMatchObject({
+      emailStatus: 'off',
+      emailSentAt: null,
+    });
+  });
+
+  it("counts one address's emails across its invites, revoked ones too", async () => {
+    ports.mailer = recordingMailer();
+    for (let i = 0; i < 3; i++) {
+      const made = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+      if (i < 2) await revokeInvitation(ports, inAcme(dana), made.invitation.id);
+      else {
+        // The third email has gone: no resend makes a fourth.
+        expect(await resendInvitation(ports, inAcme(dana), made.invitation.id)).toEqual({
+          kind: 'limit',
+        });
+        await revokeInvitation(ports, inAcme(dana), made.invitation.id);
+      }
+    }
+    expect(await invite(dana, { email: 'Cleo@Example.test', role: 'member' })).toEqual({
+      kind: 'limit',
+    });
+    expect(await ports.invitations.pendingOf('acme')).toEqual([]);
+  });
+
+  it('lets only as many emails through as the limit leaves, for resends made at once', async () => {
+    ports.mailer = recordingMailer();
+    const first = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    const mailer = gatedMailer();
+    ports.mailer = mailer;
+
+    const answers = await atOnce(
+      mailer,
+      Array.from(
+        { length: 5 },
+        () => () => resendInvitation(ports, inAcme(dana), first.invitation.id),
+      ),
+    );
+
+    expect(answers.map((answer) => answer.kind).sort()).toEqual([
+      'limit',
+      'limit',
+      'limit',
+      'resent',
+      'resent',
+    ]);
+    expect(mailer.sent).toHaveLength(2);
+    expect(await sendsOf(first.invitation.id)).toHaveLength(3);
   });
 
   it('stops one invite at 3 emails a day', async () => {

@@ -10,7 +10,11 @@ export const INVITE_TOKEN_BYTES = 32;
 /** The longest address an invitation takes. */
 export const EMAIL_MAX = 254;
 
-/** What one person, one workspace and one invitation may send, per `windowMs`; and the open backlog. */
+/**
+ * The emails one person (in any workspace), one workspace and one address in a workspace may be
+ * sent, per `windowMs`; and the open backlog. `perInvitation` counts every invite to the address
+ * in the workspace, revoked ones too, so revoking and inviting again sends it no more.
+ */
 export const INVITE_LIMITS = {
   perSender: 50,
   perWorkspace: 50,
@@ -110,15 +114,19 @@ export function judgeAcceptance(facts: {
   return { kind: 'join' };
 }
 
-/** Whether another send would pass a limit: any count at or over its own. */
+/**
+ * Whether another email would pass a limit: any count at or over its own. The counts are the
+ * window's emails from the sender (in any workspace), in the workspace, and to the address in the
+ * workspace.
+ */
 export function sendLimitReached(counts: {
   bySender: number;
   byWorkspace: number;
-  byInvitation: number;
+  byAddress: number;
 }): boolean {
   return (
     counts.bySender >= INVITE_LIMITS.perSender ||
     counts.byWorkspace >= INVITE_LIMITS.perWorkspace ||
-    counts.byInvitation >= INVITE_LIMITS.perInvitation
+    counts.byAddress >= INVITE_LIMITS.perInvitation
   );
 }

@@ -38,6 +38,7 @@ const newInvite = (overrides: Partial<Parameters<InvitationStore['create']>[0]> 
   tokenHash: `hash-${randomUUID()}`,
   expiresAt: WEEK_ON,
   at: AT,
+  reserveEmail: false,
   ...overrides,
 });
 
@@ -65,6 +66,27 @@ async function created(store: InvitationStore, overrides: Parameters<typeof newI
   const answer = await store.create(newInvite(overrides), []);
   if (answer.kind !== 'created') throw new Error(`not created: ${answer.kind}`);
   return answer.invitation;
+}
+
+/** `count` emails logged for the invitation at `at`, as earlier sends left them. */
+async function seededSends(
+  invitationId: string,
+  entry: { workspaceId: string; senderId: string; count: number; at?: Date },
+) {
+  await db.insert(schema.invitationSends).values(
+    Array.from({ length: entry.count }, () => ({
+      id: randomUUID(),
+      organizationId: entry.workspaceId,
+      invitationId,
+      senderId: entry.senderId,
+      sentAt: entry.at ?? new Date(AT.getTime() - HOUR),
+    })),
+  );
+}
+
+/** The emails logged, as stored. */
+function sends() {
+  return db.select().from(schema.invitationSends);
 }
 
 beforeEach(async () => {
@@ -266,6 +288,48 @@ describe('renew', () => {
     expect(row?.tokenHash).toBe('hash-3');
   });
 
+  it('turns the email off with the new token: no email carries it yet', async () => {
+    const { store } = storeKnowing([]);
+    const invitation = await created(store);
+    await store.recordEmail({ invitationId: invitation.id, status: 'sent', at: AT });
+
+    const renewed = await store.renew({
+      workspaceId: 'acme',
+      invitationId: invitation.id,
+      tokenHash: 'hash-2',
+      senderId: 'dana',
+    });
+
+    expect(renewed).toMatchObject({ emailStatus: 'off', emailSentAt: null });
+    expect(await store.find('acme', invitation.id)).toMatchObject({
+      emailStatus: 'off',
+      emailSentAt: null,
+    });
+    expect(await sends()).toEqual([]);
+  });
+
+  it('logs the email a resend goes with, and refuses one past a limit, changing nothing', async () => {
+    const { store } = storeKnowing([]);
+    const invitation = await created(store, { tokenHash: 'hash-0', reserveEmail: true });
+    const resend = (tokenHash: string) =>
+      store.renewWithEmail({
+        workspaceId: 'acme',
+        invitationId: invitation.id,
+        tokenHash,
+        senderId: 'lee',
+        expiresAt: new Date(WEEK_ON.getTime() + HOUR),
+        at: new Date(AT.getTime() + 1000),
+      });
+
+    expect(await resend('hash-1')).toMatchObject({ senderId: 'lee', emailStatus: 'off' });
+    expect(await resend('hash-2')).toMatchObject({ senderId: 'lee' });
+    expect(await resend('hash-3')).toBe('limit');
+
+    const [row] = await db.select().from(schema.invitation);
+    expect(row).toMatchObject({ tokenHash: 'hash-2', inviterId: 'lee' });
+    expect((await sends()).map((send) => send.senderId).sort()).toEqual(['dana', 'lee', 'lee']);
+  });
+
   it("is not-pending for a closed invitation and for another workspace's", async () => {
     const { store } = storeKnowing([]);
     const invitation = await created(store, { tokenHash: 'hash-1' });
@@ -273,8 +337,12 @@ describe('renew', () => {
     expect(await store.renew({ ...change, workspaceId: 'sprocket' })).toBe('not-pending');
     await store.revoke('acme', invitation.id);
     expect(await store.renew({ ...change, workspaceId: 'acme' })).toBe('not-pending');
+    expect(
+      await store.renewWithEmail({ ...change, workspaceId: 'acme', expiresAt: WEEK_ON, at: AT }),
+    ).toBe('not-pending');
     const [row] = await db.select().from(schema.invitation);
     expect(row).toMatchObject({ tokenHash: 'hash-1', inviterId: 'dana' });
+    expect(await sends()).toEqual([]);
   });
 });
 
@@ -294,42 +362,97 @@ describe('emails', () => {
     });
   });
 
-  it('counts the emails logged since a moment, by sender across workspaces, by workspace and by invitation', async () => {
+  it('logs an invite’s email in the transaction that makes it, before anyone sends it', async () => {
     const { store } = storeKnowing([]);
-    const one = await created(store, { email: 'one@example.test' });
-    const two = await created(store, { email: 'two@example.test' });
-    const elsewhere = await created(store, { workspaceId: 'sprocket', email: 'e@example.test' });
-    const since = new Date(AT.getTime() - 24 * HOUR);
-    const log = (invitationId: string, workspaceId: string, senderId: string, at: Date) =>
-      store.recordSend({ workspaceId, invitationId, senderId, at });
+    const quiet = await created(store, { email: 'quiet@example.test' });
+    const emailed = await created(store, { email: 'cleo@example.test', reserveEmail: true });
 
-    await log(one.id, 'acme', 'dana', AT);
-    await log(one.id, 'acme', 'lee', AT);
-    await log(two.id, 'acme', 'dana', AT);
-    await log(elsewhere.id, 'sprocket', 'dana', AT);
-    // Before the window: none of these count.
-    await log(one.id, 'acme', 'dana', since);
-    await log(two.id, 'acme', 'dana', new Date(since.getTime() - 1));
+    expect(await sends()).toEqual([
+      {
+        id: expect.any(String),
+        organizationId: 'acme',
+        invitationId: emailed.id,
+        senderId: 'dana',
+        sentAt: AT,
+      },
+    ]);
+    expect(quiet.id).not.toBe(emailed.id);
+  });
 
+  it("refuses an email past the sender's limit, in any workspace, and writes nothing", async () => {
+    const { store } = storeKnowing([]);
+    const elsewhere = await created(store, { workspaceId: 'sprocket', email: 'bo@example.test' });
+    await seededSends(elsewhere.id, { workspaceId: 'sprocket', senderId: 'dana', count: 50 });
+
+    expect(await store.create(newInvite({ reserveEmail: true }), [])).toEqual({ kind: 'limit' });
+    expect(await store.pendingOf('acme')).toEqual([]);
+    expect(await sends()).toHaveLength(50);
+    // Lee has sent none.
+    expect((await store.create(newInvite({ senderId: 'lee', reserveEmail: true }), [])).kind).toBe(
+      'created',
+    );
+  });
+
+  it("refuses an email past the workspace's limit, whoever sent the others", async () => {
+    const { store } = storeKnowing([]);
+    const earlier = await created(store, { email: 'bo@example.test' });
+    await seededSends(earlier.id, { workspaceId: 'acme', senderId: 'lee', count: 50 });
+
+    expect(await store.create(newInvite({ reserveEmail: true }), [])).toEqual({ kind: 'limit' });
+    // Without an email to send, nothing limits the invite.
+    expect((await store.create(newInvite(), [])).kind).toBe('created');
+    // Another workspace's are its own.
     expect(
-      await store.sendCounts({
-        workspaceId: 'acme',
-        invitationId: one.id,
-        senderId: 'dana',
-        since,
-      }),
-    ).toEqual({ bySender: 3, byWorkspace: 3, byInvitation: 2 });
+      (await store.create(newInvite({ workspaceId: 'sprocket', reserveEmail: true }), [])).kind,
+    ).toBe('created');
+  });
+
+  it("counts an address's emails across its invites in the workspace, revoked ones too", async () => {
+    const { store } = storeKnowing([]);
+    for (const email of ['cleo@example.test', 'Cleo@Example.test', 'CLEO@example.test']) {
+      const invitation = await created(store, { email, reserveEmail: true });
+      expect(await store.revoke('acme', invitation.id)).toBe(true);
+    }
+
+    expect(await store.create(newInvite({ reserveEmail: true }), [])).toEqual({ kind: 'limit' });
+    expect(await store.pendingOf('acme')).toEqual([]);
     expect(
-      await store.sendCounts({ workspaceId: 'acme', invitationId: null, senderId: 'lee', since }),
-    ).toEqual({ bySender: 1, byWorkspace: 3, byInvitation: 0 });
-    expect(
-      await store.sendCounts({
-        workspaceId: 'sprocket',
-        invitationId: elsewhere.id,
-        senderId: 'dana',
-        since,
-      }),
-    ).toEqual({ bySender: 3, byWorkspace: 1, byInvitation: 1 });
+      (await store.create(newInvite({ workspaceId: 'sprocket', reserveEmail: true }), [])).kind,
+    ).toBe('created');
+  });
+
+  it("counts only the last day's emails", async () => {
+    const { store } = storeKnowing([]);
+    const earlier = await created(store, { email: 'bo@example.test' });
+    await seededSends(earlier.id, {
+      workspaceId: 'acme',
+      senderId: 'dana',
+      count: 50,
+      at: new Date(AT.getTime() - 24 * HOUR),
+    });
+    expect((await store.create(newInvite({ reserveEmail: true }), [])).kind).toBe('created');
+  });
+
+  it('lets only as many emails through as the limits leave, when asked at once', async () => {
+    const { store } = storeKnowing([]);
+    const earlier = await created(store, { workspaceId: 'sprocket', email: 'bo@example.test' });
+    await seededSends(earlier.id, { workspaceId: 'sprocket', senderId: 'dana', count: 48 });
+
+    const answers = await Promise.all(
+      ['a', 'b', 'c', 'd', 'e'].map((name) =>
+        store.create(newInvite({ email: `${name}@example.test`, reserveEmail: true }), []),
+      ),
+    );
+
+    expect(answers.map((answer) => answer.kind).sort()).toEqual([
+      'created',
+      'created',
+      'limit',
+      'limit',
+      'limit',
+    ]);
+    expect(await store.pendingOf('acme')).toHaveLength(2);
+    expect(await sends()).toHaveLength(50);
   });
 });
 

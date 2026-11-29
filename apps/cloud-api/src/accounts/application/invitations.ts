@@ -4,7 +4,6 @@ import {
   INVITE_LIMITS,
   invitationState,
   normaliseEmail,
-  sendLimitReached,
 } from '../domain/invitation.js';
 import type { InvitationEmailStatus, InvitationState } from '../domain/invitation.js';
 import { invitationEmail } from '../domain/invitationEmail.js';
@@ -80,8 +79,10 @@ export type InviteAnswer =
  * holds its token, which only the link holds: the store keeps its hash.
  *
  * The send limits count emails, so they apply only with a mailer; without one, nothing is sent
- * and only the pending limit holds. A send is logged and its outcome recorded whether it went or
- * not: a failed email still counts, and the invite stands, with its link to hand on.
+ * and only the pending limit holds. An email is reserved before the mailer is asked, in the
+ * transaction that makes or renews the invite (`InvitationStore`), so the limits hold for any
+ * number of requests at once; it counts whether it then goes or not: a failed email still
+ * counts, and the invite stands, with its link to hand on.
  */
 
 /**
@@ -89,9 +90,9 @@ export type InviteAnswer =
  * sends them the email when a mailer is configured. Answers, in the order it checks: the
  * caller's workspace (`no-workspace`, `not-a-member`), the role (`not-allowed` unless
  * `mayInviteAs` allows it), the address (`email-invalid`), someone with it in the workspace
- * already (`already-member`), the pending limit and the send limits (`limit`), then what the
- * store finds: a pending invite for the address (`already-invited`, with it) or a team the
- * workspace does not have (`unknown-team`), and nothing is written then.
+ * already (`already-member`), the pending limit (`limit`), then what the store finds: with a
+ * mailer, the send limits (`limit`), then a pending invite for the address (`already-invited`,
+ * with it) or a team the workspace does not have (`unknown-team`), and nothing is written then.
  */
 export async function inviteToWorkspace(
   ports: InvitePorts,
@@ -110,7 +111,6 @@ export async function inviteToWorkspace(
   const now = ports.clock.now();
   const pending = await ports.invitations.pendingCount(workspace.id, now);
   if (pending >= INVITE_LIMITS.pendingPerWorkspace) return LIMIT;
-  if (await sendsUsedUp(ports, workspace.id, null, session.person.id, now)) return LIMIT;
 
   const token = ports.tokens.newToken();
   const made = await ports.invitations.create(
@@ -122,10 +122,11 @@ export async function inviteToWorkspace(
       tokenHash: ports.tokens.hashOf(token),
       expiresAt: new Date(now.getTime() + INVITATION_LIFETIME_MS),
       at: now,
+      reserveEmail: ports.mailer !== null,
     },
     request.teamIds,
   );
-  if (made.kind === 'unknown-team') return made;
+  if (made.kind === 'unknown-team' || made.kind === 'limit') return made;
   if (made.kind === 'already-invited') {
     return { kind: 'already-invited', invitation: listed(made.invitation, workspace.role, now) };
   }
@@ -155,9 +156,10 @@ export async function listInvitations(
 
 /**
  * Sends a pending invite again: a new link (the earlier one stops working), a new week from now,
- * and the caller as its sender, then the email when a mailer is configured, counting the
- * invite's own emails against its limit too. An expired invite is pending again once resent, so
- * the workspace's pending limit is checked for it first, as for a new invite (`limit`).
+ * and the caller as its sender, then the email when a mailer is configured, reserved with the
+ * new link under the send limits (`limit`, and nothing changes); with none, its email is `off`.
+ * An expired invite is pending again once resent, so the workspace's pending limit is checked
+ * for it first, as for a new invite (`limit`).
  */
 export async function resendInvitation(
   ports: InvitePorts,
@@ -172,17 +174,21 @@ export async function resendInvitation(
     const pending = await ports.invitations.pendingCount(workspace.id, now);
     if (pending >= INVITE_LIMITS.pendingPerWorkspace) return LIMIT;
   }
-  if (await sendsUsedUp(ports, workspace.id, invitationId, session.person.id, now)) return LIMIT;
 
   const token = ports.tokens.newToken();
-  const renewed = await ports.invitations.renew({
+  const change = {
     workspaceId: workspace.id,
     invitationId,
     tokenHash: ports.tokens.hashOf(token),
     senderId: session.person.id,
     expiresAt: new Date(now.getTime() + INVITATION_LIFETIME_MS),
-  });
+  };
+  const renewed =
+    ports.mailer === null
+      ? await ports.invitations.renew(change)
+      : await ports.invitations.renewWithEmail({ ...change, at: now });
   if (renewed === 'not-pending') return NOT_FOUND;
+  if (renewed === 'limit') return LIMIT;
   return sent('resent', ports, { session, workspace, invitation: renewed, token, now });
 }
 
@@ -217,10 +223,9 @@ export async function newInvitationLink(
     senderId: session.person.id,
   });
   if (renewed === 'not-pending') return NOT_FOUND;
-  await ports.invitations.recordEmail({ invitationId, status: 'off', at: null });
   return {
     kind: 'linked',
-    invitation: listed({ ...renewed, emailStatus: 'off', emailSentAt: null }, workspace.role, now),
+    invitation: listed(renewed, workspace.role, now),
     link: linkFor(ports.publicUrl, token),
   };
 }
@@ -266,31 +271,9 @@ function listed(invitation: InvitationRow, role: WorkspaceRole, now: Date): List
 }
 
 /**
- * Whether another email would pass a send limit (`sendLimitReached`): the sender's in every
- * workspace, the workspace's and, for an invite sent before, the invite's own, over the last
- * `INVITE_LIMITS.windowMs`. Never with no mailer, which sends nothing.
- */
-async function sendsUsedUp(
-  ports: InvitePorts,
-  workspaceId: string,
-  invitationId: string | null,
-  senderId: string,
-  now: Date,
-): Promise<boolean> {
-  if (ports.mailer === null) return false;
-  const counts = await ports.invitations.sendCounts({
-    workspaceId,
-    invitationId,
-    senderId,
-    since: new Date(now.getTime() - INVITE_LIMITS.windowMs),
-  });
-  return sendLimitReached(counts);
-}
-
-/**
- * An invite made or renewed, with its link, once its email is sent: with no mailer, `off` and
- * nothing sent or logged; with one, the send is logged and its outcome recorded, `sent` or
- * `failed`, and the invite stands either way.
+ * An invite made or renewed, with its link, once its email is sent: with no mailer, `off` (as the
+ * store left it) and nothing sent; with one, the email (reserved already, so it counts) goes and
+ * its outcome is recorded, `sent` or `failed`, and the invite stands either way.
  */
 async function sent<Kind extends string>(
   kind: Kind,
@@ -323,12 +306,6 @@ async function sent<Kind extends string>(
       idempotencyKey: `invitation-${invitation.id}-${now.getTime()}`,
     });
     const at = email === 'sent' ? now : null;
-    await ports.invitations.recordSend({
-      workspaceId: workspace.id,
-      invitationId: invitation.id,
-      senderId: session.person.id,
-      at: now,
-    });
     await ports.invitations.recordEmail({ invitationId: invitation.id, status: email, at });
     invitation = { ...invitation, emailStatus: email, emailSentAt: at };
   }

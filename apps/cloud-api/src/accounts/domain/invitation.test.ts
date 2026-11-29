@@ -133,13 +133,13 @@ describe('judgeAcceptance', () => {
 });
 
 describe('sendLimitReached', () => {
-  const ok = { bySender: 49, byWorkspace: 49, byInvitation: 2 };
+  const ok = { bySender: 49, byWorkspace: 49, byAddress: 2 };
   it('is open under every limit', () => {
     expect(sendLimitReached(ok)).toBe(false);
   });
   it('is reached by any one count', () => {
     expect(sendLimitReached({ ...ok, bySender: 50 })).toBe(true);
     expect(sendLimitReached({ ...ok, byWorkspace: 50 })).toBe(true);
-    expect(sendLimitReached({ ...ok, byInvitation: 3 })).toBe(true);
+    expect(sendLimitReached({ ...ok, byAddress: 3 })).toBe(true);
   });
 });

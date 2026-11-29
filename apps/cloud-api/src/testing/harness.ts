@@ -36,6 +36,11 @@ export type RecordingMailer = InvitationMailer & {
   sent: MailMessage[];
   /** What every send answers from now on. */
   answer: 'sent' | 'failed';
+  /**
+   * When set, every send waits on it before answering, as a slow mailer would: so requests made
+   * at once are all in flight together.
+   */
+  gate: Promise<void> | null;
 };
 
 /** A recording mailer, answering `answer` (`sent` unless told) until a test changes it. */
@@ -43,8 +48,10 @@ export function recordingMailer(answer: 'sent' | 'failed' = 'sent'): RecordingMa
   const mailer: RecordingMailer = {
     sent: [],
     answer,
+    gate: null,
     async send(message) {
       mailer.sent.push(message);
+      if (mailer.gate) await mailer.gate;
       return mailer.answer;
     },
   };

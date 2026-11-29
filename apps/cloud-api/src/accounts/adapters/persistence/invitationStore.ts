@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
 import type { InvitationRow, InvitationStore } from '../../application/ports.js';
-import { INVITATION_EMAIL_STATUSES } from '../../domain/invitation.js';
+import {
+  INVITATION_EMAIL_STATUSES,
+  INVITE_LIMITS,
+  sendLimitReached,
+} from '../../domain/invitation.js';
 import type { InvitationStatus } from '../../domain/invitation.js';
 import { WORKSPACE_ROLES } from '../../../shared/workspaceRole.js';
 import type { Database, Transaction } from './database.js';
@@ -141,6 +145,85 @@ async function readOne(
 }
 
 /**
+ * The advisory-lock classes an email's reservation takes, each in a key space of its own (the
+ * two-key form), so a sender's lock never stands in for a workspace's.
+ */
+const SENDER_SENDS_LOCK = 1;
+const WORKSPACE_SENDS_LOCK = 2;
+
+/**
+ * Whether another email may go from `senderId`, in the workspace, to `email`, at `at`: the send
+ * limits (`sendLimitReached`) judged on the emails logged in the window before it, by the sender
+ * in any workspace, in the workspace, and to the address in the workspace (any of its invites,
+ * revoked ones too). It first takes the sender's lock and then the workspace's
+ * (`pg_advisory_xact_lock`, always in that order, so two reservations never wait on each other
+ * in a circle), held until the transaction ends: a reservation that waits counts the emails the
+ * one before it logged, since each count, at Postgres's default isolation (read committed), reads
+ * what was committed when it runs. The address is held by the workspace's lock, as it is in the
+ * workspace.
+ */
+async function emailsLeft(
+  tx: Transaction,
+  entry: { workspaceId: string; senderId: string; email: string; at: Date },
+): Promise<boolean> {
+  const { workspaceId, senderId, email, at } = entry;
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${sql.raw(String(SENDER_SENDS_LOCK))}, hashtext(${senderId}))`,
+  );
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${sql.raw(String(WORKSPACE_SENDS_LOCK))}, hashtext(${workspaceId}))`,
+  );
+  const sends = schema.invitationSends;
+  const inWindow = gt(sends.sentAt, new Date(at.getTime() - INVITE_LIMITS.windowMs));
+  const counted = async (where: ReturnType<typeof and>) => {
+    const [row] = await tx.select({ n: count() }).from(sends).where(where);
+    return row?.n ?? 0;
+  };
+  const [toAddress] = await tx
+    .select({ n: count() })
+    .from(sends)
+    .innerJoin(schema.invitation, eq(schema.invitation.id, sends.invitationId))
+    .where(
+      and(
+        eq(sends.organizationId, workspaceId),
+        eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
+        inWindow,
+      ),
+    );
+  return !sendLimitReached({
+    bySender: await counted(and(eq(sends.senderId, senderId), inWindow)),
+    byWorkspace: await counted(and(eq(sends.organizationId, workspaceId), inWindow)),
+    byAddress: toAddress?.n ?? 0,
+  });
+}
+
+/** Logs an email reserved for the invitation, inside the transaction that reserved it. */
+async function logEmail(
+  tx: Transaction,
+  entry: { workspaceId: string; invitationId: string; senderId: string; at: Date },
+): Promise<void> {
+  await tx.insert(schema.invitationSends).values({
+    id: randomUUID(),
+    organizationId: entry.workspaceId,
+    invitationId: entry.invitationId,
+    senderId: entry.senderId,
+    sentAt: entry.at,
+  });
+}
+
+/** A new token and sender, and a new expiry when given, with the email turned off. */
+function renewal(change: { tokenHash: string; senderId: string; expiresAt?: Date }) {
+  const set: Partial<typeof schema.invitation.$inferInsert> = {
+    tokenHash: change.tokenHash,
+    inviterId: change.senderId,
+    emailStatus: 'off',
+    emailSentAt: null,
+  };
+  if (change.expiresAt) set.expiresAt = change.expiresAt;
+  return set;
+}
+
+/**
  * Invitations in Better Auth's `invitation` table, with the log of their emails
  * (`invitation_send`). Addresses are kept as `normaliseEmail` leaves them (trimmed, lowercase),
  * and the token only as its hash. A workspace has at most one pending invitation per address,
@@ -158,6 +241,12 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
       const id = randomUUID();
       try {
         return await db.transaction(async (tx) => {
+          if (
+            invitation.reserveEmail &&
+            !(await emailsLeft(tx, { workspaceId, senderId, email, at }))
+          ) {
+            return { kind: 'limit' as const };
+          }
           const [made] = await tx
             .insert(schema.invitation)
             .values({
@@ -193,6 +282,9 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
               ? 'held'
               : 'unknown-team';
           if (held === 'unknown-team') throw new UnknownTeam();
+          if (invitation.reserveEmail) {
+            await logEmail(tx, { workspaceId, invitationId: id, senderId, at });
+          }
 
           const row = await readOne(tx, workspaceId, id);
           if (!row) throw new Error('The new invitation was not read back.');
@@ -220,19 +312,38 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
       return readOne(db, workspaceId, invitationId);
     },
 
-    async renew({ workspaceId, invitationId, tokenHash, senderId, expiresAt }) {
-      const change: Partial<typeof schema.invitation.$inferInsert> = {
-        tokenHash,
-        inviterId: senderId,
-      };
-      if (expiresAt) change.expiresAt = expiresAt;
+    async renew(change) {
+      const { workspaceId, invitationId } = change;
       const renewed = await db
         .update(schema.invitation)
-        .set(change)
+        .set(renewal(change))
         .where(pendingOne(workspaceId, invitationId))
         .returning({ id: schema.invitation.id });
       if (renewed.length === 0) return 'not-pending';
       return (await readOne(db, workspaceId, invitationId)) ?? 'not-pending';
+    },
+
+    renewWithEmail(change) {
+      const { workspaceId, invitationId, senderId, at } = change;
+      return db.transaction(async (tx) => {
+        const [pending] = await tx
+          .select({ email: schema.invitation.email })
+          .from(schema.invitation)
+          .where(pendingOne(workspaceId, invitationId));
+        if (!pending) return 'not-pending' as const;
+        if (!(await emailsLeft(tx, { workspaceId, senderId, email: pending.email, at }))) {
+          return 'limit' as const;
+        }
+        // Read again under the locks: a revoke may have closed it while this one waited.
+        const renewed = await tx
+          .update(schema.invitation)
+          .set(renewal(change))
+          .where(pendingOne(workspaceId, invitationId))
+          .returning({ id: schema.invitation.id });
+        if (renewed.length === 0) return 'not-pending' as const;
+        await logEmail(tx, { workspaceId, invitationId, senderId, at });
+        return (await readOne(tx, workspaceId, invitationId)) ?? ('not-pending' as const);
+      });
     },
 
     async recordEmail({ invitationId, status, at }) {
@@ -240,33 +351,6 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
         .update(schema.invitation)
         .set({ emailStatus: status, emailSentAt: at })
         .where(eq(schema.invitation.id, invitationId));
-    },
-
-    async recordSend({ workspaceId, invitationId, senderId, at }) {
-      await db.insert(schema.invitationSends).values({
-        id: randomUUID(),
-        organizationId: workspaceId,
-        invitationId,
-        senderId,
-        sentAt: at,
-      });
-    },
-
-    async sendCounts({ workspaceId, invitationId, senderId, since }) {
-      const sends = schema.invitationSends;
-      const after = gt(sends.sentAt, since);
-      const counted = async (where: ReturnType<typeof and>) => {
-        const [row] = await db.select({ n: count() }).from(sends).where(where);
-        return row?.n ?? 0;
-      };
-      return {
-        bySender: await counted(and(eq(sends.senderId, senderId), after)),
-        byWorkspace: await counted(and(eq(sends.organizationId, workspaceId), after)),
-        byInvitation:
-          invitationId === null
-            ? 0
-            : await counted(and(eq(sends.invitationId, invitationId), after)),
-      };
     },
 
     async pendingCount(workspaceId, now) {

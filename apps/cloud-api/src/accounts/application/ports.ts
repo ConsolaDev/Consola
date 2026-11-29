@@ -141,20 +141,26 @@ export type InvitationRow = Invitation & {
   senderRole: WorkspaceRole | null;
 };
 
-/** The emails sent in a window: by one sender (across workspaces), in one workspace, for one invite. */
-export type SendCounts = { bySender: number; byWorkspace: number; byInvitation: number };
-
 /**
  * A workspace's invitations in Better Auth's `invitation` table, and the log of their emails
  * (`invitation_send`). Every call that names an invitation names its workspace too, and an
  * invitation of another workspace is one the store does not have.
+ *
+ * An email is reserved before anyone sends it: the change it goes with (`create` with
+ * `reserveEmail`, or `renewWithEmail`) logs it in its own transaction, judged by the send limits
+ * (`sendLimitReached`) on the emails logged in the last `INVITE_LIMITS.windowMs` (from the sender
+ * in any workspace, in the workspace, and to the address in the workspace, revoked invites
+ * included), under locks for the sender and the workspace. So however many ask at once, no more
+ * pass than the limits leave, and one refused (`limit`) changes nothing. An email reserved
+ * counts whether the mailer then sends it or not.
  */
 export type InvitationStore = {
   /**
    * Makes a pending invitation and holds `teamIds` for it (the teams the person joins with it),
-   * in one transaction. A team that is not one of the workspace's is `unknown-team`, and then
-   * nothing is written. An address the workspace has a pending invitation for already, expired
-   * or not, whatever its case, is `already-invited`, with that invitation, and nothing is written.
+   * in one transaction, with its first email reserved when `reserveEmail` is set (`limit` past a
+   * send limit, judged first). A team that is not one of the workspace's is `unknown-team`. An
+   * address the workspace has a pending invitation for already, expired or not, whatever its
+   * case, is `already-invited`, with that invitation. Any answer but `created` writes nothing.
    */
   create(
     invitation: {
@@ -165,12 +171,14 @@ export type InvitationStore = {
       tokenHash: string;
       expiresAt: Date;
       at: Date;
+      reserveEmail: boolean;
     },
     teamIds: readonly string[],
   ): Promise<
     | { kind: 'created'; invitation: InvitationRow }
     | { kind: 'already-invited'; invitation: InvitationRow }
     | { kind: 'unknown-team' }
+    | { kind: 'limit' }
   >;
   /** The workspace's pending invitations, expired ones included, newest first. */
   pendingOf(workspaceId: string): Promise<InvitationRow[]>;
@@ -178,7 +186,8 @@ export type InvitationStore = {
   find(workspaceId: string, invitationId: string): Promise<InvitationRow | null>;
   /**
    * Gives a pending invitation a new token (so the earlier link stops working) and a new sender,
-   * and a new expiry only when one is given. One no longer pending is `not-pending`.
+   * and a new expiry only when one is given, in one write that also turns its email `off`: no
+   * email carries the new link. One no longer pending is `not-pending`.
    */
   renew(change: {
     workspaceId: string;
@@ -187,29 +196,24 @@ export type InvitationStore = {
     senderId: string;
     expiresAt?: Date;
   }): Promise<InvitationRow | 'not-pending'>;
+  /**
+   * Renews a pending invitation as `renew` does, with a new expiry, and reserves the email that
+   * carries its new link, in one transaction: `limit` past a send limit, and nothing changes.
+   */
+  renewWithEmail(change: {
+    workspaceId: string;
+    invitationId: string;
+    tokenHash: string;
+    senderId: string;
+    expiresAt: Date;
+    at: Date;
+  }): Promise<InvitationRow | 'not-pending' | 'limit'>;
   /** Records how the invitation's email went, and when it went (null when it did not). */
   recordEmail(entry: {
     invitationId: string;
     status: InvitationEmailStatus;
     at: Date | null;
   }): Promise<void>;
-  /** Logs one email sent for the invitation, which the send limits count. */
-  recordSend(entry: {
-    workspaceId: string;
-    invitationId: string;
-    senderId: string;
-    at: Date;
-  }): Promise<void>;
-  /**
-   * The emails logged after `since`: by `senderId` in any workspace, in the workspace, and for
-   * the invitation (0 with none named).
-   */
-  sendCounts(q: {
-    workspaceId: string;
-    invitationId: string | null;
-    senderId: string;
-    since: Date;
-  }): Promise<SendCounts>;
   /** How many of the workspace's invitations are pending and not yet expired at `now`. */
   pendingCount(workspaceId: string, now: Date): Promise<number>;
   /** Whether someone with this address (any case) is a member of the workspace. */

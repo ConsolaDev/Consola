@@ -372,8 +372,8 @@ export const ListedInvitation = z
     expiresAt: z.string().openapi({ description: 'When it expires, as an ISO time.' }),
     emailStatus: z.enum(INVITATION_EMAIL_STATUSES).openapi({
       description:
-        'How its last email went: `sent`, `failed`, or `off` when none was sent (no email is ' +
-        'configured).',
+        'How the email with its current link went: `sent`, `failed`, or `off` when no email ' +
+        'carries it (no email is configured, a resend went without one, or a new link was made).',
     }),
     canManage: z.boolean().openapi({
       description:
@@ -456,7 +456,8 @@ const inviteLimit = json(
   failure('invite_limit'),
   `Another email would pass a limit (each 24 hours: ${INVITE_LIMITS.perSender} from one ` +
     `person, ${INVITE_LIMITS.perWorkspace} from one workspace, ${INVITE_LIMITS.perInvitation} ` +
-    `for one invite), or the workspace has ${INVITE_LIMITS.pendingPerWorkspace} pending invites.`,
+    'to one address in a workspace, revoked invites included), or the workspace has ' +
+    `${INVITE_LIMITS.pendingPerWorkspace} pending invites.`,
 );
 
 const switchedOrNone = {

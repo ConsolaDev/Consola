@@ -856,7 +856,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 for one invite), or the workspace has 200 pending invites. */
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites. */
                 429: {
                     headers: {
                         [name: string]: unknown;
@@ -979,7 +979,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 for one invite), or the workspace has 200 pending invites. */
+                /** @description Another email would pass a limit (each 24 hours: 50 from one person, 50 from one workspace, 3 to one address in a workspace, revoked invites included), or the workspace has 200 pending invites. */
                 429: {
                     headers: {
                         [name: string]: unknown;
@@ -5852,7 +5852,7 @@ export interface components {
             /** @description When it expires, as an ISO time. */
             expiresAt: string;
             /**
-             * @description How its last email went: `sent`, `failed`, or `off` when none was sent (no email is configured).
+             * @description How the email with its current link went: `sent`, `failed`, or `off` when no email carries it (no email is configured, a resend went without one, or a new link was made).
              * @enum {string}
              */
             emailStatus: "sent" | "failed" | "off";
