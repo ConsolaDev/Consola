@@ -14,7 +14,7 @@ import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
 import type * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
 import {
   applyFxEffortDefault,
   applyFxModelSelection,
@@ -29,7 +29,7 @@ import {
   withFxSessionMode,
 } from "./acpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import type * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import {
@@ -43,8 +43,8 @@ import {
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
   type AcpAdapterV2SubagentUpdate,
-} from "@t3tools/provider-acp/server/adapter";
-import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
+} from "@consola/harness-acp/server/adapter";
+import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
 
 export { FX_DRIVER_KIND } from "./acpSupport.ts";
 

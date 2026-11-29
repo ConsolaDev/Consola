@@ -49,8 +49,8 @@ import {
 } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
@@ -66,7 +66,7 @@ import {
   type AcpAdapterV2ExtensionContext,
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
-} from "@t3tools/provider-acp/server/adapter";
+} from "@consola/harness-acp/server/adapter";
 
 export const ACP_REGISTRY_PROVIDER = ProviderDriverKind.make("acpRegistry");
 export const ACP_REGISTRY_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(ACP_REGISTRY_PROVIDER);
