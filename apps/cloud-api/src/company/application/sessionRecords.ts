@@ -15,11 +15,12 @@ import type {
 } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
 import { belongsToRunner } from '../domain/cloudSession.js';
-import { consolaEnd, refusalReason } from '../domain/sessionRecord.js';
+import { consolaEnd, refusalReason, sealedRecordTag } from '../domain/sessionRecord.js';
 import type {
   HeldCopy,
   RecordSealer,
   SealedOutcome,
+  SealedRecordFacts,
   SessionRecord,
 } from '../domain/sessionRecord.js';
 import type { RecordCopyPorts, RunnerIdentity, SessionRecordPorts } from './ports.js';
@@ -188,19 +189,39 @@ export async function sealUnclaimedRecords(
   }
 }
 
-export type SessionRecordAnswer = { kind: 'ok'; record: SessionRecord } | { kind: 'not_found' };
+export type SessionRecordAnswer =
+  /** A record that is not sealed (`none`, `copying`), or `unreadable`. */
+  | { kind: 'ok'; record: Exclude<SessionRecord, { state: 'sealed' }> }
+  /** A sealed record: its facts, its tag, and the record as the text its sealer wrote. */
+  | { kind: 'sealed'; facts: SealedRecordFacts; tag: string; recordJson: string }
+  /** A sealed record whose answer the caller holds already, by its tag: the record is not read. */
+  | { kind: 'unchanged'; tag: string }
+  | { kind: 'not_found' };
 
 /**
  * The record of a session the caller sees (their own, or an agent run of the workspace: `isSeenBy`),
  * as the app holds it: none, being copied, sealed, or unreadable. Another person's session, or
  * another workspace's, is `not_found`, as if it did not exist.
+ *
+ * A sealed record never changes, so its answer has a tag (`sealedRecordTag`). When `holds` says
+ * the caller holds the answer of that tag already, it is `unchanged`, and the record is never
+ * read; otherwise the record comes as the text its sealer wrote, which nothing parses.
  */
 export async function getSessionRecord(
   ports: SessionRecordPorts,
   caller: Caller,
   sessionId: string,
+  holds: (tag: string) => boolean = () => false,
 ): Promise<SessionRecordAnswer> {
   const session = await ports.sessions.findSeen(caller.workspaceId, caller.personId, sessionId);
   if (!session) return { kind: 'not_found' };
-  return { kind: 'ok', record: await ports.records.recordOf(session.workspaceId, session.id) };
+  const record = await ports.records.recordOf(session.workspaceId, session.id);
+  if (record.state !== 'sealed') return { kind: 'ok', record };
+  const { state: _sealed, ...facts } = record;
+  const tag = sealedRecordTag(facts);
+  if (holds(tag)) return { kind: 'unchanged', tag };
+  const recordJson = await ports.records.recordTextOf(session.workspaceId, session.id);
+  // Gone between the two reads: only with its session, which is then no longer seen.
+  if (recordJson === null) return { kind: 'not_found' };
+  return { kind: 'sealed', facts, tag, recordJson };
 }

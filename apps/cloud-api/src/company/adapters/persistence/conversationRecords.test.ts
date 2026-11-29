@@ -99,20 +99,30 @@ describe('the conversation record store', () => {
     expect(await records.seal(now, { held: 3, bytes: 200, sealed: true }, sealing)).toBe(false);
     expect(await records.copyOf('s-1')).toMatchObject({ copy: { held: 3, sealed: true } });
     expect(await db.select().from(conversationRecordBatches)).toEqual([]);
+    // Its facts and how many messages it holds, apart from the record, which is the very text the
+    // seal wrote.
     expect(await records.recordOf('acme', 's-1')).toEqual({
       state: 'sealed',
       sealedBy: 'runner',
       refusal: null,
-      record: sealing.outcome.kind === 'record' ? sealing.outcome.record : null,
       droppedAppDocuments: [],
+      held: 3,
     });
+    expect(await records.recordTextOf('acme', 's-1')).toBe(
+      JSON.stringify(sealing.outcome.kind === 'record' ? sealing.outcome.record : null),
+    );
   });
 
-  it("reads a record only in its session's workspace", async () => {
+  it("reads a record only in its session's workspace, and its text only once it is sealed", async () => {
     await records.keepBatch('acme', batch(0), EMPTY_CONVERSATION_RECORD_COPY, copy(1));
     expect(await records.recordOf('acme', 's-1')).toEqual({ state: 'copying' });
+    expect(await records.recordTextOf('acme', 's-1')).toBeNull();
     expect(await records.recordOf('globex', 's-1')).toEqual({ state: 'none' });
     expect(await records.recordOf('acme', 's-2')).toEqual({ state: 'none' });
+    const held = { workspaceId: 'acme', sessionId: 's-1', copy: copy(1) };
+    await records.seal(held, { ...copy(1), sealed: true }, sealing);
+    expect(await records.recordTextOf('acme', 's-1')).not.toBeNull();
+    expect(await records.recordTextOf('globex', 's-1')).toBeNull();
   });
 
   it('lists the unsealed copies of one runner, in its workspace', async () => {

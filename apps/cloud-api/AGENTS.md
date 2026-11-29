@@ -179,7 +179,8 @@ Each part is built in rings, and imports point inward only.
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
   `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`) and
-  their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`),
+  their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
+  `sealedRecordTag`),
   agent runs (`agentRun.ts`) and their follow-ups (`followUp.ts`:
   `followUpBody`, `followUpReach`; `hostAddress.ts`: `hostAddressAllowed`,
   the session host addresses the app calls), and GitHub: who may connect it,
@@ -373,7 +374,8 @@ Each part is built in rings, and imports point inward only.
   the two parts' `adapters/persistence` and `shared/`, and no HTTP, auth or
   token library. `testing/` is imported only by tests.
 - No file, tests included, imports another app or a workspace package
-  (`@consola/*`, or `consola`, the desktop), with two exceptions, the shared
+  (`@consola/*`, `consola`, the desktop, or a copied t3code package,
+  `@t3tools/*` and `t3`), with two exceptions, the shared
   packages, which `company` alone may import, from any layer, `domain` and
   `application` included, and the ring's own tests too. Only an entry point
   counts: a path inside one is refused.
@@ -394,8 +396,9 @@ Each part is built in rings, and imports point inward only.
   path into its folder included, and none is a dependency of the app or of a
   workspace package it depends on (`CONVERSATION_PACKAGES` in
   `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
-  `orchestration`, every `harness-*`, the agent CLIs' protocols and
-  `agent-ui`). The app keeps a session's record as opaque JSON and reads only
+  `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
+  and the copied t3code packages, `@t3tools/*` and anything under
+  `vendor/t3code/`, until CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
   its frame, with `@consola/runner-protocol`, so a new kind of item needs no
   deploy of the app (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
@@ -1757,6 +1760,25 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   `@consola/conversation`'s envelope; `sealedBy`, `refusal` and
   `droppedAppDocuments`; the record's own `cutOff` says whether it is whole)
   or `unreadable` (its `reason`). A sealed or unreadable record never changes.
+  - **The record is never parsed.** The store reads a record's facts
+    (`recordOf`) apart from its text (`recordTextOf`), and the route splices
+    that text, as the sealer wrote it, into the answer after the facts
+    (`sealedRecordBody`): parsing and writing back up to 32 MiB would hold the
+    one event loop, the runner's socket included, for every read. The answer
+    is built as text, so it is the route's one cast past `app.openapi`'s typed
+    answers (with the 304's, whose body is `null`); the HTTP suites read it
+    back with the contract's schema.
+  - **A sealed answer is kept by the browser.** It carries an `ETag`
+    (`sealedRecordTag`: `SEALED_RECORD_ANSWER_VERSION`, moved whenever the
+    answer's shape changes, and the messages the copy holds, which a sealed
+    copy never changes) and `Cache-Control: private, immutable`; a read that
+    names the tag (`If-None-Match`, weakly, `*` included) is 304 with no body,
+    and the record is not read at all. Every other state carries neither.
+  - **`none` and `copying` can be for good**: no batch ever kept, or a runner
+    that never says `hello` again, or restarts under another `--runner-id`
+    (`listUnsealed` reads by the runner's id). A reader polls them while the
+    session runs and for a grace period after it ends (a few minutes), then
+    stops and says the record was never kept (CON-195, CON-200).
 - **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
   store, the cap with full-size batches included; `conversationRecords.test.ts`
   the store's compare-and-sets; `runnerSocket.test.ts` the socket's answers and

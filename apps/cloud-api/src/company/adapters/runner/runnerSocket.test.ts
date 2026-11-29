@@ -20,6 +20,7 @@ import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
+import { answeredRecord } from '../persistence/conversationRecords.test-helpers.js';
 import { createPassSigner } from '../token/passSigner.js';
 import type { PassKey } from '../token/passSigner.js';
 import {
@@ -61,6 +62,9 @@ async function listen(socket: RunnerSocket): Promise<void> {
   });
   url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}${RUNNER_SOCKET_PATH}`;
 }
+
+/** The session's record, in Acme, as the route answers it. */
+const answered = (id: string) => answeredRecord(records, 'acme', id);
 
 function build(settings: 'set' | 'unset' = 'set'): RunnerSocket {
   return createRunnerSocket({
@@ -642,7 +646,7 @@ describe('the runner socket', () => {
           { type: 'record.ack', sessionId: 's-1', sequence: 2 },
         ]),
       );
-      expect(await records.recordOf('acme', 's-1')).toMatchObject({
+      expect(await answered('s-1')).toMatchObject({
         state: 'sealed',
         sealedBy: 'runner',
         record: { events: [{ said: 'the-record-held' }, { said: 'more' }], cutOff: null },
@@ -697,7 +701,7 @@ describe('the runner socket', () => {
         expect.objectContaining({ type: 'record.refused', sessionId: 's-1', sequence: 2 }),
         { type: 'record.ack', sessionId: 's-1', sequence: 1 },
       ]);
-      expect(await records.recordOf('acme', 's-1')).toMatchObject({
+      expect(await answered('s-1')).toMatchObject({
         state: 'sealed',
         sealedBy: 'runner',
         refusal: null,
@@ -729,7 +733,7 @@ describe('the runner socket', () => {
       await connect({ runningSessionIds: ['s-1'], copyingSessionIds: ['s-2'] });
       expect(await records.copyOf('s-1')).toMatchObject({ copy: { sealed: false } });
       expect(await records.copyOf('s-2')).toMatchObject({ copy: { sealed: false } });
-      expect(await records.recordOf('acme', 's-3')).toEqual({
+      expect(await answered('s-3')).toEqual({
         state: 'sealed',
         sealedBy: 'consola',
         refusal: null,

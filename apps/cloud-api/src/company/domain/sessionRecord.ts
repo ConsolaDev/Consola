@@ -49,27 +49,51 @@ export type RecordSealing = {
 };
 
 /**
- * A session's record, as a page reads it:
+ * What the app holds of a sealed record beside the record itself, which is read apart, as the
+ * text its sealer wrote, and never parsed (it can be 32 MiB): who sealed it, why the app refused
+ * it if it did, the app documents it leaves out, and how many numbered messages its copy holds,
+ * which a sealed copy never changes.
+ */
+export type SealedRecordFacts = {
+  readonly sealedBy: RecordSealer;
+  readonly refusal: string | null;
+  readonly droppedAppDocuments: DroppedAppDocument[];
+  readonly held: number;
+};
+
+/**
+ * A session's record, as the app holds it:
  *
- * - `none`: the app holds no part of one (nothing copied yet, or nothing ever will be);
- * - `copying`: its runner is copying it out, and it is not sealed yet;
- * - `sealed`: the whole record, as its sealer wrote it, with who sealed it, why the app refused
- *   it if it did, and the app documents it leaves out. The record's own `cutOff` says whether it
- *   is whole;
+ * - `none`: the app holds no part of one: nothing was copied yet, or nothing ever will be (a
+ *   runner that copies none, or one that never says `hello` again);
+ * - `copying`: its runner is copying it out, and it is not sealed yet. It stays so until the
+ *   runner seals it, or until a `hello` of that runner finds no runner will;
+ * - `sealed`: the record's facts (`SealedRecordFacts`); the record's own `cutOff` says whether
+ *   it is whole;
  * - `unreadable`: sealed, but its parts could not be put together into a record.
+ *
+ * `sealed` and `unreadable` never change.
  */
 export type SessionRecord =
   | { readonly state: 'none' }
   | { readonly state: 'copying' }
-  | {
-      readonly state: 'sealed';
-      readonly sealedBy: RecordSealer;
-      readonly refusal: string | null;
-      /** The record's JSON as its sealer wrote it (`ConversationRecordJson`), read back unopened. */
-      readonly record: Record<string, unknown>;
-      readonly droppedAppDocuments: DroppedAppDocument[];
-    }
+  | ({ readonly state: 'sealed' } & SealedRecordFacts)
   | { readonly state: 'unreadable'; readonly reason: string };
+
+/**
+ * The shape of a sealed record's answer. Move it whenever what the route answers for one
+ * changes, so a page holding an older answer never takes it for the newer (`sealedRecordTag`).
+ */
+export const SEALED_RECORD_ANSWER_VERSION = 1;
+
+/**
+ * The tag of a sealed record's answer, which a page holding that answer names to be told it is
+ * unchanged: the answer's shape and the messages the copy holds, since a sealed copy never
+ * changes. Never what the record holds.
+ */
+export function sealedRecordTag(facts: Pick<SealedRecordFacts, 'held'>): string {
+  return `record-${SEALED_RECORD_ANSWER_VERSION}-${facts.held}`;
+}
 
 /**
  * The end the app writes for a record it seals itself (`conversationRecordEnd`): when the session

@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
+import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { conversationRecords } from '../adapters/persistence/tables.js';
@@ -105,6 +106,9 @@ function seal(
   };
 }
 
+/** The session's record, in Acme, as the route answers it. */
+const answered = (id: string) => answeredRecord(records, 'acme', id);
+
 const receive = (message: RecordBatch | RecordSeal) => receiveRecordMessage(ports, RUNNER, message);
 
 const hello = (over: Partial<RunnerHello> = {}): RunnerHello => ({
@@ -146,7 +150,7 @@ describe('receiveRecordMessage', () => {
       sessionId: 's-1',
       sequence: 2,
     });
-    expect(await records.recordOf('acme', 's-1')).toEqual({
+    expect(await answered('s-1')).toEqual({
       state: 'sealed',
       sealedBy: 'runner',
       refusal: null,
@@ -204,7 +208,7 @@ describe('receiveRecordMessage', () => {
     await holds('s-1', 'stopped');
     expect(await receive(batch('s-1', 0))).toMatchObject({ type: 'record.ack' });
     expect(await receive(seal('s-1', 1))).toMatchObject({ type: 'record.ack' });
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({ state: 'sealed' });
+    expect(await answered('s-1')).toMatchObject({ state: 'sealed' });
   });
 
   it('refuses a repeat with other content, and seals what it holds at once, unfinished, with the reason', async () => {
@@ -213,7 +217,7 @@ describe('receiveRecordMessage', () => {
     await receive(batch('s-1', 1));
     const refused = await receive(batch('s-1', 1, [{ n: 'other' }]));
     expect(refused).toMatchObject({ type: 'record.refused', sessionId: 's-1', sequence: 1 });
-    expect(await records.recordOf('acme', 's-1')).toEqual({
+    expect(await answered('s-1')).toEqual({
       state: 'sealed',
       sealedBy: 'consola',
       refusal: expect.stringMatching(/`part`/),
@@ -235,7 +239,7 @@ describe('receiveRecordMessage', () => {
       sequence: 1,
     });
     expect(await receive(seal('s-1', 2))).toMatchObject({ type: 'record.refused', sequence: 2 });
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({ sealedBy: 'consola' });
+    expect(await answered('s-1')).toMatchObject({ sealedBy: 'consola' });
   });
 
   it('refuses a batch past the size cap, with the reason, and seals what it holds too-large', async () => {
@@ -253,7 +257,7 @@ describe('receiveRecordMessage', () => {
       sequence: 1,
       reason: `\`part\` takes the record past its size cap (${CONVERSATION_RECORD_MAX_BYTES} bytes)`,
     });
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({
+    expect(await answered('s-1')).toMatchObject({
       state: 'sealed',
       sealedBy: 'consola',
       refusal: expect.stringMatching(/size cap/),
@@ -283,10 +287,10 @@ describe('receiveRecordMessage', () => {
       sequence: batches,
       reason: expect.stringMatching(/size cap/),
     });
-    const sealed = await records.recordOf('acme', 's-1');
+    const sealed = await answered('s-1');
     if (sealed.state !== 'sealed') throw new Error(`the record is ${sealed.state}`);
     expect(sealed.record).toMatchObject({ cutOff: 'too-large' });
-    expect((sealed.record.events as unknown[]).length).toBe(batches);
+    expect((sealed.record?.events as unknown[]).length).toBe(batches);
   });
 
   it('keeps nothing and answers nothing when the copy moved between its read and its write', async () => {
@@ -327,7 +331,7 @@ describe('receiveRecordMessage', () => {
       sequence: 1,
       reason: "the record's parts could not be put together: `parts[0]` has no `head`",
     });
-    expect(await records.recordOf('acme', 's-1')).toEqual({
+    expect(await answered('s-1')).toEqual({
       state: 'unreadable',
       reason: '`parts[0]` has no `head`',
     });
@@ -340,7 +344,7 @@ describe('receiveRecordMessage', () => {
     const spoilt = { attachmentId: 'a-2', sha256: 'not-a-digest-the-agent-wrote', bytes: 10 };
     await receive(batch('s-1', 0, [], [kept, spoilt, { ...kept }]));
     await receive(seal('s-1', 1));
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({
+    expect(await answered('s-1')).toMatchObject({
       state: 'sealed',
       record: { appDocuments: [kept] },
       droppedAppDocuments: [
@@ -357,9 +361,9 @@ describe('receiveRecordMessage', () => {
     const events = [{ title: 'NUL \u0000 in a title', lone: '\ud800' }];
     await receive(batch('s-1', 0, events));
     await receive(seal('s-1', 1));
-    const sealed = await records.recordOf('acme', 's-1');
+    const sealed = await answered('s-1');
     if (sealed.state !== 'sealed') throw new Error(`the record is ${sealed.state}`);
-    expect(sealed.record.events).toEqual(events);
+    expect(sealed.record?.events).toEqual(events);
   });
 });
 
@@ -384,7 +388,7 @@ describe('sealUnclaimedRecords', () => {
       hello({ runningSessionIds: ['running'], copyingSessionIds: ['copying'] }),
     );
 
-    const state = async (id: string) => records.recordOf('acme', id);
+    const state = async (id: string) => answered(id);
     expect(await state('running')).toEqual({ state: 'copying' });
     expect(await state('copying')).toEqual({ state: 'copying' });
     expect(await state('another-runner')).toEqual({ state: 'copying' });
@@ -422,19 +426,19 @@ describe('sealUnclaimedRecords', () => {
       },
     };
     await sealUnclaimedRecords(failing, RUNNER, hello());
-    expect(await records.recordOf('acme', 's-1')).toEqual({ state: 'copying' });
-    expect(await records.recordOf('acme', 's-2')).toMatchObject({ sealedBy: 'consola' });
+    expect(await answered('s-1')).toEqual({ state: 'copying' });
+    expect(await answered('s-2')).toMatchObject({ sealedBy: 'consola' });
     expect(lines.join('\n')).toMatch(/could not seal session s-1's record/);
 
     await sealUnclaimedRecords(ports, RUNNER, hello());
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({ sealedBy: 'consola' });
+    expect(await answered('s-1')).toMatchObject({ sealedBy: 'consola' });
   });
 
   it('seals everything of an older runner, which names no copyingSessionIds', async () => {
     await holds('s-1', 'running');
     await receive(batch('s-1', 0));
     await sealUnclaimedRecords(ports, RUNNER, hello());
-    expect(await records.recordOf('acme', 's-1')).toMatchObject({ sealedBy: 'consola' });
+    expect(await answered('s-1')).toMatchObject({ sealedBy: 'consola' });
   });
 });
 

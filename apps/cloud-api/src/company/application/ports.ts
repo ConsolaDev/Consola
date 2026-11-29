@@ -438,8 +438,16 @@ export type ConversationRecordStore = {
   seal(held: HeldCopy, to: ConversationRecordCopy, sealing: RecordSealing): Promise<boolean>;
   /** The copies the app holds unsealed of the runner's sessions, in its workspace. */
   listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
-  /** The session's record in the workspace, as a page reads it. */
+  /**
+   * Where the session's record stands in the workspace, and a sealed one's facts: never the
+   * record itself, so a page told it holds the answer already costs no read of it.
+   */
   recordOf(workspaceId: string, sessionId: string): Promise<SessionRecord>;
+  /**
+   * A sealed record as the JSON text its sealer wrote, read and handed on as it is, never parsed;
+   * null when the workspace holds no sealed record of the session.
+   */
+  recordTextOf(workspaceId: string, sessionId: string): Promise<string | null>;
 };
 
 /**

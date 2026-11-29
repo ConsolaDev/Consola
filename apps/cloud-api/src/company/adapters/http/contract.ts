@@ -1249,10 +1249,11 @@ export const CloudSessionRecord = z
   .discriminatedUnion('state', [
     z.strictObject({ state: z.literal('none') }).openapi({
       description:
-        'Consola holds no part of a record for the session: none was copied out yet, or none ever will be.',
+        'Consola holds no part of a record for the session: none was copied out yet, or none ever will be (its runner copies none, or never connects again). It may stay so for good.',
     }),
     z.strictObject({ state: z.literal('copying') }).openapi({
-      description: 'The runner is copying the record out, and has not sealed it yet.',
+      description:
+        'The runner is copying the record out, and has not sealed it yet. It may stay so for good, should its runner never connect again under the same id.',
     }),
     z
       .strictObject({
@@ -1352,17 +1353,37 @@ export const getCloudSession = createRoute({
   },
 });
 
+/** What a sealed record's answer carries, since it never changes; another state carries neither. */
+const recordCacheHeaders = {
+  ETag: {
+    schema: { type: 'string' as const },
+    description: "A sealed record's tag, which a later read names in `If-None-Match`.",
+  },
+  'Cache-Control': {
+    schema: { type: 'string' as const, enum: ['private, immutable'] },
+    description: 'A sealed record never changes; it is kept by the browser alone.',
+  },
+};
+
 export const getCloudSessionRecord = createRoute({
   method: 'get',
   path: '/api/cloud-sessions/{sessionId}/record',
   summary:
     "The record of one of the caller's own cloud sessions, or of one of the workspace's agent runs",
   description:
-    "What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. Read it again while it is `none` or `copying`; a `sealed` or `unreadable` record never changes.",
+    "What Consola keeps of the session's conversation once its sandbox stops: its runner copies it out as the session runs, and seals it when it ends. A `sealed` or `unreadable` record never changes. `none` and `copying` may: read again while the session runs, and for a grace period after it ends (a few minutes), then stop, since either can stay so for good (a runner that never connects again). A `sealed` answer has an `ETag` and is `Cache-Control: private, immutable`, so a read that names it (`If-None-Match`) is 304, with no body.",
   request: { params: sessionParams },
   responses: {
     ...callerFailures,
-    200: json(CloudSessionRecord, "The session's record, as Consola holds it."),
+    200: {
+      ...json(CloudSessionRecord, "The session's record, as Consola holds it."),
+      headers: recordCacheHeaders,
+    },
+    304: {
+      description:
+        'The sealed record the request names by its tag (`If-None-Match`) is unchanged, as a sealed record always is: no body.',
+      headers: recordCacheHeaders,
+    },
     404: sessionNotFound,
   },
 });

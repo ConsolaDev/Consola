@@ -154,25 +154,44 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
     },
 
     async recordOf(workspaceId, sessionId): Promise<SessionRecord> {
+      // Never the record itself: a page told it holds the answer already costs no read of it.
       const [row] = await db
-        .select()
+        .select({
+          held: conversationRecords.held,
+          sealed: conversationRecords.sealed,
+          sealedBy: conversationRecords.sealedBy,
+          refusal: conversationRecords.refusal,
+          droppedAppDocuments: conversationRecords.droppedAppDocuments,
+          unreadable: conversationRecords.unreadable,
+        })
         .from(conversationRecords)
-        .where(
-          and(
-            eq(conversationRecords.sessionId, sessionId),
-            eq(conversationRecords.workspaceId, workspaceId),
-          ),
-        );
+        .where(ofSession(workspaceId, sessionId));
       if (!row) return { state: 'none' };
       if (!row.sealed || row.sealedBy === null) return { state: 'copying' };
-      if (row.record === null) return { state: 'unreadable', reason: row.unreadable ?? '' };
+      // A sealed row holds its record or why it has none (`conversation_record_outcome_check`).
+      if (row.unreadable !== null) return { state: 'unreadable', reason: row.unreadable };
       return {
         state: 'sealed',
         sealedBy: row.sealedBy,
         refusal: row.refusal,
-        record: JSON.parse(row.record) as Record<string, unknown>,
         droppedAppDocuments: JSON.parse(row.droppedAppDocuments ?? '[]') as DroppedAppDocument[],
+        held: row.held,
       };
+    },
+
+    async recordTextOf(workspaceId, sessionId) {
+      const [row] = await db
+        .select({ record: conversationRecords.record })
+        .from(conversationRecords)
+        .where(and(ofSession(workspaceId, sessionId), eq(conversationRecords.sealed, true)));
+      return row?.record ?? null;
     },
   };
 }
+
+/** The session's record, in the workspace that holds it. */
+const ofSession = (workspaceId: string, sessionId: string) =>
+  and(
+    eq(conversationRecords.sessionId, sessionId),
+    eq(conversationRecords.workspaceId, workspaceId),
+  );

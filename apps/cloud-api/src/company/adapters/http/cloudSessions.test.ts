@@ -569,6 +569,104 @@ describe('GET /api/cloud-sessions/:id/record', () => {
     });
   });
 
+  /** A sealed record of session-1: one batch holding `event`, then the runner's seal. */
+  async function sealedRecord(setup: ReturnType<typeof build>, event: unknown) {
+    await post(setup.app, '/api/cloud-sessions', valid);
+    const send = copying(setup);
+    await send({
+      type: 'record.batch',
+      sessionId: 'session-1',
+      sequence: 0,
+      part: { head: head('session-1'), events: [event], appDocuments: [] },
+    });
+    await send({
+      type: 'record.seal',
+      sessionId: 'session-1',
+      sequence: 1,
+      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+    });
+  }
+
+  it('serves a sealed record as the very text it keeps, spliced in, which the contract reads', async () => {
+    const setup = build();
+    const event = { text: 'Price the catalog in euros', nul: '\u0000', lone: '\ud800', n: 1e21 };
+    await sealedRecord(setup, event);
+    const stored = await setup.records.recordTextOf('acme', 'session-1');
+    if (stored === null) throw new Error('the record is not sealed');
+
+    const response = await setup.app.request('/api/cloud-sessions/session-1/record');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(response.headers.get('etag')).toBe('"record-1-2"');
+    expect(response.headers.get('cache-control')).toBe('private, immutable');
+    const text = await response.text();
+    // Byte for byte what the store holds, never parsed and written again.
+    expect(text.endsWith(`,"record":${stored}}`)).toBe(true);
+    const body = getCloudSessionRecord.responses[200].content['application/json'].schema.parse(
+      JSON.parse(text),
+    );
+    expect(body).toEqual({
+      state: 'sealed',
+      sealedBy: 'runner',
+      refusal: null,
+      droppedAppDocuments: [],
+      record: expect.objectContaining({ threadId: 'session-1', events: [event] }),
+    });
+  });
+
+  it('answers a read that names the sealed record by its tag with 304 and no body', async () => {
+    const setup = build();
+    await sealedRecord(setup, { text: 'hello' });
+    const ask = (ifNoneMatch: string) =>
+      setup.app.request('/api/cloud-sessions/session-1/record', {
+        headers: { 'if-none-match': ifNoneMatch },
+      });
+    for (const named of ['"record-1-2"', 'W/"record-1-2"', '"other", "record-1-2"', '*']) {
+      const response = await ask(named);
+      expect([named, response.status]).toEqual([named, 304]);
+      expect(response.headers.get('etag')).toBe('"record-1-2"');
+      expect(response.headers.get('cache-control')).toBe('private, immutable');
+      expect(await answerOf(getCloudSessionRecord, response)).toBeUndefined();
+    }
+    // Another tag, as an answer of another shape would carry, is answered whole.
+    const stale = await ask('"record-0-2"');
+    expect(stale.status).toBe(200);
+    expect(await answerOf(getCloudSessionRecord, stale)).toMatchObject({ state: 'sealed' });
+  });
+
+  it('gives a record that can still change no tag, and never a 304', async () => {
+    const setup = build();
+    await post(setup.app, '/api/cloud-sessions', valid);
+    for (const step of ['none', 'copying'] as const) {
+      if (step === 'copying') {
+        await copying(setup)({
+          type: 'record.batch',
+          sessionId: 'session-1',
+          sequence: 0,
+          part: { head: head('session-1'), events: [], appDocuments: [] },
+        });
+      }
+      const response = await setup.app.request('/api/cloud-sessions/session-1/record', {
+        headers: { 'if-none-match': '*' },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('etag')).toBeNull();
+      expect(response.headers.get('cache-control')).toBeNull();
+      expect(await answerOf(getCloudSessionRecord, response)).toEqual({ state: step });
+    }
+  });
+
+  it('is 404, never 304, for a session the caller does not see, whatever tag it names', async () => {
+    const setup = build();
+    await sealedRecord(setup, { text: 'hello' });
+    setup.as('person-2');
+    const response = await setup.app.request('/api/cloud-sessions/session-1/record', {
+      headers: { 'if-none-match': '"record-1-2"' },
+    });
+    expect(response.status).toBe(404);
+    expect(await answerOf(getCloudSessionRecord, response)).toEqual({ error: 'not_found' });
+  });
+
   it('is 404 not_found for a session not the caller’s own, or none', async () => {
     const setup = build();
     const { app, as } = setup;
