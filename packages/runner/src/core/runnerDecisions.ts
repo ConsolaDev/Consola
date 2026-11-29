@@ -452,6 +452,14 @@ export class JsonScrubber {
   }
 
   /**
+   * How much of a text's end a secret could begin in and run past, in UTF-16 code units: its
+   * longest form, as it is or escaped, less one; 0 with no secret.
+   */
+  get reach(): number {
+    return Math.max(1, ...[...this.forms, ...this.inJson].map((form) => form.length)) - 1;
+  }
+
+  /**
    * Whether `json`, a value's JSON as `JSON.stringify` writes it, may hold a secret: a form, as it
    * is or escaped, occurs in it. One that holds none needs no scrubbing.
    */
