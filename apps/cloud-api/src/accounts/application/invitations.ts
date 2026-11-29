@@ -156,7 +156,8 @@ export async function listInvitations(
 /**
  * Sends a pending invite again: a new link (the earlier one stops working), a new week from now,
  * and the caller as its sender, then the email when a mailer is configured, counting the
- * invite's own emails against its limit too.
+ * invite's own emails against its limit too. An expired invite is pending again once resent, so
+ * the workspace's pending limit is checked for it first, as for a new invite (`limit`).
  */
 export async function resendInvitation(
   ports: InvitePorts,
@@ -165,8 +166,12 @@ export async function resendInvitation(
 ): Promise<Sent<'resent'> | NotInTheWorkspace | NotAllowed | NotFound | Limit> {
   const found = await managedInvitation(ports, session, invitationId);
   if (found.kind !== 'found') return found;
-  const { workspace } = found;
+  const { workspace, invitation } = found;
   const now = ports.clock.now();
+  if (hasExpired(invitation, now)) {
+    const pending = await ports.invitations.pendingCount(workspace.id, now);
+    if (pending >= INVITE_LIMITS.pendingPerWorkspace) return LIMIT;
+  }
   if (await sendsUsedUp(ports, workspace.id, invitationId, session.person.id, now)) return LIMIT;
 
   const token = ports.tokens.newToken();
@@ -183,7 +188,9 @@ export async function resendInvitation(
 
 /**
  * Gives a pending invite a new link, for the caller to hand on themselves: the earlier link stops
- * working and the caller is its sender, but its expiry stays, and no email is sent.
+ * working and the caller is its sender, but its expiry stays, and no email is sent. No email
+ * carries the new link, so the invite's email is `off` from then on. An expired invite is
+ * `expired`, and nothing changes: it is resent instead, which gives it a new week.
  */
 export async function newInvitationLink(
   ports: InvitePorts,
@@ -194,10 +201,14 @@ export async function newInvitationLink(
   | NotInTheWorkspace
   | NotAllowed
   | NotFound
+  | { kind: 'expired' }
 > {
   const found = await managedInvitation(ports, session, invitationId);
   if (found.kind !== 'found') return found;
-  const { workspace } = found;
+  const { workspace, invitation } = found;
+  const now = ports.clock.now();
+  if (hasExpired(invitation, now)) return { kind: 'expired' };
+
   const token = ports.tokens.newToken();
   const renewed = await ports.invitations.renew({
     workspaceId: workspace.id,
@@ -206,9 +217,10 @@ export async function newInvitationLink(
     senderId: session.person.id,
   });
   if (renewed === 'not-pending') return NOT_FOUND;
+  await ports.invitations.recordEmail({ invitationId, status: 'off', at: null });
   return {
     kind: 'linked',
-    invitation: listed(renewed, workspace.role, ports.clock.now()),
+    invitation: listed({ ...renewed, emailStatus: 'off', emailSentAt: null }, workspace.role, now),
     link: linkFor(ports.publicUrl, token),
   };
 }
@@ -228,6 +240,11 @@ export async function revokeInvitation(
 const NOT_ALLOWED: NotAllowed = { kind: 'not-allowed' };
 const NOT_FOUND: NotFound = { kind: 'not-found' };
 const LIMIT: Limit = { kind: 'limit' };
+
+/** Whether a pending invite is past its expiry at `now` (`invitationState`'s `expired`). */
+function hasExpired(invitation: InvitationRow, now: Date): boolean {
+  return invitationState(invitation, now) === 'expired';
+}
 
 /** The link an invite's email holds: the web app's invite page, with the token. */
 function linkFor(publicUrl: string, token: string): string {

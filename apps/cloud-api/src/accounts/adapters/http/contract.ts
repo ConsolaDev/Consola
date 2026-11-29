@@ -539,8 +539,9 @@ export const postInvitationResend = createRoute({
   summary: 'Send a pending invite again',
   description:
     'A new link (the earlier one stops working), a new week, and the person as its sender, ' +
-    'then its email when email is configured. An owner may resend any invite, an admin any ' +
-    `but an owner’s. ${shownWorkspace}`,
+    'then its email when email is configured. An expired invite is pending again once resent, ' +
+    'so the workspace’s pending limit counts for it. An owner may resend any invite, an admin ' +
+    `any but an owner’s. ${shownWorkspace}`,
   request: { params: invitationParams },
   responses: {
     200: json(InviteSent, 'The invite, with its new link and how its email went.'),
@@ -558,15 +559,30 @@ export const postInvitationLink = createRoute({
   summary: 'Make a new link for a pending invite',
   description:
     'For the person to hand on themselves: the earlier link stops working and they are its ' +
-    'sender, but its expiry stays and no email is sent. An owner may for any invite, an admin ' +
-    `for any but an owner’s. ${shownWorkspace}`,
+    'sender, but its expiry stays and no email is sent, so its `emailStatus` is `off` from then ' +
+    'on. An expired invite gets none: it is resent instead. An owner may for any invite, an ' +
+    `admin for any but an owner’s. ${shownWorkspace}`,
   request: { params: invitationParams },
   responses: {
     200: json(InviteLinked, 'The invite, with its new link.'),
     400: json(failure('invalid_request'), noHeader),
     ...inviteRefused('make a link for it', true),
     404: notInvited,
-    409: switchedOrNone,
+    409: {
+      content: {
+        'application/json': {
+          schema: z.union([
+            failure('no_active_workspace'),
+            failure('workspace_switched'),
+            failure('invitation_expired'),
+          ]),
+        },
+      },
+      description:
+        'The session has no active workspace, the page shows another one than the session’s ' +
+        '(another tab switched it), or the invite has expired (`invitation_expired`: resend it ' +
+        'instead), and nothing changed.',
+    },
   },
 });
 

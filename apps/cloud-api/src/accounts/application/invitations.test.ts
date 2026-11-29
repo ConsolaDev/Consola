@@ -563,6 +563,37 @@ describe('resendInvitation', () => {
     expect((await storedInvitation(first.invitation.id))?.tokenHash).toBe('hash-of-token-3');
   });
 
+  it('checks the pending limit before making an expired invite pending again', async () => {
+    const mailer = recordingMailer();
+    ports.mailer = mailer;
+    const expired = await seededInvitation('acme', 'cleo@example.test', {
+      expiresAt: new Date(START.getTime() - 1),
+    });
+    const before = await storedInvitation(expired);
+    await seededInvitations('acme', 'pending', INVITE_LIMITS.pendingPerWorkspace);
+
+    expect(await resendInvitation(ports, inAcme(dana), expired)).toEqual({ kind: 'limit' });
+    expect(mailer.sent).toEqual([]);
+    expect(await storedInvitation(expired)).toEqual(before);
+
+    // An invite still open adds nothing to the pending ones, so the limit does not stop it.
+    const open = await seededInvitation('acme', 'bo@example.test');
+    expect((await resendInvitation(ports, inAcme(dana), open)).kind).toBe('resent');
+  });
+
+  it('resends an expired invite under the pending limit, for a new week', async () => {
+    const expired = await seededInvitation('acme', 'cleo@example.test', {
+      expiresAt: new Date(START.getTime() - 1),
+    });
+    expect(await resendInvitation(ports, inAcme(dana), expired)).toMatchObject({
+      kind: 'resent',
+      invitation: {
+        state: 'pending',
+        expiresAt: new Date(START.getTime() + INVITATION_LIFETIME_MS).toISOString(),
+      },
+    });
+  });
+
   it('resends with no mailer too: a new link to hand on, and nothing counted', async () => {
     const first = await invited(dana, { email: 'cleo@example.test', role: 'member' });
     for (let i = 0; i < 4; i++) {
@@ -604,18 +635,35 @@ describe('newInvitationLink', () => {
 
     const answer = await newInvitationLink(ports, inAcme(lee), first.invitation.id);
 
+    expect(first.invitation.emailStatus).toBe('sent');
+    // No email carries the new link, so the invite no longer says one went.
     expect(answer).toEqual({
       kind: 'linked',
-      invitation: { ...first.invitation, senderName: 'Lee Park' },
+      invitation: { ...first.invitation, senderName: 'Lee Park', emailStatus: 'off' },
       link: `${PUBLIC_URL}/#/invite/token-2`,
     });
     expect(await storedInvitation(first.invitation.id)).toMatchObject({
       tokenHash: 'hash-of-token-2',
       inviterId: lee.id,
       expiresAt: new Date(START.getTime() + INVITATION_LIFETIME_MS),
+      emailStatus: 'off',
+      emailSentAt: null,
     });
+    const listed = await listInvitations(ports, inAcme(dana));
+    expect(listed.kind === 'listed' && listed.invitations[0]?.emailStatus).toBe('off');
     expect(mailer.sent).toHaveLength(1);
     expect(await sendsOf(first.invitation.id)).toHaveLength(1);
+  });
+
+  it('refuses an expired invite, which is resent instead, and changes nothing', async () => {
+    const expired = await seededInvitation('acme', 'cleo@example.test', {
+      expiresAt: new Date(START.getTime() - 1),
+    });
+    const before = await storedInvitation(expired);
+
+    expect(await newInvitationLink(ports, inAcme(dana), expired)).toEqual({ kind: 'expired' });
+
+    expect(await storedInvitation(expired)).toEqual(before);
   });
 
   it('refuses as a resend does', async () => {

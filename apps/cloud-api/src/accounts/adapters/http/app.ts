@@ -337,6 +337,7 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
       if (answer.kind === 'linked') {
         return c.json({ invitation: answer.invitation, link: answer.link }, 200);
       }
+      if (answer.kind === 'expired') return c.json({ error: 'invitation_expired' } as const, 409);
       return inviteRefused(c, answer.kind);
     },
   );

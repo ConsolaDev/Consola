@@ -1337,7 +1337,13 @@ describe('invites', () => {
     const answer = await invite(who, workspaceId, body);
     expect(answer.status, JSON.stringify(answer.body)).toBe(201);
     return answer.body as {
-      invitation: { id: string; email: string; expiresAt: string; senderName: string };
+      invitation: {
+        id: string;
+        email: string;
+        expiresAt: string;
+        senderName: string;
+        emailStatus: string;
+      };
       link: string;
       email: string;
     };
@@ -1670,12 +1676,15 @@ describe('invites', () => {
     const { dana, lee, workspaceId } = await acme();
     const first = await invited(dana, workspaceId, { email: 'cleo@example.test', role: 'member' });
 
+    expect(first.invitation.emailStatus).toBe('sent');
+
     const answer = await newLink(first.invitation.id, lee, workspaceId);
 
+    // No email carries the new link, so the invite no longer says one went.
     expect(answer).toEqual({
       status: 200,
       body: {
-        invitation: { ...first.invitation, senderName: 'Lee Park' },
+        invitation: { ...first.invitation, senderName: 'Lee Park', emailStatus: 'off' },
         link: expect.stringMatching(LINK),
       },
     });
@@ -1685,7 +1694,53 @@ describe('invites', () => {
       createHash('sha256').update(tokenOf(answer.body.link)).digest('hex'),
     );
     expect(row?.expiresAt.toISOString()).toBe(first.invitation.expiresAt);
+    expect(row).toMatchObject({ emailStatus: 'off', emailSentAt: null });
+    expect((await invitations(dana, workspaceId)).body.invitations).toEqual([
+      answer.body.invitation,
+    ]);
     expect(mailer.sent).toHaveLength(1);
+  });
+
+  it('refuses a new link for an expired invite, which is resent instead', async () => {
+    const { dana, workspaceId } = await acme();
+    const first = await invited(dana, workspaceId, { email: 'cleo@example.test', role: 'member' });
+    await db()
+      .update(schema.invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.invitation.id, first.invitation.id));
+    const [before] = await storedInvitations();
+
+    expect(await newLink(first.invitation.id, dana, workspaceId)).toEqual({
+      status: 409,
+      body: { error: 'invitation_expired' },
+    });
+
+    const [after] = await storedInvitations();
+    expect(after).toEqual(before);
+    expect(after?.tokenHash).toBe(createHash('sha256').update(tokenOf(first.link)).digest('hex'));
+  });
+
+  it('checks the pending limit before resending an expired invite', async () => {
+    const mailer = recordingMailer();
+    await restart({}, mailer);
+    const { dana, workspaceId } = await acme();
+    const first = await invited(dana, workspaceId, { email: 'cleo@example.test', role: 'member' });
+    await db()
+      .update(schema.invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.invitation.id, first.invitation.id));
+    await seededInvitations(workspaceId, dana.personId, 200);
+    const before = (await storedInvitations()).find((row) => row.id === first.invitation.id);
+
+    expect(await resend(first.invitation.id, dana, workspaceId)).toEqual({
+      status: 429,
+      body: { error: 'invite_limit' },
+    });
+
+    expect(mailer.sent).toHaveLength(1);
+    expect((await storedInvitations()).find((row) => row.id === first.invitation.id)).toEqual(
+      before,
+    );
   });
 
   it('revokes, and the team forgets the invite', async () => {
