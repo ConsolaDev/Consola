@@ -57,19 +57,30 @@ export const RECORD_BATCH_WAIT_MS = 1000;
 
 /**
  * How long the cell may go without acknowledging a copy on a connection before the runner probes
- * it (a cell whose store fails answers nothing): it sends the newest of the copy's messages out
- * again, alone. The rest stay out, since a cell that was only slow still holds them in its queue
- * and answers them as it reaches them, so the probe costs one message, never the window. And the
- * cell's answer to the probe says what it holds: it acknowledges a message it holds (a repeat),
- * and answers one past the first it lacks with a `record.resend` from there, which the runner
- * acts on even when it asked from that number before, so what a cell lost goes again at once, in
- * order, within the budget. The wait counts from the latest of the copy's oldest message's last
- * send, the last probe, and the cell's last ack of the copy (never another copy's answers, nor a
- * resend the runner ignored). Each probe of a copy in a row doubles the wait, up to
- * `RECORD_ANSWER_OVERDUE_MAX_MS`, so a cell whose database is down is not sent the same message
- * every half-minute; an ack that moves the copy starts it over. One copy is probed at a time on a
- * connection, the oldest first, until the cell answers about it: a queue that does not move gets
- * one probe a round, never one per copy.
+ * it (a cell whose store fails answers nothing): it sends one of the copy's messages out again,
+ * alone. The rest stay out, since a cell that was only slow still holds them in its queue and
+ * answers them as it reaches them, so the probe costs one message, never the window. Which one:
+ * the newest out, whose answer says what the cell holds (an ack of a message it holds, or a
+ * `record.resend` from the first it lacks, which the runner then acts on, so what a cell lost goes
+ * again at once, in order, within the budget); or, while a resend the runner acted on is in
+ * force, the message that resend asked for, which the cell holds everything below and so answers
+ * with an ack. The resend stays in force: the cell's later resends from that number may answer
+ * the first sends it read past the gap while what the runner sent again is still on its way, and
+ * acting on one would send all of that a third time.
+ *
+ * The wait counts from the latest of the copy's oldest message's last send, the last probe, and
+ * the cell's last ack of the copy (never another copy's answers, nor a resend the runner
+ * ignored). Each probe of a copy in a row doubles the wait, up to `RECORD_ANSWER_OVERDUE_MAX_MS`,
+ * so a cell whose database is down is not sent the same message every half-minute; an ack that
+ * moves the copy starts it over.
+ *
+ * One probe is out at a time on a connection, in rounds. A round ends twice the overdue wait after
+ * its probe, doubling with each probe in a row the cell gives no answer about, up to the same most
+ * (so 30 s, 90 s, 210 s, 450 s, then every five minutes, as one copy's own probes go); a probe the
+ * cell has given no answer about by then passes on, to the next copy whose ack is overdue after the
+ * one probed last, the copies oldest first, coming round to that one last. So a copy whose store
+ * always fails cannot keep the probe from another that lost only its newest message, and a queue
+ * that does not move gets one probe a round, never one per copy.
  */
 export const RECORD_ANSWER_OVERDUE_MS = 30_000;
 export const RECORD_ANSWER_OVERDUE_MAX_MS = 5 * 60_000;
@@ -258,8 +269,16 @@ export class RecordCopies {
   private totalBytes = 0;
   /** What is out on the current connection and not answered yet, in bytes. */
   private inFlightBytes = 0;
-  /** The session whose copy was probed and has had no answer since, or null: one at a time. */
-  private probing: string | null = null;
+  /**
+   * The probe out on the current connection, or null: the session whose copy it went for, which
+   * has had no answer since, and when its round ends. Until then no copy is probed; after, the
+   * probe passes on (`probeNext`).
+   */
+  private probe: { readonly sessionId: string; readonly roundEndsAt: number } | null = null;
+  /** The probes in a row on this connection with no answer about their copy: each doubles a round. */
+  private probesUnanswered = 0;
+  /** The session whose copy was probed last on this connection: the next probe goes after it. */
+  private lastProbed: string | null = null;
 
   /**
    * `secrets` are every secret the runner holds (`secretValuesOf`): what a record line carries is
@@ -392,7 +411,10 @@ export class RecordCopies {
   answer(message: RecordAck | RecordResend | RecordRefusal, nowMs: number): RecordStep {
     const steps = new Steps();
     const copy = this.copies.get(message.sessionId);
-    if (message.sessionId === this.probing) this.probing = null;
+    if (message.sessionId === this.probe?.sessionId) {
+      this.probe = null;
+      this.probesUnanswered = 0;
+    }
     if (copy !== undefined && !copy.dropped) {
       switch (message.type) {
         case 'record.ack':
@@ -420,7 +442,7 @@ export class RecordCopies {
     const steps = new Steps();
     this.connectedSince = nowMs;
     this.inFlightBytes = 0;
-    this.probing = null;
+    this.endProbes();
     for (const copy of this.copies.values()) {
       copy.lastResendFrom = null;
       copy.lastAckAt = null;
@@ -443,15 +465,15 @@ export class RecordCopies {
       for (const message of copy.held) message.inFlight = false;
     }
     this.inFlightBytes = 0;
-    this.probing = null;
+    this.endProbes();
     this.connectedSince = null;
   }
 
   /**
    * What time alone moves: each batch whose first line has waited `batchWaitMs` is built; while
    * connected, a copy whose oldest message went unacknowledged for `giveUpMs` connected is given
-   * up, and one whose oldest message is out with no ack of the copy for the overdue wait is
-   * probed (`RECORD_ANSWER_OVERDUE_MS`), one copy at a time; then what the budget allows goes.
+   * up, and the next copy whose oldest message is out with no ack of the copy for the overdue wait
+   * is probed (`RECORD_ANSWER_OVERDUE_MS`), one probe at a time; then what the budget allows goes.
    */
   tick(nowMs: number): RecordStep {
     const steps = new Steps();
@@ -462,28 +484,15 @@ export class RecordCopies {
       }
       if (copy.dropped || this.connectedSince === null) continue;
       const oldest = copy.held[0];
-      if (oldest === undefined) continue;
-      if (this.connectedFor(copy, nowMs) >= this.limits.giveUpMs) {
+      if (oldest !== undefined && this.connectedFor(copy, nowMs) >= this.limits.giveUpMs) {
         this.drop(
           copy,
           `the cell did not acknowledge its message ${oldest.sequence} within ${this.limits.giveUpMs / 1000} s connected`,
           steps,
         );
-        continue;
       }
-      if (!oldest.inFlight || oldest.lastSentAt === null) continue;
-      if (this.probing !== null && this.probing !== copy.sessionId) continue;
-      const since = Math.max(
-        oldest.lastSentAt,
-        copy.lastAckAt ?? Number.NEGATIVE_INFINITY,
-        copy.probedAt ?? Number.NEGATIVE_INFINITY,
-      );
-      const wait = Math.min(
-        this.limits.overdueMs * 2 ** copy.overdueResends,
-        this.limits.overdueMaxMs,
-      );
-      if (nowMs - since >= wait) this.probe(copy, nowMs, steps);
     }
+    this.probeNext(nowMs, steps);
     this.pump(nowMs, steps);
     return steps.result();
   }
@@ -519,9 +528,11 @@ export class RecordCopies {
     this.totalBytes += delta;
   }
 
-  /** Forgets `copy`, and what it held. */
+  /**
+   * Forgets `copy`, and what it held. A probe out for it stays out until its round ends, as it
+   * stays in the cell's queue.
+   */
   private forget(copy: Copy): void {
-    if (this.probing === copy.sessionId) this.probing = null;
     this.release(copy, () => true);
     this.grow(copy, -copy.bytes);
     this.copies.delete(copy.sessionId);
@@ -722,20 +733,73 @@ export class RecordCopies {
     return false;
   }
 
+  /** No probe is out on the connection: it was greeted, or it closed. */
+  private endProbes(): void {
+    this.probe = null;
+    this.probesUnanswered = 0;
+    this.lastProbed = null;
+  }
+
   /**
-   * Probes `copy`: its newest message out goes again, alone, counted once against the budget as
-   * it already is, so nothing else takes its place. The cell answers it with an ack of what it
-   * holds, or a `record.resend` from the first message it lacks, which the runner then acts on,
-   * whatever it asked before (`RECORD_ANSWER_OVERDUE_MS`).
+   * Whether `copy`'s ack is overdue: its oldest message is out, and the cell has not acknowledged
+   * the copy for its wait, since the latest of that message's last send, the copy's last probe and
+   * the cell's last ack of it; each probe in a row doubles the wait, up to `overdueMaxMs`.
    */
-  private probe(copy: Copy, nowMs: number, steps: Steps): void {
-    const newest = copy.held.findLast((message) => message.inFlight);
-    if (newest === undefined || !this.mayResend(copy, newest, steps)) return;
+  private isOverdue(copy: Copy, nowMs: number): boolean {
+    const oldest = copy.held[0];
+    if (copy.dropped || !oldest?.inFlight || oldest.lastSentAt === null) return false;
+    const since = Math.max(
+      oldest.lastSentAt,
+      copy.lastAckAt ?? Number.NEGATIVE_INFINITY,
+      copy.probedAt ?? Number.NEGATIVE_INFINITY,
+    );
+    const wait = Math.min(
+      this.limits.overdueMs * 2 ** copy.overdueResends,
+      this.limits.overdueMaxMs,
+    );
+    return nowMs - since >= wait;
+  }
+
+  /**
+   * Probes the next copy whose ack is overdue, while connected and no probe is out whose round
+   * has not ended: the first after the copy probed last, the copies oldest first, coming round to
+   * that one last (`RECORD_ANSWER_OVERDUE_MS`).
+   */
+  private probeNext(nowMs: number, steps: Steps): void {
+    if (this.connectedSince === null) return;
+    if (this.probe !== null && nowMs < this.probe.roundEndsAt) return;
+    const copies = [...this.copies.values()];
+    const last = copies.findIndex((copy) => copy.sessionId === this.lastProbed);
+    const inTurn = [...copies.slice(last + 1), ...copies.slice(0, last + 1)];
+    const next = inTurn.find((copy) => this.isOverdue(copy, nowMs));
+    if (next !== undefined) this.probeCopy(next, nowMs, steps);
+  }
+
+  /**
+   * Probes `copy`: one of its messages out goes again, alone, counted once against the budget as
+   * it already is, so nothing else takes its place. While a resend the runner acted on is in force,
+   * the message it asked for, which the cell answers with an ack (it holds every message below
+   * it), and the resend stays in force; otherwise the newest out, which the cell answers with an
+   * ack of what it holds, or a `record.resend` from the first message it lacks, which the runner
+   * then acts on, no resend being in force any more (`RECORD_ANSWER_OVERDUE_MS`).
+   */
+  private probeCopy(copy: Copy, nowMs: number, steps: Steps): void {
+    const from = copy.lastResendFrom;
+    const askedFor = from === null ? undefined : copy.held.find((held) => held.sequence >= from);
+    const asked = askedFor?.inFlight === true ? askedFor : undefined;
+    const message = asked ?? copy.held.findLast((held) => held.inFlight);
+    if (message === undefined || !this.mayResend(copy, message, steps)) return;
+    if (asked === undefined) copy.lastResendFrom = null;
     copy.overdueResends += 1;
     copy.probedAt = nowMs;
-    copy.lastResendFrom = null;
-    this.probing = copy.sessionId;
-    this.transmit(newest, nowMs, steps);
+    this.probesUnanswered += 1;
+    const round = Math.min(
+      this.limits.overdueMs * 2 ** this.probesUnanswered,
+      this.limits.overdueMaxMs,
+    );
+    this.probe = { sessionId: copy.sessionId, roundEndsAt: nowMs + round };
+    this.lastProbed = copy.sessionId;
+    this.transmit(message, nowMs, steps);
   }
 
   /** Sends `message` now: out on this connection, counted once against the budget. */
@@ -808,7 +872,6 @@ export class RecordCopies {
    * lines start nothing.
    */
   private drop(copy: Copy, why: string, steps: Steps): void {
-    if (this.probing === copy.sessionId) this.probing = null;
     this.release(copy, () => true);
     this.grow(copy, -copy.bytes);
     copy.dropped = true;
