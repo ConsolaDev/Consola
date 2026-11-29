@@ -102,7 +102,8 @@ The app is built in layers, and imports point inward only.
   `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
   `cloudSessions.ts`: `cloudSessionsService`; `sessionChat.ts`:
   `openSessionChat`, a running session's chat over `@consola/conversation-client`
-  (see "Sessions"); `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
+  (see "Sessions"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
+  chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`), Better
   Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`,
@@ -152,6 +153,9 @@ The app is built in layers, and imports point inward only.
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
+- `build/` holds the build's own code (`thirdPartyNotices.ts`, which
+  `vite.config.ts` loads): it runs in Node as the page is built, is in no
+  layer and never in the page.
 - The entry wires the page. `src/main.tsx` mounts `ui/App` inside Radix's
   `Theme` and follows the system's colour scheme, and `src/env.d.ts` declares
   the build constant (`__CONSOLA_COMMIT__`) that `vite.config.ts` defines.
@@ -176,7 +180,10 @@ The app is built in layers, and imports point inward only.
   `createApi`'s client, typed by the contract, so a call with types written by
   hand fails the boundary test. The session's host is no API: the client
   reaches it with Effect's `FetchHttpClient` and `Socket`, the page's own
-  `fetch` and `WebSocket`, which this app's code never names.
+  `fetch` and `WebSocket`, which this app's code never names. Effect's
+  network entries (`effect/http*`, `effect/socket`, `effect/rpc`,
+  `effect/workers`) are `sessionChat.ts`'s alone (`ONLY_IN`), so no other
+  service can call the API around `createApi`.
 - `ui` imports `domain`, `services`, `ui`, `react`, `@radix-ui/themes`,
   CodeMirror (`@codemirror/*` and `@lezer/*`, the definition's editor, in
   `CodeEditor.tsx`) and `@consola/conversation-ui` with its stylesheet (the
@@ -745,6 +752,12 @@ id, and every status is the API's.
   (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
   (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
   policy, with the app's own sources (avatars) beside it.
+- **What the chat before kept in the browser goes.** t3's chat
+  (`@consola/agent-ui`) left its IndexedDB databases (its connection catalog,
+  `t3code:connection-runtime`, with expired passes and cached snapshots, among
+  them) and its `t3code:*` and `consola-agent-ui:*` keys; the session's page
+  sweeps them once per page load (`sweepOldChatLeftovers`, from
+  `useCloudSession`). A store that refuses is skipped, with a warning.
 - **A session that ends while its page is open**: the read that finds it
   stopped or failed unmounts the chat (`chatMounted`), which closes its
   connection; no pass is asked for again, and nothing reconnects. Its stored
@@ -785,12 +798,19 @@ in the Slack thread). Every member opens and may stop one.
   characters) and its phase beside its status.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
-- **The chat's notices ship with the build.** Vite bundles the chat's
-  packages from their source, and `vite.config.ts` (`workspaceNotices`)
-  writes the `LICENSE` of every workspace package the build bundles that is
-  not AGPL to `notices/<package>/` in this app's `dist/`: t3's notice goes
-  with its forks (`@consola/conversation`, `@consola/conversation-client`,
-  `@consola/harness-core`).
+- **The bundle's notices ship with the build** (`build/thirdPartyNotices.ts`,
+  a plugin of `vite.config.ts`, ported from agent-ui's): `dist/THIRD-PARTY-NOTICES`
+  has an entry for every package the bundle's modules come from, npm's (React,
+  Radix, CodeMirror, Effect, the chat's Markdown, the fonts…) and the
+  workspace's forks under t3's notice (`@consola/conversation`,
+  `@consola/conversation-client`, `@consola/harness-core`) alike: its name
+  and version, its licence, and its text (its own `LICENSE`, `COPYING` or
+  `NOTICE` files, or, for a package that ships none, the SPDX MIT or ISC text
+  with the copyright its readme, its `author` or `KNOWN_COPYRIGHTS` names).
+  Consola's own AGPL packages have none: they are the app's own code, whose
+  source the page links to. The build fails on a package whose licence is not
+  known or that has no text to carry, a workspace package with no `LICENSE`
+  included.
 
 The section needs the API running with a runner connected (`pnpm dev:cloud`,
 and `apps/cloud-api/AGENTS.md`, "The runner's socket").
@@ -1295,5 +1315,8 @@ test. `sessionChat.test.ts` also opens a chat for real, over Node's own
 asked) or cannot reach (retrying); a chat against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
-reads the drafts' store, with no React. Screens are checked by running the
+reads the drafts' store, with no React; `oldChatLeftovers.test.ts` sweeps
+stand-in stores; `build/thirdPartyNotices.test.ts` writes the notices of
+package folders it makes, and fails as the build does on each kind of
+missing licence. Screens are checked by running the
 app (`pnpm dev:cloud`).
