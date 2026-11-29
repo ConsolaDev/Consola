@@ -68,7 +68,7 @@ const filesBecome = (dir: string, names: readonly string[]) =>
   TestClock.withLive(
     Effect.gen(function* () {
       for (let tries = 0; tries < 200; tries += 1) {
-        if (JSON.stringify(readdirSync(dir).sort()) === JSON.stringify([...names].sort())) return;
+        if (readdirSync(dir).sort().join('\n') === [...names].sort().join('\n')) return;
         yield* Effect.sleep(Duration.millis(10));
       }
       expect(readdirSync(dir).sort()).toEqual([...names].sort());
@@ -356,7 +356,7 @@ describe('AttachmentUploads', () => {
   it('takes no chunk once its session has closed', async () => {
     const dir = attachmentsDir();
     const uploads = await run(makeAttachmentUploads(dir));
-    const exit = await Effect.runPromise(Effect.exit(uploads.receive(chunkOf(png(100), 0, 50))));
+    const exit = await Effect.runPromiseExit(uploads.receive(chunkOf(png(100), 0, 50)));
     expect(Exit.isFailure(exit)).toBe(true);
     expect(readdirSync(dir)).toEqual([]);
   });
