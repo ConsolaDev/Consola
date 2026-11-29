@@ -5,7 +5,8 @@ import {
   heldConversationCount,
   holdConversation,
   keepConversationsOf,
-  onSessionsKept,
+  keepSessionsOf,
+  onSessionsExisting,
   showConversation,
 } from './conversationRegistry';
 
@@ -41,18 +42,22 @@ describe('the conversations a window holds while their panes are away', () => {
     stillShown();
   });
 
-  it('lets go of every conversation whose session left the window, and says which stay', () => {
+  it('lets go of every conversation whose session left the window, and nothing else', () => {
     const kept = conversation('s-1');
     const gone = conversation('s-2');
     holdConversation('s-1:c', kept);
     holdConversation('s-2:c', gone);
     const heard: string[][] = [];
-    const stop = onSessionsKept((ids) => heard.push([...ids]));
+    const stop = onSessionsExisting((ids) => heard.push([...ids]));
     keepConversationsOf(new Set(['s-1']));
-    stop();
     expect(gone.close).toHaveBeenCalledOnce();
     expect(kept.close).not.toHaveBeenCalled();
     expect(heldConversation('s-2:c')).toBeUndefined();
-    expect(heard).toEqual([['s-1']]);
+    // A workspace switch lets its conversations go, never what is kept beside them.
+    expect(heard).toEqual([]);
+    // That goes only with its session, gone from every workspace.
+    keepSessionsOf(new Set(['s-2']));
+    stop();
+    expect(heard).toEqual([['s-2']]);
   });
 });

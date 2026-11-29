@@ -14,7 +14,8 @@
  * recording is left unplayed fails as it stops. With `CONSOLA_TEST_OUTBOUND_FILE=<file>`, every
  * frame an instance's adapter sends the SDK is appended to that file as a JSON line, so a test
  * reads the prompt a harness built (an image block read from the stored file) even when it is
- * not the recording's.
+ * not the recording's. With `CONSOLA_TEST_REPLAY_PACE_MS=<n>`, each recorded frame waits n ms
+ * before it is emitted (`pacedTranscript`), so a turn streams for a while.
  */
 import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -25,7 +26,12 @@ import {
   makeMachineSessionsForTests,
 } from '../machine/runtime/machineSessions.ts';
 import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
-import { loadReplay, replayClaudeDriverPerInstance, transcriptPart } from './replay.ts';
+import {
+  loadReplay,
+  pacedTranscript,
+  replayClaudeDriverPerInstance,
+  transcriptPart,
+} from './replay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
 const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
@@ -34,6 +40,7 @@ const recordOutbound =
     ? undefined
     : (frame: unknown) => appendFileSync(outboundFile, `${JSON.stringify(frame)}\n`);
 const [fixture = '', part] = asked.split(':');
+const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
   fixture === 'none'
@@ -41,7 +48,10 @@ runMachineProcess(
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
-          const played = part === undefined ? transcript : transcriptPart(transcript, Number(part));
+          const played = pacedTranscript(
+            part === undefined ? transcript : transcriptPart(transcript, Number(part)),
+            paceMs,
+          );
           return yield* machineCommand(argv, (options) =>
             makeMachineSessionsForTests(
               layerCompositionForTests(options, [

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,12 +11,15 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * replay of t3's `simple` fixture (`tests/fixtures/machine-host-replay.cjs`, its harness record's
  * binary a fake `claude` that only says its version), the host asks about the folder first and
  * the person says yes, a message typed into the composer is answered, and switching to another
- * session and back neither ends the conversation nor starts a terminal: the pane draws it again
- * as it was, and the other session's draft is where it was left.
+ * session while the turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back neither
+ * ends the conversation nor starts a terminal: the turn ran on, the window's client stayed
+ * connected (main handed out one port), and the other session's draft is where it was left,
+ * after a switch to another workspace and back too.
  *
- * Main follows the conversation itself (42.38, CON-206): once its turn is over the session reads
- * as finished rather than exited, and a session still called "New Session" takes the title the
- * host generated for its thread.
+ * Main follows the conversation itself (42.38, CON-206): while its turn runs the session reads as
+ * working, and once it is over as finished, never exited; and the session, still called New
+ * Session, takes the title the host generated for its thread. Settled by hand, the conversation is
+ * shelved, never deleted as empty.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -34,6 +37,20 @@ const FAKE_CLAUDE = [
   '',
 ].join('\n');
 
+/** How long each recorded frame of the first test's replay waits before it is emitted. */
+const PACE_MS = 1500;
+/** The `simple` recording's six frames, paced, and some room for a loaded machine. */
+const TURN_MS = 6 * PACE_MS + 4000;
+
+/** How many ports main handed a window for a session (`conversationIpc.ts`, in a test run). */
+const portsGiven = (app: ElectronApplication, sessionId: string) =>
+  app.evaluate((_electron, sessionId) => {
+    const main = globalThis as unknown as {
+      __consolaTest: { conversations: { portsGiven(sessionId: string): number } };
+    };
+    return main.__consolaTest.conversations.portsGiven(sessionId);
+  }, sessionId);
+
 const sessionRow = (page: Page, name: string) =>
   page.locator('.session-nav-item').filter({ hasText: name });
 const pane = (page: Page) => page.locator('[data-conversation-pane]');
@@ -48,7 +65,11 @@ test('a new session is a conversation on the machine host, which runs on while i
   const userDataDir = createProfileDir();
   const { app, page } = await launchElectron({
     userDataDir,
-    env: { CONSOLA_TEST_MACHINE_HOST: REPLAY, CONSOLA_E2E_NODE: process.execPath },
+    env: {
+      CONSOLA_TEST_MACHINE_HOST: REPLAY,
+      CONSOLA_E2E_NODE: process.execPath,
+      CONSOLA_TEST_REPLAY_PACE_MS: String(PACE_MS),
+    },
   });
   try {
     const made = await page.evaluate(
@@ -70,8 +91,8 @@ test('a new session is a conversation on the machine host, which runs on while i
         const create = (name: string, index: number) =>
           window.workspaceAPI.createSession(workspace.id, {
             name,
-            // The first awaits a name, which main gives it from its thread.
-            nameIsUserSet: name !== 'New Session',
+            // As a person's new session is: no name chosen yet.
+            ...(name === 'New Session' ? {} : { nameIsUserSet: true }),
             workspaceId: workspace.id,
             instanceId: `conversation-${index}`,
             harnessId: 'sprocket',
@@ -105,40 +126,71 @@ test('a new session is a conversation on the machine host, which runs on while i
     const composer = pane(page).locator('.cui-composer textarea');
     await expect(composer).toBeVisible({ timeout: 90_000 });
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
+    expect(await portsGiven(app, made.first.id)).toBe(1);
     await composer.fill(MESSAGE);
     await composer.press('Enter');
     const answer = pane(page).locator('.cui-assistant-message');
     await expect(pane(page).locator('.cui-user-message')).toContainText(MESSAGE);
-    await expect(answer).toHaveText(ANSWER, { timeout: 90_000 });
-    await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+    // The turn is running, and its answer has not come: the replay paces each recorded frame.
+    await expect(pane(page).getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 30_000 });
+    const sent = Date.now();
+    expect(await answer.count()).toBe(0);
+    // Main follows the turn itself: the session is working, as a terminal's would be.
+    const attentionOf = (sessionId: string) =>
+      page.evaluate(
+        async (id) => (await window.attentionAPI.getSnapshot()).attention[id],
+        sessionId,
+      );
+    await expect.poll(() => attentionOf(made.first.id), { timeout: 10_000 }).toBe('working');
 
-    // Main followed the turn: the session is named from its thread, and reads as finished (seen
-    // or not, as the test window's focus has it), never as exited.
-    await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
-    await expect
-      .poll(
-        async () =>
-          page.evaluate(
-            async (id) => (await window.attentionAPI.getSnapshot()).attention[id],
-            made.first.id,
-          ),
-        { timeout: 30_000 },
-      )
-      .toMatch(/^(ready|done)$/);
-
-    // Away to the other session, in the same folder: its answer is kept, so it opens at once.
+    // Away to the other session, in the same folder, while the turn runs: its answer is kept, so
+    // it opens at once.
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await expect(answer).toHaveCount(0);
     await pane(page).locator('.cui-composer textarea').fill('A draft for later');
+    // Away until the turn has played to its end in the host.
+    await page.waitForTimeout(Math.max(0, sent + TURN_MS - Date.now()));
 
-    // And back: the conversation is as it was, drawn at once from what the window held, and
-    // still takes messages.
+    // Main named the session from its thread meanwhile, and its turn is over: finished (seen or
+    // not, as the test window's focus has it), never exited.
+    await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => attentionOf(made.first.id), { timeout: 30_000 })
+      .toMatch(/^(ready|done)$/);
+
+    // And back: the turn ran on while the pane was away, its answer is drawn from what the window
+    // held, and the window's client stayed connected all along: main handed out no second port.
     await sessionRow(page, TITLE).click();
-    await expect(answer).toHaveText(ANSWER, { timeout: 5000 });
+    await expect(answer).toHaveText(ANSWER, { timeout: 10_000 });
+    await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 });
+    await expect(pane(page).getByRole('button', { name: 'Stop' })).toHaveCount(0);
     await expect(pane(page).locator('.cui-composer textarea')).toBeVisible();
+    expect(await portsGiven(app, made.first.id)).toBe(1);
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page).locator('.cui-composer textarea')).toHaveValue('A draft for later');
+    expect(await portsGiven(app, made.second.id)).toBe(1);
+
+    // Away to another workspace and back: the window lets the conversation go, and opens it
+    // again from a snapshot, but its draft is where it was left, as a terminal's text would be.
+    const elsewhere = path.join(root, 'gearbox');
+    fs.mkdirSync(elsewhere);
+    await page.evaluate(
+      (folder) => window.workspaceAPI.createWorkspace('Gearbox', folder, false, 'sprocket'),
+      elsewhere,
+    );
+    const workspaceButton = (name: RegExp) =>
+      page
+        .getByRole('navigation', { name: 'Workspaces', exact: true })
+        .getByRole('button', { name });
+    await workspaceButton(/Gearbox/).click();
+    await expect(pane(page)).toHaveCount(0);
+    await workspaceButton(/Sprocket/).click();
+    await sessionRow(page, 'Catalog follow-up').click();
+    await expect(pane(page).locator('.cui-composer textarea')).toHaveValue('A draft for later', {
+      timeout: 60_000,
+    });
+    expect(await portsGiven(app, made.second.id)).toBe(2);
 
     // No terminal ever started for either, and neither is marked started.
     await expect(page.locator('[data-conversation-terminal]')).toHaveCount(0);
@@ -149,6 +201,185 @@ test('a new session is a conversation on the machine host, which runs on while i
     for (const session of records) {
       expect(session).toMatchObject({ onMachineHost: true, hasStarted: false });
     }
+
+    // Settled by hand, on screen, the conversation is shelved, not deleted as empty.
+    const settle = await page.evaluate(
+      ({ workspaceId, sessionId }) => window.attentionAPI.settle(workspaceId, sessionId),
+      { workspaceId: made.first.workspaceId, sessionId: made.first.id },
+    );
+    expect(settle.settled).toBe(true);
+    expect(settle.removed ?? []).toEqual([]);
+    const kept = await page.evaluate(async (sessionId) => {
+      const { workspaces } = await window.workspaceAPI.getSnapshot();
+      return workspaces.some((workspace) => workspace.sessions.some(({ id }) => id === sessionId));
+    }, made.first.id);
+    expect(kept).toBe(true);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a refusal waits for Try again, and the pane shown again asks again', async () => {
+  test.setTimeout(180_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: { CONSOLA_TEST_MACHINE_HOST: REPLAY, CONSOLA_E2E_NODE: process.execPath },
+  });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        const workspace = await window.workspaceAPI.createWorkspace(
+          'Sprocket',
+          folder,
+          false,
+          'sprocket',
+        );
+        for (const [index, name] of ['Catalog conversation', 'Catalog notes'].entries()) {
+          await window.workspaceAPI.createSession(workspace.id, {
+            name,
+            nameIsUserSet: true,
+            workspaceId: workspace.id,
+            instanceId: `refused-${index}`,
+            harnessId: 'sprocket',
+            scopeId: workspace.scopes[0].id,
+          });
+        }
+      },
+      { folder, stub },
+    );
+    // The folder goes before the conversation opens: main refuses it, in words.
+    fs.rmSync(folder, { recursive: true, force: true });
+    await page
+      .getByRole('navigation', { name: 'Workspaces', exact: true })
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    const refusal = pane(page).getByRole('alert').filter({ hasText: 'folder is not there' });
+    const question = pane(page).getByRole('region', { name: /Load this folder/ });
+    await sessionRow(page, 'Catalog conversation').click();
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+    await sessionRow(page, 'Catalog notes').click();
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+
+    // The folder is back. Try again asks main again, and the host asks about the folder.
+    fs.mkdirSync(folder);
+    await refusal.getByRole('button', { name: 'Try again' }).click();
+    await expect(question).toBeVisible({ timeout: 90_000 });
+
+    // The other conversation, refused while its pane was away, asks again as it is shown.
+    await sessionRow(page, 'Catalog conversation').click();
+    await expect(question).toBeVisible({ timeout: 90_000 });
+    await expect(refusal).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A machine host that never starts: it says why, and ends once the test opens its gate. */
+const failingHost = (gate: string) =>
+  [
+    "'use strict';",
+    "const fs = require('node:fs');",
+    String.raw`process.stderr.write('consola-machine-host: The state folder is held by another host.\n');`,
+    `const gate = ${JSON.stringify(gate)};`,
+    'setInterval(() => fs.existsSync(gate) && process.exit(1), 50);',
+    '',
+  ].join('\n');
+
+test('a host that cannot start leaves new sessions terminals, and a conversation says why', async () => {
+  test.setTimeout(180_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const gate = path.join(root, 'end-now');
+  const host = path.join(root, 'failing-host.cjs');
+  fs.writeFileSync(host, failingHost(gate));
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: { CONSOLA_TEST_MACHINE_HOST: host },
+  });
+  const create = (name: string, index: number) =>
+    page.evaluate(
+      async ({ name, index }) => {
+        const { workspaces } = await window.workspaceAPI.getSnapshot();
+        const workspace = workspaces.find((candidate) => candidate.name === 'Sprocket')!;
+        return window.workspaceAPI.createSession(workspace.id, {
+          name,
+          nameIsUserSet: true,
+          workspaceId: workspace.id,
+          instanceId: `failing-${index}`,
+          harnessId: 'sprocket',
+          scopeId: workspace.scopes[0].id,
+        });
+      },
+      { name, index },
+    );
+  const hostStatus = () =>
+    app.evaluate(() => {
+      const main = globalThis as unknown as {
+        __consolaTest: { machineHost: { status(): string } };
+      };
+      return main.__consolaTest.machineHost.status();
+    });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        await window.workspaceAPI.createWorkspace('Sprocket', folder, false, 'sprocket');
+      },
+      { folder, stub },
+    );
+    // While the host is starting for the first time, a new session is a conversation.
+    expect(await hostStatus()).toBe('starting');
+    const before = await create('Catalog conversation', 0);
+    expect(before?.onMachineHost).toBe(true);
+
+    // The host ends before it is ready, again and again, until main gives up on it.
+    fs.writeFileSync(gate, '');
+    await expect.poll(hostStatus, { timeout: 90_000 }).toBe('failed');
+
+    // A new session is a terminal now, so the person can still make one that works.
+    const after = await create('Catalog terminal', 1);
+    expect(after?.onMachineHost).toBeUndefined();
+
+    // The conversation made before says why, once, with Try again, rather than trying for good.
+    await page
+      .getByRole('navigation', { name: 'Workspaces', exact: true })
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    await sessionRow(page, 'Catalog conversation').click();
+    const refusal = pane(page).getByRole('alert').filter({ hasText: 'no longer starts it' });
+    await expect(refusal).toBeVisible({ timeout: 60_000 });
+    await expect(refusal).toContainText('held by another host');
+    await expect(refusal.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(pane(page).getByRole('status')).toHaveCount(0);
   } finally {
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);

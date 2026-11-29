@@ -860,6 +860,14 @@ describe('SessionNamer', () => {
       expect(session()).toMatchObject({ name: 'Login Redirect Fix', nameIsUserSet: true });
     });
 
+    it('refuses a conversation on the machine host, whose transcript is not under its id', async () => {
+      edit('s1', { onMachineHost: true, hasStarted: false });
+
+      await expect(namer.regenerate('ws', 's1')).rejects.toThrow('Rename it instead.');
+      expect(updates).toEqual([]);
+      expect(driver.generated).toHaveLength(0);
+    });
+
     it('replaces a generated name without marking it user-set', async () => {
       edit('s1', { name: 'Old Title', nameIsUserSet: undefined });
 

@@ -1450,8 +1450,6 @@ export function setupIpcHandlers(): boolean {
     attention: () => attention.snapshot(),
     isShown: (instanceId) => viewing.isShown(instanceId),
     hasFirstMessage: async (session) => {
-      // A conversation's first message is its thread's, which only its follower reads.
-      if (session.onMachineHost) return conversationAttention.hasFirstMessage(session.instanceId);
       // Without its harness record there is no saying where the transcript is.
       const harness = harnesses.getAll().find((candidate) => candidate.id === session.harnessId);
       if (!harness) return null;

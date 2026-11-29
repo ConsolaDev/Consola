@@ -176,6 +176,15 @@ The script also holds five rules the package graph cannot see:
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
 
+The desktop's tests run the machine host's source (`src/main/machineHost/`:
+its open-request reader, its replay host, `conversation-client` over a
+relayed port), so the desktop lists `@consola/host`,
+`@consola/conversation-client` and `@consola/conversation` as
+devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
+those: a change to the host, any harness it registers, `harness-core`, the
+orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
+jobs, both Desktop E2E shards, and the website, which follows the desktop.
+
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
@@ -370,7 +379,10 @@ It holds no database and no keys: it asks the API's relay routes
 what a run's token reaches, and every connection it makes goes through one
 guard (`adapters/net/guardedFetch.ts`: https only, public addresses only,
 the address checked the address connected, no redirect, a size and a time).
-It imports no workspace package.
+An MCP app goes through it as its agent does: it reads only the `ui://`
+document of a tool the run was given, from that tool's server, holds the
+app's calls to the run's grant, and refuses a tool only an app may call
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
@@ -786,7 +798,10 @@ socket is running any binary as the person, so:
   (`MACHINE_DRIVERS`: Claude and Codex) and the app has a host to run it on
   (`startsAsConversation`: packaged, staged in development, or the one a
   test run names; a test run that names none keeps every new session a
-  terminal). A window's own `onMachineHost` is dropped. The field is fixed
+  terminal) that is not failing to start (`MachineHostProcess.failing`: its
+  last start ended before it was ready, or main gave up on it), so the person
+  can always make a session that works. A window's own `onMachineHost` is
+  dropped. The field is fixed
   for the session's life (absent from `allowedSessionUpdates`); sessions main
   launches itself (work items, `consola_start_session`, conductors, steps)
   stay terminals: each delivers its first prompt by typing it into a
@@ -808,7 +823,11 @@ socket is running any binary as the person, so:
   `agentCwd`), its model, and the person's folder answer. No binary, folder,
   harness record or instance from the renderer reaches the host. A session
   with a tool policy, a conductor and a harness the host does not run are
-  refused in words.
+  refused in words. Every await of an open (a worktree's rebuild, the host
+  starting, the open itself) is a window in which the record moves on, so
+  each check after one runs the refusal again and holds the record to the
+  conversation and harness the open was built for: a session that changed
+  closes on the host what was opened for it.
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
@@ -841,16 +860,30 @@ socket is running any binary as the person, so:
 - **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
   over the login environment, from the packaged app's
   `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
-  (`pnpm run dev` stages it with `stage:machine-host`; rerun that after
-  changing the host). Its state folder is `<userData>/machine-host`, one host
-  per profile, which it locks and makes private itself; its socket is in a
-  short folder of its own under the user's temporary folder
+  (`pnpm run dev` stages it with `stage:machine-host`, and goes on without it
+  when staging fails; rerun that after changing the host). The host takes
+  `ELECTRON_RUN_AS_NODE` out of its own environment before it runs anything,
+  or every CLI and agent command would inherit it and an Electron app among
+  them would run as plain Node. Its state folder is `<userData>/machine-host`,
+  one host per profile, which it locks and makes private itself; its socket
+  is in a short folder of its own under the user's temporary folder
   (`machineHostFolders`), since a Unix socket's path holds 103 bytes. It gets
   `--end-with-stdin` and a pipe main never writes, so a Consola that crashed
   leaves no host holding the lock. One that ends unasked is started again
   after a growing pause, and each window's client asks for a new port and
-  follows its thread on from its last sequence. A test run starts only the
-  program `CONSOLA_TEST_MACHINE_HOST` names.
+  follows its thread on from its last sequence; one that ends before its
+  ready line five times in a row is let be until Consola starts again, and
+  `MachineHostProcess.problem` says why, in the host's own words from its
+  log; a conversation's open is then refused in those words, with Try again,
+  rather than tried again for good. The log (`machine-host.log`) is the installed app's in
+  `~/Library/Logs/Consola/`, a development or test run's in its profile's
+  `logs/`, and moves to `machine-host.old.log` past 5 MiB. A test run starts
+  only the program `CONSOLA_TEST_MACHINE_HOST` names.
+- **`@consola/runner-protocol` loads only for conversations.** It is ESM,
+  which main's CommonJS loads with `require` (from inside `app.asar` once
+  packaged), so main never imports a value of it as its modules load:
+  `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
+  failure stops only conversations, in words.
 - **The pane** (`components/Conversation/`, loaded only when a conversation is
   shown, `React.lazy`, so a window of terminals and the website's demo never
   load its client) draws it with `@consola/conversation-ui`'s timeline and
@@ -872,8 +905,10 @@ socket is running any binary as the person, so:
   leaves the window's workspace (`useConversationHousekeeping`, in
   `MainContent`), and past `MAX_HELD_CONVERSATIONS` the one shown least
   recently that no pane shows; one let go opens again, from a snapshot, when
-  it is shown. Each session's composer draft is held the same way
-  (`components/Conversation/composerDrafts.ts`), in memory only.
+  it is shown. Each session's composer draft is held too
+  (`components/Conversation/composerDrafts.ts`), in memory only, and
+  outlives a workspace switch, as a terminal's text does: it goes only with
+  its session (`keepSessionsOf`).
 - **The folder question is the person's alone.** A `question` from main
   blocks the client (no attempt of its own) and takes the pane
   (`FolderQuestion`): the folder and what it would load, each on one line
@@ -882,8 +917,10 @@ socket is running any binary as the person, so:
   and count only from a trusted press that began on them or a key. No
   default, no timer, no message answers it. The answer goes to main
   (`answerFolder`), which keeps it by the folder, and only then is the port
-  asked for again. A `refused` is final, in main's words; `unavailable` is
-  tried again with backoff.
+  asked for again. A `refused` waits, in main's words, for the person's Try
+  again, or for the pane to be shown again, which asks again (a worktree
+  that could not be rebuilt or a folder not there yet may not last);
+  `unavailable` is tried again with backoff.
 - **Main follows every open conversation itself** (42.38, CON-206), with or
   without a window on it, since a turn runs on in the host after its pane
   closes: `ConversationFollowers` gives each session `ConversationService`
@@ -917,15 +954,23 @@ socket is running any binary as the person, so:
   limits and names from replays of t3's `simple`, `tool_call_denied_write`
   and `usage_limit` fixtures, `conversationFollower.test.ts`), which main's
   CommonJS resolution cannot, so `tsconfig.main.json` leaves them out, with
-  the follower's source, and `tsconfig.machine-tests.json` checks them. The desktop E2E
-  `machine-host.spec.ts` runs the port's whole way in the real app, over a
-  stand-in host (`tests/fixtures/machine-host.cjs`). `conversation.spec.ts`
+  the follower's source, and `tsconfig.machine-tests.json` checks them. The
+  desktop E2E `machine-host.spec.ts` runs the port's whole way in the real app, over a
+  stand-in host (`tests/fixtures/machine-host.cjs`), and refuses an
+  interactive session that ran in a terminal in a run with no host
+  (CON-204). `conversation.spec.ts`
   runs a conversation in the real app on the real host over a replay
   (`tests/fixtures/machine-host-replay.cjs`, `@consola/host`'s
   `replayMachine.ts` under the test runner's Node, `CONSOLA_E2E_NODE`): the
-  folder question answered, a message answered, the session named from its
-  thread and read as finished, and a switch away and back that ends nothing
-  and starts no terminal.
+  folder question answered, a message answered, a switch away while the
+  turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back that
+  ends nothing, starts no terminal and opens no second port (main counts
+  the ports it hands out in a test run), main reading the session working
+  while the turn runs and finished after it, the session named from its
+  thread, and a settle that shelves the conversation rather than delete it
+  as empty;
+  then a refusal that Try again, or the pane shown again, asks again, and a
+  host that cannot start, after which new sessions are terminals.
 
 ### Pages Live in One Place
 
@@ -1356,6 +1401,19 @@ replaces the conversation and the harness together. Do not
 reach for typing `/clear` instead: the Claude driver does not follow a
 conversation change made inside the CLI, so the record would keep naming
 the old conversation and the next relaunch would resume it.
+
+A conversation on the machine host (`onMachineHost`) is never launched with
+`--session-id`. Its `claudeSessionId` is the host's thread id, which main
+opens it by, and not the CLI's transcript id: the Claude SDK writes its
+transcript under an id of its own. So nothing that reads a CLI's transcript
+by that id (`ClaudeSessionIndex`, `readFirstPrompt`, `readCliNameSince`,
+`readConversation`) reads a conversation, and each reader refuses one rather
+than take "not found" for "empty": the empty-session reaper keeps it
+(`mayBeEmpty`), so a settled conversation is shelved, never deleted;
+Regenerate title and a harness switch refuse it in words. Main follows its
+thread instead (42.38): its first message and the title the host generated
+name it ("Session Names"), and its turns give it attention ("Conversations
+Run on the Machine Host").
 
 ### Session Names
 

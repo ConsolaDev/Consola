@@ -63,16 +63,6 @@ export class ConversationAttention {
   }
 
   /**
-   * Whether the conversation ever had a message: null when main cannot say (nothing follows it),
-   * which keeps a session `EmptySessionReaper` would otherwise remove.
-   */
-  public hasFirstMessage(instanceId: string): boolean | null {
-    const facts = this.byInstance.get(instanceId);
-    if (!facts) return null;
-    return facts.hasRuns || facts.firstMessage !== null;
-  }
-
-  /**
    * A follower read new facts of a session's conversation, or (null) stopped following it;
    * `since` is when main began following it.
    */

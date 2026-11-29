@@ -58,7 +58,6 @@ beforeEach(() => {
 describe('ConversationAttention', () => {
   it('reads nothing for a session it does not follow', () => {
     expect(attention.status('inst-c')).toBeUndefined();
-    expect(attention.hasFirstMessage('inst-c')).toBeNull();
   });
 
   it('emits each change of the thread’s status, and exited once nothing follows it', () => {
@@ -142,12 +141,5 @@ describe('ConversationAttention', () => {
       'name c Fix the catalog page / null',
       'name c Fix the catalog page / Catalog page fix',
     ]);
-  });
-
-  it('says whether the conversation ever had a message, once it follows it', () => {
-    attention.facts('c', facts());
-    expect(attention.hasFirstMessage('inst-c')).toBe(false);
-    attention.facts('c', facts({ hasRuns: true }));
-    expect(attention.hasFirstMessage('inst-c')).toBe(true);
   });
 });

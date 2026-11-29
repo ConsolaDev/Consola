@@ -18,7 +18,9 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * (`services/sessionConversation.ts`), which outlives this view. Mounting it takes the keyboard
  * into the composer, as a session's terminal takes it on mount; nothing else here does.
  * Before the conversation opens, the host may ask about the session's folder: the question takes
- * the pane until the person answers it. A session main will not open here says why.
+ * the pane until the person answers it. A session main will not open here says why, with Try
+ * again: a refusal may not last (a worktree that could not be rebuilt, a folder not there yet),
+ * so the pane shown again asks again too, as a terminal's pane launches again.
  */
 export default function ConversationPane({
   session,
@@ -31,7 +33,10 @@ export default function ConversationPane({
     () => sessionConversationFor({ id, claudeSessionId }),
     [id, claudeSessionId],
   );
-  useEffect(() => showConversation(key), [key]);
+  useEffect(() => {
+    if (conversation.view().access.kind === 'refused') conversation.retry();
+    return showConversation(key);
+  }, [key, conversation]);
   return <ConversationView key={key} sessionId={id} conversation={conversation} />;
 }
 
@@ -63,9 +68,12 @@ function ConversationView({
   if (access.kind === 'refused') {
     return (
       <div className="conversation-pane" data-conversation-pane>
-        <p className="conversation-notice" role="alert">
-          {access.words}
-        </p>
+        <div className="conversation-notice" role="alert">
+          <span>{access.words}</span>
+          <button type="button" className="conversation-button" onClick={conversation.retry}>
+            Try again
+          </button>
+        </div>
       </div>
     );
   }

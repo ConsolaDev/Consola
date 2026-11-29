@@ -36,9 +36,21 @@ export interface EmptySessionReaperDeps {
  * (`SessionNamer`), so it never gets this far, whatever the transcript says.
  * A name anyone chose keeps the session too, as does a fork, which is born
  * with its source's name.
+ *
+ * Never a conversation on the machine host (`onMachineHost`). Neither half of
+ * the rule holds for one: nothing in main names it yet, so its name says
+ * nothing about its messages, and its `claudeSessionId` is the host's thread
+ * id, not the CLI's transcript id (the Claude SDK writes its transcript under
+ * an id of its own), so the transcript is never found and reads as empty even
+ * after a long chat. Until main can ask the host whether the thread holds a
+ * message, a settled conversation stays on the shelf.
  */
 export function mayBeEmpty(session: Session): boolean {
-  return isAwaitingName(session) && (session.priorConversations?.length ?? 0) === 0;
+  return (
+    session.onMachineHost !== true &&
+    isAwaitingName(session) &&
+    (session.priorConversations?.length ?? 0) === 0
+  );
 }
 
 /**

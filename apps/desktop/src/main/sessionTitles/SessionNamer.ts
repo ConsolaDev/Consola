@@ -136,6 +136,11 @@ export class SessionNamer {
     const workspace = this.deps.getWorkspaces().find((w) => w.id === workspaceId);
     const session = workspace?.sessions.find((s) => s.id === sessionId);
     if (!workspace || !session) throw new Error('This session no longer exists.');
+    // Its `claudeSessionId` is the host's thread id, under which the CLI keeps no transcript:
+    // the read would find nothing and call a long chat empty.
+    if (session.onMachineHost) {
+      throw new Error('Consola can’t read a conversation to title it yet. Rename it instead.');
+    }
     const previous = { name: session.name, nameIsUserSet: session.nameIsUserSet === true };
 
     const harnesses = this.deps.getHarnesses();

@@ -1810,7 +1810,8 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   own connection has one for its own factory too, so every lookup reads grants
   alone), `connection_tools` (the checked tool list), `mcp_call` (one
   call an agent made: which, when, how long and how it ended, never its
-  arguments or result; `tool` null for a request that named none) and
+  arguments or result; `tool` null for a request that named none: a list, or
+  an MCP app's document the relay read) and
   `relay_token` (a run's token for the relay, by its hash; below, "The
   relay").
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):

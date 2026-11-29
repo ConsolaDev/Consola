@@ -36,7 +36,7 @@ import { runHostProcess, sessionCommand } from '../session/bin.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { keptRecord } from './conversationRecord.ts';
-import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
+import { loadReplay, pacedTranscript, replayClaudeDriver, withState } from './replay.ts';
 import {
   MCP_APP_REPLAY_FIXTURE,
   readReplayMcpApp,
@@ -51,17 +51,8 @@ const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 const cutShort = process.env.CONSOLA_TEST_REPLAY_CUT_SHORT === '1';
 
 /** `transcript` with every recorded frame waiting `paceMs` before it is emitted. */
-const paced = (
-  transcript: Parameters<typeof replayClaudeDriver>[0],
-): Parameters<typeof replayClaudeDriver>[0] =>
-  paceMs > 0
-    ? {
-        ...transcript,
-        entries: transcript.entries.map((entry) =>
-          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
-        ),
-      }
-    : transcript;
+const paced = (transcript: Parameters<typeof replayClaudeDriver>[0]) =>
+  pacedTranscript(transcript, paceMs);
 
 const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const recordFile = process.env.CONSOLA_TEST_RECORD_FILE;

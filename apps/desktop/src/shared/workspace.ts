@@ -33,13 +33,16 @@ export interface Session {
   nameIsUserSet?: boolean;
   workspaceId: string; // Parent workspace
   instanceId: string; // Terminal instance ID
-  claudeSessionId: string; // UUID passed to `claude --session-id`
+  // UUID passed to `claude --session-id`. For a conversation on the machine
+  // host (`onMachineHost`), the host's thread id instead, which is not the
+  // CLI's transcript id: no transcript reader finds it.
+  claudeSessionId: string;
   hasStarted: boolean; // Launched before, so resume instead of create
   // The session is a conversation on the machine host (42.39, CON-207): its
   // pane draws it with `@consola/conversation-ui`, and no terminal is ever
   // started for it, so `hasStarted` stays false. Set only by main as it
-  // creates the session (`conversationFor`), never by a window, and fixed for
-  // the session's life, which is why it is absent from
+  // creates the session (`startsAsConversation`), never by a window, and
+  // fixed for the session's life, which is why it is absent from
   // `allowedSessionUpdates`. Absent on every terminal session, the ones made
   // before it included: those stay terminals until closed (CON-204).
   onMachineHost?: true;

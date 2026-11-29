@@ -14,7 +14,7 @@ export function MainContent() {
     state.workspaces.find((candidate) => candidate.id === activeWorkspaceId),
   );
   // The conversations this window holds outlive their panes, but not their sessions or its
-  // workspace: the rest are let go.
+  // workspace: the rest are let go. Their drafts outlive a workspace switch.
   useConversationHousekeeping(workspace);
 
   // No workspace selected - show home/welcome
