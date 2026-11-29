@@ -5,6 +5,7 @@ import type { Server as TcpServer, Socket } from 'node:net';
 import { inspect } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import type { RefusalReason } from '../../domain/refused.js';
 import { guardedFetch, placeOf } from './guardedFetch.js';
@@ -388,6 +389,40 @@ describe('guardedFetch', () => {
     expect(await (await fetch(`http://localhost:${stub.port}/third`)).text()).toBe('third');
     expect(lookup.asked).toEqual(['localhost', 'localhost']);
     expect(new Set(connections).size).toBe(2);
+  });
+
+  it('opens at most LIMITS.connectionsPerOrigin connections to one server, and queues the rest', async () => {
+    const held: ServerResponse[] = [];
+    const sockets = new Set<number>();
+    const stub = await startStub((request, response) => {
+      sockets.add(request.socket.remotePort ?? 0);
+      held.push(response);
+    });
+    const fetch = guard({ allowLoopback: true });
+    const asked = LIMITS.connectionsPerOrigin + 8;
+    const answers = Array.from({ length: asked }, (_, index) =>
+      fetch(`${stub.origin}/held-${index}`),
+    );
+    const settled = async (count: number) => {
+      for (let tries = 0; tries < 200 && held.length < count; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      // A little longer, for any request past the cap to show up if it were let through.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    };
+    await settled(LIMITS.connectionsPerOrigin);
+    expect([held.length, sockets.size]).toEqual([
+      LIMITS.connectionsPerOrigin,
+      LIMITS.connectionsPerOrigin,
+    ]);
+    // Released, the held requests make room for the ones queued behind them.
+    for (const each of held.splice(0)) each.end('ok');
+    await settled(asked - LIMITS.connectionsPerOrigin);
+    for (const each of held.splice(0)) each.end('ok');
+    expect((await Promise.all(answers)).map((answer) => answer.status)).toEqual(
+      new Array<number>(asked).fill(200),
+    );
+    expect(sockets.size).toBe(LIMITS.connectionsPerOrigin);
   });
 
   it('takes http to 127.0.0.1 only with allowLoopback', async () => {

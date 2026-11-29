@@ -2,6 +2,7 @@ import { promises as dns } from 'node:dns';
 import { BlockList, isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import type { RefusalReason } from '../../domain/refused.js';
 
@@ -307,12 +308,18 @@ export function guardedFetch(options: GuardOptions): typeof fetch {
   const overHttp: Rule = { allows: (place) => place === 'loopback', refusal: 'not_https' };
   // A connection not made within undici's connect timeout (10 s) is a failure to reach the server.
   // HTTP/1.1 alone (undici offers HTTP/2 unless told not to), so no HTTP/2 frame parser faces a
-  // server that may be hostile.
+  // server that may be hostile. At most `LIMITS.connectionsPerOrigin` connections to one origin:
+  // past them a request waits for one, within its own time.
   const https = new Agent({
     allowH2: false,
+    connections: LIMITS.connectionsPerOrigin,
     connect: { lookup: connectLookup(lookup, overHttps) },
   });
-  const http = new Agent({ allowH2: false, connect: { lookup: connectLookup(lookup, overHttp) } });
+  const http = new Agent({
+    allowH2: false,
+    connections: LIMITS.connectionsPerOrigin,
+    connect: { lookup: connectLookup(lookup, overHttp) },
+  });
 
   /** The agent a URL goes through, or the refusal. A socket to an address skips the lookup. */
   const agentFor = (url: URL): Agent => {
