@@ -15,7 +15,7 @@ import {
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
 import { readMachineRefusal } from '@consola/runner-protocol';
 import type { ModelSelection, OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
@@ -269,7 +269,13 @@ describe('the machine host', () => {
       expect(lstatSync(socketPath).mode & 0o777).toBe(0o600);
       for (const session of sessions) {
         const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, session.open);
-        expect(opened).toMatchObject({ status: 201, json: { sessionId: session.spec.sessionId } });
+        expect(opened).toMatchObject({
+          status: 201,
+          json: {
+            sessionId: session.spec.sessionId,
+            instanceId: session.modelSelection.instanceId,
+          },
+        });
       }
       // Opening an open session again answers it as it is.
       const again = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, sessions[0]?.open);
@@ -279,6 +285,7 @@ describe('the machine host', () => {
         sessions: sessions.map((session) => ({
           sessionId: session.spec.sessionId,
           harnessId: session.open.harness.id,
+          instanceId: session.modelSelection.instanceId,
           cwd: replay.cwd,
         })),
       });
@@ -347,7 +354,14 @@ describe('the machine host', () => {
         404,
       );
       expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
-        sessions: [{ sessionId: sessions[1]?.spec.sessionId, harnessId: 'work', cwd: replay.cwd }],
+        sessions: [
+          {
+            sessionId: sessions[1]?.spec.sessionId,
+            harnessId: 'work',
+            instanceId: 'harness-work',
+            cwd: replay.cwd,
+          },
+        ],
       });
       expect(await stopMachine(second)).toBe(0);
 
@@ -483,7 +497,10 @@ describe('the machine host', () => {
       // user settings alone, and a turn there runs (the turn's options are harness-claude's to
       // test: `settingSources: ["user"]` reaches the SDK).
       const first = await startMachine(stateDir, socketPath);
-      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, no)).status).toBe(201);
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, no)).toMatchObject({
+        status: 201,
+        json: { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal' },
+      });
       const settings = JSON.parse(
         readFileSync(join(stateDir, 'userdata', 'settings.json'), 'utf8'),
       ) as { providerInstances: Record<string, { config: Record<string, unknown> }> };
@@ -493,6 +510,49 @@ describe('the machine host', () => {
         settingSources: ['user'],
       });
       expect(settings.providerInstances['harness-personal']).toBeUndefined();
+      // A session of the same record the person answered yes for, before their no, keeps the
+      // record's instance that loads the folder registered beside it (and in the model picker,
+      // under the same name). Each instance plays the fixture through once.
+      const before = {
+        sessionId: 'session-sprocket-before',
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      };
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, before)).toMatchObject({
+        status: 201,
+        json: { instanceId: 'harness-personal' },
+      });
+      const onFolder = { instanceId: 'harness-personal', model } as ModelSelection;
+      const answeredYes = await converse(
+        socketPath,
+        { ...spec, sessionId: before.sessionId },
+        replay.text,
+        onFolder,
+      );
+      expect(answeredYes.thread.modelSelection.instanceId).toBe('harness-personal');
+      // The no's own socket may not move its thread there: a message or a model naming that
+      // instance is refused, in words, before t3 would take it as a provider switch.
+      const moved = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          const message = yield* dispatch(sendMessage(spec, replay.text, onFolder)).pipe(
+            Effect.flip,
+          );
+          const selection = yield* dispatch({
+            type: 'thread.model-selection.set',
+            commandId: CommandId.make('command-sprocket-move'),
+            threadId: ThreadId.make(sessionId),
+            modelSelection: onFolder,
+          }).pipe(Effect.flip);
+          return [message, selection].map((error) => error.message);
+        }),
+      );
+      expect(moved).toEqual([
+        'This session runs on nofolder-personal and stays there: message.dispatch may not move it to harness-personal. Start a new session to use another harness.',
+        'This session runs on nofolder-personal and stays there: thread.model-selection.set may not move it to harness-personal. Start a new session to use another harness.',
+      ]);
       const projection = await converse(socketPath, spec, replay.text, modelSelection);
       expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
       expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
@@ -532,7 +592,9 @@ describe('the machine host', () => {
         loads: ['.claude/settings.json', '.mcp.json'],
       });
       expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
-        sessions: [{ sessionId, harnessId: 'personal', cwd: replay.cwd }],
+        sessions: [
+          { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal', cwd: replay.cwd },
+        ],
       });
 
       // Once Claude Code's own record trusts the folder (the person answered its prompt in a
@@ -616,7 +678,10 @@ describe('the machine host', () => {
         cwd,
         harness,
       });
-      expect(opened).toMatchObject({ status: 201, json: { harnessId: harness.id } });
+      expect(opened).toMatchObject({
+        status: 201,
+        json: { harnessId: harness.id, instanceId: `harness-${harness.id}` },
+      });
       await until(() => recorded(/--version/));
       // A message starts the session's CLI, its app-server (the fake fails it, so the turn does).
       await withSession(socketPath, spec.sessionId, (client) =>

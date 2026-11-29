@@ -448,7 +448,14 @@ type ThreadServerView = {
   refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
   whose run carries a message that is not a person's (`decideQueuedRun`: the
   host's own, a subagent's report, a provider's notification; read from a
-  fresh snapshot) with `QueuedRunRefused`; and every command once the session
+  fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
+  message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
+  provider instance other than the thread's own, the one it opened on
+  (`otherInstanceNamed`, `ThreadServerView.instanceId`), with
+  `InstanceRefused`, since t3 takes another instance's model as a provider
+  switch (on the machine host, off `nofolder-<id>` onto `harness-<id>`, which
+  loads the folder: "Folder trust"), while another model of its own instance
+  is the person's to pick; and every command once the session
   is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
@@ -1527,7 +1534,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   stderr.
 - **Main's calls** (`MACHINE_SESSIONS_PATH`, the access's own routes, no credential: only the
   person's user reaches the socket): `GET /machine/sessions` lists the open sessions
-  (`{ sessions: [{ sessionId, harnessId, cwd }] }`); `POST /machine/sessions` with
+  (`{ sessions: [{ sessionId, harnessId, instanceId, cwd }] }`, `instanceId` the record's
+  instance the session runs on, `harness-<id>` or `nofolder-<id>`, the only one its commands may
+  name); `POST /machine/sessions` with
   `{ sessionId, cwd, harness, model?, folderAnswer? }` opens one (`201` and the session, `400`
   with the reader's reason, `409` for a harness it does not run, a session open, or recorded, on
   another harness or folder, or a folder that waits for the person's answer, with the question
@@ -1689,7 +1698,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
   conversation) whose second turn runs, a reopen on another harness or folder refused, and a
   socket open on it closed with `4401` as it closes; the folder-trust rule (a no's session on
-  `nofolder-<id>`, whose settings name `settingSources: ["user"]`, its turn run, and a yes, a
+  `nofolder-<id>`, as its open answers, whose settings name `settingSources: ["user"]`; a message
+  and a model naming `harness-<id>`, registered by a yes session of the same record in the same
+  folder, refused from the no's own socket, and the no's turn then run on `nofolder-<id>`; a yes, a
   restart and no answer leaving it there; an untrusted folder with no answer refused with the
   question, its `loads` named; the same open once the record's `.claude.json` trusts the folder,
   on `harness-<id>` with no answer; a yes session refused once the answer is no); the state

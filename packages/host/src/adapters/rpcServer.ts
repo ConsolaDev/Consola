@@ -599,6 +599,7 @@ const layerHandlers = (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
                 error._tag === 'QueuedRunRefused' ||
+                error._tag === 'InstanceRefused' ||
                 error._tag === 'SessionClosed'
               ) {
                 return refused(error.message);

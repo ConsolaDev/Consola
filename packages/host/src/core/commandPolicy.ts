@@ -19,6 +19,35 @@ export function decideCommand(type: string): 'run' | 'not-offered' {
 }
 
 /**
+ * The provider instance a client's command names that is not the thread's own (`own`), or null.
+ * A thread runs on the instance it opened on, and nothing a client sends moves it: t3 takes a
+ * `modelSelection` (a message's, or `thread.model-selection.set`'s) that names another instance as
+ * a provider switch, which would carry the conversation onto that instance's settings (on the
+ * machine host, from `nofolder-<id>`, which loads nothing of the folder, to `harness-<id>`, which
+ * loads it). Another model on the thread's own instance is the person's to pick.
+ */
+export function otherInstanceNamed(command: object, own: string): string | null {
+  const named: unknown[] = [];
+  if ('modelSelection' in command) {
+    const selection = command.modelSelection;
+    if (selection !== undefined) {
+      named.push(
+        typeof selection === 'object' && selection !== null && 'instanceId' in selection
+          ? selection.instanceId
+          : selection,
+      );
+    }
+  }
+  if ('providerInstanceId' in command && command.providerInstanceId !== undefined) {
+    named.push(command.providerInstanceId);
+  }
+  for (const instanceId of named) {
+    if (instanceId !== own) return typeof instanceId === 'string' ? instanceId : String(instanceId);
+  }
+  return null;
+}
+
+/**
  * The prefix of every command and message id an agent run's host dispatches itself
  * (`session/runtime/agentRun.ts`): its prompt, its reports, a person's follow-up, and its
  * dispatched agents' threads, briefs, follow-ups and cancels. t3 runs a command id once, whatever thread it

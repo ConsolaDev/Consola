@@ -59,6 +59,7 @@ const MACHINE_HOST_AUTH: HostAccess['auth'] = {
 const view = (session: MachineSession): OpenSessionView => ({
   sessionId: session.sessionId,
   harnessId: session.harnessId,
+  instanceId: session.instanceId,
   cwd: session.cwd,
 });
 

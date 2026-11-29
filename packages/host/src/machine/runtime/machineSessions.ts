@@ -349,6 +349,7 @@ const makeSessions = (
           const session: MachineSession = {
             sessionId: request.sessionId,
             harnessId: request.harness.id,
+            instanceId: instance.instanceId,
             cwd: request.cwd,
             folderSettings,
             handle,

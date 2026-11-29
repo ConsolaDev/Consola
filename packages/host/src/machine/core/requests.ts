@@ -33,10 +33,15 @@ export type OpenRequest = {
   readonly folderAnswer?: FolderAnswer;
 };
 
-/** One open session, as the list answers it. */
+/**
+ * One open session, as an open and the list answer it: its harness record, and the record's
+ * instance it runs on (`harness-<id>`, which loads what its CLI loads of the folder, or
+ * `nofolder-<id>`, which loads nothing of it), the only instance its commands may name.
+ */
 export type OpenSessionView = {
   readonly sessionId: string;
   readonly harnessId: string;
+  readonly instanceId: string;
   readonly cwd: string;
 };
 
