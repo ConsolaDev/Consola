@@ -21,6 +21,7 @@ const config: CloudConfig = {
   connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
   slackPublicUrl: 'http://localhost:5175',
   sandboxHosts: { suffixes: ['e2b.app'], local: false },
+  relayLoopback: false,
 };
 
 describe('describeStartupFailure', () => {

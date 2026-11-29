@@ -25,6 +25,10 @@ import {
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { GITHUB_ROUTES, registerGitHubRoutes } from './company/adapters/http/gitHub.js';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
+import {
+  MCP_CONNECTION_ROUTES,
+  registerMcpConnectionRoutes,
+} from './company/adapters/http/mcpConnections.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
 import {
   registerSlackEventRoutes,
@@ -35,13 +39,15 @@ import { createGitHubStores } from './company/adapters/persistence/gitHubStores.
 import { createDrizzleStores as createCompanyStores } from './company/adapters/persistence/stores.js';
 import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
-import { createSecretSealer } from './company/adapters/sealing/secretSealer.js';
+import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
+import { createConnectionStore } from './company/adapters/persistence/connections.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
 import { createSlackApi } from './company/adapters/slack/slackApi.js';
 import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
+import { createMcpConnections } from './company/application/mcpConnections.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
@@ -56,7 +62,7 @@ import type { AppDatabase } from './persistence/database.js';
 
 /**
  * Every route the app serves through its contract, in the order `composeApi` registers them:
- * accounts', company's, GitHub's, Slack's, the session gateway's and the ring's health check.
+ * accounts', company's, GitHub's, Slack's, MCP connections', the session gateway's and the ring's health check.
  * `openapi.test.ts` checks that the composed app serves these and nothing else but
  * `OUTSIDE_THE_CONTRACT`.
  */
@@ -66,6 +72,7 @@ export const ROUTES = [
   ...GITHUB_ROUTES,
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
+  ...MCP_CONNECTION_ROUTES,
   ...GATEWAY_ROUTES,
   ...RING_ROUTES,
 ];
@@ -311,6 +318,24 @@ export async function composeApi(
         }
       : null,
     log: console,
+  });
+
+  // MCP connections. The probe stays null until the relay is wired in (a later change), so a
+  // connection is saved `unchecked` and a check answers 503 `relay_not_configured`.
+  registerMcpConnectionRoutes(app, {
+    whoIsAsking,
+    membership,
+    connections: createMcpConnections({
+      store: createConnectionStore(db.company),
+      sealer: config.connectionSecretsKey ? createBoundSealer(config.connectionSecretsKey) : null,
+      probe: null,
+      teams: company.teams,
+      factories: company.factories,
+      clock: systemClock,
+      ids: randomIds,
+      loopback: config.relayLoopback,
+      report,
+    }),
   });
 
   // The session gateway, which is no person and presents its secret: where a running session's
