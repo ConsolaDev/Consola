@@ -4,10 +4,10 @@ import type { InboxItem, WorkItemRef } from '../../../shared/workItems';
 import type { Session } from '../../../shared/workspace';
 import { offersFixInSession } from '../../infoPanel/environment';
 import type { RevealTarget } from '../../infoPanel/pullRequestLines';
-import { terminalBridge } from '../../services/terminalBridge';
 import { useInboxStore } from '../../stores/inboxStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { pasteIntoSession } from '../../utils/sessionActions';
 import { InboxItemPane } from '../Inbox/InboxItemPane';
 import './styles.css';
 
@@ -79,7 +79,7 @@ export function WorkItemPanel({
 
   // Pasting is input like any other, so it waits behind the same guard as a
   // queued prompt: text sent while a menu is on screen would answer it.
-  const pasteIntoSession = (prompt: string): string | void => {
+  const pasteFix = (prompt: string): string | void => {
     const terminal = useTerminalStore.getState().terminals[instanceId];
     if (terminal?.hasExited) {
       return 'This session has exited. Restart it, then try again.';
@@ -87,13 +87,15 @@ export function WorkItemPanel({
     if (terminal?.isAwaitingConfirmation) {
       return 'This session is waiting on a menu. Answer it in the terminal, then try again.';
     }
-    terminalBridge.paste(instanceId, prompt);
+    pasteIntoSession(instanceId, prompt);
     // Hand the keyboard back to the conversation, so Enter sends what was
     // pasted: its terminal, never a session shell, which is a
-    // `.terminal-panel` too.
+    // `.terminal-panel` too; or a conversation's message box.
     panelRef.current
       ?.closest('.workspace-view')
-      ?.querySelector<HTMLElement>('[data-conversation-terminal] .terminal-surface textarea')
+      ?.querySelector<HTMLElement>(
+        '[data-conversation-terminal] .terminal-surface textarea, [data-conversation-pane] .cui-composer textarea',
+      )
       ?.focus();
   };
 
@@ -109,7 +111,7 @@ export function WorkItemPanel({
         item={cached ?? standInItem(workItem)}
         onClose={onClose}
         currentSessionId={session.id}
-        fixInSession={offersFixInSession(session) ? pasteIntoSession : undefined}
+        fixInSession={offersFixInSession(session) ? pasteFix : undefined}
         active={active}
         landmark={false}
         reveal={reveal}

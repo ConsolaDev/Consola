@@ -75,7 +75,10 @@ and a message sent again after a lost confirmation keeps its ids.
 `onDraftChange` is handed an updater (`DraftUpdate`), as React's `setState`
 is: a send that settles after its view unmounted still calls it, and the
 update applies to the draft the app holds then. Without `draft`, a remount
-starts empty.
+starts empty. An app that puts text into a draft it holds (the desktop pastes
+a Fix, a code selection or a page's screenshot into a conversation's box)
+changes it with `typed(text)`, the update the box makes as the person types,
+so the last refusal is no longer said.
 
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default

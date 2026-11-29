@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { EMPTY_DRAFT, isEmptyDraft } from '@consola/conversation-ui';
+import { EMPTY_DRAFT, isEmptyDraft, typed } from '@consola/conversation-ui';
 import type { ComposerDraft, DraftUpdate } from '@consola/conversation-ui';
 import { onSessionsExisting } from '../../services/conversationRegistry';
 
@@ -36,6 +36,19 @@ export function updateComposerDraft(sessionId: string, update: DraftUpdate): voi
   if (isEmptyDraft(next)) drafts.delete(sessionId);
   else drafts.set(sessionId, next);
   changed();
+}
+
+/**
+ * Text handed to a conversation from outside its composer (a Fix, a code selection, a page's
+ * screenshot), as a paste into a terminal session's CLI types it: at the end of the draft, after a
+ * space when the draft does not end in whitespace, and never sent. The person finishes and sends
+ * it; the composer shows it whether its pane is on screen now or later.
+ */
+export function pasteIntoComposerDraft(sessionId: string, text: string): void {
+  updateComposerDraft(sessionId, (current) => {
+    const joint = current.text === '' || /\s$/.test(current.text) ? '' : ' ';
+    return typed(`${current.text}${joint}${text}`)(current);
+  });
 }
 
 /** The session's draft and the way to change it, for the composer's `draft` and `onDraftChange`. */

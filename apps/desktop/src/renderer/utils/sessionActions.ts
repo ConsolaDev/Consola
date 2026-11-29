@@ -276,6 +276,30 @@ export function restartSession(instanceId: string): void {
 }
 
 /**
+ * Hand text to a session as a paste would, for the person to finish and
+ * send, never sent on their behalf: a Fix, a code selection, a page's
+ * screenshot. A terminal session's CLI gets it typed at its prompt; a
+ * conversation on the machine host, which has no terminal, gets it at the end
+ * of its composer's draft (42.40). Keyed by instance, as the panes that call
+ * it hold only that. The draft's module is loaded only for a conversation,
+ * so a window of terminals never loads the conversation's view.
+ */
+export function pasteIntoSession(instanceId: string, text: string): void {
+  const conversation = useWorkspaceStore
+    .getState()
+    .workspaces.flatMap((workspace) => workspace.sessions)
+    .find((session) => session.instanceId === instanceId && session.onMachineHost);
+  if (!conversation) {
+    terminalBridge.paste(instanceId, text);
+    return;
+  }
+  const sessionId = conversation.id;
+  void import('../components/Conversation/composerDrafts').then(({ pasteIntoComposerDraft }) =>
+    pasteIntoComposerDraft(sessionId, text),
+  );
+}
+
+/**
  * Run one of the workspace's actions in a work-item session that already
  * exists, and return why not, or null once main has taken it.
  *

@@ -35,8 +35,8 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { terminalBridge } from '../../services/terminalBridge';
 import { useCodeSelectionContext } from '../../contexts/CodeSelectionContext';
+import { pasteIntoSession } from '../../utils/sessionActions';
 import { hasPlatformModifier } from '../../utils/platform';
 
 export interface SelectionData {
@@ -282,7 +282,8 @@ export function useCodeSelection({
   }, []);
 
   /**
-   * Type a reference to the selection into the running CLI.
+   * Type a reference to the selection into the running CLI, or into a
+   * conversation's message box (`pasteIntoSession`).
    *
    * `@path` is Claude Code's own file-reference syntax, so the CLI reads the
    * file itself; the line range rides along as plain text. Pasting rather than
@@ -301,7 +302,7 @@ export function useCodeSelection({
         ? `line ${selection.startLine}`
         : `lines ${selection.startLine}-${selection.endLine}`;
 
-    terminalBridge.paste(instanceId, `@${relativePath} (${range}) `);
+    pasteIntoSession(instanceId, `@${relativePath} (${range}) `);
 
     clearSelection();
     // Clear the browser selection

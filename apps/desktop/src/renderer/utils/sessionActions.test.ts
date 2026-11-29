@@ -14,6 +14,9 @@ vi.mock('../services/windowBridge', () => ({
     onActivateSession: vi.fn(() => () => {}),
   },
 }));
+vi.mock('../services/terminalBridge', () => ({
+  terminalBridge: { paste: vi.fn(), restart: vi.fn() },
+}));
 
 import {
   activateSession,
@@ -23,10 +26,12 @@ import {
   createSessionAndOpen,
   defaultSessionScopeId,
   openNewSessionDialog,
+  pasteIntoSession,
   renameOutcome,
   revealCreatedScope,
   revealSessionScope,
 } from './sessionActions';
+import { terminalBridge } from '../services/terminalBridge';
 import { windowBridge } from '../services/windowBridge';
 import { useAutomationsStore } from '../stores/automationsStore';
 import { useNavigationStore } from '../stores/navigationStore';
@@ -393,6 +398,36 @@ describe('revealCreatedScope', () => {
     const { workspace, api } = openSessionSetup({ scope: 'api' });
     revealCreatedScope(workspace.id, api.id);
     expect(useHomeStore.getState().scopeFilters[workspace.id]).toBe(api.id);
+  });
+});
+
+describe('pasteIntoSession', () => {
+  it("types into a terminal session's CLI, and into a conversation's draft, never its terminal", async () => {
+    const workspace = createWorkspaceRecord('Catalog', '/catalog-portal', false, 'default-agent');
+    const fields = {
+      workspaceId: workspace.id,
+      harnessId: 'default-agent',
+      model: undefined,
+      scopeId: workspace.scopes[0].id,
+    };
+    const terminal = createSessionRecord({ ...fields, name: 'Terminal', instanceId: 'terminal' });
+    const conversation = {
+      ...createSessionRecord({ ...fields, name: 'Conversation', instanceId: 'conversation' }),
+      onMachineHost: true as const,
+    };
+    workspace.sessions.push(terminal, conversation);
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+
+    pasteIntoSession('terminal', '@src/catalog.ts (line 4) ');
+    expect(terminalBridge.paste).toHaveBeenCalledWith('terminal', '@src/catalog.ts (line 4) ');
+
+    vi.mocked(terminalBridge.paste).mockClear();
+    pasteIntoSession('conversation', 'Fix the flaky test');
+    const { composerDraftOf } = await import('../components/Conversation/composerDrafts');
+    await vi.waitFor(() =>
+      expect(composerDraftOf(conversation.id).text).toBe('Fix the flaky test'),
+    );
+    expect(terminalBridge.paste).not.toHaveBeenCalled();
   });
 });
 
