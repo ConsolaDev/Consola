@@ -560,6 +560,31 @@ describe("a record's MCP app documents", () => {
     expect(served.kind === 'ok' && served.document.text.startsWith('\uFEFF')).toBe(true);
   });
 
+  it('seals a record whose entries name ids no text column keeps exactly, and names them', async () => {
+    // Postgres refuses U+0000 and keeps a lone surrogate as U+FFFD, so two would clash: had any
+    // reached the seal's write, it would fail on every resend and hello, and never seal.
+    await holds('s-1', 'stopped');
+    const odd = ['s-1-html-\u0000', 's-1-html-\ud800', 's-1-html-\udbff'];
+    await receive(
+      withChunks(0, [...odd.map((id) => entry(id)), entry('s-1-html-😀')], chunks(HTML)),
+    );
+    expect(await receive(seal('s-1', 1))).toEqual({
+      type: 'record.ack',
+      sessionId: 's-1',
+      sequence: 1,
+    });
+    const answer = await answered('s-1');
+    expect(answer).toMatchObject({
+      state: 'sealed',
+      record: { appDocuments: [entry('s-1-html-😀')], cutOff: null },
+      droppedAppDocuments: [0, 1, 2].map((index) => ({
+        index,
+        reason: `\`appDocuments[${index}].attachmentId\` is not an attachment's id`,
+      })),
+    });
+    expect(await rowsOf('s-1')).toEqual({ entries: 1, contents: 1 });
+  });
+
   it('keeps a policy-less document with no policy, and the documents go with the session', async () => {
     await holds('s-1', 'stopped');
     const plain = entry('s-1-html-1', HTML, { csp: undefined });

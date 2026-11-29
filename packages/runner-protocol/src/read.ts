@@ -18,6 +18,18 @@ export function isId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+/** A UTF-16 code unit of a surrogate pair standing alone: in `u` mode a whole pair never matches. */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
+
+/**
+ * Whether `text` is kept exactly as text wherever a store keeps it: it holds no U+0000, which a
+ * Postgres text column refuses (the write fails), and no lone surrogate, which no UTF-8 holds (a
+ * store writes U+FFFD for it, so two ids that differ here would be one id there).
+ */
+export function isStorableText(text: string): boolean {
+  return !text.includes('\u0000') && !LONE_SURROGATE.test(text);
+}
+
 /** A whole number that survives JSON both ways. */
 export function isWholeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);

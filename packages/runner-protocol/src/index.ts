@@ -139,6 +139,7 @@ export {
   passClaims,
   readPassClaims,
 } from './pass.js';
+export { isStorableText } from './read.js';
 export type { ReadResult } from './read.js';
 export { REDACTED, readSessionLine, type SessionLine } from './sessionLine.js';
 export {

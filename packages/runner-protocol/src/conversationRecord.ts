@@ -1,4 +1,12 @@
-import { isId, isRecord, isWholeNumber, read, refused, utf8Length } from './read.js';
+import {
+  isId,
+  isRecord,
+  isStorableText,
+  isWholeNumber,
+  read,
+  refused,
+  utf8Length,
+} from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -248,10 +256,13 @@ function readDocument(value: unknown, at: string): ReadResult<ConversationRecord
   if (!isRecord(value)) return refused(`\`${at}\` is not an object`);
   const name = (field: string) => (at === '' ? field : `${at}.${field}`);
   const { attachmentId, sha256, bytes } = value;
+  // The cell keeps the id as text, so one no store keeps exactly (a U+0000, a lone surrogate) is
+  // refused here, and its entry left out and named, rather than fail the seal's write for good.
   if (
     typeof attachmentId !== 'string' ||
     attachmentId.trim() === '' ||
-    attachmentId.length > CONVERSATION_RECORD_ID_MAX
+    attachmentId.length > CONVERSATION_RECORD_ID_MAX ||
+    !isStorableText(attachmentId)
   ) {
     return refused(`\`${name('attachmentId')}\` is not an attachment's id`);
   }

@@ -323,6 +323,36 @@ describe("what the cell keeps of a record's documents", () => {
     expect([...keeper.kept.keys()]).toEqual([sha256Of(texts[0] ?? ''), sha256Of(texts[1] ?? '')]);
   });
 
+  it('seals a record whose entries name ids no store keeps exactly, naming them, never failing', () => {
+    // A pair of surrogates is a character of its own and kept; one alone, or a U+0000, is not.
+    const odd = ['html-\u0000', 'html-\ud800', 'html-\udbff', 'html-😀'];
+    const recordParts: ConversationRecordPart[] = [
+      {
+        head,
+        events: [],
+        appDocuments: odd.map((attachmentId) => wire({ ...document, attachmentId })),
+        appDocumentChunks: chunksOf(HTML),
+      },
+    ];
+    const keeper = keepAppDocuments(gatherAppDocumentTexts(recordParts), sha256Of);
+    const sealed = sealConversationRecordParts({
+      parts: recordParts,
+      end,
+      documentProblem: keeper.problem,
+    });
+    expect(sealed.ok).toBe(true);
+    if (!sealed.ok) return;
+    expect(sealed.value.record.appDocuments.map((entry) => entry.attachmentId)).toEqual([
+      'html-😀',
+    ]);
+    expect(sealed.value.droppedAppDocuments).toEqual(
+      [0, 1, 2].map((index) => ({
+        index,
+        reason: `\`appDocuments[${index}].attachmentId\` is not an attachment's id`,
+      })),
+    );
+  });
+
   it("seals a record whose agent printed far more entries than it keeps, past Postgres's bind limit", () => {
     // One document, and entries enough to pass 65,535 bind parameters were each a row.
     const count = 20_000;

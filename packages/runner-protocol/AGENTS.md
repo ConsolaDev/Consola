@@ -262,7 +262,12 @@ reason: no item and no text of the conversation.
   `attachmentId` (the id the tool item's MCP app reference names), `sha256`
   (lowercase hex) and `bytes` of the document as the session saved it, and
   the `csp` the tool declared, which whoever serves the document sends with
-  it. The document's bytes are not in the record: they travel beside its
+  it. The cell keeps the id as text, so the reader refuses one that no store
+  keeps exactly (`isStorableText`): one holding U+0000, which a Postgres text
+  column refuses, or a lone surrogate, which it keeps as U+FFFD, so two ids
+  would become one; and one past `CONVERSATION_RECORD_ID_MAX` characters.
+  Such an entry is left out and named, never a seal that fails on every
+  resend. The hash and the policy's domains are ASCII by their patterns. The document's bytes are not in the record: they travel beside its
   entries, as chunks of its text named by its hash
   (`ConversationRecordAppDocumentChunk`: `sha256`, `index` from 0, `text`, at
   most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
