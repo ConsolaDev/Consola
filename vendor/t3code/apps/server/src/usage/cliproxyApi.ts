@@ -21,7 +21,7 @@ import {
 } from "@t3tools/provider-grok/server";
 import { codexPlanLabel } from "../provider/CodexProvider.ts";
 import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
-import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
+import { claudeUsageResponseToLimits } from "@consola/harness-claude/server";
 import { makeUnavailableUsageLimits } from "@consola/harness-core/server/usageLimits";
 
 /** A hub with its management key already read from wherever the setting keeps it. */

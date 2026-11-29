@@ -58,7 +58,7 @@ import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";

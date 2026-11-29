@@ -7,7 +7,6 @@ import {
   ServerSettings,
   type ServerSettingsPatch,
   type ManagedPolicySummary,
-  globalIdleCompaction,
   isSecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
@@ -18,6 +17,7 @@ import {
   isProviderDriverKind,
   ServerSettingsError,
   type SecretReference,
+  globalIdleCompaction,
 } from "@consola/harness-core";
 import {
   ModelSelection,

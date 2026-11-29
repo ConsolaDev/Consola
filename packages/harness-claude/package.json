@@ -1,0 +1,47 @@
+{
+  "name": "@consola/harness-claude",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Claude as a harness: t3code's Claude adapter and driver over the Claude Agent SDK (sessions, turns, the CLI's own MCP connection and MCP app capture, usage limits, skills, maintenance), its replay test kit, and a browser-safe client subpath for its label and settings form. A fork of the Claude files of t3code's server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.321",
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/platform-node-shared": "4.1.6",
+    "diff": "8.0.3",
+    "effect": "catalog:",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}

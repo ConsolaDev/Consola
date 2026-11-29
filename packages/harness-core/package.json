@@ -110,6 +110,10 @@
       "types": "./src/server/ModelCatalog.ts",
       "import": "./src/server/ModelCatalog.ts"
     },
+    "./server/modelManifest": {
+      "types": "./src/server/modelManifest.ts",
+      "import": "./src/server/modelManifest.ts"
+    },
     "./server/nativeProtocolLogging": {
       "types": "./src/server/nativeProtocolLogging.ts",
       "import": "./src/server/nativeProtocolLogging.ts"
@@ -142,6 +146,10 @@
       "types": "./src/server/processGroup.ts",
       "import": "./src/server/processGroup.ts"
     },
+    "./server/processRunner": {
+      "types": "./src/server/processRunner.ts",
+      "import": "./src/server/processRunner.ts"
+    },
     "./server/ProviderAdapter": {
       "types": "./src/server/ProviderAdapter.ts",
       "import": "./src/server/ProviderAdapter.ts"
@@ -158,13 +166,29 @@
       "types": "./src/server/ProviderEventLoggers.ts",
       "import": "./src/server/ProviderEventLoggers.ts"
     },
+    "./server/providerEventLogging": {
+      "types": "./src/server/providerEventLogging.ts",
+      "import": "./src/server/providerEventLogging.ts"
+    },
     "./server/ProviderHost": {
       "types": "./src/server/ProviderHost.ts",
       "import": "./src/server/ProviderHost.ts"
     },
+    "./server/ProviderInstallationGate": {
+      "types": "./src/server/ProviderInstallationGate.ts",
+      "import": "./src/server/ProviderInstallationGate.ts"
+    },
     "./server/ProviderLatestVersions": {
       "types": "./src/server/ProviderLatestVersions.ts",
       "import": "./src/server/ProviderLatestVersions.ts"
+    },
+    "./server/ProviderProcesses": {
+      "types": "./src/server/ProviderProcesses.ts",
+      "import": "./src/server/ProviderProcesses.ts"
+    },
+    "./server/ProviderTextDeltaCoalescer": {
+      "types": "./src/server/ProviderTextDeltaCoalescer.ts",
+      "import": "./src/server/ProviderTextDeltaCoalescer.ts"
     },
     "./server/PtyAdapter": {
       "types": "./src/server/PtyAdapter.ts",
@@ -173,6 +197,10 @@
     "./server/randomUuid": {
       "types": "./src/server/randomUuid.ts",
       "import": "./src/server/randomUuid.ts"
+    },
+    "./server/resetCreditCoordinator": {
+      "types": "./src/server/resetCreditCoordinator.ts",
+      "import": "./src/server/resetCreditCoordinator.ts"
     },
     "./server/runtimeInstructions": {
       "types": "./src/server/runtimeInstructions.ts",
@@ -293,6 +321,10 @@
     "./shared/KeyedLock": {
       "types": "./src/shared/KeyedLock.ts",
       "import": "./src/shared/KeyedLock.ts"
+    },
+    "./shared/mcpElicitation": {
+      "types": "./src/shared/mcpElicitation.ts",
+      "import": "./src/shared/mcpElicitation.ts"
     },
     "./shared/mediaPreview": {
       "types": "./src/shared/mediaPreview.ts",

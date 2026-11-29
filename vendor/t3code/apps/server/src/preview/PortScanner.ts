@@ -8,6 +8,7 @@ import {
 import { ThreadId } from "@consola/conversation";
 import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { AGENT_THREAD_ENV } from "@consola/harness-core/server/ProviderHost";
 import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from "@t3tools/shared/preview";
 import * as Cause from "effect/Cause";
@@ -28,7 +29,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
-import * as ProcessRunner from "../processRunner.ts";
+import * as ProcessRunner from "@consola/harness-core/server/processRunner";
 
 export class PortDiscovery extends Context.Service<
   PortDiscovery,
@@ -73,11 +74,8 @@ export class PortDiscovery extends Context.Service<
   }
 >()("t3/preview/PortScanner/PortDiscovery") {}
 
-/**
- * Agents launch with this set to their thread, and every job they start inherits it, so a
- * server stays attributed after its launching shell exits or the agent settles.
- */
-export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
+// Agents launch with this set to their thread (`@consola/harness-core/server/ProviderHost`).
+export { AGENT_THREAD_ENV };
 
 export interface AgentCommandStopWatcher {
   /** The variable the CLI sets on each command it starts, naming that command. */

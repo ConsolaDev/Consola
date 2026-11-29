@@ -29,7 +29,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
+import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
 import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";

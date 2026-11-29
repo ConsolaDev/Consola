@@ -24,7 +24,7 @@ import {
 
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
-import * as ProcessRunner from "../processRunner.ts";
+import * as ProcessRunner from "@consola/harness-core/server/processRunner";
 import { windowsPowerShellPath } from "@consola/harness-core/shared/windowsSystem";
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
 

@@ -1,11 +1,11 @@
 import {
   AntigravitySettings,
-  ClaudeSettings,
   CodexSettings,
   isProviderDriverKind,
 } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
+import { claudeClient } from "@consola/harness-claude/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
 import { modelShortName } from "@consola/harness-core/modelShortName";
 import { cursorClient } from "@t3tools/provider-cursor/client";
@@ -35,13 +35,7 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["codex-acp"],
     settingsSchema: CodexSettings,
   },
-  {
-    driverKind: ProviderDriverKind.make("claudeAgent"),
-    label: "Claude",
-    modelFamilies: ["Claude "],
-    acpRegistryAgentIds: ["claude-acp"],
-    settingsSchema: ClaudeSettings,
-  },
+  claudeClient,
   cursorClient,
   grokClient,
   fxClient,

@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
+import { ProviderProcesses } from "@consola/harness-core/server/ProviderProcesses";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -37,10 +37,9 @@ const readRecord = (recordPath: string) => {
   }
 };
 
-export const ProviderProcesses = Context.Reference<{
-  readonly register?: (pid: number) => () => void;
-  readonly hasOtherLiveOwner: boolean;
-}>("t3/process/ProviderProcesses", { defaultValue: () => ({ hasOtherLiveOwner: false }) });
+// The reference every harness reads (`@consola/harness-core/server/ProviderProcesses`); this
+// module provides it.
+export { ProviderProcesses };
 
 const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;

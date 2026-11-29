@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { type CommandId, ProjectId } from "@consola/conversation";
-import { ProviderInstanceEnvironment } from "@consola/harness-core";
+import {
+  ProviderInstanceEnvironment,
+  globalIdleCompaction,
+  resolveIdleCompaction,
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -12,11 +16,9 @@ import {
   ClientSettingsPatch,
   ClientServerSettingsPatch,
   DEFAULT_SERVER_SETTINGS,
-  globalIdleCompaction,
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
-  resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
   ServerSettings,

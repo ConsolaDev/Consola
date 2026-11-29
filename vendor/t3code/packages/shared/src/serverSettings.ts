@@ -1,7 +1,5 @@
 import type { ModelPreferences } from "@t3tools/contracts/settings";
 import {
-  globalIdleCompaction,
-  type IdleCompactionMode,
   isProviderAvailable,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
@@ -33,6 +31,8 @@ import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   type ServerProvider,
+  globalIdleCompaction,
+  type IdleCompactionMode,
 } from "@consola/harness-core";
 import { readCustomModelEntries } from "@consola/harness-core/shared/model";
 import {

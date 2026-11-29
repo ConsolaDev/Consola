@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
-import { claudeResumeCompactionAge } from "@t3tools/shared/claudeCompaction";
+import { claudeResumeCompactionAge } from "@consola/harness-claude/client";
 import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,

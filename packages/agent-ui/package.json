@@ -46,6 +46,7 @@
     "@betteroffice/pptx": "0.6.1",
     "@betteroffice/xlsx": "0.6.1",
     "@consola/conversation": "workspace:*",
+    "@consola/harness-claude": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@daypicker/react": "10.0.1",
     "@dnd-kit/core": "6.3.1",
