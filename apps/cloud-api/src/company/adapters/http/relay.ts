@@ -88,7 +88,7 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
     { ...postRelayCalls, middleware: [admitted, limited(RELAY_CALLS_MAX_BYTES)] },
     async (c) => {
       // The contract checks the shape; the domain holds it to exactly what a report is.
-      const calls = readRelayCalls(c.req.valid('json'));
+      const calls = readRelayCalls(c.req.valid('json'), Date.now());
       if (!calls.ok) return c.json({ error: 'invalid_request' } as const, 400, NO_STORE);
       try {
         await deps.runs.recordCalls(calls.value);

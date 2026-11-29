@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { RELAY_CALLS_MAX, readRelayCalls } from './relay.js';
 
+const NOW = Date.parse('2026-11-29T12:00:00.000Z');
+const read = (body: unknown) => readRelayCalls(body, NOW);
+
 const call = (overrides: Record<string, unknown> = {}) => ({
   workspaceId: 'sprocket',
   sessionId: 's1',
   connectionId: 'c1',
   server: 'linear',
   tool: 'list_issues',
-  startedAt: '2026-11-29T10:00:00Z',
+  startedAt: '2026-11-29T10:00:00.000Z',
   durationMs: 120,
   outcome: 'ok',
   refusal: null,
@@ -19,7 +22,7 @@ const call = (overrides: Record<string, unknown> = {}) => ({
 describe('readRelayCalls', () => {
   it('reads a report, each date as the app writes one', () => {
     expect(
-      readRelayCalls({
+      read({
         calls: [
           call(),
           call({
@@ -44,13 +47,18 @@ describe('readRelayCalls', () => {
         },
       ],
     });
-    expect(readRelayCalls({ calls: [] })).toEqual({ ok: true, value: [] });
+    expect(read({ calls: [] })).toEqual({ ok: true, value: [] });
+  });
+
+  it('takes a start up to five minutes ahead, and the first of 2020', () => {
+    expect(read({ calls: [call({ startedAt: '2026-11-29T12:05:00.000Z' })] }).ok).toBe(true);
+    expect(read({ calls: [call({ startedAt: '2020-01-01T00:00:00.000Z' })] }).ok).toBe(true);
   });
 
   it(`takes at most ${RELAY_CALLS_MAX} calls`, () => {
     const many = (n: number) => ({ calls: Array.from({ length: n }, () => call()) });
-    expect(readRelayCalls(many(RELAY_CALLS_MAX)).ok).toBe(true);
-    expect(readRelayCalls(many(RELAY_CALLS_MAX + 1))).toEqual({ ok: false });
+    expect(read(many(RELAY_CALLS_MAX)).ok).toBe(true);
+    expect(read(many(RELAY_CALLS_MAX + 1))).toEqual({ ok: false });
   });
 
   it.each([
@@ -66,12 +74,17 @@ describe('readRelayCalls', () => {
     ['an empty tool', { calls: [call({ tool: '' })] }],
     ['a tool past 128 characters', { calls: [call({ tool: 't'.repeat(129) })] }],
     ['a date that is none', { calls: [call({ startedAt: 'yesterday' })] }],
+    ['a start without milliseconds', { calls: [call({ startedAt: '2026-11-29T10:00:00Z' })] }],
+    ['a start with an offset', { calls: [call({ startedAt: '2026-11-29T12:00:00.000+02:00' })] }],
+    ['a day that does not exist', { calls: [call({ startedAt: '2026-02-30T10:00:00.000Z' })] }],
+    ['a start before 2020', { calls: [call({ startedAt: '2019-12-31T23:59:59.999Z' })] }],
+    ['a start past five minutes ahead', { calls: [call({ startedAt: '2026-11-29T12:05:00.001Z' })] }],
     ['a fraction of a millisecond', { calls: [call({ durationMs: 1.5 })] }],
     ['a negative size', { calls: [call({ responseBytes: -1 })] }],
     ['an outcome it does not know', { calls: [call({ outcome: 'exploded' })] }],
     ['a refusal that is no code', { calls: [call({ refusal: 'You may not.' })] }],
     ['a hash that is no SHA-256', { calls: [call({ liveHash: 'abc' })] }],
   ])('refuses %s', (_what, body) => {
-    expect(readRelayCalls(body)).toEqual({ ok: false });
+    expect(read(body)).toEqual({ ok: false });
   });
 });

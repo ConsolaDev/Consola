@@ -93,10 +93,13 @@ export function toolsUnderGrant(
 const ID_MAX = 128;
 /** As long as a tool's name may be: the relay cuts a longer one before it reports it. */
 export const RELAY_TOOL_NAME_MAX = 128;
-const DATE_MAX = 40;
+/** The earliest start a call may claim, and how far past now: a clock off by more is no clock. */
+const EARLIEST_START = Date.parse('2020-01-01T00:00:00.000Z');
+const LATEST_START_AHEAD_MS = 5 * 60 * 1000;
 const INT_MAX = 2_147_483_647;
 const REFUSAL = /^[a-z][a-z0-9_]{0,63}$/;
 const HASH = /^[0-9a-f]{64}$/;
+const START = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const CALL_FIELDS = [
   'workspaceId',
   'sessionId',
@@ -119,10 +122,18 @@ const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= INT_MAX;
 const isOutcome = (value: unknown): value is RelayCallOutcome =>
   typeof value === 'string' && (RELAY_CALL_OUTCOMES as readonly string[]).includes(value);
-const isDate = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= DATE_MAX && !Number.isNaN(Date.parse(value));
+/**
+ * A start as `new Date().toISOString()` writes it (UTC, with milliseconds), a date that exists,
+ * not before 2020 and not more than five minutes past `now`.
+ */
+function isStart(value: unknown, now: number): value is string {
+  if (typeof value !== 'string' || !START.test(value)) return false;
+  const instant = Date.parse(value);
+  if (Number.isNaN(instant) || new Date(instant).toISOString() !== value) return false;
+  return instant >= EARLIEST_START && instant <= now + LATEST_START_AHEAD_MS;
+}
 
-function readCall(value: unknown): RelayCall | null {
+function readCall(value: unknown, now: number): RelayCall | null {
   if (!isRecord(value)) return null;
   const keys = Object.keys(value);
   if (keys.length !== CALL_FIELDS.length || !CALL_FIELDS.every((name) => keys.includes(name))) {
@@ -138,7 +149,7 @@ function readCall(value: unknown): RelayCall | null {
   ) {
     return null;
   }
-  if (!isDate(startedAt) || !isCount(durationMs) || !isCount(responseBytes)) return null;
+  if (!isStart(startedAt, now) || !isCount(durationMs) || !isCount(responseBytes)) return null;
   if (!isOutcome(outcome)) return null;
   if (refusal !== null && (typeof refusal !== 'string' || !REFUSAL.test(refusal))) return null;
   if (liveHash !== null && (typeof liveHash !== 'string' || !HASH.test(liveHash))) return null;
@@ -148,7 +159,7 @@ function readCall(value: unknown): RelayCall | null {
     connectionId,
     server,
     tool,
-    startedAt: new Date(startedAt).toISOString(),
+    startedAt,
     durationMs,
     outcome,
     refusal,
@@ -160,11 +171,14 @@ function readCall(value: unknown): RelayCall | null {
 /**
  * A report's body: exactly `{ calls }`, at most `RELAY_CALLS_MAX` of them, each exactly a
  * `RelayCall`: ids of at most 128 characters, a server's name as files write it, a tool's name of
- * at most `RELAY_TOOL_NAME_MAX` characters or null, a date, whole non-negative counts, an outcome
+ * at most `RELAY_TOOL_NAME_MAX` characters or null, a start in ISO 8601 UTC with milliseconds, as `toISOString` writes it, between 2020 and five minutes past `now`, whole non-negative counts, an outcome
  * of `RELAY_CALL_OUTCOMES`, a refusal's code (`snake_case`) or null, and a SHA-256 in hex or null.
- * Never throws.
+ * `now` is the clock's, in milliseconds. Never throws.
  */
-export function readRelayCalls(body: unknown): { ok: true; value: RelayCall[] } | { ok: false } {
+export function readRelayCalls(
+  body: unknown,
+  now: number,
+): { ok: true; value: RelayCall[] } | { ok: false } {
   if (!isRecord(body)) return { ok: false };
   const keys = Object.keys(body);
   if (keys.length !== 1 || keys[0] !== 'calls') return { ok: false };
@@ -172,7 +186,7 @@ export function readRelayCalls(body: unknown): { ok: true; value: RelayCall[] } 
   if (!Array.isArray(calls) || calls.length > RELAY_CALLS_MAX) return { ok: false };
   const read: RelayCall[] = [];
   for (const each of calls as unknown[]) {
-    const call = readCall(each);
+    const call = readCall(each, now);
     if (call === null) return { ok: false };
     read.push(call);
   }
