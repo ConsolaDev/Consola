@@ -588,7 +588,7 @@ describe('the package is a contract: it does no I/O and imports only effect and 
     expect(Object.keys(EFFECT_MODULES).filter((module) => !imported.has(module))).toEqual([]);
     for (const [module, members] of Object.entries(EFFECT_MODULES)) {
       if (members === ALL) continue;
-      const namespace = new RegExp(`import \\* as (\\w+) from "${module}"`);
+      const namespace = new RegExp(`import \\* as (\\w+) from ["']${module}["']`);
       const used = sources.flatMap(([, source]) => {
         const name = namespace.exec(source)?.[1];
         if (name === undefined) return [];
