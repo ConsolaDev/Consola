@@ -46,7 +46,11 @@ describe('readFolderQuestion', () => {
     ['another type', { ...question, type: 'trust' }, '`type` is not `folder-settings`'],
     ['a relative cwd', { ...question, cwd: 'catalog-portal' }, '`cwd` is not an absolute path'],
     ['a cwd on two lines', { ...question, cwd: '/a\n/b' }, '`cwd` is not an absolute path'],
-    ['a harness id with a slash', { ...question, harnessId: 'a/b' }, "`harnessId` is not a harness's id"],
+    [
+      'a harness id with a slash',
+      { ...question, harnessId: 'a/b' },
+      "`harnessId` is not a harness's id",
+    ],
     [
       'an absolute entry',
       { ...question, loads: ['/etc/passwd'] },
@@ -83,7 +87,11 @@ describe('readMachineRefusal', () => {
       { error: 'x', status: 409 },
       'the refusal has `status`, which the contract does not name',
     ],
-    ['a bad question', { error: 'x', question: { ...question, type: 'x' } }, '`type` is not `folder-settings`'],
+    [
+      'a bad question',
+      { error: 'x', question: { ...question, type: 'x' } },
+      '`type` is not `folder-settings`',
+    ],
   ])('refuses %s', (_, value, reason) => {
     expect(readMachineRefusal(wire(value))).toEqual({ ok: false, reason });
   });
