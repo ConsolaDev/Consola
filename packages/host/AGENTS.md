@@ -1560,7 +1560,11 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   them from the workspace's own install and downloads nothing: an optional package the target needs
   that the install lacks (another architecture's native build, which the lockfile names with its
   platform) stops it, naming the install that adds it (`pnpm install --frozen-lockfile
-  --cpu=arm64,x64`). A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
+  --cpu=arm64,x64`). It fails closed: an optional package neither installed nor in the lockfile
+  stops it as well, unless the lockfile's `overrides:` drop it with `'-'` (`droppedByOverride`, as
+  the workspace drops the SDK's own executables; a selector with a version range counts as no
+  drop). `planMachineStage` says what a stage carries without writing it, which the desktop's
+  `afterPack` requires in the packed app. A package's peers are not carried: none of them loads one (the SDK's `sdk.mjs`
   holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
   `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
   stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
@@ -1590,8 +1594,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   runs a turn through the SDK the stage carries, on the fake `claude` on the `PATH`, or, with none
   there, ends its turn saying Claude Code is not installed. `machine/machineStage.test.ts` stages
   from a workspace of its own: a native build for the target and not another's, a target the
-  install lacks refused with the install that adds it, the SDK's own executables never carried,
-  an earlier stage replaced and nothing else cleared.
+  install lacks refused with the install that adds it, an optional package in no install and not
+  in the lockfile refused unless an override drops it (the workspace's own lockfile read too), the
+  plan equal to the stage, the SDK's own executables never carried, an earlier stage replaced and
+  nothing else cleared.
 
 ## Running it
 

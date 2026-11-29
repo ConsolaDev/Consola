@@ -14,7 +14,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { runsOn, stageMachineHost } from '../../scripts/stage-machine.ts';
+import {
+  droppedByOverride,
+  planMachineStage,
+  runsOn,
+  stageMachineHost,
+} from '../../scripts/stage-machine.ts';
 import type { StageTarget } from '../../scripts/stage-machine.ts';
 
 /**
@@ -38,6 +43,10 @@ const LOCKFILE = [
   '',
   '---',
   "lockfileVersion: '9.0'",
+  '',
+  'overrides:',
+  "  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8",
+  `  '${SDK}>${SDK}-darwin-arm64': '-'`,
   '',
   'importers:',
   '',
@@ -254,6 +263,82 @@ describe('the machine host stage', () => {
       cpu: ['arm64'],
     });
     expect(() => stage(ws, DARWIN_ARM64)).toThrow(/own Claude Code executables/);
+  });
+
+  it('fails closed on an optional package in no install and not in the lockfile, unless an override drops it', () => {
+    const lockfile = (ws: ReturnType<typeof workspace>) => join(ws.root, 'pnpm-lock.yaml');
+    // Another Mac's native build the lockfile does not list: the stage cannot tell whether the
+    // target needs it, so it stops rather than ship a host without it.
+    const unlisted = workspace();
+    write(
+      lockfile(unlisted),
+      LOCKFILE.replace(
+        '  native-darwin-x64@1.0.0:\n    resolution: {integrity: sha512-b}\n    cpu: [x64]\n    os: [darwin]\n\n',
+        '',
+      ),
+    );
+    for (const target of [DARWIN_ARM64, DARWIN_X64]) {
+      expect(() => stage(unlisted, target)).toThrow(
+        /^native-darwin-x64@1\.0\.0, an optional dependency of native, is neither installed on this machine nor in the workspace's lockfile, and no override there drops it \('-'\), so the stage cannot tell whether darwin-(arm64|x64) needs it\. Install from the lockfile \(pnpm install --frozen-lockfile [^)]+\), then stage again\.$/,
+      );
+    }
+    // The SDK's own Claude Code executable is skipped only because the overrides drop it.
+    const noOverrides = workspace();
+    write(
+      lockfile(noOverrides),
+      LOCKFILE.replace(/^overrides:\n(?: {2}.*\n)*\n/m, ''),
+    );
+    expect(() => stage(noOverrides, DARWIN_ARM64)).toThrow(
+      new RegExp(`^${SDK}-darwin-arm64@0\\.3\\.0, an optional dependency of ${SDK}, is neither installed`),
+    );
+  });
+
+  it("reads the lockfile's overrides as pnpm does, and a drop only from '-'", () => {
+    const lockfile = [
+      '---',
+      "lockfileVersion: '9.0'",
+      '',
+      'overrides:',
+      "  'parent>dropped': '-'",
+      '  everywhere: -',
+      "  '@scope/parent>@scope/dropped': '-'",
+      "  'ranged@<2>child': '-'",
+      "  'parent>ranged-child@<2': '-'",
+      "  'kept@>=1.0.0 <1.0.1': 1.0.1",
+      "  'parent>replaced': 2.0.0",
+      '',
+      'importers: {}',
+      '',
+    ].join('\n');
+    expect(droppedByOverride(lockfile, 'parent', 'dropped')).toBe(true);
+    expect(droppedByOverride(lockfile, 'other', 'dropped')).toBe(false);
+    expect(droppedByOverride(lockfile, 'anyone', 'everywhere')).toBe(true);
+    expect(droppedByOverride(lockfile, '@scope/parent', '@scope/dropped')).toBe(true);
+    // A range the stage cannot evaluate is no drop, so it stops rather than guess.
+    expect(droppedByOverride(lockfile, 'ranged', 'child')).toBe(false);
+    expect(droppedByOverride(lockfile, 'parent', 'ranged-child')).toBe(false);
+    expect(droppedByOverride(lockfile, 'anyone', 'kept')).toBe(false);
+    expect(droppedByOverride(lockfile, 'parent', 'replaced')).toBe(false);
+    // The workspace's own overrides drop the SDK's Claude Code executables for the SDK alone.
+    const workspaceLockfile = readFileSync(
+      join(import.meta.dirname, '..', '..', '..', '..', 'pnpm-lock.yaml'),
+      'utf8',
+    );
+    for (const target of ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']) {
+      expect(droppedByOverride(workspaceLockfile, SDK, `${SDK}-${target}`)).toBe(true);
+    }
+    expect(droppedByOverride(workspaceLockfile, SDK, '@ff-labs/fff-bin-darwin-x64')).toBe(false);
+  });
+
+  it('plans what it stages without writing anything', () => {
+    const ws = workspace();
+    const planned = planMachineStage({
+      target: DARWIN_ARM64,
+      hostDir: ws.host,
+      lockfile: join(ws.root, 'pnpm-lock.yaml'),
+      runTimePackages: RUN_TIME,
+    });
+    expect(planned).toEqual(stage(ws, DARWIN_ARM64).staged);
   });
 
   it('replaces an earlier stage, and refuses to clear a folder that holds anything else', () => {

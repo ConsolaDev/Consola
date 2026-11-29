@@ -25,7 +25,8 @@
  * `claude` (Claude's adapter always passes `pathToClaudeCodeExecutable`), and the stage refuses
  * one. The stage never downloads anything: an optional package the target needs that this
  * machine did not install (another architecture's native build) stops it, naming the install that
- * adds it.
+ * adds it. It fails closed: an optional package neither installed nor in the lockfile is skipped
+ * only when the lockfile's overrides drop it with `'-'`, and stops the stage otherwise.
  */
 import {
   cpSync,
@@ -119,18 +120,26 @@ export const runsOn = (platform: Platform, target: StageTarget): boolean =>
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 /**
+ * Every line of the lockfile's top-level `field:` blocks: pnpm's lockfile can hold more than one
+ * YAML document.
+ */
+const lockfileBlock = (lockfile: string, field: string): string[] => {
+  const block: string[] = [];
+  let inside = false;
+  for (const line of lockfile.split('\n')) {
+    if (line !== '' && !line.startsWith(' ')) inside = line === `${field}:`;
+    else if (inside) block.push(line);
+  }
+  return block;
+};
+
+/**
  * The `os`, `cpu` and `libc` the lockfile records for a package of `name` that `spec` names, or
- * `undefined` when it lists none: the workspace's overrides drop it (as they drop the Claude Agent
- * SDK's native executables), so no install has it.
+ * `undefined` when the lockfile holds no such package (`droppedByOverride` says whether that is
+ * because the workspace's overrides drop it).
  */
 export function lockedPlatform(lockfile: string, name: string, spec: string): Platform | undefined {
-  // Every top-level `packages:` block: pnpm's lockfile can hold more than one YAML document.
-  const section: string[] = [];
-  let inPackages = false;
-  for (const line of lockfile.split('\n')) {
-    if (line !== '' && !line.startsWith(' ')) inPackages = line === 'packages:';
-    else if (inPackages) section.push(line);
-  }
+  const section = lockfileBlock(lockfile, 'packages');
   const keys = new Set(
     EXACT_VERSION.test(spec)
       ? [`  ${name}@${spec}:`, `  '${name}@${spec}':`]
@@ -147,6 +156,39 @@ export function lockedPlatform(lockfile: string, name: string, spec: string): Pl
     }
   }
   return fields;
+}
+
+/** A package selector's name and version range: `name`, `name@range`, `@scope/name@range`. */
+const selectorName = (selector: string): { name: string; range?: string } => {
+  const at = selector.indexOf('@', 1);
+  return at === -1
+    ? { name: selector }
+    : { name: selector.slice(0, at), range: selector.slice(at + 1) };
+};
+
+/**
+ * Whether the lockfile's `overrides:` drop `dependency` of `parent` with `'-'`, as the workspace's
+ * drop the Claude Agent SDK's native executables (`parent>dependency: '-'`, or `dependency: '-'`
+ * for every parent), so no install has it. A selector with a version range is read as no drop:
+ * the stage cannot tell which versions it covers, so it stops rather than guess.
+ */
+export function droppedByOverride(lockfile: string, parent: string, dependency: string): boolean {
+  return lockfileBlock(lockfile, 'overrides').some((line) => {
+    const entry = /^ {2}(?:'([^']+)'|([^\s'][^:]*)): (?:'-'|-)$/.exec(line);
+    const key = entry?.[1] ?? entry?.[2];
+    if (key === undefined) return false;
+    // pnpm's own split: a `>` that follows no space, `|` or `@` (`>=` in a range is not one).
+    const split = /[^ |@]>/.exec(key);
+    const [parentSelector, childSelector] =
+      split === null
+        ? [undefined, key]
+        : [key.slice(0, split.index + 1), key.slice(split.index + 2)];
+    const child = selectorName(childSelector);
+    if (child.name !== dependency || child.range !== undefined) return false;
+    if (parentSelector === undefined) return true;
+    const of = selectorName(parentSelector);
+    return of.name === parent && of.range === undefined;
+  });
 }
 
 /**
@@ -250,7 +292,15 @@ export function runTimeClosure(input: {
         continue;
       }
       const locked = lockedPlatform(input.lockfile, dependency, spec);
-      if (locked === undefined || !runsOn(locked, input.target)) continue;
+      if (locked === undefined) {
+        // Only what the overrides drop is in no install; anything else missing is a lockfile the
+        // stage cannot read, and a native build it might need.
+        if (droppedByOverride(input.lockfile, name, dependency)) continue;
+        throw new Error(
+          `${dependency}@${spec}, an optional dependency of ${name}, is neither installed on this machine nor in the workspace's lockfile, and no override there drops it ('-'), so the stage cannot tell whether ${describeTarget(input.target)} needs it. Install from the lockfile (${installFor(input.target)}), then stage again.`,
+        );
+      }
+      if (!runsOn(locked, input.target)) continue;
       throw new Error(
         `${dependency}@${spec}, which ${name} needs on ${describeTarget(input.target)}, is not installed on this machine. Install it from the workspace's lockfile first (${installFor(input.target)}), then stage again.`,
       );
@@ -277,28 +327,23 @@ const clearStage = (out: string): void => {
   mkdirSync(out, { recursive: true });
 };
 
-/** Writes the stage for `target` into `out`, replacing an earlier one, and returns what it holds. */
-export function stageMachineHost(input: {
-  readonly out: string;
+type PlanInput = {
   readonly target: StageTarget;
   /** Defaults to the host's own. */
   readonly hostDir?: string;
-  /** Where `bundle-machine.ts` wrote the bundle; defaults to the host's `dist/machine`. */
-  readonly dist?: string;
   /** Defaults to the repository's `pnpm-lock.yaml`. */
   readonly lockfile?: string;
   /** Defaults to `MACHINE_RUN_TIME_PACKAGES`. */
   readonly runTimePackages?: readonly string[];
-}): StagedPackage[] {
+};
+
+/**
+ * Every package a stage for `target` carries, from the workspace's install and lockfile, without
+ * writing anything: what `stageMachineHost` copies, and what the desktop's `afterPack` requires in
+ * the packed app (`apps/desktop/scripts/machine-host-pack.mjs`).
+ */
+export function planMachineStage(input: PlanInput): StagedPackage[] {
   const hostDir = input.hostDir ?? PACKAGE;
-  const dist = input.dist ?? join(hostDir, 'dist', 'machine');
-  for (const file of MACHINE_STAGE_FILES) {
-    if (!existsSync(join(dist, file))) {
-      throw new Error(
-        `${join(dist, file)} is missing: build the machine host's bundle first (pnpm --filter @consola/host bundle:machine).`,
-      );
-    }
-  }
   const lockfile = readFileSync(
     input.lockfile ?? join(hostDir, '..', '..', 'pnpm-lock.yaml'),
     'utf8',
@@ -308,7 +353,27 @@ export function stageMachineHost(input: {
     name,
     dir: declaredFolder(name, packages),
   }));
-  const staged = runTimeClosure({ roots, target: input.target, lockfile });
+  return runTimeClosure({ roots, target: input.target, lockfile });
+}
+
+/** Writes the stage for `target` into `out`, replacing an earlier one, and returns what it holds. */
+export function stageMachineHost(
+  input: PlanInput & {
+    readonly out: string;
+    /** Where `bundle-machine.ts` wrote the bundle; defaults to the host's `dist/machine`. */
+    readonly dist?: string;
+  },
+): StagedPackage[] {
+  const dist = input.dist ?? join(input.hostDir ?? PACKAGE, 'dist', 'machine');
+  for (const file of MACHINE_STAGE_FILES) {
+    if (!existsSync(join(dist, file))) {
+      throw new Error(
+        `${join(dist, file)} is missing: build the machine host's bundle first (pnpm --filter @consola/host bundle:machine).`,
+      );
+    }
+  }
+  const roots = input.runTimePackages ?? MACHINE_RUN_TIME_PACKAGES;
+  const staged = planMachineStage(input);
 
   const out = resolve(input.out);
   clearStage(out);
@@ -327,7 +392,7 @@ export function stageMachineHost(input: {
     description:
       "Consola's machine host as the desktop installer carries it: its bundle and the packages it loads from beside it (packages/host/scripts/stage-machine.ts).",
     license: 'AGPL-3.0-only',
-    dependencies: Object.fromEntries(roots.map(({ name }) => [name, versions.get(name) ?? ''])),
+    dependencies: Object.fromEntries(roots.map((name) => [name, versions.get(name) ?? ''])),
   };
   writeFileSync(join(out, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return staged;
