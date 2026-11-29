@@ -32,6 +32,7 @@ describe('loadConfig', () => {
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
+      email: null,
       connectionSecretsKey: null,
       slackPublicUrl: 'http://localhost:5175',
       sandboxHosts: { suffixes: ['e2b.app'], local: false },
@@ -474,5 +475,33 @@ describe('seedRefusal', () => {
     ]) {
       expect([url, seedRefusal(url)]).toEqual([url, expect.any(String)]);
     }
+  });
+});
+
+describe('loadConfig, email', () => {
+  const RESEND_API_KEY = 're_sprocket_secret_key_0123456789';
+  const EMAIL_FROM = 'Sprocket <invites@sprocket.example>';
+
+  it('has no email when neither setting is set, or each is empty', () => {
+    expect(loadConfig(valid).email).toBeNull();
+    expect(loadConfig({ ...valid, RESEND_API_KEY: '', EMAIL_FROM: '' }).email).toBeNull();
+  });
+
+  it('reads both together', () => {
+    expect(loadConfig({ ...valid, RESEND_API_KEY, EMAIL_FROM }).email).toEqual({
+      resendApiKey: RESEND_API_KEY,
+      from: EMAIL_FROM,
+    });
+  });
+
+  it('names the missing one, never quoting the key', () => {
+    const withoutFrom = failureOf({ ...valid, RESEND_API_KEY });
+    expect(withoutFrom.problems).toEqual([
+      expect.stringMatching(/^EMAIL_FROM: is required when RESEND_API_KEY is set/),
+    ]);
+    expect(withoutFrom.message).not.toContain(RESEND_API_KEY);
+    expect(failureOf({ ...valid, EMAIL_FROM }).problems).toEqual([
+      expect.stringMatching(/^RESEND_API_KEY: is required when EMAIL_FROM is set/),
+    ]);
   });
 });

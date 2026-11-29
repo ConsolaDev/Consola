@@ -94,3 +94,23 @@ export type HealthProbe = {
   /** Whether the database answers a query, never throwing when it does not. */
   databaseAnswers(): Promise<boolean>;
 };
+
+/** An invitation's secret token: made once, kept only as its hash. */
+export type InviteTokens = {
+  newToken(): string;
+  /** The SHA-256 of the token, in hex: what the database keeps. */
+  hashOf(token: string): string;
+};
+
+/** Sends an invitation's email. `failed` covers every way it did not go; nothing throws. */
+export type InvitationMailer = {
+  send(message: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+    idempotencyKey: string;
+  }): Promise<'sent' | 'failed'>;
+};
+
+export type Clock = { now(): Date };
