@@ -18,7 +18,7 @@ import {
   GROK_USAGE_URL,
   GrokUsageResponse,
   grokUsageResponseToLimits,
-} from "@t3tools/provider-grok/server";
+} from "@consola/harness-grok/server";
 import { codexPlanLabel } from "../provider/CodexProvider.ts";
 import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
 import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";

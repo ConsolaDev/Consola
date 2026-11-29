@@ -75,10 +75,11 @@ icons are each harness's own `client`).
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
 
-Who imports it, by these entry points: the four ACP harnesses still in the copy
-(`vendor/t3code/packages/provider-acp-registry`, `provider-fx`, `provider-grok`,
-`provider-kiro`), which become `harness-acp-registry`, `harness-fx`,
-`harness-grok` and `harness-kiro` in 42.8 (CON-176), and the lifted server's
+Who imports it, by these entry points: the four ACP harnesses,
+`@consola/harness-acp-registry`, `@consola/harness-fx`, `@consola/harness-grok`
+and `@consola/harness-kiro` (`packages/harness-<name>`, forked out of t3's
+`provider-acp-registry`, `provider-fx`, `provider-grok` and `provider-kiro` by
+42.8, CON-176), and the lifted server's
 Antigravity files (`vendor/t3code/apps/server/src`: `orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
 `provider/Drivers/AntigravityDriver.ts`, `provider/Antigravity{Auth,Provider}.ts`,
 `provider/antigravityAuthSupport.ts`, `provider/acp/Antigravity{AcpSupport,ChildWork,Protocol}.ts`,
@@ -87,7 +88,7 @@ in 42.13 (CON-181), with one more of the server's files,
 `mcp/delegatedTaskModes.ts`. Each depends on it
 (`"@consola/harness-acp": "workspace:*"`). The host imports nothing of it
 itself; it reaches it through the ACP registry, which it registers
-(`@t3tools/provider-acp-registry/server` and its `AcpRegistrySupport`), and
+(`@consola/harness-acp-registry/server` and its `AcpRegistrySupport`), and
 through the lifted server it runs, whose built-in driver list
 (`provider/builtInDrivers.ts`, from `ProviderInstanceRegistryHydration.ts`)
 names the Antigravity, Grok, Kiro and FX drivers, none of which the host
@@ -152,9 +153,10 @@ and each builds what it needs (a terminal runs Node itself,
 `process.execPath`).
 
 So an ACP harness that imports this package reaches nothing its own boundary
-test refuses: `harness-grok`, `harness-kiro`, `harness-fx`,
-`harness-acp-registry` (42.8) and `harness-antigravity` (42.13) may each import
-`harness-core`, `conversation`, `acp-protocol` and this package.
+test refuses: `harness-grok`, `harness-kiro`, `harness-fx` and
+`harness-acp-registry` (42.8) each import `harness-core`, `conversation`,
+`acp-protocol` and this package alone among workspace packages, and
+`harness-antigravity` (42.13) may.
 
 ## Toolchain and checks
 

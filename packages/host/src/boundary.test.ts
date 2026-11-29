@@ -26,7 +26,8 @@ const NODE_BUILTINS = 'node:*';
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
  * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
- * only.
+ * only. A kit is known by those names alone: a package that exports one under another name (a
+ * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
  * Codex's app-server replay was one too until it left the copy with its package: as
  * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
@@ -118,6 +119,27 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
     }
   ).exports,
 ).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
+/**
+ * The harnesses the host registers that have left the copy (MIT, forked out of t3's provider
+ * packages): their drivers and run adapters, Node code, each entry point read from its
+ * `exports` (none has a root). The rings that run t3's runtime may name them, as they name
+ * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
+ * (`TEST_KITS`), refused outside `testing` and the tests.
+ */
+const HARNESSES = [
+  '@consola/harness-acp-registry',
+  '@consola/harness-opencode',
+  '@consola/harness-pi',
+];
+const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
+  Object.keys(
+    (
+      JSON.parse(
+        readFileSync(join(SRC, `../../${name.slice('@consola/'.length)}/package.json`), 'utf8'),
+      ) as { exports: Record<string, unknown> }
+    ).exports,
+  ).map((entry) => (entry === '.' ? name : `${name}/${entry.slice(2)}`)),
+);
 
 const LAYERS: Layer[] = [
   {
@@ -138,14 +160,24 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -160,6 +192,7 @@ const LAYERS: Layer[] = [
       RUNNER_PROTOCOL,
       ...CONVERSATION_ENTRIES,
       ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
       ...HARNESS_TESTING_ENTRIES,
     ],
   },
@@ -178,7 +211,12 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_ENTRIES,
+    ],
   },
 ];
 
@@ -610,6 +648,44 @@ describe('the dependency rule', () => {
     ['x.test.ts', '@consola/harness-core', false],
     ['runtime/x.ts', '@consola/harness-core/src/index.ts', false],
     ['runtime/x.ts', '@consola/harness-core/server', false],
+    // The harnesses forked out of the copy: where t3's runtime runs, never in `core`, each entry
+    // point by its own name, and a `testing` entry only where a test kit may be.
+    ['runtime/x.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.ts', '@consola/harness-opencode/server/OpenCodeRuntime', true],
+    ['runtime/x.ts', '@consola/harness-pi/server', true],
+    ['adapters/x.ts', '@consola/harness-pi/client', true],
+    ['testing/x.ts', '@consola/harness-opencode/testing', true],
+    ['bin.ts', '@consola/harness-pi/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/server', true],
+    ['runtime/x.test.ts', '@consola/harness-opencode/testing', true],
+    ['core/x.ts', '@consola/harness-opencode/server', false],
+    ['core/x.ts', '@consola/harness-pi/client', false],
+    ['main.ts', '@consola/harness-pi/server', false],
+    ['x.test.ts', '@consola/harness-opencode/server', false],
+    ['runtime/x.ts', '@consola/harness-opencode/testing', false],
+    ['runtime/x.ts', '@consola/harness-opencode', false],
+    ['runtime/x.ts', '@consola/harness-pi/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-opencode/server/usage', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/AcpRegistrySupport', true],
+    ['adapters/x.ts', '@consola/harness-acp-registry/client', true],
+    ['testing/x.ts', '@consola/harness-acp-registry/testing', true],
+    ['bin.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/testing', true],
+    ['core/x.ts', '@consola/harness-acp-registry/server', false],
+    ['core/x.ts', '@consola/harness-acp-registry/client', false],
+    ['main.ts', '@consola/harness-acp-registry/server', false],
+    ['x.test.ts', '@consola/harness-acp-registry/server', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/testing', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/probe', false],
+    // Grok, Kiro and FX left the copy too, but the host registers none of them.
+    ['runtime/x.ts', '@consola/harness-grok/server', false],
+    ['runtime/x.ts', '@consola/harness-kiro/server', false],
+    ['runtime/x.ts', '@consola/harness-fx/server', false],
+    ['runtime/x.ts', '@consola/harness-acp/server/adapter', false],
     // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
     // each entry point by its own name (it has no root).
     ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],
