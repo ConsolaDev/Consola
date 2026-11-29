@@ -539,9 +539,27 @@ function makeClaudeSessionForkFrame(
   };
 }
 
+/**
+ * What a replay's CLI answers over its own MCP connection, standing in for an MCP server the
+ * recording reached: its status (its tools and their `_meta`), a resource read, a tool call
+ * without a model turn, and the permission rules. Recorded CLIs predate MCP Apps, so a replay of
+ * an app (`@consola/host`'s `testing/mcpAppReplay.ts`) answers these itself; left out, each reads
+ * as no server (the status) or dies (the rest), as a recording that never reached them.
+ */
+export type ClaudeReplayMcp = Partial<
+  Pick<
+    ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
+    "mcpServerStatus" | "readMcpResource" | "callMcpTool" | "listPermissionRules"
+  >
+>;
+
 function makeReplayQueryRunner(
   transcript: ClaudeAgentSdkReplayTranscript,
-  replayOptions: { readonly replayGate?: ProviderReplayGate } = {},
+  replayOptions: {
+    readonly replayGate?: ProviderReplayGate;
+    readonly mcp?: ClaudeReplayMcp;
+    readonly holdOpen?: boolean;
+  } = {},
 ): ClaudeQueryRunner {
   let cursor = 0;
   let failure: ClaudeAgentSdkReplayError | null = null;
@@ -584,6 +602,11 @@ function makeReplayQueryRunner(
 
       const entry = transcript.entries[cursor];
       if (entry === undefined) {
+        // A live CLI waits for its next prompt; `holdOpen` keeps the session there, so what
+        // asks it after the turn (an MCP app's calls) finds it running, until it is closed.
+        if (replayOptions.holdOpen === true) {
+          await waitForCursorAdvance(new Promise<void>(() => {}), signal);
+        }
         return;
       }
 
@@ -653,6 +676,7 @@ function makeReplayQueryRunner(
       if (entry.type === "runtime_exit") {
         advance();
         if (entry.status === "success") {
+          if (replayOptions.holdOpen === true) continue;
           return;
         }
         fail(
@@ -900,14 +924,20 @@ function makeReplayQueryRunner(
             assertNextOutboundFrame({ type: "query.background_tasks", toolUseId });
           }).pipe(Effect.as(true)),
         // A result looks for servers that need a sign-in; the replay reports none.
-        mcpServerStatus: Effect.succeed([]),
-        // Recorded CLIs predate MCP Apps capabilities, so replays never reach these.
-        readMcpResource: () => Effect.die("unexpected MCP resource read in replay"),
+        mcpServerStatus: replayOptions.mcp?.mcpServerStatus ?? Effect.succeed([]),
+        // Recorded CLIs predate MCP Apps capabilities, so replays never reach these unless a
+        // test stands in for the server (`ClaudeReplayMcp`).
+        readMcpResource:
+          replayOptions.mcp?.readMcpResource ??
+          (() => Effect.die("unexpected MCP resource read in replay")),
         mcpAuthenticate: () => Effect.die("unexpected MCP sign-in in replay"),
         mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in in replay"),
         reconnectMcpServer: () => Effect.die("unexpected MCP reconnect in replay"),
-        callMcpTool: () => Effect.die("unexpected MCP tool call in replay"),
-        listPermissionRules: Effect.die("unexpected permission rules read in replay"),
+        callMcpTool:
+          replayOptions.mcp?.callMcpTool ?? (() => Effect.die("unexpected MCP tool call in replay")),
+        listPermissionRules:
+          replayOptions.mcp?.listPermissionRules ??
+          Effect.die("unexpected permission rules read in replay"),
         interrupt: replayEffect(() => {
           assertNextOutboundFrame({ type: "query.interrupt" });
         }),
@@ -1010,6 +1040,8 @@ function layerClaudeAgentSdkReplay(
   options: {
     readonly replayGate?: ProviderReplayGate;
     readonly queryRunner?: ClaudeQueryRunner;
+    readonly mcp?: ClaudeReplayMcp;
+    readonly holdOpen?: boolean;
   } = {},
 ): Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner> {
   if (options.queryRunner !== undefined) {
@@ -1089,6 +1121,8 @@ function makeClaudeReplayAdapter(
   options: {
     readonly replayGate?: ProviderReplayGate;
     readonly queryRunner?: ClaudeQueryRunner;
+    readonly mcp?: ClaudeReplayMcp;
+    readonly holdOpen?: boolean;
   } = {},
 ): Effect.Effect<
   ProviderAdapter.ProviderAdapterV2["Service"],
@@ -2895,7 +2929,13 @@ export const ClaudeReplayHarness = {
     ),
   makeAdapter: (
     transcript: ClaudeAgentSdkReplayTranscript,
-    options?: { readonly replayGate?: ProviderReplayGate },
+    options?: {
+      readonly replayGate?: ProviderReplayGate;
+      /** Stands in for the MCP server the recording reached (`ClaudeReplayMcp`). */
+      readonly mcp?: ClaudeReplayMcp;
+      /** Keeps the CLI's session open after the recording's last frame, as a live CLI waits. */
+      readonly holdOpen?: boolean;
+    },
   ) => makeClaudeReplayAdapter(transcript, options),
 };
 

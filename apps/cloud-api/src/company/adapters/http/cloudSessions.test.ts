@@ -740,7 +740,7 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
     return built;
   }
 
-  it('is 200 with exactly the pass, the host and when it expires, never stored', async () => {
+  it('is 200 with exactly the pass, the host, where it leads and when it expires, never stored', async () => {
     const { app } = await running();
     const response = await post(app, '/api/cloud-sessions/session-1/pass');
     expect(response.status).toBe(200);
@@ -748,6 +748,7 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
     expect(await answerOf(postCloudSessionPass, response)).toEqual({
       pass: 'pass-for-session-1-until-1300',
       hostUrl: 'https://3000-abc.e2b.example',
+      via: 'host',
       expiresAt: 1300,
     });
   });

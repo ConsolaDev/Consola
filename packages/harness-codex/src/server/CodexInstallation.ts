@@ -176,7 +176,26 @@ export class CodexInstallation extends Context.Service<
       return yield* makeCodexInstallation({ baseDir: host.paths.baseDir });
     }),
   );
+  /**
+   * The same service, built on its first use (`makeLazyCodexInstallation`): for a host that may
+   * run Codex but runs no `codex` until a Codex instance asks for what needs it.
+   */
+  static readonly layerLazy = Layer.effect(
+    CodexInstallation,
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      return yield* makeLazyCodexInstallation({ baseDir: host.paths.baseDir });
+    }),
+  );
 }
+/** Where the managed Codex runtime lives under the host's folder. */
+const managedDirectoryIn = (path: Path.Path, baseDir: string) =>
+  path.join(baseDir, "tools", "codex");
+/** How the host's compatibility policy rates a Codex version: it reads nothing of the machine. */
+const compatibilityOn = (host: ProviderHost.ProviderHost["Service"]) =>
+  Effect.fn("CodexInstallation.compatibility")(function* (version: string) {
+    return yield* host.compatibility(DRIVER, version);
+  });
 export interface CodexInstallationOptions {
   readonly baseDir: string;
   readonly releaseAsset?: CodexReleaseAsset | null;
@@ -205,7 +224,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     options.releaseAsset === undefined
       ? resolveCodexReleaseAsset(platform, arch)
       : options.releaseAsset;
-  const managedDirectory = path.join(options.baseDir, "tools", "codex");
+  const managedDirectory = managedDirectoryIn(path, options.baseDir);
   const activePath = path.join(managedDirectory, "active.json");
   const localProbePath = path.join(options.baseDir, "caches", "codex-local-probe.json");
   const executableName = platform === "win32" ? "codex.exe" : "codex";
@@ -308,9 +327,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       );
     return yield* fromDirectory(directory, version, record.target);
   });
-  const compatibility = Effect.fn("CodexInstallation.compatibility")(function* (version: string) {
-    return yield* host.compatibility(DRIVER, version);
-  });
+  const compatibility = compatibilityOn(host);
   const isSupported = (version: string) =>
     compatibility(version).pipe(Effect.map((advisory) => advisory?.status === "supported"));
   // Forgets what the manifest withdrew after it was seen. Managed resolution
@@ -1058,5 +1075,51 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     changes: SubscriptionRef.changes(state),
     checkForUpdate,
     remove,
+  });
+});
+
+/**
+ * `makeCodexInstallation`, built the first time something needs it. Building the service
+ * probes the `codex` on the `PATH` (`reuseLocal`: `codex --version`, then
+ * `codex app-server --help`), so a host that may run Codex runs no `codex` until it is asked.
+ * The managed folder and the compatibility policy read nothing of the machine, so they answer
+ * without building it: an unmanaged Codex instance reads only its compatibility, and never
+ * builds it. The service is built once, with the services this was made with, in a fiber of
+ * this scope's own: a caller that is interrupted only stops waiting, so a build never stops
+ * half done (an install it started still running) for a second build to prune.
+ */
+export const makeLazyCodexInstallation = Effect.fn("makeLazyCodexInstallation")(function* (
+  options: CodexInstallationOptions,
+) {
+  const host = yield* ProviderHost.ProviderHost;
+  const path = yield* Path.Path;
+  const scope = yield* Effect.scope;
+  const services =
+    yield* Effect.context<Effect.Services<ReturnType<typeof makeCodexInstallation>>>();
+  const building = yield* Effect.cached(
+    Effect.forkIn(makeCodexInstallation(options).pipe(Effect.provideContext(services)), scope),
+  );
+  const built = Effect.flatMap(building, Fiber.join);
+  return CodexInstallation.of({
+    managedDirectory: managedDirectoryIn(path, options.baseDir),
+    resolve: Effect.fn("LazyCodexInstallation.resolve")(function* () {
+      return yield* (yield* built).resolve();
+    }),
+    acquire: Effect.fn("LazyCodexInstallation.acquire")(function* () {
+      return yield* (yield* built).acquire();
+    }),
+    compatibility: compatibilityOn(host),
+    start: Effect.flatMap(built, (installation) => installation.start),
+    cancel: Effect.fn("LazyCodexInstallation.cancel")(function* (operationId: string) {
+      return yield* (yield* built).cancel(operationId);
+    }),
+    state: Effect.flatMap(built, (installation) => installation.state),
+    changes: Stream.unwrap(Effect.map(built, (installation) => installation.changes)),
+    checkForUpdate: Effect.flatMap(built, (installation) => installation.checkForUpdate),
+    remove: Effect.fn("LazyCodexInstallation.remove")(function* (
+      protectedBinaryPaths?: ReadonlyArray<string>,
+    ) {
+      return yield* (yield* built).remove(protectedBinaryPaths);
+    }),
   });
 });

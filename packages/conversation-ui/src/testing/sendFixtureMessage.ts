@@ -3,7 +3,7 @@
  * t3's chat sends it, and exits once the host has taken it. `hostSession.ts` starts it with node,
  * on the tests' isolated machine:
  *
- *   node src/testing/sendFixtureMessage.ts <port> <pass> <session id>
+ *   node src/testing/sendFixtureMessage.ts <port> <pass> <session id> [fixture, default simple]
  *
  * With `--describe` alone it sends nothing, and prints the message's text and model as one JSON
  * line, for the composer's test to type and send itself (`host.browser.test.tsx`): the replay
@@ -14,7 +14,7 @@ import { loadReplay, sendMessage } from '@consola/host/src/testing/replay.ts';
 import { connectHost } from '@consola/host/src/testing/t3Client.ts';
 import * as Effect from 'effect/Effect';
 
-const [first = '', pass = '', sessionId = ''] = process.argv.slice(2);
+const [first = '', pass = '', sessionId = '', fixture = 'simple'] = process.argv.slice(2);
 
 const describe = Effect.gen(function* () {
   const { variant, text } = yield* loadReplay('simple');
@@ -22,7 +22,7 @@ const describe = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 
 const send = Effect.gen(function* () {
-  const { variant, text } = yield* loadReplay('simple');
+  const { variant, text } = yield* loadReplay(fixture);
   // As t3's client connects: a socket ticket for the pass, then the socket it opens.
   const { client } = yield* connectHost(Number(first), pass);
   yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](

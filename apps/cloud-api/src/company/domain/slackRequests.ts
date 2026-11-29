@@ -55,8 +55,6 @@ export const START_WORDS = {
   /** The factory's latest files hold no agent team with an orchestrator and no issues. */
   noOrchestrator: (factoryUrl: string) =>
     `This factory has no orchestrator in its files, so it can't take requests from Slack yet: ${factoryUrl}`,
-  /** A request is already open in this thread (release 2 makes this a follow-up). */
-  alreadyRunning: (runUrl: string) => `This thread already has a request running: ${runUrl}`,
   /** Slack gave no permalink for the message, so the run could not name it. */
   noPermalink:
     "I couldn't read this message's link from Slack, so nothing started. Try again in a moment.",
@@ -68,6 +66,41 @@ export const START_WORDS = {
 
 /** The emoji Consola reacts with on a message it took: 👀. */
 export const SEEN_REACTION = 'eyes';
+
+// Follow-ups: a message in the thread of a request still open goes to its orchestrator.
+
+/** Who wrote a follow-up from Slack, as its orchestrator is told: a label, never a name. */
+export const SLACK_FOLLOW_UP_AUTHOR = 'a teammate in Slack';
+
+/**
+ * A follow-up's key for a message in a request's thread: the message's channel and timestamp,
+ * which name it in its Slack workspace. So the same message is the same key, however often Slack
+ * sends it (as two events, or again under a new event id), and its host delivers it once.
+ *
+ * The Slack workspace is left out to stay within the protocol's 128 characters for the longest ids
+ * Consola takes (64 each). It changes nothing: a host compares keys only among its own session's
+ * follow-ups, and those all come from that session's one thread, in the one Slack workspace its
+ * factory's app is in.
+ */
+export function slackFollowUpKey(message: SlackMessage): string {
+  return `slack:${message.channelId}:${message.ts}`;
+}
+
+/**
+ * What Consola tells only the author when their message in a request's thread did not reach its
+ * orchestrator. A message that did gets 👀, and nothing more.
+ */
+export const FOLLOW_UP_WORDS = {
+  /** The run is on its way up: no host to hand it to yet, or its first message not yet sent. */
+  starting:
+    "The run in this thread is still starting, so I couldn't pass your message on. Send it again in a moment.",
+  /** The run has ended (or the host there runs it no more). */
+  ended:
+    "The run in this thread has ended, so I couldn't pass your message on. Start a new thread for a new request.",
+  /** The host could not be reached, or would not take it: sending it again is safe. */
+  unreachable:
+    "I couldn't reach the run in this thread, so your message didn't get to it. Try again in a moment.",
+} as const;
 
 /** A control character: a line break, a tab, an escape. */
 const CONTROL = /\p{Cc}+/gu;
@@ -144,12 +177,13 @@ export function slackRequestStart(
 }
 
 /**
- * Whether an agent run is still open: queued, working, or waiting on a person.
+ * Whether an agent run is still open: queued, working, or waiting on a person. A message in the
+ * thread of an open request is a follow-up for it; one in a thread whose requests have all ended
+ * starts a new request there.
  *
- * Accepted for release 1: the check that a thread holds no open request is not atomic. It reads the
- * thread's requests, then records a new one, so two messages in one thread handled at the same
- * moment can both start a run. Release 2 turns a message in such a thread into a follow-up, and
- * that is where it becomes one decision.
+ * Accepted: the check that a thread holds no open request is not atomic. It reads the thread's
+ * requests, then records a new one, so two messages in a thread with no open request, handled at
+ * the same moment, can both start a run.
  */
 export function isOpenRequest(session: CloudSession): boolean {
   const { status } = standingOf(session);

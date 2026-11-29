@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
@@ -94,8 +94,14 @@ async function answered(
   return [response.status, schema.parse(await response.json())];
 }
 
-/** POSTs `body` as Slack would, signed unless `secret` is null, from wherever `origin` says. */
-function send(body: unknown, options: { secret?: string | null; origin?: string } = {}) {
+/**
+ * POSTs `body` as Slack would, signed unless `secret` is null, from wherever `origin` says, to the
+ * harness's app or to `app` (one composed again with other settings).
+ */
+function send(
+  body: unknown,
+  options: { secret?: string | null; origin?: string; app?: Harness['app'] } = {},
+) {
   const text = JSON.stringify(body);
   const headers = new Headers({ 'content-type': 'application/json' });
   if (options.origin !== undefined) headers.set('origin', options.origin);
@@ -106,7 +112,7 @@ function send(body: unknown, options: { secret?: string | null; origin?: string 
     const hmac = createHmac('sha256', secret).update(`v0:${now}:${text}`).digest('hex');
     headers.set('x-slack-signature', `v0=${hmac}`);
   }
-  return harness.app.request(`/api/slack/events/${factoryId}`, {
+  return (options.app ?? harness.app).request(`/api/slack/events/${factoryId}`, {
     method: 'POST',
     headers,
     body: text,
@@ -180,13 +186,20 @@ describe("Slack's events, through the whole API", () => {
 /** Each call the app made to Slack's Web API: its method and the JSON it sent. */
 type SlackCall = { method: string; body: Record<string, unknown> };
 
-/** Answers Slack's Web API as Slack would, and lets every other address through. */
-function standInForSlack(): SlackCall[] {
+/**
+ * Answers Slack's Web API as Slack would, and every other address with `elsewhere` when one is
+ * given (a session's host), else lets it through.
+ */
+function standInForSlack(
+  elsewhere?: (url: string, init?: RequestInit) => Response | Promise<Response>,
+): SlackCall[] {
   const calls: SlackCall[] = [];
   const real = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (!url.startsWith('https://slack.com/api/')) return real(input, init);
+    if (!url.startsWith('https://slack.com/api/')) {
+      return elsewhere ? elsewhere(url, init) : real(input, init);
+    }
     const method = url.slice('https://slack.com/api/'.length);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
     calls.push({ method, body });
@@ -275,6 +288,134 @@ describe('a mention of the bot, through the whole API', () => {
         },
       },
     ]);
+  });
+});
+
+describe('a mention in the thread of an open request, through the whole API', () => {
+  it("is handed to the run's host as a follow-up, and the author's message gets 👀", async () => {
+    // With a runner configured, the app holds a pass key to sign the author's pass with.
+    const passJwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+    const withRunner = await harness.restart({
+      RUNNER_SECRET: 'sprocket-runner-secret-0123456789abcdef',
+      RUNNER_WORKSPACE_ID: owner.workspaceId,
+      PASS_PRIVATE_KEY: JSON.stringify(passJwk),
+      SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    });
+    await installSlackApp();
+    const { links, requests } = createSlackStores(harness.db.company);
+    await links.createRequest({
+      tokenHash: 'hash-of-alice',
+      workspaceId: owner.workspaceId,
+      factoryId,
+      slackTeamId: 'T0SPROCKET',
+      slackUserId: 'U0ALICE',
+      channelId: 'C0CATALOG',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      usedAt: null,
+    });
+    await links.confirm({ tokenHash: 'hash-of-alice', personId: owner.personId, at: new Date() });
+
+    // Alice's request, open in its thread, its orchestrator working in a sandbox on E2B.
+    const hostUrl = 'https://7420-sbx-sprocket.e2b.app';
+    const session: CloudSession = {
+      id: 'slack-request-1',
+      workspaceId: owner.workspaceId,
+      personId: null,
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      status: 'running',
+      title: 'Code review · Slack: price the catalog in euros',
+      hostUrl,
+      error: null,
+      errorCode: null,
+      runnerId: 'runner-1',
+      createdAt: Math.floor(Date.now() / 1000),
+      endedAt: null,
+      origin: {
+        kind: 'slack',
+        factoryId,
+        factoryName: 'Code review',
+        agent: 'orchestrator',
+        via: 'mention',
+        message: {
+          teamId: 'T0SPROCKET',
+          channelId: 'C0CATALOG',
+          threadTs: '1795000000.000100',
+          messageTs: '1795000000.000100',
+          permalink: 'https://sprocket.slack.com/archives/C0CATALOG/p1795000000000100',
+          title: 'price the catalog in euros',
+        },
+      },
+      agentRun: { state: 'working' },
+    };
+    await createDrizzleStores(harness.db.company).cloudSessions.insert(session);
+    await requests.record({
+      workspaceId: owner.workspaceId,
+      sessionId: session.id,
+      factoryId,
+      slackTeamId: 'T0SPROCKET',
+      channelId: 'C0CATALOG',
+      threadTs: '1795000000.000100',
+      messageTs: '1795000000.000100',
+      startedBy: owner.personId,
+      posted: null,
+      createdAt: new Date(),
+    });
+
+    // The session's host, standing in for t3's: it takes the follow-up and says so.
+    const delivered: Array<{ url: string; authorization: string | null; body: unknown }> = [];
+    const calls = standInForSlack((url, init) => {
+      delivered.push({
+        url,
+        authorization: new Headers(init?.headers).get('authorization'),
+        body: JSON.parse(String(init?.body)),
+      });
+      return Response.json({ outcome: 'delivered' });
+    });
+
+    const reply = {
+      type: 'event_callback',
+      team_id: 'T0SPROCKET',
+      api_app_id: 'A0SPROCKET',
+      event_id: 'Ev0REPLY',
+      event: {
+        type: 'app_mention',
+        user: 'U0ALICE',
+        text: '<@U0BOT> also check the cart page',
+        ts: '1795000050.000100',
+        thread_ts: '1795000000.000100',
+        channel: 'C0CATALOG',
+      },
+    };
+    expect(await answered(await send(reply, { app: withRunner.app }))).toEqual([
+      200,
+      { result: 'accepted' },
+    ]);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls).toEqual([
+      {
+        method: 'reactions.add',
+        body: { channel: 'C0CATALOG', timestamp: '1795000050.000100', name: 'eyes' },
+      },
+    ]);
+
+    expect(delivered).toHaveLength(1);
+    const [followUp] = delivered;
+    expect(followUp?.url).toBe(`${hostUrl}/agent-run/follow-ups`);
+    expect(followUp?.body).toEqual({
+      key: 'slack:C0CATALOG:1795000050.000100',
+      text: 'also check the cart page',
+      authorLabel: 'a teammate in Slack',
+    });
+    // A pass for Alice's person, for this run alone.
+    const pass = followUp?.authorization?.replace(/^Bearer /, '') ?? '';
+    const claims = JSON.parse(Buffer.from(pass.split('.')[1] ?? '', 'base64url').toString());
+    expect(claims).toMatchObject({
+      sub: owner.personId,
+      ws: owner.workspaceId,
+      sid: session.id,
+    });
   });
 });
 

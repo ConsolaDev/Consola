@@ -10,6 +10,9 @@ import {
   turnItemOutputText,
 } from '@consola/conversation-client/work-log/item-detail';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import type { ReactNode } from 'react';
+import { McpAppView } from '../apps/McpAppFrame.tsx';
+import { useConversationView } from '../context.ts';
 
 import { webAddress } from '../markdown/imagePolicy.ts';
 import { linkHostHint } from '../markdown/linkHost.ts';
@@ -213,28 +216,36 @@ export function WebSearchView({ item }: { readonly item: ItemOf<'web_search'> })
 }
 
 export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'> }) {
+  const { appHost } = useConversationView();
   const app = mcpAppFromToolItem(item);
-  if (app !== undefined) {
-    // An MCP app's own interface is drawn in a sandboxed frame from 42.42 (CON-210); until then,
-    // the row says which app it is and draws nothing of it.
+  // An MCP app's own interface, drawn in a sandboxed frame (`apps/McpAppFrame.tsx`), when the
+  // embedding app serves its document; else, or when it cannot be drawn, the plain row.
+  if (app !== undefined && appHost !== undefined) {
     return (
-      <ItemRow kind={item.type} status={item.status} tone="work">
-        <div className="cui-app-placeholder" data-mcp-app={`${app.server}.${app.tool}`}>
-          <ItemHeader label={`${app.server} · ${app.tool}`} status={item.status}>
-            <Tag color="gray">App</Tag>
-          </ItemHeader>
-          <div className="cui-item-detail">
-            This tool has an app of its own, which this view does not draw yet.
-          </div>
-        </div>
-      </ItemRow>
+      <McpAppView
+        item={item}
+        app={app}
+        appHost={appHost}
+        plain={(note) => <PlainDynamicToolRow item={item} note={note} />}
+      />
     );
   }
+  return <PlainDynamicToolRow item={item} />;
+}
+
+function PlainDynamicToolRow({
+  item,
+  note,
+}: {
+  readonly item: ItemOf<'dynamic_tool'>;
+  readonly note?: ReactNode;
+}) {
   const call = toolCallLines({ args: item.input });
   const output = item.outputOmitted === true ? null : turnItemOutputText(item);
   return (
     <ItemRow kind={item.type} status={item.status} tone="work">
       <ItemHeader label={item.title ?? item.toolName ?? 'Tool'} status={item.status} />
+      {note}
       {call.args === null && call.argsText === null ? null : (
         <Disclosure summary="Input">
           {call.args === null ? (

@@ -14,6 +14,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -79,6 +80,8 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
     runtimeRenameFailures?: number;
     /** Served by URL instead of the pinned package. */
     responses?: Readonly<Record<string, () => Response>>;
+    /** Built on its first use (`makeLazyCodexInstallation`). */
+    lazy?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -123,7 +126,10 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
       ),
   };
   const spawner = input.spawner ?? (yield* ChildProcessSpawner.ChildProcessSpawner);
-  const installation = yield* CodexInstallation.makeCodexInstallation({
+  const make = input.lazy
+    ? CodexInstallation.makeLazyCodexInstallation
+    : CodexInstallation.makeCodexInstallation;
+  const installation = yield* make({
     baseDir,
     releaseAsset: { ...asset, sha256 },
     validate: () => Effect.void,
@@ -233,6 +239,66 @@ it.effect.each([
     expect(installed.executablePath).toBe(executable.executablePath);
     expect(h.downloads()).toBe(1);
     expect(yield* h.fs.exists(h.localBinaryPath)).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+/** The local CLI's probes so far, each its arguments. */
+const probes = (h: { fs: FileSystem.FileSystem; probeLog: string }) =>
+  h.fs.exists(h.probeLog).pipe(
+    Effect.flatMap((exists) => (exists ? h.fs.readFileString(h.probeLog) : Effect.succeed(""))),
+    Effect.map((log) => log.split("\n").filter((line) => line.length > 0)),
+  );
+
+it.effect("probes the local CLI as it is built, unless it is built on its first use", () =>
+  Effect.gen(function* () {
+    const eager = yield* makeHarness({ local: { version: "0.156.1" } });
+    expect(yield* probes(eager)).toEqual(["--version", "app-server --help"]);
+
+    const lazy = yield* makeHarness({ local: { version: "0.156.1" }, lazy: true });
+    // Its folder and a version's compatibility read nothing of the machine.
+    expect(lazy.installation.managedDirectory).toBe(`${lazy.baseDir}/tools/codex`);
+    expect((yield* lazy.installation.compatibility("0.156.1"))?.status).toBe("supported");
+    expect((yield* lazy.installation.compatibility("0.150.0"))?.status).toBe("unsupported");
+    expect(yield* probes(lazy)).toEqual([]);
+    // The first ask that needs the machine builds it, once, however many ask at once.
+    const [resolved, state] = yield* Effect.all(
+      [lazy.installation.resolve(), lazy.installation.state],
+      { concurrency: "unbounded" },
+    );
+    expect(resolved).toMatchObject({ source: "local", executablePath: lazy.localBinaryPath });
+    expect(state).toMatchObject({ source: "local", phase: "succeeded" });
+    expect(yield* lazy.installation.start).toMatchObject({ phase: "succeeded" });
+    yield* lazy.installation.acquire().pipe(Effect.scoped);
+    expect(yield* probes(lazy)).toEqual(["--version", "app-server --help"]);
+    expect(lazy.downloads()).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("builds once on its first use, even when the caller that started the build goes", () =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const probing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let versionProbes = 0;
+    // Holds each `--version` probe until released, so the build is under way as its caller goes.
+    const held = ChildProcessSpawner.make((command) =>
+      ChildProcess.isStandardCommand(command) && command.args[0] === "--version"
+        ? Effect.sync(() => versionProbes++).pipe(
+            Effect.andThen(Deferred.succeed(probing, undefined)),
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(spawner.spawn(command)),
+          )
+        : spawner.spawn(command),
+    );
+    const lazy = yield* makeHarness({ local: { version: "0.156.1" }, lazy: true, spawner: held });
+    const first = yield* Effect.forkChild(lazy.installation.resolve());
+    yield* Deferred.await(probing);
+    yield* Fiber.interrupt(first);
+    yield* Deferred.succeed(release, undefined);
+    // The next caller joins the build its first caller left, rather than starting another.
+    expect(yield* lazy.installation.resolve()).toMatchObject({ source: "local" });
+    expect(versionProbes).toBe(1);
+    expect(yield* probes(lazy)).toEqual(["--version", "app-server --help"]);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

@@ -251,21 +251,120 @@ export function injectMcpAppCookieBootstrap(html: string): string {
   return `${prefix}${bootstrap}${html.slice(prefix.length)}`;
 }
 
+/** The tag an MCP app's message is fenced in for the model (`withMessageSenderNote`). */
+export const MCP_APP_MESSAGE_TAG = "mcp_app_message";
+
+/** A line that opens as one of the notes Consola (or t3) writes for the model. */
+const SENDER_NOTE_LINE = /^([^\S\n]*)\[(?=(?:consola|t3 code)[^\S\n]*:)/gimu;
+
+/**
+ * Text with every `<` written `&lt;`, so inside a tag Consola wraps it in it can neither close
+ * that tag nor open another. Escaping escaped text changes nothing.
+ */
+export const escapeMcpAppTags = (text: string): string => text.replace(/</g, "&lt;");
+
+/**
+ * An MCP app's own words, made safe to put inside the block Consola wraps them in for the model
+ * (its message, `withMessageSenderNote`; its context, `mcpAppModelContextText`): its tags escaped
+ * (`escapeMcpAppTags`), so the words can neither close their block nor open another, and a line
+ * that opens as one of Consola's notes (`[Consola:`, or t3's `[T3 Code:`) escaped with a
+ * backslash, so it cannot pose as one. Quoting quoted words changes nothing.
+ */
+export function quoteMcpAppText(text: string): string {
+  return escapeMcpAppTags(text).replace(SENDER_NOTE_LINE, "$1\\[");
+}
+
+/** A server's or tool's name as a note names it: quoted, and unable to open a tag. */
+export const mcpAppNoteName = (name: string): string => escapeMcpAppTags(JSON.stringify(name));
+
+/**
+ * What an MCP app keeps as context for the model (`ui/update-model-context`), as every provider
+ * sends it, inside the tag it wraps an app's context in (`<external_mcp_app_…>`): a line naming
+ * the app and saying the words are its own, not the person's, then its words, quoted
+ * (`quoteMcpAppText`).
+ */
+export function mcpAppModelContextText(
+  app: { readonly server: string; readonly tool: string },
+  text: string,
+): string {
+  return `[Consola: the ${mcpAppNoteName(app.server)} MCP app, drawn by its ${mcpAppNoteName(app.tool)} tool, keeps the context below for you. The app wrote it, not the person.]\n${quoteMcpAppText(text)}`;
+}
+
 export const MCP_APP_DOCUMENT_MESSAGE = "t3-mcp-app-document";
 
 /**
  * Binds the host bridge to this document rather than to the frame's window, which outlives it.
  * The document's first script hands the host a private port: the host answers only over it, and
- * acts on a message only once this document confirms it is alive.
+ * acts on a message only once this document confirms it is alive. As the document leaves (its
+ * `pagehide`, unless the browser keeps it to come back to), it says so over the port
+ * (`{ left: true }`), so the host stops the app before another document can pass for it. The
+ * script runs before any of the app's code: its `pagehide` listener is the first, on the capture
+ * phase, so no listener of the app's runs before it or stops it, and it posts through the port's
+ * own `postMessage` as it was then, so a later change to `MessagePort.prototype` cannot silence it.
  */
 export function injectMcpAppDocumentBootstrap(html: string): string {
-  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1;own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)own.postMessage({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}},"*",[port.port2]);})();</script>`;
+  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1,post=own.postMessage.bind(own);own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)post({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};window.addEventListener("pagehide",function(event){if(!event.persisted)post({left:true});},true);host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}},"*",[port.port2]);})();</script>`;
   // Preserve captured CSP ahead of executable code, including this bootstrap.
   const prefix =
     /^(?:\uFEFF?\s*<!doctype[^>]*>\s*)?(?:<meta http-equiv="Content-Security-Policy" content="[^"]*">)?/i.exec(
       html,
     )![0];
   return `${prefix}${bootstrap}${html.slice(prefix.length)}`;
+}
+
+/**
+ * An app's frame's sandbox: its scripts and forms run, at an opaque origin of their own. Never
+ * `allow-same-origin` (the app would read the page's cookies, storage and DOM), and never top
+ * navigation, popups, modals or downloads: a link or a file is asked of the host, which asks the
+ * person.
+ */
+export const MCP_APP_FRAME_SANDBOX = "allow-scripts allow-forms";
+
+/** The most origins a document may name as the pages allowed to frame it. */
+const MAX_FRAME_ANCESTORS = 8;
+
+export interface McpAppDocumentResponse {
+  readonly body: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/**
+ * What a server of saved app documents answers for one: desktop main's protocol (42.43, CON-211),
+ * the session gateway's app origin (42.45, CON-213) and the tests' server. `html` is the document
+ * as the orchestration saved it (`McpAppSnapshot`: the tool's policy already written in, first),
+ * and `csp` the policy the tool declared (the app's reference, or the record's descriptor of it).
+ *
+ * The body puts the frame's bootstraps in front of the app's own code, after the saved policy: the
+ * document's port to its host first (`injectMcpAppDocumentBootstrap`, which the frame's bridge
+ * needs to answer anything), then the cookie stand-in and the colour scheme. The headers keep it a
+ * sandboxed document of an opaque origin even opened on its own: the frame's sandbox, the tool's
+ * policy (the header's and the saved `<meta>`'s both apply, so neither widens the other), only
+ * `frameAncestors` may frame it when they are given (origins as `readMcpAppCsp` reads them; none
+ * valid frames nowhere), no sniffing, no referrer and no caching.
+ */
+export function mcpAppDocumentResponse(input: {
+  readonly html: string;
+  readonly csp: McpAppCsp | undefined;
+  readonly frameAncestors?: ReadonlyArray<string>;
+}): McpAppDocumentResponse {
+  const body = injectMcpAppDocumentBootstrap(
+    injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(input.html)),
+  );
+  const policy = [`sandbox ${MCP_APP_FRAME_SANDBOX}`, mcpAppContentSecurityPolicy(input.csp)];
+  if (input.frameAncestors !== undefined) {
+    const ancestors = (readDomains(input.frameAncestors) ?? []).slice(0, MAX_FRAME_ANCESTORS);
+    policy.push(`frame-ancestors ${ancestors.length === 0 ? "'none'" : ancestors.join(" ")}`);
+  }
+  return {
+    body,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": policy.join("; "),
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+    },
+  };
 }
 
 export function mcpAppAllowAttribute(permissions: McpAppPermissions | undefined): string {

@@ -42,7 +42,11 @@ server named every harness; where it did, it now asks the host:
   infrastructure, includes })`, where `infrastructure` is what the drivers'
   adapters need that only their harnesses make (Claude's query runner, Codex's
   app-server client factory, the ACP registry's catalog), and
-  `deriveProviderInstanceConfigMap(settings, drivers)`.
+  `deriveProviderInstanceConfigMap(settings, drivers)`. Its settings watcher
+  (`layerSettingsWatcher(changes, initial, drivers, includes)`, which the
+  machine host composes) keeps to the same `includes`
+  (`includedProviderInstanceConfigMap`), so a settings change never hydrates an
+  instance the host left out.
   `ProviderOrchestrationAdapterInfrastructure.ts` keeps only the id allocator,
   so the chain t3 had from `RunExecutionService` to the Cursor SDK is cut.
 - **Ports the host fills**, each a `Context.Reference` whose default knows no
@@ -72,13 +76,26 @@ server named every harness; where it did, it now asks the host:
     to a terminal opened for one of its instances, and the managed install
     folders on its `PATH`. By default none; the session host runs no t3
     terminal (its `TerminalManager` is a stand-in), so it fills none.
+  - `orchestration-v2/ThreadTitleModel.ts`: a thread's own title model, which
+    title generation (`ThreadTitleRegenerationService`) asks before its
+    project's and the server's (`textGenerationModelSelection`), handed the
+    thread, its instance's driver and that configured model. t3 titles every
+    thread of a project on one model and keeps one project per folder, so a
+    host running one folder's threads on many instances (the machine host, on
+    many accounts) hands in each thread's own. A thread's own model keeps to its
+    instance: the router's fallback (`textGeneration/TextGeneration.ts`,
+    `instanceOnly`) may try that instance's other models, never another
+    instance. By default none, as t3 has it; `ON_THREAD_INSTANCE`, which the
+    host fills it with, is the thread's own instance (`providerInstanceId`), on
+    the configured model when that is on the instance, else on the driver's
+    text model (harness-core's per-driver table, else its default model).
 - **The usage hub** (t3's CLIProxyAPI usage sources, `usage/UsageLimitSources.ts`
   and `cliproxyApi.ts`), which no host composes, is gone; its reset fallback,
   which the ingestion reads, is `usage/UsageLimitResetFallback.ts`.
 
-The session host's composition is `packages/host/src/runtime/orchestration.ts`
-(`packages/host/AGENTS.md`, "The thread runtime"), its harnesses and what it
-hands in are `runtime/drivers.ts`.
+The host's compositions, the session host's and the machine host's, are
+`packages/host/src/runtime/orchestration.ts` (`packages/host/AGENTS.md`, "The
+thread runtime"), its harnesses and what it hands in are `runtime/drivers.ts`.
 
 ## Its entry points
 
@@ -189,7 +206,10 @@ need the orchestrator (`ClaudeOrchestration.integration.test.ts`,
 `CodexReplayRuns.integration.test.ts`), the registry's merges of Antigravity's
 snapshots (`provider/ProviderRegistry.antigravity.test.ts`, from t3's
 `AntigravityProvider.test.ts` at `c1bc3845`), text generation's routing
-(`textGeneration/TextGeneration.test.ts`), the manifest's fallback to its
+(`textGeneration/TextGeneration.test.ts`, a title kept to its instance
+included), where a thread's title goes
+(`orchestration-v2/ThreadTitleRegenerationService.test.ts`: its own title
+model before its project's and the server's), the manifest's fallback to its
 bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
 names drivers the host does not register (`policy/managedProviders.test.ts`).
 

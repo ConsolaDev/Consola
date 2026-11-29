@@ -176,7 +176,22 @@ type CloudSession = {
   readonly endedAt: number | null;
 };
 
-type CloudSessionPass = { readonly pass: string; readonly hostUrl: string };
+/**
+ * A pass as the app answers it (`CloudSessionPass` in its contract): `via` says where `hostUrl`
+ * leads, the session gateway or the host's own address.
+ */
+type CloudSessionPass = {
+  readonly pass: string;
+  readonly hostUrl: string;
+  readonly via: 'gateway' | 'host';
+};
+
+/**
+ * Whether the client takes a pass's address as the session gateway's, as cloud-web's page does
+ * (its `throughGateway`): only the app's `host` drops the check that the address names the
+ * session.
+ */
+const throughGateway = (pass: CloudSessionPass): boolean => pass.via !== 'host';
 
 /** One test's machine: its folder, its home, the fake CLIs' record and the environment. */
 type Machine = {
@@ -829,9 +844,12 @@ describe('a cloud session', () => {
       const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
       expect(issued.status).toBe(200);
       expect(issued.body.hostUrl).toBe(hostUrl);
+      // With no gateway, the app says the address is the host's own.
+      expect(issued.body.via).toBe('host');
       const { pass } = issued.body;
       // The page's client takes the address as a host's own (not the gateway's): an origin on
       // loopback, where plain http keeps the pass on this machine.
+      expect(throughGateway(issued.body)).toBe(false);
       expect(readHostAddress(hostUrl)).toEqual(Result.succeed(hostUrl));
 
       const client = clientSeen();
@@ -905,7 +923,10 @@ describe('a cloud session', () => {
           // The conversation on the page does not change as it switches to the record.
           expect(ended.stream.sequence).toBe(seenLive.sequence);
           expect(ended.stream.projection).toEqual(seenLive.projection);
-        }).pipe(Effect.provide(clientLayer(id, hostUrl, false, client)), Effect.scoped),
+        }).pipe(
+          Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
+          Effect.scoped,
+        ),
       );
 
       // The app told the runner, which stopped the sandbox: its replayed host is gone.
@@ -1146,6 +1167,10 @@ describe('a cloud session through the session gateway', () => {
       const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
       expect(issued.status).toBe(200);
       expect(issued.body.hostUrl).toBe(address);
+      // The app says the address is the gateway's, so the page's client checks it names the
+      // session (below).
+      expect(issued.body.via).toBe('gateway');
+      expect(throughGateway(issued.body)).toBe(true);
       const { pass } = issued.body;
       const sandbox = sandboxProcesses();
 
@@ -1189,7 +1214,10 @@ describe('a cloud session through the session gateway', () => {
           const probed = yield* request(HOST_WS_METHODS.serverProbe, {});
           const after = yield* SubscriptionRef.get(supervisor.state);
           return { answer, probed, before, after };
-        }).pipe(Effect.provide(clientLayer(id, address, true, client)), Effect.scoped),
+        }).pipe(
+          Effect.provide(clientLayer(id, address, throughGateway(issued.body), client)),
+          Effect.scoped,
+        ),
       );
       expect(answers.answer).toContain(ASSISTANT_TEXT);
       expect(answers.probed).toBeDefined();
