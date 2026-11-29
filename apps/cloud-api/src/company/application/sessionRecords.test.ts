@@ -34,7 +34,7 @@ let ports: RecordCopyPorts;
 
 const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
 /** 2026-11-28T10:20:00Z, in seconds. */
-const NOW = 1795861200;
+const NOW = 1_795_861_200;
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -83,7 +83,8 @@ function batch(
   events: unknown[] = [{ n: sequence }],
   appDocuments: unknown[] = [],
 ): RecordBatch {
-  const part = sequence === 0 ? { head: head(sessionId), events, appDocuments } : { events, appDocuments };
+  const part =
+    sequence === 0 ? { head: head(sessionId), events, appDocuments } : { events, appDocuments };
   const read = readRunnerMessage(
     JSON.parse(JSON.stringify({ type: 'record.batch', sessionId, sequence, part })),
   );
@@ -91,7 +92,11 @@ function batch(
   return read.value;
 }
 
-function seal(sessionId: string, sequence: number, cutOff: null | 'copy-fell-behind' = null): RecordSeal {
+function seal(
+  sessionId: string,
+  sequence: number,
+  cutOff: null | 'copy-fell-behind' = null,
+): RecordSeal {
   return {
     type: 'record.seal',
     sessionId,
@@ -130,7 +135,9 @@ describe('receiveRecordMessage', () => {
       sessionId: 's-1',
       copy: {
         held: 2,
-        bytes: conversationRecordBatchBytes(batch('s-1', 0)) + conversationRecordBatchBytes(batch('s-1', 1)),
+        bytes:
+          conversationRecordBatchBytes(batch('s-1', 0)) +
+          conversationRecordBatchBytes(batch('s-1', 1)),
         sealed: false,
       },
     });
@@ -345,7 +352,7 @@ describe('receiveRecordMessage', () => {
     expect(lines.join('\n')).not.toContain('not-a-digest-the-agent-wrote');
   });
 
-  it('keeps the \\u0000 an event can hold, as text', async () => {
+  it('keeps a NUL an event can hold, and a lone surrogate, as text', async () => {
     await holds('s-1', 'running');
     const events = [{ title: 'NUL \u0000 in a title', lone: '\ud800' }];
     await receive(batch('s-1', 0, events));
@@ -365,7 +372,11 @@ describe('sealUnclaimedRecords', () => {
       await receive(batch(id, 0));
     }
     await receive(seal('sealed', 1));
-    await receiveRecordMessage(ports, { workspaceId: 'acme', runnerId: 'runner-2' }, batch('another-runner', 0));
+    await receiveRecordMessage(
+      ports,
+      { workspaceId: 'acme', runnerId: 'runner-2' },
+      batch('another-runner', 0),
+    );
 
     await sealUnclaimedRecords(
       ports,
@@ -393,6 +404,30 @@ describe('sealUnclaimedRecords', () => {
 
     // The runner's seal, still in flight for one of them, is refused: the record is sealed.
     expect(await receive(seal('lost', 1))).toMatchObject({ type: 'record.refused' });
+  });
+
+  it('leaves a record it cannot seal now for the next hello, and seals the others', async () => {
+    await holds('s-1', 'running');
+    await holds('s-2', 'running');
+    await receive(batch('s-1', 0));
+    await receive(batch('s-2', 0));
+    const failing = {
+      ...ports,
+      records: {
+        ...records,
+        seal: async (...args: Parameters<ConversationRecordStore['seal']>) => {
+          if (args[0].sessionId === 's-1') throw new Error('the database did not answer');
+          return records.seal(...args);
+        },
+      },
+    };
+    await sealUnclaimedRecords(failing, RUNNER, hello());
+    expect(await records.recordOf('acme', 's-1')).toEqual({ state: 'copying' });
+    expect(await records.recordOf('acme', 's-2')).toMatchObject({ sealedBy: 'consola' });
+    expect(lines.join('\n')).toMatch(/could not seal session s-1's record/);
+
+    await sealUnclaimedRecords(ports, RUNNER, hello());
+    expect(await records.recordOf('acme', 's-1')).toMatchObject({ sealedBy: 'consola' });
   });
 
   it('seals everything of an older runner, which names no copyingSessionIds', async () => {

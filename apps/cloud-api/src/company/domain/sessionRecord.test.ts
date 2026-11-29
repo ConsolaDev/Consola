@@ -4,13 +4,13 @@ import { consolaEnd, refusalReason } from './sessionRecord.js';
 
 describe('consolaEnd', () => {
   it("is when the session ended, for a record the app seals itself, and reads as a record's end", () => {
-    const end = consolaEnd(1795860900, 1795861200, 'unfinished');
+    const end = consolaEnd(1_795_860_900, 1_795_861_200, 'unfinished');
     expect(end).toEqual({ endedAt: '2026-11-28T10:15:00.000Z', cutOff: 'unfinished' });
     expect(readConversationRecordEnd(end)).toEqual({ ok: true, value: end });
   });
 
   it('is now for a session that has not ended, such as one whose copy was too large', () => {
-    expect(consolaEnd(null, 1795861200, 'too-large')).toEqual({
+    expect(consolaEnd(null, 1_795_861_200, 'too-large')).toEqual({
       endedAt: '2026-11-28T10:20:00.000Z',
       cutOff: 'too-large',
     });

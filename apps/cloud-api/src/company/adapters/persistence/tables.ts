@@ -365,9 +365,7 @@ export const conversationRecords = pgTable(
       foreignColumns: [cloudSessions.id],
     }).onDelete('cascade'),
     // A runner's `hello` looks for the records no runner will seal.
-    index('conversation_record_unsealed_idx')
-      .on(table.workspaceId)
-      .where(sql`not ${table.sealed}`),
+    index('conversation_record_unsealed_idx').on(table.workspaceId).where(sql`not ${table.sealed}`),
     check('conversation_record_copy_check', sql`${table.held} >= 1 and ${table.bytes} >= 0`),
     check(
       'conversation_record_sealed_by_check',

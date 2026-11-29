@@ -134,7 +134,10 @@ export async function receiveRecordMessage(
       });
       if (outcome === null) return null;
       if (outcome.kind === 'unreadable') {
-        return refusalOf(message, `the record's parts could not be put together: ${outcome.reason}`);
+        return refusalOf(
+          message,
+          `the record's parts could not be put together: ${outcome.reason}`,
+        );
       }
       return step.answer;
     }
@@ -159,6 +162,9 @@ export async function receiveRecordMessage(
  * lost it, or gave it up), so the app seals what it holds, with its own end. Never at another
  * moment: a session's end is not one, since its runner may still be copying its record, and a
  * record sealed then would refuse the runner's own seal.
+ *
+ * A record that cannot be sealed now is logged and left for the next `hello`, so one record never
+ * keeps the runner from being judged; a list that cannot be read throws, as the judgement does.
  */
 export async function sealUnclaimedRecords(
   ports: RecordCopyPorts,
@@ -168,17 +174,21 @@ export async function sealUnclaimedRecords(
   const claimed = new Set([...hello.runningSessionIds, ...(hello.copyingSessionIds ?? [])]);
   for (const held of await ports.records.listUnsealed(runner)) {
     if (claimed.has(held.sessionId)) continue;
-    const session = await ports.sessions.find(held.sessionId);
-    if (!session || !belongsToRunner(session, runner)) continue;
-    const end = consolaEnd(session.endedAt, ports.clock.nowSeconds(), 'unfinished');
-    const sealed = { ...held.copy, sealed: true };
-    await sealCopy(ports, held, sealed, end, { sealedBy: 'consola', refusal: null });
+    try {
+      const session = await ports.sessions.find(held.sessionId);
+      if (!session || !belongsToRunner(session, runner)) continue;
+      const end = consolaEnd(session.endedAt, ports.clock.nowSeconds(), 'unfinished');
+      const sealed = { ...held.copy, sealed: true };
+      await sealCopy(ports, held, sealed, end, { sealedBy: 'consola', refusal: null });
+    } catch {
+      ports.report(
+        `The cell could not seal session ${held.sessionId}'s record, which no runner will: it tries again at the next hello.`,
+      );
+    }
   }
 }
 
-export type SessionRecordAnswer =
-  | { kind: 'ok'; record: SessionRecord }
-  | { kind: 'not_found' };
+export type SessionRecordAnswer = { kind: 'ok'; record: SessionRecord } | { kind: 'not_found' };
 
 /**
  * The record of a session the caller sees (their own, or an agent run of the workspace: `isSeenBy`),

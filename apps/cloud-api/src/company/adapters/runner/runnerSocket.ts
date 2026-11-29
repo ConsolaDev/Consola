@@ -217,11 +217,7 @@ export function createRunnerSocket(deps: {
     try {
       ({ stop } = await runnerConnected(ports, workspaceId, message));
       // Only now, as the hello is judged: the records of its sessions no runner will seal.
-      await sealUnclaimedRecords(
-        recordPorts,
-        { workspaceId, runnerId: message.runnerId },
-        message,
-      );
+      await sealUnclaimedRecords(recordPorts, { workspaceId, runnerId: message.runnerId }, message);
     } catch (error) {
       report(`The cell could not judge a runner's hello: ${describe(error)}`);
       close(connection, RUNNER_SOCKET_CLOSE.helloFailed, 'the cell could not judge the hello');

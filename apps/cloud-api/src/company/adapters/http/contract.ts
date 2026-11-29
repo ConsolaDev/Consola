@@ -1242,7 +1242,7 @@ export const DroppedAppDocument = z
   })
   .openapi('DroppedAppDocument', {
     description:
-      "An MCP app document the record leaves out, as its reader would: its tool shows as a plain row.",
+      'An MCP app document the record leaves out, as its reader would: its tool shows as a plain row.',
   });
 
 export const CloudSessionRecord = z
@@ -1259,7 +1259,7 @@ export const CloudSessionRecord = z
         state: z.literal('sealed'),
         sealedBy: z.enum(RECORD_SEALERS).openapi({
           description:
-            "`runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held.",
+            '`runner`: its runner sealed it. `consola`: Consola sealed it itself, for a copy it refused (`refusal`) or one no runner will seal (its runner restarted, or gave the copy up), with what it held.',
         }),
         refusal: z.string().nullable().openapi({
           description:

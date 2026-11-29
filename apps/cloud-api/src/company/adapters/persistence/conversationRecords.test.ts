@@ -66,7 +66,7 @@ const sealing: RecordSealing = {
 };
 
 describe('the conversation record store', () => {
-  it("keeps a batch only on the copy it was judged against: a compare-and-set", async () => {
+  it('keeps a batch only on the copy it was judged against: a compare-and-set', async () => {
     expect(await records.keepBatch('acme', batch(0), EMPTY_CONVERSATION_RECORD_COPY, copy(1))).toBe(
       true,
     );

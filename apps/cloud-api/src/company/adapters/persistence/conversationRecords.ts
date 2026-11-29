@@ -17,7 +17,13 @@ const copyColumns = {
   sealed: conversationRecords.sealed,
 };
 
-type CopyRow = { workspaceId: string; sessionId: string; held: number; bytes: number; sealed: boolean };
+type CopyRow = {
+  workspaceId: string;
+  sessionId: string;
+  held: number;
+  bytes: number;
+  sealed: boolean;
+};
 
 const toHeld = ({ workspaceId, sessionId, held, bytes, sealed }: CopyRow): HeldCopy => ({
   workspaceId,

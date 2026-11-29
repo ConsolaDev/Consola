@@ -229,7 +229,7 @@ packages' tests use. Before changing it, or adding a provider, read
 or Postgres) and `apps/cloud-web` (`@consola/cloud-web`, Vite and React) are
 the company layer: Google sign-in, the workspaces people make, belong to
 several of and switch between, and what a workspace holds (its teams,
-factories, runs, GitHub connection and cloud sessions). The API is one app
+factories, runs, GitHub connection and cloud sessions with their records). The API is one app
 with one database and one migration chain. Every workspace keeps its region
 (`eu` or `us`) on its record, and every new workspace takes the deployment's
 (`REGION`, `eu` when unset); no route moves one.
@@ -318,10 +318,12 @@ and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
 host prints for its runner, a follow-up the app sends an agent run's host, and
 the frame of an ended session's record, which the app keeps without opening
-its items, with the numbered batches, acks and seal that copy it out of the
-sandbox. It does no
-I/O, so any layer of `company` may import it; before changing it, read
-`packages/runner-protocol/AGENTS.md`. `company` also imports
+its items and serves back (`GET /api/cloud-sessions/{sessionId}/record`), with
+the numbered batches, acks and seal that copy it out of the sandbox. The
+protocol does no I/O, so any layer of `company` may import it; before
+changing it, read `packages/runner-protocol/AGENTS.md`. No file of the app
+imports a conversation package (`@consola/conversation`, `harness-*`…: its
+`boundary.test.ts`), so a new kind of item needs no deploy of it. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
 every runner shares, to check the factory files it stores; it does no I/O
 either, so any layer of `company` may import it. `cloud-web`'s `domain`
