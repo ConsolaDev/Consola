@@ -12,13 +12,13 @@ import type * as Scope from 'effect/Scope';
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
 import type { AgentRunSession } from '../runtime/agentRunSession.ts';
-import type { ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
 import { MCP_PATH, serveMcp } from './mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
 import type { PassKeyInvalid } from './passVerifier.ts';
-import { hostEnvironment, hostRedactedUrlParams, listenHost } from './rpcServer.ts';
-import type { HostAccess, HostListenError, HostListening } from './rpcServer.ts';
+import { hostEnvironment, hostRedactedUrlParams, listenHost } from '../../adapters/rpcServer.ts';
+import type { HostAccess, HostListenError, HostListening } from '../../adapters/rpcServer.ts';
 import { makeSocketTickets } from './socketTickets.ts';
 
 export interface SessionServerOptions {

@@ -6,8 +6,8 @@ import { openAgentRun } from './agentRun.ts';
 import type { AgentRunHandle } from './agentRun.ts';
 import { makeAgentRunMcp } from './agentRunMcp.ts';
 import type { AgentRunMcp } from './agentRunMcp.ts';
-import { ThreadRuntime } from './threadRuntime.ts';
-import type { ThreadHandle, ThreadRuntimeError } from './threadRuntime.ts';
+import { ThreadRuntime } from '../../runtime/threadRuntime.ts';
+import type { ThreadHandle, ThreadRuntimeError } from '../../runtime/threadRuntime.ts';
 
 /** An agent run's handle, with its MCP credentials' port and tokens (`agentRunMcp.ts`). */
 export type AgentRunSession = AgentRunHandle & Pick<AgentRunMcp, 'setPort' | 'threadForToken'>;

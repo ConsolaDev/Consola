@@ -28,7 +28,7 @@ import * as Stream from 'effect/Stream';
 import { HOST_LINE_TYPES } from '@consola/runner-protocol';
 import { decodeJwt } from 'jose';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { DEV_PASS_SECONDS } from './adapters/devPass.ts';
+import { DEV_PASS_SECONDS } from './session/adapters/devPass.ts';
 import {
   DEV_SESSION_ID,
   folderWarning,

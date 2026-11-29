@@ -18,8 +18,8 @@ import type { ToolAnswer } from '../core/agentRunTools.ts';
 import { followUpMessage } from '../core/followUp.ts';
 import { FOLLOW_UP_START_WAIT, openAgentRun } from './agentRun.ts';
 import type { AgentRunInput } from './agentRun.ts';
-import { readableThread } from './threadRuntime.ts';
-import type { ThreadHandle } from './threadRuntime.ts';
+import { readableThread } from '../../runtime/threadRuntime.ts';
+import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 
 /**
  * A stand-in for t3's orchestrator with just what an agent run reads and dispatches: threads made

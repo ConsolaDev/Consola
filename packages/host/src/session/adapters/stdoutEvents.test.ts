@@ -8,11 +8,11 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type { SessionHostSpec } from '../core/sessionHostSpec.ts';
-import type { SessionSpec } from '../core/sessionSpec.ts';
+import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { openSession, openSessionForTests } from '../runtime/agentRunSession.ts';
 import type { SessionHandle } from '../runtime/agentRunSession.ts';
-import * as ThreadRuntime from '../runtime/threadRuntime.ts';
-import { isolateMachine } from '../testing/machine.ts';
+import * as ThreadRuntime from '../../runtime/threadRuntime.ts';
+import { isolateMachine } from '../../testing/machine.ts';
 import {
   loadReplay,
   REPLAY_TIMEOUT_MS,
@@ -23,7 +23,7 @@ import {
   statuses,
   waitForSnapshot,
   withState,
-} from '../testing/replay.ts';
+} from '../../testing/replay.ts';
 import {
   currentStatus,
   encodeHostLine,

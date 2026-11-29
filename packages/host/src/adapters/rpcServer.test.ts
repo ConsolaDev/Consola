@@ -84,13 +84,13 @@ import type { T3Client } from '../testing/t3Client.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import { HOST_SCOPES } from './hostHttp.ts';
-import { PassKeyInvalid } from './passVerifier.ts';
-import { TICKET_LIFETIME_MS } from './socketTickets.ts';
+import { PassKeyInvalid } from '../session/adapters/passVerifier.ts';
+import { TICKET_LIFETIME_MS } from '../session/adapters/socketTickets.ts';
 import {
   HOST_REDACTED_URL_PARAMS,
   listenSessionHost,
   sessionHostEnvironment,
-} from './sessionServer.ts';
+} from '../session/adapters/sessionServer.ts';
 import {
   NOT_OFFERED_BY_HOST,
   SERVED_METHODS,

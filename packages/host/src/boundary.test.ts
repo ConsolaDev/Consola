@@ -6,12 +6,16 @@ import * as ts from 'typescript';
 import { describe, expect, it } from 'vite-plus/test';
 
 /**
- * Keeps the dependency rule: imports point inward only. `core` holds the pure decisions and the
- * types they speak of, `runtime` the Effect services over the vendored t3 packages, `adapters`
- * what touches the outside (WebSocket, pass verification, process I/O), and `bin.ts` is the one
- * place they are wired together. `core` also reaches no global that touches the machine
- * (`process`, `fetch`, `WebSocket`, timers). Test files are exempt from the layer rules, since
- * they wire real pieces together the way the ring does.
+ * Keeps the dependency rule: imports point inward only. The host is one package with two programs
+ * over a shared core. The core is three rings: `core` holds the pure decisions and the types they
+ * speak of, `runtime` the Effect services over Consola's packages (the thread runtime, its
+ * composition, the harnesses it registers), `adapters` what touches the outside (the RPC server,
+ * t3's HTTP calls, the shell). Each program is a folder of its own with the same three rings over
+ * the core's (`session/`, the session host: the pass, the stdout lines, the idle exit, agent runs;
+ * `machine/`, the machine host, to come), and the core reaches neither. `bin.ts` is the session
+ * host's wiring. Every `core` ring also reaches no global that touches the machine (`process`,
+ * `fetch`, `WebSocket`, timers). Test files are exempt from the layer rules, since they wire real
+ * pieces together the way the ring does.
  *
  * To add a ring, add a row to `LAYERS` and a case to the table of allowed imports below.
  */
@@ -154,45 +158,79 @@ const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
  */
 const ORCHESTRATION = '@consola/orchestration/*';
 
+/** What a pure ring refuses: anything that reaches the machine or the network. */
+const PURE_REFUSES = [NODE_BUILTINS, 'effect/process', 'ws', 'jose'];
+/** What a pure ring may name: the protocol's and the wire's, and the harnesses' shapes. */
+const PURE_CONSOLA = [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT];
+/** What a ring that runs the runtime may name: the pure ring's, and the Node side of the rest. */
+const RUNTIME_CONSOLA = [
+  RUNNER_PROTOCOL,
+  ...CONVERSATION_ENTRIES,
+  ...HARNESS_CORE_ENTRIES,
+  ...HARNESS_ENTRIES,
+  ORCHESTRATION,
+];
+
+/**
+ * The shared core's rings, which both programs build on and which know neither: none reaches a
+ * program's folder (`session/`, `machine/`).
+ */
+const CORE_RINGS = ['core', 'runtime', 'adapters'];
+
 const LAYERS: Layer[] = [
+  // The shared core.
   {
-    // Pure decisions. The vendored contracts are types and schemas, so they may be named
-    // (`ModelSelection`); nothing that reaches the machine or the network.
+    // Pure decisions, and the types they speak of (`SessionSpec`, the command policy).
     at: 'core',
     reaches: ['core'],
-    refuses: [NODE_BUILTINS, 'effect/process', 'ws', 'jose'],
+    refuses: PURE_REFUSES,
     noGlobals: MACHINE_GLOBALS,
     // The protocol's and the wire's types and readers, and the harnesses' shapes, never the
     // harnesses' Node side.
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT],
+    consola: PURE_CONSOLA,
   },
   {
-    // Effect services over the vendored packages. Free to use them and `core`, never the
-    // adapters that sit outside it, and never a test kit outside a test.
+    // Effect services over Consola's packages: the thread runtime, its composition, the
+    // harnesses. Free to use them and `core`, never the adapters that sit outside it, and never
+    // a test kit outside a test.
     at: 'runtime',
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [
-      RUNNER_PROTOCOL,
-      ...CONVERSATION_ENTRIES,
-      ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_ENTRIES,
-      ORCHESTRATION,
-    ],
+    consola: RUNTIME_CONSOLA,
   },
   {
+    // The RPC server, t3's HTTP calls before the socket and the shell, behind a program's access.
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [
-      RUNNER_PROTOCOL,
-      ...CONVERSATION_ENTRIES,
-      ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_ENTRIES,
-      ORCHESTRATION,
-    ],
+    consola: RUNTIME_CONSOLA,
+  },
+  // The session host: one session in a sandbox. Its rings build on the core's, as each of the
+  // core's on the one inside it: the pass, the idle exit and an agent run's decisions; its agent
+  // run; its server behind a pass, the socket's tickets, the dev pass, the stdout lines, and an
+  // agent run's `/mcp` and follow-ups.
+  {
+    at: 'session/core',
+    reaches: ['core', 'session/core'],
+    refuses: PURE_REFUSES,
+    noGlobals: MACHINE_GLOBALS,
+    consola: PURE_CONSOLA,
+  },
+  {
+    at: 'session/runtime',
+    reaches: ['core', 'runtime', 'session/core', 'session/runtime'],
+    refuses: [TEST_KITS],
+    noGlobals: [],
+    consola: RUNTIME_CONSOLA,
+  },
+  {
+    at: 'session/adapters',
+    reaches: ['core', 'runtime', 'adapters', 'session/core', 'session/runtime', 'session/adapters'],
+    refuses: [TEST_KITS],
+    noGlobals: [],
+    consola: RUNTIME_CONSOLA,
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -203,14 +241,7 @@ const LAYERS: Layer[] = [
     refuses: [],
     noGlobals: [],
     testSeams: true,
-    consola: [
-      RUNNER_PROTOCOL,
-      ...CONVERSATION_ENTRIES,
-      ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_ENTRIES,
-      ORCHESTRATION,
-      ...HARNESS_TESTING_ENTRIES,
-    ],
+    consola: [...RUNTIME_CONSOLA, ...HARNESS_TESTING_ENTRIES],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
   // so its handlers are in place before anything loads.
@@ -221,19 +252,13 @@ const LAYERS: Layer[] = [
     noGlobals: [],
     consola: [],
   },
-  // The one wiring file, where everything meets.
+  // The session host's wiring, where the core and the session program meet.
   {
     at: 'bin',
-    reaches: ['core', 'runtime', 'adapters'],
+    reaches: [...CORE_RINGS, 'session/core', 'session/runtime', 'session/adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [
-      RUNNER_PROTOCOL,
-      ...CONVERSATION_ENTRIES,
-      ...HARNESS_CORE_ENTRIES,
-      ...HARNESS_ENTRIES,
-      ORCHESTRATION,
-    ],
+    consola: RUNTIME_CONSOLA,
   },
 ];
 
@@ -582,7 +607,7 @@ describe('the dependency rule', () => {
 
   // One case for each rule in LAYERS and NEVER, spelled as a plain import.
   it.each([
-    ['core/x.ts', './pass.ts', true],
+    ['core/x.ts', './commandPolicy.ts', true],
     ['core/x.ts', '@t3tools/contracts', false],
     ['core/x.ts', 'node:crypto', false],
     ['core/x.ts', 'node:fs', false],
@@ -594,7 +619,7 @@ describe('the dependency rule', () => {
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../desktop/src/x.ts', false],
-    ['runtime/x.ts', '../core/pass.ts', true],
+    ['runtime/x.ts', '../core/commandPolicy.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', false],
     // t3's copy: no ring names it, tests included, but t3's client in `testing` and the tests;
     // what the host took from it comes from the orchestration (`serverWire.ts`, `config.ts`).
@@ -609,6 +634,48 @@ describe('the dependency rule', () => {
     ['adapters/x.ts', '@t3tools/client-runtime/rpc', false],
     ['bin.ts', '@t3tools/client-runtime/rpc', false],
     ['adapters/x.ts', '@consola/orchestration/serverWire.ts', true],
+    // The shared core reaches no program: not the session host's pass, stdout lines, idle exit or
+    // agent runs, and nothing of the machine host's.
+    ['core/x.ts', '../session/core/pass.ts', false],
+    ['core/x.ts', '../session/core/idle.ts', false],
+    ['core/x.ts', '../session/core/agentRun.ts', false],
+    ['runtime/x.ts', '../session/runtime/agentRun.ts', false],
+    ['runtime/x.ts', '../session/runtime/agentRunSession.ts', false],
+    ['adapters/x.ts', '../session/adapters/passVerifier.ts', false],
+    ['adapters/x.ts', '../session/adapters/socketTickets.ts', false],
+    ['adapters/x.ts', '../session/adapters/stdoutEvents.ts', false],
+    ['adapters/x.ts', '../session/adapters/mcpHttp.ts', false],
+    ['core/x.ts', '../machine/core/sessions.ts', false],
+    ['runtime/x.ts', '../machine/runtime/records.ts', false],
+    ['adapters/x.ts', '../machine/adapters/unixSocket.ts', false],
+    // The session host builds on the core, ring by ring, and its pure ring stays pure.
+    ['session/core/x.ts', './pass.ts', true],
+    ['session/core/x.ts', '../../core/sessionSpec.ts', true],
+    ['session/core/x.ts', '../../runtime/threadRuntime.ts', false],
+    ['session/core/x.ts', '../runtime/agentRun.ts', false],
+    ['session/core/x.ts', 'node:crypto', false],
+    ['session/core/x.ts', 'jose', false],
+    ['session/core/x.ts', '@consola/runner-protocol', true],
+    ['session/core/x.ts', '@consola/harness-core/server/driver', false],
+    ['session/runtime/x.ts', '../../runtime/threadRuntime.ts', true],
+    ['session/runtime/x.ts', '../core/agentRun.ts', true],
+    ['session/runtime/x.ts', '../../adapters/rpcServer.ts', false],
+    ['session/runtime/x.ts', '../adapters/mcpHttp.ts', false],
+    ['session/runtime/x.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', true],
+    ['session/runtime/x.ts', '@consola/harness-claude/testing', false],
+    ['session/adapters/x.ts', '../../adapters/rpcServer.ts', true],
+    ['session/adapters/x.ts', '../runtime/agentRunSession.ts', true],
+    ['session/adapters/x.ts', 'jose', true],
+    ['session/adapters/x.ts', '../../bin.ts', false],
+    ['session/adapters/x.ts', '../../testing/machine.ts', false],
+    ['session/adapters/x.ts', '@t3tools/contracts', false],
+    ['session/adapters/x.test.ts', '../../testing/machine.ts', true],
+    ['session/adapters/x.test.ts', '@consola/harness-testing/fakeCli', true],
+    ['session/core/x.test.ts', '@consola/harness-core/server/driver', false],
+    ['bin.ts', './session/adapters/sessionServer.ts', true],
+    ['bin.ts', './session/runtime/agentRunSession.ts', true],
+    ['bin.ts', './machine/adapters/unixSocket.ts', false],
+    ['testing/x.ts', '../session/adapters/stdoutEvents.ts', false],
     ['runtime/x.ts', 'effect', true],
     ['runtime/x.ts', '@consola/harness-claude/server', true],
     ['runtime/x.ts', '@consola/orchestration/orchestration-v2/Orchestrator.ts', true],
@@ -644,18 +711,18 @@ describe('the dependency rule', () => {
     ['runtime/x.test.ts', '../testing/machine.ts', true],
     ['runtime/x.ts', '../adapters/ws.ts', false],
     ['runtime/x.ts', '../bin.ts', false],
-    ['adapters/x.ts', '../core/pass.ts', true],
+    ['adapters/x.ts', '../core/commandPolicy.ts', true],
     ['adapters/x.ts', '../runtime/threads.ts', true],
     ['adapters/x.ts', 'ws', true],
     ['adapters/x.ts', 'jose', true],
     ['adapters/x.ts', 'node:fs', true],
     ['adapters/x.ts', '../bin.ts', false],
-    ['bin.ts', './core/pass.ts', true],
+    ['bin.ts', './core/commandPolicy.ts', true],
     ['bin.ts', './runtime/threads.ts', true],
     ['bin.ts', './adapters/ws.ts', true],
     ['bin.ts', '@consola/factory-spec', false],
     ['main.ts', './bin.ts', true],
-    ['main.ts', './core/pass.ts', false],
+    ['main.ts', './core/commandPolicy.ts', false],
     ['main.ts', './adapters/ws.ts', false],
     ['main.ts', 'effect', false],
     ['main.ts', 'node:process', false],
@@ -855,6 +922,24 @@ describe('the dependency rule', () => {
         "import { layerForTests } from './x.ts';\nlayerForTests();",
       ),
     ).toEqual([]);
+  });
+
+  it('the shared core imports nothing of a program, and its rings reach none', () => {
+    const programs = ['session', 'machine'];
+    const ofProgram = (path: string) => programs.some((program) => path.startsWith(`${program}/`));
+    const reached = sourceFiles()
+      .filter((file) => !isTestFile(file) && CORE_RINGS.some((ring) => file.startsWith(`${ring}/`)))
+      .flatMap((file) =>
+        importsOf(readFileSync(join(SRC, file), 'utf8'), file)
+          .filter((specifier) => specifier.startsWith('.'))
+          .map((specifier) => posix.join(posix.dirname(file), specifier))
+          .filter(ofProgram)
+          .map((target) => `${file} imports ${target}`),
+      );
+    expect(reached).toEqual([]);
+    const rings = LAYERS.filter((layer) => CORE_RINGS.includes(layer.at));
+    expect(rings.map((layer) => layer.at)).toEqual(CORE_RINGS);
+    expect(rings.flatMap((layer) => layer.reaches.filter(ofProgram))).toEqual([]);
   });
 
   it('the checker reports a file in no layer', () => {

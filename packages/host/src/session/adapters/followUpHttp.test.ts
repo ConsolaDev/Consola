@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { followUpMessage } from '../core/followUp.ts';
 import type { FollowUpDelivery, PersonFollowUp } from '../runtime/agentRun.ts';
 import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
-import { signCellPass } from '../testing/cellPass.ts';
+import { signCellPass } from '../../testing/cellPass.ts';
 import { serveFollowUp } from './followUpHttp.ts';
 import { PassRejected } from './passVerifier.ts';
 import { listenSessionHost } from './sessionServer.ts';

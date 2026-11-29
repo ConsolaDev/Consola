@@ -1,5 +1,5 @@
 import type { AgentRun } from '@consola/runner-protocol';
-import type { SessionSpec } from './sessionSpec.ts';
+import type { SessionSpec } from '../../core/sessionSpec.ts';
 
 /** What the session host runs: one session (`SessionSpec`), which may be an agent run. */
 export type SessionHostSpec = SessionSpec & {
