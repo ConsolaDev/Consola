@@ -47,8 +47,12 @@ const served = (
   const url = new URL(
     `${appDocumentsOrigin}/inline/${base64Url(appDocument(scenario, options.markup))}`,
   );
-  if (options.csp !== undefined) url.searchParams.set('csp', base64Url(JSON.stringify(options.csp)));
-  if (options.leaveNotice !== undefined) url.searchParams.set('leaveNotice', options.leaveNotice);
+  if (options.csp !== undefined) {
+    url.searchParams.set('csp', base64Url(JSON.stringify(options.csp)));
+  }
+  if (options.leaveNotice !== undefined) {
+    url.searchParams.set('leaveNotice', options.leaveNotice);
+  }
   return url.href;
 };
 
