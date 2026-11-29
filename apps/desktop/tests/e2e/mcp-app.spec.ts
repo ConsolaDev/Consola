@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Frame, Page } from '@playwright/test';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createProfileDir, launchElectron, removeProfile } from './helpers/electron';
@@ -14,7 +16,9 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * on main's own scheme, and the probe reports what it can reach from its frame: no origin of its
  * own, no cookie, no storage, no page, no bridge to main, no popup and no move of the window. Main
  * serves it with the policy its tool declared, and the in-app browser's pages cannot load the
- * scheme at all. A link that takes the app off its document stops it, and opens nothing.
+ * scheme at all. A link that takes the app off its document is blocked by the page's own
+ * `frame-src consola-app:`, before any request reaches the web page it names; the view stops the
+ * app, and nothing opens.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -30,8 +34,13 @@ const ANSWER = 'mcp presentation fixture complete';
 const SCHEME = 'consola-app';
 const ELSEWHERE = 'https://catalog-portal.sprocket.example/';
 
-/** What the app's document reports of where it runs, once, as it loads. */
-const PROBE = `<!doctype html><html><body><pre id="probe">probing</pre><a id="away" href="${ELSEWHERE}">Away</a><script>
+/**
+ * What the app's document reports of where it runs, once, as it loads, with a link to `away`, a
+ * web page of the test's own, which counts the requests it gets.
+ */
+const probe = (
+  away: string,
+) => `<!doctype html><html><body><pre id="probe">probing</pre><a id="away" href="${away}">Away</a><script>
 (function () {
   var report = {};
   function attempt(name, run) {
@@ -52,16 +61,16 @@ const PROBE = `<!doctype html><html><body><pre id="probe">probing</pre><a id="aw
 </script></body></html>`;
 
 /** The stand-in MCP server (`@consola/host`'s `ReplayMcpApp`): its scrape draws the probe. */
-const APP_SERVER = {
+const appServer = (away: string) => ({
   server: 'claude.ai Firecrawl',
   tools: [
     { name: 'firecrawl_scrape', _meta: { ui: { resourceUri: 'ui://firecrawl/scrape.html' } } },
     { name: 'firecrawl_map', annotations: { readOnly: true } },
   ],
-  documents: { 'ui://firecrawl/scrape.html': PROBE },
+  documents: { 'ui://firecrawl/scrape.html': probe(away) },
   policies: { 'ui://firecrawl/scrape.html': { connectDomains: [ELSEWHERE.slice(0, -1)] } },
   results: { firecrawl_map: { content: [{ type: 'text', text: 'mapped' }] } },
-};
+});
 
 /** A `claude` that says its version, as the host's probes ask, and fails anything else. */
 const FAKE_CLAUDE = [
@@ -92,8 +101,16 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
   fs.mkdirSync(folder);
   const stub = path.join(root, 'claude');
   fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  // A web page of the test's own, the probe's link out: nothing may ever ask it for anything.
+  const reached: string[] = [];
+  const web = http.createServer((request, response) => {
+    reached.push(request.url ?? '');
+    response.end('<!doctype html><p>A web page</p>');
+  });
+  await new Promise<void>((resolve) => web.listen(0, '127.0.0.1', resolve));
+  const away = `http://127.0.0.1:${(web.address() as AddressInfo).port}/away`;
   const server = path.join(root, 'app-server.json');
-  fs.writeFileSync(server, JSON.stringify(APP_SERVER));
+  fs.writeFileSync(server, JSON.stringify(appServer(away)));
   const userDataDir = createProfileDir();
   const { app, page } = await launchElectron({
     userDataDir,
@@ -240,12 +257,30 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     expect(seen.headers['access-control-allow-origin']).toBeUndefined();
     expect(seen.another).toBe(404);
 
-    // A link that takes the app off its document stops it, and the view takes its frame away
-    // (main cannot hold a sandboxed frame to its scheme: `appDocuments.ts`). Nothing opens
-    // outside the app.
+    // A link that takes the app off its document is blocked by the page's `frame-src
+    // consola-app:` (`appDocuments.ts`), which Chromium checks on every navigation of the frame,
+    // its own included: the page hears its policy refuse the web page, and the web page gets no
+    // request. The view stops the app and takes its frame away. Nothing opens outside the app.
+    await page.evaluate(() => {
+      const refused: { directive: string; blocked: string }[] = [];
+      (window as unknown as { __framesRefused?: typeof refused }).__framesRefused = refused;
+      document.addEventListener('securitypolicyviolation', (event) => {
+        refused.push({ directive: event.effectiveDirective, blocked: event.blockedURI });
+      });
+    });
     await frame.locator('#away').click();
     await expect(appRow).toHaveCount(0, { timeout: 30_000 });
     await expect(pane(page)).toContainText('Its app left its page and was stopped.');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __framesRefused?: { directive: string; blocked: string }[] })
+              .__framesRefused,
+        ),
+      )
+      .toContainEqual({ directive: 'frame-src', blocked: `${new URL(away).origin}/` });
+    expect(reached).toEqual([]);
     expect(page.url()).toBe(pageUrl);
     expect(app.windows()).toHaveLength(1);
     expect(
@@ -254,6 +289,7 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
       ),
     ).toEqual([]);
   } finally {
+    web.close();
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);
     fs.rmSync(root, { recursive: true, force: true });

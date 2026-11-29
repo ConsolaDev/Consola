@@ -912,9 +912,12 @@ socket is running any binary as the person, so:
   registered in `index.ts` and handled on the windows' own session alone (the
   in-app browser's partitions do not handle it), one origin per session
   (`appDocumentLabel`, a hash of its id), and a grant of
-  `APP_DOCUMENT_GRANT_MS` (a minute) for that window, session and document.
-  A load checks the grant names its origin and path and that its window has
-  the session open still, then asks the host again
+  `APP_DOCUMENT_GRANT_MS` (a minute) for that session's document. The grant
+  is a bearer token within its minute, checked for liveness on each load:
+  Electron's handler cannot tell who loads an address, so whoever loads it
+  in that minute gets the document, and every load checks the grant names
+  its origin and path and that the window it was made for still has the
+  session open, then asks the host again
   (`GET /machine/sessions/<host id>/app-documents/<attachment id>`, which
   answers only a document a tool row of that session's thread names and
   whose id is one the orchestration saved for that thread, never another
@@ -928,11 +931,21 @@ socket is running any binary as the person, so:
   (no cookie, storage or DOM of the page's or another document's, its own
   session's included), with no popup and no top navigation; the preload does
   not run in it, and `guardedIpc` refuses a subframe besides. The page's
-  policy lets frames load `consola-app:` alone (`frame-src`). An app that
-  takes its frame off its document (a link, its own `location`) is stopped
-  by the view, which takes the frame away at the second load; Electron 43's
-  `will-frame-navigate` does not hear a navigation a sandboxed frame starts
-  itself, so main cannot hold the frame to its scheme. Nothing in the
+  policy lets frames load `consola-app:` alone (`frame-src` in
+  `renderer/index.html`), and that is what holds an app's frame to the
+  scheme: Chromium checks the page's `frame-src` on every navigation of the
+  child frame, one the frame starts itself (a link, its own `location`) and
+  every redirect included, so a move anywhere else (`http(s)`, `data:`,
+  `blob:`, a redirect off the scheme) fails with `ERR_BLOCKED_BY_CSP` before
+  a request is made (seen on Electron 43). It is load-bearing: widening
+  `frame-src` would let any app put any web page in its frame
+  (`renderer/pagePolicy.test.ts` fails if it allows more, and
+  `mcp-app.spec.ts` sees the page's policy refuse an app's link out, with no
+  request made). A move it
+  lets through, to another `consola-app:` address, is refused unless its
+  grant was made for that address; main adds no navigation guard of its own.
+  Either way the view stops an app that leaves its page and takes the frame
+  away. Nothing in the
   renderer listens to the page's messages but `conversationBridge`, which
   checks `event.source`; any listener added must too, since an app can post
   to the window. Apps open no link yet (`openLink` is not given).

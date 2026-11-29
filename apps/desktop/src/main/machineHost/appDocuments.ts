@@ -19,10 +19,14 @@ import type { MachineAppDocument } from './machineHostClient';
  *   main checks the window holds the session's workspace and has its conversation open (a port
  *   main relays to it, `ConversationService.isOpenIn`) and that the host has that document for
  *   the session's thread, and only then hands it an address with a grant: 32 random bytes, good
- *   for `APP_DOCUMENT_GRANT_MS`, for that window, that session and that document alone. A load
- *   (`serve`) checks the grant names the address's origin and path, and that its window has the
- *   session open still, then reads the document from the host again. The renderer never names
- *   a path, and the host serves only a document a tool row of the session's thread names.
+ *   for `APP_DOCUMENT_GRANT_MS`, for that session's document alone. The renderer never names a
+ *   path, and the host serves only a document a tool row of the session's thread names, by an id
+ *   saved for that thread.
+ * - **The grant is a bearer token within its minute, checked for liveness on each load.**
+ *   Electron's handler cannot tell who loads an address, so for its minute whoever loads it gets
+ *   the document. What ties it to the window that asked is liveness: every load (`serve`) checks
+ *   the grant names the address's origin and path exactly, and that the window it was made for
+ *   still has the session open, then reads the document from the host again.
  * - **The host's answer, and nothing else.** A document is served with the bootstraps and the
  *   policy the host answered with (`mcpAppDocumentResponse`'s: the frame's sandbox and the
  *   policy its tool declared, which main checks starts with the sandbox) and
@@ -33,12 +37,21 @@ import type { MachineAppDocument } from './machineHostClient';
  *   so is the document by its own policy, so every document runs at an opaque origin of its own,
  *   reading no other document's storage or DOM, its own session's included, and its policy lets
  *   it fetch or frame nothing on this scheme (a tool's domains are `http(s)` and `ws(s)` only).
- * - **A grant in the address** is seen by the document it names, which it already is. It opens
- *   nothing more, for a minute, and only while its window has the session open.
- * - **An app that leaves its document** (a link, `location` in its own frame) is stopped by the
- *   view (`@consola/conversation-ui`: a second load ends the app and takes its frame away), as in
- *   the cloud. Electron's `will-frame-navigate` does not hear a navigation a sandboxed frame
- *   starts itself (seen on Electron 43), so main does not try to hold the frame to this scheme.
+ * - **A grant in the address** is seen by the document it names, which already has that document.
+ *   To it, or to whatever else reads the address, it opens that document alone, for its minute,
+ *   and only while the window it was made for has the session open.
+ * - **The page's `frame-src consola-app:` holds an app's frame to this scheme, and is
+ *   load-bearing.** Chromium checks the parent page's `frame-src` (`renderer/index.html`) on every
+ *   navigation of the child frame, one the frame starts itself (a link, its own `location`) and
+ *   every redirect included. So a move anywhere else (`http(s)`, `data:`, `blob:`, a `consola-app:`
+ *   redirect off the scheme) fails with `ERR_BLOCKED_BY_CSP` before any request is made (seen on
+ *   Electron 43; `renderer/pagePolicy.test.ts` fails if `frame-src` allows more, and
+ *   `mcp-app.spec.ts` sees the page's policy refuse an app's link out, with no request made).
+ *   Widening `frame-src` would let any app put any web page in its frame. A move the policy lets
+ *   through, to another `consola-app:` address, reaches `serve`, which refuses any address its
+ *   grant was not made for. Main adds no navigation guard of its own. Either way the view
+ *   (`@consola/conversation-ui`) stops an app that leaves its page and takes its frame away, as
+ *   in the cloud.
  */
 
 /** The query parameter an address carries its grant in. */
