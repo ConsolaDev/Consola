@@ -1,5 +1,10 @@
 import { CommandId, ThreadId } from '@consola/conversation';
-import type { ModelSelection, OrchestrationV2Command, RuntimeMode } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2Command,
+  OrchestrationV2ThreadStreamItem,
+  RuntimeMode,
+} from '@consola/conversation';
 import type { OrchestratorV2ScenarioResult } from '@t3tools/server-orchestration/testing';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -9,8 +14,15 @@ import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import { projectThreadProjectionForWire } from 't3/orchestration-v2/WireProjection.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type { SessionSpec } from '../core/sessionSpec.ts';
+import {
+  foldThreadStream,
+  projectionJson,
+  quietSequence,
+  storedProjection,
+} from '../testing/conversationRecord.ts';
 import { isolateMachine } from '../testing/machine.ts';
 import {
   loadReplay,
@@ -335,6 +347,69 @@ describe('ThreadRuntime', () => {
           ]);
           expect(statuses(projection)).toEqual(['completed']);
           yield* assertT3Output;
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // An ended session's record (`@consola/conversation/conversationRecord`): the thread's stored
+  // events, kept in JSON, fold back to what a client watching the session folded live. Over the
+  // host's socket, with t3's client, in `rpcServer.test.ts`; here, a fixture with an approval.
+  it(
+    'tool_call_denied_write: its record, read back, folds to the projection a client watching it folded',
+    () =>
+      withReplay('tool_call_denied_write', undefined, ({ spec, handle, prompt }) =>
+        Effect.gen(function* () {
+          // A client joining as the session starts: the snapshot then, read with its sequence,
+          // and every event after it, as the host's socket sends them (`rpcServer.ts`).
+          const joinedAt = handle.snapshotSequence();
+          const joined: OrchestrationV2ThreadStreamItem = {
+            kind: 'snapshot',
+            snapshotSequence: joinedAt,
+            projection: projectThreadProjectionForWire(handle.snapshot()),
+          };
+
+          yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+          const waiting = yield* waitForSnapshot(handle, (current) =>
+            current.runtimeRequests.some((request) => request.status === 'pending'),
+          );
+          const request = waiting.runtimeRequests.find(
+            (candidate) => candidate.status === 'pending',
+          );
+          if (request === undefined) return yield* Effect.die(new Error('no request'));
+          yield* handle.dispatch({
+            type: 'runtime-request.respond',
+            commandId: CommandId.make(`command:${spec.sessionId}:respond-1`),
+            threadId: ThreadId.make(spec.sessionId),
+            requestId: request.id,
+            decision: 'decline',
+          });
+          yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+          const through = yield* quietSequence(handle);
+          const after = Array.from(
+            yield* handle.events(joinedAt).pipe(
+              Stream.takeUntil((stored) => stored.sequence >= through),
+              Stream.runCollect,
+            ),
+          );
+          const live = foldThreadStream([
+            joined,
+            ...after.map(
+              ({ sequence, event }): OrchestrationV2ThreadStreamItem => ({
+                kind: 'event',
+                sequence,
+                event,
+              }),
+            ),
+          ]);
+
+          const stored = yield* storedProjection(handle, spec.sessionId, through);
+
+          expect(stored?.runtimeRequests.map((candidate) => candidate.status)).toEqual([
+            'resolved',
+          ]);
+          expect(stored?.runs.map((run) => run.status)).toEqual(['completed']);
+          expect(projectionJson(stored)).toEqual(projectionJson(live));
         }),
       ),
     REPLAY_TIMEOUT_MS,

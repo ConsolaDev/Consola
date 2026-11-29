@@ -25,10 +25,15 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
   URI, its content security policy, the documents' bootstraps);
 - the helpers both ends use to read the wire the same way: the socket's frame
   parts, the bounded snapshot, deduplicated bodies, a run's failure, the manual
-  continuation and the timeline (the entry points below).
+  continuation and the timeline (the entry points below);
+- the envelope of an ended session's record (`conversationRecord.ts`, 42.4,
+  CON-172): what is kept of a conversation once its host has gone, its events
+  around `@consola/runner-protocol`'s frame ("An ended session's record",
+  below).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and it
-is a contract other people build against (root `AGENTS.md`, "Licensing").
+is a contract other people build against (root `AGENTS.md`, "Licensing"). The
+record's envelope is Consola's own code, MIT like the rest.
 
 ## Where each file came from
 
@@ -61,6 +66,8 @@ t3's names stay until 42.51 (CON-219).
 - **Their tests** came with them. `mcpApp.test.ts`'s cases for `shared`'s
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
+- **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
+  has no counterpart of.
 - **Changed:** `RpcScopeAuthorization`'s key is
   `@consola/conversation/rpc/RpcScopeAuthorization` (t3's was
   `t3/contracts/RpcScopeAuthorization`). A middleware's key names it in the
@@ -79,13 +86,103 @@ port is 42.54's (CON-222).
   stays internal, as in t3).
 - `@consola/conversation/<helper>`: each file from `shared`, an entry point of
   its own, as `@t3tools/shared/<helper>` was (`package.json` `exports`).
+- `@consola/conversation/conversationRecord`: the record's envelope, an entry
+  point of its own, so the barrel stays what `contracts` exported.
 
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
 providers), `@consola/agent-ui`'s copy of t3's chat, and
-`@consola/cloud-session-e2e`'s test, and `@consola/harness-core`. Later, the
-envelope of an ended session's record (42.4, CON-172, which lands here) and
-`conversation-client` (42.24, CON-192).
+`@consola/cloud-session-e2e`'s test, and `@consola/harness-core`. Later,
+`conversation-client` (42.24, CON-192), which reads a stored record back
+(42.27, CON-195).
+
+## An ended session's record
+
+A cloud session's conversation lives in its sandbox's memory, and the sandbox
+stops after ten idle minutes. To show an ended conversation, the session host
+prints its record (42.23, CON-191), the runner copies it out in numbered
+batches and seals it (42.22, CON-190, over `runner-protocol`'s messages, 42.20,
+CON-188), and cloud-api keeps it and serves it back (42.21, CON-189).
+
+**Two packages, one record.** The record is one JSON object. Its frame
+(`format`, `version`, `threadId`, `startedAt`, `appDocuments`, `endedAt`,
+`cutOff`) is `@consola/runner-protocol`'s (`packages/runner-protocol/AGENTS.md`,
+"An ended session's record", which says what each field holds and who writes
+it), so the runner, cloud-api and the session gateway read, write and
+assemble a record with that package alone, and never open an item: a new kind
+of item needs no cloud-api deploy. Its `events` are this package's, in
+`src/conversationRecord.ts`, which builds on the frame and re-exports its
+version, format, cut-off reasons and document descriptor.
+
+**The events.** The session's own thread's stored events, in the order
+`ThreadHandle.events(after)` replays them (`OrchestrationV2StoredEvent`:
+`{ sequence, commandId, event }`), each in the wire's JSON
+(`encodeConversationRecordEvent`, what the host writes for each). The first is
+the thread's creation (`thread.created`), and a sequence only grows: the
+host's store numbers every thread's events together, so they need not be
+consecutive. Only the session's own thread: `ThreadHandle.events` is that
+thread's, while the host's shell view (`ThreadShellView.events`) also yields
+an agent run's dispatched agents' threads, which a writer reading it must
+leave out (the reader refuses an event of another thread). Project 41 makes
+each agent a run of its own, with its own record.
+
+**What the record keeps is the wire's projection.** The events are projected
+for the wire as the host's socket sends them: command output and large diffs
+the wire left out (`outputOmitted`, the capped checkpoint file lists) stay
+out, and an ended conversation cannot fetch them on demand, as a live one
+can.
+
+**Reading it** (`readConversationRecord`) is for the packages that read
+items: the host's tests now, `conversation-client` later. It reads the frame
+with runner-protocol's `readConversationRecordFrame`, then each event, and
+returns `{ ok: true, value }` or `{ ok: false, reason }`. It never throws.
+
+- **The frame's rules are runner-protocol's**: an unknown `format` or
+  `version`, or a missing or malformed head or end field, refuses the record;
+  a field it does not name is left out; a document it cannot keep (a repeated
+  id, a policy t3 would not keep, a size over the cap) is left out and named
+  in `droppedAppDocuments`, and the rest reads, the tool shown as a plain row.
+- **The events read as the wire reads them.** Each decodes through the wire's
+  own stream item (`OrchestrationV2ThreadStreamItem`'s `event`), so an event
+  or a turn item of a type the reader does not know is kept as an
+  `unknown-event` and skipped, and a field a newer host added is left out (an
+  item's, or the event's own beside `sequence`, `commandId` and `event`): a
+  record written by a newer host still reads, as its live stream did. A known
+  event must decode in full. An event of another thread, out of order, or a
+  first event that is not `thread.created` is refused, and so is a whole
+  record (`cutOff` null) with no event.
+- **The host is untrusted**, and an event can nest deeper than Effect's
+  decoder can walk on the stack (an accessibility tree in an image's source,
+  say), where Effect's `Result` adapter throws. The reader refuses such an
+  event (`could not be decoded`) instead of throwing.
+- **A reason names the field** (`events[3].event.payload.status`) and what was
+  expected there, never what the field held, so it can be logged. Of the
+  problems a union reports, the reason names the deepest. A key it quotes is
+  cut to 64 characters (`KEY_MAX`), and the message to 160 (`MESSAGE_MAX`),
+  since a record's keys can be the host's.
+- **The version rule** is the frame's: an optional field that a reader which
+  does not know it can leave out keeps the version, and readers leave out
+  what they do not know; a change a reader could misread is a new version,
+  and readers deploy first.
+
+**Reading it back** (`conversationRecordStream`): the record as the thread
+stream a client joining at the thread's creation would have read, a snapshot
+of the thread as created, then every event after it. A client folds it with
+the reducer it folds the live stream with (t3's `applyThreadStreamItem`), so
+the stored conversation shows as the live one did. `@consola/host`'s
+`rpcServer.test.ts` (t3's client over the host's socket, the `simple` replay)
+and `threadRuntime.test.ts` (`tool_call_denied_write`, with its approval) fold
+a replayed session both ways, live and from its record after JSON, and find
+the same projection (`testing/conversationRecord.ts`).
+
+**Held to t3's checks.** `src/conversationRecord.test.ts` holds the frame's
+copies of t3's rules to t3's own code: a policy is kept by the frame exactly
+when `readMcpAppCsp` keeps it whole, and the largest document t3 can save
+(`injectMcpAppCsp` of a document at `MCP_APP_MAX_HTML_BYTES` with every
+policy list full) is under `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`.
+
+Keeping a record is not resuming it: a conversation that outlives its sandbox
+is project 27's (and, for an orchestrator, CON-39's).
 
 ## The rule
 
@@ -94,16 +191,23 @@ included, as `factory-spec` does. `src/boundary.test.ts` enforces it from the
 syntax tree:
 
 - a source file imports only the modules of `effect` the wire uses
-  (`EFFECT_MODULES`, fifteen today) and other source files in `src/`: no
-  other package, no other module of `effect` (some do I/O themselves:
-  `effect/http/FetchHttpClient` calls `fetch`), no `node:` builtin, no test
-  code. Of a module that also holds members that reach the machine, only the
-  members it is listed with: `effect/socket/Socket`'s `Socket` and `make`
-  (never `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`)
-  and `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
+  (`EFFECT_MODULES`, sixteen today), `@consola/runner-protocol` by its name
+  alone, and other source files in `src/`: no other package, no other module
+  of `effect` (some do I/O themselves: `effect/http/FetchHttpClient` calls
+  `fetch`), no `node:` builtin, no test code. Of a module that also holds
+  members that reach the machine, only the members it is listed with:
+  `effect/socket/Socket`'s `Socket` and `make` (never
+  `layerWebSocketConstructorGlobal`, which calls `globalThis.WebSocket`) and
+  `effect/DateTime`'s `toEpochMillis` (never `nowUnsafe`). A module or a
   member joins the list only once what it reaches is read, and the test fails
-  on a listed one the wire no longer uses. `package.json` has one dependency,
-  `effect`;
+  on a listed one the wire no longer uses. `package.json` has two
+  dependencies, `effect` and `@consola/runner-protocol`;
+- `@consola/runner-protocol` is allowed because the record's frame lives
+  there ("An ended session's record") and it keeps this rule itself: no
+  dependency, no I/O, loads anywhere (its own `boundary.test.ts`). It is built
+  (`dist/`), so this package's checks need it built first, which Turborepo
+  does (`pnpm exec turbo run test --filter=@consola/conversation`), and a
+  change to it reaches every package that imports this one;
 - it refers to no global that reaches the machine (`MACHINE_GLOBALS`): the
   process, the network, storage, `crypto`, `console`, `document`, `window`, the
   clock and the timers. Globals that do no I/O (`JSON`, `URL`, `TextEncoder`)
@@ -116,7 +220,7 @@ syntax tree:
   `package.json` is a file under `src/`.
 
 Tests may reach the machine and import the package's `devDependencies`, but no
-file imports a workspace package or leaves `src/`.
+file imports another workspace package or leaves `src/`.
 
 ## Toolchain and checks
 
@@ -129,6 +233,10 @@ Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo`
 pnpm --filter @consola/conversation test        # vp test run
 pnpm --filter @consola/conversation typecheck   # effect-tsgo tsrs --noEmit
 ```
+
+Both read `@consola/runner-protocol` from its `dist/`: build it first
+(`pnpm --filter @consola/runner-protocol build`), or run them through
+Turborepo, which does.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Biome, Oxlint and

@@ -312,8 +312,9 @@ tests, which drive it as a runner would), imports
 `packages/runner-protocol` (`@consola/runner-protocol`, MIT), what the app
 and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
-host prints for its runner, and a follow-up the app sends an agent run's host.
-It does no
+host prints for its runner, a follow-up the app sends an agent run's host, and
+the frame of an ended session's record, which the app keeps without opening
+its items. It does no
 I/O, so any layer of `company` may import it; before changing it, read
 `packages/runner-protocol/AGENTS.md`. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
@@ -421,9 +422,12 @@ commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
 `packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
 of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
 methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
-checks, importing only the modules of `effect` it lists and doing no I/O (its
-`boundary.test.ts`). Everything that speaks the wire imports it, the copied packages and
-`agent-ui`'s copy included. And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
+checks, importing only the modules of `effect` it lists and `@consola/runner-protocol`, and
+doing no I/O (its `boundary.test.ts`), and, Consola's own, the envelope of an ended session's
+record (42.4, `@consola/conversation/conversationRecord`): the record's events, around a frame
+that is `runner-protocol`'s, so the runner and cloud-api keep a record without opening an item.
+Everything that speaks the wire imports it, the copied packages and `agent-ui`'s copy included.
+And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
 `LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
 contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
 `contracts` (the provider and instance shapes, each harness's settings and their forms, model

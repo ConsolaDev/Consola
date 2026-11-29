@@ -1111,6 +1111,9 @@ importers:
 
   packages/conversation:
     dependencies:
+      '@consola/runner-protocol':
+        specifier: workspace:*
+        version: link:../runner-protocol
       effect:
         specifier: 'catalog:'
         version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
