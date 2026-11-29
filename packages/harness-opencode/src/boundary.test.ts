@@ -23,9 +23,9 @@ import { describe, expect, it } from 'vite-plus/test';
  * `@consola/conversation`, each by its name or an entry point, never a path inside it: no
  * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness,
  * nothing from `vendor/t3code`. Tests and their kits (`*.test.ts`, `*.testkit.ts`,
- * `*.fixture.ts`, `testing/`) may also import `@consola/harness-testing` and the package's
- * `devDependencies`; no file leaves `src/`, and no source file imports test code. Every Effect
- * key it declares starts with the package's name.
+ * `*.fixture.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
+ * `devDependencies`, its SDKs and Node's builtins by any name; no file leaves `src/`, and no
+ * source file imports test code. Every Effect key it declares starts with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -285,7 +285,9 @@ function violationsOf(file: string, source: string): string[] {
       return client && name === HARNESS_CORE && !isHarnessCoreContract(specifier);
     }
     if (name === EFFECT) return client && !CLIENT_EFFECT_MODULES.includes(specifier);
-    if (test) return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(name);
+    if (test) {
+      return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(name) && !SDKS.includes(name);
+    }
     if (client) return true; // no builtin, no SDK, no other package
     if (SDKS.includes(name)) return false;
     return !(specifier.startsWith('node:') && isBuiltin(specifier)); // the server side: Node's own
@@ -471,7 +473,10 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
     ['server/driver.test.ts', '@effect/vitest', true],
     ['server/driver.test.ts', '@effect/platform-node/NodeServices', true],
     ['server/driver.test.ts', 'node:os', true],
+    ['server/adapter.test.ts', '@opencode-ai/sdk/v2', true],
+    ['server/v2/OpenCode2Client.test.ts', '@opencode/client/effect', true],
     ['testing/gitEnv.ts', '@consola/harness-core/server/HostProcess', true],
+    ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
     ['server/driver.test.ts', '@consola/harness-testing/src/TestProviderHost.ts', false],
     ['server/driver.test.ts', '@t3tools/contracts', false],
     ['server/driver.test.ts', 'jose', false],
