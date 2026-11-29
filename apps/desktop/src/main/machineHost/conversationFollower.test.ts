@@ -104,7 +104,7 @@ const WAIT_MS = 90_000;
 const HOUR = 60 * 60 * 1000;
 
 const made: string[] = [];
-const cleanups: (() => Promise<void>)[] = [];
+const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -234,7 +234,11 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     createdAt: 1,
     updatedAt: 1,
   };
-  const session = () => workspace.sessions[0] as Session;
+  const session = (): Session => {
+    const [only] = workspace.sessions;
+    if (!only) throw new Error('The workspace lost its session.');
+    return only;
+  };
   const getWorkspaces = () => [workspace];
   const updateSession = (_workspaceId: string, sessionId: string, updates: SessionUpdates) => {
     workspace = {
@@ -286,7 +290,6 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     new JsonStateFile<AttentionLedgerStateFile>(join(dir, 'attention.json')),
   );
   let snoozer: Snoozer | undefined;
-  let usageLimits: UsageLimitService | undefined;
   const status = (instanceId: string): TerminalStatus =>
     conversationAttention.status(instanceId) ?? 'exited';
   const source = new SessionSource({
@@ -320,7 +323,7 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     id: 'claude',
     usageLimits: { read: async () => usedUpUntil(resetsAt) },
   } as unknown as HarnessDriver;
-  usageLimits = new UsageLimitService({
+  const usageLimits = new UsageLimitService({
     getWorkspaces,
     harnessOf: () => ({ harnessId: harness.id, driver, config: { extraArgs: [] } }),
     cache: new HarnessLimitsCache(),
@@ -346,11 +349,11 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     emit: (instanceId, next) => {
       turnActivity.statusChanged(instanceId, next);
       source.statusChanged(instanceId, next);
-      usageLimits?.statusChanged(instanceId, next);
+      usageLimits.statusChanged(instanceId, next);
     },
     usageLimits: {
-      threadStopped: (instanceId, stop) => usageLimits?.threadStopped(instanceId, stop),
-      threadCleared: (instanceId) => usageLimits?.threadCleared(instanceId),
+      threadStopped: (instanceId, stop) => usageLimits.threadStopped(instanceId, stop),
+      threadCleared: (instanceId) => usageLimits.threadCleared(instanceId),
     },
     snoozer: {
       turnFailed: (sessionId, info) => snoozer?.turnFailed(sessionId, info),
@@ -386,7 +389,7 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
   cleanups.push(async () => {
     followers.dispose();
     snoozer?.stop();
-    usageLimits?.stop();
+    usageLimits.stop();
   });
   host.start();
 

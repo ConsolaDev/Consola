@@ -15,9 +15,9 @@ const LATER = DateTime.makeUnsafe('2026-11-29T10:05:00.000Z');
 type Run = { id: string; ordinal: number; status: string; userMessageId: string };
 type Overrides = {
   runs?: Run[];
-  items?: Record<string, unknown>[];
-  requests?: Record<string, unknown>[];
-  messages?: Record<string, unknown>[];
+  items?: Array<Record<string, unknown>>;
+  requests?: Array<Record<string, unknown>>;
+  messages?: Array<Record<string, unknown>>;
   thread?: Record<string, unknown>;
 };
 

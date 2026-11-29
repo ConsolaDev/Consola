@@ -134,14 +134,14 @@ function personActionsOf(projection: OrchestrationV2ThreadProjection): number {
 
 /** The facts main reads of a thread's projection. Pure. */
 export function conversationFacts(projection: OrchestrationV2ThreadProjection): ConversationFacts {
-  const providerSession = projection.providerSessions.findLast(
-    (session) => session.providerInstanceId === projection.thread.providerInstanceId,
-  );
-  const limited = usageLimitBlockedRun(
-    projection.runs,
-    projection.turnItems,
-    providerSession?.lastError ?? null,
-  );
+  // The thread's own instance's latest session, as t3's runtime summary reads its error.
+  let sessionError: string | null = null;
+  for (const session of projection.providerSessions) {
+    if (session.providerInstanceId === projection.thread.providerInstanceId) {
+      sessionError = session.lastError;
+    }
+  }
+  const limited = usageLimitBlockedRun(projection.runs, projection.turnItems, sessionError);
   const latest = latestExecutedRun(projection.runs);
   const stopOf = (run: NonNullable<typeof latest>): ConversationStop => ({
     runId: run.id,

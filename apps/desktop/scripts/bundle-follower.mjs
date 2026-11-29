@@ -13,10 +13,9 @@
  */
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 
-const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
+const APP = join(import.meta.dirname, '..');
 const ENTRY = join(APP, 'src', 'main', 'machineHost', 'follower', 'conversationFollower.ts');
 const OUT = join(APP, 'dist', 'main', 'main', 'machineHost', 'conversation-follower.cjs');
 

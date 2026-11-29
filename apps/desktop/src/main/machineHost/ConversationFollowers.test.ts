@@ -14,7 +14,7 @@ const FACTS: ConversationFacts = {
 };
 
 /** A relay that records its socket's session, and closes when told. */
-function fakeRelay(sessionId: string, made: { sessionId: string; closed: boolean }[]): Relay {
+function fakeRelay(sessionId: string, made: Array<{ sessionId: string; closed: boolean }>): Relay {
   const entry = { sessionId, closed: false };
   made.push(entry);
   let done: () => void = () => {};
@@ -33,10 +33,10 @@ function fakeRelay(sessionId: string, made: { sessionId: string; closed: boolean
 function setup() {
   const opened = new Map<string, { sessionId: string }>();
   const openedListeners = new Set<() => void>();
-  const relays: { sessionId: string; closed: boolean }[] = [];
+  const relays: Array<{ sessionId: string; closed: boolean }> = [];
   const started: FollowConversationOptions[] = [];
   const closed: string[] = [];
-  const told: [string, ConversationFacts | null, number][] = [];
+  const told: Array<[string, ConversationFacts | null, number]> = [];
   let hostReady: () => Promise<string> = () => Promise.resolve('/tmp/consola-sprocket/host.sock');
   const followers = new ConversationFollowers({
     opened: () => opened,

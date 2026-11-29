@@ -153,10 +153,10 @@ test('a window reaches its session on the machine host through a port main relay
     ]);
     const windowFrame = JSON.stringify({ _tag: 'Request', id: '1', tag: 'sprocket.catalog' });
     const frames = () =>
-      (fs.existsSync(path.join(stateDir, 'frames.jsonl')) ? lines('frames.jsonl') : []) as {
+      (fs.existsSync(path.join(stateDir, 'frames.jsonl')) ? lines('frames.jsonl') : []) as Array<{
         session: string;
         frame: string;
-      }[];
+      }>;
     await expect
       .poll(() => frames().filter((entry) => entry.frame === windowFrame))
       .toEqual([{ session: made.conversation.hostId, frame: windowFrame }]);
