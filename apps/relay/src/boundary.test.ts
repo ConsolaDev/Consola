@@ -162,7 +162,6 @@ const TO_COME = [
   'adapters/net',
   'adapters/mcp',
   'adapters/node',
-  'config',
   'compose',
   'main',
   'testing',

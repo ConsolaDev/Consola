@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig } from './config.js';
+
+const SECRET = 'sprocket-relay-secret-0123456789abcdef';
+
+const valid = {
+  RELAY_SECRET: SECRET,
+  API_URL: 'http://127.0.0.1:3100',
+};
+
+function problemsOf(env: Record<string, string | undefined>): string[] {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error.problems;
+    throw error;
+  }
+  throw new Error('expected loadConfig to throw');
+}
+
+describe('loadConfig', () => {
+  it('defaults the ports', () => {
+    expect(loadConfig(valid)).toEqual({
+      secret: SECRET,
+      apiUrl: 'http://127.0.0.1:3100',
+      host: '127.0.0.1',
+      runPort: 3300,
+      internalPort: 3301,
+      allowLoopback: false,
+    });
+    expect(
+      loadConfig({ ...valid, HOST: '0.0.0.0', RUN_PORT: '4300', INTERNAL_PORT: '4301' }),
+    ).toMatchObject({ host: '0.0.0.0', runPort: 4300, internalPort: 4301 });
+    expect(loadConfig({ ...valid, RUN_PORT: '0', INTERNAL_PORT: '0' })).toMatchObject({
+      runPort: 0,
+      internalPort: 0,
+    });
+  });
+
+  it('refuses a short secret', () => {
+    expect(problemsOf({ ...valid, RELAY_SECRET: 'sprocket-short' })).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: must be at least 32 printable characters/),
+    ]);
+    expect(problemsOf({ ...valid, RELAY_SECRET: `${SECRET} with spaces` })).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: /),
+    ]);
+    expect(problemsOf({ ...valid, RELAY_SECRET: undefined })).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: is required/),
+    ]);
+  });
+
+  it("takes loopback only as '1'", () => {
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: '1' }).allowLoopback).toBe(true);
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: undefined }).allowLoopback).toBe(false);
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: '' }).allowLoopback).toBe(false);
+    for (const value of ['true', 'yes', '0', 'false', '2']) {
+      expect(problemsOf({ ...valid, RELAY_ALLOW_LOOPBACK: value })).toEqual([
+        expect.stringMatching(/^RELAY_ALLOW_LOOPBACK: must be 1, or unset/),
+      ]);
+    }
+  });
+
+  it('needs the API as an origin', () => {
+    for (const value of [undefined, 'ftp://api', 'http://127.0.0.1:3100/api', 'not a url']) {
+      expect(problemsOf({ ...valid, API_URL: value })).toEqual([
+        expect.stringMatching(/^API_URL: /),
+      ]);
+    }
+    expect(loadConfig({ ...valid, API_URL: 'https://api.sprocket.example/' }).apiUrl).toBe(
+      'https://api.sprocket.example',
+    );
+  });
+
+  it('gives each door a port of its own', () => {
+    expect(problemsOf({ ...valid, RUN_PORT: '3300', INTERNAL_PORT: '3300' })).toEqual([
+      expect.stringMatching(/^INTERNAL_PORT: must differ from RUN_PORT/),
+    ]);
+    expect(problemsOf({ ...valid, RUN_PORT: 'x', INTERNAL_PORT: '70000' })).toEqual([
+      expect.stringMatching(/^RUN_PORT: /),
+      expect.stringMatching(/^INTERNAL_PORT: /),
+    ]);
+  });
+
+  it('names every problem at once, never quoting the secret', () => {
+    const problems = problemsOf({
+      RELAY_SECRET: 'short secret',
+      API_URL: 'ftp://api',
+      RUN_PORT: '-1',
+      INTERNAL_PORT: '1.5',
+      RELAY_ALLOW_LOOPBACK: 'yes',
+    });
+    expect(problems.map((problem) => problem.split(':')[0])).toEqual([
+      'RELAY_SECRET',
+      'API_URL',
+      'RUN_PORT',
+      'INTERNAL_PORT',
+      'RELAY_ALLOW_LOOPBACK',
+    ]);
+    expect(problems.join('\n')).not.toContain('short secret');
+  });
+});
