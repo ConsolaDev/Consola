@@ -28,6 +28,8 @@ export default defineConfig({
     'packages/conversation/**',
     'packages/harness-acp/**',
     'packages/harness-core/**',
+    'packages/harness-opencode/**',
+    'packages/harness-pi/**',
     'packages/harness-testing/**',
     // Generated and compared byte for byte.
     'apps/cloud-web/src/domain/apiContract.ts',
