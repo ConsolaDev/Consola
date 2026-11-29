@@ -1,10 +1,10 @@
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { RpcClientError } from "effect/rpc";
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import { RpcClientError } from 'effect/rpc';
 
-import * as AcpSchema from "../_generated/schema.gen.ts";
-import * as AcpError from "../errors.ts";
+import * as AcpSchema from '../_generated/schema.gen.ts';
+import * as AcpError from '../errors.ts';
 const isError = Schema.is(AcpSchema.Error);
 const isAcpError = Schema.is(AcpError.AcpError);
 
@@ -19,10 +19,10 @@ export const callRpc = <A>(
     Effect.catchTags({
       RpcClientError: (cause) =>
         Effect.fail(
-          cause.reason._tag === "RpcClientDefect" && isAcpError(cause.reason.cause)
+          cause.reason._tag === 'RpcClientDefect' && isAcpError(cause.reason.cause)
             ? cause.reason.cause
             : new AcpError.AcpTransportError({
-                operation: "call-rpc",
+                operation: 'call-rpc',
                 method,
                 cause,
               }),
@@ -34,7 +34,7 @@ export const isolateNotificationHandler = <E, R>(effect: Effect.Effect<void, E, 
   effect.pipe(
     Effect.catchCause((cause) =>
       Cause.hasDies(cause)
-        ? Effect.logError("ACP notification handler failed", cause)
+        ? Effect.logError('ACP notification handler failed', cause)
         : Effect.void,
     ),
   );
@@ -85,7 +85,7 @@ export function decodeExtNotificationRegistration<A, I>(
     Schema.decodeUnknownEffect(payload)(params).pipe(
       Effect.mapError((error) =>
         AcpError.AcpProtocolParseError.fromSchemaError(
-          "decode-notification-payload",
+          'decode-notification-payload',
           method,
           error,
         ),
@@ -101,7 +101,7 @@ const JsonRpcHeaders = Schema.Array(Schema.Unknown);
 
 export const jsonRpcRequest = <A, I>(method: string, params: Schema.Codec<A, I>) =>
   Schema.Struct({
-    jsonrpc: Schema.Literal("2.0"),
+    jsonrpc: Schema.Literal('2.0'),
     id: JsonRpcId,
     method: Schema.Literal(method),
     params,
@@ -110,14 +110,14 @@ export const jsonRpcRequest = <A, I>(method: string, params: Schema.Codec<A, I>)
 
 export const jsonRpcNotification = <A, I>(method: string, params: Schema.Codec<A, I>) =>
   Schema.Struct({
-    jsonrpc: Schema.Literal("2.0"),
+    jsonrpc: Schema.Literal('2.0'),
     method: Schema.Literal(method),
     params,
   });
 
 export const jsonRpcResponse = <A, I>(result: Schema.Codec<A, I>) =>
   Schema.Struct({
-    jsonrpc: Schema.Literal("2.0"),
+    jsonrpc: Schema.Literal('2.0'),
     id: JsonRpcId,
     result,
   });

@@ -1,34 +1,34 @@
-import type * as AcpCompat from "./compat.ts";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Deferred from "effect/Deferred";
-import * as Exit from "effect/Exit";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import type * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as Stdio from "effect/Stdio";
-import * as RpcClient from "effect/rpc/RpcClient";
-import * as RpcClientError from "effect/rpc/RpcClientError";
-import * as RpcMessage from "effect/rpc/RpcMessage";
-import * as RpcSerialization from "effect/rpc/RpcSerialization";
-import * as RpcServer from "effect/rpc/RpcServer";
+import type * as AcpCompat from './compat.ts';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Deferred from 'effect/Deferred';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import type * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as Stdio from 'effect/Stdio';
+import * as RpcClient from 'effect/rpc/RpcClient';
+import * as RpcClientError from 'effect/rpc/RpcClientError';
+import * as RpcMessage from 'effect/rpc/RpcMessage';
+import * as RpcSerialization from 'effect/rpc/RpcSerialization';
+import * as RpcServer from 'effect/rpc/RpcServer';
 
-import * as AcpSchema from "./schema.ts";
-import * as AcpSchemaV1 from "./_generated/schema-v1.gen.ts";
-import { CLIENT_METHODS } from "./_generated/meta.gen.ts";
-import * as AcpError from "./errors.ts";
-import { isolateNotificationHandler } from "./_internal/shared.ts";
+import * as AcpSchema from './schema.ts';
+import * as AcpSchemaV1 from './_generated/schema-v1.gen.ts';
+import { CLIENT_METHODS } from './_generated/meta.gen.ts';
+import * as AcpError from './errors.ts';
+import { isolateNotificationHandler } from './_internal/shared.ts';
 const isAcpError = Schema.is(AcpError.AcpError);
 
 export interface AcpProtocolLogEvent {
-  readonly direction: "incoming" | "outgoing";
-  readonly stage: "raw" | "decoded" | "decode_failed";
+  readonly direction: 'incoming' | 'outgoing';
+  readonly stage: 'raw' | 'decoded' | 'decode_failed';
   readonly payload: unknown;
 }
 
@@ -38,8 +38,8 @@ export interface AcpRequestContext {
 }
 
 export function acpRequestIdentity(requestId: AcpError.AcpRequestId): string {
-  const prefix = "$t3:jsonrpc:";
-  if (typeof requestId === "number") return `${prefix}number:${requestId}`;
+  const prefix = '$t3:jsonrpc:';
+  if (typeof requestId === 'number') return `${prefix}number:${requestId}`;
   return requestId.startsWith(prefix) ? `${prefix}string:${requestId}` : requestId;
 }
 
@@ -50,7 +50,7 @@ export type AcpRequestHandler<Request, Response> = (
 
 export type AcpIncomingNotification =
   | {
-      readonly _tag: "SessionUpdate";
+      readonly _tag: 'SessionUpdate';
       readonly method: typeof CLIENT_METHODS.session_update;
       readonly params:
         | AcpSchema.UpdateSessionNotification
@@ -58,17 +58,17 @@ export type AcpIncomingNotification =
         | AcpCompat.SessionNotification;
     }
   | {
-      readonly _tag: "ElicitationComplete";
-      readonly method: typeof CLIENT_METHODS.elicitation_complete | "session/elicitation/complete";
+      readonly _tag: 'ElicitationComplete';
+      readonly method: typeof CLIENT_METHODS.elicitation_complete | 'session/elicitation/complete';
       readonly params: AcpSchema.CompleteElicitationNotification;
     }
   | {
-      readonly _tag: "ExtNotification";
+      readonly _tag: 'ExtNotification';
       readonly method: string;
       readonly params: unknown;
     };
 
-export interface AcpStdio extends Omit<Stdio.Stdio, "stdin"> {
+export interface AcpStdio extends Omit<Stdio.Stdio, 'stdin'> {
   readonly stdin: Stream.Stream<Uint8Array, PlatformError.PlatformError | AcpError.AcpError>;
 }
 
@@ -129,13 +129,13 @@ export interface AcpPatchedProtocolOptions {
  * later are written after it; the call itself returns only with the reply.
  */
 export const AcpOutgoingQueued = Context.Reference<Deferred.Deferred<void> | undefined>(
-  "@consola/acp-protocol/protocol/AcpOutgoingQueued",
+  '@consola/acp-protocol/protocol/AcpOutgoingQueued',
   { defaultValue: () => undefined },
 );
 
 export interface AcpPatchedProtocol {
-  readonly clientProtocol: RpcClient.Protocol["Service"];
-  readonly serverProtocol: RpcServer.Protocol["Service"];
+  readonly clientProtocol: RpcClient.Protocol['Service'];
+  readonly serverProtocol: RpcServer.Protocol['Service'];
   readonly incoming: Stream.Stream<AcpIncomingNotification>;
   readonly request: (method: string, payload: unknown) => Effect.Effect<unknown, AcpError.AcpError>;
   readonly notify: (method: string, payload: unknown) => Effect.Effect<void, AcpError.AcpError>;
@@ -174,8 +174,8 @@ const decodeSessionUpdate = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...AcpSchema.UpdateSessionNotification.fields,
       update: Schema.Struct({
-        sessionUpdate: Schema.Literal("state_update"),
-        state: Schema.Literal("idle"),
+        sessionUpdate: Schema.Literal('state_update'),
+        state: Schema.Literal('idle'),
         stopReason: Schema.optionalKey(Schema.NullOr(AcpSchema.StopReason)),
         usage: Schema.optionalKey(Schema.NullOr(AcpSchema.Usage)),
         error: Schema.optionalKey(Schema.NullOr(AcpSchema.Error)),
@@ -187,7 +187,7 @@ const decodeSessionUpdate = Schema.decodeUnknownEffect(
       ...AcpSchemaV1.SessionNotification.fields,
       update: Schema.Struct({
         ...AcpSchemaV1.ToolCallUpdate.fields,
-        sessionUpdate: Schema.Literals(["tool_call", "tool_call_update"]),
+        sessionUpdate: Schema.Literals(['tool_call', 'tool_call_update']),
         command_result: Schema.Json,
       }),
     }),
@@ -204,7 +204,7 @@ const parserFactory = RpcSerialization.ndJsonRpc();
 const makeStrictNdJsonRpcParser = () => {
   const codec = RpcSerialization.jsonRpc().makeUnsafe();
   const decoder = new TextDecoder();
-  let buffer = "";
+  let buffer = '';
   const decodeLine = (line: string): ReadonlyArray<AcpDecodedWireMessage> =>
     codec.decode(line).map((message) => ({
       message: normalizeAcpJsonRpcError(
@@ -215,23 +215,23 @@ const makeStrictNdJsonRpcParser = () => {
   return {
     // Every message in a batch line is charged the whole line.
     decode: (bytes: Uint8Array | string): ReadonlyArray<AcpDecodedWireMessage> => {
-      const chunk = typeof bytes === "string" ? bytes : decoder.decode(bytes, { stream: true });
-      const lastNewline = chunk.lastIndexOf("\n");
+      const chunk = typeof bytes === 'string' ? bytes : decoder.decode(bytes, { stream: true });
+      const lastNewline = chunk.lastIndexOf('\n');
       // Splitting the whole buffer per chunk is quadratic for multi-megabyte lines.
       if (lastNewline === -1) {
         buffer += chunk;
         return [];
       }
-      const lines = (buffer + chunk.slice(0, lastNewline)).split("\n");
+      const lines = (buffer + chunk.slice(0, lastNewline)).split('\n');
       buffer = chunk.slice(lastNewline + 1);
-      return lines.flatMap((line) => (line.trim() === "" ? [] : decodeLine(line)));
+      return lines.flatMap((line) => (line.trim() === '' ? [] : decodeLine(line)));
     },
     // A truncated final line is left to the exit status, which explains a crash better.
     end: (): ReadonlyArray<AcpDecodedWireMessage> => {
       const line = buffer + decoder.decode();
-      buffer = "";
+      buffer = '';
       try {
-        return line.trim() === "" ? [] : decodeLine(line);
+        return line.trim() === '' ? [] : decodeLine(line);
       } catch {
         return [];
       }
@@ -239,7 +239,7 @@ const makeStrictNdJsonRpcParser = () => {
     encode: (response: Parameters<typeof codec.encode>[0]) => {
       const encoded = codec.encode(response);
       if (encoded === undefined) return undefined;
-      const json = typeof encoded === "string" ? encoded : new TextDecoder().decode(encoded);
+      const json = typeof encoded === 'string' ? encoded : new TextDecoder().decode(encoded);
       if (!json.includes('"_tag":"Cause"')) return `${json}\n`;
       return `${JSON.stringify(normalizeOutgoingFrame(JSON.parse(json)))}\n`;
     },
@@ -247,11 +247,11 @@ const makeStrictNdJsonRpcParser = () => {
 };
 const isCauseResponse = Schema.is(
   Schema.Struct({
-    error: Schema.TaggedStruct("Cause", { data: Schema.Array(Schema.Unknown) }),
+    error: Schema.TaggedStruct('Cause', { data: Schema.Array(Schema.Unknown) }),
   }),
 );
-const isProtocolFailure = Schema.is(Schema.TaggedStruct("Fail", { error: AcpSchema.Error }));
-const isInterruptReason = Schema.is(Schema.TaggedStruct("Interrupt", {}));
+const isProtocolFailure = Schema.is(Schema.TaggedStruct('Fail', { error: AcpSchema.Error }));
+const isInterruptReason = Schema.is(Schema.TaggedStruct('Interrupt', {}));
 
 // Normalize only Effect's error envelope after the codec has completed batch tracking.
 function normalizeOutgoingFrame(frame: unknown): unknown {
@@ -291,7 +291,7 @@ const decodeFailureDiagnostics = (error: AcpError.AcpProtocolParseError) => ({
 const encodeJsonRpcNotification = Schema.encodeUnknownExit(
   Schema.fromJsonString(
     Schema.Struct({
-      jsonrpc: Schema.Literal("2.0"),
+      jsonrpc: Schema.Literal('2.0'),
       method: Schema.String,
       params: Schema.Unknown,
     }),
@@ -306,7 +306,7 @@ const encodeJsonRpcNotification = Schema.encodeUnknownExit(
 export const RPC_REQUEST_ID_START = 2 ** 30;
 
 const isEffectRpcRequestId = (requestId: AcpError.AcpRequestId): boolean =>
-  typeof requestId === "number" && Number.isSafeInteger(requestId);
+  typeof requestId === 'number' && Number.isSafeInteger(requestId);
 
 /**
  * Effect RPC's JSON-RPC codec treats a standard JSON-RPC error object as a
@@ -315,11 +315,11 @@ const isEffectRpcRequestId = (requestId: AcpError.AcpRequestId): boolean =>
 function normalizeAcpJsonRpcError(
   message: RpcMessage.FromClientEncoded | RpcMessage.FromServerEncoded,
 ): RpcMessage.FromClientEncoded | RpcMessage.FromServerEncoded {
-  if (message._tag !== "Exit" || message.exit._tag !== "Failure") return message;
+  if (message._tag !== 'Exit' || message.exit._tag !== 'Failure') return message;
   const [failure] = message.exit.cause;
   if (
     message.exit.cause.length !== 1 ||
-    failure?._tag !== "Die" ||
+    failure?._tag !== 'Die' ||
     !isProtocolError(failure.defect)
   ) {
     return message;
@@ -327,13 +327,13 @@ function normalizeAcpJsonRpcError(
   return {
     ...message,
     exit: {
-      _tag: "Failure",
-      cause: [{ _tag: "Fail", error: failure.defect }],
+      _tag: 'Failure',
+      cause: [{ _tag: 'Fail', error: failure.defect }],
     },
   };
 }
 
-export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(function* (
+export const makeAcpPatchedProtocol = Effect.fn('makeAcpPatchedProtocol')(function* (
   options: AcpPatchedProtocolOptions,
 ): Effect.fn.Return<AcpPatchedProtocol, never, Scope.Scope> {
   const parser = makeStrictNdJsonRpcParser();
@@ -363,41 +363,41 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
   );
 
   const logProtocol = (event: AcpProtocolLogEvent) => {
-    if (event.direction === "incoming" && !options.logIncoming) {
+    if (event.direction === 'incoming' && !options.logIncoming) {
       return Effect.void;
     }
-    if (event.direction === "outgoing" && !options.logOutgoing) {
+    if (event.direction === 'outgoing' && !options.logOutgoing) {
       return Effect.void;
     }
     return (
       options.logger?.(event) ??
-      Effect.logDebug("ACP protocol event").pipe(Effect.annotateLogs({ event }))
+      Effect.logDebug('ACP protocol event').pipe(Effect.annotateLogs({ event }))
     );
   };
 
-  const offerOutgoing = Effect.fn("offerOutgoing")(function* (
+  const offerOutgoing = Effect.fn('offerOutgoing')(function* (
     message: RpcMessage.FromClientEncoded | RpcMessage.FromServerEncoded,
   ) {
     // RpcClient emits `@effect/rpc/Interrupt` when a pending request's fiber is interrupted.
     // ACP has no such method; agents log it as an error and cannot act on it, so drop it.
-    if (message._tag === "Interrupt") {
+    if (message._tag === 'Interrupt') {
       return;
     }
     yield* ensureActive;
     yield* logProtocol({
-      direction: "outgoing",
-      stage: "decoded",
+      direction: 'outgoing',
+      stage: 'decoded',
       payload: message,
     });
 
-    const method = message._tag === "Request" ? message.tag : undefined;
+    const method = message._tag === 'Request' ? message.tag : undefined;
     const encodedRequestId =
-      message._tag === "Request"
+      message._tag === 'Request'
         ? message.id
-        : "requestId" in message
+        : 'requestId' in message
           ? message.requestId
           : undefined;
-    const requestId = encodedRequestId === "" ? undefined : encodedRequestId;
+    const requestId = encodedRequestId === '' ? undefined : encodedRequestId;
     const encoded = yield* Effect.try({
       try: () => parser.encode(message),
       catch: (cause) => AcpError.AcpProtocolParseError.fromEncodingError(method, requestId, cause),
@@ -405,14 +405,14 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
 
     if (encoded) {
       yield* logProtocol({
-        direction: "outgoing",
-        stage: "raw",
-        payload: typeof encoded === "string" ? encoded : new TextDecoder().decode(encoded),
+        direction: 'outgoing',
+        stage: 'raw',
+        payload: typeof encoded === 'string' ? encoded : new TextDecoder().decode(encoded),
       });
 
       yield* ensureActive;
       const acknowledgement =
-        message._tag === "Exit" ? yield* Deferred.make<void, AcpError.AcpError>() : undefined;
+        message._tag === 'Exit' ? yield* Deferred.make<void, AcpError.AcpError>() : undefined;
       const admissionError = yield* Ref.modify(outgoingWriterState, (state) => {
         if (state.terminalError !== undefined) {
           return [state.terminalError, state] as const;
@@ -443,7 +443,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         Effect.mapError(
           (cause) =>
             new AcpError.AcpTransportError({
-              detail: "Failed to queue an outgoing ACP message",
+              detail: 'Failed to queue an outgoing ACP message',
               cause,
             }),
         ),
@@ -451,8 +451,8 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
           (accepted) => accepted,
           () =>
             new AcpError.AcpTransportError({
-              detail: "The ACP output queue was closed before accepting a message",
-              cause: "Output queue closed",
+              detail: 'The ACP output queue was closed before accepting a message',
+              cause: 'Output queue closed',
             }),
         ),
         Effect.tapError((error) =>
@@ -472,7 +472,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       if (acknowledgement !== undefined) {
         yield* Deferred.await(acknowledgement);
       }
-      if (message._tag === "Exit" && options.onOutgoingResponse !== undefined) {
+      if (message._tag === 'Exit' && options.onOutgoingResponse !== undefined) {
         yield* options.onOutgoingResponse(acpRequestIdentity(message.requestId));
       }
     }
@@ -551,10 +551,10 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
 
   const emitClientProtocolError = (error: AcpError.AcpError) =>
     Queue.offer(clientQueue, {
-      _tag: "ClientProtocolError",
+      _tag: 'ClientProtocolError',
       error: new RpcClientError.RpcClientError({
         reason: new RpcClientError.RpcClientDefect({
-          message: "ACP protocol terminated.",
+          message: 'ACP protocol terminated.',
           cause: error,
         }),
       }),
@@ -568,7 +568,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     options.terminationError === undefined
       ? Effect.succeed(fallback)
       : options.terminationError.pipe(
-          Effect.timeoutOption("250 millis"),
+          Effect.timeoutOption('250 millis'),
           Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
           Effect.map(Option.getOrElse((): AcpError.AcpError => fallback)),
         );
@@ -596,23 +596,23 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
 
   const respondWithSuccess = (requestId: AcpError.AcpRequestId, value: unknown) =>
     offerOutgoing({
-      _tag: "Exit",
+      _tag: 'Exit',
       requestId,
       exit: {
-        _tag: "Success",
+        _tag: 'Success',
         value,
       },
     });
 
   const respondWithError = (requestId: AcpError.AcpRequestId, error: AcpError.AcpRequestError) =>
     offerOutgoing({
-      _tag: "Exit",
+      _tag: 'Exit',
       requestId,
       exit: {
-        _tag: "Failure",
+        _tag: 'Failure',
         cause: [
           {
-            _tag: "Fail",
+            _tag: 'Fail',
             error: error.toProtocolError(),
           },
         ],
@@ -650,7 +650,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
                     undefined,
                     {
                       method: message.tag,
-                      operation: "handle-extension-request",
+                      operation: 'handle-extension-request',
                       cause: Cause.squash(cause),
                     },
                   ),
@@ -668,7 +668,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
   const dropUndecodableNotification =
     (method: string, payload: unknown) => (cause: Schema.SchemaError) => {
       const error = AcpError.AcpProtocolParseError.fromSchemaError(
-        "decode-notification-payload",
+        'decode-notification-payload',
         method,
         cause,
       );
@@ -677,13 +677,13 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       const firstOfItsKind = !warnedDecodeFailures.has(key);
       warnedDecodeFailures.add(key);
       return logProtocol({
-        direction: "incoming",
-        stage: "decode_failed",
+        direction: 'incoming',
+        stage: 'decode_failed',
         payload: diagnostics,
       }).pipe(
         Effect.andThen(
           firstOfItsKind
-            ? Effect.logWarning("Dropped an ACP notification that failed to decode").pipe(
+            ? Effect.logWarning('Dropped an ACP notification that failed to decode').pipe(
                 Effect.annotateLogs(diagnostics),
               )
             : Effect.void,
@@ -697,7 +697,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     };
 
   const handleRequestEncoded = (message: RpcMessage.RequestEncoded, lineLength: number) => {
-    if (message.id === "") {
+    if (message.id === '') {
       if (message.tag === CLIENT_METHODS.session_update) {
         return decodeSessionUpdate(message.payload).pipe(
           Effect.matchEffect({
@@ -705,7 +705,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
             onSuccess: (params) =>
               dispatchNotification(
                 {
-                  _tag: "SessionUpdate",
+                  _tag: 'SessionUpdate',
                   method: CLIENT_METHODS.session_update,
                   params: options.transformSessionUpdate?.(params) ?? params,
                 },
@@ -716,19 +716,19 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       }
       if (
         message.tag === CLIENT_METHODS.elicitation_complete ||
-        message.tag === "session/elicitation/complete"
+        message.tag === 'session/elicitation/complete'
       ) {
         const method = message.tag;
         return decodeElicitationComplete(message.payload).pipe(
           Effect.matchEffect({
             onFailure: dropUndecodableNotification(method, message.payload),
             onSuccess: (params) =>
-              dispatchNotification({ _tag: "ElicitationComplete", method, params }, lineLength),
+              dispatchNotification({ _tag: 'ElicitationComplete', method, params }, lineLength),
           }),
         );
       }
       return dispatchNotification(
-        { _tag: "ExtNotification", method: message.tag, params: message.payload },
+        { _tag: 'ExtNotification', method: message.tag, params: message.payload },
         lineLength,
       );
     }
@@ -781,10 +781,10 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         if (!pendingRequest) {
           return forwardToRpcClient(message);
         }
-        if (message.exit._tag === "Success") {
+        if (message.exit._tag === 'Success') {
           return completeExtPendingSuccess(message.requestId, message.exit.value);
         }
-        const failure = message.exit.cause.find((entry) => entry._tag === "Fail");
+        const failure = message.exit.cause.find((entry) => entry._tag === 'Fail');
         if (failure && isProtocolError(failure.error)) {
           return completeExtPendingFailure(
             message.requestId,
@@ -811,11 +811,11 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     lineLength,
   }: AcpDecodedWireMessage): Effect.Effect<void, AcpError.AcpError> => {
     switch (message._tag) {
-      case "Request":
+      case 'Request':
         return handleRequestEncoded(message, lineLength);
-      case "Exit":
+      case 'Exit':
         return handleExitEncoded(message);
-      case "Chunk":
+      case 'Chunk':
         return Ref.get(extPending).pipe(
           Effect.flatMap((pending) => {
             const pendingRequest = pending.get(acpRequestIdentity(message.requestId));
@@ -830,14 +830,14 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
               : forwardToRpcClient(message);
           }),
         );
-      case "Defect":
-      case "ClientProtocolError":
-      case "Pong":
+      case 'Defect':
+      case 'ClientProtocolError':
+      case 'Pong':
         return Queue.offer(clientQueue, message).pipe(Effect.asVoid);
-      case "Ack":
-      case "Interrupt":
-      case "Ping":
-      case "Eof":
+      case 'Ack':
+      case 'Interrupt':
+      case 'Ping':
+      case 'Eof':
         return Queue.offer(serverQueue, message).pipe(Effect.asVoid);
     }
   };
@@ -846,9 +846,9 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     Stream.runForEach((data) =>
       (options.logIncoming
         ? logProtocol({
-            direction: "incoming",
-            stage: "raw",
-            payload: typeof data === "string" ? data : new TextDecoder().decode(data),
+            direction: 'incoming',
+            stage: 'raw',
+            payload: typeof data === 'string' ? data : new TextDecoder().decode(data),
           })
         : Effect.void
       ).pipe(
@@ -857,7 +857,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
             try: () => parser.decode(data),
             catch: (cause) =>
               new AcpError.AcpProtocolParseError({
-                operation: "decode-wire-message",
+                operation: 'decode-wire-message',
                 cause,
               }),
           }),
@@ -865,16 +865,16 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         Effect.tap((decoded) =>
           options.logIncoming
             ? logProtocol({
-                direction: "incoming",
-                stage: "decoded",
+                direction: 'incoming',
+                stage: 'decoded',
                 payload: decoded.map(({ message }) => message),
               })
             : Effect.void,
         ),
-        Effect.tapErrorTag("AcpProtocolParseError", (error) =>
+        Effect.tapErrorTag('AcpProtocolParseError', (error) =>
           logProtocol({
-            direction: "incoming",
-            stage: "decode_failed",
+            direction: 'incoming',
+            stage: 'decode_failed',
             payload: decodeFailureDiagnostics(error),
           }),
         ),
@@ -897,14 +897,13 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         const normalized: AcpError.AcpError = isAcpError(error)
           ? error
           : new AcpError.AcpTransportError({
-              operation: "read-input-stream",
+              operation: 'read-input-stream',
               cause: error,
             });
         return handleTermination(() => Effect.succeed(normalized));
       },
       // Stdout can close without the process exiting: then the end is the stream's.
-      onSuccess: () =>
-        handleTermination(() => exitedOr(new AcpError.AcpInputStreamEndedError({}))),
+      onSuccess: () => handleTermination(() => exitedOr(new AcpError.AcpInputStreamEndedError({}))),
     }),
     Effect.forkScoped,
   );
@@ -925,7 +924,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         Effect.forEach(
           acknowledgements[1],
           (acknowledgement) => Deferred.fail(acknowledgement, acknowledgements[0]),
-          { concurrency: "unbounded", discard: true },
+          { concurrency: 'unbounded', discard: true },
         ),
       ),
       Effect.andThen(Queue.fail(outgoing, error)),
@@ -945,7 +944,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         Effect.forEach(
           acknowledgements,
           (acknowledgement) => Deferred.succeed(acknowledgement, undefined),
-          { concurrency: "unbounded", discard: true },
+          { concurrency: 'unbounded', discard: true },
         ),
       ),
       Effect.asVoid,
@@ -971,8 +970,8 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         onFailure: (cause) => {
           const error = new AcpError.AcpTransportError({
             detail: Cause.hasInterruptsOnly(cause)
-              ? "The ACP output writer was interrupted while closing"
-              : "Failed to write an outgoing ACP message",
+              ? 'The ACP output writer was interrupted while closing'
+              : 'Failed to write an outgoing ACP message',
             cause,
           });
           return failOutgoingWrites(error).pipe(
@@ -991,8 +990,8 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
                 ? completeOutgoingWrites()
                 : (() => {
                     const error = new AcpError.AcpTransportError({
-                      detail: "ACP output writer ended before the protocol closed",
-                      cause: "Output writer ended",
+                      detail: 'ACP output writer ended before the protocol closed',
+                      cause: 'Output writer ended',
                     });
                     return failOutgoingWrites(error).pipe(
                       Effect.andThen(handleTermination(() => Effect.succeed(error))),
@@ -1028,7 +1027,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
           (error) =>
             new RpcClientError.RpcClientError({
               reason: new RpcClientError.RpcClientDefect({
-                message: "Failed to send ACP protocol message.",
+                message: 'Failed to send ACP protocol message.',
                 cause: error,
               }),
             }),
@@ -1051,14 +1050,14 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     send: Effect.fnUntraced(function* (_clientId, response) {
       return yield* offerOutgoing(response).pipe(
         Effect.tapError((error) =>
-          response._tag === "Exit" && options.onOutgoingResponseFailure !== undefined
+          response._tag === 'Exit' && options.onOutgoingResponseFailure !== undefined
             ? options.onOutgoingResponseFailure(acpRequestIdentity(response.requestId), error)
             : Effect.void,
         ),
         Effect.orDie,
       );
     }),
-    end: Effect.fn("RpcServer.Protocol.end")(function (_clientId) {
+    end: Effect.fn('RpcServer.Protocol.end')(function (_clientId) {
       return Ref.update(outgoingWriterState, (state) => ({ ...state, intentionalEnd: true })).pipe(
         Effect.andThen(Queue.end(outgoing)),
       );
@@ -1074,17 +1073,17 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
 
   // JSON-RPC notifications carry no `id`. Encoding a Request without `isNotification`
   // emits an `id`, which real agents (Grok CLI) parse as a malformed request and silently drop.
-  const sendNotification = Effect.fn("sendNotification")(function* (
+  const sendNotification = Effect.fn('sendNotification')(function* (
     method: string,
     payload: unknown,
   ) {
     yield* ensureActive;
     yield* logProtocol({
-      direction: "outgoing",
-      stage: "decoded",
-      payload: { _tag: "Notification", tag: method, payload },
+      direction: 'outgoing',
+      stage: 'decoded',
+      payload: { _tag: 'Notification', tag: method, payload },
     });
-    const exit = encodeJsonRpcNotification({ jsonrpc: "2.0", method, params: payload });
+    const exit = encodeJsonRpcNotification({ jsonrpc: '2.0', method, params: payload });
     if (Exit.isFailure(exit)) {
       return yield* AcpError.AcpProtocolParseError.fromEncodingError(
         method,
@@ -1093,7 +1092,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       );
     }
     const encoded = `${exit.value}\n`;
-    yield* logProtocol({ direction: "outgoing", stage: "raw", payload: encoded });
+    yield* logProtocol({ direction: 'outgoing', stage: 'raw', payload: encoded });
     yield* ensureActive;
     // FIFO queue admission preserves wire ordering against later requests
     // (a session/prompt sent after session/cancel cannot overtake it).
@@ -1101,7 +1100,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       Effect.mapError(
         (cause) =>
           new AcpError.AcpTransportError({
-            detail: "Failed to queue an outgoing ACP notification",
+            detail: 'Failed to queue an outgoing ACP notification',
             cause,
           }),
       ),
@@ -1109,14 +1108,14 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         (accepted) => accepted,
         () =>
           new AcpError.AcpTransportError({
-            detail: "The ACP output queue was closed before accepting a notification",
-            cause: "Output queue closed",
+            detail: 'The ACP output queue was closed before accepting a notification',
+            cause: 'Output queue closed',
           }),
       ),
     );
   });
 
-  const sendRequest = Effect.fn("sendRequest")(function* (method: string, payload: unknown) {
+  const sendRequest = Effect.fn('sendRequest')(function* (method: string, payload: unknown) {
     yield* ensureActive;
     const requestId = yield* Ref.modify(
       nextRequestId,
@@ -1127,7 +1126,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       new Map(pending).set(acpRequestIdentity(requestId), { deferred, method }),
     );
     yield* offerOutgoing({
-      _tag: "Request",
+      _tag: 'Request',
       id: requestId,
       tag: method,
       payload,

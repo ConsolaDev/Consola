@@ -1,47 +1,47 @@
 #!/usr/bin/env node
 
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { make as makeJsonSchemaGenerator } from "@effect/openapi-generator/JsonSchemaGenerator";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { make as makeJsonSchemaGenerator } from '@effect/openapi-generator/JsonSchemaGenerator';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Logger from 'effect/Logger';
+import * as Path from 'effect/Path';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import { Command, Flag } from 'effect/cli';
+import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http';
+import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 // The Agent Client Protocol releases this package is generated from: their
 // `schema.unstable.json` and `meta.unstable.json` assets, at
 // https://github.com/agentclientprotocol/agent-client-protocol/releases. The README
 // says how to move to a later one.
-const V2_SCHEMA_RELEASE = "schema-v2.0.0-alpha.3";
-const V1_SCHEMA_RELEASE = "schema-v1.21.0";
+const V2_SCHEMA_RELEASE = 'schema-v2.0.0-alpha.3';
+const V1_SCHEMA_RELEASE = 'schema-v1.21.0';
 
-type ReleaseAsset = "schema.unstable.json" | "meta.unstable.json";
+type ReleaseAsset = 'schema.unstable.json' | 'meta.unstable.json';
 
 // The sha256 of every asset the generator reads, as GitHub records it for the release (each
 // asset's `digest`). A release's assets can be replaced after it is published, so the generator
 // stops, naming the asset and both digests, when one no longer is what is recorded here.
 const RELEASE_ASSET_SHA256: Readonly<Record<string, Readonly<Record<ReleaseAsset, string>>>> = {
   [V2_SCHEMA_RELEASE]: {
-    "schema.unstable.json": "bbdf4ad0e4a07751860afbaf3de800a5c7f9f714f3621f8e667f232709dc497d",
-    "meta.unstable.json": "2c274308d2a773628bf6316b7f6c535cf87d2c1ceb495d02be9ee899dce0f0bc",
+    'schema.unstable.json': 'bbdf4ad0e4a07751860afbaf3de800a5c7f9f714f3621f8e667f232709dc497d',
+    'meta.unstable.json': '2c274308d2a773628bf6316b7f6c535cf87d2c1ceb495d02be9ee899dce0f0bc',
   },
   [V1_SCHEMA_RELEASE]: {
-    "schema.unstable.json": "7f77702b34e0a0558e77220e9007bf8ee161a976bb8ac5021aba1b7e7b2c5708",
-    "meta.unstable.json": "3026898232badf413624010d1343e20bef853e6705c62d6b56387cf9de6b0543",
+    'schema.unstable.json': '7f77702b34e0a0558e77220e9007bf8ee161a976bb8ac5021aba1b7e7b2c5708',
+    'meta.unstable.json': '3026898232badf413624010d1343e20bef853e6705c62d6b56387cf9de6b0543',
   },
 };
 
 // A download is tried three times, a second and then two apart, before the generator gives up.
-const DOWNLOAD_RETRY = { times: 2, schedule: Schedule.exponential("1 second") } as const;
+const DOWNLOAD_RETRY = { times: 2, schedule: Schedule.exponential('1 second') } as const;
 
 interface GenerateCommandError {
-  readonly _tag: "GenerateCommandError";
+  readonly _tag: 'GenerateCommandError';
   readonly message: string;
 }
 
@@ -77,27 +77,27 @@ const decodeMetaJson = Schema.decodeEffect(Schema.fromJsonString(MetaJsonSchema)
 
 // `generatedDir` is the package's `src/_generated`, or with `--check` a temporary folder
 // whose output is compared with it.
-const getGeneratedPaths = Effect.fn("getGeneratedPaths")(function* (generatedDir: string) {
+const getGeneratedPaths = Effect.fn('getGeneratedPaths')(function* (generatedDir: string) {
   const path = yield* Path.Path;
   return {
     generatedDir,
-    upstreamSchemaPath: path.join(generatedDir, "upstream-schema.json"),
-    upstreamMetaPath: path.join(generatedDir, "upstream-meta.json"),
-    upstreamV1SchemaPath: path.join(generatedDir, "upstream-schema-v1.json"),
-    upstreamV1MetaPath: path.join(generatedDir, "upstream-meta-v1.json"),
-    schemaOutputPath: path.join(generatedDir, "schema.gen.ts"),
-    v1SchemaOutputPath: path.join(generatedDir, "schema-v1.gen.ts"),
-    metaOutputPath: path.join(generatedDir, "meta.gen.ts"),
+    upstreamSchemaPath: path.join(generatedDir, 'upstream-schema.json'),
+    upstreamMetaPath: path.join(generatedDir, 'upstream-meta.json'),
+    upstreamV1SchemaPath: path.join(generatedDir, 'upstream-schema-v1.json'),
+    upstreamV1MetaPath: path.join(generatedDir, 'upstream-meta-v1.json'),
+    schemaOutputPath: path.join(generatedDir, 'schema.gen.ts'),
+    v1SchemaOutputPath: path.join(generatedDir, 'schema-v1.gen.ts'),
+    metaOutputPath: path.join(generatedDir, 'meta.gen.ts'),
   } satisfies GeneratedPaths;
 });
 
-const ensureGeneratedDir = Effect.fn("ensureGeneratedDir")(function* (generatedDir: string) {
+const ensureGeneratedDir = Effect.fn('ensureGeneratedDir')(function* (generatedDir: string) {
   const fs = yield* FileSystem.FileSystem;
 
   yield* fs.makeDirectory(generatedDir, { recursive: true });
 });
 
-const downloadFile = Effect.fn("downloadFile")(function* (url: string, outputPath: string) {
+const downloadFile = Effect.fn('downloadFile')(function* (url: string, outputPath: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -109,7 +109,7 @@ const downloadFile = Effect.fn("downloadFile")(function* (url: string, outputPat
     Effect.retry(DOWNLOAD_RETRY),
     Effect.mapError(
       (cause): GenerateCommandError => ({
-        _tag: "GenerateCommandError",
+        _tag: 'GenerateCommandError',
         message: `Could not download ${url} after three tries (${cause.message}). The generator reads the release from GitHub: check the network, then run it again.`,
       }),
     ),
@@ -118,7 +118,7 @@ const downloadFile = Effect.fn("downloadFile")(function* (url: string, outputPat
   yield* fs.writeFile(outputPath, new Uint8Array(bytes));
 });
 
-const downloadSchemas = Effect.fn("downloadSchemas")(function* (
+const downloadSchemas = Effect.fn('downloadSchemas')(function* (
   tag: string,
   paths: { readonly schema: string; readonly meta: string },
 ) {
@@ -139,15 +139,15 @@ const downloadSchemas = Effect.fn("downloadSchemas")(function* (
 });
 
 const sha256Hex = (bytes: Uint8Array) =>
-  Effect.promise(() => globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes))).pipe(
+  Effect.promise(() => globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes))).pipe(
     Effect.map((digest) =>
-      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''),
     ),
   );
 
 // Reads a release asset the generator downloaded (or, with `--skip-download`, one put in its
 // place), and fails unless its sha256 is the one recorded for it.
-const readReleaseAsset = Effect.fn("readReleaseAsset")(function* (
+const readReleaseAsset = Effect.fn('readReleaseAsset')(function* (
   filePath: string,
   release: string,
   asset: ReleaseAsset,
@@ -158,7 +158,7 @@ const readReleaseAsset = Effect.fn("readReleaseAsset")(function* (
   const actual = yield* sha256Hex(bytes);
   if (expected !== actual) {
     return yield* Effect.fail<GenerateCommandError>({
-      _tag: "GenerateCommandError",
+      _tag: 'GenerateCommandError',
       message:
         expected === undefined
           ? `No sha256 is recorded for ${asset} of ${release} (it is ${actual}). Check the release, then record it in RELEASE_ASSET_SHA256 in scripts/generate.ts.`
@@ -168,7 +168,7 @@ const readReleaseAsset = Effect.fn("readReleaseAsset")(function* (
   return new TextDecoder().decode(bytes);
 });
 
-const writeGeneratedFiles = Effect.fn("writeGeneratedFiles")(function* (
+const writeGeneratedFiles = Effect.fn('writeGeneratedFiles')(function* (
   { metaOutputPath, schemaOutputPath, v1SchemaOutputPath }: GeneratedPaths,
   schemaOutput: string,
   v1SchemaOutput: string,
@@ -185,19 +185,19 @@ function collectSchemaEntries(
   chunk: string,
 ): ReadonlyArray<{ readonly name: string; readonly code: string }> {
   const lines = chunk
-    .split("\n")
+    .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("//"));
+    .filter((line) => line.length > 0 && !line.startsWith('//'));
   const entries: Array<{ name: string; code: string }> = [];
 
   for (let index = 0; index < lines.length; index += 1) {
     const typeLine = lines[index];
-    if (!typeLine?.startsWith("export type ")) {
+    if (!typeLine?.startsWith('export type ')) {
       continue;
     }
 
     const constLine = lines[index + 1];
-    if (!constLine?.startsWith("export const ")) {
+    if (!constLine?.startsWith('export const ')) {
       throw new Error(`Malformed generator output near: ${typeLine}`);
     }
 
@@ -221,7 +221,7 @@ function isJsonArray(value: Schema.Json | undefined): value is ReadonlyArray<Sch
 }
 
 // Keywords whose values are literal JSON data, not schemas.
-const DATA_KEYWORDS = new Set(["const", "default", "enum", "examples"]);
+const DATA_KEYWORDS = new Set(['const', 'default', 'enum', 'examples']);
 
 // Applies `transform` to every subschema of a schema object. `properties` maps names to
 // schemas, so its keys stay property names: ACP has properties named `anyOf`, `oneOf`, and
@@ -234,9 +234,9 @@ function mapSubschemas(
     Object.entries(value).map(([key, child]) => {
       if (DATA_KEYWORDS.has(key)) return [key, child];
       if (
-        key === "properties" &&
+        key === 'properties' &&
         child !== null &&
-        typeof child === "object" &&
+        typeof child === 'object' &&
         !isJsonArray(child)
       ) {
         return [
@@ -255,7 +255,7 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
   if (isJsonArray(value)) {
     return value.map(normalizeSchemaKeywords);
   }
-  if (value === null || typeof value !== "object") {
+  if (value === null || typeof value !== 'object') {
     return value;
   }
 
@@ -267,29 +267,29 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
     const exclusion = normalizedObject.not;
     if (
       exclusion === null ||
-      typeof exclusion !== "object" ||
+      typeof exclusion !== 'object' ||
       isJsonArray(exclusion) ||
       !isJsonArray(exclusion.anyOf)
     ) {
-      throw new Error("Unsupported ACP schema exclusion");
+      throw new Error('Unsupported ACP schema exclusion');
     }
     const excluded = exclusion.anyOf.map((variant) => {
-      if (variant === null || typeof variant !== "object" || isJsonArray(variant))
-        throw new Error("Invalid ACP excluded variant");
+      if (variant === null || typeof variant !== 'object' || isJsonArray(variant))
+        throw new Error('Invalid ACP excluded variant');
       const properties = variant.properties;
-      if (properties === null || typeof properties !== "object" || isJsonArray(properties))
-        throw new Error("Invalid ACP excluded properties");
+      if (properties === null || typeof properties !== 'object' || isJsonArray(properties))
+        throw new Error('Invalid ACP excluded properties');
       const entries = Object.entries(properties);
       const entry = entries[0];
-      if (entries.length !== 1 || entry === undefined) throw new Error("Invalid ACP discriminator");
+      if (entries.length !== 1 || entry === undefined) throw new Error('Invalid ACP discriminator');
       const [key, schema] = entry;
       if (
         schema === null ||
-        typeof schema !== "object" ||
+        typeof schema !== 'object' ||
         isJsonArray(schema) ||
-        typeof schema.const !== "string"
+        typeof schema.const !== 'string'
       )
-        throw new Error("Invalid ACP discriminator value");
+        throw new Error('Invalid ACP discriminator value');
       return { key, value: schema.const };
     });
     const discriminator = excluded[0]?.key;
@@ -298,52 +298,52 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
       discriminator === undefined ||
       excluded.some((entry) => entry.key !== discriminator) ||
       properties === null ||
-      typeof properties !== "object" ||
+      typeof properties !== 'object' ||
       isJsonArray(properties)
     )
-      throw new Error("Unsupported ACP discriminator exclusion");
+      throw new Error('Unsupported ACP discriminator exclusion');
     const property = properties[discriminator];
-    if (property === null || typeof property !== "object" || isJsonArray(property))
-      throw new Error("Missing ACP discriminator property");
+    if (property === null || typeof property !== 'object' || isJsonArray(property))
+      throw new Error('Missing ACP discriminator property');
     normalizedObject.properties = {
       ...properties,
       [discriminator]: {
         ...property,
-        pattern: `^(?!(?:${excluded.map(({ value }) => RegExp.escape(value)).join("|")})$)[\\s\\S]*$`,
+        pattern: `^(?!(?:${excluded.map(({ value }) => RegExp.escape(value)).join('|')})$)[\\s\\S]*$`,
       },
     };
     delete normalizedObject.not;
   }
   if (normalizedObject.unevaluatedProperties !== undefined) {
     if (normalizedObject.unevaluatedProperties !== true)
-      throw new Error("Unsupported ACP unevaluated properties constraint");
+      throw new Error('Unsupported ACP unevaluated properties constraint');
     normalizedObject.additionalProperties = true;
     delete normalizedObject.unevaluatedProperties;
   }
   if (isJsonArray(normalizedObject.oneOf)) {
     const discriminator = normalizedObject.discriminator;
     const propertyName =
-      discriminator !== null && typeof discriminator === "object" && !isJsonArray(discriminator)
+      discriminator !== null && typeof discriminator === 'object' && !isJsonArray(discriminator)
         ? discriminator.propertyName
         : undefined;
     const values = normalizedObject.oneOf.map((entry) => {
-      if (entry === null || typeof entry !== "object" || isJsonArray(entry)) return undefined;
-      if (typeof entry.const === "string") return entry.const;
+      if (entry === null || typeof entry !== 'object' || isJsonArray(entry)) return undefined;
+      if (typeof entry.const === 'string') return entry.const;
       const properties = entry.properties;
       if (
-        typeof propertyName !== "string" ||
+        typeof propertyName !== 'string' ||
         properties === null ||
-        typeof properties !== "object" ||
+        typeof properties !== 'object' ||
         isJsonArray(properties)
       )
         return undefined;
       const property = properties[propertyName];
-      return property !== null && typeof property === "object" && !isJsonArray(property)
+      return property !== null && typeof property === 'object' && !isJsonArray(property)
         ? property.const
         : undefined;
     });
     if (
-      values.every((entry) => typeof entry === "string") &&
+      values.every((entry) => typeof entry === 'string') &&
       new Set(values).size === values.length
     ) {
       normalizedObject.anyOf = normalizedObject.oneOf;
@@ -356,12 +356,12 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
     return normalizedObject;
   }
 
-  const normalizedTypes = typeValue.filter((entry): entry is string => typeof entry === "string");
-  if (normalizedTypes.length !== typeValue.length || !normalizedTypes.includes("null")) {
+  const normalizedTypes = typeValue.filter((entry): entry is string => typeof entry === 'string');
+  if (normalizedTypes.length !== typeValue.length || !normalizedTypes.includes('null')) {
     return normalizedObject;
   }
 
-  const nonNullTypes = normalizedTypes.filter((entry) => entry !== "null");
+  const nonNullTypes = normalizedTypes.filter((entry) => entry !== 'null');
   if (nonNullTypes.length !== 1) {
     return normalizedObject;
   }
@@ -369,7 +369,7 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
 
   const nextObject: Record<string, Schema.Json> = {};
   for (const [key, child] of Object.entries(normalizedObject)) {
-    if (key !== "type") {
+    if (key !== 'type') {
       nextObject[key] = child;
     }
   }
@@ -380,14 +380,14 @@ function normalizeSchemaKeywords(value: Schema.Json): Schema.Json {
         ...nextObject,
         type: nonNullType,
       },
-      { type: "null" },
+      { type: 'null' },
     ],
   };
 }
 
 const isAnnotationKeyword = (key: string): boolean =>
-  ["description", "title", "$comment", "default", "examples", "discriminator"].includes(key) ||
-  key.startsWith("x-");
+  ['description', 'title', '$comment', 'default', 'examples', 'discriminator'].includes(key) ||
+  key.startsWith('x-');
 
 // Distribute object intersections over unions before handing schemas to Effect.
 // ACP uses sibling `properties`/`anyOf` and `allOf` references for elicitation scopes.
@@ -396,24 +396,24 @@ function flattenCompositions(
   definitions: Readonly<Record<string, Schema.Json>>,
 ): Schema.Json {
   if (isJsonArray(value)) return value.map((child) => flattenCompositions(child, definitions));
-  if (value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== 'object') return value;
   const normalized = mapSubschemas(value, (child) => flattenCompositions(child, definitions));
   const { allOf, anyOf, ...base } = normalized;
   const merge = (left: Schema.Json, right: Schema.Json): Schema.Json => {
     if (
       left === null ||
-      typeof left !== "object" ||
+      typeof left !== 'object' ||
       isJsonArray(left) ||
       right === null ||
-      typeof right !== "object" ||
+      typeof right !== 'object' ||
       isJsonArray(right)
     )
-      throw new Error("Unsupported ACP schema intersection");
-    if (typeof right.$ref === "string") {
+      throw new Error('Unsupported ACP schema intersection');
+    if (typeof right.$ref === 'string') {
       // Keep references when the sibling only describes the referenced schema.
       // Inlining these repeats entire protocol unions in every request schema.
       if (Object.keys(left).every(isAnnotationKeyword)) return { ...right, ...left };
-      const target = definitions[right.$ref.replace("#/$defs/", "")];
+      const target = definitions[right.$ref.replace('#/$defs/', '')];
       if (target === undefined) throw new Error(`Missing ACP definition ${right.$ref}`);
       return merge(left, flattenCompositions(normalizeSchemaKeywords(target), definitions));
     }
@@ -421,7 +421,7 @@ function flattenCompositions(
     if (isJsonArray(right.anyOf))
       return { anyOf: right.anyOf.map((branch) => merge(left, branch)) };
     for (const key of Object.keys(left)) {
-      if (key === "properties" || key === "required" || isAnnotationKeyword(key)) continue;
+      if (key === 'properties' || key === 'required' || isAnnotationKeyword(key)) continue;
       if (right[key] !== undefined && JSON.stringify(left[key]) !== JSON.stringify(right[key])) {
         throw new Error(`Unsupported conflicting ACP schema constraint: ${key}`);
       }
@@ -430,9 +430,9 @@ function flattenCompositions(
     if (
       left.properties &&
       right.properties &&
-      typeof left.properties === "object" &&
+      typeof left.properties === 'object' &&
       !isJsonArray(left.properties) &&
-      typeof right.properties === "object" &&
+      typeof right.properties === 'object' &&
       !isJsonArray(right.properties)
     ) {
       for (const key of Object.keys(left.properties)) {
@@ -486,7 +486,7 @@ function generateSchemaOutput(
   // as the generator did before 4.1.6 opened them (every struct would otherwise carry an
   // index signature of JSON values).
   const generated = generator
-    .generate("openapi-3.1", normalizedDefinitions as never, false, {
+    .generate('openapi-3.1', normalizedDefinitions as never, false, {
       includeSchemas: sortedEntries.map(([name]) => name),
       closeObjects: true,
     })
@@ -501,26 +501,26 @@ function generateSchemaOutput(
 
   return {
     output: [
-      "// This file is generated by the @consola/acp-protocol package. Do not edit manually.",
+      '// This file is generated by the @consola/acp-protocol package. Do not edit manually.',
       `// Current ACP schema release: ${release}`,
-      "",
+      '',
       'import * as Schema from "effect/Schema";',
-      "",
-      [...generatedEntries.values()].join("\n\n"),
-      "",
-    ].join("\n"),
+      '',
+      [...generatedEntries.values()].join('\n\n'),
+      '',
+    ].join('\n'),
     count: generatedEntries.size,
   };
 }
 
-const formatGenerated = Effect.fn("formatGenerated")(function* (generatedDir: string) {
+const formatGenerated = Effect.fn('formatGenerated')(function* (generatedDir: string) {
   yield* Effect.service(ChildProcessSpawner.ChildProcessSpawner).pipe(
     Effect.flatMap((spawner) =>
       spawner.spawn(
-        ChildProcess.make("pnpm", ["exec", "vp", "fmt", generatedDir], {
-          stdin: "ignore",
-          stdout: "inherit",
-          stderr: "inherit",
+        ChildProcess.make('pnpm', ['exec', 'vp', 'fmt', generatedDir], {
+          stdin: 'ignore',
+          stdout: 'inherit',
+          stderr: 'inherit',
         }),
       ),
     ),
@@ -529,7 +529,7 @@ const formatGenerated = Effect.fn("formatGenerated")(function* (generatedDir: st
       code === 0
         ? Effect.void
         : Effect.fail<GenerateCommandError>({
-            _tag: "GenerateCommandError",
+            _tag: 'GenerateCommandError',
             message: `oxfmt failed with exit code ${code}`,
           }),
     ),
@@ -537,7 +537,7 @@ const formatGenerated = Effect.fn("formatGenerated")(function* (generatedDir: st
 });
 
 // Fails, naming each file, unless what was generated into `fresh` is what is committed.
-const compareWithCommitted = Effect.fn("compareWithCommitted")(function* (
+const compareWithCommitted = Effect.fn('compareWithCommitted')(function* (
   fresh: GeneratedPaths,
   committed: GeneratedPaths,
 ) {
@@ -558,14 +558,14 @@ const compareWithCommitted = Effect.fn("compareWithCommitted")(function* (
   }
   if (differing.length > 0) {
     return yield* Effect.fail<GenerateCommandError>({
-      _tag: "GenerateCommandError",
-      message: `src/_generated does not match ${V2_SCHEMA_RELEASE} and ${V1_SCHEMA_RELEASE}: ${differing.join(", ")} ${differing.length === 1 ? "differs" : "differ"}. Run \`pnpm --filter @consola/acp-protocol generate\`.`,
+      _tag: 'GenerateCommandError',
+      message: `src/_generated does not match ${V2_SCHEMA_RELEASE} and ${V1_SCHEMA_RELEASE}: ${differing.join(', ')} ${differing.length === 1 ? 'differs' : 'differ'}. Run \`pnpm --filter @consola/acp-protocol generate\`.`,
     });
   }
   yield* Effect.log(`src/_generated matches ${V2_SCHEMA_RELEASE} and ${V1_SCHEMA_RELEASE}`);
 });
 
-const generateSchemas = Effect.fn("generateSchemas")(function* (options: {
+const generateSchemas = Effect.fn('generateSchemas')(function* (options: {
   readonly skipDownload: boolean;
   readonly check: boolean;
 }) {
@@ -573,16 +573,16 @@ const generateSchemas = Effect.fn("generateSchemas")(function* (options: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const committed = yield* getGeneratedPaths(
-    path.join(import.meta.dirname, "..", "src", "_generated"),
+    path.join(import.meta.dirname, '..', 'src', '_generated'),
   );
   if (check && skipDownload) {
     return yield* Effect.fail<GenerateCommandError>({
-      _tag: "GenerateCommandError",
-      message: "--check downloads the releases it compares with; it cannot skip the download.",
+      _tag: 'GenerateCommandError',
+      message: '--check downloads the releases it compares with; it cannot skip the download.',
     });
   }
   const paths = check
-    ? yield* getGeneratedPaths(yield* fs.makeTempDirectoryScoped({ prefix: "acp-protocol-" }))
+    ? yield* getGeneratedPaths(yield* fs.makeTempDirectoryScoped({ prefix: 'acp-protocol-' }))
     : committed;
   const { upstreamMetaPath, upstreamSchemaPath, upstreamV1MetaPath, upstreamV1SchemaPath } = paths;
 
@@ -610,39 +610,39 @@ const generateSchemas = Effect.fn("generateSchemas")(function* (options: {
   const upstreamSchema = yield* readReleaseAsset(
     upstreamSchemaPath,
     V2_SCHEMA_RELEASE,
-    "schema.unstable.json",
+    'schema.unstable.json',
   ).pipe(Effect.flatMap(decodeUpstreamSchema));
   const upstreamV1Schema = yield* readReleaseAsset(
     upstreamV1SchemaPath,
     V1_SCHEMA_RELEASE,
-    "schema.unstable.json",
+    'schema.unstable.json',
   ).pipe(Effect.flatMap(decodeUpstreamSchema));
   const upstreamMeta = yield* readReleaseAsset(
     upstreamMetaPath,
     V2_SCHEMA_RELEASE,
-    "meta.unstable.json",
+    'meta.unstable.json',
   ).pipe(Effect.flatMap(decodeMetaJson));
   // v1's method names are rpc.ts's own (V1_AGENT_METHODS, V1_CLIENT_METHODS); its meta is
   // only checked, so every asset the generator downloads is one it vouches for.
-  yield* readReleaseAsset(upstreamV1MetaPath, V1_SCHEMA_RELEASE, "meta.unstable.json");
+  yield* readReleaseAsset(upstreamV1MetaPath, V1_SCHEMA_RELEASE, 'meta.unstable.json');
   const v2Schema = generateSchemaOutput(upstreamSchema, V2_SCHEMA_RELEASE);
   const v1Schema = generateSchemaOutput(upstreamV1Schema, V1_SCHEMA_RELEASE);
 
   const prelude = [
     `// This file is generated by the @consola/acp-protocol package. Do not edit manually.`,
     `// Current ACP schema release: ${V2_SCHEMA_RELEASE}`,
-    "",
+    '',
   ];
 
   const metaOutput = [
     ...prelude,
     `export const AGENT_METHODS = ${yield* encodeAgentMethods(upstreamMeta.agentMethods)} as const;`,
-    "",
+    '',
     `export const CLIENT_METHODS = ${yield* encodeClientMethods(upstreamMeta.clientMethods)} as const;`,
-    "",
+    '',
     `export const PROTOCOL_VERSION = ${yield* encodeVersion(upstreamMeta.version)} as const;`,
-    "",
-  ].join("\n");
+    '',
+  ].join('\n');
 
   yield* writeGeneratedFiles(paths, v2Schema.output, v1Schema.output, metaOutput);
   yield* Effect.log(
@@ -654,15 +654,15 @@ const generateSchemas = Effect.fn("generateSchemas")(function* (options: {
 });
 
 const generateCommand = Command.make(
-  "generate",
+  'generate',
   {
-    skipDownload: Flag.Boolean("skip-download").pipe(Flag.withDefault(false)),
-    check: Flag.Boolean("check").pipe(Flag.withDefault(false)),
+    skipDownload: Flag.Boolean('skip-download').pipe(Flag.withDefault(false)),
+    check: Flag.Boolean('check').pipe(Flag.withDefault(false)),
   },
   ({ skipDownload, check }) => generateSchemas({ skipDownload, check }),
 ).pipe(
   Command.withDescription(
-    "Generate Effect ACP schemas from the pinned ACP release assets, or with --check compare them with src/_generated.",
+    'Generate Effect ACP schemas from the pinned ACP release assets, or with --check compare them with src/_generated.',
   ),
 );
 
@@ -672,7 +672,7 @@ const layerRuntime = Layer.mergeAll(
   FetchHttpClient.layer,
 );
 
-Command.run(generateCommand, { version: "0.0.0" }).pipe(
+Command.run(generateCommand, { version: '0.0.0' }).pipe(
   Effect.scoped,
   Effect.provide(layerRuntime),
   NodeRuntime.runMain,

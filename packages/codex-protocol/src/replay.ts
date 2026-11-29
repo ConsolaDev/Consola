@@ -1,41 +1,41 @@
-import { pipe } from "effect/Function";
-import * as Cause from "effect/Cause";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
-import * as Stdio from "effect/Stdio";
-import * as Stream from "effect/Stream";
+import { pipe } from 'effect/Function';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Sink from 'effect/Sink';
+import * as Stdio from 'effect/Stdio';
+import * as Stream from 'effect/Stream';
 
-import * as CodexClient from "./client.ts";
-import * as CodexError from "./errors.ts";
+import * as CodexClient from './client.ts';
+import * as CodexError from './errors.ts';
 
 export const CodexAppServerReplayEntry = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("expect_outbound"),
+    type: Schema.Literal('expect_outbound'),
     label: Schema.optional(Schema.String),
     frame: Schema.Unknown,
   }),
   Schema.Struct({
-    type: Schema.Literal("emit_inbound"),
+    type: Schema.Literal('emit_inbound'),
     label: Schema.optional(Schema.String),
     frame: Schema.Unknown,
     afterMs: Schema.optional(Schema.Number),
   }),
   Schema.Struct({
-    type: Schema.Literal("runtime_exit"),
-    status: Schema.Literals(["success", "error", "cancelled"]),
+    type: Schema.Literal('runtime_exit'),
+    status: Schema.Literals(['success', 'error', 'cancelled']),
     error: Schema.optional(Schema.Unknown),
   }),
 ]);
 export type CodexAppServerReplayEntry = typeof CodexAppServerReplayEntry.Type;
 
 export const CodexAppServerReplayTranscript = Schema.Struct({
-  provider: Schema.Literal("codex"),
-  protocol: Schema.Literal("codex.app-server"),
+  provider: Schema.Literal('codex'),
+  protocol: Schema.Literal('codex.app-server'),
   version: Schema.String,
   scenario: Schema.String,
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -45,7 +45,7 @@ export type CodexAppServerReplayTranscript = typeof CodexAppServerReplayTranscri
 const decodeOutboundJsonFrame = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 export class CodexAppServerReplayJsonParseError extends Schema.TaggedError<CodexAppServerReplayJsonParseError>()(
-  "CodexAppServerReplayJsonParseError",
+  'CodexAppServerReplayJsonParseError',
   {
     scenario: Schema.String,
     line: Schema.String,
@@ -58,7 +58,7 @@ export class CodexAppServerReplayJsonParseError extends Schema.TaggedError<Codex
 }
 
 export class CodexAppServerReplayExhaustedError extends Schema.TaggedError<CodexAppServerReplayExhaustedError>()(
-  "CodexAppServerReplayExhaustedError",
+  'CodexAppServerReplayExhaustedError',
   {
     scenario: Schema.String,
     cursor: Schema.Number,
@@ -71,7 +71,7 @@ export class CodexAppServerReplayExhaustedError extends Schema.TaggedError<Codex
 }
 
 export class CodexAppServerReplayUnexpectedOutboundError extends Schema.TaggedError<CodexAppServerReplayUnexpectedOutboundError>()(
-  "CodexAppServerReplayUnexpectedOutboundError",
+  'CodexAppServerReplayUnexpectedOutboundError',
   {
     scenario: Schema.String,
     cursor: Schema.Number,
@@ -85,7 +85,7 @@ export class CodexAppServerReplayUnexpectedOutboundError extends Schema.TaggedEr
 }
 
 export class CodexAppServerReplayFrameMismatchError extends Schema.TaggedError<CodexAppServerReplayFrameMismatchError>()(
-  "CodexAppServerReplayFrameMismatchError",
+  'CodexAppServerReplayFrameMismatchError',
   {
     scenario: Schema.String,
     cursor: Schema.Number,
@@ -100,11 +100,11 @@ export class CodexAppServerReplayFrameMismatchError extends Schema.TaggedError<C
 }
 
 export class CodexAppServerReplayRuntimeExitError extends Schema.TaggedError<CodexAppServerReplayRuntimeExitError>()(
-  "CodexAppServerReplayRuntimeExitError",
+  'CodexAppServerReplayRuntimeExitError',
   {
     scenario: Schema.String,
     cursor: Schema.Number,
-    status: Schema.Literals(["error", "cancelled"]),
+    status: Schema.Literals(['error', 'cancelled']),
     error: Schema.optional(Schema.Unknown),
   },
 ) {
@@ -131,7 +131,7 @@ export interface CodexAppServerReplayDriver {
   readonly transcript: CodexAppServerReplayTranscript;
   readonly state: Ref.Ref<CodexAppServerReplayState>;
   readonly beforeEmitInbound?: (
-    entry: Extract<CodexAppServerReplayEntry, { readonly type: "emit_inbound" }>,
+    entry: Extract<CodexAppServerReplayEntry, { readonly type: 'emit_inbound' }>,
   ) => Effect.Effect<void>;
 }
 
@@ -139,25 +139,25 @@ const encoder = new TextEncoder();
 
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
+    return `[${value.map(stableStringify).join(',')}]`;
   }
-  if (typeof value === "object" && value !== null) {
+  if (typeof value === 'object' && value !== null) {
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record)
       .toSorted()
       .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-      .join(",")}}`;
+      .join(',')}}`;
   }
   return JSON.stringify(value);
 }
 
 function normalizeContextHandoffText(value: string): string {
-  if (!value.startsWith("Context handoff (")) {
+  if (!value.startsWith('Context handoff (')) {
     return value;
   }
-  const userMessageMarker = "\n\nUser message:\n";
+  const userMessageMarker = '\n\nUser message:\n';
   const userMessageIndex = value.indexOf(userMessageMarker);
-  const headerEndIndex = value.indexOf(":\n");
+  const headerEndIndex = value.indexOf(':\n');
   if (headerEndIndex === -1 || userMessageIndex === -1 || headerEndIndex >= userMessageIndex) {
     return value;
   }
@@ -165,10 +165,10 @@ function normalizeContextHandoffText(value: string): string {
 }
 
 function normalizeReplayFrame(value: unknown): unknown {
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     return normalizeContextHandoffText(value);
   }
-  if (typeof value !== "object" || value === null) {
+  if (typeof value !== 'object' || value === null) {
     return value;
   }
   if (Array.isArray(value)) {
@@ -181,31 +181,31 @@ function normalizeReplayFrame(value: unknown): unknown {
   );
 
   if (
-    normalized.method === "initialize" &&
-    typeof normalized.params === "object" &&
+    normalized.method === 'initialize' &&
+    typeof normalized.params === 'object' &&
     normalized.params !== null
   ) {
     const params = normalized.params as Record<string, unknown>;
-    if (typeof params.clientInfo === "object" && params.clientInfo !== null) {
+    if (typeof params.clientInfo === 'object' && params.clientInfo !== null) {
       normalized.params = {
         ...params,
         clientInfo: {
           ...(params.clientInfo as Record<string, unknown>),
-          version: "<ignored>",
+          version: '<ignored>',
         },
       };
     }
   }
 
   if (
-    normalized.method === "turn/start" &&
-    typeof normalized.params === "object" &&
+    normalized.method === 'turn/start' &&
+    typeof normalized.params === 'object' &&
     normalized.params !== null
   ) {
     const params = { ...(normalized.params as Record<string, unknown>) };
     // Older recordings used `never` for full access, before MCP prompts were kept interactive.
     if (
-      params.approvalPolicy === "never" ||
+      params.approvalPolicy === 'never' ||
       stableStringify(params.approvalPolicy) ===
         stableStringify({
           granular: {
@@ -220,20 +220,20 @@ function normalizeReplayFrame(value: unknown): unknown {
       delete params.approvalPolicy;
     }
     if (
-      typeof params.sandboxPolicy === "object" &&
+      typeof params.sandboxPolicy === 'object' &&
       params.sandboxPolicy !== null &&
-      (params.sandboxPolicy as Record<string, unknown>).type === "dangerFullAccess"
+      (params.sandboxPolicy as Record<string, unknown>).type === 'dangerFullAccess'
     ) {
       delete params.sandboxPolicy;
     }
-    if (typeof params.collaborationMode === "object" && params.collaborationMode !== null) {
+    if (typeof params.collaborationMode === 'object' && params.collaborationMode !== null) {
       const collaborationMode = {
         ...(params.collaborationMode as Record<string, unknown>),
       };
-      if (typeof collaborationMode.settings === "object" && collaborationMode.settings !== null) {
+      if (typeof collaborationMode.settings === 'object' && collaborationMode.settings !== null) {
         collaborationMode.settings = {
           ...(collaborationMode.settings as Record<string, unknown>),
-          developer_instructions: "<ignored>",
+          developer_instructions: '<ignored>',
         };
       }
       params.collaborationMode = collaborationMode;
@@ -246,7 +246,7 @@ function normalizeReplayFrame(value: unknown): unknown {
 
 function recorderThreadConfigKeys(transcript: CodexAppServerReplayTranscript): ReadonlySet<string> {
   const keys = transcript.metadata?.recorderThreadConfigKeys;
-  return new Set(Array.isArray(keys) ? keys.filter((key) => typeof key === "string") : []);
+  return new Set(Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : []);
 }
 
 /**
@@ -256,33 +256,33 @@ function recorderThreadConfigKeys(transcript: CodexAppServerReplayTranscript): R
  * request carries the same `cwd`.
  */
 function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<string>): unknown {
-  if (typeof frame !== "object" || frame === null) return frame;
+  if (typeof frame !== 'object' || frame === null) return frame;
   const record = frame as Record<string, unknown>;
   if (
-    record.method === "config/read" &&
-    typeof record.params === "object" &&
+    record.method === 'config/read' &&
+    typeof record.params === 'object' &&
     record.params !== null
   ) {
     const { cwd: _cwd, ...params } = record.params as Record<string, unknown>;
     return { ...record, params };
   }
   if (
-    (record.method !== "thread/start" &&
-      record.method !== "thread/resume" &&
-      record.method !== "thread/fork") ||
-    typeof record.params !== "object" ||
+    (record.method !== 'thread/start' &&
+      record.method !== 'thread/resume' &&
+      record.method !== 'thread/fork') ||
+    typeof record.params !== 'object' ||
     record.params === null
   ) {
     return frame;
   }
   const { cwd: _cwd, model: _model, config, ...params } = record.params as Record<string, unknown>;
-  if (typeof config !== "object" || config === null) return { ...record, params };
+  if (typeof config !== 'object' || config === null) return { ...record, params };
   const owned = Object.fromEntries(
     Object.entries(config as Record<string, unknown>).filter(
       ([key]) =>
-        key !== "mcp_servers" &&
-        !key.startsWith("mcp_servers.") &&
-        key !== "shell_environment_policy.set.CONSOLA_THREAD_ID",
+        key !== 'mcp_servers' &&
+        !key.startsWith('mcp_servers.') &&
+        key !== 'shell_environment_policy.set.CONSOLA_THREAD_ID',
     ),
   );
   for (const key of ignoredConfigKeys) delete owned[key];
@@ -307,7 +307,7 @@ function normalizeLegacyInboundFrame(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(normalizeLegacyInboundFrame);
   }
-  if (typeof value !== "object" || value === null) {
+  if (typeof value !== 'object' || value === null) {
     return value;
   }
   const record = value as Record<string, unknown>;
@@ -315,31 +315,31 @@ function normalizeLegacyInboundFrame(value: unknown): unknown {
     Object.entries(record).map(([key, entry]) => [key, normalizeLegacyInboundFrame(entry)]),
   );
   if (
-    typeof normalized.id === "string" &&
-    "modelProvider" in normalized &&
-    "status" in normalized
+    typeof normalized.id === 'string' &&
+    'modelProvider' in normalized &&
+    'status' in normalized
   ) {
     if (normalized.sessionId === undefined) normalized.sessionId = normalized.id;
     if (normalized.projectId === undefined) normalized.projectId = null;
   }
   if (
-    (normalized.method === "item/started" || normalized.method === "item/completed") &&
-    typeof normalized.params === "object" &&
+    (normalized.method === 'item/started' || normalized.method === 'item/completed') &&
+    typeof normalized.params === 'object' &&
     normalized.params !== null
   ) {
     const params = { ...(normalized.params as Record<string, unknown>) };
-    if (normalized.method === "item/started" && params.startedAtMs === undefined) {
+    if (normalized.method === 'item/started' && params.startedAtMs === undefined) {
       params.startedAtMs = 0;
     }
-    if (normalized.method === "item/completed" && params.completedAtMs === undefined) {
+    if (normalized.method === 'item/completed' && params.completedAtMs === undefined) {
       params.completedAtMs = 0;
     }
     normalized.params = params;
   }
   if (
-    typeof normalized.method === "string" &&
-    normalized.method.endsWith("/requestApproval") &&
-    typeof normalized.params === "object" &&
+    typeof normalized.method === 'string' &&
+    normalized.method.endsWith('/requestApproval') &&
+    typeof normalized.params === 'object' &&
     normalized.params !== null
   ) {
     const params = { ...(normalized.params as Record<string, unknown>) };
@@ -349,8 +349,8 @@ function normalizeLegacyInboundFrame(value: unknown): unknown {
     normalized.params = params;
   }
   if (
-    normalized.method === "item/tool/requestUserInput" &&
-    typeof normalized.params === "object" &&
+    normalized.method === 'item/tool/requestUserInput' &&
+    typeof normalized.params === 'object' &&
     normalized.params !== null
   ) {
     const params = { ...(normalized.params as Record<string, unknown>) };
@@ -371,7 +371,7 @@ function replayTransportError(
   error: CodexAppServerReplayError,
 ): CodexError.CodexAppServerTransportError {
   return new CodexError.CodexAppServerTransportError({
-    operation: "read-input-stream",
+    operation: 'read-input-stream',
     cause: error,
   });
 }
@@ -382,10 +382,10 @@ export function layerReplay(
   return Layer.effect(CodexClient.CodexAppServerClient, makeReplayClient(transcript));
 }
 
-export const makeReplayDriver = Effect.fn("@consola/codex-protocol/replay.makeReplayDriver")(
+export const makeReplayDriver = Effect.fn('@consola/codex-protocol/replay.makeReplayDriver')(
   function* (
     transcript: CodexAppServerReplayTranscript,
-    options: Pick<CodexAppServerReplayDriver, "beforeEmitInbound"> = {},
+    options: Pick<CodexAppServerReplayDriver, 'beforeEmitInbound'> = {},
   ) {
     return {
       transcript,
@@ -401,7 +401,7 @@ export function layerReplayWithDriver(
   return Layer.effect(CodexClient.CodexAppServerClient, makeReplayClientWithState(driver));
 }
 
-const makeReplayClient = Effect.fn("@consola/codex-protocol/replay.makeReplayClient")(function* (
+const makeReplayClient = Effect.fn('@consola/codex-protocol/replay.makeReplayClient')(function* (
   transcript: CodexAppServerReplayTranscript,
   options: CodexClient.CodexAppServerClientOptions = {},
 ) {
@@ -410,7 +410,7 @@ const makeReplayClient = Effect.fn("@consola/codex-protocol/replay.makeReplayCli
 });
 
 const makeReplayClientWithState = Effect.fn(
-  "@consola/codex-protocol/replay.makeReplayClientWithState",
+  '@consola/codex-protocol/replay.makeReplayClientWithState',
 )(function* (
   driver: CodexAppServerReplayDriver,
   options: CodexClient.CodexAppServerClientOptions = {},
@@ -419,7 +419,7 @@ const makeReplayClientWithState = Effect.fn(
   const ignoredThreadConfigKeys = recorderThreadConfigKeys(transcript);
   const input = yield* Queue.unbounded<Uint8Array, Cause.Done<void>>();
   const state = driver.state;
-  const outboundRemainder = yield* Ref.make("");
+  const outboundRemainder = yield* Ref.make('');
   const decoder = new TextDecoder();
 
   const failReplay = (error: CodexAppServerReplayError) =>
@@ -428,7 +428,7 @@ const makeReplayClientWithState = Effect.fn(
       failure: current.failure ?? error,
     })).pipe(Effect.andThen(Queue.end(input)));
 
-  const drainInbound = Effect.fn("@consola/codex-protocol/replay.drainInbound")(function* () {
+  const drainInbound = Effect.fn('@consola/codex-protocol/replay.drainInbound')(function* () {
     while (true) {
       const current = yield* Ref.get(state);
       if (current.failure) {
@@ -440,7 +440,7 @@ const makeReplayClientWithState = Effect.fn(
         return;
       }
 
-      if (entry.type === "emit_inbound") {
+      if (entry.type === 'emit_inbound') {
         if (driver.beforeEmitInbound !== undefined) {
           yield* driver.beforeEmitInbound(entry);
         }
@@ -452,9 +452,9 @@ const makeReplayClientWithState = Effect.fn(
         continue;
       }
 
-      if (entry.type === "runtime_exit") {
+      if (entry.type === 'runtime_exit') {
         yield* Ref.update(state, (latest) => ({ ...latest, cursor: latest.cursor + 1 }));
-        if (entry.status === "success") {
+        if (entry.status === 'success') {
           yield* Queue.end(input);
           return;
         }
@@ -494,7 +494,7 @@ const makeReplayClientWithState = Effect.fn(
             return;
           }
 
-          if (entry.type !== "expect_outbound") {
+          if (entry.type !== 'expect_outbound') {
             yield* failReplay(
               new CodexAppServerReplayUnexpectedOutboundError({
                 scenario: transcript.scenario,
@@ -548,11 +548,11 @@ const makeReplayClientWithState = Effect.fn(
 
   const processOutboundChunk = (chunk: string | Uint8Array) =>
     Ref.modify(outboundRemainder, (current) => {
-      const text = typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+      const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
       const combined = current + text;
-      const lines = combined.split("\n");
-      const nextRemainder = lines.pop() ?? "";
-      return [lines.map((line) => line.replace(/\r$/, "")), nextRemainder] as const;
+      const lines = combined.split('\n');
+      const nextRemainder = lines.pop() ?? '';
+      return [lines.map((line) => line.replace(/\r$/, '')), nextRemainder] as const;
     }).pipe(
       Effect.flatMap((lines) => Effect.forEach(lines, processOutboundLine, { discard: true })),
     );

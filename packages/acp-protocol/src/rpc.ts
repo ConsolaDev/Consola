@@ -1,31 +1,31 @@
-import * as AcpCompat from "./compat.ts";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
-import * as Schema from "effect/Schema";
+import * as AcpCompat from './compat.ts';
+import * as Rpc from 'effect/rpc/Rpc';
+import * as RpcGroup from 'effect/rpc/RpcGroup';
+import * as Schema from 'effect/Schema';
 
-import * as AcpSchema from "./_generated/schema.gen.ts";
-import * as AcpSchemaV1 from "./_generated/schema-v1.gen.ts";
-import { AGENT_METHODS, CLIENT_METHODS } from "./_generated/meta.gen.ts";
+import * as AcpSchema from './_generated/schema.gen.ts';
+import * as AcpSchemaV1 from './_generated/schema-v1.gen.ts';
+import { AGENT_METHODS, CLIENT_METHODS } from './_generated/meta.gen.ts';
 
 export const V1_AGENT_METHODS = {
-  authenticate: "authenticate",
-  logout: "logout",
-  session_load: "session/load",
-  session_set_model: "session/set_model",
-  session_set_mode: "session/set_mode",
+  authenticate: 'authenticate',
+  logout: 'logout',
+  session_load: 'session/load',
+  session_set_model: 'session/set_model',
+  session_set_mode: 'session/set_mode',
 } as const;
 
 export const V1_CLIENT_METHODS = {
-  session_elicitation: "session/elicitation",
-  unstable_session_elicitation: "_session/elicitation",
-  session_elicitation_complete: "session/elicitation/complete",
-  fs_read_text_file: "fs/read_text_file",
-  fs_write_text_file: "fs/write_text_file",
-  terminal_create: "terminal/create",
-  terminal_output: "terminal/output",
-  terminal_release: "terminal/release",
-  terminal_wait_for_exit: "terminal/wait_for_exit",
-  terminal_kill: "terminal/kill",
+  session_elicitation: 'session/elicitation',
+  unstable_session_elicitation: '_session/elicitation',
+  session_elicitation_complete: 'session/elicitation/complete',
+  fs_read_text_file: 'fs/read_text_file',
+  fs_write_text_file: 'fs/write_text_file',
+  terminal_create: 'terminal/create',
+  terminal_output: 'terminal/output',
+  terminal_release: 'terminal/release',
+  terminal_wait_for_exit: 'terminal/wait_for_exit',
+  terminal_kill: 'terminal/kill',
 } as const;
 
 const InitializeRpc = Rpc.make(AGENT_METHODS.initialize, {
