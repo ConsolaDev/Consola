@@ -16,7 +16,6 @@ import {
   CheckpointId,
   EnvironmentId,
   MessageId,
-  type ModelSelection,
   NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderSession,
@@ -49,7 +48,6 @@ import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@consola/conversation/mcpApp";
 import { toolOutputImages } from "@consola/harness-core/shared/toolOutput";
-import { resolveAttachmentPathById } from "t3/attachmentStore.ts";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -64,25 +62,38 @@ import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import * as Scope from "effect/Scope";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
-import packageJson from "t3/../package.json" with { type: "json" };
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as EffectWorker from "t3/orchestration-v2/EffectWorker.ts";
-import * as Orchestrator from "t3/orchestration-v2/Orchestrator.ts";
-import * as ProviderReplayHarness from "t3/orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import * as ModelManifest from "t3/provider/ModelManifest.ts";
-import * as PortScanner from "t3/preview/PortScanner.ts";
-import { resolveProviderCompatibility } from "t3/provider/providerCompatibility.ts";
+import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
-import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
+import { makeReplayProviderHost, replayMcpAppPath } from "./CodexAdapterV2.testkit.ts";
+import {
+  CODEX_TEST_MODEL_SELECTION,
+  CODEX_TEST_THREAD_TITLE,
+  makeCodexReplayTurn,
+  codexReplayPreamble,
+  withConfigReadBeforeTurnStart,
+  withConfigReads,
+  makeCodexReplayTranscript,
+  withReplayRequestId,
+  BG_NATIVE_THREAD,
+  BG_NATIVE_TURN,
+  BG_COMMAND_ITEM,
+  BG_PROMPT,
+  backgroundCommandItem,
+  backgroundExecTranscript,
+  backgroundTerminalLive,
+  backgroundStopCases,
+  makeBackgroundStopTranscript,
+} from "./CodexReplayTranscripts.testkit.ts";
 
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
@@ -620,10 +631,6 @@ describe("CodexAdapterV2 fork boundary", () => {
 const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 const CHATGPT_SHARING_LIMIT_MESSAGE =
   "stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
-const CODEX_TEST_MODEL_SELECTION = {
-  instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-  model: "gpt-5.4",
-} satisfies ModelSelection;
 const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
@@ -634,8 +641,6 @@ const threadEnvOf = (params: unknown) =>
   Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, T3_THREAD_ENV_KEY)
     ? params.config[T3_THREAD_ENV_KEY]
     : undefined;
-
-const CODEX_TEST_THREAD_TITLE = "Codex continuation test";
 
 function makeCodexTestAppThread(input: {
   readonly threadId: ThreadId;
@@ -697,287 +702,6 @@ function makeCodexTestTurnInput(input: {
     modelSelection: CODEX_TEST_MODEL_SELECTION,
     runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
   };
-}
-
-function makeCodexReplayTurn(input: {
-  readonly id: string;
-  readonly status: "inProgress" | "completed" | "interrupted" | "failed";
-}): Record<string, unknown> {
-  const terminal =
-    input.status === "completed" || input.status === "interrupted" || input.status === "failed";
-  return {
-    id: input.id,
-    items: [],
-    itemsView: "notLoaded",
-    status: input.status,
-    error: null,
-    startedAt: 1782622440,
-    completedAt: terminal ? 1782622450 : null,
-    durationMs: null,
-  };
-}
-
-function codexReplayPreamble(input: {
-  readonly nativeThreadId: string;
-  readonly nativeTurnId: string;
-  readonly prompt: string;
-  readonly sentPrompt?: string;
-  readonly effort?: string;
-  readonly interactionMode?: "plan" | "default";
-  readonly turnPolicy?: Pick<
-    typeof CodexClient.V2TurnStartParams.Type,
-    "approvalPolicy" | "sandboxPolicy"
-  >;
-}): Array<CodexReplay.CodexAppServerReplayEntry> {
-  return [
-    {
-      type: "expect_outbound",
-      label: "initialize",
-      frame: {
-        id: 1,
-        method: "initialize",
-        params: {
-          clientInfo: { name: "T3 Code", title: "T3 Code", version: packageJson.version },
-          capabilities: {
-            experimentalApi: true,
-            optOutNotificationMethods: ["turn/diff/updated"],
-            extensions: {
-              "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
-            },
-          },
-        },
-      },
-    },
-    {
-      type: "emit_inbound",
-      label: "initialize",
-      frame: {
-        id: 1,
-        result: {
-          userAgent: "T3 Code/0.156.1",
-          codexHome: "/tmp/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
-        },
-      },
-    },
-    { type: "expect_outbound", label: "initialized", frame: { method: "initialized" } },
-    {
-      type: "expect_outbound",
-      label: "thread/start",
-      frame: {
-        id: 2,
-        method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
-      },
-    },
-    {
-      type: "emit_inbound",
-      label: "thread/start",
-      frame: {
-        id: 2,
-        result: {
-          thread: {
-            id: input.nativeThreadId,
-            sessionId: input.nativeThreadId,
-            projectId: null,
-            forkedFromId: null,
-            preview: "",
-            ephemeral: false,
-            modelProvider: "openai",
-            createdAt: 1782622440,
-            updatedAt: 1782622440,
-            status: { type: "idle" },
-            path: `/tmp/${input.nativeThreadId}.jsonl`,
-            cwd: "/workspace",
-            cliVersion: "0.144.0",
-            source: "vscode",
-            threadSource: null,
-            agentNickname: null,
-            agentRole: null,
-            gitInfo: null,
-            name: null,
-            turns: [],
-          },
-          model: "gpt-5.4",
-          modelProvider: "openai",
-          serviceTier: null,
-          cwd: "/workspace",
-          instructionSources: [],
-          approvalPolicy: "on-request",
-          approvalsReviewer: "user",
-          sandbox: { type: "workspaceWrite", writableRoots: [], networkAccess: false },
-          reasoningEffort: "medium",
-        },
-      },
-    },
-    {
-      type: "expect_outbound",
-      label: "turn/start",
-      frame: {
-        id: 3,
-        method: "turn/start",
-        params: {
-          threadId: input.nativeThreadId,
-          input: [{ type: "text", text: input.sentPrompt ?? input.prompt }],
-          cwd: "/workspace",
-          model: "gpt-5.4",
-          approvalPolicy: "never",
-          approvalsReviewer: "user",
-          sandboxPolicy: { type: "dangerFullAccess" },
-          ...input.turnPolicy,
-          summary: "auto",
-          ...(input.effort === undefined ? {} : { effort: input.effort }),
-          collaborationMode: {
-            mode: input.interactionMode ?? "default",
-            settings: {
-              model: "gpt-5.4",
-              ...(input.effort === undefined ? {} : { reasoning_effort: input.effort }),
-            },
-          },
-        },
-      },
-    },
-    {
-      type: "emit_inbound",
-      label: "turn/start",
-      frame: {
-        id: 3,
-        result: { turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: "inProgress" }) },
-      },
-    },
-    {
-      type: "emit_inbound",
-      label: "turn/started",
-      frame: {
-        method: "turn/started",
-        params: {
-          threadId: input.nativeThreadId,
-          turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: "inProgress" }),
-        },
-      },
-    },
-  ];
-}
-
-/**
- * Every turn/start follows a config/read, and a thread's first turn on a connection names it
- * unless the transcript names it itself. A thread start, resume or fork follows a config/read
- * unless it retries a failed request or the transcript reads config itself. Inserts those
- * exchanges and shifts later client ids.
- */
-function withConfigReadBeforeTurnStart(
-  entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
-  threadName = CODEX_TEST_THREAD_TITLE,
-): Array<CodexReplay.CodexAppServerReplayEntry> {
-  const result: Array<CodexReplay.CodexAppServerReplayEntry> = [];
-  let offset = 0;
-  let clientIds = new Map<number, number>();
-  let namedThreads = new Set<unknown>();
-  let transcriptReads = 0;
-  let previousOutbound: { readonly method: string; readonly id: number } | undefined;
-  let failedMethod: string | undefined;
-  for (const entry of entries) {
-    const frame = entry.type === "runtime_exit" ? undefined : entry.frame;
-    if (!Predicate.isObject(frame) || typeof frame.id !== "number") {
-      result.push(entry);
-      continue;
-    }
-    if (entry.type === "expect_outbound" && typeof frame.method === "string") {
-      const params = Predicate.isObject(frame.params) ? frame.params : {};
-      if (frame.method === "initialize") {
-        offset = 0;
-        clientIds = new Map();
-        namedThreads = new Set();
-      }
-      if (frame.method === "thread/name/set") namedThreads.add(params.threadId);
-      const exchanges: Array<readonly [string, unknown, unknown]> = [];
-      const isThreadRequest =
-        frame.method === "thread/start" ||
-        frame.method === "thread/resume" ||
-        frame.method === "thread/fork";
-      if (frame.method === "config/read") transcriptReads += 1;
-      else if (isThreadRequest && transcriptReads > 0) transcriptReads -= 1;
-      else if (
-        isThreadRequest &&
-        failedMethod !== frame.method &&
-        previousOutbound?.method !== "thread/unarchive"
-      ) {
-        exchanges.push([
-          "config/read",
-          { ...(params.cwd === undefined ? {} : { cwd: params.cwd }), includeLayers: false },
-          { config: {}, origins: {} },
-        ]);
-      }
-      if (frame.method === "turn/start") {
-        if (!namedThreads.has(params.threadId)) {
-          namedThreads.add(params.threadId);
-          exchanges.push(["thread/name/set", { threadId: params.threadId, name: threadName }, {}]);
-        }
-        exchanges.push([
-          "config/read",
-          { cwd: params.cwd, includeLayers: false },
-          { config: {}, origins: {} },
-        ]);
-      }
-      for (const [method, requestParams, response] of exchanges) {
-        const id = frame.id + offset;
-        result.push(
-          {
-            type: "expect_outbound",
-            label: method,
-            frame: { id, method, params: requestParams },
-          },
-          { type: "emit_inbound", label: method, frame: { id, result: response } },
-        );
-        offset += 1;
-      }
-      previousOutbound = { method: frame.method, id: frame.id };
-      failedMethod = undefined;
-      clientIds.set(frame.id, frame.id + offset);
-      result.push(withReplayRequestId(entry, frame.id + offset));
-      continue;
-    }
-    if (entry.type === "emit_inbound" && frame.id === previousOutbound?.id && "error" in frame) {
-      failedMethod = previousOutbound.method;
-    }
-    const mapped = clientIds.get(frame.id);
-    result.push(
-      entry.type === "emit_inbound" && frame.method === undefined && mapped !== undefined
-        ? withReplayRequestId(entry, mapped)
-        : entry,
-    );
-  }
-  return result;
-}
-
-function withConfigReads(
-  transcript: CodexReplay.CodexAppServerReplayTranscript,
-  threadName?: string,
-): CodexReplay.CodexAppServerReplayTranscript {
-  return { ...transcript, entries: withConfigReadBeforeTurnStart(transcript.entries, threadName) };
-}
-
-function makeCodexReplayTranscript(input: {
-  readonly scenario: string;
-  readonly entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>;
-}): CodexReplay.CodexAppServerReplayTranscript {
-  return {
-    provider: "codex",
-    protocol: "codex.app-server",
-    version: "0.144.0",
-    scenario: input.scenario,
-    entries: input.entries,
-  };
-}
-
-function withReplayRequestId(
-  entry: CodexReplay.CodexAppServerReplayEntry,
-  id: number,
-): CodexReplay.CodexAppServerReplayEntry {
-  return entry.type !== "runtime_exit" && Predicate.isObject(entry.frame)
-    ? { ...entry, frame: { ...entry.frame, id } }
-    : entry;
 }
 
 describe("CodexAdapterV2 process exit", () => {
@@ -1049,9 +773,7 @@ describe("CodexAdapterV2 process exit", () => {
         digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
-        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
-          Effect.orDie,
-        ),
+        host: yield* makeReplayProviderHost,
       });
       const threadId = ThreadId.make(`thread-${scenario}`);
       const runtime = yield* adapter.openSession({
@@ -1140,14 +862,22 @@ describe("CodexAdapterV2 process exit", () => {
     let runningAgents = 0;
     const factoryLayer = CodexAdapterV2.layerAppServerClientFactory.pipe(
       Layer.provide(
-        Layer.mock(PortScanner.PortDiscovery)({
-          trackAgent: () => {
-            runningAgents += 1;
-            return () => {
-              runningAgents -= 1;
-            };
-          },
-        }),
+        Layer.effect(
+          ProviderHost.ProviderHost,
+          makeReplayProviderHost.pipe(
+            Effect.map((host) =>
+              ProviderHost.ProviderHost.of({
+                ...host,
+                trackAgent: () => {
+                  runningAgents += 1;
+                  return () => {
+                    runningAgents -= 1;
+                  };
+                },
+              }),
+            ),
+          ),
+        ).pipe(Layer.provide(NodeServices.layer)),
       ),
       Layer.provide(
         Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
@@ -1243,9 +973,7 @@ describe("CodexAdapterV2 session initialize", () => {
         digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
-        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(transcript.scenario).pipe(
-          Effect.orDie,
-        ),
+        host: yield* makeReplayProviderHost,
       });
       const runtime = yield* adapter.openSession({
         threadId: ThreadId.make(`thread-${transcript.scenario}`),
@@ -1397,12 +1125,17 @@ describe("CodexAdapterV2 session initialize", () => {
         }),
         undefined,
         (version) =>
+          // What t3's bundled model manifest rates a Codex older than 0.149.0.
           Effect.succeed(
-            resolveProviderCompatibility(
-              ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-              CodexAdapterV2.CODEX_DRIVER_KIND,
-              version,
-            ),
+            version === "0.144.3"
+              ? {
+                  status: "broken" as const,
+                  message:
+                    "This provider version is known to be incompatible with this T3 Code release. Use >=0.159.0.",
+                  recommendedVersion: null,
+                  recommendedRange: ">=0.159.0",
+                }
+              : undefined,
           ),
       ).pipe(Effect.flip);
 
@@ -1764,13 +1497,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const serverConfig = yield* ProviderReplayHarness.makeReplayServerConfig(
-        transcript.scenario,
-      ).pipe(Effect.orDie);
+      const host = yield* makeReplayProviderHost;
       const changes = yield* makeChangeSignal;
       const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
         [];
-      const commandStopWatchers: Array<PortScanner.AgentCommandStopWatcher> = [];
+      const commandStopWatchers: Array<ProviderHost.AgentCommandStopWatcher> = [];
       const driver = yield* CodexReplay.makeReplayDriver(
         withConfigReads(transcript),
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
@@ -1827,7 +1558,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         digest: yield* Digest.Digest,
         fileSystem,
         idAllocator,
-        serverConfig,
+        host,
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -1894,7 +1625,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         runtime,
         providerThread,
         threadId,
-        serverConfig,
+        host,
         events,
         continuationRequests,
         commandStopWatchers,
@@ -3200,9 +2931,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
-        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
-          Effect.orDie,
-        ),
+        host: yield* makeReplayProviderHost,
       });
       const runtime = yield* adapter.openSession({
         threadId,
@@ -6218,94 +5947,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       );
       assert.lengthOf(new Set(retryItems.map((item) => item.id)), 1);
 
-      if (outcome === "recover") {
-        const fs = yield* FileSystem.FileSystem;
-        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-capacity-retry-" });
-        const localTranscript = yield* decodeReplayTranscriptJson(
-          (yield* encodeReplayTranscriptJson(
-            makeCodexReplayTranscript({ scenario, entries }),
-          )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
-        );
-        const driver = yield* CodexReplay.makeReplayDriver(
-          withConfigReads(localTranscript, "Capacity retry"),
-        );
-        yield* Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          const threadId = ThreadId.make("thread:capacity-retry");
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            commandId: CommandId.make("create-capacity-retry"),
-            threadId,
-            projectId: ProjectId.make("project:capacity-retry"),
-            title: "Capacity retry",
-            modelSelection: CODEX_TEST_MODEL_SELECTION,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: cwd,
-            createdBy: "user",
-            creationSource: "web",
-          });
-          const retrying = yield* orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "turn-item.updated" &&
-                event.payload.type === "error" &&
-                event.payload.retry != null &&
-                event.payload.status === "running",
-            ),
-            Stream.runHead,
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make("start-capacity-retry"),
-            threadId,
-            messageId: MessageId.make("message:capacity-retry"),
-            text: prompt,
-            attachments: [],
-            createdBy: "user",
-            creationSource: "web",
-            dispatchMode: { type: "start_immediately" },
-          });
-          yield* worker.drain();
-          yield* Fiber.join(retrying);
-          assert.equal(
-            (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
-            "running",
-          );
-          const completed = yield* orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) => event.type === "run.updated" && event.payload.status === "completed",
-            ),
-            Stream.runHead,
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* TestClock.adjust("2 seconds");
-          yield* Fiber.join(completed);
-          yield* worker.drain();
-          const projection = yield* orchestrator.getThreadProjection(threadId);
-          assert.equal(projection.runs.at(-1)?.status, "completed");
-          assert.deepEqual(
-            projection.providerTurns.map((turn) => turn.status),
-            ["failed", "completed"],
-          );
-          assert.lengthOf(
-            projection.messages.filter((message) => message.role === "user"),
-            1,
-          );
-          assert.isNull((yield* Ref.get(driver.state)).failure);
-        }).pipe(
-          Effect.provide(
-            ProviderReplayHarness.layerWithRegistry(
-              { name: "codex-capacity-retry", runtimePolicyOverride: { cwd } },
-              CodexAdapterV2Testkit.layer({ transcript: localTranscript, driver }),
-              { runEffectWorker: false },
-            ),
-          ),
-        );
-      }
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -7578,113 +7219,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  const BG_SCENARIO = "codex-bg-exec-wake";
-  const BG_NATIVE_THREAD = "native-codex-bg-thread";
-  const BG_NATIVE_TURN = "native-codex-bg-turn";
-  const BG_COMMAND_ITEM = "call-codex-bg-command";
-  const BG_COMMAND = "sleep 20 && echo CODEX_BG_WAKE_DONE";
-  const BG_PROMPT = "Start the sleep in the background and reply STARTED.";
-
-  const backgroundCommandItem = (status: "inProgress" | "completed"): Record<string, unknown> => ({
-    type: "commandExecution",
-    id: BG_COMMAND_ITEM,
-    command: BG_COMMAND,
-    cwd: "/workspace",
-    processId: "4242",
-    source: "unifiedExecStartup",
-    status,
-    commandActions: [{ type: "unknown", command: BG_COMMAND }],
-    aggregatedOutput: status === "completed" ? "CODEX_BG_WAKE_DONE\n" : null,
-    exitCode: status === "completed" ? 0 : null,
-    durationMs: status === "completed" ? 25_000 : null,
-  });
-
-  const backgroundExecTranscript = makeCodexReplayTranscript({
-    scenario: BG_SCENARIO,
-    entries: [
-      ...codexReplayPreamble({
-        nativeThreadId: BG_NATIVE_THREAD,
-        nativeTurnId: BG_NATIVE_TURN,
-        prompt: BG_PROMPT,
-      }),
-      {
-        type: "emit_inbound",
-        label: "item/started/command",
-        frame: {
-          method: "item/started",
-          params: {
-            item: backgroundCommandItem("inProgress"),
-            threadId: BG_NATIVE_THREAD,
-            turnId: BG_NATIVE_TURN,
-            startedAtMs: 1782622440500,
-          },
-        },
-      },
-      {
-        type: "emit_inbound",
-        label: "item/completed/root-answer",
-        frame: {
-          method: "item/completed",
-          params: {
-            item: {
-              type: "agentMessage",
-              id: "root-answer-bg",
-              text: "STARTED",
-              phase: "final_answer",
-              memoryCitation: null,
-            },
-            threadId: BG_NATIVE_THREAD,
-            turnId: BG_NATIVE_TURN,
-            completedAtMs: 1782622441000,
-          },
-        },
-      },
-      {
-        type: "emit_inbound",
-        label: "turn/completed",
-        frame: {
-          method: "turn/completed",
-          params: {
-            threadId: BG_NATIVE_THREAD,
-            turn: makeCodexReplayTurn({ id: BG_NATIVE_TURN, status: "completed" }),
-          },
-        },
-      },
-      {
-        type: "emit_inbound",
-        label: "item/completed/command-late",
-        afterMs: 30_000,
-        frame: {
-          method: "item/completed",
-          params: {
-            item: backgroundCommandItem("completed"),
-            threadId: BG_NATIVE_THREAD,
-            turnId: BG_NATIVE_TURN,
-            completedAtMs: 1782622465500,
-          },
-        },
-      },
-    ],
-  });
-
-  // A completed turn asks Codex which retained commands still have a live terminal.
-  const backgroundTerminalLive = (id: number) => [
-    {
-      type: "expect_outbound" as const,
-      label: "list-live-background-terminals",
-      frame: {
-        id,
-        method: "thread/backgroundTerminals/list",
-        params: { threadId: BG_NATIVE_THREAD },
-      },
-    },
-    {
-      type: "emit_inbound" as const,
-      label: "list-live-background-terminals",
-      frame: { id, result: { data: [{ processId: "4242" }], nextCursor: null } },
-    },
-  ];
-
   it.effect("marks a root command it wakes the agent for once the command finishes", () =>
     Effect.gen(function* () {
       const harness = yield* makeCodexReplayHarness({
@@ -8277,98 +7811,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  const backgroundStopCases = [true, false, "still_running", "thread_unloaded"] as const;
-  const makeBackgroundStopTranscript = (terminated: (typeof backgroundStopCases)[number]) => {
-    const stillRunning = terminated === "still_running";
-    return makeCodexReplayTranscript({
-      scenario: `codex-bg-stop-${terminated}`,
-      entries: [
-        ...backgroundExecTranscript.entries.slice(0, -1),
-        ...backgroundTerminalLive(4),
-        {
-          type: "expect_outbound",
-          label: "terminate-background-command",
-          frame: {
-            id: 5,
-            method: "thread/backgroundTerminals/terminate",
-            params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
-          },
-        },
-        {
-          type: "emit_inbound",
-          label: "terminate-background-command",
-          frame:
-            terminated === "thread_unloaded"
-              ? {
-                  id: 5,
-                  error: { code: -32600, message: `thread not found: ${BG_NATIVE_THREAD}` },
-                }
-              : { id: 5, result: { terminated: terminated === true } },
-        },
-        ...(terminated === false || stillRunning
-          ? [
-              {
-                type: "expect_outbound" as const,
-                frame: {
-                  id: 6,
-                  method: "thread/backgroundTerminals/list",
-                  params: { threadId: BG_NATIVE_THREAD },
-                },
-              },
-              {
-                type: "emit_inbound" as const,
-                frame: {
-                  id: 6,
-                  result: { data: stillRunning ? [{ processId: "4242" }] : [], nextCursor: null },
-                },
-              },
-            ]
-          : []),
-        ...(stillRunning
-          ? [
-              {
-                type: "expect_outbound" as const,
-                frame: {
-                  id: 7,
-                  method: "thread/backgroundTerminals/terminate",
-                  params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
-                },
-              },
-              {
-                type: "emit_inbound" as const,
-                frame: { id: 7, result: { terminated: false } },
-              },
-              {
-                type: "expect_outbound" as const,
-                frame: {
-                  id: 8,
-                  method: "thread/backgroundTerminals/list",
-                  params: { threadId: BG_NATIVE_THREAD },
-                },
-              },
-              {
-                type: "emit_inbound" as const,
-                frame: { id: 8, result: { data: [{ processId: "4242" }], nextCursor: null } },
-              },
-              {
-                type: "expect_outbound" as const,
-                frame: {
-                  id: 9,
-                  method: "thread/backgroundTerminals/terminate",
-                  params: { threadId: BG_NATIVE_THREAD, processId: "4242" },
-                },
-              },
-              {
-                type: "emit_inbound" as const,
-                frame: { id: 9, result: { terminated: true } },
-              },
-            ]
-          : []),
-        backgroundExecTranscript.entries.at(-1)!,
-      ],
-    });
-  };
-
   it.effect.each(backgroundStopCases)(
     "stops a command after root completion when termination returns %s",
     (terminated) => {
@@ -8437,375 +7879,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       );
     },
-  );
-  it.effect("stops a completed run's background command without a client-supplied run", () => {
-    const transcript = makeBackgroundStopTranscript(true);
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stop-workspace-" });
-      const localTranscript = yield* decodeReplayTranscriptJson(
-        (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
-          yield* encodeStringJson("/workspace"),
-          yield* encodeStringJson(cwd),
-        ),
-      );
-      const replayDriver = yield* CodexReplay.makeReplayDriver(
-        withConfigReads(localTranscript, "Background stop"),
-      );
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      assert.equal(
-        Number(yield* spawner.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd }))),
-        0,
-      );
-      assert.equal(
-        Number(
-          yield* spawner.exitCode(
-            ChildProcess.make(
-              "git",
-              [
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "--allow-empty",
-                "--quiet",
-                "-m",
-                "Initial commit",
-              ],
-              { cwd },
-            ),
-          ),
-        ),
-        0,
-      );
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const threadId = ThreadId.make("thread:background-stop");
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create-background-stop"),
-          threadId,
-          projectId: ProjectId.make("project:background-stop"),
-          title: "Background stop",
-          modelSelection: CODEX_TEST_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const completed = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "run.updated" && event.payload.status === "completed",
-          ),
-          Stream.runHead,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("start-background-stop"),
-          threadId,
-          messageId: MessageId.make("message:background-stop"),
-          text: BG_PROMPT,
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-          dispatchMode: { type: "start_immediately" },
-        });
-        yield* worker.drain();
-        assert.isNull((yield* Ref.get(replayDriver.state)).failure);
-        yield* Fiber.join(completed);
-        yield* worker.drain();
-        const projection = yield* orchestrator.getThreadProjection(threadId);
-        const run = projection.runs.at(-1)!;
-        assert.equal(run.status, "completed");
-        assert.equal(
-          (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks?.length,
-          1,
-        );
-        const stopped = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "turn-item.updated" &&
-              event.payload.type === "command_execution" &&
-              event.payload.status === "interrupted",
-          ),
-          Stream.runHead,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* orchestrator.dispatch({
-          type: "thread.stop",
-          commandId: CommandId.make("stop-background-command"),
-          threadId,
-        });
-        yield* worker.drain();
-        yield* Fiber.join(stopped);
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
-          "completed",
-        );
-        assert.deepEqual(
-          (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks,
-          [],
-        );
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            { name: "codex-background-stop", runtimePolicyOverride: { cwd } },
-            CodexAdapterV2Testkit.layer({
-              transcript: localTranscript,
-              driver: replayDriver,
-            }),
-            { runEffectWorker: false },
-          ),
-        ),
-      );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
-  });
-
-  it.effect("ends a background command when its Codex process is gone", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stale-workspace-" });
-      const staleTranscript = makeCodexReplayTranscript({
-        scenario: "codex-bg-stop-untracked",
-        entries: [
-          ...backgroundExecTranscript.entries.slice(0, -1),
-          { type: "runtime_exit", status: "success" },
-        ],
-      });
-      const localTranscript = yield* decodeReplayTranscriptJson(
-        (yield* encodeReplayTranscriptJson(staleTranscript)).replaceAll(
-          yield* encodeStringJson("/workspace"),
-          yield* encodeStringJson(cwd),
-        ),
-      );
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      for (const args of [
-        ["init", "--quiet"],
-        [
-          "-c",
-          "user.name=Test",
-          "-c",
-          "user.email=test@example.com",
-          "commit",
-          "--allow-empty",
-          "--quiet",
-          "-m",
-          "Initial commit",
-        ],
-      ]) {
-        assert.equal(Number(yield* spawner.exitCode(ChildProcess.make("git", args, { cwd }))), 0);
-      }
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const threadId = ThreadId.make("thread:background-stop-untracked");
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create-background-stop-untracked"),
-          threadId,
-          projectId: ProjectId.make("project:background-stop-untracked"),
-          title: "Background stop untracked",
-          modelSelection: CODEX_TEST_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const settled = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "run.updated" && event.payload.status === "completed",
-          ),
-          Stream.runHead,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("start-background-stop-untracked"),
-          threadId,
-          messageId: MessageId.make("message:background-stop-untracked"),
-          text: BG_PROMPT,
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-          dispatchMode: { type: "start_immediately" },
-        });
-        yield* worker.drain();
-        yield* Fiber.join(settled);
-        yield* worker.drain();
-        // regression: #37290 the command stayed running, and the thread waiting, until Stop.
-        const projection = yield* orchestrator.getThreadProjection(threadId);
-        assert.deepEqual(
-          projection.turnItems.flatMap((item) =>
-            item.type === "command_execution" ? [item.status] : [],
-          ),
-          ["interrupted"],
-        );
-        assert.equal(projection.runs.at(-1)?.status, "completed");
-        assert.deepEqual(
-          (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks,
-          [],
-        );
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            { name: "codex-background-stop-untracked", runtimePolicyOverride: { cwd } },
-            CodexAdapterV2Testkit.layer({
-              transcript: withConfigReads(localTranscript, "Background stop untracked"),
-            }),
-            { runEffectWorker: false },
-          ),
-        ),
-      );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-  );
-
-  it.effect("records a command's late result after its run stopped listening", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-late-result-workspace-" });
-      const transcript = makeCodexReplayTranscript({
-        scenario: "codex-bg-late-result",
-        entries: [
-          ...backgroundExecTranscript.entries.slice(0, -1),
-          {
-            type: "expect_outbound",
-            label: "list-background-terminals",
-            frame: {
-              id: 4,
-              method: "thread/backgroundTerminals/list",
-              params: { threadId: BG_NATIVE_THREAD },
-            },
-          },
-          {
-            type: "emit_inbound",
-            label: "list-background-terminals",
-            frame: { id: 4, result: { data: [], nextCursor: null } },
-          },
-          {
-            type: "emit_inbound",
-            label: "item/completed/command-late",
-            frame: {
-              method: "item/completed",
-              params: {
-                item: backgroundCommandItem("completed"),
-                threadId: BG_NATIVE_THREAD,
-                turnId: BG_NATIVE_TURN,
-              },
-            },
-          },
-        ],
-      });
-      const localTranscript = withConfigReads(
-        yield* decodeReplayTranscriptJson(
-          (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
-            yield* encodeStringJson("/workspace"),
-            yield* encodeStringJson(cwd),
-          ),
-        ),
-        "Background late result",
-      );
-      const released = yield* Deferred.make<void>();
-      const replayDriver = yield* CodexReplay.makeReplayDriver(localTranscript, {
-        beforeEmitInbound: (entry) =>
-          entry.label === "item/completed/command-late" ? Deferred.await(released) : Effect.void,
-      });
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      for (const args of [
-        ["init", "--quiet"],
-        [
-          "-c",
-          "user.name=Test",
-          "-c",
-          "user.email=test@example.com",
-          "commit",
-          "--allow-empty",
-          "--quiet",
-          "-m",
-          "Initial commit",
-        ],
-      ]) {
-        assert.equal(Number(yield* spawner.exitCode(ChildProcess.make("git", args, { cwd }))), 0);
-      }
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const threadId = ThreadId.make("thread:background-late-result");
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create-background-late-result"),
-          threadId,
-          projectId: ProjectId.make("project:background-late-result"),
-          title: "Background late result",
-          modelSelection: CODEX_TEST_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const commandStatus = (status: string) =>
-          orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "turn-item.updated" &&
-                event.payload.type === "command_execution" &&
-                event.payload.status === status,
-            ),
-            Stream.runHead,
-            Effect.forkChild({ startImmediately: true }),
-          );
-        const cancelled = yield* commandStatus("cancelled");
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("start-background-late-result"),
-          threadId,
-          messageId: MessageId.make("message:background-late-result"),
-          text: BG_PROMPT,
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-          dispatchMode: { type: "start_immediately" },
-        });
-        yield* worker.drain();
-        yield* Fiber.join(cancelled);
-        yield* worker.drain();
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
-          "completed",
-        );
-        assert.deepEqual(
-          (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks,
-          [],
-        );
-        const completed = yield* commandStatus("completed");
-        yield* Deferred.succeed(released, undefined);
-        yield* Fiber.join(completed);
-        yield* worker.drain();
-        assert.isNull((yield* Ref.get(replayDriver.state)).failure);
-        assert.deepEqual(
-          (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap((item) =>
-            item.type === "command_execution" ? [[item.status, item.exitCode, item.output]] : [],
-          ),
-          [["completed", 0, "CODEX_BG_WAKE_DONE\n"]],
-        );
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            { name: "codex-background-late-result", runtimePolicyOverride: { cwd } },
-            CodexAdapterV2Testkit.layer({ transcript: localTranscript, driver: replayDriver }),
-            { runEffectWorker: false },
-          ),
-        ),
-      );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   const INTERRUPT_SCENARIO = "codex-interrupt-mid-command";
@@ -10780,10 +9853,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 
       const fileSystem = yield* FileSystem.FileSystem;
       const stored = yield* fileSystem.readFileString(
-        resolveAttachmentPathById({
-          attachmentsDir: harness.serverConfig.attachmentsDir,
-          attachmentId: reference!.attachmentId,
-        })!,
+        replayMcpAppPath(harness.host, reference!.attachmentId),
       );
       assert.include(stored, "connect-src https://api.weather.test");
       assert.isBelow(stored.indexOf("Content-Security-Policy"), stored.indexOf("<script>"));
@@ -12681,9 +11751,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           digest: yield* Digest.Digest,
           fileSystem: yield* FileSystem.FileSystem,
           idAllocator: yield* IdAllocator.IdAllocatorV2,
-          serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
-            Effect.orDie,
-          ),
+          host: yield* makeReplayProviderHost,
         });
         const threadId = ThreadId.make(scenario);
         const runtime = yield* adapter.openSession({

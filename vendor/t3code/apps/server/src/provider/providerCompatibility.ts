@@ -1,15 +1,9 @@
 import {
-  ProviderSetupError,
   ServerProviderCompatibilityStatus,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
 } from "@consola/harness-core";
-import {
-  TrimmedNonEmptyString,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@consola/conversation";
-import { brokenVersionDetail } from "@consola/harness-core/server/compatibility";
+import { TrimmedNonEmptyString, type ProviderDriverKind } from "@consola/conversation";
 import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
 import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
