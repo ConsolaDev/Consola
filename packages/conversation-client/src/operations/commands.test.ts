@@ -1011,6 +1011,7 @@ describe("the conversation's commands", () => {
         runs: [{ id: "run-sprocket-1", status: "running" }],
       } as unknown as OrchestrationV2ThreadProjection;
       const requestId = RuntimeRequestId.make("request-sprocket-1");
+      const queuedRunId = RunId.make("run-sprocket-2");
       const composed: ReadonlyArray<ComposerCommand> = [
         {
           type: "send-message",
@@ -1033,6 +1034,15 @@ describe("the conversation's commands", () => {
             commandId: CommandId.make("composer-answer"),
           },
         },
+        { type: "resume-queue", input: { threadId, commandId: CommandId.make("composer-resume") } },
+        {
+          type: "resume-queue",
+          input: { threadId, runId: queuedRunId, commandId: CommandId.make("composer-run-one") },
+        },
+        {
+          type: "remove-queued-message",
+          input: { threadId, runId: queuedRunId, commandId: CommandId.make("composer-remove") },
+        },
       ];
       for (const command of composed) {
         yield* composerCommand(command).pipe(
@@ -1044,11 +1054,17 @@ describe("the conversation's commands", () => {
         ["run.interrupt", "composer-stop"],
         ["runtime-request.respond", "composer-yes"],
         ["runtime-request.respond", "composer-answer"],
+        ["queue.resume", "composer-resume"],
+        ["queued-run.start", "composer-run-one"],
+        ["queued-run.cancel", "composer-remove"],
       ]);
       expect(commands[0]).toMatchObject({ dispatchMode: { type: "queue_after_active" } });
       expect(commands[1]).toMatchObject({ runId: "run-sprocket-1" });
       expect(commands[2]).toMatchObject({ requestId, decision: "accept" });
       expect(commands[3]).toMatchObject({ requestId, answers: { scope: "Both" } });
+      expect(commands[4]).toEqual({ type: "queue.resume", commandId: "composer-resume", threadId });
+      expect(commands[5]).toMatchObject({ runId: queuedRunId });
+      expect(commands[6]).toMatchObject({ runId: queuedRunId });
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

@@ -75,7 +75,10 @@ There is no root export; import the narrowest subpath, as in t3.
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`; and a composer's commands as data
   (`ComposerCommand`: a message, a stop, an approval's answer, a question's
-  answers), which `@consola/conversation-ui`'s composer names by type alone
+  answers, letting the queue a stop held go, `resume-queue` (`queue.resume`,
+  or `queued-run.start` with a `runId`), and removing a queued message,
+  `remove-queued-message` (`queued-run.cancel`)), which
+  `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
   `commandId` itself, so its retry sends the same command again.
@@ -84,16 +87,33 @@ There is no root export; import the narrowest subpath, as in t3.
   execution rows, its status and its limits), `./state/subagent-display`,
   `./state/subagent-runtime`, `./state/command-output` (a command's output
   folded as a terminal shows it), `./user-message` (a sent message's file
-  cards and context chips), `./state/models` (the thread structure and run
+  cards and context chips, and who it is drawn as from: an MCP app's message,
+  `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
   summary types), `./t3ToolSummary`: the presentation helpers a view draws a
   timeline with.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
   picker ranks them): the composer's helpers.
-- `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame)
-  and `./state/mcp-apps` (the app's tool calls, resource reads and model
-  context, as effects over the session).
+- `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame,
+  and `decideMcpAppToolCall`: an app's tool call is refused when its host says
+  the app may not call it, runs when the tool is marked read-only, and asks the
+  person first otherwise), `./mcp-apps/document-link` (`mcpApps/documentLink.ts`,
+  t3's link between the bridge and the frame: a message counts only when its
+  `source` is the frame's own window, the frame's first message must hand over
+  its document's private port, every answer goes over that port alone, a
+  later message is delivered only once the document that holds the port
+  confirms it, the link ends when that document says over its port that it
+  left its page, and `confirmDocument` asks it whether it is still there, for
+  the frame to stop an app whose document does not answer after a load; the
+  module keeps no timer) and `./state/mcp-apps` (the app's tool calls, resource reads and
+  model context, as effects over the session; `drawnCall`, the row that drew
+  the app read whole, since the thread's projection leaves the tool's result
+  out; `sendAppMessage`, an app's
+  `ui/message` sent as the app's, `context.app`, never as the person's, and
+  refused when it reads as a command; and `McpAppCommand`, the same as data,
+  which a view that may not load the socket client names by type and the app
+  runs with `mcpAppCommand`, as a composer's commands run).
 - `./provider-clients`: the harnesses' labels and icons, a registry built
   from each harness's own `client` subpath (`makeProviderClientRegistry`),
   never a list of this package's.
@@ -335,7 +355,9 @@ and `followAgain`.
 From `client-runtime` at t3's c1bc3845, edited where they reached what the
 fork drops or what a browser bundle may not hold:
 
-- **Kept, with their tests:** `mcpApps/host.ts`, `work-log/` (`commandLabel`,
+- **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
+  names itself `consola`, offers downloads only when it is handed a
+  `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
   `itemDetail`, `presentation`, `scrollAnchor`, `t3ToolSentences`,
   `toolPresentation`, `userInput`), `t3ToolSummary.ts`, `providerClients.ts`,
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
@@ -372,6 +394,8 @@ fork drops or what a browser bundle may not hold:
   session, then its record; Consola's own, 42.27), `state/threadPullRequestLink.ts` (a
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
+  `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
+  the page's origin handed in so it names no global),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
   host's replay session, below), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
@@ -487,12 +511,16 @@ sees the supervisor let the host go and ask for no pass in the seconds after,
 sees a message refused, and reads the
 record through a played route (`copying` until the host has kept it, then
 `sealed`): once the conversation has switched, its projection is the one seen
-live, in the wire's JSON and at the same sequence, and so is a conversation
-opened from the record alone. Until the session host prints its record
-(42.23, CON-191), that record is the host's stored events sealed by the test,
-as the host's own record tests make it. A fifth follows a thread the session
-does not serve: the host refuses it, in words the state carries (`error`), and
-`followAgain` has it loaded and refused once more. `gateway.test.ts` is a
+live, in the wire's JSON, with the thread's end past it that the host stored
+as it stopped (its provider session, stopped: the host stops its thread before
+it keeps the record), and a conversation opened from the record alone is the
+same. With no runner here to copy what the session
+host prints (42.23, CON-191), that record is the host's stored events sealed by
+the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
+reads the one the host printed, through a runner and the app. A fifth follows a
+thread the session does not serve: the host refuses it, in words the state
+carries (`error`), and `followAgain` has it loaded and refused once more.
+`gateway.test.ts` is a
 cloud session's path: the session gateway's own code (`startGateway`, its test
 API standing in for cloud-api's gateway routes) in front of a replay host
 that takes passes signed by a key the test makes (`startReplayHost`'s

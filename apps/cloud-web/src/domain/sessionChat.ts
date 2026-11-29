@@ -1,3 +1,4 @@
+import type { CloudSessionPass } from './cloudSession';
 import {
   appsNotKeptWords,
   cutOffWords,
@@ -26,26 +27,15 @@ import {
  */
 export const CONVERSATION_IMAGE_ORIGINS: readonly string[] = [];
 
-/** A session's first label on the session gateway: its id, a dash and the API's 20-hex tag. */
-const GATEWAY_LABEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{20}$/;
-
 /**
- * Whether the address a pass names is the session gateway's (`<session id>-<tag>.sessions.…`,
- * `apps/session-gateway`), rather than a sandbox's own. The API's pass answer does not say, so the
- * page reads it from the address: a first label that names a session as the gateway does, under
- * at least one more. The client then checks that the label names this very session, and refuses
- * any other before a pass is sent. A sandbox's own address (`127.0.0.1:<port>` in development, a
- * provider's `<port>-<id>.<domain>`) never has such a label.
+ * Whether the chat takes the pass's address as the session gateway's (`apps/session-gateway`),
+ * so the client refuses one that does not name this very session before it sends a pass. The API
+ * says where the address leads (`via`), and the page never reads it from the address. Only its
+ * `host`, a session host's own address with no gateway in front, drops that check: anything else
+ * keeps it, so the check fails closed.
  */
-export function isGatewayAddress(hostUrl: string): boolean {
-  let hostname: string;
-  try {
-    hostname = new URL(hostUrl).hostname;
-  } catch {
-    return false;
-  }
-  const [first, ...rest] = hostname.split('.');
-  return rest.length > 0 && first !== undefined && GATEWAY_LABEL.test(first);
+export function throughGateway(pass: Pick<CloudSessionPass, 'via'>): boolean {
+  return pass.via !== 'host';
 }
 
 /**

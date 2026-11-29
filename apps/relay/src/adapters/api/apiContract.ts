@@ -8262,6 +8262,11 @@ export interface components {
             pass: string;
             /** @description The origin the session's host listens on. */
             hostUrl: string;
+            /**
+             * @description Where `hostUrl` leads: `gateway`, the session gateway's address for this session, which the gateway checks the pass against; `host`, the session host's own address, as its runner reported it, when the deployment has no gateway. A page told `gateway` refuses an address that does not name this session before it sends a pass.
+             * @enum {string}
+             */
+            via: "gateway" | "host";
             /** @description When the pass expires, in epoch seconds: its `exp`. */
             expiresAt: number;
         };

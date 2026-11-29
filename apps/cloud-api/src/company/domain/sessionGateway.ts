@@ -44,6 +44,15 @@ export function gatewayAddressOf(template: string, sessionId: string, tag: strin
 }
 
 /**
+ * Where an address the app hands a browser leads (a pass's `via`): `gateway`, the session's
+ * gateway address, which the gateway checks every request's pass against; `host`, the address its
+ * runner reported, when the deployment has no gateway. The browser takes the address as it is
+ * told, so a page that hears `gateway` refuses an address that does not name the session.
+ */
+export const HOST_VIAS = ['gateway', 'host'] as const;
+export type HostVia = (typeof HOST_VIAS)[number];
+
+/**
  * The most sockets one check may ask about: a gateway asks about every socket it holds in one
  * call, every few seconds, and holds more in more calls.
  */

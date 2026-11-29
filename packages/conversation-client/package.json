@@ -26,6 +26,10 @@
       "types": "./src/mcpApps/host.ts",
       "import": "./src/mcpApps/host.ts"
     },
+    "./mcp-apps/document-link": {
+      "types": "./src/mcpApps/documentLink.ts",
+      "import": "./src/mcpApps/documentLink.ts"
+    },
     "./operations": {
       "types": "./src/operations/commands.ts",
       "import": "./src/operations/commands.ts"

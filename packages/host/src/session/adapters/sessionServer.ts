@@ -18,7 +18,12 @@ import { MCP_PATH, serveMcp } from './mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
 import type { PassKeyInvalid } from './passVerifier.ts';
 import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
-import type { HostAccess, HostListenError, HostListening } from '../../adapters/rpcServer.ts';
+import type {
+  HostAccess,
+  HostListenError,
+  HostListening,
+  ServedSession,
+} from '../../adapters/rpcServer.ts';
 import { makeSocketTickets } from './socketTickets.ts';
 
 export interface SessionServerOptions {
@@ -87,6 +92,15 @@ export const sessionHostEnvironment = (
   options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev'>,
 ) => hostEnvironment({ sessionId: options.sessionId, namesMachine: namesMachine(options) });
 
+/** The one session the session host serves: every socket, and t3's calls before the socket. */
+export const sessionHostServed = (
+  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev' | 'runtime'>,
+): ServedSession => ({
+  sessionId: options.sessionId,
+  environment: sessionHostEnvironment(options),
+  runtime: options.runtime,
+});
+
 /**
  * Who the session host lets in, as the core's server takes it (`HostAccess`): a pass the cell
  * signed for this session, then a one-time ticket for the socket, the URL parameters either may
@@ -94,7 +108,7 @@ export const sessionHostEnvironment = (
  * `publicKeyPem` is not an Ed25519 public key. `listenSessionHost` serves with it.
  */
 export const sessionHostAccess = (
-  options: Pick<SessionServerOptions, 'sessionId' | 'publicKeyPem' | 'dev' | 'runtime'>,
+  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'publicKeyPem' | 'dev' | 'runtime'>,
 ): Effect.Effect<HostAccess, PassKeyInvalid> =>
   Effect.gen(function* () {
     // The key is parsed once, before the port is bound: a key that does not parse fails the
@@ -107,6 +121,7 @@ export const sessionHostAccess = (
       );
     const tickets = makeSocketTickets();
     const agentRun = options.runtime.agentRun ?? null;
+    const session = sessionHostServed(options);
     const access: HostAccess = {
       auth: SESSION_HOST_AUTH,
       verify: (pass) =>
@@ -127,7 +142,10 @@ export const sessionHostAccess = (
             ? { admitted: false, reason: TICKET_REFUSED_REASON }
             : {
                 admitted: true,
+                session,
                 until: { atSeconds: redeemed.passExpiresAtSeconds, reason: PASS_EXPIRED_REASON },
+                // The session lasts as long as its host.
+                sessionEnd: null,
               };
         }),
       redactedUrlParams: CREDENTIAL_URL_PARAMS,
@@ -164,11 +182,8 @@ export const listenSessionHost = (
       );
     }
     return yield* listenHost({
-      port: options.port,
-      host: options.host,
-      sessionId: options.sessionId,
-      environment: sessionHostEnvironment(options),
+      address: { port: options.port, host: options.host },
       access: yield* sessionHostAccess(options),
-      runtime: options.runtime,
+      httpSession: sessionHostServed(options),
     });
   });

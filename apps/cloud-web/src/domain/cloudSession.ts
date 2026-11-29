@@ -216,6 +216,16 @@ export function isSessionStatus(value: unknown): value is CloudSessionStatus {
   return typeof value === 'string' && Object.hasOwn(SESSION_STATUS_WORDS, value);
 }
 
+/** Where a pass's address leads, as the API says: the session gateway, or the host's own. */
+export type PassVia = CloudSessionPass['via'];
+
+/** Every `via` the API's contract names, so one it adds fails the typecheck here. */
+const PASS_VIAS: Readonly<Record<PassVia, true>> = { gateway: true, host: true };
+
+export function isPassVia(value: unknown): value is PassVia {
+  return typeof value === 'string' && Object.hasOwn(PASS_VIAS, value);
+}
+
 /** Whether a session has ended: it never moves again. */
 export function isEnded(status: CloudSessionStatus): boolean {
   return status === 'stopped' || status === 'failed';

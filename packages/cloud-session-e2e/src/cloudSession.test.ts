@@ -49,6 +49,7 @@ import {
   standInRecordEvents,
 } from '@consola/runner/src/testing/standInRecord.ts';
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import {
   Connectivity,
   ConnectionTransientError,
@@ -176,7 +177,22 @@ type CloudSession = {
   readonly endedAt: number | null;
 };
 
-type CloudSessionPass = { readonly pass: string; readonly hostUrl: string };
+/**
+ * A pass as the app answers it (`CloudSessionPass` in its contract): `via` says where `hostUrl`
+ * leads, the session gateway or the host's own address.
+ */
+type CloudSessionPass = {
+  readonly pass: string;
+  readonly hostUrl: string;
+  readonly via: 'gateway' | 'host';
+};
+
+/**
+ * Whether the client takes a pass's address as the session gateway's, as cloud-web's page does
+ * (its `throughGateway`): only the app's `host` drops the check that the address names the
+ * session.
+ */
+const throughGateway = (pass: CloudSessionPass): boolean => pass.via !== 'host';
 
 /** One test's machine: its folder, its home, the fake CLIs' record and the environment. */
 type Machine = {
@@ -635,6 +651,30 @@ const stateWhere = (
     }),
   );
 
+/**
+ * A projection less what a host's stop changes in it once the turn has settled: its provider
+ * sessions (stopped) and when it last changed.
+ */
+const lessTheStop = (projection: OrchestrationV2ThreadProjection | null) =>
+  projection === null ? null : { ...projection, providerSessions: [], updatedAt: null };
+
+/** Returns once the conversation's stream has stayed at one sequence for a second. */
+const settled = Effect.fn('settled')(
+  function* (conversation: Conversation) {
+    let seen = (yield* SubscriptionRef.get(conversation.state)).stream.sequence;
+    while (true) {
+      yield* Effect.sleep(Duration.seconds(1));
+      const now = (yield* SubscriptionRef.get(conversation.state)).stream.sequence;
+      if (now === seen) return;
+      seen = now;
+    }
+  },
+  Effect.timeoutOrElse({
+    duration: Duration.millis(WAIT_MS),
+    orElse: () => Effect.die(new Error('timed out waiting for the conversation to settle')),
+  }),
+);
+
 /** The answer's text, once the conversation's projection holds the `simple` fixture's answer. */
 const answerIn = (state: ConversationState): string | undefined => {
   for (const item of state.stream.projection?.turnItems ?? []) {
@@ -812,9 +852,12 @@ describe('a cloud session', () => {
       const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
       expect(issued.status).toBe(200);
       expect(issued.body.hostUrl).toBe(hostUrl);
+      // With no gateway, the app says the address is the host's own.
+      expect(issued.body.via).toBe('host');
       const { pass } = issued.body;
       // The page's client takes the address as a host's own (not the gateway's): an origin on
       // loopback, where plain http keeps the pass on this machine.
+      expect(throughGateway(issued.body)).toBe(false);
       expect(readHostAddress(hostUrl)).toEqual(Result.succeed(hostUrl));
 
       const client = clientSeen();
@@ -843,14 +886,23 @@ describe('a cloud session', () => {
             ),
           );
 
+          // The turn has settled on the page: its run completed, and nothing new comes for a while.
+          yield* stateWhere(conversation, 'the run to complete', (state) => {
+            const runs = state.stream.projection?.runs ?? [];
+            return runs.length > 0 && runs.every((run) => run.status === 'completed');
+          });
+          yield* settled(conversation);
+
           const stopped = yield* Effect.promise(() =>
             askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`),
           );
           expect(stopped.status).toBe(202);
           expect(stopped.body).toMatchObject({ status: 'stopped' });
           // The page reads the session stopped and says so: the client lets the host go, and the
-          // conversation takes no more messages.
+          // conversation takes no more messages. What it shows until the record is read is what
+          // it followed live.
           yield* conversation.ended;
+          const seenLive = (yield* SubscriptionRef.get(conversation.state)).stream;
           yield* SubscriptionRef.changes(supervisor.state).pipe(
             Stream.filter((state) => !state.desired),
             Stream.runHead,
@@ -859,23 +911,35 @@ describe('a cloud session', () => {
             .command(yield* fixtureMessage(threadId, 2))
             .pipe(Effect.flip);
           expect(refused._tag).toBe('ConversationEndedError');
-          // Its record is read from the app, which holds none: the host prints its record from
-          // 42.23 (CON-191), which turns this into `sealed`. Until then the page keeps what it saw
-          // live, and reads again. Whatever the first read brings (an answer, a failure, a sealed
-          // record) is compared at once.
-          const ended = yield* stateWhere(conversation, "the record's first read", (state) => {
+          // Its record, which the host printed as it went and finished when the runner asked it
+          // to, before the sandbox's stop, is read from the app once the runner has sealed it.
+          // While it is still being copied the page keeps what it saw live, and reads again;
+          // anything else (no record, a failure, a record cut off) is compared at once.
+          const ended = yield* stateWhere(conversation, 'the sealed record', (state) => {
             const { record } = state;
             if (record.kind === 'not-read') return false;
-            return record.kind !== 'waiting' || record.answer !== null || record.error !== null;
+            if (record.kind !== 'waiting' || record.error !== null) return true;
+            return record.answer !== null && record.answer !== 'copying';
           });
           expect(ended).toMatchObject({
-            phase: 'ended',
+            phase: 'stored',
             thread: null,
-            record: { kind: 'waiting', answer: 'none', error: null },
-            projectionFrom: 'host',
+            projectionFrom: 'record',
+            record: { kind: 'sealed', sealedBy: 'runner', refusal: null, cutOff: null },
           });
           expect(answerIn(ended)).toContain(ASSISTANT_TEXT);
-        }).pipe(Effect.provide(clientLayer(id, hostUrl, false, client)), Effect.scoped),
+          // The conversation on the page does not change as it switches to the record, which
+          // holds the thread to its end: past what the page followed live, only what the host
+          // stored as it stopped, after the page let it go (its provider session, stopped).
+          expect(ended.stream.sequence).toBeGreaterThanOrEqual(seenLive.sequence);
+          expect(lessTheStop(ended.stream.projection)).toEqual(lessTheStop(seenLive.projection));
+          expect(ended.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
+            'stopped',
+          ]);
+        }).pipe(
+          Effect.provide(clientLayer(id, hostUrl, throughGateway(issued.body), client)),
+          Effect.scoped,
+        ),
       );
 
       // The app told the runner, which stopped the sandbox: its replayed host is gone.
@@ -933,8 +997,8 @@ describe("a cloud session's record", () => {
   it(
     'is copied out by the runner while the session runs, sealed by it when the session stops, and read back from the app',
     async () => {
-      // The real host prints its record from 42.23 (CON-191): until then this case's sandboxes run
-      // the runner's stand-in host, which prints one as the protocol says a host does.
+      // This case's sandboxes run the runner's stand-in host, which prints a fixed record as the
+      // protocol says a host does; the real host's record is read back in the first case.
       const before = current().runner;
       before.child.kill('SIGTERM');
       expect(await before.exited).toEqual({ code: 0, signal: null });
@@ -1116,6 +1180,10 @@ describe('a cloud session through the session gateway', () => {
       const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
       expect(issued.status).toBe(200);
       expect(issued.body.hostUrl).toBe(address);
+      // The app says the address is the gateway's, so the page's client checks it names the
+      // session (below).
+      expect(issued.body.via).toBe('gateway');
+      expect(throughGateway(issued.body)).toBe(true);
       const { pass } = issued.body;
       const sandbox = sandboxProcesses();
 
@@ -1159,7 +1227,10 @@ describe('a cloud session through the session gateway', () => {
           const probed = yield* request(HOST_WS_METHODS.serverProbe, {});
           const after = yield* SubscriptionRef.get(supervisor.state);
           return { answer, probed, before, after };
-        }).pipe(Effect.provide(clientLayer(id, address, true, client)), Effect.scoped),
+        }).pipe(
+          Effect.provide(clientLayer(id, address, throughGateway(issued.body), client)),
+          Effect.scoped,
+        ),
       );
       expect(answers.answer).toContain(ASSISTANT_TEXT);
       expect(answers.probed).toBeDefined();

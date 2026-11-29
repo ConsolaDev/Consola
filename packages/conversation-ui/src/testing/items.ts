@@ -320,7 +320,7 @@ export const ITEM_FIXTURES = {
   },
 } satisfies { readonly [K in TurnItemKind]: ItemOf<K> };
 
-/** A tool whose output names an MCP app of its own (drawn as a placeholder until 42.42). */
+/** A tool whose output names an MCP app of its own (drawn in a frame with an app host). */
 export const MCP_APP_TOOL: ItemOf<'dynamic_tool'> = {
   ...itemBase('dynamic-tool-app', 26),
   type: 'dynamic_tool',

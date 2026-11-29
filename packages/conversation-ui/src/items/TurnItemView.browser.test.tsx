@@ -1,6 +1,7 @@
 /**
  * Each of the wire's 26 kinds draws from its fixture (`testing/items.ts`), a kind the view does
- * not know draws as a plain row, a tool with an MCP app draws its placeholder, and the whole
+ * not know draws as a plain row, a tool with an MCP app is a plain tool row without an app host
+ * (`apps/McpAppFrame.browser.test.tsx` draws the app), and the whole
  * timeline reads in both of Radix Themes' appearances.
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
@@ -70,10 +71,11 @@ describe('every item kind', () => {
     expect(row?.textContent).toContain('child run');
   });
 
-  it("draws a tool's MCP app as a placeholder row, with no frame", async () => {
+  it("draws a tool's MCP app as a plain tool row when the view has no app host", async () => {
     const { container } = await render(<TurnItemView item={MCP_APP_TOOL} />);
-    expect(container.querySelector('[data-mcp-app="sprocket.show_dashboard"]')).not.toBeNull();
+    expect(container.querySelector('[data-mcp-app]')).toBeNull();
     expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toContain('sprocket.show_dashboard');
   });
 
   it('opens a link in a row apart from the page, naming its host', async () => {

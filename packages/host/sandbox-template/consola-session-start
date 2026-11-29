@@ -19,7 +19,8 @@
 # checked out, detached. A commit needs a repository: with none, the script
 # stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
-# (src/session/bundle.test.ts); the runner never sets it.
+# (src/session/bundle.test.ts); the runner never sets it. As it becomes the
+# host it writes its pid to .consola/host.pid, for consola-session-finish.
 #
 # Stdout belongs to the runner, which reads it as JSON lines: the script prints
 # one line only, `clone-failed`, when the clone or the checkout fails, and then
@@ -142,5 +143,9 @@ if [ -n "${CONSOLA_AGENT_RUN-}" ]; then
   [ -f "$CONSOLA_AGENT_RUN" ] || fail "CONSOLA_AGENT_RUN names $CONSOLA_AGENT_RUN, which is not a file."
   set -- "$@" --agent-run "$CONSOLA_AGENT_RUN"
 fi
+
+# The host's pid (exec keeps this shell's), which consola-session-finish
+# signals when the runner asks the host to finish before it stops the sandbox.
+printf '%s\n' "$$" > "$workspace/.consola/host.pid"
 
 exec node /opt/consola/consola-host.mjs session "$@"

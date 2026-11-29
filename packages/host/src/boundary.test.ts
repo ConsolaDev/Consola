@@ -233,12 +233,51 @@ const LAYERS: Layer[] = [
     noGlobals: [],
     consola: RUNTIME_CONSOLA,
   },
+  // The machine host: many sessions on a Mac, over the core: its harness records and its
+  // requests; its sessions on one composition; its server on a Unix socket. Then its bin, which
+  // loads its wiring alone, and its wiring, where the core and the machine program meet.
+  {
+    at: 'machine/core',
+    reaches: ['core', 'machine/core'],
+    refuses: PURE_REFUSES,
+    noGlobals: MACHINE_GLOBALS,
+    consola: PURE_CONSOLA,
+  },
+  {
+    at: 'machine/runtime',
+    reaches: ['core', 'runtime', 'machine/core', 'machine/runtime'],
+    refuses: [TEST_KITS],
+    noGlobals: [],
+    consola: RUNTIME_CONSOLA,
+  },
+  {
+    at: 'machine/adapters',
+    reaches: ['core', 'runtime', 'adapters', 'machine/core', 'machine/runtime', 'machine/adapters'],
+    refuses: [TEST_KITS],
+    noGlobals: [],
+    consola: RUNTIME_CONSOLA,
+  },
+  {
+    at: 'machine/main',
+    reaches: ['machine/bin'],
+    refuses: [ANY_PACKAGE],
+    noGlobals: [],
+    consola: [],
+  },
+  {
+    at: 'machine/bin',
+    reaches: [...CORE_RINGS, 'machine/core', 'machine/runtime', 'machine/adapters'],
+    refuses: [TEST_KITS],
+    noGlobals: [],
+    consola: RUNTIME_CONSOLA,
+  },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
     // reaches it, so only tests import it, or start it with node; it may use the test runner,
-    // t3's test kits and test seams, and run the command `session/bin.ts` wires.
+    // t3's test kits and test seams, and run the commands `session/bin.ts` and `machine/bin.ts`
+    // wire.
     at: 'testing',
-    reaches: ['core', 'runtime', 'testing', 'session/bin'],
+    reaches: ['core', 'runtime', 'testing', 'session/bin', 'machine/runtime', 'machine/bin'],
     refuses: [],
     noGlobals: [],
     testSeams: true,
@@ -498,10 +537,14 @@ function layerOf(path: string): Layer | null {
 /**
  * Tests that sit beside no module of their own, and the module each tests:
  * `session/bundle.test.ts` tests the session host's wiring as `scripts/bundle.ts` bundles it from
- * the entry, and reads what it prints as the runner does.
+ * the entry, and reads what it prints as the runner does; `machine/machineBundle.test.ts` and
+ * `machine/machineStage.test.ts` test the machine host's as `scripts/bundle-machine.ts` bundles it
+ * and `scripts/stage-machine.ts` lays it out for the installer.
  */
 const TESTED_MODULE: Readonly<Record<string, string>> = {
   'session/bundle.test.ts': 'session/bin',
+  'machine/machineBundle.test.ts': 'machine/bin',
+  'machine/machineStage.test.ts': 'machine/bin',
 };
 
 /**
@@ -532,7 +575,11 @@ function violationsOf(file: string, source: string): string[] {
     if (specifier === NON_LITERAL) return true;
     if (specifier.startsWith('.')) {
       const target = posix.join(posix.dirname(file), specifier).replace(SOURCE_EXTENSION, '');
-      if (target === '..' || target.startsWith('../')) return true; // leaves src/
+      // Leaves src/: only a test may, and only for the package's build scripts (`scripts/`,
+      // outside the rings and in no bundle), which it runs.
+      if (target === '..' || target.startsWith('../')) {
+        return !(test && target.startsWith('../scripts/'));
+      }
       if (test) return false;
       if (isTestFile(`${target}.ts`)) return true; // test code would be compiled into the bundle
       const reached = layerOf(target);
@@ -624,6 +671,11 @@ describe('the dependency rule', () => {
     ['core/x.ts', '../session/bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../desktop/src/x.ts', false],
+    // The package's build scripts: a test may run them, no ring may import them.
+    ['machine/x.test.ts', '../../scripts/stage-machine.ts', true],
+    ['machine/runtime/x.test.ts', '../../../scripts/stage-machine.ts', true],
+    ['machine/runtime/x.ts', '../../../scripts/stage-machine.ts', false],
+    ['core/x.test.ts', '../../../desktop/src/x.ts', false],
     ['runtime/x.ts', '../core/commandPolicy.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', false],
     // t3's copy: no ring names it, tests included, but t3's client in `testing` and the tests;
@@ -679,7 +731,35 @@ describe('the dependency rule', () => {
     ['session/core/x.test.ts', '@consola/harness-core/server/driver', false],
     ['session/bin.ts', './adapters/sessionServer.ts', true],
     ['session/bin.ts', './runtime/agentRunSession.ts', true],
+    ['session/bin.ts', '../machine/adapters/machineServer.ts', false],
     ['session/bin.ts', '../machine/adapters/unixSocket.ts', false],
+    // The machine host builds on the core the same way, and the two programs reach neither.
+    ['machine/core/x.ts', '../../core/sessionSpec.ts', true],
+    ['machine/core/x.ts', '../../runtime/threadRuntime.ts', false],
+    ['machine/core/x.ts', 'node:fs', false],
+    ['machine/core/x.ts', '@consola/harness-core/server/driver', false],
+    ['machine/core/x.ts', '../../session/core/pass.ts', false],
+    ['machine/runtime/x.ts', '../../runtime/threadRuntime.ts', true],
+    ['machine/runtime/x.ts', '../core/harnessRecord.ts', true],
+    ['machine/runtime/x.ts', '../../adapters/rpcServer.ts', false],
+    ['machine/runtime/x.ts', '../adapters/machineServer.ts', false],
+    ['machine/runtime/x.ts', '@consola/orchestration/serverSettings.ts', true],
+    ['machine/runtime/x.ts', '../../session/runtime/agentRun.ts', false],
+    ['machine/adapters/x.ts', '../../adapters/rpcServer.ts', true],
+    ['machine/adapters/x.ts', '../runtime/machineSessions.ts', true],
+    ['machine/adapters/x.ts', '../../session/adapters/sessionServer.ts', false],
+    ['machine/adapters/x.ts', '../bin.ts', false],
+    ['machine/adapters/x.ts', '@consola/harness-testing/fakeCli', false],
+    ['machine/main.ts', './bin.ts', true],
+    ['machine/main.ts', 'effect/Effect', false],
+    ['machine/bin.ts', './adapters/machineServer.ts', true],
+    ['machine/bin.ts', '../runtime/orchestration.ts', true],
+    ['machine/bin.ts', '../session/bin.ts', false],
+    ['machine/bin.ts', '../session/adapters/sessionServer.ts', false],
+    ['session/adapters/x.ts', '../../machine/adapters/machineServer.ts', false],
+    ['testing/x.ts', '../machine/bin.ts', true],
+    ['testing/x.ts', '../machine/runtime/machineSessions.ts', true],
+    ['testing/x.ts', '../machine/adapters/machineServer.ts', false],
     ['testing/x.ts', '../session/adapters/stdoutEvents.ts', false],
     ['runtime/x.ts', 'effect', true],
     ['runtime/x.ts', '@consola/harness-claude/server', true],

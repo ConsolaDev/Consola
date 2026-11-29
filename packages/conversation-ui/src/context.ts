@@ -1,6 +1,7 @@
 import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
+import type { ConversationAppHost } from './apps/appHost.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
 
@@ -13,6 +14,11 @@ export interface ConversationViewSettings {
    * it answers is ignored, and without it an attachment is drawn as its name and size.
    */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  /**
+   * Where MCP apps' documents are served and how their requests run (`apps/appHost.ts`). Without
+   * it, a tool with an app is drawn as a plain row.
+   */
+  readonly appHost?: ConversationAppHost | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

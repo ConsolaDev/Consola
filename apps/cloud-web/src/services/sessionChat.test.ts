@@ -30,7 +30,7 @@ const SESSION_ID = '0b9d4c4e-6f1a-4c9e-9d1e-3a2b1c0d9e8f';
 
 const issued = (pass: string): PassAnswer => ({
   kind: 'issued',
-  pass: { pass, hostUrl: 'https://sessions.sprocket.test', expiresAt: 1_795_000_300 },
+  pass: { pass, hostUrl: 'https://sessions.sprocket.test', via: 'host', expiresAt: 1_795_000_300 },
 });
 
 /** What a provider's next answer came to: a pass, or the failure's tag, reason and words. */
@@ -272,10 +272,17 @@ function viewWhere(chat: SessionChat, holds: (view: SessionChatView) => boolean)
   });
 }
 
-/** A chat opened at `hostUrl`, whose API answers every pass `answer` and counts the asks. */
-function chatAt(hostUrl: string, answer: () => Response = () => json(404, { error: 'not_found' })) {
+/**
+ * A chat opened at `hostUrl`, which its first pass says leads `via` the gateway or to the host's
+ * own, whose API answers every pass `answer` and counts the asks.
+ */
+function chatAt(
+  hostUrl: string,
+  via: CloudSessionPass['via'],
+  answer: () => Response = () => json(404, { error: 'not_found' }),
+) {
   const asked: string[] = [];
-  const first: CloudSessionPass = { pass: 'pass-first', hostUrl, expiresAt: 1_795_000_300 };
+  const first: CloudSessionPass = { pass: 'pass-first', hostUrl, via, expiresAt: 1_795_000_300 };
   const chat = openSessionChat(ACME, SESSION_ID, {
     first,
     mayRenew: () => true,
@@ -295,7 +302,7 @@ const blocked = (view: SessionChatView) => view.connection.kind === 'blocked';
 
 describe('a chat opened for real', () => {
   it('refuses an address that would carry the pass in clear, asking the API for none', async () => {
-    const { chat, asked } = chatAt('http://sessions.sprocket.test');
+    const { chat, asked } = chatAt('http://sessions.sprocket.test', 'host');
     try {
       const view = await viewWhere(chat, blocked);
       const { connection } = view as { connection: Extract<ChatConnection, { kind: 'blocked' }> };
@@ -310,7 +317,10 @@ describe('a chat opened for real', () => {
 
   it("refuses the session gateway's address for another session before any pass is sent", async () => {
     const other = '7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
-    const { chat, asked } = chatAt(`https://${other}-0123456789abcdef0123.sessions.sprocket.test`);
+    const { chat, asked } = chatAt(
+      `https://${other}-0123456789abcdef0123.sessions.sprocket.test`,
+      'gateway',
+    );
     try {
       await viewWhere(chat, blocked);
       expect(asked).toEqual([]);
@@ -319,8 +329,33 @@ describe('a chat opened for real', () => {
     }
   });
 
+  // The page never reads the gateway from the address: an answer that says `gateway` for an
+  // address that does not name this session is refused, whatever the address looks like.
+  it.each([
+    ['a sandbox’s own', 'https://49999-i2k4m6p8r0t2v4x6z8b0.e2b.test'],
+    [
+      'this session’s, with a tag of another length',
+      `https://${SESSION_ID}-0123.sessions.sprocket.test`,
+    ],
+    ['this session’s id with no tag', `https://${SESSION_ID}.sessions.sprocket.test`],
+  ])(
+    'refuses an address the pass says is the gateway’s that is %s, before any pass is sent',
+    async (_, hostUrl) => {
+      const { chat, asked } = chatAt(hostUrl, 'gateway');
+      try {
+        const view = await viewWhere(chat, blocked);
+        const { connection } = view as { connection: Extract<ChatConnection, { kind: 'blocked' }> };
+        expect(connection.words).not.toContain('sprocket.test');
+        expect(connection.words).not.toContain('e2b.test');
+        expect(asked).toEqual([]);
+      } finally {
+        chat.close();
+      }
+    },
+  );
+
   it('says a host it cannot reach, and tries again by itself', async () => {
-    const { chat } = chatAt('http://127.0.0.1:9');
+    const { chat } = chatAt('http://127.0.0.1:9', 'host');
     try {
       const view = await viewWhere(chat, (next) => next.connection.kind === 'retrying');
       expect(view.connection).toMatchObject({ kind: 'retrying' });
@@ -330,7 +365,7 @@ describe('a chat opened for real', () => {
   });
 
   it('refuses a command it cannot send, and is quiet once closed', async () => {
-    const { chat } = chatAt('http://sessions.sprocket.test');
+    const { chat } = chatAt('http://sessions.sprocket.test', 'host');
     await viewWhere(chat, blocked);
     let changes = 0;
     chat.subscribe(() => (changes += 1));

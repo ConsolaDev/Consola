@@ -24,6 +24,7 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { REDACTED, readSessionLine } from '@consola/runner-protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { printedRecord } from '../testing/conversationRecord.ts';
 import { isolateMachine } from '../testing/machine.ts';
 
 /**
@@ -46,6 +47,7 @@ const METAFILE = join(DIST, 'consola-host.meta.json');
 const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 const TEMPLATE = join(PACKAGE, 'sandbox-template');
 const START_SCRIPT = join(TEMPLATE, 'consola-session-start');
+const FINISH_SCRIPT = join(TEMPLATE, 'consola-session-finish');
 
 /** Building the bundle and starting it (t3 loading, its drivers hydrating) take seconds. */
 const BUILD_TIMEOUT_MS = 240_000;
@@ -396,8 +398,17 @@ describe('the host bundle', () => {
 
       host.signal('SIGTERM');
       expect(await host.exited).toEqual({ code: 0, signal: null });
-      expect(host.printed.map((each) => JSON.parse(each).type)).toEqual(['ready', 'dev-pass']);
+      const record = printedRecord(host.printed);
+      expect(
+        host.printed
+          .filter((each) => !each.startsWith('{"type":"record-'))
+          .map((each) => JSON.parse(each).type),
+      ).toEqual(['ready', 'dev-pass']);
       expectOnlyHostLines(host.printed);
+      // The session's record too, done as SIGTERM stops it.
+      expect(record.inOrder).toBe(true);
+      expect(record.head?.threadId).toBe('dev-session');
+      expect(record.done).toEqual({ copy: 'whole', events: record.events.length, appDocuments: 0 });
     },
     TEST_TIMEOUT_MS,
   );
@@ -781,6 +792,10 @@ describe('consola-session-start', () => {
       // Stdout is the host's; the script says nothing there.
       expect(ran.stdout).toBe('');
       expect(scripted.argsOf('node')).toEqual(hostArgs(scripted, 'claude'));
+      // The host is the script's own process (exec), whose pid the finish script signals.
+      expect(readFileSync(join(scripted.workspace, '.consola', 'host.pid'), 'utf8')).toBe(
+        `${ran.pid}\n`,
+      );
       // A Claude session signs no Codex in.
       expect(scripted.argsOf('codex')).toBeNull();
       expect(
@@ -1115,4 +1130,62 @@ describe('consola-session-start', () => {
     },
     TEST_TIMEOUT_MS,
   );
+});
+
+describe('consola-session-finish', () => {
+  /** Runs the finish script with `sh` over `workspace`. */
+  const runFinish = (workspace: string) =>
+    spawnSync('/bin/sh', [FINISH_SCRIPT], {
+      encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', CONSOLA_WORKSPACE: workspace },
+    });
+
+  const writePid = (workspace: string, pid: string) => {
+    mkdirSync(join(workspace, '.consola'), { recursive: true });
+    writeFileSync(join(workspace, '.consola', 'host.pid'), `${pid}\n`);
+  };
+
+  it(
+    'sends the host the start script became SIGTERM, prints nothing, and exits 0',
+    () =>
+      Effect.gen(function* () {
+        const workspace = folder('consola-session-finish-');
+        // A host that stays up until it is signalled.
+        const host = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+          stdio: 'ignore',
+        });
+        const ended = new Promise<NodeJS.Signals | null>((resolve) =>
+          host.on('exit', (_code, signal) => resolve(signal)),
+        );
+        writePid(workspace, String(host.pid));
+        const ran = runFinish(workspace);
+        expect(ran.status, ran.stderr).toBe(0);
+        expect(ran.stdout).toBe('');
+        expect(yield* Effect.promise(() => ended)).toBe('SIGTERM');
+      }).pipe(Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it('signals nothing and exits 1 when no host runs: no pid file, no positive whole number, no such process', () => {
+    const workspace = folder('consola-session-finish-');
+    expect(runFinish(workspace).status).toBe(1);
+    // 0 would signal the script's own process group (this test's), and -1 every process it may.
+    for (const pid of ['', 'not-a-pid', '12 34', '-1', '0', '00', '007', '+5']) {
+      writePid(workspace, pid);
+      expect(runFinish(workspace).status, pid).toBe(1);
+    }
+    // A process that has ended.
+    const gone = spawnSync(process.execPath, ['-e', '']);
+    writePid(workspace, String(gone.pid));
+    expect(runFinish(workspace).status).toBe(1);
+  });
+
+  it('is in the template, installed beside the start script, and staged with it', () => {
+    expect(readFileSync(join(TEMPLATE, 'Dockerfile'), 'utf8')).toContain(
+      'COPY --chmod=0755 consola-session-finish /usr/local/bin/consola-session-finish',
+    );
+    expect(readFileSync(join(PACKAGE, 'scripts', 'build-template.ts'), 'utf8')).toContain(
+      "'consola-session-finish'",
+    );
+  });
 });

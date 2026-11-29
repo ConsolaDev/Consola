@@ -3,9 +3,9 @@
  * Two checks on what the library build bundles, as Rolldown plugins:
  *
  * - `serverSdkGuard` fails the build, naming the importing file, on any import of the Cursor SDK
- *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs that
- *   Consola never hands out, and both are server code, so a browser bundle holding one is a
- *   mistake. It holds the harness packages (`@consola/harness-<name>`) to an allow-list the same
+ *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs, which no browser
+ *   bundle may hold (root `AGENTS.md`, "Licensing"), and both are server code, so a browser
+ *   bundle holding one is a mistake. It holds the harness packages (`@consola/harness-<name>`) to an allow-list the same
  *   way: a browser reads only harness-core's contract side (its root, `client`, `modelShortName`
  *   and `shared/` entry points) and each other harness's client entry points
  *   (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`), which their boundary tests hold to doing

@@ -44,9 +44,11 @@ const items: OrchestrationV2TurnItem[] = [
     '![a refused image](https://images.sprocket.test/chart.png)\n\n<picture><source srcset="https://images.sprocket.test/dark.png"><img src="https://images.sprocket.test/light.png" alt="a refused picture"></picture>',
   ),
 ];
+const queued = queuedMessage('run-sprocket-2', 2, 'Then open a pull request for it');
 const projection = {
-  ...projectionOf([...items, queuedMessage('queued', 31, 'Then open a pull request for it')]),
-  runs: [runOf('running')],
+  ...projectionOf(items),
+  runs: [runOf('running'), queued.run],
+  messages: [queued.message],
 };
 
 /** Takes every command after a moment, as a host would, or refuses one whose text says so. */

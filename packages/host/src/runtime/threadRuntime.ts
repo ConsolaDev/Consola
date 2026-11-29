@@ -10,6 +10,7 @@ import type {
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -18,6 +19,7 @@ import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
@@ -29,20 +31,29 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
+import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
+import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
-import { claimsHostId, decideCommand, HOST_ID_PREFIX } from '../core/commandPolicy.ts';
+import {
+  claimsHostId,
+  decideCommand,
+  decideQueuedRun,
+  HOST_ID_PREFIX,
+} from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
 import {
   layerOrchestration,
   layerOrchestrationForTests,
+  shutdownOrchestration,
   startOrchestration,
 } from './orchestration.ts';
+import type { layerComposition } from './orchestration.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
 
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
@@ -71,15 +82,17 @@ export type ThreadHandle = {
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
    * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
-   * takes an id the host keeps for its own (`claimsHostId`). Answers t3's dispatch result: the
-   * sequence the command's events were stored at (a command id already accepted is not run again,
-   * and answers its first sequence).
+   * takes an id the host keeps for its own (`claimsHostId`), a removal or start of a queued run
+   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), and every command
+   * once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
+   * were stored at (a command id already accepted is not run again, and answers its first
+   * sequence).
    */
   dispatch(
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | ThreadRuntimeError
+    NotOfferedError | HostIdRefused | QueuedRunRefused | SessionClosed | ThreadRuntimeError
   >;
   /**
    * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
@@ -88,6 +101,19 @@ export type ThreadHandle = {
   commandOutput(
     itemId: TurnItemId,
   ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /**
+   * What the thread's MCP apps ask of their servers (the orchestration's `McpAppRequests`): a
+   * tool call, a tool's definition, a resource read and the app's context for the model, each
+   * through the provider session that ran the app's tool, refused for a tool hidden from the app
+   * or on another server. The host's socket serves them for the session's own thread alone.
+   */
+  readonly mcpApps: McpAppRequests.McpAppRequests['Service'];
+  /**
+   * One of the thread's items as a client reads it on demand (t3's `orchestration.getTurnItem`,
+   * `projectTurnItemForDetail`): what the thread's projection leaves out, such as the result an
+   * MCP app's tool returned, which its frame hands the app. Null for an item the thread has not.
+   */
+  turnItem(itemId: TurnItemId): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
   /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
   readonly server: ThreadServerView;
   /** The thread list's rows for the session, as t3's shell routes read them: `ThreadShellView`. */
@@ -100,6 +126,25 @@ export type ThreadHandle = {
    * would go stale, so the session must stop. Never succeeds; closing the scope ends it quietly.
    */
   readonly ended: Effect.Effect<never, ThreadStreamEnded>;
+  /**
+   * Completes once the session is closed (the scope it was opened in closes, or `stop` ran),
+   * before anything it opened stops: from then on `dispatch` refuses every command, and a dispatch
+   * already under way is waited for (up to `CLOSE_DISPATCH_WAIT`) before the rest closes.
+   */
+  readonly closed: Effect.Effect<void>;
+  /**
+   * Stops the session ahead of its scope's close, and answers the last sequence its thread stored
+   * once stopped, read from the record (`snapshotSequence()` follows it a moment late). First the
+   * session is closed (`closed`: every command refused from then on, one under way waited for);
+   * then, where the composition is the session's alone (`OpenPolicy.stop` `composition`), the
+   * orchestration is shut down as the composition's close would (`shutdownOrchestration`: its
+   * provider sessions released as t3 releases them at shutdown, then reconciled), so what t3 stores
+   * as it stops a run is stored now, while the thread is still followed. Nothing a client sends
+   * reaches the thread after it, so the session host's record printed through that sequence holds
+   * the thread to its end (`session/adapters/stdoutRecord.ts`). Uninterruptible, and run once:
+   * again, it answers the same.
+   */
+  readonly stop: Effect.Effect<number, ThreadRuntimeError>;
   /**
    * The threads the session's own thread started, which its clients may read and its shell lists
    * after it: what a program added to the session as it opened (`SessionAddition`), such as the
@@ -179,7 +224,7 @@ export type OpenedSession<A extends ChildThreads | null> = {
 };
 
 /** `open`'s addition: nothing, so the session has no children. */
-const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
+export const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
 
 /** What a client may read of a thread: the session's own, or one of its children. */
 export type ReadableThread = Pick<
@@ -264,7 +309,14 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
   'ThreadRuntimeError',
   {
     sessionId: Schema.String,
-    operation: Schema.Literals(['open', 'dispatch', 'events', 'read its shell']),
+    operation: Schema.Literals([
+      'open',
+      'dispatch',
+      'events',
+      'read its shell',
+      'read an item',
+      'stop',
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -288,6 +340,27 @@ export class NotOfferedError extends Schema.TaggedError<NotOfferedError>()('NotO
 }) {
   override get message(): string {
     return `This host does not offer ${this.commandType}.`;
+  }
+}
+
+/** The session is closed: its thread takes no more commands (`ThreadHandle.closed`). */
+export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionClosed', {
+  sessionId: Schema.String,
+}) {
+  override get message(): string {
+    return `Session ${this.sessionId} is closed: it takes no more commands.`;
+  }
+}
+
+/**
+ * A client's `queued-run.cancel` or `queued-run.start` names a queued run whose message is not a
+ * person's (`decideQueuedRun`): the host's own, a subagent's report or a provider's notification.
+ */
+export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('QueuedRunRefused', {
+  commandType: Schema.String,
+}) {
+  override get message(): string {
+    return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed or run from here.';
   }
 }
 
@@ -348,52 +421,111 @@ export class ThreadRuntime extends Context.Service<
   }
 >()('@consola/host/runtime/threadRuntime') {}
 
-/**
- * Each `open` builds t3's production orchestration (`layerOrchestration`) for the session's
- * harness in the caller's scope (the open's, never the layer's: `Layer.succeed` holds no
- * resource), points t3's thread titles at the session's provider, files the session's folder as
- * its project, and creates its thread. Closing that scope stops the provider session, the stream
- * that keeps the snapshot current and the thread (t3's in-memory store). t3's logs go to stderr.
- */
-const make = (
-  options: ThreadRuntimeOptions,
-  runtimeMode: RuntimeMode,
-  orchestration: typeof layerOrchestration,
-  endEventsAfter?: number,
-) => {
-  const openSession = Effect.fn('ThreadRuntime.openWith')(function* <A extends ChildThreads | null>(
-    spec: SessionSpec,
-    addition: SessionAddition<A>,
-  ) {
-    const sessionId = spec.sessionId;
-    const threadId = ThreadId.make(sessionId);
-    const failed = (operation: ThreadRuntimeError['operation']) => (cause: unknown) =>
-      new ThreadRuntimeError({ sessionId, operation, cause });
-    const toStderr = Effect.provideService(Logger.LogToStderr, true);
+/** A composition of the orchestration, as `orchestration.ts` makes one (for one session or many). */
+export type CompositionLayer = ReturnType<typeof layerComposition>;
 
-    // What the addition gives the provider sessions (an agent run's `/mcp`); else none.
-    const mcp = addition.mcp;
-    const context = yield* Layer.build(
-      orchestration({
-        stateDir: options.stateDir,
-        harness: spec.harness,
-        ...(mcp === undefined ? {} : { mcp }),
-      }),
-    ).pipe(Effect.mapError(failed('open')), toStderr);
+/** A built and started composition (`buildComposition`), on which sessions open (`openSessionIn`). */
+export type Composition = Context.Context<Layer.Success<CompositionLayer>>;
+
+const toStderr = Effect.provideService(Logger.LogToStderr, true);
+
+/** How long closing a session waits for a dispatch already under way (`ThreadHandle.closed`). */
+const CLOSE_DISPATCH_WAIT = Duration.seconds(5);
+
+/** More dispatches than ever run at once: each holds one permit, closing takes them all. */
+const DISPATCH_PERMITS = 1_000_000;
+
+/**
+ * Builds `composition` in the caller's scope and starts it in t3's order (`startOrchestration`):
+ * closing that scope shuts its providers down. A failure to build or start is `failed`'s. t3's
+ * logs go to stderr.
+ */
+export const buildComposition = <E>(
+  composition: CompositionLayer,
+  failed: (cause: unknown) => E,
+): Effect.Effect<Composition, E, Scope.Scope> =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(composition).pipe(Effect.mapError(failed), toStderr);
     yield* startOrchestration.pipe(
       Effect.provideContext(context),
-      Effect.mapError(failed('open')),
+      Effect.mapError(failed),
       toStderr,
     );
-    const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
-    const projects = Context.get(context, ProjectService.ProjectService);
-    const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
-    const settings = Context.get(context, ServerSettings.ServerSettingsService);
-    const config = Context.get(context, ServerConfig.ServerConfig);
+    return context;
+  });
 
-    // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
-    // thread runs on. The session's provider is the only one hydrated, so titles go there:
-    // a selection already on the session's instance (the state folder's own) is kept.
+/** How a session opens on its composition (`openSessionIn`). */
+export interface OpenPolicy {
+  /** The mode its thread opens in, unless its addition names one (`HOST_RUNTIME_MODE`). */
+  readonly runtimeMode: RuntimeMode;
+  /**
+   * Whether the open points the composition's own text model at the session's instance (t3's
+   * `textGenerationModelSelection`, Codex by default whatever a thread runs on, which t3's branch
+   * names and commit messages also read): `settings` for a composition of one session (the session
+   * host's), `none` for one of many sessions on many instances (the machine host's), whose
+   * settings the open leaves alone. Either way the thread titles on its own instance (the
+   * orchestration's `ThreadTitleModel`, which every composition here fills: `orchestration.ts`).
+   */
+  readonly textModel: 'settings' | 'none';
+  /**
+   * What the handle's `stop` ends besides the session's commands: `composition`, the whole
+   * orchestration, shut down as the composition's close would (`shutdownOrchestration`), for a
+   * composition of one session (the session host's), whose providers are its alone; `commands` for
+   * one of many sessions (the machine host's), which lets a closed session's provider sessions go
+   * itself.
+   */
+  readonly stop: 'composition' | 'commands';
+  /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
+  readonly endEventsAfter?: number;
+}
+
+/**
+ * Opens a session on a built composition in the caller's scope: points the composition's text
+ * model at the session's provider where the composition is the session's alone
+ * (`OpenPolicy.textModel`), files the session's folder as its project and creates its thread,
+ * unless the record already holds the thread (a session opened again over a record on disk,
+ * which is followed as it is), then follows it. Closing that scope stops the stream that
+ * keeps the snapshot current and what the addition opened; the composition, its provider
+ * sessions and its record are the composition's scope's.
+ */
+export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* <
+  A extends ChildThreads | null,
+>(context: Composition, spec: SessionSpec, addition: SessionAddition<A>, policy: OpenPolicy) {
+  const { runtimeMode, endEventsAfter } = policy;
+  const sessionId = spec.sessionId;
+  const threadId = ThreadId.make(sessionId);
+  const failed = (operation: ThreadRuntimeError['operation']) => (cause: unknown) =>
+    new ThreadRuntimeError({ sessionId, operation, cause });
+  const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+  const projects = Context.get(context, ProjectService.ProjectService);
+  const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
+  const settings = Context.get(context, ServerSettings.ServerSettingsService);
+  const config = Context.get(context, ServerConfig.ServerConfig);
+
+  const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
+  // A record on disk may hold the thread already (the session opened before a restart): it is
+  // followed as it is, in its own project, never filed again. A new thread goes in its folder's
+  // project: one the record already holds for the folder (t3 keeps one project per folder, so
+  // another session there filed it), else one of the session's own.
+  const recorded = yield* orchestrator
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(failed('open')));
+  const folderProject =
+    recorded === null
+      ? yield* projects.getByWorkspaceRoot(spec.cwd).pipe(Effect.mapError(failed('open')))
+      : Option.none();
+  const projectId =
+    recorded?.projectId ??
+    Option.match(folderProject, {
+      onNone: () => ProjectId.make(`project:${sessionId}`),
+      onSome: (project) => project.id,
+    });
+
+  // t3's text model, Codex by default whatever the thread runs on, goes to the session's own
+  // instance where the composition is the session's alone (`OpenPolicy.textModel`); a selection
+  // already on that instance, the state folder's own, is kept. Titles go to the thread's own
+  // instance in any composition (`ThreadTitleModel`).
+  if (policy.textModel === 'settings') {
     const titles = titleModelSelection(spec);
     const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
     if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
@@ -401,17 +533,19 @@ const make = (
         .updateSettings({ textGenerationModelSelection: titles })
         .pipe(Effect.mapError(failed('open')), toStderr);
     }
+  }
 
-    const projectId = ProjectId.make(`project:${sessionId}`);
-    yield* projects
-      .create({
-        commandId: CommandId.make(`command:${sessionId}:project.create`),
-        projectId,
-        title: basename(spec.cwd) || spec.cwd,
-        workspaceRoot: spec.cwd,
-      })
-      .pipe(Effect.mapError(failed('open')), toStderr);
-    const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
+  if (recorded === null) {
+    if (Option.isNone(folderProject)) {
+      yield* projects
+        .create({
+          commandId: CommandId.make(`command:${sessionId}:project.create`),
+          projectId,
+          title: basename(spec.cwd) || spec.cwd,
+          workspaceRoot: spec.cwd,
+        })
+        .pipe(Effect.mapError(failed('open')), toStderr);
+    }
     yield* orchestrator
       .dispatch({
         type: 'thread.create',
@@ -428,154 +562,250 @@ const make = (
         worktreePath: null,
       })
       .pipe(Effect.mapError(failed('open')), toStderr);
+  }
 
-    let current = yield* orchestrator
-      .getThreadSnapshot(threadId)
-      .pipe(Effect.mapError(failed('open')));
-    let lastActivity = yield* Clock.currentTimeMillis;
-    const projections = yield* SubscriptionRef.make(current.projection);
-    const reading = yield* Semaphore.make(1);
-    // Reads the projection again; a slower read never replaces a newer one.
-    const refresh = reading.withPermits(1)(
-      Effect.gen(function* () {
-        const next = yield* orchestrator.getThreadSnapshot(threadId);
-        if (next.snapshotSequence >= current.snapshotSequence) {
-          current = next;
-          yield* SubscriptionRef.set(projections, next.projection);
-        }
-        lastActivity = yield* Clock.currentTimeMillis;
-      }),
-    );
+  let current = yield* orchestrator
+    .getThreadSnapshot(threadId)
+    .pipe(Effect.mapError(failed('open')));
+  let lastActivity = yield* Clock.currentTimeMillis;
+  const projections = yield* SubscriptionRef.make(current.projection);
+  const reading = yield* Semaphore.make(1);
+  // Reads the projection again; a slower read never replaces a newer one.
+  const refresh = reading.withPermits(1)(
+    Effect.gen(function* () {
+      const next = yield* orchestrator.getThreadSnapshot(threadId);
+      if (next.snapshotSequence >= current.snapshotSequence) {
+        current = next;
+        yield* SubscriptionRef.set(projections, next.projection);
+      }
+      lastActivity = yield* Clock.currentTimeMillis;
+    }),
+  );
 
-    // Every stored event refreshes the snapshot, so a request waits there with no one
-    // watching. `streamStoredEvents` is the unbounded subscription t3 gives its workers: it
-    // ends only with the orchestration, so its end, or its failure, ends the session
-    // (`ended`). Its interruption, as the scope closes, is the session's own stop, and quiet.
-    const streamEnded = yield* Deferred.make<never, ThreadStreamEnded>();
-    const storedEvents =
-      endEventsAfter === undefined
-        ? orchestrator.streamStoredEvents
-        : orchestrator.streamStoredEvents.pipe(Stream.take(endEventsAfter));
-    yield* storedEvents.pipe(
-      Stream.filter((stored) => stored.sequence > current.snapshotSequence),
-      Stream.runForEachArray(() =>
-        refresh.pipe(
-          Effect.catchCause((cause) => Effect.logError('Session snapshot refresh failed.', cause)),
-        ),
+  // Every stored event refreshes the snapshot, so a request waits there with no one
+  // watching. `streamStoredEvents` is the unbounded subscription t3 gives its workers: it
+  // ends only with the orchestration, so its end, or its failure, ends the session
+  // (`ended`). Its interruption, as the scope closes, is the session's own stop, and quiet.
+  const streamEnded = yield* Deferred.make<never, ThreadStreamEnded>();
+  const storedEvents =
+    endEventsAfter === undefined
+      ? orchestrator.streamStoredEvents
+      : orchestrator.streamStoredEvents.pipe(Stream.take(endEventsAfter));
+  yield* storedEvents.pipe(
+    Stream.filter((stored) => stored.sequence > current.snapshotSequence),
+    Stream.runForEachArray(() =>
+      refresh.pipe(
+        Effect.catchCause((cause) => Effect.logError('Session snapshot refresh failed.', cause)),
       ),
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterruptsOnly(cause),
-        (cause) => Effect.logError('Session event stream failed.', cause),
-      ),
-      Effect.andThen(Deferred.fail(streamEnded, new ThreadStreamEnded({ sessionId }))),
-      toStderr,
-      Effect.forkScoped,
-    );
+    ),
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) => Effect.logError('Session event stream failed.', cause),
+    ),
+    Effect.andThen(Deferred.fail(streamEnded, new ThreadStreamEnded({ sessionId }))),
+    toStderr,
+    Effect.forkScoped,
+  );
 
-    // What the program adds, opened once the thread is created and followed: its threads are
-    // the session's children.
-    const added = yield* addition
-      .open({
-        sessionId,
+  // What the program adds, opened once the thread is created and followed: its threads are
+  // the session's children.
+  const added = yield* addition
+    .open({
+      sessionId,
+      threadId,
+      projectId,
+      modelSelection,
+      orchestrator,
+      providers: Context.get(context, ProviderRegistry.ProviderRegistry),
+      commandOutput,
+    })
+    .pipe(Effect.mapError(failed('open')), toStderr);
+  const children: ChildThreads | null = added;
+
+  const threadEvents = (afterSequence?: number) =>
+    orchestrator
+      .streamStoredEventsFrom({
         threadId,
-        projectId,
-        modelSelection,
-        orchestrator,
-        providers: Context.get(context, ProviderRegistry.ProviderRegistry),
-        commandOutput,
+        ...(afterSequence === undefined ? {} : { afterSequence }),
       })
-      .pipe(Effect.mapError(failed('open')), toStderr);
-    const children: ChildThreads | null = added;
-
-    const threadEvents = (afterSequence?: number) =>
-      orchestrator
-        .streamStoredEventsFrom({
-          threadId,
-          ...(afterSequence === undefined ? {} : { afterSequence }),
-        })
-        .pipe(Stream.mapError(failed('events')));
-    const threadShell = orchestrator
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError(failed('read its shell')));
-    const shell: ThreadShellView = {
-      snapshot: Effect.gen(function* () {
-        const snapshotSequence = current.snapshotSequence;
-        const thread = yield* threadShell;
-        const project = yield* projects
-          .getShell(projectId)
-          .pipe(Effect.mapError(failed('read its shell')));
-        // The session's children follow its thread, read-only (`rpcServer.ts`).
-        const childRows: OrchestrationV2ThreadShell[] = [];
-        for (const child of children?.children() ?? []) {
-          const row = yield* child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-          if (row !== null && row.archivedAt === null) childRows.push(row);
-        }
-        const snapshot: OrchestrationV2ShellSnapshot = {
-          schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-          snapshotSequence,
-          projects: Option.toArray(project),
-          threads: [
-            ...(thread === null || thread.archivedAt !== null ? [] : [thread]),
-            ...childRows,
-          ],
-          archivedThreads: [],
-        };
-        return snapshot;
-      }),
-      thread: threadShell,
-      events: (afterSequence) =>
-        children === null
-          ? threadEvents(afterSequence)
-          : orchestrator.streamStoredEventsFrom({ afterSequence }).pipe(
-              Stream.filter(
-                (stored) =>
-                  stored.event.threadId === threadId ||
-                  children.child(stored.event.threadId) !== undefined,
-              ),
-              Stream.mapError(failed('events')),
+      .pipe(Stream.mapError(failed('events')));
+  const threadShell = orchestrator
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(failed('read its shell')));
+  const shell: ThreadShellView = {
+    snapshot: Effect.gen(function* () {
+      const snapshotSequence = current.snapshotSequence;
+      const thread = yield* threadShell;
+      const project = yield* projects
+        .getShell(projectId)
+        .pipe(Effect.mapError(failed('read its shell')));
+      // The session's children follow its thread, read-only (`rpcServer.ts`).
+      const childRows: OrchestrationV2ThreadShell[] = [];
+      for (const child of children?.children() ?? []) {
+        const row = yield* child.shellRow.pipe(Effect.mapError(failed('read its shell')));
+        if (row !== null && row.archivedAt === null) childRows.push(row);
+      }
+      const snapshot: OrchestrationV2ShellSnapshot = {
+        schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+        snapshotSequence,
+        projects: Option.toArray(project),
+        threads: [...(thread === null || thread.archivedAt !== null ? [] : [thread]), ...childRows],
+        archivedThreads: [],
+      };
+      return snapshot;
+    }),
+    thread: threadShell,
+    events: (afterSequence) =>
+      children === null
+        ? threadEvents(afterSequence)
+        : orchestrator.streamStoredEventsFrom({ afterSequence }).pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.threadId === threadId ||
+                children.child(stored.event.threadId) !== undefined,
             ),
-      row: (id) => {
-        if (id === threadId) return threadShell;
-        const child = children?.child(id);
-        return child === undefined
-          ? Effect.succeed(null)
-          : child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-      },
-    };
+            Stream.mapError(failed('events')),
+          ),
+    row: (id) => {
+      if (id === threadId) return threadShell;
+      const child = children?.child(id);
+      return child === undefined
+        ? Effect.succeed(null)
+        : child.shellRow.pipe(Effect.mapError(failed('read its shell')));
+    },
+  };
 
-    const handle: ThreadHandle = {
-      snapshot: () => current.projection,
-      snapshotSequence: () => current.snapshotSequence,
-      snapshots: () => SubscriptionRef.changes(projections),
-      events: threadEvents,
-      dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
-        if (decideCommand(command.type) === 'not-offered') {
-          return yield* new NotOfferedError({ commandType: command.type });
-        }
-        if (claimsHostId(command)) {
-          return yield* new HostIdRefused({ commandType: command.type });
-        }
-        const result = yield* orchestrator
-          .dispatch(command)
-          .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
-        return { sequence: result.sequence };
+  // Closing the session refuses every command from then on, and waits for one under way, before
+  // anything else the session opened stops (this finalizer, added last, runs first). `stop` does
+  // it earlier, then shuts the orchestration down where it is the session's alone.
+  const closed = yield* Deferred.make<void>();
+  let isClosed = false;
+  const dispatching = yield* Semaphore.make(DISPATCH_PERMITS);
+  const closeSession = Effect.gen(function* () {
+    isClosed = true;
+    yield* Deferred.succeed(closed, undefined);
+    yield* dispatching
+      .withPermits(DISPATCH_PERMITS)(Effect.void)
+      .pipe(Effect.timeoutOption(CLOSE_DISPATCH_WAIT));
+  });
+  yield* Effect.addFinalizer(() => closeSession);
+  const stop = yield* Effect.cached(
+    Effect.gen(function* () {
+      yield* closeSession;
+      if (policy.stop === 'composition') {
+        yield* shutdownOrchestration.pipe(Effect.provideContext(context), toStderr);
+      }
+      const stored = yield* orchestrator
+        .getThreadSnapshot(threadId)
+        .pipe(Effect.mapError(failed('stop')));
+      return stored.snapshotSequence;
+    }).pipe(Effect.uninterruptible),
+  );
+
+  const handle: ThreadHandle = {
+    snapshot: () => current.projection,
+    snapshotSequence: () => current.snapshotSequence,
+    snapshots: () => SubscriptionRef.changes(projections),
+    events: threadEvents,
+    dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
+      if (decideCommand(command.type) === 'not-offered') {
+        return yield* new NotOfferedError({ commandType: command.type });
+      }
+      if (claimsHostId(command)) {
+        return yield* new HostIdRefused({ commandType: command.type });
+      }
+      return yield* dispatching.withPermits(1)(
+        Effect.gen(function* () {
+          if (isClosed) return yield* new SessionClosed({ sessionId });
+          if (command.type === 'queued-run.cancel' || command.type === 'queued-run.start') {
+            // Read now, not from `snapshot()`, which may not hold a run the client just saw queued.
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(threadId)
+              .pipe(Effect.mapError(failed('dispatch')));
+            const run = projection.runs.find((candidate) => candidate.id === command.runId);
+            const message = projection.messages.find(
+              (candidate) => candidate.id === run?.userMessageId,
+            );
+            // A run the thread does not hold is t3's to refuse.
+            if (
+              run !== undefined &&
+              decideQueuedRun({
+                messageId: run.userMessageId,
+                delegatedCompletion: message?.delegatedCompletion !== undefined,
+                notification: message?.notification !== undefined,
+              }) === 'not-the-persons'
+            ) {
+              return yield* new QueuedRunRefused({ commandType: command.type });
+            }
+          }
+          const result = yield* orchestrator
+            .dispatch(command)
+            .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
+          return { sequence: result.sequence };
+        }),
+      );
+    }),
+    commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+    mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
+    turnItem: (itemId) =>
+      orchestrator.getTurnItem({ threadId, itemId }).pipe(
+        Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
+        Effect.mapError(failed('read an item')),
+      ),
+    server: {
+      providers: Context.get(context, ProviderRegistry.ProviderRegistry),
+      settings: settings.getSettings,
+      settingsChanges: settings.subscribeChanges,
+      cwd: spec.cwd,
+      keybindingsConfigPath: config.keybindingsConfigPath,
+      logsDir: config.logsDir,
+    },
+    shell,
+    lastActivityMs: () => lastActivity,
+    ended: Deferred.await(streamEnded),
+    closed: Deferred.await(closed),
+    stop,
+    children,
+  };
+  const opened: OpenedSession<A> = { handle, added };
+  return opened;
+});
+
+/**
+ * Each `open` builds t3's production orchestration (`layerOrchestration`) for the session's
+ * harness in the caller's scope (the open's, never the layer's: `Layer.succeed` holds no
+ * resource), and opens the session on it (`openSessionIn`, the composition's text model on the
+ * session's provider). Closing that scope stops the provider session, the stream that keeps the snapshot
+ * current and the thread (t3's in-memory store).
+ */
+const make = (
+  options: ThreadRuntimeOptions,
+  runtimeMode: RuntimeMode,
+  orchestration: typeof layerOrchestration,
+  endEventsAfter?: number,
+) => {
+  const openSession = Effect.fn('ThreadRuntime.openWith')(function* <A extends ChildThreads | null>(
+    spec: SessionSpec,
+    addition: SessionAddition<A>,
+  ) {
+    const failed = (cause: unknown) =>
+      new ThreadRuntimeError({ sessionId: spec.sessionId, operation: 'open', cause });
+    // What the addition gives the provider sessions (an agent run's `/mcp`); else none.
+    const mcp = addition.mcp;
+    const context = yield* buildComposition(
+      orchestration({
+        stateDir: options.stateDir,
+        harness: spec.harness,
+        ...(mcp === undefined ? {} : { mcp }),
       }),
-      commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
-      server: {
-        providers: Context.get(context, ProviderRegistry.ProviderRegistry),
-        settings: settings.getSettings,
-        settingsChanges: settings.subscribeChanges,
-        cwd: spec.cwd,
-        keybindingsConfigPath: config.keybindingsConfigPath,
-        logsDir: config.logsDir,
-      },
-      shell,
-      lastActivityMs: () => lastActivity,
-      ended: Deferred.await(streamEnded),
-      children,
-    };
-    const opened: OpenedSession<A> = { handle, added };
-    return opened;
+      failed,
+    );
+    return yield* openSessionIn(context, spec, addition, {
+      runtimeMode,
+      textModel: 'settings',
+      stop: 'composition',
+      ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
+    });
   });
 
   return Layer.succeed(

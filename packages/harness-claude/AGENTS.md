@@ -99,19 +99,39 @@ security policy), its reference going into the tool's output. A host without
 `snapshotMcpApp` draws no app: the tool stays a plain tool row, and the adapter
 logs a warning naming the server, the tool and the document. The
 runtime's `mcpApps` (`listTools`, `callTool`, `readResource`) are
-harness-core's optional MCP app methods. 42.42 (CON-210) wires the rest.
+harness-core's optional MCP app methods, which the orchestration's
+`McpAppRequests` calls for an app's requests (42.42, CON-210; the host serves
+them for its session's thread, and `@consola/conversation-ui` draws the app).
+Recorded CLIs predate MCP Apps, so a replay answers the CLI's MCP connection
+itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
+status, resource reads, tool calls and permission rules), and `holdOpen`
+keeps the CLI's session open after the recording's last frame, as a live CLI
+waits, so an app's calls find it running (`@consola/host`'s
+`testing/mcpAppReplay.ts`).
 
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency
-of this package, never copied into anything Consola hands out (root
-`AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The session host's bundle holds
-its JavaScript (`packages/host/scripts/bundle.ts`), which is allowed: the
-template is Consola's own. Its native Claude Code executables never ship: the
-workspace never installs them (`pnpm-workspace.yaml`'s overrides), the driver
-always passes `pathToClaudeCodeExecutable` (the person's or the template's own
-`claude`), and the host's `bundle.test.ts` finds none of them among the
-bundle's inputs. No browser bundle holds it: a browser reads `./client` alone.
+of this package (root `AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The
+desktop installer carries its JavaScript beside the machine host's bundle, as
+an ordinary production dependency (`packages/host/scripts/stage-machine.ts`,
+42.34), and the session host's bundle holds it inline
+(`packages/host/scripts/bundle.ts`), which only Consola's own template may do.
+Its native Claude Code executables never ship: the workspace never installs
+them (`pnpm-workspace.yaml`'s overrides), the adapter always hands the SDK
+`pathToClaudeCodeExecutable` (`makeClaudeQueryOptions`: the instance's
+`binaryPath`, else `CLAUDE_DEFAULT_BINARY`, the person's or the template's own
+`claude` on the `PATH`; left unset, the SDK would look for its own), the host's
+`bundle.test.ts` finds none of them among the bundle's inputs, and the desktop
+build fails on one in the app. A turn whose CLI failed to start because its
+executable is not there (`claudeExecutableIsMissing`, asked only then) fails
+with `ClaudeCodeNotFoundError`, which says Claude Code is not installed on the
+`PATH`, or at the binary path, and what to do (harness-core's `failure.ts`
+shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
+the others the SDK runs through node, such as npm's `cli.js`) is there when it
+is a file, read from the session's folder, since it is neither executable nor
+on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
+alone.
 
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as

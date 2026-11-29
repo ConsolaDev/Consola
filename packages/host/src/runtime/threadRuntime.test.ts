@@ -1,7 +1,9 @@
-import { CommandId, ThreadId } from '@consola/conversation';
+import { CommandId, MessageId, ProviderInstanceId, ThreadId } from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
   RuntimeMode,
 } from '@consola/conversation';
@@ -16,6 +18,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import { hostCommandId, hostMessageId } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {
   foldThreadStream,
@@ -74,7 +77,15 @@ type Replay = {
   readonly assertT3Output: Effect.Effect<void, ThreadRuntime.ThreadRuntimeError>;
   /** Each thread title t3 asked the replayed Claude instance for (`replayClaudeDriver`). */
   readonly titleRequests: readonly ModelSelection[];
+  /**
+   * The orchestrator, as a program's addition is handed it (`SessionAddition.open`), for a test
+   * that dispatches what the host dispatches itself, past `dispatch`: only with `asProgram`.
+   */
+  readonly orchestrator: ThreadRuntime.OpenedThread['orchestrator'] | undefined;
 };
+
+/** An addition that starts no thread of its own: the session opened as a program opens one. */
+const NO_CHILDREN: ThreadRuntime.ChildThreads = { children: () => [], child: () => undefined };
 
 /**
  * Opens a session on t3's production orchestration whose Claude driver replays the recorded
@@ -87,6 +98,7 @@ const withReplay = <A, E>(
   name: string,
   runtimeMode: RuntimeMode | undefined,
   body: (replay: Replay) => Effect.Effect<A, E, Scope.Scope>,
+  { asProgram = false }: { readonly asProgram?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const { variant, transcript, text, cwd } = yield* loadReplay(name);
@@ -94,12 +106,22 @@ const withReplay = <A, E>(
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
-        const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+        const runtime = yield* ThreadRuntime.ThreadRuntime;
+        let orchestrator: Replay['orchestrator'];
+        const handle = asProgram
+          ? (yield* runtime.openWith(spec, {
+              open: (thread) =>
+                Effect.sync(() => {
+                  orchestrator = thread.orchestrator;
+                  return NO_CHILDREN;
+                }),
+            })).handle
+          : yield* runtime.open(spec);
         const assertT3Output = scenarioResult(handle).pipe(
           Effect.map((result) => variant.assertOutput(result, transcript)),
         );
         const prompt = sendMessage(spec, text, variant.modelSelection);
-        return yield* body({ spec, handle, prompt, assertT3Output, titleRequests });
+        return yield* body({ spec, handle, prompt, assertT3Output, titleRequests, orchestrator });
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -114,6 +136,74 @@ const withReplay = <A, E>(
       ),
     );
   }).pipe(Effect.scoped, Effect.runPromise);
+
+/**
+ * What a queued run let go turns into: a turn on its way. The recording holds no second turn, so
+ * the replay fails it soon after; waiting for that would fail the test with the replay's error,
+ * so what is checked is that it left the queue for a turn.
+ */
+const STARTED = ['preparing', 'starting', 'running'];
+
+/** The run that carries message `messageId`, as the projection holds it now. */
+const runOf = (
+  projection: OrchestrationV2ThreadProjection,
+  messageId: string,
+): OrchestrationV2Run | undefined => projection.runs.find((run) => run.userMessageId === messageId);
+
+/**
+ * Runs the fixture's turn, queues `texts` behind it as the composer queues a message while a turn
+ * runs (`queue_after_active`), then stops the turn as the composer's Stop does (`holdQueue`), and
+ * answers the queued runs, held, once the turn is interrupted. `turn_interrupt` recorded the stop;
+ * a queued run sends the provider nothing while it waits, so the replay sees only what it recorded.
+ */
+const stopHoldingQueue = Effect.fn('stopHoldingQueue')(function* (
+  { spec, handle, prompt }: Replay,
+  texts: readonly string[],
+) {
+  const threadId = ThreadId.make(spec.sessionId);
+  yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+  const running = yield* waitForSnapshot(handle, (current) =>
+    current.providerTurns.some((turn) => turn.status === 'running'),
+  );
+  const runId = running.runs[0]?.id;
+  if (runId === undefined) return yield* Effect.die(new Error('no run'));
+  const messageIds = texts.map((_, index) => `message:${spec.sessionId}:queued-${index + 1}`);
+  for (const [index, text] of texts.entries()) {
+    yield* handle.dispatch({
+      type: 'message.dispatch',
+      createdBy: 'user',
+      creationSource: 'web',
+      commandId: CommandId.make(`command:${spec.sessionId}:queued-${index + 1}`),
+      threadId,
+      messageId: MessageId.make(messageIds[index] ?? ''),
+      text,
+      attachments: [],
+      dispatchMode: { type: 'queue_after_active' },
+    });
+  }
+  yield* handle.dispatch({
+    type: 'run.interrupt',
+    commandId: CommandId.make(`command:${spec.sessionId}:interrupt-1`),
+    threadId,
+    runId,
+    holdQueue: true,
+  });
+  const held = yield* waitForSnapshot(
+    handle,
+    (current) =>
+      current.runs.find((run) => run.id === runId)?.status === 'interrupted' &&
+      messageIds.every((messageId) => {
+        const queued = runOf(current, messageId);
+        return queued?.status === 'queued' && queued.queueHeld === true;
+      }),
+  );
+  const queuedRunIds = messageIds.map((messageId) => {
+    const queued = runOf(held, messageId);
+    if (queued === undefined) throw new Error(`no run for ${messageId}`);
+    return queued.id;
+  });
+  return { threadId, messageIds, queuedRunIds };
+});
 
 /**
  * What t3's scenario runner hands a fixture's `assertOutput`, read from the handle: the thread's
@@ -216,6 +306,39 @@ describe('ThreadRuntime', () => {
     REPLAY_TIMEOUT_MS,
   );
 
+  it(
+    'refuses every command once its session is closed, and says so on `closed`',
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const spec = sessionSpec('closed', stateDir);
+          const handle = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const opened = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+              const early = yield* opened.closed.pipe(Effect.timeoutOption(Duration.millis(200)));
+              expect(Option.isNone(early)).toBe(true);
+              return opened;
+            }),
+          );
+          // The scope closed: `closed` has completed, and no command reaches t3 any more.
+          yield* handle.closed.pipe(Effect.timeout(Duration.seconds(1)));
+          const refused = yield* Effect.flip(
+            handle.dispatch(
+              sendMessage(spec, 'Say hello to Acme.', {
+                instanceId: ProviderInstanceId.make('claudeAgent'),
+                model: 'claude-sonnet-4-6',
+              }),
+            ),
+          );
+          expect(refused).toBeInstanceOf(ThreadRuntime.SessionClosed);
+          expect(refused.message).toBe(
+            `Session ${spec.sessionId} is closed: it takes no more commands.`,
+          );
+        }).pipe(Effect.provide(ThreadRuntime.layer({ stateDir }))),
+      ).pipe(Effect.runPromise),
+    REPLAY_TIMEOUT_MS,
+  );
+
   // `simple` and `turn_interrupt` were recorded in full access (Claude's `bypassPermissions`);
   // under the host's approval-required mode their first frame would not match the recording.
   it(
@@ -293,6 +416,178 @@ describe('ThreadRuntime', () => {
           expect(statuses(projection)).toEqual(['interrupted']);
           yield* assertT3Output;
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // The queue behind a turn (`queue.resume`, `queued-run.start`, `queued-run.cancel`): what the
+  // composer's Run now and Remove send once a stop held the queue. Neither held message is sent to
+  // the provider before it is let go; one that is starts a second turn the recording does not
+  // have, so what is checked is that the host ran the command: the run left the held queue.
+  it(
+    'turn_interrupt: a stop holds the queue; queued-run.cancel removes a held message and queued-run.start runs one',
+    () =>
+      withReplay('turn_interrupt', 'full-access', (replay) =>
+        Effect.gen(function* () {
+          const { handle, spec } = replay;
+          const { threadId, messageIds, queuedRunIds } = yield* stopHoldingQueue(replay, [
+            'Then open a pull request',
+            'And tag the release',
+          ]);
+          const [first, second] = queuedRunIds;
+          if (first === undefined || second === undefined) return;
+
+          yield* handle.dispatch({
+            type: 'queued-run.cancel',
+            commandId: CommandId.make(`command:${spec.sessionId}:remove-1`),
+            threadId,
+            runId: second,
+          });
+          const removed = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[1] ?? '')?.status !== 'queued',
+          );
+          expect(runOf(removed, messageIds[1] ?? '')?.status).toBe('cancelled');
+          // The other stays where the stop left it: queued, and held.
+          expect(runOf(removed, messageIds[0] ?? '')).toMatchObject({
+            status: 'queued',
+            queueHeld: true,
+          });
+
+          yield* handle.dispatch({
+            type: 'queued-run.start',
+            commandId: CommandId.make(`command:${spec.sessionId}:run-now-1`),
+            threadId,
+            runId: first,
+          });
+          const started = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
+          );
+          const run = runOf(started, messageIds[0] ?? '');
+          expect(STARTED).toContain(run?.status);
+          expect(run?.queueHeld).not.toBe(true);
+          expect(runOf(started, messageIds[1] ?? '')?.status).toBe('cancelled');
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'turn_interrupt: queue.resume lets the queue a stop held go',
+    () =>
+      withReplay('turn_interrupt', 'full-access', (replay) =>
+        Effect.gen(function* () {
+          const { handle, spec } = replay;
+          const { threadId, messageIds } = yield* stopHoldingQueue(replay, [
+            'Then open a pull request',
+          ]);
+          // Still held a while later: only the person lets it go.
+          yield* Effect.sleep(Duration.millis(200));
+          const held = handle.snapshot();
+          expect(runOf(held, messageIds[0] ?? '')).toMatchObject({
+            status: 'queued',
+            queueHeld: true,
+          });
+          // What a composer lists a queued message by (conversation-ui's `composerFacts`): its
+          // run and its message. It has no turn item until its turn starts.
+          expect(held.messages.find((message) => message.id === messageIds[0])?.text).toBe(
+            'Then open a pull request',
+          );
+          expect(
+            held.turnItems.some(
+              (item) => item.type === 'user_message' && item.messageId === messageIds[0],
+            ),
+          ).toBe(false);
+
+          yield* handle.dispatch({
+            type: 'queue.resume',
+            commandId: CommandId.make(`command:${spec.sessionId}:resume-1`),
+            threadId,
+          });
+          const resumed = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageIds[0] ?? '')?.status !== 'queued',
+          );
+          const run = runOf(resumed, messageIds[0] ?? '');
+          expect(STARTED).toContain(run?.status);
+          expect(run?.queueHeld).not.toBe(true);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // An agent run queues each dispatched agent's report, and a person's follow-up, into the
+  // orchestrator's thread under the host's own ids (`session/runtime/agentRun.ts`), and marks a
+  // report delivered as it queues it: a client that removed one, or ran it out of its order, would
+  // take from the orchestrator what it was told it would read.
+  it(
+    'turn_interrupt: refuses to remove or start a queued message the host dispatched itself',
+    () =>
+      withReplay(
+        'turn_interrupt',
+        'full-access',
+        ({ spec, handle, prompt, orchestrator }) =>
+          Effect.gen(function* () {
+            if (orchestrator === undefined) return yield* Effect.die(new Error('no orchestrator'));
+            const threadId = ThreadId.make(spec.sessionId);
+            yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+            yield* waitForSnapshot(handle, (current) =>
+              current.providerTurns.some((turn) => turn.status === 'running'),
+            );
+            const reportId = hostMessageId(spec.sessionId, 'report:run-sprocket-review');
+            yield* orchestrator.dispatch({
+              type: 'message.dispatch',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(
+                hostCommandId(spec.sessionId, 'report:run-sprocket-review'),
+              ),
+              threadId,
+              messageId: MessageId.make(reportId),
+              text: 'Report from agent `reviewer` (id review-1, status completed): looks good.',
+              attachments: [],
+              dispatchMode: { type: 'queue_after_active' },
+            });
+            const running = yield* waitForSnapshot(
+              handle,
+              (current) => runOf(current, reportId)?.status === 'queued',
+            );
+            const runId = runOf(running, reportId)?.id;
+            const turnId = running.runs[0]?.id;
+            if (runId === undefined || turnId === undefined) {
+              return yield* Effect.die(new Error('no queued report'));
+            }
+            // Stopped as the composer stops a turn, the report is held, as a person's message is.
+            yield* handle.dispatch({
+              type: 'run.interrupt',
+              commandId: CommandId.make(`command:${spec.sessionId}:interrupt-1`),
+              threadId,
+              runId: turnId,
+              holdQueue: true,
+            });
+            yield* waitForSnapshot(
+              handle,
+              (current) =>
+                current.runs.find((run) => run.id === turnId)?.status === 'interrupted' &&
+                runOf(current, reportId)?.queueHeld === true,
+            );
+
+            for (const type of ['queued-run.cancel', 'queued-run.start'] as const) {
+              const refused = yield* Effect.flip(
+                handle.dispatch({
+                  type,
+                  commandId: CommandId.make(`command:${spec.sessionId}:${type}`),
+                  threadId,
+                  runId,
+                }),
+              );
+              expect(refused).toBeInstanceOf(ThreadRuntime.QueuedRunRefused);
+              expect(refused).toMatchObject({ commandType: type });
+            }
+            expect(runOf(handle.snapshot(), reportId)?.status).toBe('queued');
+          }),
+        { asProgram: true },
       ),
     REPLAY_TIMEOUT_MS,
   );
@@ -528,7 +823,8 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
 
-    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner.
+    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner, and says
+    // in words that Claude Code is not there (42.34, CON-202).
     it.each([
       [
         'a binary path that does not exist',
@@ -541,11 +837,17 @@ describe('ThreadRuntime', () => {
           },
         },
         false,
+        'Claude Code is not installed at /nonexistent/sprocket/bin/claude.',
       ],
-      ['no claude on the PATH', {}, true],
+      [
+        'no claude on the PATH',
+        {},
+        true,
+        'Claude Code is not installed on the PATH (no `claude` there).',
+      ],
     ] as const)(
       'missing CLI (%s): the run fails with an error item within 5 s',
-      (_case, settings, noClaudeOnPath) => {
+      (_case, settings, noClaudeOnPath, words) => {
         if (noClaudeOnPath) machine.withoutCli('claude');
         return withHostSession(settings, ({ spec, handle }) =>
           Effect.gen(function* () {
@@ -562,10 +864,10 @@ describe('ThreadRuntime', () => {
             );
 
             expect(statuses(projection)).toEqual(['failed']);
-            // The adapter's own error for a CLI that never started, not some other failure.
+            // The adapter's own words for a CLI that is not there, not some other failure.
             const error = projection.turnItems.find((item) => item.type === 'error');
-            expect(error?.type === 'error' && error.failure.message).toMatch(
-              /^Claude Code process exited with code \d+ before it started\./,
+            expect(error?.type === 'error' && error.failure.message).toBe(
+              `${words} Install Claude Code, or set this harness's binary path to your \`claude\`, then send the message again.`,
             );
             // No `claude` ran at all: neither the fake nor the developer's own.
             expect(machine.calls().filter((call) => call.cli === 'claude')).toEqual([]);

@@ -9,6 +9,7 @@ import {
   conversationSlackSource,
   dispatchedAgents,
   isAgentRun,
+  isPassVia,
   keepsShownOn,
   originFacts,
   listPollIntervalMs,
@@ -282,6 +283,14 @@ describe('the chat and its pass', () => {
 
   it('has no conversation for a session stopped before it ran', () => {
     expect(chatOnRead(at('stopped', null), 'none')).toBe('none');
+  });
+
+  it('reads where a pass leads only as the API names it', () => {
+    expect(isPassVia('gateway')).toBe(true);
+    expect(isPassVia('host')).toBe(true);
+    for (const via of ['Gateway', 'sandbox', '', undefined, null, 1, '__proto__', 'toString']) {
+      expect(isPassVia(via)).toBe(false);
+    }
   });
 });
 
