@@ -22,7 +22,7 @@ import type { PassKeys } from './testing/passes.js';
 
 const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
 const ATTACHMENT = 'mcp-app-sprocket-1';
-const PAGE_SECRET = 'secret-of-the-web-app';
+const PAGE_MARK = 'sprocket-web-app-mark';
 
 /** The session's app origin's host, as the API makes it: its id and its address tag. */
 const APP_HOST = (() => {
@@ -46,10 +46,10 @@ const PROBE = `<!doctype html><html><head><title>The sprocket catalog</title></h
   };
   await attempt('origin', () => self.origin);
   await attempt('cookie', () => document.cookie);
-  await attempt('storage', () => localStorage.getItem('consola-secret'));
-  await attempt('session storage', () => sessionStorage.getItem('consola-secret'));
+  await attempt('storage', () => localStorage.getItem('consola-mark'));
+  await attempt('session storage', () => sessionStorage.getItem('consola-mark'));
   await attempt('parent cookie', () => parent.document.cookie);
-  await attempt('parent storage', () => parent.localStorage.getItem('consola-secret'));
+  await attempt('parent storage', () => parent.localStorage.getItem('consola-mark'));
   await attempt('indexed db', () => new Promise((resolve, reject) => {
     const opened = indexedDB.open('sprocket');
     opened.onsuccess = () => resolve('opened');
@@ -73,8 +73,9 @@ let browser: Browser;
 let context: BrowserContext;
 
 /**
- * A stand-in for the web app: one page, which keeps a secret and frames `?frame=` as
- * conversation-ui's frame does.
+ * A stand-in for the web app: one page, which keeps a mark of its own (`PAGE_MARK`) in its cookies
+ * and storage, and frames the address in its `?frame=` as conversation-ui's frame does. The page's
+ * own script reads that address: the server writes nothing of the request into the page.
  */
 async function startWebApp(): Promise<Server> {
   const server = createServer((request, response) => {
@@ -85,16 +86,15 @@ async function startWebApp(): Promise<Server> {
       response.end('the web app');
       return;
     }
-    const frame = asked.searchParams.get('frame') ?? '';
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       // The web app's own session cookie, which no script of any page may read.
-      'set-cookie': `better-auth.session_token=${PAGE_SECRET}; Path=/; HttpOnly; SameSite=Lax`,
+      'set-cookie': `better-auth.session_token=${PAGE_MARK}; Path=/; HttpOnly; SameSite=Lax`,
     });
     response.end(`<!doctype html><html><body><script>
-document.cookie = 'consola-page=${PAGE_SECRET}; path=/';
-localStorage.setItem('consola-secret', '${PAGE_SECRET}');
-sessionStorage.setItem('consola-secret', '${PAGE_SECRET}');
+document.cookie = 'consola-page=${PAGE_MARK}; path=/';
+localStorage.setItem('consola-mark', '${PAGE_MARK}');
+sessionStorage.setItem('consola-mark', '${PAGE_MARK}');
 window.__reports = [];
 const frame = document.createElement('iframe');
 frame.setAttribute('sandbox', ${JSON.stringify(MCP_APP_FRAME_SANDBOX)});
@@ -103,7 +103,7 @@ window.addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow || !event.data || !event.data.sprocketProbe) return;
   window.__reports.push(event.data.sprocketProbe);
 });
-frame.src = ${JSON.stringify(frame)};
+frame.src = new URLSearchParams(location.search).get('frame') || '';
 document.body.append(frame);
 </script></body></html>`);
   });
@@ -207,14 +207,14 @@ describe('a saved app document in a browser', () => {
       'fetch the web app': 'blocked: TypeError',
     });
     expect(found['indexed db']).toMatch(/^blocked: /);
-    expect(JSON.stringify(found)).not.toContain(PAGE_SECRET);
+    expect(JSON.stringify(found)).not.toContain(PAGE_MARK);
     // The frame's request carried none of the web app's cookies.
     await expect.poll(() => asked.length).toBeGreaterThan(0);
     expect(asked.map((each) => each.cookie)).toEqual(asked.map(() => undefined));
     // With no connect domain declared, its fetch never left the frame.
     expect(probed).toEqual([]);
     // The page itself still holds its own.
-    expect(await page.evaluate(() => localStorage.getItem('consola-secret'))).toBe(PAGE_SECRET);
+    expect(await page.evaluate(() => localStorage.getItem('consola-mark'))).toBe(PAGE_MARK);
   });
 
   it("that declares the web app's origin a connect domain, reaches it with none of its cookies, and reads nothing back", async () => {
@@ -230,12 +230,12 @@ describe('a saved app document in a browser', () => {
     const found = await reportOf(page);
     // Sent from an opaque origin, with no CORS answer: the app reads nothing of it.
     expect(found['fetch the web app']).toBe('blocked: TypeError');
-    expect(JSON.stringify(found)).not.toContain(PAGE_SECRET);
+    expect(JSON.stringify(found)).not.toContain(PAGE_MARK);
     // It reached the web app, as declared, carrying neither of the web app's cookies.
     await expect.poll(() => probed.length).toBe(1);
     expect(probed).toEqual([{ cookie: undefined }]);
     // The page holds both, so the browser had them to send.
-    expect(await page.evaluate(() => document.cookie)).toContain(PAGE_SECRET);
+    expect(await page.evaluate(() => document.cookie)).toContain(PAGE_MARK);
   });
 
   it('opened on its own, is still a sandboxed document of an opaque origin', async () => {
