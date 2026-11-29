@@ -559,6 +559,8 @@ function makeReplayQueryRunner(
     readonly replayGate?: ProviderReplayGate;
     readonly mcp?: ClaudeReplayMcp;
     readonly holdOpen?: boolean;
+    /** Sees every frame the adapter sends the SDK, before it is checked against the recording. */
+    readonly onOutbound?: (frame: unknown) => void;
   } = {},
 ): ClaudeQueryRunner {
   let cursor = 0;
@@ -782,6 +784,7 @@ function makeReplayQueryRunner(
   };
 
   const assertNextOutboundFrame = (actual: ClaudeOutboundFrame) => {
+    replayOptions.onOutbound?.(actual);
     if (failure !== null) {
       throw failure;
     }
@@ -1042,6 +1045,7 @@ function layerClaudeAgentSdkReplay(
     readonly queryRunner?: ClaudeQueryRunner;
     readonly mcp?: ClaudeReplayMcp;
     readonly holdOpen?: boolean;
+    readonly onOutbound?: (frame: unknown) => void;
   } = {},
 ): Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner> {
   if (options.queryRunner !== undefined) {
@@ -1123,6 +1127,7 @@ function makeClaudeReplayAdapter(
     readonly queryRunner?: ClaudeQueryRunner;
     readonly mcp?: ClaudeReplayMcp;
     readonly holdOpen?: boolean;
+    readonly onOutbound?: (frame: unknown) => void;
   } = {},
 ): Effect.Effect<
   ProviderAdapter.ProviderAdapterV2["Service"],
@@ -2935,6 +2940,11 @@ export const ClaudeReplayHarness = {
       readonly mcp?: ClaudeReplayMcp;
       /** Keeps the CLI's session open after the recording's last frame, as a live CLI waits. */
       readonly holdOpen?: boolean;
+      /**
+       * Sees every frame the adapter sends the SDK, before it is checked against the recording:
+       * what a turn's prompt held (its image blocks) when it is not the recording's.
+       */
+      readonly onOutbound?: (frame: unknown) => void;
     },
   ) => makeClaudeReplayAdapter(transcript, options),
 };

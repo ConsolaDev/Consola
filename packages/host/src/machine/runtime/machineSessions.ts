@@ -362,6 +362,7 @@ const makeSessions = (
             // Many sessions on many instances: each thread titles on its own
             // (`ThreadTitleModel`), and no session's open moves the composition's text model.
             textModel: 'none',
+            stop: 'commands',
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),

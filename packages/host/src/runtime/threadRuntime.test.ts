@@ -823,7 +823,69 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
 
-    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner.
+    it(
+      'takes an uploaded image into a message as the host stored it, and its record keeps it; refuses one it never stored',
+      () =>
+        withHostSession({}, ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(spec.sessionId);
+            const modelSelection = handle.snapshot().thread.modelSelection;
+            const bytes = new Uint8Array(600);
+            bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+            const upload = {
+              threadId,
+              uploadId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+              type: 'image',
+              name: 'catalog-portal.png',
+              mimeType: 'image/png',
+              sizeBytes: bytes.length,
+            } as const;
+            const stored = yield* handle.attachments.receive({ ...upload, offset: 0, data: bytes });
+            if (stored.status !== 'stored') throw new Error('not stored');
+
+            // One the host never stored is refused before the orchestrator sees it.
+            const before = handle.snapshotSequence();
+            const refused = yield* handle
+              .dispatch({
+                ...sendMessage(spec, 'Look at this.', modelSelection),
+                attachments: [{ ...stored.attachment, id: `${spec.sessionId}-elsewhere` }],
+              } as OrchestrationV2Command)
+              .pipe(Effect.exit);
+            const error = Exit.isFailure(refused) ? Exit.findErrorOption(refused) : Option.none();
+            expect(Option.getOrUndefined(error)).toBeInstanceOf(ThreadRuntime.AttachmentRefused);
+            expect(handle.snapshotSequence()).toBe(before);
+
+            yield* handle
+              .dispatch({
+                ...sendMessage(spec, 'Look at this.', modelSelection),
+                attachments: [stored.attachment],
+              } as OrchestrationV2Command)
+              .pipe(Effect.forkScoped);
+            const sentMessage = (projection: ReturnType<typeof handle.snapshot>) =>
+              projection.turnItems.find((item) => item.type === 'user_message');
+            const projection = yield* waitForSnapshot(
+              handle,
+              (current) => sentMessage(current) !== undefined,
+              Duration.seconds(10),
+            );
+            const item = sentMessage(projection);
+            expect(item?.type === 'user_message' && item.attachments).toEqual([stored.attachment]);
+
+            // The ended session's record names the attachment as the message carried it.
+            const fromRecord = yield* storedProjection(
+              handle,
+              spec.sessionId,
+              handle.snapshotSequence(),
+            );
+            const kept = fromRecord?.turnItems.find((turn) => turn.type === 'user_message');
+            expect(kept?.type === 'user_message' && kept.attachments).toEqual([stored.attachment]);
+          }),
+        ),
+      REPLAY_TIMEOUT_MS,
+    );
+
+    // Review Focus 1: a missing CLI ends in the thread as a failure, never as a spinner, and says
+    // in words that Claude Code is not there (42.34, CON-202).
     it.each([
       [
         'a binary path that does not exist',
@@ -836,11 +898,17 @@ describe('ThreadRuntime', () => {
           },
         },
         false,
+        'Claude Code is not installed at /nonexistent/sprocket/bin/claude.',
       ],
-      ['no claude on the PATH', {}, true],
+      [
+        'no claude on the PATH',
+        {},
+        true,
+        'Claude Code is not installed on the PATH (no `claude` there).',
+      ],
     ] as const)(
       'missing CLI (%s): the run fails with an error item within 5 s',
-      (_case, settings, noClaudeOnPath) => {
+      (_case, settings, noClaudeOnPath, words) => {
         if (noClaudeOnPath) machine.withoutCli('claude');
         return withHostSession(settings, ({ spec, handle }) =>
           Effect.gen(function* () {
@@ -857,10 +925,10 @@ describe('ThreadRuntime', () => {
             );
 
             expect(statuses(projection)).toEqual(['failed']);
-            // The adapter's own error for a CLI that never started, not some other failure.
+            // The adapter's own words for a CLI that is not there, not some other failure.
             const error = projection.turnItems.find((item) => item.type === 'error');
-            expect(error?.type === 'error' && error.failure.message).toMatch(
-              /^Claude Code process exited with code \d+ before it started\./,
+            expect(error?.type === 'error' && error.failure.message).toBe(
+              `${words} Install Claude Code, or set this harness's binary path to your \`claude\`, then send the message again.`,
             );
             // No `claude` ran at all: neither the fake nor the developer's own.
             expect(machine.calls().filter((call) => call.cli === 'claude')).toEqual([]);

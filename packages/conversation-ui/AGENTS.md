@@ -46,6 +46,7 @@ import '@consola/conversation-ui/styles.css';
       modelSelection={picked}           // optional: the app's model picker; else the thread's
       draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
       onDraftChange={(update) => setDraftOf(sessionId, update)}
+      allowAttachments                  // default false: only where the host stores uploads
       autoFocus={personAskedForIt}      // default false
     />
   </div>
@@ -65,9 +66,10 @@ const runCommand: ComposerCommandRunner = (command) =>
   runtime.runPromise(conversation.command(composerCommand(command)));
 ```
 
-The draft (`ComposerDraft`: the box's text, and the message the host has not
-confirmed, as the command that was sent) is the composer's own unless the app
-passes `draft`. An app that unmounts the view while the session runs on (the
+The draft (`ComposerDraft`: the box's text, the files attached, and the
+message the host has not confirmed, as the command that was sent) is the
+composer's own unless the app passes `draft`; `isEmptyDraft` says when an app
+holding drafts may let one go. An app that unmounts the view while the session runs on (the
 desktop does on every tab switch) holds it per session, so the text survives
 and a message sent again after a lost confirmation keeps its ids.
 `onDraftChange` is handed an updater (`DraftUpdate`), as React's `setState`
@@ -315,12 +317,31 @@ run that carries it (`QueuedMessage`).
   the page.
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
-- **Not offered:** attachments (the host stores none, `startThreadTurn` sends
-  only attachments a host already holds, and a message's images inside the one
-  socket frame would pass its 16 MiB limit, at the gateway too: they need an
-  upload path of their own, CON-232), editing a queued message or making it a
-  steer (the host offers neither `queued-run.edit` nor
-  `queued-message.promote-to-steer`: Remove it and write it again), `@`
+- **Attachments**, where the app says the host stores uploads
+  (`allowAttachments`, off by default; `composer/attachments.tsx`, CON-232):
+  Attach opens the page's file picker, and a file pasted into the box or
+  dropped on the composer is taken too (text pasted with it goes into the box).
+  Each file is checked as it is attached with the wire's rules
+  (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
+  together, more than 128 MiB in all, an empty file), and one refused is said
+  under the box, never attached. A file is sent as an image when it is PNG,
+  JPEG, GIF or WebP, else as a file; a pasted one with no name is
+  `pasted image.png` or `pasted file`.
+  The list above the box shows each by its name and size, as text, with
+  Remove (the keyboard goes back to the box); an image shows a preview from a
+  `blob:` URL of its own file, made and released in its own effect and drawn
+  only through `attachmentPreviewAllowed`. The draft holds the files
+  (`ComposerAttachment`, with the `uploadId` made as it was attached), the
+  message carries each to upload (`toUpload`, read a chunk at a time), and
+  `conversation-client` uploads them before the message. A message of
+  attachments alone may be sent; the same text with the same attachments,
+  unconfirmed, is the same command again, and removing or adding one makes it
+  a new message.
+- **Not offered:** attachments in an answer to a question (the wire carries
+  them, `attachmentsByQuestionId`, and the host checks them, but no card
+  offers them), editing a queued message or making it a steer (the host
+  offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
+  Remove it and write it again), `@`
   mentions (a session's host serves its one
   thread, so a thread mention names nothing it knows, and a model picker is the
   app's, which hands the model in as `modelSelection`), and steering a running

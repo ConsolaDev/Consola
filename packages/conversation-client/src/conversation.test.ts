@@ -34,7 +34,8 @@ import * as HostConnection from "./connection/host.ts";
 import { HostConnectionTarget } from "./connection/model.ts";
 import * as EnvironmentSupervisor from "./connection/supervisor.ts";
 import * as Wakeups from "./connection/wakeups.ts";
-import { startThreadTurn } from "./operations/commands.ts";
+import { startThreadTurn, uploadAttachment } from "./operations/commands.ts";
+import type { AttachmentToUpload } from "./operations/commands.ts";
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import { getInitialServerConfig } from "./rpc/client.ts";
 import {
@@ -45,6 +46,7 @@ import {
   openStoredConversation,
 } from "./state/conversation.ts";
 import { followThread } from "./state/thread.ts";
+import { imageToUpload, pngBytes } from "./testing/attachments.ts";
 import { ASSISTANT_TEXT, type ReplayHost, startReplayHost } from "./testing/replayHost.ts";
 
 const WAIT = Duration.seconds(60);
@@ -80,6 +82,15 @@ const projectionJson = Schema.encodeSync(
   Schema.toCodecJson(Schema.NullOr(OrchestrationV2ThreadProjection)),
 );
 
+/**
+ * A projection's JSON less what its host's stop changes once the turn has settled: its provider
+ * sessions (stopped) and when it last changed.
+ */
+const lessTheStop = (projection: OrchestrationV2ThreadProjection | null) => {
+  const json = projectionJson(projection) as Record<string, unknown> | null;
+  return json === null ? null : { ...json, providerSessions: [], updatedAt: null };
+};
+
 /** A record's JSON text, parsed as the app's client parses the route's answer. */
 const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -92,6 +103,98 @@ const stateWhere = (conversation: Conversation, holds: (state: ConversationState
 
 
 describe("a conversation with a session's host", () => {
+  it.live(
+    "uploads an image in chunks, answers it again for the same id, and refuses one too large before anything is sent",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-attachments";
+        const host = yield* startReplayHost(sessionId);
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const threadId = ThreadId.make(sessionId);
+          const thread = yield* followThread(threadId);
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          yield* thread.live;
+
+          // 1.2 MB: three chunks, each far under the frame's cap, read one at a time.
+          const bytes = pngBytes(1_200_000);
+          const reads: Array<readonly [number, number]> = [];
+          const image = imageToUpload(bytes, "6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a", reads);
+          const stored = yield* uploadAttachment(threadId, image);
+          expect(stored).toMatchObject({
+            type: "image",
+            name: "catalog-portal.png",
+            mimeType: "image/png",
+            sizeBytes: 1_200_000,
+          });
+          expect(stored.id.startsWith(`${sessionId}-`)).toBe(true);
+          expect(reads).toEqual([
+            [0, 524_288],
+            [524_288, 524_288],
+            [1_048_576, 151_424],
+          ]);
+
+          // The same upload again, as a message sent again carries it: nothing is read or sent.
+          reads.length = 0;
+          expect(yield* uploadAttachment(threadId, image)).toEqual(stored);
+          expect(reads).toEqual([]);
+
+          // Too large: said before anything is read, and no message reaches the thread.
+          const tooLarge = imageToUpload(
+            pngBytes(11 * 1024 * 1024),
+            "0b0e5c3a-6a1f-4e2d-8c9b-7f6e5d4c3b2a",
+            reads,
+          );
+          const refused = yield* startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:1`),
+              role: "user",
+              text: "Look at this.",
+              attachments: [tooLarge],
+            },
+          }).pipe(Effect.flip);
+          expect(errorDisplayMessage(refused)).toBe(
+            '"catalog-portal.png" is too large to attach: it is 11 MiB, and an image can be at most 10 MiB.',
+          );
+          expect(reads).toEqual([]);
+          // Six 50 MiB files pass every rule for one file, and not together: refused as a whole,
+          // before a byte of any is read.
+          const archives: AttachmentToUpload[] = Array.from({ length: 6 }, (_, index) => ({
+            uploadId: `1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c${index.toString().padStart(2, "0")}`,
+            type: "file",
+            name: `catalog-portal-${index}.zip`,
+            mimeType: "application/zip",
+            sizeBytes: 50 * 1024 * 1024,
+            read: async (offset, length) => {
+              reads.push([offset, length]);
+              return new Uint8Array(length);
+            },
+          }));
+          const together = yield* startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:1`),
+              role: "user",
+              text: "Look at these.",
+              attachments: archives,
+            },
+          }).pipe(Effect.flip);
+          expect(errorDisplayMessage(together)).toBe(
+            "These attachments are too large to send together: they are 300 MiB, and a message can carry at most 128 MiB.",
+          );
+          expect(reads).toEqual([]);
+          const projection = yield* thread.live;
+          expect(projection.turnItems.filter((item) => item.type === "user_message")).toEqual([]);
+        }).pipe(Effect.provide(clientLayer(host)), Effect.scoped, Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
   it.live(
     "signs in, sends a message, follows the thread to its end, and resumes it on a new socket",
     () =>
@@ -240,7 +343,8 @@ describe("a conversation with a session's host", () => {
 
           // Live, to its end, each of the thread's last events seen arriving: the answer, the
           // generated title, the run completed, then its nodes completed and its provider thread
-          // idle (the fixture's last event), so nothing the record holds comes after `seen`.
+          // idle (the fixture's last event), so nothing the record holds comes after `seen` but
+          // the thread's end, which its host stores as it stops (its provider session, stopped).
           const seen = yield* stateWhere(conversation, (state) => {
             const projection = state.stream.projection;
             return (
@@ -292,15 +396,19 @@ describe("a conversation with a session's host", () => {
           expect(refused._tag).toBe("ConversationEndedError");
           expect(errorDisplayMessage(refused)).toContain("has ended");
 
-          // Once sealed, the record is the source, and the projection is the one seen live.
+          // Once sealed, the record is the source, and the projection is the one seen live, with
+          // the thread's end its host stored as it stopped.
           const stored = yield* stateWhere(conversation, (state) => state.phase === "stored");
           expect(stored.projectionFrom).toBe("record");
           expect(stored.thread).toBeNull();
           expect(stored.record).toMatchObject({ kind: "sealed", sealedBy: "runner", cutOff: null });
-          expect(stored.stream.sequence).toBe(seen.stream.sequence);
-          expect(projectionJson(stored.stream.projection)).toEqual(
-            projectionJson(seen.stream.projection),
+          expect(stored.stream.sequence).toBeGreaterThanOrEqual(seen.stream.sequence);
+          expect(lessTheStop(stored.stream.projection)).toEqual(
+            lessTheStop(seen.stream.projection),
           );
+          expect(stored.stream.projection?.providerSessions.map((each) => each.status)).toEqual([
+            "stopped",
+          ]);
           expect(
             stored.stream.projection?.turnItems.some(
               (item) => item.type === "assistant_message" && answered(item.text),
@@ -314,7 +422,7 @@ describe("a conversation with a session's host", () => {
           });
           const again = yield* stateWhere(reopened, (state) => state.phase === "stored");
           expect(projectionJson(again.stream.projection)).toEqual(
-            projectionJson(seen.stream.projection),
+            projectionJson(stored.stream.projection),
           );
         }).pipe(Effect.provide(clientLayer(host, pass)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),

@@ -113,7 +113,7 @@ const titleLines = (lines: readonly HostLine[]) =>
 
 describe('the host lines', () => {
   it('are one JSON object per line, of the types the runner reads', () => {
-    // The record's lines are the protocol's already; the host prints them from 42.23 (CON-191).
+    // The record's lines are printed by `stdoutRecord.ts` (its own tests).
     expect(HOST_LINE_TYPES).toEqual([
       'ready',
       'dev-pass',

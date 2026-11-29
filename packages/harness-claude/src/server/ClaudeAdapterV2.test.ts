@@ -354,6 +354,30 @@ describe("ClaudeAdapterV2 native resume history", () => {
 });
 
 describe("ClaudeAdapterV2 runtime query policy", () => {
+  it("always hands the SDK the person's own claude, never leaving it to find its own", () => {
+    const base = {
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "executable-thread",
+      resume: false,
+      cwd: "/workspace",
+    };
+    assert.equal(ClaudeAdapterV2.makeClaudeQueryOptions(base).pathToClaudeCodeExecutable, "claude");
+    assert.equal(
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        ...base,
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath: "" },
+      }).pathToClaudeCodeExecutable,
+      "claude",
+    );
+    assert.equal(
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        ...base,
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath: "/opt/sprocket/bin/claude" },
+      }).pathToClaudeCodeExecutable,
+      "/opt/sprocket/bin/claude",
+    );
+  });
+
   it.each([
     "-- --thinking-display omitted",
     "--thinking-display summarized -- --thinking-display omitted",

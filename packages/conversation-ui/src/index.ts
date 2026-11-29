@@ -33,12 +33,15 @@ export {
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export {
+  type ComposerAttachment,
   type ComposerDraft,
   type DraftUpdate,
   EMPTY_DRAFT,
+  isEmptyDraft,
   tooLong,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
+export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
 export {
   type Answerable,
   type ComposerFacts,

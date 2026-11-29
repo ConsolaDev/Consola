@@ -172,8 +172,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  CLAUDE_DEFAULT_BINARY,
+  claudeExecutableIsMissing,
   claudeProgramReader,
   claudeProgramWasReplaced,
+  isClaudeScriptEntry,
   resolveClaudeSdkExecutablePath,
 } from "./ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
@@ -385,7 +388,6 @@ function mergeClaudeStreamUsage(
   };
 }
 export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROVIDER);
-const CLAUDE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx"];
 // The SDK has no control-request deadline; the CLI waits up to 30 s per MCP server.
 const CLAUDE_MCP_REGISTRATION_TIMEOUT = "90 seconds";
 const CLAUDE_BOOT_TIMEOUT = "5 minutes";
@@ -896,6 +898,23 @@ export class ClaudeConversationNotFoundError extends Schema.TaggedError<ClaudeCo
   }
 }
 
+/** Claude Code failed to start because its executable is not there: the person has no `claude`. */
+export class ClaudeCodeNotFoundError extends Schema.TaggedError<ClaudeCodeNotFoundError>()(
+  "ClaudeCodeNotFoundError",
+  {
+    binaryPath: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    const where =
+      this.binaryPath.includes("/") || this.binaryPath.includes("\\")
+        ? `at ${this.binaryPath}`
+        : `on the PATH (no \`${this.binaryPath}\` there)`;
+    return `Claude Code is not installed ${where}. Install Claude Code, or set this harness's binary path to your \`claude\`, then send the message again.`;
+  }
+}
+
 export class ClaudeCodeStartupExitError extends Schema.TaggedError<ClaudeCodeStartupExitError>()(
   "ClaudeCodeStartupExitError",
   {
@@ -1043,6 +1062,20 @@ function claudeProcessExit(
     typeof telemetryMessage === "string"
     ? { status: telemetryMessage, code: errorClass }
     : undefined;
+}
+
+// The SDK's own words for an executable it could not find or launch.
+const CLAUDE_EXECUTABLE_ERROR_CLASSES: ReadonlySet<unknown> = new Set([
+  "executable_not_found",
+  "executable_launch_failed",
+]);
+
+function claudeExecutableFailed(sdkError: unknown): boolean {
+  return (
+    typeof sdkError === "object" &&
+    sdkError !== null &&
+    CLAUDE_EXECUTABLE_ERROR_CLASSES.has((sdkError as Record<string, unknown>).errorClass)
+  );
 }
 
 function claudeProcessExitFailure(
@@ -1798,7 +1831,7 @@ export const layerQueryRunner: Layer.Layer<
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
       const launch =
-        binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
+        binaryPath === undefined || isClaudeScriptEntry(binaryPath)
           ? undefined
           : yield* agentScope.wrap({
               command: binaryPath,
@@ -1993,6 +2026,17 @@ export const layerQueryRunner: Layer.Layer<
                 }
                 const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
                 const startupExit = answered ? undefined : claudeProcessExit(cause);
+                // A CLI that never started may be one that is not there: say so, in words.
+                const missing =
+                  binaryPath !== undefined &&
+                  !answered &&
+                  !refusedRoot &&
+                  (startupExit !== undefined || claudeExecutableFailed(cause)) &&
+                  (yield* claudeExecutableIsMissing(
+                    binaryPath,
+                    queryOptions.env ?? (yield* HostProcess.Environment),
+                    queryOptions.cwd,
+                  ));
                 if (startupExit !== undefined) {
                   // The turn failure omits this output, so the log is the only place it is kept.
                   yield* Effect.logWarning("orchestration-v2.claude-startup-exit", {
@@ -2002,18 +2046,20 @@ export const layerQueryRunner: Layer.Layer<
                   });
                 }
                 return yield* queryRunnerError(
-                  refusedRoot
-                    ? new ClaudeCodeRootRefusalError({ cause })
-                    : conversationMissing ||
-                        (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
-                      ? new ClaudeConversationNotFoundError({ cause })
-                      : startupExit !== undefined
-                        ? new ClaudeCodeStartupExitError({
-                            status: startupExit.status,
-                            guidance: providerProcessExitGuidance(stderrTail),
-                            cause,
-                          })
-                        : cause,
+                  missing
+                    ? new ClaudeCodeNotFoundError({ binaryPath, cause })
+                    : refusedRoot
+                      ? new ClaudeCodeRootRefusalError({ cause })
+                      : conversationMissing ||
+                          (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
+                        ? new ClaudeConversationNotFoundError({ cause })
+                        : startupExit !== undefined
+                          ? new ClaudeCodeStartupExitError({
+                              status: startupExit.status,
+                              guidance: providerProcessExitGuidance(stderrTail),
+                              cause,
+                            })
+                          : cause,
                   "fromAsyncIterable",
                 );
               }),
@@ -2751,9 +2797,9 @@ export function makeClaudeQueryOptions(input: {
     ...(input.supportedDialogKinds === undefined
       ? {}
       : { supportedDialogKinds: input.supportedDialogKinds }),
-    ...(input.settings?.binaryPath
-      ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
-      : {}),
+    // Always the person's own `claude`, or the harness's binary: left unset, the SDK looks for its
+    // own Claude Code executable, which Consola never installs or ships.
+    pathToClaudeCodeExecutable: input.settings?.binaryPath || CLAUDE_DEFAULT_BINARY,
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     // Absent, the SDK loads every source, as the CLI does.
