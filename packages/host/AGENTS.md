@@ -130,9 +130,9 @@ wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what ever
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
 parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there. OpenCode's and Pi's drivers are the harness packages forked out of it,
-`@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's `c1bc3845` (2026-11-28) is the
-last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
+there, and OpenCode's and Pi's drivers from the harness packages forked out of
+it, `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
+`c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
 the port forks t3's packages into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in
 `vendor/t3code/UPSTREAM.md`. Outside the port, until 42.56 (CON-224) removes the
