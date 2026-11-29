@@ -1,4 +1,4 @@
-import { type CliReleaseChannel, cliReleaseChannelOf } from "./cliRelease.ts";
+import { type CliReleaseChannel, cliReleaseChannelOf } from "@consola/harness-core/shared/cliRelease";
 
 export type ReleaseChannel = "dev" | CliReleaseChannel;
 

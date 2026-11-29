@@ -1,6 +1,6 @@
-import { type ServerProvider } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -14,9 +14,9 @@ import {
   type ProviderMaintenanceCapabilities,
   type ProviderMaintenanceCapabilitiesResolver,
   resolveMiseProviderMaintenance,
-} from "@t3tools/provider-core/server/maintenanceResolver";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import { parseGenericCliVersion } from "@t3tools/provider-core/server/snapshotProbe";
+} from "@consola/harness-core/server/maintenanceResolver";
+import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
+import { parseGenericCliVersion } from "@consola/harness-core/server/snapshotProbe";
 
 const DRIVER = ProviderDriverKind.make("muse");
 const MUSE_CHANNELS = new Set(["muse-stable", "muse-canary"]);

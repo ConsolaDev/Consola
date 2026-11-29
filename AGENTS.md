@@ -78,8 +78,10 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
 (`@consola/runner-protocol`, MIT), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
-copy), `packages/runner` (`@consola/runner`, AGPL, a workspace's runner, which
-starts every cloud session's sandbox), `packages/host` (`@consola/host`, AGPL),
+copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
+harness builds on, forked out of t3's copy), `packages/runner` (`@consola/runner`, AGPL, a
+workspace's runner, which starts every cloud session's sandbox), `packages/host`
+(`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, the runner on local sandboxes and t3's client, with
@@ -425,15 +427,26 @@ doing no I/O (its `boundary.test.ts`), and, Consola's own, the envelope of an en
 record (42.4, `@consola/conversation/conversationRecord`): the record's events, around a frame
 that is `runner-protocol`'s, so the runner and cloud-api keep a record without opening an item.
 Everything that speaks the wire imports it, the copied packages and `agent-ui`'s copy included.
-A fork keeps
+And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
+`LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
+contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
+`contracts` (the provider and instance shapes, each harness's settings and their forms, model
+selection, usage limits) and every helper of `shared` that more than one harness imports, or a
+harness and the orchestration (`model`, `toolOutput`, `AgentScope`, `HostProcess`, `shell`, …),
+one copy each so the harness forks never race to move one. Its contract side (the root, `client`
+and `shared/`) does no I/O and loads in a browser; its `server/` side is Node code, which
+`agent-ui`'s build refuses; it imports no workspace package but `@consola/conversation` (its
+`boundary.test.ts`). A harness reads the host's settings through
+`ProviderHostSettings`, the eight fields of t3's `ServerSettings` it needs, which `ServerSettings`
+takes from it. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
 copy:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
 serves t3's RPC behind a session pass, the Consola packages it imports being
-`@consola/runner-protocol` and `@consola/conversation`, and `packages/agent-ui`
-(`@consola/agent-ui`, MIT),
+`@consola/runner-protocol`, `@consola/conversation` and `@consola/harness-core`, and
+`packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
 it dials the cloud app's runner socket and starts each session in a sandbox through
@@ -456,9 +469,10 @@ t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and rename
 service keys to start with its package name (effect-tsgo's `deterministicKeys`). Every importer,
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
-job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). The forks so far are
-the two generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
-`packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
+job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
+`conversation` and `harness-core` (above), the forks so far are the two generated protocol
+clients, `packages/acp-protocol` (the Agent Client Protocol) and `packages/codex-protocol`
+(Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
 `package` job runs for any package that has it, fails unless the committed code is what that
 release generates (ACP's assets checked by their sha256, Codex's tag by its commit); its README

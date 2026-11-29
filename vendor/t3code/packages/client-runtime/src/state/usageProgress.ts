@@ -1,4 +1,5 @@
-import type { UsageProviderKind, UsageSummary } from "@t3tools/contracts";
+import type { UsageSummary } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@consola/harness-core";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

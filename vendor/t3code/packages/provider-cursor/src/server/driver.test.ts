@@ -28,15 +28,15 @@ import * as Deferred from "effect/Deferred";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
   handoffBudget,
-} from "@t3tools/provider-core/server/handoffBudget";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+} from "@consola/harness-core/server/handoffBudget";
+import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { CursorDriver } from "./driver.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
 import { loadCursorSdk } from "./sdk.ts";
 
 const { Cursor } = loadCursorSdk();

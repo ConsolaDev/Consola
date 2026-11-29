@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@consola/conversation";
-import { mediaMimeType } from "@t3tools/shared/mediaPreview";
+import { mediaMimeType } from "@consola/harness-core/shared/mediaPreview";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,

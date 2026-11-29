@@ -12,7 +12,7 @@ import {
   type EnvironmentId,
   type OrchestrationV2TurnItem,
 } from "@consola/conversation";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost } from "@consola/harness-core/shared/hostClassification";
 import * as Option from "effect/Option";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";

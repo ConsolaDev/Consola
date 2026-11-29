@@ -4,7 +4,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@consola/conversation";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual } from "@consola/harness-core/shared/model";
 import { runRanAfter } from "@consola/conversation/orchestrationV2ThreadError";
 
 /**

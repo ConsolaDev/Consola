@@ -3,7 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
-import { ProviderSetupError, type ProviderAuthState } from "@t3tools/contracts";
+import { ProviderSetupError, type ProviderAuthState } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

@@ -1,7 +1,7 @@
 import type { BrowserSearchEngine } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { isLocalLoopbackHost, normalizeHostname } from "./hostClassification.ts";
+import { isLocalLoopbackHost, normalizeHostname } from "@consola/harness-core/shared/hostClassification";
 
 const TAB_ID_PREFIX = "tab_";
 let nextPreviewTabSequence = 0;

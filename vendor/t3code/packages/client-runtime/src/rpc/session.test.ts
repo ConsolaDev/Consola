@@ -4,11 +4,13 @@ import {
   type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
-  ServerProvider,
   WS_METHODS,
-  UsageLimitSourceId,
   CALM_HOST_PRESSURE,
 } from "@t3tools/contracts";
+import {
+  ServerProvider,
+  UsageLimitSourceId,
+} from "@consola/harness-core";
 import { EnvironmentId } from "@consola/conversation";
 import { splitSocketFrame } from "@consola/conversation/socketFrameParts";
 import { describe, expect, it } from "@effect/vitest";

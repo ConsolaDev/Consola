@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { type CommandId, ProjectId } from "@consola/conversation";
-import { ProviderInstanceEnvironment } from "./providerInstance.ts";
+import { ProviderInstanceEnvironment } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -11,7 +11,6 @@ import {
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
-  ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
@@ -24,6 +23,7 @@ import {
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
+import { ClaudeSettings } from "@consola/harness-core";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);

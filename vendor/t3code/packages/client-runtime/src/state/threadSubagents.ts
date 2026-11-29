@@ -1,6 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@consola/conversation";
-import { copySorted } from "@t3tools/shared/Array";
+import { copySorted } from "@consola/harness-core/shared/Array";
 
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";

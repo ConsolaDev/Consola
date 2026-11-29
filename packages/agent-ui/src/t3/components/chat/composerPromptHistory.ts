@@ -4,10 +4,10 @@ import {
   type OrchestrationMessageContext,
   ThreadContextRecord,
 } from "@consola/conversation";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  collectComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@consola/harness-core/shared/composerContextReferences";
 import { Schema } from "effect";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 

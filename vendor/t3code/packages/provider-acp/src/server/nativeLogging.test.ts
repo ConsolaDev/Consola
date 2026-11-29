@@ -9,7 +9,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as AcpErrors from "@consola/acp-protocol/errors";
 
-import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import { makeAcpNativeLoggerFactory } from "./nativeLogging.ts";
 
 const nodeServicesIt = it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));

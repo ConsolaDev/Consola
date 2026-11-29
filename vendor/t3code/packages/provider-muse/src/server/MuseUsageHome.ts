@@ -6,8 +6,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
 
 import { createMuseSdkHostEffect, MuseSdkError } from "./sdk.ts";
 

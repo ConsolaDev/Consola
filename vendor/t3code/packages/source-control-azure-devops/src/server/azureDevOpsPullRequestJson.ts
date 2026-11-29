@@ -18,7 +18,7 @@ import type {
   PullRequestState,
 } from "@consola/conversation";
 import { TrimmedNonEmptyString } from "@consola/conversation";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 
 import { azureDevOpsPullRequestWebUrl } from "./azureDevOpsPullRequests.ts";
 

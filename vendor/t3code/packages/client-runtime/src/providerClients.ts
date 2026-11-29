@@ -3,11 +3,11 @@ import {
   ClaudeSettings,
   CodexSettings,
   isProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
-import { modelShortName } from "@t3tools/provider-core/modelShortName";
+import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
+import { modelShortName } from "@consola/harness-core/modelShortName";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
 import { grokClient } from "@t3tools/provider-grok/client";

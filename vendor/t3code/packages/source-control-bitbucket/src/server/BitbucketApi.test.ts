@@ -1,4 +1,4 @@
-import { SecretProviderId } from "@t3tools/contracts";
+import { SecretProviderId } from "@consola/harness-core";
 import { SourceControlProviderKind } from "@consola/conversation";
 import { assert, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";

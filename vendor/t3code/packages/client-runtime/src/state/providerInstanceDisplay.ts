@@ -2,7 +2,7 @@ import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderDriverKind } from "@consola/conversation";
 
 function humanizeSlug(slug: string): string {

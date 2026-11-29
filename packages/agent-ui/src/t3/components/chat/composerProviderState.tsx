@@ -1,8 +1,8 @@
+import { type ScopedThreadRef } from "@t3tools/contracts";
 import {
   type ModelCapabilities,
-  type ScopedThreadRef,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   type ProviderDriverKind,
@@ -16,7 +16,7 @@ import {
   isClaudeUltrathinkPrompt,
   resolveSelectableModel,
   withImplicitFastModeDefault,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 
 import type { DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";

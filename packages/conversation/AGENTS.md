@@ -73,10 +73,11 @@ t3's names stay until 42.51 (CON-219).
   `t3/contracts/RpcScopeAuthorization`). A middleware's key names it in the
   Effect context and never travels, so the wire is unchanged.
 
-Harness-specific parts of `contracts` (each harness's settings, the provider
-and instance configs, usage limits) are 42.3's (CON-171, `harness-core`), which
-imports this package; what is left of `contracts` and `shared` after the port
-is 42.54's (CON-222).
+The harness parts of `contracts` (each harness's settings, the provider and
+instance shapes, usage limits) went to `@consola/harness-core` in 42.3
+(CON-171, `packages/harness-core/AGENTS.md`), which imports this package; this
+package never imports it. What is left of `contracts` and `shared` after the
+port is 42.54's (CON-222).
 
 ## How it is imported
 
@@ -91,7 +92,7 @@ is 42.54's (CON-222).
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
 providers), `@consola/agent-ui`'s copy of t3's chat, and
-`@consola/cloud-session-e2e`'s test. Later, `harness-core` (42.3) and
+`@consola/cloud-session-e2e`'s test, and `@consola/harness-core`. Later,
 `conversation-client` (42.24, CON-192), which reads a stored record back
 (42.27, CON-195).
 

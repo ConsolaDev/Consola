@@ -1,10 +1,12 @@
 import {
   type PullRequestAction,
   type PullRequestReviewVerdict,
-  secretSetting,
-  SettingsSecretValue,
   type SourceControlProviderInfo,
 } from "@t3tools/contracts";
+import {
+  secretSetting,
+  SettingsSecretValue,
+} from "@consola/harness-core";
 import {
   type RepositoryIdentity,
   SourceControlProviderKind,
