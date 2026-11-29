@@ -34,21 +34,32 @@
 !apps/desktop/src/renderer/**
 !apps/desktop/src/shared
 !apps/desktop/src/shared/**
-# The workspace packages the renderer bundles, whole: the conversation it draws
-# (conversation-ui), what that reads (conversation-client, the wire, the record's frame in
-# runner-protocol, which the website's build builds first, harness-core and each harness's client
-# entries), and the compiler options their tsconfig.json extends.
+# The workspace packages the renderer bundles (since CON-207, a session's conversation), each
+# uploaded whole: its package.json, its source and the tsconfig.json its files are compiled with.
+# CI's Website job builds the site from this upload alone (tools/vercel-upload.mjs), so an entry
+# the bundle needs that is missing here fails there.
 !packages
+# The conversation view the renderer draws (components/Conversation: ConversationPane, its drafts).
 !packages/conversation-ui
 !packages/conversation-ui/**
+# The renderer's connection to a conversation and its state (services/sessionConversation.ts:
+# connection, operations, state/conversation, state/mcp-apps, errors), which conversation-ui
+# draws.
 !packages/conversation-client
 !packages/conversation-client/**
+# The wire: the ids the renderer names, and what the two above read and send.
 !packages/conversation
 !packages/conversation/**
+# The frame of an ended session's record, which the wire's record envelope builds on and
+# conversation-client reads. Its entry is its build (dist), so the website's build, dev and
+# typecheck build it first.
 !packages/runner-protocol
 !packages/runner-protocol/**
+# Harness-core's contract side: the provider, model and tool shapes conversation-client presents.
 !packages/harness-core
 !packages/harness-core/**
+# Each harness's client entry (its label and icon), which conversation-client's provider registry
+# (src/providerClients.ts) imports, one per harness: an entry each.
 !packages/harness-acp-registry
 !packages/harness-acp-registry/**
 !packages/harness-antigravity
@@ -71,10 +82,12 @@
 !packages/harness-opencode/**
 !packages/harness-pi
 !packages/harness-pi/**
+# The compiler options the forks' tsconfig.json extends: without them Vite compiles their files
+# with none of t3's settings (useDefineForClassFields, verbatimModuleSyntax).
 !vendor
 !vendor/t3code
-# pnpm-workspace.yaml names vendor/t3code a workspace project, which, once its folder is here,
-# needs its package.json.
-!vendor/t3code/package.json
 !vendor/t3code/tsconfig.base.json
 !vendor/t3code/tsconfig.effect.json
+# pnpm-workspace.yaml names vendor/t3code a workspace project, so once its folder is here, pnpm's
+# frozen install needs its package.json, or it refuses.
+!vendor/t3code/package.json
