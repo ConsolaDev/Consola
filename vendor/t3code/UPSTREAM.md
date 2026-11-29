@@ -228,7 +228,7 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
-and `provider-testing`), 27 of them are still here, holding 1,366 files now that the wire's
+and `provider-testing`), 27 of them are still here, holding 1,330 files now that the wire's
 and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
