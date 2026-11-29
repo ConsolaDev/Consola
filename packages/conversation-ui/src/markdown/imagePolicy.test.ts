@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  allowedSrcset,
   attachmentPreviewAllowed,
   imageHost,
   imageSourceAllowed,
   makeImagePolicy,
   NO_IMAGES,
-  srcsetAllowed,
-  srcsetUrls,
+  simpleSrcset,
 } from './imagePolicy.ts';
 
 const policy = makeImagePolicy(['https://assets.sprocket.test/', 'http://127.0.0.1:4173/path']);
@@ -73,48 +73,141 @@ describe('imageSourceAllowed', () => {
   });
 });
 
-describe('srcsetUrls', () => {
-  it('reads each candidate URL, past its descriptors', () => {
-    expect(srcsetUrls('a.png 1x, b.png 2x,c.png')).toEqual(['a.png', 'b.png', 'c.png']);
-    expect(srcsetUrls('  https://x.test/a.png 100w,\n https://x.test/b.png  200w  ')).toEqual([
-      'https://x.test/a.png',
-      'https://x.test/b.png',
+const ok = 'https://assets.sprocket.test';
+const evil = 'https://evil.sprocket.test';
+
+describe('simpleSrcset', () => {
+  it('reads a list of URLs, each with one width or density descriptor or none', () => {
+    expect(simpleSrcset('a.png 1x, b.png 2x,c.png')).toEqual([
+      { url: 'a.png', descriptor: '1x' },
+      { url: 'b.png', descriptor: '2x' },
+      { url: 'c.png' },
+    ]);
+    expect(simpleSrcset(`${ok}/a.png 100w, ${ok}/b.png 1.5x`)).toEqual([
+      { url: `${ok}/a.png`, descriptor: '100w' },
+      { url: `${ok}/b.png`, descriptor: '1.5x' },
     ]);
   });
 
-  it('keeps a comma inside a URL, as HTML does', () => {
-    expect(srcsetUrls('https://x.test/a,b.png 1x, https://y.test/c.png 2x')).toEqual([
-      'https://x.test/a,b.png',
-      'https://y.test/c.png',
+  it('takes any run of ASCII whitespace, newlines included, around a word', () => {
+    expect(simpleSrcset(`  ${ok}/a.png \n 100w ,\n\t${ok}/b.png\f\r200w  `)).toEqual([
+      { url: `${ok}/a.png`, descriptor: '100w' },
+      { url: `${ok}/b.png`, descriptor: '200w' },
     ]);
   });
 
-  it('reads a URL that ends the candidate with its comma', () => {
-    expect(srcsetUrls('https://x.test/a.png,https://y.test/b.png')).toEqual([
-      'https://x.test/a.png,https://y.test/b.png',
+  it('reads a long run of spaces at once (no pattern that backtracks over it)', () => {
+    const spaces = ' \t'.repeat(50_000);
+    expect(simpleSrcset(`${spaces}${ok}/a.png${spaces}!`)).toBeNull();
+    expect(simpleSrcset(`${spaces}${ok}/a.png${spaces}2x${spaces}`)).toEqual([
+      { url: `${ok}/a.png`, descriptor: '2x' },
     ]);
-    expect(srcsetUrls('https://x.test/a.png, https://y.test/b.png')).toEqual([
-      'https://x.test/a.png',
-      'https://y.test/b.png',
-    ]);
+  });
+
+  it('refuses a parenthesis anywhere: HTML and a depth count read them apart', () => {
+    for (const srcset of [
+      `a.png (x), ${evil}/x.png 1x`,
+      `${ok}/a.png (x), ${evil}/x.png 1x`,
+      // Nested: a depth count reads one candidate; HTML's first ")" closes both, so it reads
+      // the refused image as a candidate of its own.
+      `${ok}/a.png ((x), ${evil}/x.png, ${ok}/b.png 2x)`,
+      `${ok}/a.png (((x))), ${evil}/x.png 1x`,
+      // Unbalanced, either way.
+      `${ok}/a.png ), ${evil}/x.png 1x`,
+      `${ok}/a.png (, ${evil}/x.png 1x`,
+      `${ok}/a.png 1x (, ${evil}/x.png 1x)`,
+      // In a descriptor, or in a URL.
+      `${ok}/a.png 1x(2x)`,
+      `${ok}/a.png (1x)`,
+      `${ok}/a(1).png 1x`,
+      `${ok}/a.png) 1x`,
+    ]) {
+      expect(simpleSrcset(srcset), srcset).toBeNull();
+    }
+  });
+
+  it('refuses a candidate with more than one descriptor, or one HTML would not read as one', () => {
+    for (const srcset of [
+      `${ok}/a.png 1x 2x`,
+      `${ok}/a.png 100w 2x`,
+      `${ok}/a.png 2X`,
+      `${ok}/a.png 100W`,
+      `${ok}/a.png 1.x`,
+      `${ok}/a.png .5x`,
+      `${ok}/a.png -1x`,
+      `${ok}/a.png 1e2x`,
+      `${ok}/a.png 100h`,
+      `${ok}/a.png x`,
+    ]) {
+      expect(simpleSrcset(srcset), srcset).toBeNull();
+    }
+  });
+
+  it('refuses an empty candidate', () => {
+    for (const srcset of ['', ' ', ',', `${ok}/a.png 1x,`, `,${ok}/a.png 1x`, `${ok}/a.png,,b`]) {
+      expect(simpleSrcset(srcset), JSON.stringify(srcset)).toBeNull();
+    }
+  });
+
+  it('refuses a space HTML does not split on, and a control character', () => {
+    for (const srcset of [
+      `${ok}/a.png 1x`,
+      ` ${ok}/a.png 1x`,
+      `${ok}/a.png 1x`,
+      `${ok}/a\u0001.png 1x`,
+      `${ok}/a\u007f.png 1x`,
+      `${ok}/a.png\u0085 1x`,
+    ]) {
+      expect(simpleSrcset(srcset), JSON.stringify(srcset)).toBeNull();
+    }
   });
 });
 
-describe('srcsetAllowed', () => {
-  it('allows a srcset only when every image in it is allowed', () => {
+describe('allowedSrcset', () => {
+  it('keeps a simple list of allowed images, written out again as it was read', () => {
+    expect(allowedSrcset(policy, `${ok}/a.png 1x, ${ok}/b.png 2x`)).toBe(
+      `${ok}/a.png 1x, ${ok}/b.png 2x`,
+    );
+    expect(allowedSrcset(policy, `  ${ok}/a.png\n\n100w,${ok}/b.png\t 200w  `)).toBe(
+      `${ok}/a.png 100w, ${ok}/b.png 200w`,
+    );
+    // Two URLs with only a comma between them: HTML would read one URL, so it reads two.
+    expect(allowedSrcset(policy, `${ok}/a.png,${ok}/b.png`)).toBe(`${ok}/a.png, ${ok}/b.png`);
+    // Each address as it was parsed.
+    expect(allowedSrcset(policy, 'HTTPS://Assets.Sprocket.test/a.png 2x')).toBe(`${ok}/a.png 2x`);
+  });
+
+  it('refuses the whole srcset when any image in it is not allowed', () => {
+    for (const srcset of [
+      `${ok}/a.png 1x, ${evil}/b.png 2x`,
+      `${ok}/a.png,${evil}/b.png`,
+      `${evil}/a.png`,
+      // A credential, a relative address, one not written out in full.
+      `https://someone@assets.sprocket.test/a.png 1x`,
+      '/a.png 1x',
+      'https:/assets.sprocket.test/a.png 1x',
+    ]) {
+      expect(allowedSrcset(policy, srcset), srcset).toBeNull();
+    }
+  });
+
+  it('refuses a URL that holds a comma, a data: URL among them', () => {
+    // Read as a simple list, the comma cuts each in two, and the second half is no address.
+    expect(allowedSrcset(policy, `${ok}/a,b.png 1x, ${ok}/c.png 2x`)).toBeNull();
+    expect(allowedSrcset(policy, 'data:image/png;base64,iVBORw0KGgo= 1x')).toBeNull();
     expect(
-      srcsetAllowed(
-        policy,
-        'https://assets.sprocket.test/a.png 1x, https://assets.sprocket.test/b.png 2x',
-      ),
-    ).toBe(true);
-    expect(
-      srcsetAllowed(
-        policy,
-        'https://assets.sprocket.test/a.png 1x, https://evil.sprocket.test/b.png 2x',
-      ),
-    ).toBe(false);
-    expect(srcsetAllowed(policy, '')).toBe(false);
+      allowedSrcset(policy, `${ok}/a.png 1x, data:image/png;base64,iVBORw0KGgo= 2x`),
+    ).toBeNull();
+  });
+
+  it('refuses every parenthesis trick, whatever its images', () => {
+    expect(allowedSrcset(policy, `${ok}/a.png ((x), ${evil}/x.png, ${ok}/b.png 2x)`)).toBeNull();
+    expect(allowedSrcset(policy, `${ok}/a.png ((x), ${ok}/b.png, ${ok}/c.png 2x)`)).toBeNull();
+    expect(allowedSrcset(policy, `${ok}/a.png (x), ${evil}/x.png 1x`)).toBeNull();
+  });
+
+  it('allows nothing by default', () => {
+    expect(allowedSrcset(NO_IMAGES, `${ok}/a.png 1x`)).toBeNull();
   });
 });
 

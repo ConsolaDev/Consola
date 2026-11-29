@@ -212,6 +212,13 @@ describe('images', () => {
       `<picture><source media="(min-width: 1px)" srcset="${allowed}/allowed/source.png 1x, ${other}/blocked/source-2x.png 2x"><img src="${allowed}/allowed/source-fallback.png" alt="mixed"></picture>`,
       `<picture><source media="(min-width: 1px)" srcset="${allowed}/allowed/picture-source.png"><img src="${allowed}/allowed/picture-fallback.png" alt="picture two"></picture>`,
       `<img src="${allowed}/allowed/with-srcset.png" srcset="${other}/blocked/img-srcset.png 2x" alt="srcset">`,
+      // A simple srcset of allowed images is drawn, written out again.
+      `<picture><source media="(min-width: 1px)" srcset="${allowed}/allowed/simple-1x.png 1x,\n ${allowed}/allowed/simple-2x.png\t2x"><img src="${allowed}/allowed/simple-fallback.png" alt="simple"></picture>`,
+      // A parenthesis read with a depth count would hide the refused image here; HTML's ")"
+      // closes every "(", so the browser reads that image as a candidate of its own. (The
+      // allowlist drops an <img>'s srcset already; the policy checks it all the same.)
+      `<img src="${allowed}/allowed/crafted.png" srcset="${allowed}/allowed/crafted-a.png ((x), ${other}/blocked/crafted-img.png, ${allowed}/allowed/crafted-b.png 2x)" alt="crafted">`,
+      `<picture><source srcset="${allowed}/allowed/crafted-c.png ((x), ${other}/blocked/crafted-source.png, ${allowed}/allowed/crafted-d.png 2x)"><img src="${allowed}/allowed/crafted-fallback.png" alt="crafted picture"></picture>`,
       '![data](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)',
       `![relative](/blocked/relative.png)`,
       // Parsed alone this reads as the allowed origin; the page reads it against its own.
@@ -244,11 +251,20 @@ describe('images', () => {
       drawnSources.join('\n'),
     ).toBe(true);
     expect(container.querySelector('img[srcset]')).toBeNull();
-    // The picture whose source is allowed draws that source, as the browser chooses it.
+    // An image whose srcset is refused still draws from its own src.
+    expect(drawnSources).toContain(`${allowed}/allowed/crafted.png`);
+    // The pictures whose source is allowed draw that source, as the browser chooses it.
     expect(drawnSources).toContain(`${allowed}/allowed/picture-source.png`);
-    // A source naming one refused image among allowed ones goes whole.
-    expect(container.querySelectorAll('picture')).toHaveLength(3);
-    expect(container.querySelectorAll('source')).toHaveLength(1);
+    expect(drawnSources.some((src) => /\/allowed\/simple-[12]x\.png$/.test(src))).toBe(true);
+    // A source naming one refused image among allowed ones goes whole, as does one that is not
+    // a simple list; one that is is kept in the form the policy read.
+    expect(container.querySelectorAll('picture')).toHaveLength(5);
+    expect(
+      [...container.querySelectorAll('source')].map((source) => source.getAttribute('srcset')),
+    ).toEqual([
+      `${allowed}/allowed/picture-source.png`,
+      `${allowed}/allowed/simple-1x.png 1x, ${allowed}/allowed/simple-2x.png 2x`,
+    ]);
 
     const requested = await commands.pageRequests();
     expect(requested.filter((url) => url.includes('/blocked/'))).toEqual([]);
