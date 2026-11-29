@@ -122,6 +122,34 @@ describe('AttachmentUploads', () => {
       }),
     ));
 
+  it('stores a file that says it is an image (an SVG) as unchecked bytes, never as an image', () =>
+    run(
+      Effect.gen(function* () {
+        const dir = attachmentsDir();
+        const uploads = yield* makeAttachmentUploads(dir);
+        const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        const stored = yield* uploads.receive(
+          chunkOf(svg, 0, svg.length, { type: 'file', name: 'logo.svg', mimeType: 'image/svg+xml' }),
+        );
+        if (stored.status !== 'stored') throw new Error('not stored');
+        expect(stored.attachment).toMatchObject({
+          type: 'file',
+          name: 'logo.svg',
+          mimeType: 'application/octet-stream',
+        });
+        // Sent again, the same chunk is answered with what was stored.
+        const again = yield* uploads.receive(
+          chunkOf(svg, 0, 0, { type: 'file', name: 'logo.svg', mimeType: 'image/svg+xml' }),
+        );
+        expect(again).toEqual(stored);
+        expect(yield* withStoredAttachments(uploads, message([stored.attachment]))).toMatchObject({
+          ok: true,
+        });
+        const path = resolveAttachmentPath({ attachmentsDir: dir, attachment: stored.attachment });
+        expect(path === null ? null : readFileSync(path, 'utf8')).toBe(new TextDecoder().decode(svg));
+      }),
+    ));
+
   it('never writes through a file already at the upload’s place', () =>
     run(
       Effect.gen(function* () {

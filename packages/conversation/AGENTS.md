@@ -231,7 +231,9 @@ port the desktop relays, so Consola's upload is its own
   its socket goes again from where the host got to.
 - **What may be attached** is the wire's limits: an image of the four raster
   types every provider reads (PNG, JPEG, GIF, WebP; never SVG) up to 10 MiB, a
-  file of any type up to 50 MiB, a name of at most 255 characters on one line,
+  file of any type up to 50 MiB (one that says it is an image, an SVG say, is
+  stored as `application/octet-stream`: the host checks no file's bytes, and
+  never lets one pass for an image), a name of at most 255 characters on one line,
   at most 100 per message and 80 MiB of images together.
   `attachmentRefusal` and `attachmentsRefusal` say why in words, before any
   byte is sent; `attachmentTypeOf` says which a file is sent as.

@@ -23,6 +23,7 @@ import {
   decideStore,
   factsOf,
   IMAGE_SIGNATURE_BYTES,
+  storedMimeType,
   UNSENT_KEEP_MS,
   UPLOAD_IDLE_MS,
 } from '../core/attachmentUpload.ts';
@@ -179,7 +180,7 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
               type: 'file',
               id,
               name: facts.name,
-              mimeType: facts.mimeType,
+              mimeType: storedMimeType(facts),
               sizeBytes: facts.sizeBytes,
             };
     const path = attachment === null ? null : resolveAttachmentPath({ attachmentsDir, attachment });

@@ -758,7 +758,11 @@ The bytes are the person's and untrusted:
 - **What is stored.** An image only when its first bytes are the type it was
   sent as (`sniffImageType`: PNG, JPEG, GIF or WebP; an SVG, HTML or a script
   under an image's name is refused, `not-an-image`, and its bytes deleted); a
-  file as it came, which the agent is told the path of and reads as a file.
+  file's bytes as they came, which the agent is told the path of and reads as
+  a file. A file's bytes are never checked, so a file that says it is an image
+  (`image/…` in any case, an SVG's `image/svg+xml` say) is stored as
+  `application/octet-stream` (`storedMimeType`): Pi's harness sends any
+  `image/…` attachment to its model as an image.
 - **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
   `UNSENT_UPLOADS_MAX_BYTES` (256 MiB) of uploads no message has named yet;
   past either a new upload is `busy`. An upload with no chunk for
@@ -797,7 +801,8 @@ The bytes are the person's and untrusted:
 `core/attachmentUpload.test.ts` holds the decisions (a message's limits on
 what the host stored, an attachment named twice or a thousand times),
 `runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
-resend answered, an SVG refused with nothing left, a link at the part's place
+resend answered, an SVG refused as an image with nothing left and stored as
+unchecked bytes as a file, a link at the part's place
 never written through, an answer's attachments judged across its questions,
 the sweeps on the test clock, no part file once the host stops),
 `threadRuntime.test.ts` a message naming an uploaded image, which reaches the

@@ -155,13 +155,30 @@ export function sniffImageType(head: Uint8Array): string | null {
 
 /**
  * Whether a whole upload may be stored: an image only when its first bytes are the type it was
- * sent as. A file is stored as it came; the agent is told where, and reads it as a file.
+ * sent as. A file's bytes are stored as they came (under the type `storedMimeType` gives); the
+ * agent is told where, and reads it as a file.
  */
 export function decideStore(facts: UploadFacts, head: Uint8Array): ChunkDecision | null {
   if (facts.type !== 'image') return null;
   return sniffImageType(head) === facts.mimeType
     ? null
     : refuse('not-an-image', `"${facts.name}" is not the ${facts.mimeType} image it was sent as.`);
+}
+
+/** What a file that says it is an image is stored as (`storedMimeType`). */
+export const UNCHECKED_FILE_MIME_TYPE = 'application/octet-stream';
+
+/**
+ * The type of content an upload is stored with: an image's as it was sent, since its first bytes
+ * are that image (`decideStore`); a file's as it was sent, unless it says it is an image
+ * (`image/…`, in any case). A file's bytes are never checked, and a harness that sends any
+ * `image/…` attachment to its model as an image (Pi's) would send it so, an SVG included, so such
+ * a file is stored as `application/octet-stream`. Its name keeps its extension, and the agent is
+ * told where it is, as for any file.
+ */
+export function storedMimeType(facts: UploadFacts): string {
+  if (facts.type === 'image') return facts.mimeType;
+  return /^image\//i.test(facts.mimeType) ? UNCHECKED_FILE_MIME_TYPE : facts.mimeType;
 }
 
 /** An attachment a message names, as the wire carries it. */

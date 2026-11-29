@@ -11,6 +11,8 @@ import {
   factsOf,
   MAX_RECEIVING_UPLOADS,
   sniffImageType,
+  storedMimeType,
+  UNCHECKED_FILE_MIME_TYPE,
   UNSENT_UPLOADS_MAX_BYTES,
 } from './attachmentUpload.ts';
 import type { UploadPhase } from './attachmentUpload.ts';
@@ -129,6 +131,19 @@ describe('an image is the image it was sent as', () => {
     expect(decideStore({ ...facts, type: 'file', mimeType: 'text/html' }, new Uint8Array(0))).toBe(
       null,
     );
+  });
+});
+
+describe('storedMimeType', () => {
+  it('keeps an image’s type, and stores a file that says it is an image as unchecked bytes', () => {
+    const file = (mimeType: string) =>
+      storedMimeType(factsOf(chunk({ type: 'file', name: 'logo.svg', mimeType })));
+    expect(storedMimeType(factsOf(chunk()))).toBe('image/png');
+    expect(file('image/svg+xml')).toBe(UNCHECKED_FILE_MIME_TYPE);
+    expect(file('IMAGE/PNG')).toBe(UNCHECKED_FILE_MIME_TYPE);
+    expect(file('image/png')).toBe('application/octet-stream');
+    expect(file('text/plain')).toBe('text/plain');
+    expect(file('application/pdf')).toBe('application/pdf');
   });
 });
 
