@@ -617,12 +617,17 @@ what "What is page-global" lists. The output must contain no `@cursor/sdk` and n
 `@anthropic-ai/claude-agent-sdk`: the build fails on any import of either, subpaths included,
 and names the importing file (`serverSdkGuard`, `build/bundleGuards.ts`), and CI greps `dist/`
 for both as a second check. Either would mean server code reached the browser bundle. It
-refuses `@consola/harness-core/server/…` and every harness package's `server` entries
-(`@consola/harness-opencode/server…`, `@consola/harness-pi/server…`) too, naming the file the
-same way: a harness's Node side, while the browser reads only harness-core's contract side (its
-root, `client` and `shared/` entry points) and a harness's `client` and `settings` entry points
-(which t3's `client-runtime` reads for OpenCode and Pi), each held to no I/O by its package's
-boundary test. The guard
+holds the harness packages (`@consola/harness-<name>`) to an allow-list too, naming the file the
+same way: a browser bundle may import only harness-core's contract side (its root, `client`,
+`modelShortName` and `shared/` entry points) and each other harness's client entry points
+(`HARNESS_CLIENT_ENTRIES`: `client` and `settings`, which t3's `client-runtime` reads for
+OpenCode and Pi), each held to no I/O by its package's boundary test. Every other entry is a
+harness's Node side (`server…`, OpenCode's `testing`, `@consola/harness-testing`'s kits) and is
+refused. So is a relative or absolute path into a harness's other files (`refusedHarnessFile`:
+for harness-core its `server/`, `testing/` and tests; for any other harness every file but its
+client entries' targets, read from its `exports`, so a client side that grows a file of its
+own is refused until `refusedHarnessFile` learns it), and, as a last check on what the build
+resolved however it was named, the build fails as it loads such a file. The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures

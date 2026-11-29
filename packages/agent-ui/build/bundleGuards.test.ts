@@ -1,16 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off - A build test: it writes a fixture and builds it.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite-plus';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
 import {
   copiedNoticesFor,
   ENTRY_MARK,
+  HARNESS_CLIENT_ENTRIES,
+  harnessImportAllowed,
   isCopiedT3Package,
   noticesFor,
   packageDirOf,
+  refusedHarnessFile,
   renderNotices,
   sameTextAs,
 } from './bundleGuards.ts';
@@ -140,12 +143,16 @@ describe('serverSdkGuard, in the package build', () => {
     await refusedNaming(entry, worker, '@cursor/sdk');
   });
 
+  // Every entry of a harness package but its client side (harness-core's contract side, any other
+  // harness's `client` and `settings`): its `server` entries, and the others, a test kit included.
   for (const source of [
     '@consola/harness-core/server/HostProcess',
     '@consola/harness-core/server/shell',
     '@consola/harness-opencode/server',
     '@consola/harness-opencode/server/OpenCodeRuntime',
+    '@consola/harness-opencode/testing',
     '@consola/harness-pi/server/usage',
+    '@consola/harness-testing/fakeCli',
   ]) {
     it(`fails a build whose file imports a harness's Node side (${source})`, {
       timeout: BUILD_TIMEOUT,
@@ -155,6 +162,89 @@ describe('serverSdkGuard, in the package build', () => {
       await refusedNaming(entry, entry, source);
     });
   }
+
+  // The same files reached by a path, which no package name shows: refused as the build loads them.
+  const packages = fileURLToPath(new URL('../../', import.meta.url));
+  for (const [spelling, file] of [
+    ['an absolute path', join(packages, 'harness-pi', 'src', 'server', 'usage.ts')],
+    ['an absolute path', join(packages, 'harness-opencode', 'src', 'testing.ts')],
+    ['a relative path', join(packages, 'harness-core', 'src', 'server', 'HostProcess.ts')],
+  ] as const) {
+    it(`fails a build whose file imports a harness's Node side by ${spelling} (${file})`, {
+      timeout: BUILD_TIMEOUT,
+    }, async () => {
+      const entry = join(root, `path-${file.replaceAll(/\W/g, '-')}.ts`);
+      // From where the build sees the entry: the temporary folder's real path (macOS's `/var` is
+      // `/private/var`).
+      const specifier =
+        spelling === 'a relative path'
+          ? relative(realpathSync(root), file).split(sep).join('/')
+          : file;
+      writeFileSync(entry, `import * as node from '${specifier}';\nexport default node;\n`);
+      await refusedNaming(entry, entry, file);
+    });
+  }
+
+  it("lets a browser import harness-core's contract side and a harness's client entries alone", () => {
+    expect(HARNESS_CLIENT_ENTRIES).toEqual(['client', 'settings']);
+    for (const source of [
+      '@consola/harness-core',
+      '@consola/harness-core/client',
+      '@consola/harness-core/modelShortName',
+      '@consola/harness-core/shared/model',
+      '@consola/harness-opencode/client',
+      '@consola/harness-opencode/settings',
+      '@consola/harness-pi/client',
+      '@consola/harness-pi/settings',
+      '@consola/conversation/mcpApp',
+      'effect/Schema',
+    ]) {
+      expect(harnessImportAllowed(source), source).toBe(true);
+    }
+    for (const source of [
+      '@consola/harness-core/server/driver',
+      '@consola/harness-core/shared/',
+      '@consola/harness-core/settings',
+      '@consola/harness-opencode',
+      '@consola/harness-opencode/testing',
+      '@consola/harness-opencode/server/v2/OpenCode2Client',
+      '@consola/harness-pi/server',
+      '@consola/harness-pi/src/client.ts',
+      '@consola/harness-testing/replayWorkspace',
+      '@consola/harness-acp/client/x',
+    ]) {
+      expect(harnessImportAllowed(source), source).toBe(false);
+    }
+  });
+
+  it("refuses a harness's file by where it is: a file of a client entry is the only one let in", () => {
+    const at = (name: string, ...file: string[]) => join(packages, name, 'src', ...file);
+    for (const id of [
+      at('harness-core', 'client.ts'),
+      at('harness-core', 'shared', 'model.ts'),
+      at('harness-opencode', 'client.ts'),
+      `${at('harness-opencode', 'settings.ts')}?v=1`,
+      at('harness-pi', 'client.ts'),
+      at('harness-pi', 'settings.ts'),
+      join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
+      join(packages, 'harness-pi', 'package.json'),
+      '\0virtual:module',
+    ]) {
+      expect(refusedHarnessFile(id), id).toBe(false);
+    }
+    for (const id of [
+      at('harness-core', 'server', 'HostProcess.ts'),
+      at('harness-core', 'testing', 'gitEnv.ts'),
+      at('harness-core', 'model.test.ts'),
+      at('harness-opencode', 'server.ts'),
+      at('harness-opencode', 'testing.ts'),
+      at('harness-opencode', 'server', 'v2', 'adapter.ts'),
+      at('harness-pi', 'server', 'usage.ts'),
+      at('harness-testing', 'fakeCli.ts'),
+    ]) {
+      expect(refusedHarnessFile(id), id).toBe(true);
+    }
+  });
 
   it('lets a build with no such import through', { timeout: BUILD_TIMEOUT }, async () => {
     const entry = join(root, 'fine.ts');
