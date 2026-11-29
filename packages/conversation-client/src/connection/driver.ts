@@ -27,6 +27,13 @@ export type ConnectionDriverProgress =
 export interface EnvironmentConnectionLease {
   readonly prepared: PreparedConnection;
   readonly session: RpcSession.RpcSession;
+  /**
+   * Ends once the credential the session was opened with has been renewed before it runs out
+   * (a WebSocket's pass, `./pass.ts`): the supervisor then opens a session with the new one in
+   * this one's place, as it replaces a silent socket, with no failure and no backoff. A transport
+   * with no credential (a port the app opened) leaves it out.
+   */
+  readonly renewed?: Effect.Effect<void>;
 }
 
 /**

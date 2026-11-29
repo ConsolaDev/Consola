@@ -328,6 +328,7 @@ describe("a conversation with a session's host", () => {
         const sessionId = "session-sprocket-refused-pass";
         const host = yield* startReplayHost(sessionId);
         const pass = yield* Ref.make("not-the-pass");
+        const asked = yield* Ref.make(0);
 
         yield* Effect.gen(function* () {
           const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -336,7 +337,8 @@ describe("a conversation with a session's host", () => {
             Stream.runHead,
             Effect.map(Option.getOrThrow),
           );
-          // The host refused the ticket: no socket opened, and the connection waits for the app.
+          // The host refused the ticket, and the pass the app answered next was the same: no
+          // socket opened, and the connection waits for the app.
           expect(blocked.lastFailure).toMatchObject({
             _tag: "ConnectionBlockedError",
             reason: "authentication",
@@ -344,8 +346,9 @@ describe("a conversation with a session's host", () => {
             httpStatus: 401,
           });
           expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+          expect(yield* Ref.get(asked)).toBe(2);
 
-          // The pass is read again at every attempt, so a retry with a good one connects.
+          // A refused pass is never used again, so a retry asks the app, and its good one connects.
           yield* Ref.set(pass, host.pass);
           yield* supervisor.retryNow;
           yield* SubscriptionRef.changes(supervisor.state).pipe(
@@ -353,7 +356,47 @@ describe("a conversation with a session's host", () => {
             Stream.runHead,
           );
           expect(Option.isSome(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
-        }).pipe(Effect.provide(clientLayer(host, Ref.get(pass))), Effect.timeout(WAIT));
+          expect(yield* Ref.get(asked)).toBe(3);
+        }).pipe(
+          Effect.provide(
+            clientLayer(
+              host,
+              Ref.update(asked, (count) => count + 1).pipe(Effect.andThen(Ref.get(pass))),
+            ),
+          ),
+          Effect.timeout(WAIT),
+        );
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+
+  it.live(
+    "asks the app once more when the host refuses its pass, and connects on the next one",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-renewed-pass";
+        const host = yield* startReplayHost(sessionId);
+        const passes = yield* Ref.make(["not-the-pass", host.pass]);
+        const states: Array<string> = [];
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.tap((state) => Effect.sync(() => states.push(state.phase))),
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          expect(yield* Ref.get(passes)).toEqual([]);
+          expect(states).not.toContain("blocked");
+        }).pipe(
+          Effect.provide(
+            clientLayer(
+              host,
+              Ref.modify(passes, ([next = "", ...rest]) => [next, rest] as const),
+            ),
+          ),
+          Effect.timeout(WAIT),
+        );
       }).pipe(Effect.scoped),
     120_000,
   );

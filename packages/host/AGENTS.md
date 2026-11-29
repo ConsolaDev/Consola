@@ -361,6 +361,9 @@ port does not close an idle chat.
   `onPassExpired` and reconnects with the pass it answers
   (`AgentChat.passExpiry.browser.test.tsx`; `rpcServer.test.ts` "closes a
   connection it let in with 4401 when its pass expires").
+  `@consola/conversation-client` gets there first: it renews its pass before
+  the `exp` and opens a socket with the new one in the old one's place
+  (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there: `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
   `orchestration.subscribeCommandOutput` (the thread),
