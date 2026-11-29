@@ -1,5 +1,9 @@
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
-import type { InvitationEmailStatus, InvitationStatus } from '../domain/invitation.js';
+import type {
+  ClosedInvitationState,
+  InvitationEmailStatus,
+  InvitationStatus,
+} from '../domain/invitation.js';
 import type { Region } from '../domain/region.js';
 import type { MyWorkspace, NewWorkspace, Workspace, WorkspaceMember } from '../domain/workspace.js';
 import type { WorkspaceIcon } from '../domain/workspaceIcon.js';
@@ -141,6 +145,27 @@ export type InvitationRow = Invitation & {
   senderRole: WorkspaceRole | null;
 };
 
+/** An invitation with the workspace it is to, as the person invited sees it: its name and icon. */
+export type InvitationView = InvitationRow & {
+  workspaceName: string;
+  workspaceIcon: WorkspaceIcon | null;
+};
+
+/** Which invitation an invitee answers: by its id, or by its link's token, as its hash. */
+export type InvitationKey = { invitationId: string } | { tokenHash: string };
+
+/**
+ * Who answers an invitation: their id, their address as their account holds it (as Google gave
+ * it), and whether it is verified, as stored now.
+ */
+export type Invitee = { id: string; email: string; emailVerified: boolean };
+
+/** Why an invitee's answer changed nothing, of what both answers share. */
+export type InvitationAnswerRefusal =
+  | { kind: 'for-another-email'; invitedEmail: string }
+  | { kind: 'closed'; state: ClosedInvitationState }
+  | { kind: 'not-found' };
+
 /**
  * A workspace's invitations in Better Auth's `invitation` table, and the log of their emails
  * (`invitation_send`). Every call that names an invitation names its workspace too, and an
@@ -223,4 +248,41 @@ export type InvitationStore = {
    * one transaction. False when the workspace has no pending invitation with that id.
    */
   revoke(workspaceId: string, invitationId: string): Promise<boolean>;
+
+  // What the invitee reads and answers. These name no workspace: the invitation names its own.
+
+  /** The invitation whose token has this hash, whatever its status, or null. */
+  findByTokenHash(tokenHash: string): Promise<InvitationView | null>;
+  /** The invitation with this id, in any workspace, whatever its status, or null. */
+  findById(invitationId: string): Promise<InvitationView | null>;
+  /**
+   * Every pending invitation to the address (any case), in any workspace, expired ones included,
+   * newest first.
+   */
+  pendingFor(email: string): Promise<InvitationView[]>;
+  /**
+   * Accepts the invitation for the person, in one transaction that locks it, so two answers to
+   * it at once take turns, and holds its sender's role and the person's membership until it
+   * ends: judged by `judgeAcceptance` on where the invitation stands at `at`
+   * (`invitationState`). Someone who joins is made a member with the invited role, the
+   * invitation is accepted, and the rest of the app takes them in (their teams), in the same
+   * transaction; a member already is answered as joined, and a pending invitation of theirs is
+   * accepted and lets go of its teams. A token a new link replaced finds no invitation. Any
+   * answer but `joined` writes nothing; a failure part-way writes nothing, and rejects.
+   */
+  accept(entry: {
+    by: InvitationKey;
+    person: Invitee;
+    at: Date;
+  }): Promise<{ kind: 'joined'; workspaceId: string } | InvitationAnswerRefusal>;
+  /**
+   * Declines the invitation for the person (Better Auth's `rejected`), and lets go of the teams
+   * it held, in one transaction that locks it, judged by `judgeDecline` on where it stands at
+   * `at`. Any answer but `declined` writes nothing.
+   */
+  decline(entry: {
+    by: InvitationKey;
+    person: Invitee;
+    at: Date;
+  }): Promise<{ kind: 'declined' } | InvitationAnswerRefusal>;
 };

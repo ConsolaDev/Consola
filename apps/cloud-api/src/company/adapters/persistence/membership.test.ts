@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TeamStore } from '../../application/ports.js';
 import type { Database } from './database.js';
 import { nextMillisecond, openTestDatabase } from './database.test-helpers.js';
-import { leaveWorkspace } from './membership.js';
+import { holdInvitationTeams } from './invitationTeams.js';
+import { joinWorkspace, leaveWorkspace } from './membership.js';
 import { slackPersonLinks } from './slackTables.js';
+import { invitationTeams } from './tables.js';
 import { createTeamStore, openWorkspace } from './teams.js';
 
 let db: Database;
@@ -128,5 +130,138 @@ describe('leaving a workspace, in company’s tables', () => {
         .from(slackPersonLinks)
         .where(eq(slackPersonLinks.workspaceId, 'acme')),
     ).toEqual([{ personId: 'person-dana' }]);
+  });
+});
+
+/** Holds `teamIds` for the invitation, as inviting someone does. */
+async function hold(workspaceId: string, invitationId: string, teamIds: string[]) {
+  const answer = await db.transaction((tx) =>
+    holdInvitationTeams(tx, { workspaceId, invitationId, teamIds }),
+  );
+  expect(answer).toBe('held');
+}
+
+/** Every hold, by invitation and team. */
+async function holds() {
+  return db
+    .select({ invitationId: invitationTeams.invitationId, teamId: invitationTeams.teamId })
+    .from(invitationTeams)
+    .orderBy(asc(invitationTeams.invitationId), asc(invitationTeams.teamId));
+}
+
+describe('joining a workspace, in company’s tables', () => {
+  it('puts the person in the first team and in every team the invitation held, and lets go of the holds', async () => {
+    const acme = await workspace('acme', 'person-dana');
+    const ops = await teams.create('acme', 'Ops');
+    if (ops === 'name-taken') throw new Error('Ops was taken');
+    await hold('acme', 'inv-cleo', [acme.designId]);
+
+    await db.transaction((tx) =>
+      joinWorkspace(tx, { workspaceId: 'acme', personId: 'person-cleo', invitationId: 'inv-cleo' }),
+    );
+
+    expect(await placesIn('acme')).toEqual([
+      ['General', ['person-dana', 'person-cleo']],
+      ['Design', ['person-cleo']],
+      ['Ops', []],
+    ]);
+    expect(await holds()).toEqual([]);
+  });
+
+  it('puts the person in the first team once, though the invitation held it too', async () => {
+    const acme = await workspace('acme', 'person-dana');
+    await hold('acme', 'inv-cleo', [acme.firstId, acme.designId]);
+
+    await db.transaction((tx) =>
+      joinWorkspace(tx, { workspaceId: 'acme', personId: 'person-cleo', invitationId: 'inv-cleo' }),
+    );
+
+    expect(await placesIn('acme')).toEqual([
+      ['General', ['person-dana', 'person-cleo']],
+      ['Design', ['person-cleo']],
+    ]);
+  });
+
+  it('gives a returning person only their new places: what was left of them there goes', async () => {
+    const acme = await workspace('acme', 'person-dana');
+    const ops = await teams.create('acme', 'Ops');
+    if (ops === 'name-taken') throw new Error('Ops was taken');
+    // Left from before: a place in Design and a Slack link, which a removal would have taken.
+    await teams.addMember('acme', acme.designId, 'person-cleo');
+    await link('acme', 'person-cleo', 'U-CLEO');
+    await hold('acme', 'inv-cleo-2', [ops.id]);
+
+    await db.transaction((tx) =>
+      joinWorkspace(tx, {
+        workspaceId: 'acme',
+        personId: 'person-cleo',
+        invitationId: 'inv-cleo-2',
+      }),
+    );
+
+    expect(await placesIn('acme')).toEqual([
+      ['General', ['person-dana', 'person-cleo']],
+      ['Design', []],
+      ['Ops', ['person-cleo']],
+    ]);
+    expect(await linksIn('acme')).toEqual([]);
+  });
+
+  it("leaves another workspace's places, links and holds, and other invitations' holds, alone", async () => {
+    const acme = await workspace('acme', 'person-dana');
+    const sprocket = await workspace('sprocket', 'person-sam');
+    await teams.addMember('sprocket', sprocket.designId, 'person-cleo');
+    await link('sprocket', 'person-cleo', 'U-CLEO');
+    await hold('acme', 'inv-cleo', [acme.designId]);
+    await hold('acme', 'inv-lee', [acme.designId]);
+    await hold('sprocket', 'inv-sprocket', [sprocket.designId]);
+
+    await db.transaction((tx) =>
+      joinWorkspace(tx, { workspaceId: 'acme', personId: 'person-cleo', invitationId: 'inv-cleo' }),
+    );
+
+    expect(await placesIn('sprocket')).toEqual([
+      ['General', ['person-sam']],
+      ['Design', ['person-cleo']],
+    ]);
+    expect(await linksIn('sprocket')).toEqual([{ personId: 'person-cleo', slackUserId: 'U-CLEO' }]);
+    expect(await holds()).toEqual(
+      [
+        { invitationId: 'inv-lee', teamId: acme.designId },
+        { invitationId: 'inv-sprocket', teamId: sprocket.designId },
+      ].sort((a, b) => a.invitationId.localeCompare(b.invitationId)),
+    );
+  });
+
+  it('writes nothing once the transaction it runs in rolls back', async () => {
+    const acme = await workspace('acme', 'person-dana');
+    await hold('acme', 'inv-cleo', [acme.designId]);
+    await expect(
+      db.transaction(async (tx) => {
+        await joinWorkspace(tx, {
+          workspaceId: 'acme',
+          personId: 'person-cleo',
+          invitationId: 'inv-cleo',
+        });
+        throw new Error('the acceptance failed after');
+      }),
+    ).rejects.toThrow('the acceptance failed after');
+    expect(await placesIn('acme')).toEqual([
+      ['General', ['person-dana']],
+      ['Design', []],
+    ]);
+    expect(await holds()).toEqual([{ invitationId: 'inv-cleo', teamId: acme.designId }]);
+  });
+
+  it('refuses a workspace with no first team', async () => {
+    await expect(
+      db.transaction((tx) =>
+        joinWorkspace(tx, {
+          workspaceId: 'nowhere',
+          personId: 'person-cleo',
+          invitationId: 'inv-cleo',
+        }),
+      ),
+    ).rejects.toThrow('Workspace nowhere has no first team.');
   });
 });

@@ -3,20 +3,33 @@ import {
   INVITATION_LIFETIME_MS,
   INVITE_LIMITS,
   invitationState,
+  isInvitedPerson,
+  maskEmail,
   normaliseEmail,
 } from '../domain/invitation.js';
-import type { InvitationEmailStatus, InvitationState } from '../domain/invitation.js';
+import type {
+  ClosedInvitationState,
+  InvitationEmailStatus,
+  InvitationState,
+} from '../domain/invitation.js';
 import { invitationEmail } from '../domain/invitationEmail.js';
 import { mayInviteAs, mayManageInvitation } from '../domain/memberRules.js';
 import type { SignedIn } from '../domain/person.js';
 import type { MyWorkspace } from '../domain/workspace.js';
+import type { WorkspaceIcon } from '../domain/workspaceIcon.js';
 import type {
   Clock,
+  InvitationAnswerRefusal,
+  InvitationKey,
   InvitationMailer,
   InvitationRow,
   InvitationStore,
+  InvitationView,
+  Invitee,
   InviteTokens,
   MembershipStore,
+  PeopleStore,
+  SessionStore,
 } from './ports.js';
 
 /** What the invite use cases need: the stores, the token maker, the mailer, a clock, the web app. */
@@ -349,4 +362,186 @@ async function managedInvitation(
   if (invitation === null || invitation.status !== 'pending') return NOT_FOUND;
   if (!mayManageInvitation(workspace.role, invitation.role)) return NOT_ALLOWED;
   return { kind: 'found', workspace, invitation };
+}
+
+/*
+ * The person invited: what an invite link shows, accepting and declining (by the link, or by id
+ * from their own list), and the invites they may accept. Whose an invite is is decided by the
+ * person's address as their account holds it (as Google gave it) and whether it is verified, read
+ * as stored now, never by anything the request says; the invite's own address is shown to anyone
+ * else only masked (`maskEmail`). An invite link's token is its secret: the store finds the invite
+ * by its hash, and a token a new link replaced finds none.
+ */
+
+/** What the invitee's use cases need: the stores, the token's hash, and a clock. */
+export type InviteePorts = {
+  memberships: MembershipStore;
+  invitations: InvitationStore;
+  tokens: InviteTokens;
+  sessions: SessionStore;
+  people: PeopleStore;
+  clock: Clock;
+};
+
+/** The workspace an invite is to, as its invitee sees it before joining. */
+export type InvitedWorkspace = { name: string; icon: WorkspaceIcon | null };
+
+/** What an invite link shows to whoever holds it. */
+export type InvitationPreview = {
+  /** Where it stands now (`invitationState`). */
+  state: InvitationState;
+  workspace: InvitedWorkspace;
+  senderName: string | null;
+  role: WorkspaceRole;
+  /** The invited address, masked (`maskEmail`). */
+  invitedEmail: string;
+  /** Whether it is for the person signed in (`isInvitedPerson`); null with nobody signed in. */
+  forYou: boolean | null;
+};
+
+/** An invite the person may accept, as their own list shows it. */
+export type MyInvitation = {
+  id: string;
+  workspace: InvitedWorkspace;
+  senderName: string | null;
+  role: WorkspaceRole;
+  /** When it expires, as an ISO time. */
+  expiresAt: string;
+};
+
+/** Which invite the person answers: by its link's token, or by its id from their own list. */
+export type InvitationBy = { token: string } | { invitationId: string };
+
+/** Why an answer to an invite changed nothing, with the invited address masked. */
+export type InvitationRefusal =
+  | { kind: 'for-another-email'; invitedEmail: string }
+  | { kind: 'closed'; state: ClosedInvitationState }
+  | { kind: 'not-found' };
+
+/**
+ * What the invite `token` opens, to whoever holds it: where it stands (closed ones included, so
+ * the page can say so), the workspace, who sent it, the role, the invited address masked, and,
+ * with someone signed in, whether it is theirs. A token no invite has (never one, or one a new
+ * link replaced) is `not-found`.
+ */
+export async function previewInvitation(
+  ports: InviteePorts,
+  token: string,
+  session: SignedIn | null,
+): Promise<{ kind: 'found'; preview: InvitationPreview } | { kind: 'not-found' }> {
+  const invitation = await ports.invitations.findByTokenHash(ports.tokens.hashOf(token));
+  if (invitation === null) return { kind: 'not-found' };
+  const forYou =
+    session === null
+      ? null
+      : isInvitedPerson({ invitedEmail: invitation.email, person: await invitee(ports, session) });
+  return {
+    kind: 'found',
+    preview: {
+      state: invitationState(invitation, ports.clock.now()),
+      workspace: invitedWorkspace(invitation),
+      senderName: invitation.senderName,
+      role: invitation.role,
+      invitedEmail: maskEmail(invitation.email),
+      forYou,
+    },
+  };
+}
+
+/**
+ * Accepts an invite for the person signed in: once the store has made them a member (or found
+ * them one), their session opens the workspace, which is answered as they see it. Refused, in
+ * the order the store judges (`judgeAcceptance`): an invite no one has (`not-found`), one for
+ * another or an unverified address (`for-another-email`, the invited one masked), and one that is
+ * not pending (`closed`, with where it stands); nothing changes then. Someone taken out again
+ * before their workspace is read is answered as an invite used up (`closed`, `accepted`).
+ */
+export async function acceptInvitation(
+  ports: InviteePorts,
+  session: SignedIn,
+  by: InvitationBy,
+): Promise<{ kind: 'joined'; workspace: MyWorkspace } | InvitationRefusal> {
+  const answer = await ports.invitations.accept({
+    by: keyOf(ports, by),
+    person: await invitee(ports, session),
+    at: ports.clock.now(),
+  });
+  if (answer.kind !== 'joined') return refused(answer);
+  const workspace = await ports.memberships.workspaceFor({
+    workspaceId: answer.workspaceId,
+    userId: session.person.id,
+  });
+  if (workspace === null) return { kind: 'closed', state: 'accepted' };
+  await ports.sessions.setActiveWorkspace({
+    sessionId: session.sessionId,
+    workspaceId: workspace.id,
+  });
+  return { kind: 'joined', workspace };
+}
+
+/**
+ * Declines an invite for the person signed in, and the teams it held let go of it. Refused as
+ * accepting is (`judgeDecline`), and nothing changes then.
+ */
+export async function declineInvitation(
+  ports: InviteePorts,
+  session: SignedIn,
+  by: InvitationBy,
+): Promise<{ kind: 'declined' } | InvitationRefusal> {
+  const answer = await ports.invitations.decline({
+    by: keyOf(ports, by),
+    person: await invitee(ports, session),
+    at: ports.clock.now(),
+  });
+  return answer.kind === 'declined' ? answer : refused(answer);
+}
+
+/**
+ * The invites the person signed in may accept now, in every workspace, newest first: those to
+ * their address that are pending (`invitationState`: not expired, and from a sender who may still
+ * grant the role). None while their address is not verified, since none of them would be theirs
+ * to accept.
+ */
+export async function listMyInvitations(
+  ports: InviteePorts,
+  session: SignedIn,
+): Promise<{ kind: 'listed'; invitations: MyInvitation[] }> {
+  const person = await invitee(ports, session);
+  if (!person.emailVerified) return { kind: 'listed', invitations: [] };
+  const now = ports.clock.now();
+  const pending = await ports.invitations.pendingFor(person.email);
+  return {
+    kind: 'listed',
+    invitations: pending
+      .filter((invitation) => invitationState(invitation, now) === 'pending')
+      .map((invitation) => ({
+        id: invitation.id,
+        workspace: invitedWorkspace(invitation),
+        senderName: invitation.senderName,
+        role: invitation.role,
+        expiresAt: invitation.expiresAt.toISOString(),
+      })),
+  };
+}
+
+/** The person signed in as an invitation judges them: whether their address is verified now. */
+async function invitee(ports: InviteePorts, session: SignedIn): Promise<Invitee> {
+  const { id, email } = session.person;
+  return { id, email, emailVerified: (await ports.people.emailVerified(id)) === true };
+}
+
+/** The store's key for the invite a person names: a token only as its hash. */
+function keyOf(ports: InviteePorts, by: InvitationBy): InvitationKey {
+  return 'token' in by ? { tokenHash: ports.tokens.hashOf(by.token) } : by;
+}
+
+function invitedWorkspace(invitation: InvitationView): InvitedWorkspace {
+  return { name: invitation.workspaceName, icon: invitation.workspaceIcon };
+}
+
+/** The store's refusal, with the invited address masked for the person who asked. */
+function refused(answer: InvitationAnswerRefusal): InvitationRefusal {
+  return answer.kind === 'for-another-email'
+    ? { kind: 'for-another-email', invitedEmail: maskEmail(answer.invitedEmail) }
+    : answer;
 }

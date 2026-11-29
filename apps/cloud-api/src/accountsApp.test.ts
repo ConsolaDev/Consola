@@ -1359,7 +1359,13 @@ describe('invites', () => {
     expect(response.status).toBe(200);
     return (
       (await response.json()) as {
-        teams: Array<{ id: string; name: string; first: boolean; invitationIds: string[] }>;
+        teams: Array<{
+          id: string;
+          name: string;
+          first: boolean;
+          memberIds: string[];
+          invitationIds: string[];
+        }>;
       }
     ).teams;
   }
@@ -2077,6 +2083,510 @@ describe('invites', () => {
     expect(await storedInvitations()).toEqual([]);
     expect(await heldTeams()).toEqual([]);
   });
+
+  describe('accepting and declining', () => {
+    const PREVIEW = '/api/invitations/{token}';
+    const MINE = '/api/me/invitations';
+    const MINE_ONE = '/api/me/invitations/{invitationId}';
+
+    /** What the invite link shows, to whoever holds it (signed in or not). */
+    async function preview(token: string, headers?: Headers) {
+      return answerOf(
+        'GET',
+        PREVIEW,
+        await harness.app.request(`/api/invitations/${token}`, { headers }),
+      );
+    }
+
+    /** A POST the web app sends (no `x-consola-workspace`: the person is not in it yet). */
+    async function answer(
+      path: string,
+      template: string,
+      who: Who,
+      headers = fromBrowser(who.headers),
+    ) {
+      const response = await harness.app.request(path, { method: 'POST', headers });
+      if (response.status === 204) {
+        expect(await response.text()).toBe('');
+        return { status: 204, body: undefined };
+      }
+      return answerOf('POST', template, response);
+    }
+
+    const acceptLink = (token: string, who: Who) =>
+      answer(`/api/invitations/${token}/accept`, `${PREVIEW}/accept`, who);
+    const declineLink = (token: string, who: Who) =>
+      answer(`/api/invitations/${token}/decline`, `${PREVIEW}/decline`, who);
+    const acceptMine = (id: string, who: Who) =>
+      answer(`${MINE}/${id}/accept`, `${MINE_ONE}/accept`, who);
+    const declineMine = (id: string, who: Who) =>
+      answer(`${MINE}/${id}/decline`, `${MINE_ONE}/decline`, who);
+    const mine = (who: Who) => get(MINE, who.headers);
+
+    /** Invites `email` to Dana's Acme, and answers the invite and its link's token. */
+    async function invitedTo(
+      dana: Who,
+      workspaceId: string,
+      body: Record<string, unknown> = { email: 'cleo@example.test', role: 'member' },
+    ) {
+      const made = await invited(dana, workspaceId, body);
+      return { id: made.invitation.id, token: tokenOf(made.link) };
+    }
+
+    /** Each team as Dana sees it: its name, who is in it, and the invites it holds. */
+    async function teamPlaces(dana: Who, workspaceId: string) {
+      return (await teamsSeenBy(dana, workspaceId)).map((team) => [
+        team.name,
+        team.memberIds,
+        team.invitationIds,
+      ]);
+    }
+
+    async function membersRows(workspaceId: string) {
+      return db()
+        .select({ userId: schema.member.userId, role: schema.member.role })
+        .from(schema.member)
+        .where(eq(schema.member.organizationId, workspaceId));
+    }
+
+    const closedAs = (state: string) => ({
+      status: 410,
+      body: { error: 'invitation_closed', state },
+    });
+    const notFound = { status: 404, body: { error: 'invitation_not_found' } };
+    const forAnother = {
+      status: 403,
+      body: { error: 'invitation_for_another_email', invitedEmail: 'c…@example.test' },
+    };
+
+    it('shows a signed-out holder what the invite is', async () => {
+      const { dana, workspaceId } = await acme();
+      const { token } = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'admin',
+      });
+
+      expect(await preview(token)).toEqual({
+        status: 200,
+        body: {
+          state: 'pending',
+          workspace: { name: 'Acme', icon: null },
+          senderName: 'Dana Ortiz',
+          role: 'admin',
+          invitedEmail: 'c…@example.test',
+          forYou: null,
+        },
+      });
+      // Signed in, it says whether the invite is for them.
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      const bob = await signIn('bob@example.test', 'Bob Diaz');
+      expect((await preview(token, cleo.headers)).body.forYou).toBe(true);
+      expect((await preview(token, bob.headers)).body.forYou).toBe(false);
+    });
+
+    it('answers 404 for an unknown token', async () => {
+      expect(await preview('no-invite-has-this-token')).toEqual(notFound);
+      const bob = await signIn('bob@example.test', 'Bob Diaz');
+      expect(await acceptLink('no-invite-has-this-token', bob)).toEqual(notFound);
+      expect(await declineLink('no-invite-has-this-token', bob)).toEqual(notFound);
+      expect(await acceptMine('no-such-invite', bob)).toEqual(notFound);
+      expect(await declineMine('no-such-invite', bob)).toEqual(notFound);
+    });
+
+    it('is 401 signed out, and refuses another site, on every change', async () => {
+      const anyone = { personId: 'nobody', headers: new Headers() };
+      const signedOut = { status: 401, body: { error: 'signed_out' } };
+      expect(await acceptLink('token', anyone)).toEqual(signedOut);
+      expect(await declineLink('token', anyone)).toEqual(signedOut);
+      expect(await acceptMine('inv', anyone)).toEqual(signedOut);
+      expect(await declineMine('inv', anyone)).toEqual(signedOut);
+      expect(await mine(anyone)).toEqual(signedOut);
+
+      const { dana, workspaceId } = await acme();
+      const { token, id } = await invitedTo(dana, workspaceId);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      const elsewhere = fromBrowser(cleo.headers);
+      elsewhere.set('origin', 'http://localhost:6666');
+      const badOrigin = { status: 403, body: { error: 'bad_origin' } };
+      expect(
+        await answer(`/api/invitations/${token}/accept`, `${PREVIEW}/accept`, cleo, elsewhere),
+      ).toEqual(badOrigin);
+      expect(await answer(`${MINE}/${id}/decline`, `${MINE_ONE}/decline`, cleo, elsewhere)).toEqual(
+        badOrigin,
+      );
+      expect((await storedInvitations()).map((row) => row.status)).toEqual(['pending']);
+    });
+
+    it('lands a first-time invitee in the workspace with the invited role and teams', async () => {
+      const { dana, lee, sam, workspaceId } = await acme();
+      const platform = await makeTeam(dana, workspaceId, 'Platform');
+      await makeTeam(dana, workspaceId, 'Design');
+      const { id, token } = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'admin',
+        teamIds: [platform],
+      });
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      expect((await get('/api/me', cleo.headers)).body.workspace).toBeNull();
+
+      const accepted = await acceptLink(token, cleo);
+
+      const acmeAsCleo = {
+        id: workspaceId,
+        name: 'Acme',
+        slug: 'acme',
+        region: 'eu',
+        role: 'admin',
+        icon: null,
+        canManage: true,
+      };
+      expect(accepted).toEqual({ status: 200, body: { workspace: acmeAsCleo } });
+      expect((await get('/api/me', cleo.headers)).body.workspace).toEqual(acmeAsCleo);
+      const members = (await get('/api/me/workspace/members', cleo.headers)).body.members.map(
+        (member: { id: string; role: string }) => [member.id, member.role],
+      );
+      expect(members.sort()).toEqual(
+        [
+          [dana.personId, 'owner'],
+          [lee.personId, 'admin'],
+          [sam.personId, 'member'],
+          [cleo.personId, 'admin'],
+        ].sort(),
+      );
+      expect(await teamPlaces(dana, workspaceId)).toEqual([
+        ['General', [dana.personId, cleo.personId], []],
+        ['Design', [], []],
+        ['Platform', [cleo.personId], []],
+      ]);
+      expect(await heldTeams()).toEqual([]);
+      expect((await storedInvitations()).find((row) => row.id === id)?.status).toBe('accepted');
+      expect((await invitations(dana, workspaceId)).body.invitations).toEqual([]);
+      // Her page now works in the workspace: company's routes take her as a member.
+      expect((await teamsSeenBy({ ...cleo }, workspaceId)).map((team) => team.name)).toEqual([
+        'General',
+        'Design',
+        'Platform',
+      ]);
+    });
+
+    it('accepts whatever the case of the address', async () => {
+      const { dana, workspaceId } = await acme();
+      const { token } = await invitedTo(dana, workspaceId, {
+        email: 'Cleo@Acme.Example',
+        role: 'member',
+      });
+      const cleo = await signIn('cleo@acme.example', 'Cleo Wu');
+
+      expect((await preview(token, cleo.headers)).body.forYou).toBe(true);
+      expect(await acceptLink(token, cleo)).toMatchObject({
+        status: 200,
+        body: { workspace: { id: workspaceId, role: 'member' } },
+      });
+    });
+
+    it('refuses another address and an unverified one, and writes nothing', async () => {
+      const { dana, workspaceId } = await acme();
+      const platform = await makeTeam(dana, workspaceId, 'Platform');
+      const { id, token } = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'member',
+        teamIds: [platform],
+      });
+      const bob = await signIn('bob@example.test', 'Bob Diaz');
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      await db()
+        .update(schema.user)
+        .set({ emailVerified: false })
+        .where(eq(schema.user.id, cleo.personId));
+      const members = await membersRows(workspaceId);
+      const stored = await storedInvitations();
+
+      for (const who of [bob, cleo]) {
+        expect(await acceptLink(token, who)).toEqual(forAnother);
+        expect(await declineLink(token, who)).toEqual(forAnother);
+        expect(await acceptMine(id, who)).toEqual(forAnother);
+        expect(await declineMine(id, who)).toEqual(forAnother);
+        expect((await get('/api/me', who.headers)).body.workspace).toBeNull();
+      }
+      expect((await preview(token, cleo.headers)).body.forYou).toBe(false);
+      expect(await membersRows(workspaceId)).toEqual(members);
+      expect(await storedInvitations()).toEqual(stored);
+      expect(await heldTeams()).toEqual([{ invitationId: id, teamId: platform }]);
+    });
+
+    it('refuses a revoked, declined or expired invite', async () => {
+      const { dana, workspaceId } = await acme();
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      const revoked = await invitedTo(dana, workspaceId);
+      expect((await revoke(revoked.id, dana, workspaceId)).status).toBe(204);
+      expect(await acceptLink(revoked.token, cleo)).toEqual(closedAs('revoked'));
+      expect(await declineLink(revoked.token, cleo)).toEqual(closedAs('revoked'));
+      expect((await preview(revoked.token)).body.state).toBe('revoked');
+
+      const declined = await invitedTo(dana, workspaceId);
+      expect(await declineLink(declined.token, cleo)).toEqual({ status: 204, body: undefined });
+      expect(await acceptLink(declined.token, cleo)).toEqual(closedAs('declined'));
+      expect(await acceptMine(declined.id, cleo)).toEqual(closedAs('declined'));
+
+      const expired = await invitedTo(dana, workspaceId);
+      await db()
+        .update(schema.invitation)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(schema.invitation.id, expired.id));
+      expect(await acceptLink(expired.token, cleo)).toEqual(closedAs('expired'));
+      expect(await declineMine(expired.id, cleo)).toEqual(closedAs('expired'));
+      expect((await preview(expired.token)).body.state).toBe('expired');
+
+      expect((await membersRows(workspaceId)).map((row) => row.userId)).not.toContain(
+        cleo.personId,
+      );
+      expect((await get('/api/me', cleo.headers)).body.workspace).toBeNull();
+    });
+
+    it('stops the earlier link once a new one is made', async () => {
+      const { dana, workspaceId } = await acme();
+      const first = await invitedTo(dana, workspaceId);
+      const linked = await newLink(first.id, dana, workspaceId);
+      expect(linked.status).toBe(200);
+      const second = tokenOf(linked.body.link);
+      const resent = await resend(first.id, dana, workspaceId);
+      expect(resent.status).toBe(200);
+      const third = tokenOf(resent.body.link);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      for (const earlier of [first.token, second]) {
+        expect(await preview(earlier)).toEqual(notFound);
+        expect(await acceptLink(earlier, cleo)).toEqual(notFound);
+        expect(await declineLink(earlier, cleo)).toEqual(notFound);
+      }
+      expect((await storedInvitations()).map((row) => row.status)).toEqual(['pending']);
+      expect((await acceptLink(third, cleo)).status).toBe(200);
+    });
+
+    it('refuses an invite whose sender was removed until an admin resends it', async () => {
+      const { dana, lee, workspaceId } = await acme();
+      const fromLee = await invitedTo(lee, workspaceId);
+      const removed = await fromPage(
+        'DELETE',
+        `/api/me/workspace/members/${lee.personId}`,
+        '/api/me/workspace/members/{personId}',
+        dana,
+        workspaceId,
+      );
+      expect(removed.status).toBe(200);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      expect((await preview(fromLee.token)).body.state).toBe('sender_cannot_grant');
+      expect(await acceptLink(fromLee.token, cleo)).toEqual(closedAs('sender_cannot_grant'));
+      expect((await mine(cleo)).body.invitations).toEqual([]);
+
+      const resent = await resend(fromLee.id, dana, workspaceId);
+      expect(resent.status).toBe(200);
+      expect(await acceptLink(tokenOf(resent.body.link), cleo)).toMatchObject({
+        status: 200,
+        body: { workspace: { id: workspaceId, role: 'member' } },
+      });
+    });
+
+    it('joins once when accepted twice at the same moment', async () => {
+      const { dana, workspaceId } = await acme();
+      const { token } = await invitedTo(dana, workspaceId);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      const otherTab = { personId: cleo.personId, headers: cleo.headers };
+
+      const [one, two] = await Promise.all([acceptLink(token, cleo), acceptLink(token, otherTab)]);
+
+      expect(one.status).toBe(200);
+      expect(two).toEqual(one);
+      expect(
+        (await membersRows(workspaceId)).filter((row) => row.userId === cleo.personId),
+      ).toEqual([{ userId: cleo.personId, role: 'member' }]);
+      const [general] = await teamPlaces(dana, workspaceId);
+      expect(general).toEqual(['General', [dana.personId, cleo.personId], []]);
+    });
+
+    it('gives a returning person only their new places', async () => {
+      const { dana, workspaceId } = await acme();
+      const platform = await makeTeam(dana, workspaceId, 'Platform');
+      const design = await makeTeam(dana, workspaceId, 'Design');
+      const ops = await makeTeam(dana, workspaceId, 'Ops');
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+      const first = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'member',
+        teamIds: [platform],
+      });
+      expect((await acceptLink(first.token, cleo)).status).toBe(200);
+      const removed = await fromPage(
+        'DELETE',
+        `/api/me/workspace/members/${cleo.personId}`,
+        '/api/me/workspace/members/{personId}',
+        dana,
+        workspaceId,
+      );
+      expect(removed.status).toBe(200);
+      // Left over from before, as a place written as she was removed could be.
+      await harness.db.company
+        .insert(teamMembers)
+        .values({ workspaceId, teamId: design, personId: cleo.personId });
+      await harness.db.company.insert(slackPersonLinks).values({
+        workspaceId,
+        slackTeamId: 'T-ACME',
+        slackUserId: 'U-CLEO',
+        personId: cleo.personId,
+        linkedAt: new Date(),
+      });
+
+      const again = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'admin',
+        teamIds: [ops],
+      });
+      expect((await acceptLink(again.token, cleo)).body.workspace.role).toBe('admin');
+
+      expect(await teamPlaces(dana, workspaceId)).toEqual([
+        ['General', [dana.personId, cleo.personId], []],
+        ['Design', [], []],
+        ['Ops', [cleo.personId], []],
+        ['Platform', [], []],
+      ]);
+      expect(
+        await harness.db.company
+          .select({ personId: slackPersonLinks.personId })
+          .from(slackPersonLinks)
+          .where(eq(slackPersonLinks.workspaceId, workspaceId)),
+      ).toEqual([]);
+    });
+
+    it('lists my invites and accepts and declines them by id', async () => {
+      const { dana, workspaceId } = await acme();
+      const pat = await signIn('pat@sprocket.test', 'Pat Lee');
+      const sprocket = await makeWorkspace(pat.headers, { name: 'Sprocket', slug: 'sprocket' });
+      const toAcme = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'admin',
+      });
+      const toSprocket = await invitedTo(pat, sprocket.id);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      const listed = await mine(cleo);
+      expect(listed.status).toBe(200);
+      expect(
+        listed.body.invitations.map((each: Record<string, unknown>) => ({
+          ...each,
+          expiresAt: typeof each.expiresAt,
+        })),
+      ).toEqual([
+        {
+          id: toSprocket.id,
+          workspace: { name: 'Sprocket', icon: null },
+          senderName: 'Pat Lee',
+          role: 'member',
+          expiresAt: 'string',
+        },
+        {
+          id: toAcme.id,
+          workspace: { name: 'Acme', icon: null },
+          senderName: 'Dana Ortiz',
+          role: 'admin',
+          expiresAt: 'string',
+        },
+      ]);
+      // Nobody else sees them.
+      expect((await mine(dana)).body.invitations).toEqual([]);
+
+      expect(await acceptMine(toAcme.id, cleo)).toMatchObject({
+        status: 200,
+        body: { workspace: { id: workspaceId, role: 'admin' } },
+      });
+      expect(await declineMine(toSprocket.id, cleo)).toEqual({ status: 204, body: undefined });
+      expect(await mine(cleo)).toEqual({ status: 200, body: { invitations: [] } });
+      expect((await get('/api/me', cleo.headers)).body.workspace.id).toBe(workspaceId);
+      expect((await storedInvitations()).map((row) => [row.id, row.status]).sort()).toEqual(
+        [
+          [toAcme.id, 'accepted'],
+          [toSprocket.id, 'rejected'],
+        ].sort(),
+      );
+    });
+
+    it("refuses someone else's invite by id", async () => {
+      const { dana, workspaceId } = await acme();
+      const { id } = await invitedTo(dana, workspaceId);
+      const bob = await signIn('bob@example.test', 'Bob Diaz');
+
+      expect(await acceptMine(id, bob)).toEqual(forAnother);
+      expect(await declineMine(id, bob)).toEqual(forAnother);
+      expect((await storedInvitations()).map((row) => row.status)).toEqual(['pending']);
+    });
+
+    it('declines, and the team forgets the invite', async () => {
+      const { dana, workspaceId } = await acme();
+      const platform = await makeTeam(dana, workspaceId, 'Platform');
+      const { id, token } = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'member',
+        teamIds: [platform],
+      });
+      expect(await teamPlaces(dana, workspaceId)).toEqual([
+        ['General', [dana.personId], []],
+        ['Platform', [], [id]],
+      ]);
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      expect(await declineLink(token, cleo)).toEqual({ status: 204, body: undefined });
+
+      expect(await teamPlaces(dana, workspaceId)).toEqual([
+        ['General', [dana.personId], []],
+        ['Platform', [], []],
+      ]);
+      expect(await heldTeams()).toEqual([]);
+      expect((await storedInvitations()).map((row) => row.status)).toEqual(['rejected']);
+      expect(await invitations(dana, workspaceId)).toEqual({
+        status: 200,
+        body: { invitations: [] },
+      });
+      expect((await preview(token)).body.state).toBe('declined');
+      expect((await get('/api/me', cleo.headers)).body.workspace).toBeNull();
+    });
+
+    it("rolls the acceptance back when company's side throws", async () => {
+      const log = logged();
+      const joining = membershipChanges.onJoined;
+      if (!joining) throw new Error('The composition hands company no joining.');
+      vi.spyOn(
+        membershipChanges as Required<typeof membershipChanges>,
+        'onJoined',
+      ).mockImplementation(async (tx, ids) => {
+        await joining(tx, ids);
+        throw new Error('The company part could not take them in.');
+      });
+      await restart({});
+      const { dana, workspaceId } = await acme();
+      const platform = await makeTeam(dana, workspaceId, 'Platform');
+      const { id, token } = await invitedTo(dana, workspaceId, {
+        email: 'cleo@example.test',
+        role: 'member',
+        teamIds: [platform],
+      });
+      const cleo = await signIn('cleo@example.test', 'Cleo Wu');
+
+      const response = await harness.app.request(`/api/invitations/${token}/accept`, {
+        method: 'POST',
+        headers: fromBrowser(cleo.headers),
+      });
+
+      expect(response.status).toBe(500);
+      expect(log()).toContain('The company part could not take them in.');
+      expect((await membersRows(workspaceId)).map((row) => row.userId)).not.toContain(
+        cleo.personId,
+      );
+      expect((await storedInvitations()).map((row) => row.status)).toEqual(['pending']);
+      expect(await heldTeams()).toEqual([{ invitationId: id, teamId: platform }]);
+      expect((await get('/api/me', cleo.headers)).body.workspace).toBeNull();
+    });
+  });
 });
 
 describe('PUT /api/me/workspace/icon', () => {
@@ -2336,6 +2846,12 @@ describe('routes', () => {
       'POST /api/me/workspace/invitations/:invitationId/resend',
       'POST /api/me/workspace/invitations/:invitationId/link',
       'DELETE /api/me/workspace/invitations/:invitationId',
+      'GET /api/invitations/:token',
+      'POST /api/invitations/:token/accept',
+      'POST /api/invitations/:token/decline',
+      'GET /api/me/invitations',
+      'POST /api/me/invitations/:invitationId/accept',
+      'POST /api/me/invitations/:invitationId/decline',
       'GET /api/workspaces',
       'POST /api/workspaces',
       'GET /api/teams',

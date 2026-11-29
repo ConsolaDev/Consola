@@ -2,13 +2,23 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import {
+  acceptInvitation,
+  declineInvitation,
   inviteToWorkspace,
   listInvitations,
+  listMyInvitations,
   newInvitationLink,
+  previewInvitation,
   resendInvitation,
   revokeInvitation,
 } from '../../application/invitations.js';
-import type { InvitePorts, ListedInvitation } from '../../application/invitations.js';
+import type {
+  InvitationBy,
+  InvitationRefusal,
+  InviteePorts,
+  InvitePorts,
+  ListedInvitation,
+} from '../../application/invitations.js';
 import { describeMe } from '../../application/me.js';
 import {
   changeMemberRole,
@@ -25,6 +35,7 @@ import type {
   InviteTokens,
   MembershipStore,
   MembershipWrites,
+  PeopleStore,
   SessionStore,
   WorkspaceStore,
 } from '../../application/ports.js';
@@ -49,13 +60,19 @@ import {
   deleteActiveWorkspaceMember,
   getActiveWorkspaceInvitations,
   getActiveWorkspaceMembers,
+  getInvitationPreview,
   getMe,
+  getMyInvitations,
   listWorkspaces,
   patchActiveWorkspaceMember,
   postActiveWorkspaceInvitation,
+  postInvitationAccept,
+  postInvitationDecline,
   postInvitationLink,
   postInvitationResend,
   postLeaveActiveWorkspace,
+  postMyInvitationAccept,
+  postMyInvitationDecline,
   postWorkspace,
   putActiveWorkspace,
   putActiveWorkspaceIcon,
@@ -89,6 +106,8 @@ export type AccountRouteDeps = {
   memberships: MembershipStore;
   membershipWrites: MembershipWrites;
   sessions: SessionStore;
+  /** Whether a person's address is verified, as stored now: whose an invite is. */
+  people: PeopleStore;
   /** What the rest of the app does once someone is out of a workspace: ends their sessions. */
   departures: Departures;
   /** The deployment's region, which every new workspace is made in. */
@@ -133,6 +152,14 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     mailer: deps.mailer,
     clock: deps.clock,
     publicUrl: deps.publicUrl,
+  };
+  const inviteePorts: InviteePorts = {
+    memberships,
+    invitations: deps.invitations,
+    tokens: deps.tokens,
+    sessions,
+    people: deps.people,
+    clock: deps.clock,
   };
 
   app.all('/api/auth/*', (c) => handleAuth(c.req.raw));
@@ -355,6 +382,52 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     },
   );
 
+  // An invite, as the person invited answers it: by its link's token or by its id. None of these
+  // takes `x-consola-workspace`, since the person is not in the invite's workspace yet: whose an
+  // invite is comes from their own verified address, never from the request.
+  app.openapi(getInvitationPreview, async (c) => {
+    const answer = await previewInvitation(
+      inviteePorts,
+      c.req.valid('param').token,
+      await currentSession(c.req.raw.headers),
+    );
+    if (answer.kind === 'not-found') {
+      return c.json({ error: 'invitation_not_found' } as const, 404);
+    }
+    return c.json(answer.preview, 200);
+  });
+
+  const accept = async (c: Context<WithSession>, by: InvitationBy) => {
+    const answer = await acceptInvitation(inviteePorts, c.var.session, by);
+    if (answer.kind === 'joined') {
+      return c.json({ workspace: workspaceAnswer(answer.workspace) }, 200);
+    }
+    return invitationAnswerRefused(c, answer);
+  };
+  const decline = async (c: Context<WithSession>, by: InvitationBy) => {
+    const answer = await declineInvitation(inviteePorts, c.var.session, by);
+    if (answer.kind === 'declined') return c.body(null, 204);
+    return invitationAnswerRefused(c, answer);
+  };
+
+  app.openapi({ ...postInvitationAccept, middleware: [requireSession] as const }, (c) =>
+    accept(c, { token: c.req.valid('param').token }),
+  );
+  app.openapi({ ...postInvitationDecline, middleware: [requireSession] as const }, (c) =>
+    decline(c, { token: c.req.valid('param').token }),
+  );
+
+  app.openapi({ ...getMyInvitations, middleware: [requireSession] as const }, async (c) => {
+    const answer = await listMyInvitations(inviteePorts, c.var.session);
+    return c.json({ invitations: answer.invitations }, 200);
+  });
+  app.openapi({ ...postMyInvitationAccept, middleware: [requireSession] as const }, (c) =>
+    accept(c, { invitationId: c.req.valid('param').invitationId }),
+  );
+  app.openapi({ ...postMyInvitationDecline, middleware: [requireSession] as const }, (c) =>
+    decline(c, { invitationId: c.req.valid('param').invitationId }),
+  );
+
   app.openapi({ ...listWorkspaces, middleware: [requireSession] as const }, async (c) =>
     c.json(
       {
@@ -417,6 +490,21 @@ function inviteRefused(
       return c.json({ error: 'not_a_member' } as const, 403);
     case 'not-allowed':
       return c.json({ error: 'not_allowed' } as const, 403);
+    case 'not-found':
+      return c.json({ error: 'invitation_not_found' } as const, 404);
+  }
+}
+
+/** How an answer to an invite that changed nothing is answered, by why. */
+function invitationAnswerRefused(c: Context, refusal: InvitationRefusal) {
+  switch (refusal.kind) {
+    case 'for-another-email':
+      return c.json(
+        { error: 'invitation_for_another_email', invitedEmail: refusal.invitedEmail } as const,
+        403,
+      );
+    case 'closed':
+      return c.json({ error: 'invitation_closed', state: refusal.state } as const, 410);
     case 'not-found':
       return c.json({ error: 'invitation_not_found' } as const, 404);
   }

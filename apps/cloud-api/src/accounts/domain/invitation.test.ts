@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLOSED_INVITATION_STATES,
   EMAIL_MAX,
   INVITATION_LIFETIME_MS,
+  INVITATION_STATES,
   INVITE_LIMITS,
   INVITE_TOKEN_BYTES,
   invitationState,
+  isInvitedPerson,
   judgeAcceptance,
+  judgeDecline,
   maskEmail,
   normaliseEmail,
   sendLimitReached,
@@ -129,6 +133,71 @@ describe('judgeAcceptance', () => {
       kind: 'closed',
       state: 'revoked',
     });
+  });
+});
+
+describe('the states', () => {
+  it('are pending, then every closed one', () => {
+    expect(CLOSED_INVITATION_STATES).toEqual([
+      'accepted',
+      'declined',
+      'revoked',
+      'expired',
+      'sender_cannot_grant',
+    ]);
+    expect(INVITATION_STATES).toEqual(['pending', ...CLOSED_INVITATION_STATES]);
+  });
+});
+
+describe('isInvitedPerson', () => {
+  const invitedEmail = 'cleo@acme.example';
+  it('is the invited address, whatever its case, once verified', () => {
+    expect(
+      isInvitedPerson({
+        invitedEmail,
+        person: { email: 'Cleo@Acme.Example', emailVerified: true },
+      }),
+    ).toBe(true);
+    expect(
+      isInvitedPerson({
+        invitedEmail,
+        person: { email: 'Cleo@Acme.Example', emailVerified: false },
+      }),
+    ).toBe(false);
+    expect(
+      isInvitedPerson({
+        invitedEmail,
+        person: { email: 'cleo@acme.example.org', emailVerified: true },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('judgeDecline', () => {
+  const facts = {
+    state: 'pending' as const,
+    invitedEmail: 'cleo@acme.example',
+    person: { email: 'Cleo@Acme.Example', emailVerified: true },
+  };
+  it('declines a pending invitation for the person', () => {
+    expect(judgeDecline(facts)).toEqual({ kind: 'decline' });
+  });
+  it('refuses another or unverified email first', () => {
+    expect(
+      judgeDecline({
+        ...facts,
+        state: 'revoked',
+        person: { email: 'x@acme.example', emailVerified: true },
+      }),
+    ).toEqual({ kind: 'for-another-email' });
+    expect(judgeDecline({ ...facts, person: { ...facts.person, emailVerified: false } })).toEqual({
+      kind: 'for-another-email',
+    });
+  });
+  it('closes every other state', () => {
+    for (const state of CLOSED_INVITATION_STATES) {
+      expect(judgeDecline({ ...facts, state })).toEqual({ kind: 'closed', state });
+    }
   });
 });
 

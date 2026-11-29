@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import type { Transaction } from './database.js';
+import { dropInvitationTeams } from './invitationTeams.js';
 import { slackPersonLinks } from './slackTables.js';
-import { teamMembers } from './tables.js';
+import { invitationTeams, teamMembers, teams } from './tables.js';
 
 /**
  * Takes a person who left a workspace out of company's tables there, inside the transaction that
@@ -24,4 +25,51 @@ export async function leaveWorkspace(
     .where(
       and(eq(slackPersonLinks.workspaceId, workspaceId), eq(slackPersonLinks.personId, personId)),
     );
+}
+
+/**
+ * Takes a person who joined a workspace by an invitation into company's tables there, inside the
+ * transaction that makes them a member (accounts' `InvitationStore.accept`, handed this as its
+ * hook by the composition). What was left of them there from an earlier stay goes first (their
+ * places and Slack links, as `leaveWorkspace` takes them), so they come back with only their new
+ * places: the first team and every team the invitation held, each once. Then the invitation's
+ * holds go. The teams are locked (`FOR KEY SHARE`) until the transaction ends, so none is deleted
+ * between the read and the place, and one deleted before (its hold went with it) is not among
+ * them. A workspace with no first team is an error, which undoes the joining.
+ */
+export async function joinWorkspace(
+  tx: Transaction,
+  joined: { workspaceId: string; personId: string; invitationId: string },
+): Promise<void> {
+  const { workspaceId, personId, invitationId } = joined;
+  await leaveWorkspace(tx, { workspaceId, personId });
+
+  const held = tx
+    .select({ teamId: invitationTeams.teamId })
+    .from(invitationTeams)
+    .where(
+      and(
+        eq(invitationTeams.workspaceId, workspaceId),
+        eq(invitationTeams.invitationId, invitationId),
+      ),
+    );
+  const places = await tx
+    .select({ teamId: teams.teamId, first: teams.isFirst })
+    .from(teams)
+    .where(
+      and(
+        eq(teams.workspaceId, workspaceId),
+        or(eq(teams.isFirst, true), inArray(teams.teamId, held)),
+      ),
+    )
+    .for('key share');
+  if (!places.some((place) => place.first)) {
+    throw new Error(`Workspace ${workspaceId} has no first team.`);
+  }
+
+  await tx
+    .insert(teamMembers)
+    .values(places.map(({ teamId }) => ({ workspaceId, teamId, personId })))
+    .onConflictDoNothing();
+  await dropInvitationTeams(tx, { workspaceId, invitationId });
 }

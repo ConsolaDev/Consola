@@ -1,14 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
-import type { InvitationRow, InvitationStore } from '../../application/ports.js';
+import { and, asc, count, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import type {
+  InvitationKey,
+  InvitationRow,
+  InvitationStore,
+  InvitationView,
+  Invitee,
+} from '../../application/ports.js';
 import {
   INVITATION_EMAIL_STATUSES,
   INVITE_LIMITS,
+  invitationState,
+  judgeAcceptance,
+  judgeDecline,
   sendLimitReached,
 } from '../../domain/invitation.js';
 import type { InvitationStatus } from '../../domain/invitation.js';
 import { WORKSPACE_ROLES } from '../../../shared/workspaceRole.js';
 import type { Database, Transaction } from './database.js';
+import { iconOf } from './iconOf.js';
 import { roleOf } from './roleOf.js';
 import { schema } from './schema.js';
 
@@ -24,6 +34,9 @@ export type InvitationHeld = {
 /** An invitation that is closed, as `onInvitationClosed` is told. */
 export type InvitationClosed = { workspaceId: string; invitationId: string };
 
+/** Someone who joined a workspace by an invitation, as `onJoined` is told. */
+export type InvitationJoined = { workspaceId: string; personId: string; invitationId: string };
+
 export type InvitationHooks = {
   /**
    * Runs inside the transaction that makes an invitation, after its row is written: the
@@ -35,10 +48,19 @@ export type InvitationHooks = {
   onInvited?: (tx: Transaction, held: InvitationHeld) => Promise<'held' | 'unknown-team'>;
   /**
    * Runs inside the transaction that closes a pending invitation without anyone joining (a
-   * revoke), after its status is written: company lets go of the teams it held. One that throws
-   * leaves the invitation pending, and the call rejects with its error.
+   * revoke, a decline, or an accept by someone who is a member already), after its status is
+   * written: company lets go of the teams it held. One that throws leaves the invitation pending,
+   * and the call rejects with its error.
    */
   onInvitationClosed?: (tx: Transaction, closed: InvitationClosed) => Promise<void>;
+  /**
+   * Runs inside the transaction that makes someone a member by accepting an invitation, after
+   * their `member` row and the invitation's status are written: company takes them in (their
+   * first team and the teams the invitation held, and nothing left from an earlier stay). One that
+   * throws undoes the joining, and `accept` rejects with its error. Without it, they join in no
+   * team.
+   */
+  onJoined?: (tx: Transaction, joined: InvitationJoined) => Promise<void>;
 };
 
 /** Thrown inside `create`'s transaction to undo it when a team is unknown; never escapes it. */
@@ -60,35 +82,52 @@ function known<Value extends string>(
   return found;
 }
 
+/** What `rows` reads of an invitation and its sender. */
+const ROW = {
+  id: schema.invitation.id,
+  workspaceId: schema.invitation.organizationId,
+  email: schema.invitation.email,
+  role: schema.invitation.role,
+  status: schema.invitation.status,
+  expiresAt: schema.invitation.expiresAt,
+  createdAt: schema.invitation.createdAt,
+  senderId: schema.invitation.inviterId,
+  emailStatus: schema.invitation.emailStatus,
+  emailSentAt: schema.invitation.emailSentAt,
+  senderName: schema.user.name,
+  senderRole: schema.member.role,
+};
+
+const senderOf = () =>
+  and(
+    eq(schema.member.organizationId, schema.invitation.organizationId),
+    eq(schema.member.userId, schema.invitation.inviterId),
+  );
+
 /**
  * Invitations with their sender's name and role in the invitation's workspace now: no role once
  * they are out of it, which `invitationState` reads as a sender who cannot grant the role.
  */
 function rows(db: Executor) {
   return db
-    .select({
-      id: schema.invitation.id,
-      workspaceId: schema.invitation.organizationId,
-      email: schema.invitation.email,
-      role: schema.invitation.role,
-      status: schema.invitation.status,
-      expiresAt: schema.invitation.expiresAt,
-      createdAt: schema.invitation.createdAt,
-      senderId: schema.invitation.inviterId,
-      emailStatus: schema.invitation.emailStatus,
-      emailSentAt: schema.invitation.emailSentAt,
-      senderName: schema.user.name,
-      senderRole: schema.member.role,
-    })
+    .select(ROW)
     .from(schema.invitation)
     .leftJoin(schema.user, eq(schema.user.id, schema.invitation.inviterId))
-    .leftJoin(
-      schema.member,
-      and(
-        eq(schema.member.organizationId, schema.invitation.organizationId),
-        eq(schema.member.userId, schema.invitation.inviterId),
-      ),
-    );
+    .leftJoin(schema.member, senderOf());
+}
+
+/** Invitations as `rows` reads them, with the name and logo of the workspace each is to. */
+function views(db: Executor) {
+  return db
+    .select({
+      ...ROW,
+      workspaceName: schema.organization.name,
+      logo: schema.organization.logo,
+    })
+    .from(schema.invitation)
+    .innerJoin(schema.organization, eq(schema.organization.id, schema.invitation.organizationId))
+    .leftJoin(schema.user, eq(schema.user.id, schema.invitation.inviterId))
+    .leftJoin(schema.member, senderOf());
 }
 
 /** A row as `rows` reads it. */
@@ -127,6 +166,66 @@ function asRow(row: Read): InvitationRow {
     senderRole:
       row.senderRole === null ? null : roleOf({ slug: row.workspaceId, role: row.senderRole }),
   };
+}
+
+/** An invitation and its workspace's name and logo, as `views` reads them. */
+function asView(row: Read & { workspaceName: string; logo: string | null }): InvitationView {
+  return {
+    ...asRow(row),
+    workspaceName: row.workspaceName,
+    workspaceIcon: iconOf({ logo: row.logo }),
+  };
+}
+
+const byKey = (key: InvitationKey) =>
+  'tokenHash' in key
+    ? eq(schema.invitation.tokenHash, key.tokenHash)
+    : eq(schema.invitation.id, key.invitationId);
+
+/**
+ * The invitation `key` names, as an invitee's answer reads it, inside its transaction: the row
+ * locked (`FOR UPDATE`) until the transaction ends, so two answers at once take turns and the
+ * second reads it as the first left it (Postgres reads a locked row again once it is free, and a
+ * token a new link replaced meanwhile no longer finds it). Then the `member` rows of its sender
+ * and of the person, held (`FOR SHARE`, in the order of their ids, as `MembershipWrites` takes
+ * them, so neither waits on the other in a circle) until the end, so no change to the sender's
+ * role or the person's membership lands between the judgement and the write: the sender's role
+ * (null once out) and whether the person is a member. Null when no invitation has the key.
+ */
+async function lockedForAnswer(
+  tx: Transaction,
+  key: InvitationKey,
+  personId: string,
+): Promise<{ invitation: InvitationRow; alreadyMember: boolean } | null> {
+  const [locked] = await tx
+    .select({ id: schema.invitation.id })
+    .from(schema.invitation)
+    .where(byKey(key))
+    .for('update');
+  if (!locked) return null;
+  const [row] = await rows(tx).where(eq(schema.invitation.id, locked.id));
+  if (!row) return null;
+  const members = await tx
+    .select({ userId: schema.member.userId, role: schema.member.role })
+    .from(schema.member)
+    .where(
+      and(
+        eq(schema.member.organizationId, row.workspaceId),
+        inArray(schema.member.userId, [row.senderId, personId]),
+      ),
+    )
+    .orderBy(asc(schema.member.id))
+    .for('share');
+  const sender = members.find((each) => each.userId === row.senderId);
+  return {
+    invitation: asRow({ ...row, senderRole: sender?.role ?? null }),
+    alreadyMember: members.some((each) => each.userId === personId),
+  };
+}
+
+/** Writes the invitation's status, Better Auth's word for how it closed. */
+async function closeAs(tx: Transaction, invitationId: string, status: InvitationStatus) {
+  await tx.update(schema.invitation).set({ status }).where(eq(schema.invitation.id, invitationId));
 }
 
 const ofTheWorkspace = (workspaceId: string, invitationId: string) =>
@@ -232,7 +331,8 @@ function renewal(change: { tokenHash: string; senderId: string; expiresAt?: Date
  * invitation that is there. Two invites to one address at once on Postgres get one invitation:
  * the second insert waits on the first's transaction, then does nothing if it committed.
  *
- * `create` and `revoke` run company's side (`InvitationHooks`) inside their own transaction.
+ * `create`, `revoke`, `accept` and `decline` run company's side (`InvitationHooks`) inside their
+ * own transaction.
  */
 export function createInvitationStore(db: Database, hooks: InvitationHooks = {}): InvitationStore {
   return {
@@ -394,5 +494,109 @@ export function createInvitationStore(db: Database, hooks: InvitationHooks = {})
         return true;
       });
     },
+
+    async findByTokenHash(tokenHash) {
+      const [row] = await views(db).where(eq(schema.invitation.tokenHash, tokenHash));
+      return row ? asView(row) : null;
+    },
+
+    async findById(invitationId) {
+      const [row] = await views(db).where(eq(schema.invitation.id, invitationId));
+      return row ? asView(row) : null;
+    },
+
+    async pendingFor(email) {
+      const found = await views(db)
+        .where(
+          and(
+            eq(schema.invitation.status, 'pending'),
+            eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
+          ),
+        )
+        .orderBy(desc(schema.invitation.createdAt), desc(schema.invitation.id));
+      return found.map(asView);
+    },
+
+    accept({ by, person, at }) {
+      return db.transaction(async (tx) => {
+        const found = await lockedForAnswer(tx, by, person.id);
+        if (!found) return { kind: 'not-found' as const };
+        const { invitation, alreadyMember } = found;
+        const { workspaceId, id: invitationId } = invitation;
+        const judged = judgeAcceptance({
+          state: invitationState(invitation, at),
+          invitedEmail: invitation.email,
+          person,
+          alreadyMember,
+        });
+        if (judged.kind === 'for-another-email') {
+          return { kind: 'for-another-email' as const, invitedEmail: invitation.email };
+        }
+        if (judged.kind === 'closed') return judged;
+
+        const joined = { kind: 'joined' as const, workspaceId };
+        if (judged.kind === 'join' && (await madeMember(tx, invitation, person, at))) {
+          await closeAs(tx, invitationId, 'accepted');
+          await hooks.onJoined?.(tx, { workspaceId, personId: person.id, invitationId });
+          return joined;
+        }
+        // A member already: they keep their role and their places, and a pending invitation of
+        // theirs is used up, letting go of the teams it held.
+        if (invitation.status === 'pending') {
+          await closeAs(tx, invitationId, 'accepted');
+          await hooks.onInvitationClosed?.(tx, { workspaceId, invitationId });
+        }
+        return joined;
+      });
+    },
+
+    decline({ by, person, at }) {
+      return db.transaction(async (tx) => {
+        const found = await lockedForAnswer(tx, by, person.id);
+        if (!found) return { kind: 'not-found' as const };
+        const { invitation } = found;
+        const judged = judgeDecline({
+          state: invitationState(invitation, at),
+          invitedEmail: invitation.email,
+          person,
+        });
+        if (judged.kind === 'for-another-email') {
+          return { kind: 'for-another-email' as const, invitedEmail: invitation.email };
+        }
+        if (judged.kind === 'closed') return judged;
+        await closeAs(tx, invitation.id, 'rejected');
+        await hooks.onInvitationClosed?.(tx, {
+          workspaceId: invitation.workspaceId,
+          invitationId: invitation.id,
+        });
+        return { kind: 'declined' as const };
+      });
+    },
   };
+}
+
+/**
+ * Makes the person a member of the invitation's workspace with its role. False when they are one
+ * already, which only someone made a member between the check and the write can be: the unique
+ * index (`member_organization_user_unique`) keeps one row per person and workspace, and the
+ * insert then does nothing.
+ */
+async function madeMember(
+  tx: Transaction,
+  invitation: InvitationRow,
+  person: Invitee,
+  at: Date,
+): Promise<boolean> {
+  const [made] = await tx
+    .insert(schema.member)
+    .values({
+      id: randomUUID(),
+      organizationId: invitation.workspaceId,
+      userId: person.id,
+      role: invitation.role,
+      createdAt: at,
+    })
+    .onConflictDoNothing({ target: [schema.member.organizationId, schema.member.userId] })
+    .returning({ id: schema.member.id });
+  return made !== undefined;
 }

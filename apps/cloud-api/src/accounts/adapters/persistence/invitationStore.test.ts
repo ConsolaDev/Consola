@@ -92,9 +92,11 @@ function sends() {
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   await createChainIndex(db, 'invitation_pending_email_unique');
+  await createChainIndex(db, 'member_organization_user_unique');
   await db.insert(schema.user).values([
     { id: 'dana', name: 'Dana Ortiz', email: 'dana@acme.test', emailVerified: true },
     { id: 'lee', name: 'Lee Park', email: 'Lee@Acme.test', emailVerified: true },
+    { id: 'cleo', name: 'Cleo Wu', email: 'Cleo@Example.test', emailVerified: true },
   ]);
   for (const id of ['acme', 'sprocket']) {
     await db
@@ -489,5 +491,309 @@ describe('revoke', () => {
     await expect(store.revoke('acme', invitation.id)).rejects.toThrow('company could not let go');
     expect(await store.find('acme', invitation.id)).toMatchObject({ status: 'pending' });
     expect(await hookRows()).not.toContain(`hook-closed-${invitation.id}`);
+  });
+});
+
+/** Cleo, as accepting or declining names her: her address as Google gave it, and verified. */
+const cleo = { id: 'cleo', email: 'Cleo@Example.test', emailVerified: true };
+
+/** A store recording what its hooks are told, each hook also writing a row of its own. */
+function inviteeStore(extra: InvitationHooks = {}) {
+  const joined: Array<{ workspaceId: string; personId: string; invitationId: string }> = [];
+  const { store, closed } = storeKnowing([], {
+    onJoined: async (tx, ids) => {
+      await hookRow(tx, `joined-${ids.invitationId}`);
+      joined.push(ids);
+    },
+    ...extra,
+  });
+  return { store, joined, closed };
+}
+
+/** Who is in the workspace, with their role, by person. */
+async function membersOf(workspaceId: string) {
+  return (
+    await db
+      .select({ userId: schema.member.userId, role: schema.member.role })
+      .from(schema.member)
+      .where(eq(schema.member.organizationId, workspaceId))
+  ).sort((a, b) => a.userId.localeCompare(b.userId));
+}
+
+async function statusOf(invitationId: string) {
+  const [row] = await db
+    .select({ status: schema.invitation.status })
+    .from(schema.invitation)
+    .where(eq(schema.invitation.id, invitationId));
+  return row?.status;
+}
+
+describe('an invitation, as its invitee reads it', () => {
+  it('is found by its token’s hash or its id, with its workspace’s name and icon, whatever its status', async () => {
+    await db
+      .update(schema.organization)
+      .set({ name: 'Acme', logo: 'rocket' })
+      .where(eq(schema.organization.id, 'acme'));
+    const { store } = storeKnowing([]);
+    const invitation = await created(store, { tokenHash: 'hash-cleo' });
+    const view = { ...invitation, workspaceName: 'Acme', workspaceIcon: 'rocket' };
+
+    expect(await store.findByTokenHash('hash-cleo')).toEqual(view);
+    expect(await store.findById(invitation.id)).toEqual(view);
+    expect(await store.findByTokenHash('hash-nobody')).toBeNull();
+    expect(await store.findById('no-such-invite')).toBeNull();
+
+    await store.revoke('acme', invitation.id);
+    expect(await store.findByTokenHash('hash-cleo')).toMatchObject({ status: 'canceled' });
+  });
+
+  it('reads a logo it did not write as no icon', async () => {
+    await db
+      .update(schema.organization)
+      .set({ logo: 'https://sprocket.example/logo.png' })
+      .where(eq(schema.organization.id, 'acme'));
+    const { store } = storeKnowing([]);
+    await created(store, { tokenHash: 'hash-cleo' });
+    expect(await store.findByTokenHash('hash-cleo')).toMatchObject({ workspaceIcon: null });
+  });
+
+  it('is no longer found by a hash a new link replaced', async () => {
+    const { store } = storeKnowing([]);
+    const invitation = await created(store, { tokenHash: 'hash-old' });
+    await store.renew({
+      workspaceId: 'acme',
+      invitationId: invitation.id,
+      tokenHash: 'hash-new',
+      senderId: 'dana',
+    });
+    expect(await store.findByTokenHash('hash-old')).toBeNull();
+    expect(await store.findByTokenHash('hash-new')).toMatchObject({ id: invitation.id });
+  });
+
+  it('lists an address’s pending invitations in every workspace, whatever its case, newest first', async () => {
+    await db
+      .insert(schema.organization)
+      .values({
+        id: 'globex',
+        name: 'Globex',
+        slug: 'globex',
+        region: 'eu',
+        createdAt: new Date(),
+      });
+    const { store } = storeKnowing([]);
+    const inAcme = await created(store, { at: new Date(AT.getTime() - HOUR) });
+    const revoked = await created(store, {
+      workspaceId: 'sprocket',
+      at: new Date(AT.getTime() - 3 * HOUR),
+    });
+    await store.revoke('sprocket', revoked.id);
+    const inSprocket = await created(store, { workspaceId: 'sprocket' });
+    // Expired, but still pending: whether it can be accepted is the use case's to judge.
+    const inGlobex = await created(store, {
+      workspaceId: 'globex',
+      at: new Date(AT.getTime() - 2 * HOUR),
+      expiresAt: AT,
+    });
+    await created(store, { email: 'someone@example.test' });
+
+    const found = await store.pendingFor('CLEO@example.test');
+
+    expect(found.map((each) => each.id)).toEqual([inSprocket.id, inAcme.id, inGlobex.id]);
+    expect(found[2]).toEqual({ ...inGlobex, workspaceName: 'Globex', workspaceIcon: null });
+    expect(await store.pendingFor('nobody@example.test')).toEqual([]);
+  });
+});
+
+describe('accept', () => {
+  it('makes the invitee a member with the invited role, and company puts them in its teams, in one transaction', async () => {
+    const { store, joined, closed } = inviteeStore();
+    const invitation = await created(store, { role: 'admin', tokenHash: 'hash-cleo' });
+
+    const answer = await store.accept({
+      by: { tokenHash: 'hash-cleo' },
+      person: cleo,
+      at: AT,
+    });
+
+    expect(answer).toEqual({ kind: 'joined', workspaceId: 'acme' });
+    expect(await membersOf('acme')).toEqual([
+      { userId: 'cleo', role: 'admin' },
+      { userId: 'dana', role: 'owner' },
+      { userId: 'lee', role: 'admin' },
+    ]);
+    expect(await statusOf(invitation.id)).toBe('accepted');
+    expect(joined).toEqual([
+      { workspaceId: 'acme', personId: 'cleo', invitationId: invitation.id },
+    ]);
+    expect(closed).toEqual([]);
+    expect(await hookRows()).toContain(`hook-joined-${invitation.id}`);
+  });
+
+  it('accepts by id as by the token’s hash', async () => {
+    const { store } = inviteeStore();
+    const invitation = await created(store);
+    expect(
+      await store.accept({ by: { invitationId: invitation.id }, person: cleo, at: AT }),
+    ).toEqual({ kind: 'joined', workspaceId: 'acme' });
+  });
+
+  it('joins once when accepted twice: the second finds a member and changes nothing', async () => {
+    const { store, joined } = inviteeStore();
+    const invitation = await created(store, { tokenHash: 'hash-cleo' });
+    const accept = () => store.accept({ by: { tokenHash: 'hash-cleo' }, person: cleo, at: AT });
+
+    expect(await Promise.all([accept(), accept()])).toEqual([
+      { kind: 'joined', workspaceId: 'acme' },
+      { kind: 'joined', workspaceId: 'acme' },
+    ]);
+    expect((await membersOf('acme')).filter((each) => each.userId === 'cleo')).toHaveLength(1);
+    expect(joined).toHaveLength(1);
+    expect(await statusOf(invitation.id)).toBe('accepted');
+  });
+
+  it('closes the invitation of someone a member already, keeping their role and places', async () => {
+    const { store, joined, closed } = inviteeStore();
+    const invitation = await created(store, { role: 'admin' });
+    await db
+      .insert(schema.member)
+      .values({ id: 'm4', organizationId: 'acme', userId: 'cleo', role: 'member', createdAt: AT });
+
+    expect(
+      await store.accept({ by: { invitationId: invitation.id }, person: cleo, at: AT }),
+    ).toEqual({ kind: 'joined', workspaceId: 'acme' });
+    expect(await membersOf('acme')).toContainEqual({ userId: 'cleo', role: 'member' });
+    expect(await statusOf(invitation.id)).toBe('accepted');
+    expect(joined).toEqual([]);
+    expect(closed).toEqual([{ workspaceId: 'acme', invitationId: invitation.id }]);
+  });
+
+  it('refuses another address, and an unverified one, writing nothing', async () => {
+    const { store, joined } = inviteeStore();
+    const invitation = await created(store);
+    const before = await membersOf('acme');
+
+    for (const person of [
+      { id: 'lee', email: 'lee@acme.test', emailVerified: true },
+      { ...cleo, emailVerified: false },
+    ]) {
+      expect(await store.accept({ by: { invitationId: invitation.id }, person, at: AT })).toEqual({
+        kind: 'for-another-email',
+        invitedEmail: 'cleo@example.test',
+      });
+    }
+    expect(await membersOf('acme')).toEqual(before);
+    expect(await statusOf(invitation.id)).toBe('pending');
+    expect(joined).toEqual([]);
+  });
+
+  it('refuses an invitation that is closed, expired, or whose sender may no longer grant its role', async () => {
+    const { store, joined } = inviteeStore();
+    const revoked = await created(store, { email: 'cleo@example.test' });
+    await store.revoke('acme', revoked.id);
+    const expired = await created(store, { workspaceId: 'sprocket', expiresAt: AT });
+    expect(await store.accept({ by: { invitationId: revoked.id }, person: cleo, at: AT })).toEqual({
+      kind: 'closed',
+      state: 'revoked',
+    });
+    expect(await store.accept({ by: { invitationId: expired.id }, person: cleo, at: AT })).toEqual({
+      kind: 'closed',
+      state: 'expired',
+    });
+
+    // Lee, an admin, invited Cleo as an admin, then was made a member.
+    const byLee = await created(store, { senderId: 'lee', role: 'admin' });
+    await db
+      .update(schema.member)
+      .set({ role: 'member' })
+      .where(and(eq(schema.member.organizationId, 'acme'), eq(schema.member.userId, 'lee')));
+    expect(await store.accept({ by: { invitationId: byLee.id }, person: cleo, at: AT })).toEqual({
+      kind: 'closed',
+      state: 'sender_cannot_grant',
+    });
+
+    expect((await membersOf('acme')).map((each) => each.userId)).not.toContain('cleo');
+    expect(await statusOf(byLee.id)).toBe('pending');
+    expect(joined).toEqual([]);
+  });
+
+  it('finds no invitation by an unknown id or hash, nor by a hash a new link replaced', async () => {
+    const { store } = inviteeStore();
+    const invitation = await created(store, { tokenHash: 'hash-old' });
+    await store.renew({
+      workspaceId: 'acme',
+      invitationId: invitation.id,
+      tokenHash: 'hash-new',
+      senderId: 'dana',
+    });
+    for (const by of [{ tokenHash: 'hash-old' }, { tokenHash: 'nope' }, { invitationId: 'nope' }]) {
+      expect(await store.accept({ by, person: cleo, at: AT })).toEqual({ kind: 'not-found' });
+    }
+    expect(await statusOf(invitation.id)).toBe('pending');
+  });
+
+  it('rolls back and rejects when company’s side throws', async () => {
+    const { store } = inviteeStore({
+      onJoined: async (tx, ids) => {
+        await hookRow(tx, `joined-${ids.invitationId}`);
+        throw new Error('company could not take them in');
+      },
+    });
+    const invitation = await created(store);
+    await expect(
+      store.accept({ by: { invitationId: invitation.id }, person: cleo, at: AT }),
+    ).rejects.toThrow('company could not take them in');
+    expect((await membersOf('acme')).map((each) => each.userId)).not.toContain('cleo');
+    expect(await statusOf(invitation.id)).toBe('pending');
+    expect(await hookRows()).not.toContain(`hook-joined-${invitation.id}`);
+  });
+});
+
+describe('decline', () => {
+  it('declines a pending invitation and lets go of its teams in the same transaction, once', async () => {
+    const { store, closed, joined } = inviteeStore();
+    const invitation = await created(store, { tokenHash: 'hash-cleo' });
+
+    expect(await store.decline({ by: { tokenHash: 'hash-cleo' }, person: cleo, at: AT })).toEqual({
+      kind: 'declined',
+    });
+    expect(await statusOf(invitation.id)).toBe('rejected');
+    expect(closed).toEqual([{ workspaceId: 'acme', invitationId: invitation.id }]);
+    expect(await hookRows()).toContain(`hook-closed-${invitation.id}`);
+    expect(joined).toEqual([]);
+
+    expect(
+      await store.decline({ by: { invitationId: invitation.id }, person: cleo, at: AT }),
+    ).toEqual({ kind: 'closed', state: 'declined' });
+    expect(closed).toHaveLength(1);
+  });
+
+  it('refuses another address, a closed invitation and an unknown one, changing nothing', async () => {
+    const { store, closed } = inviteeStore();
+    const invitation = await created(store);
+    const expired = await created(store, { workspaceId: 'sprocket', expiresAt: AT });
+
+    expect(
+      await store.decline({
+        by: { invitationId: invitation.id },
+        person: { id: 'lee', email: 'lee@acme.test', emailVerified: true },
+        at: AT,
+      }),
+    ).toEqual({ kind: 'for-another-email', invitedEmail: 'cleo@example.test' });
+    expect(
+      await store.decline({
+        by: { invitationId: invitation.id },
+        person: { ...cleo, emailVerified: false },
+        at: AT,
+      }),
+    ).toEqual({ kind: 'for-another-email', invitedEmail: 'cleo@example.test' });
+    expect(await store.decline({ by: { invitationId: expired.id }, person: cleo, at: AT })).toEqual(
+      { kind: 'closed', state: 'expired' },
+    );
+    expect(await store.decline({ by: { tokenHash: 'nope' }, person: cleo, at: AT })).toEqual({
+      kind: 'not-found',
+    });
+    expect(await statusOf(invitation.id)).toBe('pending');
+    expect(await statusOf(expired.id)).toBe('pending');
+    expect(closed).toEqual([]);
   });
 });

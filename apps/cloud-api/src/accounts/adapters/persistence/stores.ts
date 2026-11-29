@@ -22,8 +22,8 @@ import type { WorkspaceStoreHooks } from './workspaceStore.js';
 /**
  * Every port accounts' use cases need, on one Drizzle database. `onCreated` runs inside the
  * transaction that makes a workspace (`createWorkspaceStore`), `onLeft` inside the one that
- * takes a person out of it (`createMembershipWrites`), and `onInvited` and `onInvitationClosed`
- * inside the ones that make and revoke an invitation (`createInvitationStore`).
+ * takes a person out of it (`createMembershipWrites`), and `onInvited`, `onInvitationClosed` and
+ * `onJoined` inside the ones that make, close and accept an invitation (`createInvitationStore`).
  */
 export function createDrizzleStores(
   db: Database,

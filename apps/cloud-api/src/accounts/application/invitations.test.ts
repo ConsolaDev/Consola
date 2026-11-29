@@ -8,17 +8,23 @@ import {
 } from '../adapters/persistence/database.test-helpers.js';
 import { createInvitationStore } from '../adapters/persistence/invitationStore.js';
 import { createMembershipStore } from '../adapters/persistence/membershipStore.js';
+import { createPeopleStore } from '../adapters/persistence/peopleStore.js';
+import { createSessionStore } from '../adapters/persistence/sessionStore.js';
 import { schema } from '../adapters/persistence/schema.js';
 import { INVITATION_LIFETIME_MS, INVITE_LIMITS } from '../domain/invitation.js';
 import type { Person, SignedIn } from '../domain/person.js';
 import {
+  acceptInvitation,
+  declineInvitation,
   inviteToWorkspace,
   listInvitations,
+  listMyInvitations,
   newInvitationLink,
+  previewInvitation,
   resendInvitation,
   revokeInvitation,
 } from './invitations.js';
-import type { InvitePorts } from './invitations.js';
+import type { InviteePorts, InvitePorts } from './invitations.js';
 import type { InvitationMailer } from './ports.js';
 
 // The invite use cases on accounts' real stores, on a fresh in-memory database, with the
@@ -33,6 +39,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const dana: Person = { id: 'dana', name: 'Dana Ortiz', email: 'dana@acme.test', image: null };
 const lee: Person = { id: 'lee', name: 'Lee Park', email: 'lee@acme.test', image: null };
 const sam: Person = { id: 'sam', name: 'Sam Roe', email: 'sam@acme.test', image: null };
+/** Invited as `cleo@example.test`; her Google account gives the address in another case. */
+const cleo: Person = { id: 'cleo', name: 'Cleo Wu', email: 'Cleo@Example.test', image: null };
 
 const ACME_TEAMS = new Set(['t-general', 't-platform']);
 
@@ -42,7 +50,9 @@ let now: Date;
 let tokensMade: number;
 let held: Array<{ workspaceId: string; invitationId: string; teamIds: readonly string[] }>;
 let closed: Array<{ workspaceId: string; invitationId: string }>;
+let joined: Array<{ workspaceId: string; personId: string; invitationId: string }>;
 let ports: InvitePorts;
+let invitee: InviteePorts;
 
 type Message = Parameters<InvitationMailer['send']>[0];
 
@@ -193,11 +203,20 @@ async function sendsOf(invitationId: string) {
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   await createChainIndex(db, 'invitation_pending_email_unique');
+  await createChainIndex(db, 'member_organization_user_unique');
   await db.insert(schema.user).values([
     { id: dana.id, name: dana.name, email: dana.email, emailVerified: true },
     { id: lee.id, name: lee.name, email: lee.email, emailVerified: true },
     { id: sam.id, name: sam.name, email: sam.email, emailVerified: true },
+    { id: cleo.id, name: cleo.name, email: cleo.email, emailVerified: true },
   ]);
+  await db.insert(schema.session).values({
+    id: 's-cleo',
+    token: 'cleo-session-token',
+    userId: cleo.id,
+    expiresAt: new Date('2027-01-01'),
+    updatedAt: new Date('2026-11-01'),
+  });
   for (const id of ['acme', 'sprocket']) {
     await db.insert(schema.organization).values({
       id,
@@ -216,6 +235,7 @@ beforeEach(async () => {
   tokensMade = 0;
   held = [];
   closed = [];
+  joined = [];
   ports = {
     memberships: createMembershipStore(db),
     invitations: createInvitationStore(db, {
@@ -229,6 +249,9 @@ beforeEach(async () => {
       onInvitationClosed: async (_tx, ids) => {
         closed.push(ids);
       },
+      onJoined: async (_tx, ids) => {
+        joined.push(ids);
+      },
     }),
     tokens: {
       newToken: () => {
@@ -240,6 +263,14 @@ beforeEach(async () => {
     mailer: null,
     clock: { now: () => now },
     publicUrl: PUBLIC_URL,
+  };
+  invitee = {
+    memberships: ports.memberships,
+    invitations: ports.invitations,
+    tokens: ports.tokens,
+    sessions: createSessionStore(db),
+    people: createPeopleStore(db),
+    clock: ports.clock,
   };
 });
 
@@ -842,5 +873,236 @@ describe('revokeInvitation', () => {
     expect(await revokeInvitation(ports, inAcme(dana), elsewhere)).toEqual({ kind: 'not-found' });
     expect((await storedInvitation(toOwner.invitation.id))?.status).toBe('pending');
     expect(closed).toEqual([]);
+  });
+});
+
+/** Cleo's session, in no workspace yet. */
+const cleoSignedIn: SignedIn = { sessionId: 's-cleo', person: cleo, activeWorkspaceId: null };
+
+/** The token an invite's link holds. */
+const tokenOf = (link: string) => link.slice(`${PUBLIC_URL}/#/invite/`.length);
+
+async function activeWorkspaceOf(sessionId: string) {
+  const [row] = await db
+    .select({ active: schema.session.activeOrganizationId })
+    .from(schema.session)
+    .where(eq(schema.session.id, sessionId));
+  return row?.active;
+}
+
+async function cleoIsUnverified() {
+  await db.update(schema.user).set({ emailVerified: false }).where(eq(schema.user.id, cleo.id));
+}
+
+describe('previewInvitation', () => {
+  it('shows a signed-out holder what the invite is, with the address masked', async () => {
+    await db
+      .update(schema.organization)
+      .set({ logo: 'rocket' })
+      .where(eq(schema.organization.id, 'acme'));
+    const { link } = await invited(lee, { email: 'cleo@example.test', role: 'admin' });
+
+    expect(await previewInvitation(invitee, tokenOf(link), null)).toEqual({
+      kind: 'found',
+      preview: {
+        state: 'pending',
+        workspace: { name: 'Acme', icon: 'rocket' },
+        senderName: 'Lee Park',
+        role: 'admin',
+        invitedEmail: 'c…@example.test',
+        forYou: null,
+      },
+    });
+  });
+
+  it('says whether the invite is for the person signed in, whose address must be verified', async () => {
+    const { link } = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    const forYou = async (session: SignedIn) => {
+      const answer = await previewInvitation(invitee, tokenOf(link), session);
+      return answer.kind === 'found' ? answer.preview.forYou : answer.kind;
+    };
+
+    expect(await forYou(cleoSignedIn)).toBe(true);
+    expect(await forYou(inAcme(lee))).toBe(false);
+    await cleoIsUnverified();
+    expect(await forYou(cleoSignedIn)).toBe(false);
+  });
+
+  it('shows where a closed invite stands, and finds nothing for a token no invite has', async () => {
+    const { link, invitation } = await invited(dana, {
+      email: 'cleo@example.test',
+      role: 'member',
+    });
+    await revokeInvitation(ports, inAcme(dana), invitation.id);
+
+    const answer = await previewInvitation(invitee, tokenOf(link), null);
+    expect(answer.kind === 'found' && answer.preview.state).toBe('revoked');
+    expect(await previewInvitation(invitee, 'token-nobody-holds', null)).toEqual({
+      kind: 'not-found',
+    });
+  });
+
+  it('finds nothing for the earlier link once a new one is made', async () => {
+    const first = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    const renewed = await newInvitationLink(ports, inAcme(dana), first.invitation.id);
+    if (renewed.kind !== 'linked') throw new Error(renewed.kind);
+
+    expect(await previewInvitation(invitee, tokenOf(first.link), null)).toEqual({
+      kind: 'not-found',
+    });
+    expect((await previewInvitation(invitee, tokenOf(renewed.link), null)).kind).toBe('found');
+  });
+});
+
+describe('acceptInvitation', () => {
+  it('joins by the link, opens the workspace in the session, and answers it as the person sees it', async () => {
+    const { link, invitation } = await invited(dana, {
+      email: 'cleo@example.test',
+      role: 'admin',
+      teamIds: ['t-platform'],
+    });
+
+    expect(await acceptInvitation(invitee, cleoSignedIn, { token: tokenOf(link) })).toEqual({
+      kind: 'joined',
+      workspace: {
+        id: 'acme',
+        name: 'Acme',
+        slug: 'acme',
+        region: 'eu',
+        role: 'admin',
+        icon: null,
+      },
+    });
+    expect(await activeWorkspaceOf('s-cleo')).toBe('acme');
+    expect(joined).toEqual([
+      { workspaceId: 'acme', personId: cleo.id, invitationId: invitation.id },
+    ]);
+    expect((await storedInvitation(invitation.id))?.status).toBe('accepted');
+  });
+
+  it('joins by id, from the person’s own list', async () => {
+    const { invitation } = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    const answer = await acceptInvitation(invitee, cleoSignedIn, { invitationId: invitation.id });
+    expect(answer).toMatchObject({ kind: 'joined', workspace: { id: 'acme', role: 'member' } });
+  });
+
+  it('refuses another address, and an unverified one, with the invited address masked', async () => {
+    const { link } = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    const refused = { kind: 'for-another-email', invitedEmail: 'c…@example.test' };
+
+    expect(await acceptInvitation(invitee, inAcme(lee), { token: tokenOf(link) })).toEqual(refused);
+    await cleoIsUnverified();
+    expect(await acceptInvitation(invitee, cleoSignedIn, { token: tokenOf(link) })).toEqual(
+      refused,
+    );
+    expect(await activeWorkspaceOf('s-cleo')).toBeNull();
+    expect(joined).toEqual([]);
+  });
+
+  it('refuses a closed invite with where it stands, and an unknown one', async () => {
+    const { link } = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    now = new Date(START.getTime() + INVITATION_LIFETIME_MS);
+
+    expect(await acceptInvitation(invitee, cleoSignedIn, { token: tokenOf(link) })).toEqual({
+      kind: 'closed',
+      state: 'expired',
+    });
+    expect(await acceptInvitation(invitee, cleoSignedIn, { token: 'token-nobody-holds' })).toEqual({
+      kind: 'not-found',
+    });
+    expect(await acceptInvitation(invitee, cleoSignedIn, { invitationId: 'nope' })).toEqual({
+      kind: 'not-found',
+    });
+    expect(await activeWorkspaceOf('s-cleo')).toBeNull();
+  });
+});
+
+describe('declineInvitation', () => {
+  it('declines by the link or by id, and then the invite is closed', async () => {
+    const first = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    expect(await declineInvitation(invitee, cleoSignedIn, { token: tokenOf(first.link) })).toEqual({
+      kind: 'declined',
+    });
+    expect(closed).toEqual([{ workspaceId: 'acme', invitationId: first.invitation.id }]);
+    expect((await storedInvitation(first.invitation.id))?.status).toBe('rejected');
+    expect(
+      await declineInvitation(invitee, cleoSignedIn, { invitationId: first.invitation.id }),
+    ).toEqual({ kind: 'closed', state: 'declined' });
+
+    const second = await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    expect(
+      await declineInvitation(invitee, cleoSignedIn, { invitationId: second.invitation.id }),
+    ).toEqual({ kind: 'declined' });
+  });
+
+  it('refuses another address with the invited one masked, and an unknown invite', async () => {
+    const { link, invitation } = await invited(dana, {
+      email: 'cleo@example.test',
+      role: 'member',
+    });
+    expect(await declineInvitation(invitee, inAcme(lee), { token: tokenOf(link) })).toEqual({
+      kind: 'for-another-email',
+      invitedEmail: 'c…@example.test',
+    });
+    expect(await declineInvitation(invitee, cleoSignedIn, { token: 'token-nobody-holds' })).toEqual(
+      { kind: 'not-found' },
+    );
+    expect((await storedInvitation(invitation.id))?.status).toBe('pending');
+  });
+});
+
+describe('listMyInvitations', () => {
+  it('lists the invites the person may accept, in every workspace, newest first', async () => {
+    await db
+      .update(schema.organization)
+      .set({ logo: 'rocket' })
+      .where(eq(schema.organization.id, 'sprocket'));
+    // Made a day before Acme's.
+    const inSprocket = await seededInvitation('sprocket', 'cleo@example.test', { role: 'admin' });
+    const inAcmeInvite = await invited(lee, { email: 'cleo@example.test', role: 'member' });
+    await invited(dana, { email: 'someone@example.test', role: 'member' });
+
+    expect(await listMyInvitations(invitee, cleoSignedIn)).toEqual({
+      kind: 'listed',
+      invitations: [
+        {
+          id: inAcmeInvite.invitation.id,
+          workspace: { name: 'Acme', icon: null },
+          senderName: 'Lee Park',
+          role: 'member',
+          expiresAt: inAcmeInvite.invitation.expiresAt,
+        },
+        {
+          id: inSprocket,
+          workspace: { name: 'Sprocket', icon: 'rocket' },
+          senderName: 'Dana Ortiz',
+          role: 'admin',
+          expiresAt: new Date(START.getTime() + INVITATION_LIFETIME_MS).toISOString(),
+        },
+      ],
+    });
+  });
+
+  it('leaves out an expired invite and one whose sender may no longer grant its role', async () => {
+    await invited(lee, { email: 'cleo@example.test', role: 'admin' });
+    await db
+      .update(schema.member)
+      .set({ role: 'member' })
+      .where(and(eq(schema.member.organizationId, 'acme'), eq(schema.member.userId, lee.id)));
+    await seededInvitation('sprocket', 'cleo@example.test', { expiresAt: START });
+
+    expect(await listMyInvitations(invitee, cleoSignedIn)).toEqual({
+      kind: 'listed',
+      invitations: [],
+    });
+  });
+
+  it('lists none while the person’s address is not verified', async () => {
+    await invited(dana, { email: 'cleo@example.test', role: 'member' });
+    await cleoIsUnverified();
+    expect(await listMyInvitations(invitee, cleoSignedIn)).toEqual({
+      kind: 'listed',
+      invitations: [],
+    });
   });
 });

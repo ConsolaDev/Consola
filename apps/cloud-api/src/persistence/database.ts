@@ -24,7 +24,7 @@ import {
   dropInvitationTeams,
   holdInvitationTeams,
 } from '../company/adapters/persistence/invitationTeams.js';
-import { leaveWorkspace } from '../company/adapters/persistence/membership.js';
+import { joinWorkspace, leaveWorkspace } from '../company/adapters/persistence/membership.js';
 import { schema as companySchema } from '../company/adapters/persistence/schema.js';
 import { openWorkspace } from '../company/adapters/persistence/teams.js';
 
@@ -144,11 +144,17 @@ export const workspaceOpening: WorkspaceStoreHooks = {
  * - inviting someone (`InvitationStore.create`): company's `holdInvitationTeams`, which holds the
  *   teams they join with it, and answers a team the workspace does not have, which undoes the
  *   invitation;
- * - revoking an invitation (`InvitationStore.revoke`): company's `dropInvitationTeams`, which lets
- *   go of the teams it held, so no team shows an invitation nobody can accept.
+ * - closing an invitation nobody joins by (`InvitationStore.revoke`, `decline`, and an `accept` by
+ *   someone who is a member already): company's `dropInvitationTeams`, which lets go of the teams
+ *   it held, so no team shows an invitation nobody can accept;
+ * - joining by an invitation (`InvitationStore.accept`): company's `joinWorkspace`, which takes
+ *   out anything left of the person there from an earlier stay, puts them in the first team and
+ *   in every team the invitation held, and lets go of the holds, so they join with their teams
+ *   or not at all.
  */
 export const membershipChanges: MembershipHooks & InvitationHooks = {
   onLeft: (tx, left) => leaveWorkspace(inCompany(tx), left),
   onInvited: (tx, held) => holdInvitationTeams(inCompany(tx), held),
   onInvitationClosed: (tx, closed) => dropInvitationTeams(inCompany(tx), closed),
+  onJoined: (tx, joined) => joinWorkspace(inCompany(tx), joined),
 };

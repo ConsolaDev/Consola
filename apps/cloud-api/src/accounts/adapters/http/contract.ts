@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
 import { WORKSPACE_ROLES } from '../../../shared/workspaceRole.js';
 import {
+  CLOSED_INVITATION_STATES,
   EMAIL_MAX,
   INVITATION_EMAIL_STATUSES,
   INVITATION_STATES,
@@ -604,6 +605,189 @@ export const deleteActiveWorkspaceInvitation = createRoute({
   },
 });
 
+const WorkspaceIconOrNone = z.union([z.enum(WORKSPACE_ICONS), z.null()]);
+
+export const InvitedWorkspace = z
+  .strictObject({ name: z.string(), icon: WorkspaceIconOrNone })
+  .openapi('InvitedWorkspace', {
+    description: 'The workspace an invite is to, as the person invited sees it before joining.',
+  });
+
+export const InvitationPreview = z
+  .strictObject({
+    state: z.enum(INVITATION_STATES).openapi({
+      description:
+        'Where the invite stands: only a `pending` one can be accepted. `sender_cannot_grant` ' +
+        'once its sender is out of the workspace or no longer holds a role that may invite as ' +
+        '`role`, until someone resends it.',
+    }),
+    workspace: InvitedWorkspace,
+    senderName: z.union([z.string(), z.null()]),
+    role: z.enum(WORKSPACE_ROLES),
+    invitedEmail: z.string().openapi({
+      description: 'The address invited, masked: its first character, then `…@` and its domain.',
+    }),
+    forYou: z.union([z.boolean(), z.null()]).openapi({
+      description:
+        'Whether the invite is for the person signed in (their address, verified, whatever its ' +
+        'case); null with nobody signed in.',
+    }),
+  })
+  .openapi('InvitationPreview', { description: 'What an invite link is, to whoever holds it.' });
+
+export const MyInvitation = z
+  .strictObject({
+    id: z.string(),
+    workspace: InvitedWorkspace,
+    senderName: z.union([z.string(), z.null()]),
+    role: z.enum(WORKSPACE_ROLES),
+    expiresAt: z.string().openapi({ description: 'When it expires, as an ISO time.' }),
+  })
+  .openapi('MyInvitation', { description: 'An invite the person may accept now.' });
+
+export const InvitationAccepted = z
+  .strictObject({ workspace: MyWorkspace })
+  .openapi('InvitationAccepted', {
+    description: 'The workspace the person joined, now their session’s active one.',
+  });
+
+export const InvitationForAnotherEmail = z
+  .strictObject({
+    error: z.literal('invitation_for_another_email'),
+    invitedEmail: z.string().openapi({ description: 'The address invited, masked.' }),
+  })
+  .openapi('InvitationForAnotherEmail', {
+    description:
+      'The invite is for another address than the person’s, or their address is not verified.',
+  });
+
+export const InvitationClosed = z
+  .strictObject({
+    error: z.literal('invitation_closed'),
+    state: z.enum(CLOSED_INVITATION_STATES),
+  })
+  .openapi('InvitationClosed', {
+    description: 'The invite can no longer be answered, and this is where it stands.',
+  });
+
+const tokenParams = z.object({
+  token: z.string().openapi({
+    param: { name: 'token', in: 'path' },
+    description: 'The token the invite’s link holds.',
+  }),
+});
+
+const noInviteByLink = 'No invite has that token: none ever did, or a new link replaced it.';
+
+/**
+ * What an answer to an invite (accepting or declining it) is refused with, by link or by id, with
+ * what its 404 means.
+ */
+const answerRefused = (notFound: string) => ({
+  401: signedOut,
+  403: {
+    content: {
+      'application/json': {
+        schema: z.union([InvitationForAnotherEmail, failure('bad_origin')]),
+      },
+    },
+    description:
+      'The invite is for another address, or the person’s is not verified ' +
+      '(`invitation_for_another_email`, with the invited one masked), or the change did not come ' +
+      'from the web app (`bad_origin`). Nothing changed.',
+  },
+  404: json(failure('invitation_not_found'), notFound),
+  410: json(InvitationClosed, 'The invite is no longer pending, and nothing changed.'),
+});
+
+const answerHow =
+  'The person signed in answers it with their own address, which must be verified and the ' +
+  `invited one, whatever its case. It takes no \`${WORKSPACE_HEADER}\`: the person is not in ` +
+  'the invite’s workspace yet.';
+
+export const getInvitationPreview = createRoute({
+  method: 'get',
+  path: '/api/invitations/{token}',
+  summary: 'What an invite link is',
+  description:
+    'Needs no session, so the link’s holder sees what it is before signing in: the token is the ' +
+    'secret. With a session, `forYou` says whether it is for the person signed in.',
+  request: { params: tokenParams },
+  responses: {
+    200: json(InvitationPreview, 'The invite, wherever it stands.'),
+    404: json(failure('invitation_not_found'), noInviteByLink),
+  },
+});
+
+export const postInvitationAccept = createRoute({
+  method: 'post',
+  path: '/api/invitations/{token}/accept',
+  summary: 'Accept an invite, by its link',
+  description:
+    'The person joins its workspace with its role, in its first team and the teams it holds, ' +
+    `and their session opens it. Accepting again answers the same. ${answerHow}`,
+  request: { params: tokenParams },
+  responses: {
+    200: json(InvitationAccepted, 'The person is in the workspace.'),
+    ...answerRefused(noInviteByLink),
+  },
+});
+
+export const postInvitationDecline = createRoute({
+  method: 'post',
+  path: '/api/invitations/{token}/decline',
+  summary: 'Decline an invite, by its link',
+  description: `The invite is closed, and the teams it held let go of it. ${answerHow}`,
+  request: { params: tokenParams },
+  responses: {
+    204: { description: 'The invite is declined.' },
+    ...answerRefused(noInviteByLink),
+  },
+});
+
+export const getMyInvitations = createRoute({
+  method: 'get',
+  path: '/api/me/invitations',
+  summary: 'The invites I may accept, newest first',
+  description:
+    'The pending invites to the person’s address, in every workspace; none while it is not ' +
+    'verified. An expired invite, and one whose sender may no longer grant its role, are left ' +
+    'out.',
+  responses: {
+    200: json(
+      z.strictObject({ invitations: z.array(MyInvitation) }).openapi('MyInvitationsList'),
+      'The invites.',
+    ),
+    401: signedOut,
+  },
+});
+
+const noInviteById = 'No invite has that id, in any workspace.';
+
+export const postMyInvitationAccept = createRoute({
+  method: 'post',
+  path: '/api/me/invitations/{invitationId}/accept',
+  summary: 'Accept one of my invites',
+  description: `As accepting by the link does. ${answerHow}`,
+  request: { params: invitationParams },
+  responses: {
+    200: json(InvitationAccepted, 'The person is in the workspace.'),
+    ...answerRefused(noInviteById),
+  },
+});
+
+export const postMyInvitationDecline = createRoute({
+  method: 'post',
+  path: '/api/me/invitations/{invitationId}/decline',
+  summary: 'Decline one of my invites',
+  description: `As declining by the link does. ${answerHow}`,
+  request: { params: invitationParams },
+  responses: {
+    204: { description: 'The invite is declined.' },
+    ...answerRefused(noInviteById),
+  },
+});
+
 export const listWorkspaces = createRoute({
   method: 'get',
   path: '/api/workspaces',
@@ -651,6 +835,12 @@ export const ACCOUNT_ROUTES = [
   postInvitationResend,
   postInvitationLink,
   deleteActiveWorkspaceInvitation,
+  getInvitationPreview,
+  postInvitationAccept,
+  postInvitationDecline,
+  getMyInvitations,
+  postMyInvitationAccept,
+  postMyInvitationDecline,
   listWorkspaces,
   postWorkspace,
 ];

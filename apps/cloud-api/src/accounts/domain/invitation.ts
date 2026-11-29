@@ -44,9 +44,8 @@ export function maskEmail(email: string): string {
 /** What the database keeps (Better Auth's words). */
 export type InvitationStatus = 'pending' | 'accepted' | 'rejected' | 'canceled';
 
-/** What the API says of where an invitation stands (`invitationState`). */
-export const INVITATION_STATES = [
-  'pending',
+/** Where an invitation stands once it can no longer be accepted (`invitationState`). */
+export const CLOSED_INVITATION_STATES = [
   'accepted',
   'declined',
   'revoked',
@@ -54,7 +53,12 @@ export const INVITATION_STATES = [
   'sender_cannot_grant',
 ] as const;
 
+/** What the API says of where an invitation stands (`invitationState`). */
+export const INVITATION_STATES = ['pending', ...CLOSED_INVITATION_STATES] as const;
+
 export type InvitationState = (typeof INVITATION_STATES)[number];
+
+export type ClosedInvitationState = (typeof CLOSED_INVITATION_STATES)[number];
 
 /**
  * How an invitation's last email went: `sent` (the mailer took it), `failed` (it did not), or
@@ -87,15 +91,29 @@ export function invitationState(
   return 'pending';
 }
 
+/**
+ * Whether the invitation is this person's to answer: their address is verified and is the invited
+ * one, whatever its case (an invitation keeps its address lowercase, `normaliseEmail`; Google's
+ * may not be).
+ */
+export function isInvitedPerson(facts: {
+  invitedEmail: string;
+  person: { email: string; emailVerified: boolean };
+}): boolean {
+  const { person } = facts;
+  return person.emailVerified && person.email.toLowerCase() === facts.invitedEmail.toLowerCase();
+}
+
 export type Acceptance =
   | { kind: 'join' }
   | { kind: 'already-member' }
   | { kind: 'for-another-email' }
-  | { kind: 'closed'; state: Exclude<InvitationState, 'pending'> };
+  | { kind: 'closed'; state: ClosedInvitationState };
 
 /**
  * What accepting does for this person: the address first (it must be verified and the invited
- * one), then a member already in the workspace, then any state but pending, else they join.
+ * one, `isInvitedPerson`), then a member already in the workspace, then any state but pending,
+ * else they join.
  */
 export function judgeAcceptance(facts: {
   state: InvitationState;
@@ -103,15 +121,33 @@ export function judgeAcceptance(facts: {
   person: { email: string; emailVerified: boolean };
   alreadyMember: boolean;
 }): Acceptance {
-  const { state, person } = facts;
-  if (!person.emailVerified || person.email.toLowerCase() !== facts.invitedEmail) {
-    return { kind: 'for-another-email' };
-  }
+  const { state } = facts;
+  if (!isInvitedPerson(facts)) return { kind: 'for-another-email' };
   if (facts.alreadyMember && (state === 'pending' || state === 'accepted')) {
     return { kind: 'already-member' };
   }
   if (state !== 'pending') return { kind: 'closed', state };
   return { kind: 'join' };
+}
+
+export type Declining =
+  | { kind: 'decline' }
+  | { kind: 'for-another-email' }
+  | { kind: 'closed'; state: ClosedInvitationState };
+
+/**
+ * What declining does for this person: the address first, as for accepting
+ * (`isInvitedPerson`), then any state but pending, which can no longer be declined; else it is.
+ */
+export function judgeDecline(facts: {
+  state: InvitationState;
+  invitedEmail: string;
+  person: { email: string; emailVerified: boolean };
+}): Declining {
+  const { state } = facts;
+  if (!isInvitedPerson(facts)) return { kind: 'for-another-email' };
+  if (state !== 'pending') return { kind: 'closed', state };
+  return { kind: 'decline' };
 }
 
 /**
