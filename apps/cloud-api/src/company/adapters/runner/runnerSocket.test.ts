@@ -469,6 +469,43 @@ describe('the runner socket', () => {
       expect(connected.socket.readyState).toBe(WebSocket.OPEN);
     });
 
+    it("a record's batch or seal is dropped unanswered, logged by its type, until the app keeps records", async () => {
+      await holds('s-1', 'running');
+      const connected = await connect({ runningSessionIds: ['s-1'] });
+      const answers: string[] = [];
+      connected.socket.on('message', (data) => answers.push(String(data)));
+      const head = {
+        format: 'consola.conversation-record',
+        version: 1,
+        threadId: 's-1',
+        startedAt: '2026-11-28T10:00:00.000Z',
+      };
+      connected.send({
+        type: 'record.batch',
+        sessionId: 's-1',
+        sequence: 0,
+        part: { head, events: [{ what: 'the-record-held' }], appDocuments: [] },
+      });
+      connected.send({
+        type: 'record.seal',
+        sessionId: 's-1',
+        sequence: 1,
+        end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
+      });
+      await waitFor(() => expect(lines).toHaveLength(2));
+      expect(lines[0]).toMatch(/record\.batch: it keeps no record yet/);
+      expect(lines[1]).toMatch(/record\.seal: it keeps no record yet/);
+      expect(lines.join('\n')).not.toContain('the-record-held');
+
+      // Still open, and nothing answered: the next update applies.
+      connected.send({ type: 'session.update', sessionId: 's-1', title: 'After' });
+      await waitFor(async () =>
+        expect(await sessions.find('s-1')).toMatchObject({ title: 'After' }),
+      );
+      expect(answers).toEqual([]);
+      expect(connected.socket.readyState).toBe(WebSocket.OPEN);
+    });
+
     it('before hello is dropped, and logged', async () => {
       await holds('s-1', 'starting');
       const opened = await open();
