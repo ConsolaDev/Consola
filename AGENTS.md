@@ -916,7 +916,9 @@ socket is running any binary as the person, so:
   A load checks the grant names its origin and path and that its window has
   the session open still, then asks the host again
   (`GET /machine/sessions/<host id>/app-documents/<attachment id>`, which
-  answers only a document a tool row of that session's thread names, as
+  answers only a document a tool row of that session's thread names and
+  whose id is one the orchestration saved for that thread, never another
+  thread's, an image or an upload, as
   `mcpAppDocumentResponse` answers it: the bootstraps, the frame's sandbox and
   the policy the tool declared). Main serves the body, that policy (refused
   unless it starts with the sandbox) and `APP_DOCUMENT_HEADERS`, nothing else:

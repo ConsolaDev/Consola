@@ -3,7 +3,9 @@
  * its own thread drew. Every session of the machine host shares the orchestration's attachments
  * folder, so a document is never found by its id alone: the session's thread must hold the tool
  * row that names it (`mcpAppFromToolItem`, as the session host's record finds one), and that
- * row's app says the policy its tool declared, which the document is served with.
+ * row's app says the policy its tool declared, which the document is served with. The id is
+ * checked against the thread too (`machine/runtime/appDocuments.ts`, `threadAppOf`), since a
+ * tool's output can name any id.
  */
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { McpAppReference } from '@consola/conversation/mcpApp';

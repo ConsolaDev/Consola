@@ -39,7 +39,7 @@ import type {
   HostListening,
   ServedSession,
 } from '../../adapters/rpcServer.ts';
-import { savedAppOf, savedDocumentText } from '../core/appDocuments.ts';
+import { savedDocumentText } from '../core/appDocuments.ts';
 import {
   appDocumentOfPath,
   MACHINE_REQUEST_MAX_BYTES,
@@ -49,6 +49,7 @@ import {
   sessionIdOfPath,
 } from '../core/requests.ts';
 import type { AppDocumentPath, OpenSessionView } from '../core/requests.ts';
+import { isThreadDocumentId, threadAppOf } from '../runtime/appDocuments.ts';
 import type { MachineSession, MachineSessions } from '../runtime/machineSessions.ts';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 
@@ -121,7 +122,7 @@ export const APP_DOCUMENT_WAIT = Duration.seconds(3);
 /** The app a tool row of the thread names `attachmentId` for, once its snapshot holds the row. */
 const appNamedBy = (handle: ThreadHandle, attachmentId: string) =>
   handle.snapshots().pipe(
-    Stream.map((projection) => savedAppOf(projection.turnItems, attachmentId)),
+    Stream.map((projection) => threadAppOf(projection, attachmentId)),
     Stream.filter((app) => app !== undefined),
     Stream.runHead,
     Effect.timeoutOption(APP_DOCUMENT_WAIT),
@@ -131,8 +132,9 @@ const appNamedBy = (handle: ThreadHandle, attachmentId: string) =>
 /**
  * An MCP app's document the orchestration saved for an open session's thread, as
  * `mcpAppDocumentResponse` answers it, with the policy the tool row that names it declared and
- * nothing of the host's own; a `404` for a session that is not open, a document no tool row of
- * its thread names (another session's among them), and one that is not saved or not UTF-8.
+ * nothing of the host's own; a `404` for a session that is not open, an id that is no saved
+ * document of its thread (another thread's, an image, an upload: `isThreadDocumentId`), a
+ * document no tool row of its thread names, and one that is not saved or not UTF-8.
  */
 const savedAppDocument = Effect.fn('savedAppDocument')(function* (
   sessions: MachineSessions,
@@ -142,6 +144,8 @@ const savedAppDocument = Effect.fn('savedAppDocument')(function* (
   const session = sessions.get(sessionId);
   if (session === undefined) return refused(404, `No session ${sessionId} is open.`);
   const none = refused(404, `Session ${sessionId} has no app document ${attachmentId}.`);
+  // An id that can never name one is refused at once, rather than after the wait.
+  if (!isThreadDocumentId(session.handle.snapshot().thread.id, attachmentId)) return none;
   const app = yield* appNamedBy(session.handle, attachmentId);
   if (app === undefined) return none;
   const bytes = yield* session.handle.appDocument(attachmentId);

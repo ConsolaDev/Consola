@@ -92,7 +92,9 @@ core's, and its own bin and wiring ("The machine host", below):
   the instance it becomes (`harnessRecord.ts`), desktop main's requests
   (`requests.ts`), and which saved app document a session may hand main
   (`appDocuments.ts`).
-- `machine/runtime/`: its sessions on one composition (`machineSessions.ts`).
+- `machine/runtime/`: its sessions on one composition (`machineSessions.ts`),
+  and whether an id is a saved app document of a session's thread
+  (`appDocuments.ts`, over the orchestration's attachment ids).
 - `machine/adapters/`: its server on a Unix socket (`machineServer.ts`, over
   the core's `listenHost`), and its state folder, made private and locked
   (`stateFolder.ts`).
@@ -1800,6 +1802,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`harnessRecord.ts`), main's requests (`requests.ts`), the folder-trust rule
   (`folderTrust.ts`) and which saved app document a session may hand main
   (`appDocuments.ts`). `machine/runtime/machineSessions.ts` holds the sessions,
+  `machine/runtime/appDocuments.ts` checks an app document's id against its thread,
   `machine/runtime/folderTrust.ts` reads what each CLI's record says of a folder,
   `machine/adapters/machineServer.ts` the server and
   `machine/adapters/stateFolder.ts` the state folder, `machine/bin.ts` the
@@ -1837,8 +1840,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   main to serve on its own scheme. Every session shares the composition's attachments folder, so
   the id alone finds nothing: a tool row of that session's thread must name it
   (`machine/core/appDocuments.ts`, `savedAppOf`, `mcpAppFromToolItem` as the session host's record
-  finds one), whose app gives the policy; anything else (a session not open, another session's
-  document, one not saved or not UTF-8) is a `404`, and any method but `GET` a `405`. A refusal's
+  finds one), whose app gives the policy. A row alone is not enough, since a tool's output is the
+  tool's to write (Codex's MCP tools are not checked for a forged app, as Claude's are), so the id
+  must also be a document the orchestration saved for that thread
+  (`machine/runtime/appDocuments.ts`, `threadAppOf`: its thread part the thread's,
+  `parseThreadSegmentFromAttachmentId`, as `threadHtmlRenderAttachmentIds` checks one, and its kind
+  `McpAppSnapshot`'s `-html`), never another thread's, an image or an upload; anything else (a
+  session not open, such an id, a document no row names, one not saved or not UTF-8) is a `404`,
+  and any method but `GET` a `405`. A refusal's
   body is `@consola/runner-protocol`'s `MachineRefusal` (`{ error, question? }`). Opening an open
   session again on the same harness and folder answers it as it is, where the folder-trust rule
   lets it go on.
@@ -2054,7 +2063,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   changed binary, 0.172.10, asked again and opened in an untrusted one); an MCP app's saved
   document (the MCP app replay) served to its own session exactly as `mcpAppDocumentResponse`
   answers it, with its tool's policy, and a `404` for another session's thread, an id no row
-  names and a closed session; the state
+  names and a closed session (`machine/runtime/appDocuments.test.ts`: a row naming another
+  thread's document, an upload or an image of its own, refused); the state
   folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
   bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
