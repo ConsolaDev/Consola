@@ -1,6 +1,7 @@
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
 import { ProviderCredentialError } from "@consola/harness-core/server/errors";
+import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -94,6 +95,8 @@ export const layer = Layer.effect(
             : fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
         },
       },
+      // The chat's Markdown pipeline decides which saved images a reply already shows.
+      appendGeneratedImageEmbeds,
       webAppUrl: config.devUrl?.href ?? resolveLocalOrigin(config.host, config.port),
       credentials: Effect.fn("ProviderHost.credentials")(function (namespace, bindingId) {
         return ProviderCredentialStore.make(namespace, bindingId).pipe(

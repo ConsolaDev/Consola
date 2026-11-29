@@ -106,6 +106,13 @@ export class ProviderHost extends Context.Service<
     /** Absent, a tool's MCP app is not captured and its row stays a plain tool row. */
     readonly mcpApps?: ProviderMcpApps;
     /**
+     * Appends a Markdown image embed for each saved image a reply does not already show, read
+     * as the chat's Markdown renderer reads the reply (Codex saves the images it generates to
+     * files). The renderer's pipeline is the chat's, which no harness carries, so the host
+     * answers it; absent, a reply is left as the CLI wrote it.
+     */
+    readonly appendGeneratedImageEmbeds?: (text: string, savedPaths: Iterable<string>) => string;
+    /**
      * Where this server's web app answers (its dev server, else its own origin): the page a
      * sign-in that leaves the app (Codex's managed ChatGPT sign-in) returns to by default.
      */

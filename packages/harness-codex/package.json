@@ -1,0 +1,46 @@
+{
+  "name": "@consola/harness-codex",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Codex harness: Codex's driver and adapter, which drive `codex app-server` over @consola/codex-protocol, with Codex's managed home, ChatGPT sign-in and installation service; its settings, its replay test kit and a browser-safe client subpath (labels and settings form). A fork of the Codex part of t3code's server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/codex-protocol": "workspace:*",
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "effect": "catalog:",
+    "proper-lockfile": "4.1.2"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}

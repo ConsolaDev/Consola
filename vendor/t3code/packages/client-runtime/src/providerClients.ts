@@ -1,10 +1,6 @@
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  isProviderDriverKind,
-} from "@consola/harness-core";
+import { AntigravitySettings, ClaudeSettings, isProviderDriverKind } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
+import { codexClient } from "@consola/harness-codex/client";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
 import { modelShortName } from "@consola/harness-core/modelShortName";
@@ -28,13 +24,7 @@ export const openRouterIcon: ProviderIcon = {
 };
 
 export const providerClients = makeProviderClientRegistry([
-  {
-    driverKind: ProviderDriverKind.make("codex"),
-    label: "Codex",
-    modelFamilies: ["GPT-", "GPT "],
-    acpRegistryAgentIds: ["codex-acp"],
-    settingsSchema: CodexSettings,
-  },
+  codexClient,
   {
     driverKind: ProviderDriverKind.make("claudeAgent"),
     label: "Claude",

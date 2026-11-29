@@ -19,6 +19,7 @@
     "@consola/acp-protocol": "workspace:*",
     "@consola/codex-protocol": "workspace:*",
     "@consola/conversation": "workspace:*",
+    "@consola/harness-codex": "workspace:*",
     "@consola/harness-core": "workspace:*",
     "@effect/platform-node": "4.1.6",
     "@effect/platform-node-shared": "4.1.6",

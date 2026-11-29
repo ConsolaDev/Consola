@@ -350,6 +350,10 @@
       "types": "./src/shared/path.ts",
       "import": "./src/shared/path.ts"
     },
+    "./shared/preview": {
+      "types": "./src/shared/preview.ts",
+      "import": "./src/shared/preview.ts"
+    },
     "./shared/relaySigning": {
       "types": "./src/shared/relaySigning.ts",
       "import": "./src/shared/relaySigning.ts"
