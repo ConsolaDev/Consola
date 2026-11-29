@@ -27,6 +27,7 @@ import { policyLine } from '../../infoPanel/environment';
 import { useAutomationsStore } from '../../stores/automationsStore';
 import { continuationBlock } from '../Terminal/continuation';
 import { TerminalPanel } from '../Terminal';
+import { SessionConversationPane } from '../Conversation';
 import { InfoPanel } from '../InfoPanel/InfoPanel';
 import { SidePanel } from '../SidePanel/SidePanel';
 import { SessionHeader } from './SessionHeader';
@@ -112,6 +113,8 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
 
   const hasStarted = session?.hasStarted;
   const harnessId = session?.harnessId;
+  // A conversation on the machine host: no terminal, and never marked started (42.39).
+  const onMachineHost = session?.onMachineHost === true;
 
   // Launch settings are resolved from the registry on every render rather than
   // copied onto the session, so editing a harness in Settings reaches its
@@ -132,10 +135,10 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
   // Record that this tab has launched, so reopening it resumes the
   // conversation instead of trying to create a session ID Claude already has.
   useEffect(() => {
-    if (!hasStarted && sessionId) {
+    if (!hasStarted && sessionId && session && !onMachineHost) {
       void updateSession(workspaceId, sessionId, { hasStarted: true });
     }
-  }, [hasStarted, sessionId, workspaceId, updateSession]);
+  }, [hasStarted, sessionId, workspaceId, updateSession, session, onMachineHost]);
 
   if (!workspace || !session) {
     return (
@@ -167,8 +170,12 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
               closing or resizing the side panel, only resizes it: a remount
               would reattach the terminal at a captured size and could lose
               the prompt's frame (AGENTS.md, "Terminals Outlive Their
-              Views"). */}
+              Views"). A conversation on the machine host is drawn here in
+              the terminal's place, by the same rule. */}
           <Panel id="agent" minSize={conversationMinSize}>
+            {onMachineHost ? (
+              <SessionConversationPane session={session} />
+            ) : (
             <TerminalPanel
               instanceId={instanceId}
               workspaceId={workspaceId}
@@ -188,6 +195,7 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
               // conversation and must not drift.
               model={session.model}
             />
+            )}
           </Panel>
           {/* The info panel, always the first thing after the conversation.
               Its default width, the side panel's minimum and the

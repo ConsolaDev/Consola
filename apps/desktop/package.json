@@ -88,6 +88,7 @@
   "devDependencies": {
     "@consola/conversation": "workspace:*",
     "@consola/conversation-client": "workspace:*",
+    "@consola/conversation-ui": "workspace:*",
     "@consola/host": "workspace:*",
     "@electron/asar": "3.4.1",
     "@electron/rebuild": "^4.2.0",

@@ -1,0 +1,388 @@
+import { EnvironmentId, ThreadId } from '@consola/conversation';
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  Connectivity,
+  EnvironmentSupervisor,
+  HostConnectionTarget,
+  MessagePortConnection,
+  Wakeups,
+} from '@consola/conversation-client/connection';
+import type {
+  ConnectionAttemptError,
+  HostPort,
+  PortProvider,
+  SupervisorConnectionState,
+} from '@consola/conversation-client/connection';
+import { errorDisplayMessage } from '@consola/conversation-client/errors';
+import { composerCommand } from '@consola/conversation-client/operations';
+import type { ComposerCommand } from '@consola/conversation-client/operations';
+import {
+  ConversationRecordReadError,
+  openLiveConversation,
+} from '@consola/conversation-client/state/conversation';
+import type {
+  Conversation,
+  ConversationState,
+} from '@consola/conversation-client/state/conversation';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import type {
+  ConversationFolderAnswer,
+  ConversationFolderQuestion,
+} from '../../shared/machineConversation';
+import type { Session } from '../../shared/workspace';
+import { conversationBridge } from './conversationBridge';
+import type { OpenedConversation } from './conversationBridge';
+import { heldConversation, holdConversation } from './conversationRegistry';
+
+/**
+ * A session's conversation on the machine host, as the window holds it (42.39, CON-207): the one
+ * client of `@consola/conversation-client` per session, over the port main relays to the host
+ * (`conversationBridge`), which the pane draws with `@consola/conversation-ui` and never touches
+ * itself. It is the desktop's `services/sessionChat.ts`, as cloud-web has it, over a port in place
+ * of a socket and a pass.
+ *
+ * - **The window names a session, nothing else.** Each attempt asks main for a port by the
+ *   session's id; main builds the open from its own records. The target is the session's thread
+ *   on the host (its id there is the conversation's, `claudeSessionId`), and `local`, so an
+ *   offline report never parks it.
+ * - **The folder is the person's to answer.** An open main answers with the host's question
+ *   (a folder its CLI does not trust) blocks the connection with no attempt of its own, and the
+ *   view shows the question (`access.kind === 'question'`); the person's answer goes to main
+ *   (`answerFolder`), which keeps it by the folder, and only then is the port asked for again.
+ *   Nothing here answers it: no default, no timer, no message from the page.
+ * - **A refusal is final** in main's words (a session that runs in a terminal, a folder answered
+ *   no after its conversation began loading it): the connection stays blocked, and says so.
+ *   A host that is not there yet (starting, restarting) is tried again with backoff.
+ * - **It outlives its view.** The pane unmounts on every tab switch; the client stays connected,
+ *   held by the window (`conversationRegistry.ts`), so the conversation runs on in the host and a
+ *   remount draws what it holds and follows on from its last sequence. A host that restarts
+ *   closes the port; the client asks for another and follows on the same way.
+ */
+
+/** How the client names the host in its sentences ("This conversation did not respond…"). */
+export const CONVERSATION_HOST_LABEL = 'This conversation';
+
+/** What the window may say of the connection to the conversation. */
+export type ConversationAccess =
+  | { kind: 'connecting' }
+  | { kind: 'connected' }
+  /** The host asks the person about the session's folder before it opens. */
+  | { kind: 'question'; question: ConversationFolderQuestion; answering: boolean; words: string | null }
+  /** Main will not open this session as a conversation, in its words. */
+  | { kind: 'refused'; words: string }
+  /** It could not connect, and tries again by itself. */
+  | { kind: 'retrying'; words: string }
+  /** It could not connect, and waits for the person's Try again. */
+  | { kind: 'blocked'; words: string };
+
+export interface SessionConversationView {
+  /** The conversation as the client holds it, drawn as it is. */
+  readonly conversation: ConversationState | null;
+  readonly access: ConversationAccess;
+}
+
+export interface SessionConversation {
+  readonly sessionId: string;
+  /** The view now: the same object until something in it changes. */
+  readonly view: () => SessionConversationView;
+  /** Calls `onChange` after each change of the view; answers the way to stop. */
+  readonly subscribe: (onChange: () => void) => () => void;
+  /** The composer's runner: one of its commands, run on the host through the conversation. */
+  readonly runCommand: (command: ComposerCommand) => Promise<{ readonly sequence: number }>;
+  /** The person's answer to the folder question the view shows; then the port is asked again. */
+  readonly answerFolder: (answer: ConversationFolderAnswer) => Promise<void>;
+  /** Tries to connect again now: the person's Try again. */
+  readonly retry: () => void;
+  /** Follows the thread again now: the person's Try again, for a thread the host refused. */
+  readonly followAgain: () => void;
+  /** Lets the conversation go: the port closes and the client stops. The host's runs on. */
+  readonly close: () => void;
+}
+
+/** What the service reaches: main, through the bridge. A test hands in its own. */
+export interface ConversationPorts {
+  openPort(sessionId: string, options: { signal?: AbortSignal }): Promise<OpenedConversation>;
+  answerFolder: typeof conversationBridge.answerFolder;
+}
+
+/** The words for a folder the host asks about, as the connection's failure. */
+export const FOLDER_QUESTION_WORDS = 'This folder waits for your answer before the conversation opens.';
+
+/** What main answered the last ask with, beyond a port. */
+type LastAnswer =
+  | { kind: 'none' }
+  | { kind: 'question'; question: ConversationFolderQuestion }
+  | { kind: 'refused'; words: string };
+
+/**
+ * The port provider over main: one ask per attempt, interruptible (the bridge closes a port that
+ * arrives after its ask was given up). A question and a refusal block the connection, so the
+ * supervisor makes no attempt of its own until the person answers or presses Try again; a host
+ * that is not there yet is transient. `onAnswer` hears what main said.
+ */
+export function portProviderOf(
+  sessionId: string,
+  ports: Pick<ConversationPorts, 'openPort'>,
+  onAnswer: (answer: LastAnswer) => void,
+): PortProvider {
+  return Effect.callback<HostPort, ConnectionAttemptError>((resume) => {
+    const asking = new AbortController();
+    ports.openPort(sessionId, { signal: asking.signal }).then(
+      (answer) => {
+        if (asking.signal.aborted) {
+          if (answer.status === 'port') answer.port.close();
+          return;
+        }
+        switch (answer.status) {
+          case 'port':
+            onAnswer({ kind: 'none' });
+            resume(Effect.succeed(answer.port));
+            return;
+          case 'question':
+            onAnswer({ kind: 'question', question: answer.question });
+            resume(
+              Effect.fail(
+                new ConnectionBlockedError({ reason: 'permission', detail: FOLDER_QUESTION_WORDS }),
+              ),
+            );
+            return;
+          case 'refused':
+            onAnswer({ kind: 'refused', words: answer.reason });
+            resume(
+              Effect.fail(new ConnectionBlockedError({ reason: 'configuration', detail: answer.reason })),
+            );
+            return;
+          case 'unavailable':
+            onAnswer({ kind: 'none' });
+            resume(
+              Effect.fail(
+                new ConnectionTransientError({ reason: 'remote-unavailable', detail: answer.reason }),
+              ),
+            );
+        }
+      },
+      (error: unknown) => {
+        if (asking.signal.aborted) return;
+        onAnswer({ kind: 'none' });
+        resume(
+          Effect.fail(
+            new ConnectionTransientError({
+              reason: 'transport',
+              detail: error instanceof Error ? error.message : 'No port came from Consola.',
+            }),
+          ),
+        );
+      },
+    );
+    return Effect.sync(() => asking.abort());
+  });
+}
+
+/** How the connection stands, in the window's terms, from main's last answer and the supervisor. */
+export function accessOf(
+  state: SupervisorConnectionState | null,
+  last: LastAnswer,
+  answering: { busy: boolean; words: string | null },
+): ConversationAccess {
+  if (last.kind === 'question') {
+    return {
+      kind: 'question',
+      question: last.question,
+      answering: answering.busy,
+      words: answering.words,
+    };
+  }
+  if (last.kind === 'refused') return { kind: 'refused', words: last.words };
+  if (state === null) return { kind: 'connecting' };
+  const words = () => errorDisplayMessage(state.lastFailure) ?? 'The conversation could not be reached.';
+  switch (state.phase) {
+    case 'connected':
+      return { kind: 'connected' };
+    case 'blocked':
+      return { kind: 'blocked', words: words() };
+    case 'backoff':
+      return { kind: 'retrying', words: words() };
+    default:
+      return state.lastFailure === null ? { kind: 'connecting' } : { kind: 'retrying', words: words() };
+  }
+}
+
+/**
+ * A conversation on this Mac has no record Consola keeps apart from the host's own: the session
+ * never ends here, so the client never reads one (`ended` is never called).
+ */
+const NO_RECORD = {
+  read: Effect.fail(
+    new ConversationRecordReadError({ message: 'A conversation on this Mac keeps no other record.' }),
+  ),
+};
+
+/** The key a session's conversation is held under: the session and the conversation it names. */
+export function conversationKey(session: Pick<Session, 'id' | 'claudeSessionId'>): string {
+  return `${session.id}:${session.claudeSessionId}`;
+}
+
+/**
+ * The window's conversation for a session: the one it holds, or a new one, opened now and held
+ * (`conversationRegistry.ts`).
+ */
+export function sessionConversationFor(
+  session: Pick<Session, 'id' | 'claudeSessionId'>,
+): SessionConversation {
+  const key = conversationKey(session);
+  const kept = heldConversation<SessionConversation>(key);
+  if (kept) return kept;
+  const opened = openSessionConversation(session);
+  holdConversation(key, opened);
+  return opened;
+}
+
+/**
+ * Opens a session's conversation: the client's layers over the port main relays, in a runtime of
+ * its own that `close` ends, with the page's `crypto` for a command's id.
+ */
+export function openSessionConversation(
+  session: Pick<Session, 'id' | 'claudeSessionId'>,
+  ports: ConversationPorts = conversationBridge,
+): SessionConversation {
+  const sessionId = session.id;
+  let last: LastAnswer = { kind: 'none' };
+  let supervisorState: SupervisorConnectionState | null = null;
+  let answering = { busy: false, words: null as string | null };
+  let view: SessionConversationView = { conversation: null, access: { kind: 'connecting' } };
+  let closed = false;
+  const listeners = new Set<() => void>();
+  const show = (next: Partial<SessionConversationView>) => {
+    if (closed) return;
+    view = { ...view, ...next };
+    for (const listener of listeners) listener();
+  };
+  const showAccess = () => {
+    const access = accessOf(supervisorState, last, answering);
+    if (!sameAccess(access, view.access)) show({ access });
+  };
+
+  const port = portProviderOf(sessionId, ports, (answer) => {
+    last = answer;
+    showAccess();
+  });
+  const runtime = ManagedRuntime.make(
+    EnvironmentSupervisor.layer(
+      new HostConnectionTarget({
+        // The session's id on the machine host is its conversation's (main's `hostSessionIdOf`).
+        environmentId: EnvironmentId.make(session.claudeSessionId),
+        label: CONVERSATION_HOST_LABEL,
+        local: true,
+      }),
+    ).pipe(
+      Layer.provide(MessagePortConnection.layer({ port })),
+      Layer.provide(Layer.mergeAll(Connectivity.layerUnknown, Wakeups.layerNone)),
+      Layer.provideMerge(SecureRandom.layerWebCrypto),
+    ),
+  );
+
+  let opened: (conversation: Conversation) => void = () => {};
+  const conversation = new Promise<Conversation>((resolve) => {
+    opened = resolve;
+  });
+
+  runtime.runFork(
+    Effect.gen(function* () {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      yield* SubscriptionRef.changes(supervisor.state).pipe(
+        Stream.runForEach((state) =>
+          Effect.sync(() => {
+            supervisorState = state;
+            showAccess();
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      const live = yield* openLiveConversation(ThreadId.make(session.claudeSessionId), {
+        source: NO_RECORD,
+      });
+      opened(live);
+      yield* SubscriptionRef.changes(live.state).pipe(
+        Stream.runForEach((state) => Effect.sync(() => show({ conversation: state }))),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  const retryNow = () => {
+    if (closed) return;
+    runtime.runFork(
+      Effect.gen(function* () {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        yield* supervisor.retryNow;
+      }),
+    );
+  };
+
+  return {
+    sessionId,
+    view: () => view,
+    subscribe(onChange) {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    runCommand(command) {
+      if (closed) return Promise.reject(new Error('The conversation was closed.'));
+      return conversation.then((open) => runtime.runPromise(open.command(composerCommand(command))));
+    },
+    async answerFolder(answer) {
+      if (closed || last.kind !== 'question' || answering.busy) return;
+      answering = { busy: true, words: null };
+      showAccess();
+      try {
+        const result = await ports.answerFolder(sessionId, answer);
+        if (result.status === 'answered') {
+          answering = { busy: false, words: null };
+          last = { kind: 'none' };
+          showAccess();
+          retryNow();
+          return;
+        }
+        answering = { busy: false, words: result.reason };
+      } catch (error) {
+        answering = {
+          busy: false,
+          words: error instanceof Error ? error.message : 'Your answer did not reach Consola.',
+        };
+      }
+      showAccess();
+    },
+    retry() {
+      if (last.kind === 'question') return;
+      last = { kind: 'none' };
+      showAccess();
+      retryNow();
+    },
+    followAgain() {
+      if (closed) return;
+      void conversation.then((open) => (closed ? undefined : runtime.runPromise(open.followAgain)));
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      listeners.clear();
+      void runtime.dispose();
+    },
+  };
+}
+
+function sameAccess(a: ConversationAccess, b: ConversationAccess): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'question' && b.kind === 'question') {
+    return a.question === b.question && a.answering === b.answering && a.words === b.words;
+  }
+  const words = (access: ConversationAccess) => ('words' in access ? access.words : null);
+  return words(a) === words(b);
+}

@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Harness } from '../../shared/harness';
 import type { ConversationFolderAnswer } from '../../shared/machineConversation';
 import type { Session, Workspace } from '../../shared/workspace';
-import { ConversationService, conversationRefusal, hostSessionIdOf } from './ConversationService';
+import {
+  ConversationService,
+  conversationRefusal,
+  hostSessionIdOf,
+  startsAsConversation,
+} from './ConversationService';
 import type { ConversationServiceDeps, ConversationWindow } from './ConversationService';
 import type { MachineOpenAnswer, MachineOpenRequest } from './machineHostClient';
 import type { Relay } from './relay';
@@ -35,6 +40,7 @@ const session = (overrides: Partial<Session> = {}): Session => ({
   instanceId: 'workspace-ws-sprocket-session-1',
   claudeSessionId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
   hasStarted: false,
+  onMachineHost: true,
   harnessId: 'personal',
   model: 'claude-opus-5-5',
   scopeId: 'scope-1',
@@ -235,11 +241,31 @@ describe('ConversationService', () => {
     expect(deps.calls.open).not.toHaveBeenCalled();
   });
 
+  it('makes a new session a conversation only on a harness the host runs, with no policy, while there is a host (42.39)', () => {
+    const fields = { kind: 'interactive' as const };
+    expect(startsAsConversation(fields, harness(), true)).toBe(true);
+    expect(startsAsConversation({}, harness({ driverId: 'codex' }), true)).toBe(true);
+    // No host to run it on (a test run that names none, a dev checkout not staged): a terminal.
+    expect(startsAsConversation(fields, harness(), false)).toBe(false);
+    expect(startsAsConversation(fields, undefined, true)).toBe(false);
+    expect(startsAsConversation(fields, harness({ archived: true }), true)).toBe(false);
+    expect(startsAsConversation(fields, harness({ driverId: 'antigravity' }), true)).toBe(false);
+    expect(startsAsConversation({ kind: 'conductor' }, harness(), true)).toBe(false);
+    expect(startsAsConversation({ toolPolicy: 'read-only' }, harness(), true)).toBe(false);
+  });
+
   it('leaves a terminal session a terminal (CON-204): one that has run in one, or has one running now', async () => {
     const terminal = 'This session runs in a terminal, and stays one until it is closed.';
     expect(conversationRefusal(session({ hasStarted: true }), harness())).toBe(terminal);
     expect(conversationRefusal(session(), harness(), true)).toBe(terminal);
     expect(conversationRefusal(session(), harness(), false)).toBeNull();
+    // A session main never made a conversation is a terminal, started or not.
+    expect(conversationRefusal(session({ onMachineHost: undefined }), harness())).toBe(terminal);
+    const unmarked = setUp({ workspaces: [workspace([session({ onMachineHost: undefined })])] });
+    await expect(
+      unmarked.service.openPort(unmarked.window(), 'session-1', 'ask'),
+    ).resolves.toEqual({ status: 'refused', reason: terminal });
+    expect(unmarked.deps.calls.open).not.toHaveBeenCalled();
 
     const started = setUp({ workspaces: [workspace([session({ hasStarted: true })])] });
     await expect(started.service.openPort(started.window(), 'session-1', 'ask')).resolves.toEqual({

@@ -35,6 +35,14 @@ export interface Session {
   instanceId: string; // Terminal instance ID
   claudeSessionId: string; // UUID passed to `claude --session-id`
   hasStarted: boolean; // Launched before, so resume instead of create
+  // The session is a conversation on the machine host (42.39, CON-207): its
+  // pane draws it with `@consola/conversation-ui`, and no terminal is ever
+  // started for it, so `hasStarted` stays false. Set only by main as it
+  // creates the session (`conversationFor`), never by a window, and fixed for
+  // the session's life, which is why it is absent from
+  // `allowedSessionUpdates`. Absent on every terminal session, the ones made
+  // before it included: those stay terminals until closed (CON-204).
+  onMachineHost?: true;
   // Harness this conversation runs on. Fixed for the conversation: the
   // transcript lives in that harness's config directory, so resuming under a
   // different one would lose it. Only a harness switch changes it, and only
@@ -437,6 +445,7 @@ export type NewSessionFields = Pick<
       | 'maxTurns'
       | 'grants'
       | 'nameIsUserSet'
+      | 'onMachineHost'
     >
   >;
 

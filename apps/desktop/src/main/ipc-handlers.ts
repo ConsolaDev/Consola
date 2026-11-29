@@ -732,8 +732,13 @@ export function setupIpcHandlers(): boolean {
       // Where a session came from, what its agent may do, how many turns
       // a step's may take and what its agent was granted are main's to set,
       // when an automation launches one; a window never does.
-      const { toolPolicy, automation, maxTurns, grants, ...fields } =
+      // Whether it is a conversation on the machine host is main's too (42.39): a window's
+      // `onMachineHost` is dropped, and main sets it from its own records.
+      const { toolPolicy, automation, maxTurns, grants, onMachineHost, ...asked } =
         payload ?? ({} as NewSessionFields);
+      const fields: NewSessionFields = conversations?.startsAsConversation(asked)
+        ? { ...asked, onMachineHost: true }
+        : asked;
       if (!checkout) return workspaces.createSession(workspaceId, fields);
       const scope = checkoutScope(workspaceId, fields.scopeId);
       const cwd = await sessionCheckouts.prepare(scope.path, checkout);
@@ -1359,6 +1364,11 @@ export function setupIpcHandlers(): boolean {
     hookFanOut(instanceId, signal);
   });
   manager.attentionEndpoint = attentionEndpoint;
+  // A conversation on the machine host never gets a terminal, from a pane or from main (42.39).
+  manager.refuseLaunch = (instanceId) =>
+    findSessionByInstanceId(workspaces.getAll(), instanceId)?.session.onMachineHost
+      ? "This session's conversation runs on the Mac's machine host, not in a terminal."
+      : null;
   app.on('will-quit', () => attentionEndpoint.close());
   const attentionSessions = new SessionSource({
     hookInputs: (instanceId) => hookSignals.get(instanceId),

@@ -10,13 +10,13 @@ import type {
   ConversationFolderAnswerResult,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
-import type { Session, Workspace } from '../../shared/workspace';
+import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import { guardedIpc } from '../guardedIpc';
 import { getLoginEnv } from '../LoginEnvironment';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
-import { ConversationService, hostSessionIdOf } from './ConversationService';
+import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
@@ -49,6 +49,11 @@ export interface ConversationRecordsAccess {
 export interface Conversations {
   service: ConversationService;
   host: MachineHostProcess;
+  /**
+   * Whether a session a window asks for starts as a conversation on the machine host
+   * (`startsAsConversation`): main's decision, as it creates the session.
+   */
+  startsAsConversation(fields: NewSessionFields): boolean;
   /** A window left its workspace: its ports close. */
   detachWindow(contentsId: number): void;
   dispose(): void;
@@ -98,17 +103,18 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     tmpdir: os.tmpdir(),
     uid: typeof process.getuid === 'function' ? process.getuid() : 0,
   });
+  const program = () =>
+    machineHostProgram({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      execPath: process.execPath,
+      isTest,
+      testProgram: process.env.CONSOLA_TEST_MACHINE_HOST,
+      exists: (file) => fs.existsSync(file),
+    });
   const host = new MachineHostProcess({
-    program: () =>
-      machineHostProgram({
-        packaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath(),
-        execPath: process.execPath,
-        isTest,
-        testProgram: process.env.CONSOLA_TEST_MACHINE_HOST,
-        exists: (file) => fs.existsSync(file),
-      }),
+    program,
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
     env: getLoginEnv,
@@ -200,6 +206,14 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   return {
     service,
     host,
+    // A host that is there to start: packaged, staged in development, or a test's. One that is
+    // starting or restarting counts; a missing one leaves new sessions terminals, as before.
+    startsAsConversation: (fields) =>
+      startsAsConversation(
+        fields,
+        records.harnesses.getAll().find((harness) => harness.id === fields.harnessId),
+        'program' in program(),
+      ),
     detachWindow: (contentsId) => service.detachWindow(contentsId),
     dispose: () => {
       stopEndingWithHost();

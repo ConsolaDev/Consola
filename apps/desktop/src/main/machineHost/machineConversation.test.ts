@@ -161,6 +161,7 @@ describe('a conversation from a window, through main, on the machine host', () =
           instanceId: 'workspace-ws-sprocket-session-sprocket',
           claudeSessionId: 'session-sprocket-desktop',
           hasStarted: false,
+          onMachineHost: true,
           harnessId: 'sprocket',
           scopeId: 'scope-1',
           cwd: replay.cwd,
