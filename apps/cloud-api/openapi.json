@@ -3252,6 +3252,24 @@
         ],
         "additionalProperties": false
       },
+      "CloudSessionAppDocumentAddress": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the page's frame loads the document: the session gateway's app origin for this session (never the page's, never a session's gateway address), the attachment id, and a grant for the caller and this one document. The document is served there with the policy its tool declared."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another."
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
       "Connections": {
         "type": "object",
         "properties": {
@@ -12297,6 +12315,245 @@
         }
       }
     },
+    "/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address": {
+      "post": {
+        "summary": "Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace",
+        "description": "For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "attachmentId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document's address, with its grant.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudSessionAppDocumentAddress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment serves no app documents: no `APP_DOCUMENTS_URL`, or no pass key to sign a grant with.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no_app_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/connections": {
       "get": {
         "summary": "What my session's active workspace is connected to",
@@ -17012,7 +17269,7 @@
     "/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}": {
       "get": {
         "summary": "An ended session's saved MCP app document, for the session gateway",
-        "description": "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. It says nothing of who may see it: the gateway checks the asking page's pass for the session itself, and checks the text against `sha256` before it serves it.",
+        "description": "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214; 42.45, CON-213): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. The gateway asks for `personId`, the person a grant it checked names: the document is answered only while they still see the session and are still a member of its workspace, read live, as a socket's check reads it. The gateway checks the text against `sha256` before it serves it.",
         "parameters": [
           {
             "schema": {
@@ -17029,6 +17286,17 @@
             "required": true,
             "name": "attachmentId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked."
+            },
+            "required": true,
+            "description": "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked.",
+            "name": "personId",
+            "in": "query"
           }
         ],
         "responses": {
@@ -17049,6 +17317,39 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GatewayAppDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `personId` to serve it to.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -17087,7 +17388,7 @@
             }
           },
           "404": {
-            "description": "The session's record keeps no document under that id: no sealed record, or the document was left out of it.",
+            "description": "The person no longer sees the session or is no longer a member of its workspace, or the session's record keeps no document under that id: no sealed record, or the document was left out of it.",
             "headers": {
               "Cache-Control": {
                 "schema": {

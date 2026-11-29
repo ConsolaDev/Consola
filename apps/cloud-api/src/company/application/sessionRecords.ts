@@ -1,4 +1,7 @@
 import {
+  APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS,
+  appDocumentGrantClaims,
+  appDocumentUrl,
   EMPTY_CONVERSATION_RECORD_COPY,
   gatherAppDocumentTexts,
   judgeConversationRecordMessage,
@@ -25,7 +28,12 @@ import type {
   SealedRecordFacts,
   SessionRecord,
 } from '../domain/sessionRecord.js';
-import type { RecordCopyPorts, RunnerIdentity, SessionRecordPorts } from './ports.js';
+import type {
+  AppDocumentAddressPorts,
+  RecordCopyPorts,
+  RunnerIdentity,
+  SessionRecordPorts,
+} from './ports.js';
 
 /** How many of the documents a seal left out its report names; it counts the rest. */
 const DROPPED_NAMED_MAX = 10;
@@ -249,4 +257,49 @@ export async function getSessionRecord(
   // Gone between the two reads: only with its session, which is then no longer seen.
   if (recordJson === null) return { kind: 'not_found' };
   return { kind: 'sealed', facts, tag, recordJson };
+}
+
+/** A grant to an app document lives the protocol's cap, a minute: its frame loads it at once. */
+export const APP_DOCUMENT_GRANT_SECONDS = APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS;
+
+export type AppDocumentAddressAnswer =
+  | { kind: 'ok'; url: string; expiresAt: number }
+  | { kind: 'not_found' }
+  | { kind: 'no_app_origin' };
+
+/**
+ * Where the caller's page may load an MCP app document a sealed record of a session they see
+ * keeps (42.45, CON-213): the session gateway's app origin for the session, the attachment id, and
+ * a grant for the caller and that one document (`appDocumentGrantClaims`), for
+ * `APP_DOCUMENT_GRANT_SECONDS`, which the gateway checks before it serves the document (and asks
+ * the app again whether the person still sees the session). `expiresAt` is the grant's `exp`.
+ * `not_found`, as if it did not exist, for a session the caller does not see (another person's,
+ * another workspace's, none) and a document its record does not keep (none sealed, one left out,
+ * another id); `no_app_origin` when the deployment serves no app documents (no `APP_DOCUMENTS_URL`,
+ * or no pass key). The document is never read here: the gateway asks for it with its own secret.
+ */
+export async function appDocumentAddress(
+  ports: AppDocumentAddressPorts,
+  caller: Caller,
+  sessionId: string,
+  attachmentId: string,
+): Promise<AppDocumentAddressAnswer> {
+  const session = await ports.sessions.findSeen(caller.workspaceId, caller.personId, sessionId);
+  if (!session) return { kind: 'not_found' };
+  if (!(await ports.records.hasAppDocument(session.workspaceId, session.id, attachmentId))) {
+    return { kind: 'not_found' };
+  }
+  if (ports.appDocuments === null) return { kind: 'no_app_origin' };
+  const origin = ports.appDocuments.origins.originOf(session.id);
+  if (origin === null) return { kind: 'not_found' };
+  // The record keeps only ids its frame reads, which a grant names too, so this never throws.
+  const claims = appDocumentGrantClaims({
+    personId: caller.personId,
+    sessionId: session.id,
+    attachmentId,
+    issuedAt: ports.clock.nowSeconds(),
+    lifetimeSeconds: APP_DOCUMENT_GRANT_SECONDS,
+  });
+  const grant = await ports.appDocuments.grants.sign(claims);
+  return { kind: 'ok', url: appDocumentUrl(origin, attachmentId, grant), expiresAt: claims.exp };
 }

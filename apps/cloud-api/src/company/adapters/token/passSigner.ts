@@ -1,6 +1,6 @@
-import { PASS_TYPE } from '@consola/runner-protocol';
+import { APP_DOCUMENT_GRANT_TYPE, PASS_TYPE } from '@consola/runner-protocol';
 import { exportSPKI, importJWK, SignJWT } from 'jose';
-import type { PassSigner } from '../../application/ports.js';
+import type { AppDocumentGrantSigner, PassSigner } from '../../application/ports.js';
 import { ConfigError } from '../../../config.js';
 
 /** The one algorithm a pass is signed with, and the one its host checks: EdDSA over Ed25519. */
@@ -12,6 +12,12 @@ const KEY_BYTES = /^[A-Za-z0-9_-]{43}$/;
 /** The app's pass key: what signs passes, and the public half each session's host is handed. */
 export type PassKey = {
   signer: PassSigner;
+  /**
+   * App documents' grants (42.45, CON-213), signed with the same key under `typ`
+   * `APP_DOCUMENT_GRANT_TYPE`, which the session gateway checks with the public half it holds.
+   * No session's host takes one for a pass: its `typ` and `aud` are a grant's.
+   */
+  grants: AppDocumentGrantSigner;
   /** The public key as an SPKI PEM, sent in every `session.start`. Never a secret. */
   publicKeyPem: string;
 };
@@ -58,6 +64,12 @@ export async function createPassSigner(jwk: Record<string, unknown>): Promise<Pa
       sign: (claims) =>
         new SignJWT({ ...claims })
           .setProtectedHeader({ alg: PASS_ALGORITHM, typ: PASS_TYPE })
+          .sign(privateKey),
+    },
+    grants: {
+      sign: (claims) =>
+        new SignJWT({ ...claims })
+          .setProtectedHeader({ alg: PASS_ALGORITHM, typ: APP_DOCUMENT_GRANT_TYPE })
           .sign(privateKey),
     },
   };

@@ -14,7 +14,7 @@ import { RELAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi, FakeReach } from './testing/fakeApi.js';
 import { fakeClock } from './testing/fakeClock.js';
 import { forgedRunToken, mintRunToken } from './testing/runTokens.js';
-import { STUB_TOOLS, startStubMcpServer } from './testing/stubMcpServer.js';
+import { STUB_BOARD, STUB_TOOLS, startStubMcpServer } from './testing/stubMcpServer.js';
 import type { StubMcpServer, StubOptions } from './testing/stubMcpServer.js';
 
 /**
@@ -332,6 +332,95 @@ describe('the relay', () => {
     expect(
       server.requests.filter((request) => request.rpc === 'tools/list').length,
     ).toBeLessThanOrEqual(2);
+  });
+
+  it('an MCP app works through it: its tool, its document and its calls, from the server connected', async () => {
+    const board = {
+      mimeType: 'text/html;profile=mcp-app',
+      text: `<!doctype html><p>catalog-portal's board</p><!-- ${KEY} -->`,
+      _meta: { ui: { csp: { connectDomains: ['https://api.catalog-portal.example'] } } },
+    };
+    const { relay, api, server } = await setUp({
+      stub: {
+        tools: ['list_issues', 'show_board', 'move_card'],
+        documents: { [STUB_BOARD]: board },
+      },
+      reach: { tools: ['list_issues', 'show_board', 'move_card'] },
+    });
+    const { client } = await agent(relay);
+    // The door offers what an app's document is read through, and lists no resource of its own.
+    expect(client.getServerCapabilities()?.resources).toEqual({});
+    expect(await client.listResources()).toEqual({ resources: [] });
+    expect(await client.listResourceTemplates()).toEqual({ resourceTemplates: [] });
+
+    // The agent's CLI lists: the app's tool as the server wrote it, `_meta.ui` and all, and never
+    // the tool only the app may call, though the grant names it.
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(['list_issues', 'show_board']);
+    expect(tools[1]).toEqual(STUB_TOOLS.show_board);
+
+    // The agent calls the tool; its host reads the document the tool names, as the CLI's own
+    // `mcp_read_resource` does, over the same session, from the server connected.
+    await client.callTool({ name: 'show_board', arguments: {} });
+    const read = await client.readResource({ uri: STUB_BOARD });
+    expect(read).toEqual({
+      contents: [{ uri: STUB_BOARD, ...board, text: board.text.replace(KEY, '[redacted]') }],
+    });
+    expect(server.reads).toEqual([STUB_BOARD]);
+
+    // The app calls back through the CLI's `mcp_call`, which the relay hears as any call: held to
+    // the grant, and a tool only the app may call refused in words.
+    expect(await client.callTool({ name: 'list_issues', arguments: {} })).toEqual({
+      content: [{ type: 'text', text: 'list_issues done' }],
+    });
+    const appOnly = await mcpErrorOf(
+      client.callTool({ name: 'move_card', arguments: { card: 'CAT-1' } }),
+    );
+    expect(appOnly.message).toBe(`MCP error -32602: ${RUN_WORDS.appOnly('move_card')}`);
+    const write = await mcpErrorOf(client.callTool({ name: 'save_comment', arguments: {} }));
+    expect(write.message).toBe(`MCP error -32602: ${refusalWords('save_comment')}`);
+
+    // Any other read is refused in words and reaches no server.
+    for (const uri of [
+      'ui://catalog-portal/settings.html',
+      'https://catalog-portal.example/board.html',
+    ]) {
+      const refused = await mcpErrorOf(client.readResource({ uri }));
+      expect(refused.message).toBe(`MCP error -32602: ${RUN_WORDS.notAnAppDocument}`);
+    }
+    expect(server.reads).toEqual([STUB_BOARD]);
+    expect(server.calls.map((call) => call.name)).toEqual(['show_board', 'list_issues']);
+    expect(server.requests.some((each) => each.rpc?.startsWith('resources/list') === true)).toBe(
+      false,
+    );
+    // Every request to the server carried the credential the relay added.
+    for (const each of server.requests) expect(each.headers.authorization).toBe(KEY);
+
+    await relayFlushed(relay);
+    expect(
+      api.calls.slice(1).map(({ tool, outcome, refusal }) => [tool, outcome, refusal]),
+    ).toEqual([
+      ['show_board', 'ok', null],
+      [null, 'ok', null],
+      ['list_issues', 'ok', null],
+      ['move_card', 'refused', 'app_only'],
+      ['save_comment', 'refused', 'not_granted'],
+      [null, 'refused', 'not_an_app_document'],
+      [null, 'refused', 'not_an_app_document'],
+    ]);
+  });
+
+  it('a server that serves no document gives the app no page, in the relay’s words', async () => {
+    const { relay } = await setUp({
+      stub: { tools: ['show_board'] },
+      reach: { tools: ['show_board'] },
+    });
+    const { client } = await agent(relay);
+    await client.listTools();
+    const refused = await mcpErrorOf(client.readResource({ uri: STUB_BOARD }));
+    expect(refused.message).toMatch(
+      /^MCP error -32000: The server answered the request for the app’s document with an error\./,
+    );
   });
 
   it('the API received a report for every call', async () => {

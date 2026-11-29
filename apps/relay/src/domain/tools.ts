@@ -12,7 +12,55 @@ export type ToolDefinition = {
   description?: string;
   inputSchema: unknown;
   annotations?: { readOnlyHint?: boolean };
+  /** MCP's open `_meta`, where the MCP Apps extension puts a tool's `ui` (`appOf`). */
+  _meta?: unknown;
 };
+
+/** The scheme of an MCP app's document (the MCP Apps extension, SEP-1865). */
+export const APP_DOCUMENT_SCHEME = 'ui://';
+
+/**
+ * The longest address of an app's document the relay reads, as `@consola/conversation`'s
+ * `mcpAppToolResourceUri` reads one: past it, no host saves the document anyway.
+ */
+export const APP_DOCUMENT_URI_CHARS = 4096;
+
+/** What JSON calls an object. */
+const isObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `appOf`'s answer. */
+export type ToolApp = { document: string | null; appOnly: boolean };
+
+/**
+ * What a tool's `_meta` says of its MCP app (the MCP Apps extension, SEP-1865), as the relay reads
+ * it:
+ *
+ * - `document`: the `ui://` address of the app's document, `_meta.ui.resourceUri` or the
+ *   deprecated flat `_meta["ui/resourceUri"]`, as `@consola/conversation`'s
+ *   `mcpAppToolResourceUri` reads it (a string of the scheme, at most `APP_DOCUMENT_URI_CHARS`);
+ *   null when it names none.
+ * - `appOnly`: the tool says who may call it (`_meta.ui.visibility`, not absent or null) and
+ *   does not name the model (`"model"`), so it is no tool of the agent's: `["app"]`, the extension's
+ *   tool for its app alone, and anything else that does not name the model (`[]`, a string). A tool
+ *   that says nothing is the model's and the app's, as the extension's default.
+ */
+export function appOf(tool: ToolDefinition): ToolApp {
+  const meta = tool._meta;
+  const ui = isObject(meta) && 'ui' in meta ? meta.ui : undefined;
+  const flat = isObject(meta) && 'ui/resourceUri' in meta ? meta['ui/resourceUri'] : undefined;
+  const uri = (isObject(ui) && 'resourceUri' in ui ? ui.resourceUri : undefined) ?? flat;
+  const document =
+    typeof uri === 'string' &&
+    uri.startsWith(APP_DOCUMENT_SCHEME) &&
+    uri.length <= APP_DOCUMENT_URI_CHARS
+      ? uri
+      : null;
+  const visibility = isObject(ui) && 'visibility' in ui ? ui.visibility : undefined;
+  const declared = visibility !== undefined && visibility !== null;
+  const appOnly = declared && !(Array.isArray(visibility) && visibility.includes('model'));
+  return { document, appOnly };
+}
 
 /** MCP's rule for a tool's name: 1 to 128 ASCII letters, digits, `_`, `-` and `.`. */
 export const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;

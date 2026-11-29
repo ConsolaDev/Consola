@@ -1,6 +1,7 @@
 // What the gateway's use cases need from the world outside, each implemented by an adapter.
 
 import type { ConversationRecordAppDocument, HostHeaders } from '@consola/runner-protocol';
+import type { AppDocumentGrantClaims } from '../domain/appDocuments.js';
 import type { PassClaims } from '../domain/pass.js';
 
 /** Where a running session's host is, and what its sandbox needs on every request. */
@@ -39,8 +40,25 @@ export type AppDocumentAnswer =
 
 /** The saved app documents of ended sessions, from the API, with the gateway's own secret. */
 export interface AppDocuments {
-  /** The document `attachmentId` names in `sessionId`'s record. Never throws. */
-  appDocument(sessionId: string, attachmentId: string): Promise<AppDocumentAnswer>;
+  /**
+   * The document `attachmentId` names in `sessionId`'s record, for `personId` (a grant's `sub`):
+   * `unknown` too while that person no longer sees the session, which the API reads live. Never
+   * throws.
+   */
+  appDocument(
+    sessionId: string,
+    attachmentId: string,
+    personId: string,
+  ): Promise<AppDocumentAnswer>;
+}
+
+/**
+ * Checks an app document's grant's signature with the API's public key, offline, and reads it
+ * (`readGrant`): its claims, or null for anything the API did not sign as a grant, a pass
+ * included. Never throws.
+ */
+export interface GrantVerifier {
+  verify(token: string): Promise<AppDocumentGrantClaims | null>;
 }
 
 /** A socket the gateway holds: the session it reaches, for the person whose pass opened it. */

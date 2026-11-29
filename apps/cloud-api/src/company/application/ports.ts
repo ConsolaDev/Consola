@@ -4,6 +4,7 @@ import type { AgentTeam } from '@consola/factory-spec';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import type {
   AgentRun,
+  AppDocumentGrantClaims,
   ConversationRecordCopy,
   ConversationRecordPart,
   FollowUp,
@@ -338,6 +339,22 @@ export type PassSigner = {
 };
 
 /**
+ * Signs app documents' grants (42.45, CON-213) with the app's pass key, which the session gateway
+ * holds the public half of: never a pass, since a grant's `typ` and `aud` are its own.
+ */
+export type AppDocumentGrantSigner = {
+  /** The grant for `claims`: a compact JWS, EdDSA, with `typ` `APP_DOCUMENT_GRANT_TYPE`. */
+  sign(claims: AppDocumentGrantClaims): Promise<string>;
+};
+
+/**
+ * Where the session gateway serves a session's saved app documents: an origin of their own per
+ * session (`APP_DOCUMENTS_URL`, with the session's id and its address tag), never the page's or a
+ * session's gateway address. Null for an id that cannot be a host's label.
+ */
+export type AppDocumentOrigins = { originOf(sessionId: string): string | null };
+
+/**
  * What a session's host said of a follow-up: `delivered` now, or `already-delivered` (the same
  * follow-up, before); `not-ready` while its run's first message is not yet sent; `not-here` when
  * the host at that address takes no follow-up for the session (it refused the pass, or runs no
@@ -458,6 +475,11 @@ export type ConversationRecordStore = {
    * entry names, with its bytes; null when none is kept under that id.
    */
   appDocumentOf(sessionId: string, attachmentId: string): Promise<KeptAppDocument | null>;
+  /**
+   * Whether a sealed record of the session, in the workspace, keeps an MCP app document under the
+   * attachment id, its bytes left unread.
+   */
+  hasAppDocument(workspaceId: string, sessionId: string, attachmentId: string): Promise<boolean>;
 };
 
 /**
@@ -475,6 +497,16 @@ export type RecordCopyPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
 /** What reading a session's record needs: the sessions the caller sees, and their records. */
 export type SessionRecordPorts = Pick<CloudSessionPorts, 'sessions'> & {
   records: ConversationRecordStore;
+};
+
+/**
+ * What handing a page a saved app document's address needs (42.45, CON-213): the sessions the
+ * caller sees, whether their records keep the document, the time, and, when the deployment serves
+ * app documents (`APP_DOCUMENTS_URL` and a pass key), where and with what grant.
+ */
+export type AppDocumentAddressPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
+  records: Pick<ConversationRecordStore, 'hasAppDocument'>;
+  appDocuments: { origins: AppDocumentOrigins; grants: AppDocumentGrantSigner } | null;
 };
 
 /**

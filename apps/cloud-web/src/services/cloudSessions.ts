@@ -245,7 +245,32 @@ export type CloudSessionsService = {
    * its chat asks for after (`sessionChat.ts`).
    */
   issuePass(workspace: Workspace, sessionId: string): Promise<PassAnswer>;
+  /**
+   * Where a frame may load an MCP app document an ended session's record keeps (42.45, CON-213):
+   * the session gateway's app origin for the session, with a grant of a minute for this person
+   * and this document, asked anew each time a frame opens. Undefined for anything else (no such
+   * document kept, a session the person does not see, a deployment that serves none, the API
+   * out), and the tool is drawn as a plain row.
+   */
+  appDocumentAddress(
+    workspace: Workspace,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<string | undefined>;
 };
+
+/** An answer's document address: an http or https URL, or nothing a frame may load. */
+function documentAddressOf(data: unknown): string | undefined {
+  if (typeof data !== 'object' || data === null || !('url' in data)) return undefined;
+  const { url } = data;
+  if (typeof url !== 'string') return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The cloud sessions service. The page uses `cloudSessionsService`; a test builds its own with
@@ -271,6 +296,20 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
   }
 
   return {
+    async appDocumentAddress(workspace, sessionId, attachmentId) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address', {
+            params: { path: { sessionId, attachmentId } },
+          }),
+        );
+        if ('kind' in answer || answer.response.status !== 200) return undefined;
+        return documentAddressOf(answer.data);
+      } catch {
+        return undefined;
+      }
+    },
+
     async loadSessions(workspace) {
       try {
         const answer = await onWorkspace(workspace.id, (api) => api.GET('/api/cloud-sessions'));

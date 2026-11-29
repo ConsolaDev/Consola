@@ -113,14 +113,23 @@ export const getGatewayAppDocument = createRoute({
   path: '/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}',
   summary: "An ended session's saved MCP app document, for the session gateway",
   description:
-    "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. It says nothing of who may see it: the gateway checks the asking page's pass for the session itself, and checks the text against `sha256` before it serves it.",
-  request: { params: z.object({ sessionId: SessionId, attachmentId: AttachmentId }) },
+    "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214; 42.45, CON-213): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. The gateway asks for `personId`, the person a grant it checked names: the document is answered only while they still see the session and are still a member of its workspace, read live, as a socket's check reads it. The gateway checks the text against `sha256` before it serves it.",
+  request: {
+    params: z.object({ sessionId: SessionId, attachmentId: AttachmentId }),
+    query: z.object({
+      personId: z.string().min(1).openapi({
+        description:
+          "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked.",
+      }),
+    }),
+  },
   responses: {
     200: json(GatewayAppDocument, 'The document the record keeps under that id.'),
+    400: json(failure('invalid_request'), 'No `personId` to serve it to.'),
     401: refused,
     404: json(
       failure('not_found'),
-      "The session's record keeps no document under that id: no sealed record, or the document was left out of it.",
+      "The person no longer sees the session or is no longer a member of its workspace, or the session's record keeps no document under that id: no sealed record, or the document was left out of it.",
     ),
     503: json(
       failure('unavailable'),

@@ -4,6 +4,7 @@ import type { Harness } from '../../shared/harness';
 import type { ConversationFolderAnswer } from '../../shared/machineConversation';
 import type { Session, Workspace } from '../../shared/workspace';
 import {
+  CONVERSATION_CHANGED,
   ConversationService,
   conversationRefusal,
   hostSessionIdOf,
@@ -443,6 +444,143 @@ describe('ConversationService', () => {
       reason: 'There is no such session.',
     });
     expect(setup.delivered).toEqual([]);
+  });
+
+  it('checks again after every await: a terminal that started meanwhile opens nothing, or closes what opened', async () => {
+    const host = '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a';
+    let terminal = false;
+    // While the host starts: nothing is asked of it.
+    const starting = setUp({
+      terminalRunning: () => terminal,
+      ready: async () => {
+        terminal = true;
+        return SOCKET;
+      },
+    });
+    await expect(starting.service.openPort(starting.window(), 'session-1', 'ask')).resolves.toEqual(
+      {
+        status: 'refused',
+        reason: 'This session runs in a terminal, and stays one until it is closed.',
+      },
+    );
+    expect(starting.deps.calls.open).not.toHaveBeenCalled();
+
+    // While the host opens it: the thread it opened closes there, and no port is handed.
+    terminal = false;
+    const opening = setUp({
+      terminalRunning: () => terminal,
+      opens: [
+        (open) => {
+          terminal = true;
+          return {
+            status: 'opened',
+            session: {
+              sessionId: open.sessionId,
+              harnessId: 'personal',
+              instanceId: 'harness-personal',
+              cwd: open.cwd,
+            },
+          };
+        },
+      ],
+    });
+    await expect(opening.service.openPort(opening.window(), 'session-1', 'ask')).resolves.toEqual({
+      status: 'refused',
+      reason: 'This session runs in a terminal, and stays one until it is closed.',
+    });
+    expect(opening.closed).toEqual([host]);
+    expect(opening.service.openSessions().size).toBe(0);
+    expect(opening.delivered).toEqual([]);
+
+    // While the relay opens: the relay closes too.
+    terminal = false;
+    const relaying = setUp({ terminalRunning: () => terminal });
+    vi.mocked(relaying.deps.relay).mockImplementationOnce(async () => {
+      terminal = true;
+      const relay = fakeRelay();
+      relaying.relays.push(relay);
+      return relay;
+    });
+    await expect(
+      relaying.service.openPort(relaying.window(), 'session-1', 'ask'),
+    ).resolves.toMatchObject({
+      status: 'refused',
+    });
+    expect(relaying.relays[0]?.isClosed()).toBe(true);
+    expect(relaying.closed).toEqual([host]);
+    expect(relaying.service.openSessions().size).toBe(0);
+    expect(relaying.delivered).toEqual([]);
+  });
+
+  it('opens no stale conversation: one a fresh start or a harness switch replaced while it opened closes, and the window asks again', async () => {
+    const host = '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a';
+    for (const replaced of [
+      { claudeSessionId: 'conversation-fresh' },
+      { harnessId: 'other', claudeSessionId: 'conversation-switched' },
+    ]) {
+      const setup = setUp({ harnesses: [harness(), harness({ id: 'other' })] });
+      vi.mocked(setup.deps.calls.open).mockImplementationOnce(async (_socket, open) => {
+        setup.setWorkspaces([workspace([session(replaced)])]);
+        return {
+          status: 'opened',
+          session: {
+            sessionId: open.sessionId,
+            harnessId: 'personal',
+            instanceId: 'harness-personal',
+            cwd: open.cwd,
+          },
+        };
+      });
+      await expect(setup.service.openPort(setup.window(), 'session-1', 'ask')).resolves.toEqual({
+        status: 'unavailable',
+        reason: CONVERSATION_CHANGED,
+      });
+      const opens = () => vi.mocked(setup.deps.calls.open).mock.calls.map(([, open]) => open);
+      expect(opens().map((open) => open.sessionId)).toEqual([host]);
+      expect(setup.closed).toEqual([host]);
+      expect(setup.delivered).toEqual([]);
+
+      // Asked again, it opens the conversation the record names now, on its harness.
+      await expect(setup.service.openPort(setup.window(), 'session-1', 'again')).resolves.toEqual({
+        status: 'port',
+      });
+      expect(opens()[1]).toMatchObject({
+        sessionId: replaced.claudeSessionId,
+        harness: { id: replaced.harnessId ?? 'personal' },
+      });
+    }
+  });
+
+  it('keeps on the host a session whose window went elsewhere while it opened, and hands that window nothing', async () => {
+    let held: string | null = 'ws-sprocket';
+    const setup = setUp();
+    const moving: ConversationWindow = {
+      id: 9,
+      workspaceId: () => held,
+      deliver: () => {
+        throw new Error('No port goes to a window that left the workspace.');
+      },
+    };
+    vi.mocked(setup.deps.calls.open).mockImplementationOnce(async (_socket, open) => {
+      held = 'ws-other';
+      return {
+        status: 'opened',
+        session: {
+          sessionId: open.sessionId,
+          harnessId: 'personal',
+          instanceId: 'harness-personal',
+          cwd: open.cwd,
+        },
+      };
+    });
+    await expect(setup.service.openPort(moving, 'session-1', 'ask')).resolves.toEqual({
+      status: 'refused',
+      reason: "That session is not in this window's workspace.",
+    });
+    expect(setup.closed).toEqual([]);
+    expect([...setup.service.openSessions().keys()]).toEqual([
+      '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+    ]);
   });
 
   it("closes a deleted session on the host, and a replaced conversation's; a window's ports close with it", async () => {

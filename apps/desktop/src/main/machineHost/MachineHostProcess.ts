@@ -21,6 +21,12 @@ import type { MachineHostProgram } from './hostProgram';
  *   a row (`RESTART_DELAYS_MS`), and is reset by a host that stayed up `STEADY_MS`. Every socket
  *   main relays closes with it, and each window's client asks again, resuming from its last
  *   sequence; `onExit` tells main to forget what it had open there.
+ * - **A host that cannot start is given up on.** One that ends before its ready line
+ *   `GIVE_UP_AFTER` times in a row (its socket folder someone else's, its state folder another
+ *   host's) is not started again until Consola is: it is `failed`, and `problem` says why in
+ *   words, with the host's own last word from its log.
+ * - **Its log is capped.** Past `LOG_MAX_BYTES` it moves to `<name>.old.log` (one generation),
+ *   at every start and every `LOG_CHECK_MS` while the host runs.
  */
 
 /** The pauses before each start again, in a row; the last repeats. */
@@ -28,6 +34,18 @@ export const RESTART_DELAYS_MS: readonly number[] = [250, 1000, 2000, 5000, 10_0
 
 /** A host that stayed up this long resets the pauses. */
 export const STEADY_MS = 60_000;
+
+/** How many starts in a row may end before the ready line before main stops starting it. */
+export const GIVE_UP_AFTER = 5;
+
+/** The size past which the host's log moves aside, once. */
+export const LOG_MAX_BYTES = 5 * 1024 * 1024;
+
+/** How often the log's size is looked at while the host runs. */
+export const LOG_CHECK_MS = 10 * 60_000;
+
+/** How the host's process says why it failed, on stderr (`@consola/host`'s `machine/bin.ts`). */
+const HOST_FAILURE_PREFIX = 'consola-machine-host: ';
 
 /** How long `stop` waits after SIGTERM before SIGKILL: past the host's own 15 s grace. */
 export const STOP_GRACE_MS = 20_000;
@@ -43,7 +61,14 @@ export class MachineHostUnavailable extends Error {
   }
 }
 
-export type MachineHostState = 'idle' | 'starting' | 'ready' | 'restarting' | 'stopped' | 'missing';
+export type MachineHostState =
+  | 'idle'
+  | 'starting'
+  | 'ready'
+  | 'restarting'
+  | 'stopped'
+  | 'missing'
+  | 'failed';
 
 export interface MachineHostOptions {
   /** Read at every start, so a stage laid out after launch is found. */
@@ -59,6 +84,13 @@ export interface MachineHostOptions {
   restartDelaysMs?: readonly number[];
   steadyMs?: number;
   stopGraceMs?: number;
+  giveUpAfter?: number;
+  logMaxBytes?: number;
+}
+
+/** Where a log past its cap moves: `machine-host.log` → `machine-host.old.log`. */
+export function oldLogOf(file: string): string {
+  return file.endsWith('.log') ? `${file.slice(0, -'.log'.length)}.old.log` : `${file}.old`;
 }
 
 type Waiter = { resolve: (socketPath: string) => void; reject: (error: Error) => void };
@@ -66,9 +98,14 @@ type Waiter = { resolve: (socketPath: string) => void; reject: (error: Error) =>
 export class MachineHostProcess {
   private child: ChildProcess | null = null;
   private state: MachineHostState = 'idle';
-  private problem = '';
+  private problemWords = '';
   private failures = 0;
+  /** Starts in a row that ended before their ready line. */
+  private unready = 0;
+  /** The host's last failure line on a stderr main reads (no log file). */
+  private lastSaid: string | undefined;
   private restartTimer: NodeJS.Timeout | null = null;
+  private logTimer: NodeJS.Timeout | null = null;
   private steadyTimer: NodeJS.Timeout | null = null;
   private readonly waiters = new Set<Waiter>();
   private readonly exitListeners = new Set<() => void>();
@@ -89,6 +126,11 @@ export class MachineHostProcess {
     return this.options.socketPath;
   }
 
+  /** Why there is no host, in words, while it is `missing` or `failed`. */
+  public get problem(): string | undefined {
+    return this.state === 'missing' || this.state === 'failed' ? this.problemWords : undefined;
+  }
+
   /** Starts the host, once; a host already starting or running is left as it is. */
   public start(): void {
     if (this.state !== 'idle' && this.state !== 'missing') return;
@@ -106,8 +148,8 @@ export class MachineHostProcess {
     }
     // A stage laid out since the last look is started now.
     if (this.state === 'missing') this.launch();
-    if (this.state === 'missing') {
-      return Promise.reject(new MachineHostUnavailable(this.problem));
+    if (this.state === 'missing' || this.state === 'failed') {
+      return Promise.reject(new MachineHostUnavailable(this.problemWords));
     }
     return new Promise<string>((resolve, reject) => {
       const waiter: Waiter = {
@@ -172,7 +214,7 @@ export class MachineHostProcess {
     const located = this.options.program();
     if ('problem' in located) {
       this.state = 'missing';
-      this.problem = located.problem;
+      this.problemWords = located.problem;
       this.log(`The machine host is not started: ${located.problem}`);
       this.rejectWaiters(new MachineHostUnavailable(located.problem));
       return;
@@ -198,6 +240,7 @@ export class MachineHostProcess {
     } catch (error) {
       if (stderr !== undefined) fs.closeSync(stderr);
       this.log(`The machine host did not start: ${String(error)}`);
+      if (this.gaveUp()) return;
       this.scheduleRestart();
       return;
     }
@@ -226,7 +269,11 @@ export class MachineHostProcess {
     });
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) if (line.trim() !== '') this.log(line);
+      for (const line of chunk.split('\n')) {
+        if (line.trim() === '') continue;
+        if (line.startsWith(HOST_FAILURE_PREFIX)) this.lastSaid = line;
+        this.log(line);
+      }
     });
     // Nothing is ever written; an error on it is the host's end, which `exit` reports.
     child.stdin?.on('error', () => undefined);
@@ -251,6 +298,11 @@ export class MachineHostProcess {
   private becameReady(): void {
     if (this.state === 'stopped') return;
     this.state = 'ready';
+    this.unready = 0;
+    if (this.options.logFile && !this.logTimer) {
+      this.logTimer = setInterval(() => this.capLog(), LOG_CHECK_MS);
+      this.logTimer.unref();
+    }
     this.steadyTimer = setTimeout(() => {
       this.failures = 0;
     }, this.options.steadyMs ?? STEADY_MS);
@@ -267,6 +319,8 @@ export class MachineHostProcess {
     if (this.child === child) this.child = null;
     if (this.steadyTimer) clearTimeout(this.steadyTimer);
     this.steadyTimer = null;
+    if (this.logTimer) clearInterval(this.logTimer);
+    this.logTimer = null;
     if (wasReady) {
       for (const listener of this.exitListeners) {
         try {
@@ -277,8 +331,66 @@ export class MachineHostProcess {
       }
     }
     if (this.state === 'stopped') return;
+    if (!wasReady && this.gaveUp()) return;
     this.log(`The machine host ended (${signal ?? `code ${code}`}); starting it again.`);
     this.scheduleRestart();
+  }
+
+  /**
+   * Counts a start that ended before its ready line; past `GIVE_UP_AFTER` in a row, stops
+   * starting the host, says why, and tells every waiter. True when it gave up.
+   */
+  private gaveUp(): boolean {
+    this.unready += 1;
+    if (this.unready < (this.options.giveUpAfter ?? GIVE_UP_AFTER)) return false;
+    this.state = 'failed';
+    const said = this.lastHostWord();
+    const log = this.options.logFile ? ` Its log is ${this.options.logFile}.` : '';
+    this.problemWords = `The machine host stopped before it was ready ${this.unready} times in a row, so Consola no longer starts it${said ? `: ${said}` : '.'} Quit and open Consola again to try once more.${log}`;
+    this.log(this.problemWords);
+    this.rejectWaiters(new MachineHostUnavailable(this.problemWords));
+    return true;
+  }
+
+  /** The host's own last word on why it failed (`consola-machine-host: …`), from its log. */
+  private lastHostWord(): string | undefined {
+    let text = this.lastSaid ?? '';
+    const file = this.options.logFile;
+    if (file) {
+      try {
+        const size = fs.statSync(file).size;
+        const length = Math.min(size, 8192);
+        const buffer = Buffer.alloc(length);
+        const fd = fs.openSync(file, 'r');
+        try {
+          fs.readSync(fd, buffer, 0, length, size - length);
+        } finally {
+          fs.closeSync(fd);
+        }
+        text = buffer.toString('utf8');
+      } catch {
+        // No log to read: the reason stays the count alone.
+      }
+    }
+    const line = text
+      .split('\n')
+      .reverse()
+      .find((candidate) => candidate.startsWith(HOST_FAILURE_PREFIX));
+    return line?.slice(HOST_FAILURE_PREFIX.length).trim().slice(0, 400);
+  }
+
+  /** Moves a log past `LOG_MAX_BYTES` to `<name>.old.log`, replacing the one there. */
+  private capLog(): void {
+    const file = this.options.logFile;
+    if (!file) return;
+    try {
+      if (fs.statSync(file).size <= (this.options.logMaxBytes ?? LOG_MAX_BYTES)) return;
+      // Copied, then emptied in place: the running host keeps appending to the same file.
+      fs.copyFileSync(file, oldLogOf(file));
+      fs.truncateSync(file, 0);
+    } catch {
+      // None yet, or unreadable: nothing to cap.
+    }
   }
 
   private scheduleRestart(): void {
@@ -296,6 +408,7 @@ export class MachineHostProcess {
   private openLog(): number | undefined {
     const file = this.options.logFile;
     if (!file) return undefined;
+    this.capLog();
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       return fs.openSync(file, 'a', 0o600);
@@ -308,8 +421,10 @@ export class MachineHostProcess {
   private clearTimers(): void {
     if (this.restartTimer) clearTimeout(this.restartTimer);
     if (this.steadyTimer) clearTimeout(this.steadyTimer);
+    if (this.logTimer) clearInterval(this.logTimer);
     this.restartTimer = null;
     this.steadyTimer = null;
+    this.logTimer = null;
   }
 
   private rejectWaiters(error: Error): void {

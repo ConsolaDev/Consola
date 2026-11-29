@@ -176,6 +176,15 @@ The script also holds five rules the package graph cannot see:
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
 
+The desktop's tests run the machine host's source (`src/main/machineHost/`:
+its open-request reader, its replay host, `conversation-client` over a
+relayed port), so the desktop lists `@consola/host`,
+`@consola/conversation-client` and `@consola/conversation` as
+devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
+those: a change to the host, any harness it registers, `harness-core`, the
+orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
+jobs, both Desktop E2E shards, and the website, which follows the desktop.
+
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
@@ -337,13 +346,25 @@ session's host and its headers; `POST /api/gateway/sockets/check`, which
 sockets may stay open, answered from `member` live;
 `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`, an ended
 session's saved MCP app document, the copy the runner carried out with its
-record, which the gateway checks against its hash), checks every request's
+record, for the person a grant names, answered only while they still see the
+session, from `member` live), checks every request's
 pass itself, offline, with the public half of the pass key, forwards the
 bytes with the sandbox's headers added, and closes within seconds a socket
-whose session ended or whose person lost access. Its core uses web-standard
+whose session ended or whose person lost access. It also serves those saved
+documents (42.45, CON-213), each session's on an origin of its own
+(`APP_DOCUMENTS_URL`, `<id>-<tag>.apps.<domain>`), never the session's address
+or the web app's: a page asks the API for a document's address
+(`POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`),
+which carries a grant of a minute for that person and that document, signed
+with the pass key under a `typ` and `aud` of its own (`runner-protocol`'s
+`appDocumentGrantClaims`), since a frame loads by address alone; the gateway
+checks the grant offline, the document against its hash, and answers it with
+`mcpAppDocumentResponse` (the tool's stored policy, framed by `WEB_URL`, the
+web app's origin, alone). Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
-`@consola/runner-protocol`. With no gateway configured, a pass names the
+`@consola/runner-protocol` and, in its `application` alone,
+`@consola/conversation/mcpApp` (one pure module). With no gateway configured, a pass names the
 sandbox's own address, which no browser can reach. A pass says which it names
 (`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
 an address the pass says is the gateway's that does not name the session is
@@ -358,7 +379,10 @@ It holds no database and no keys: it asks the API's relay routes
 what a run's token reaches, and every connection it makes goes through one
 guard (`adapters/net/guardedFetch.ts`: https only, public addresses only,
 the address checked the address connected, no redirect, a size and a time).
-It imports no workspace package.
+An MCP app goes through it as its agent does: it reads only the `ui://`
+document of a tool the run was given, from that tool's server, holds the
+app's calls to the run's grant, and refuses a tool only an app may call
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
@@ -794,7 +818,11 @@ socket is running any binary as the person, so:
   `agentCwd`), its model, and the person's folder answer. No binary, folder,
   harness record or instance from the renderer reaches the host. A session
   with a tool policy, a conductor and a harness the host does not run are
-  refused in words.
+  refused in words. Every await of an open (a worktree's rebuild, the host
+  starting, the open itself) is a window in which the record moves on, so
+  each check after one runs the refusal again and holds the record to the
+  conversation and harness the open was built for: a session that changed
+  closes on the host what was opened for it.
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
@@ -827,16 +855,29 @@ socket is running any binary as the person, so:
 - **The host's process.** `process.execPath` with `ELECTRON_RUN_AS_NODE=1`,
   over the login environment, from the packaged app's
   `Resources/machine-host/` or, in development, `dev-resources/machine-host/`
-  (`pnpm run dev` stages it with `stage:machine-host`; rerun that after
-  changing the host). Its state folder is `<userData>/machine-host`, one host
-  per profile, which it locks and makes private itself; its socket is in a
-  short folder of its own under the user's temporary folder
+  (`pnpm run dev` stages it with `stage:machine-host`, and goes on without it
+  when staging fails; rerun that after changing the host). The host takes
+  `ELECTRON_RUN_AS_NODE` out of its own environment before it runs anything,
+  or every CLI and agent command would inherit it and an Electron app among
+  them would run as plain Node. Its state folder is `<userData>/machine-host`,
+  one host per profile, which it locks and makes private itself; its socket
+  is in a short folder of its own under the user's temporary folder
   (`machineHostFolders`), since a Unix socket's path holds 103 bytes. It gets
   `--end-with-stdin` and a pipe main never writes, so a Consola that crashed
   leaves no host holding the lock. One that ends unasked is started again
   after a growing pause, and each window's client asks for a new port and
-  follows its thread on from its last sequence. A test run starts only the
-  program `CONSOLA_TEST_MACHINE_HOST` names.
+  follows its thread on from its last sequence; one that ends before its
+  ready line five times in a row is let be until Consola starts again, and
+  `MachineHostProcess.problem` says why, in the host's own words from its
+  log. The log (`machine-host.log`) is the installed app's in
+  `~/Library/Logs/Consola/`, a development or test run's in its profile's
+  `logs/`, and moves to `machine-host.old.log` past 5 MiB. A test run starts
+  only the program `CONSOLA_TEST_MACHINE_HOST` names.
+- **`@consola/runner-protocol` loads only for conversations.** It is ESM,
+  which main's CommonJS loads with `require` (from inside `app.asar` once
+  packaged), so main never imports a value of it as its modules load:
+  `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
+  failure stops only conversations, in words.
 - **The pane** (`components/Conversation/`, loaded only when a conversation is
   shown, `React.lazy`, so a window of terminals and the website's demo never
   load its client) draws it with `@consola/conversation-ui`'s timeline and

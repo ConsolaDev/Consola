@@ -376,7 +376,12 @@ Consola's window, and it can show text someone else wrote.
   draws only an absolute address on another origin than the page's and none of
   the schemes that would hand the frame the page's own (`javascript:`,
   `data:`, `blob:`, `about:`, `file:`: `appDocumentAddress`); anything else,
-  or no address, is the plain tool row.
+  or no address, is the plain tool row. The address is asked once each time
+  an app's frame opens, and again, by a row that shows no app (still asking,
+  or a plain row for want of a document), when the embedding app hands in a
+  new host: cloud-web makes one once an ended session's record is sealed, so
+  the apps of a chat kept across the end draw without a reload. An app drawn
+  is never reloaded for a new host.
 - **The frame** is `sandbox="allow-scripts allow-forms"`
   (`MCP_APP_FRAME_SANDBOX`), never `allow-same-origin`: its document's origin
   is opaque, so it reads none of the page's cookies, storage or DOM, and it

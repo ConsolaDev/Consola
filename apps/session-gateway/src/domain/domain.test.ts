@@ -1,6 +1,12 @@
-import { PASS_AUDIENCE, PASS_TYPE } from '@consola/runner-protocol';
+import {
+  APP_DOCUMENT_GRANT_TYPE,
+  appDocumentGrantClaims,
+  PASS_AUDIENCE,
+  PASS_TYPE,
+} from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
-import { passRefused, preflight } from './answers.js';
+import { documentRefused, passRefused, preflight } from './answers.js';
+import { judgeGrant, readGrant } from './appDocuments.js';
 import { towardBrowser, towardHost } from './headers.js';
 import { bearerOf, judgePass, readPass } from './pass.js';
 import { kindOf } from './requests.js';
@@ -153,5 +159,47 @@ describe('headers', () => {
       'content-type': 'application/json',
       'access-control-allow-origin': '*',
     });
+  });
+});
+
+describe("an app document's grant", () => {
+  const claims = appDocumentGrantClaims({
+    personId: 'person-1',
+    sessionId: SESSION,
+    attachmentId: 'a-1',
+    issuedAt: 1000,
+    lifetimeSeconds: 60,
+  });
+  const document = { sessionId: SESSION, attachmentId: 'a-1' };
+
+  it('is read only under its own type, and never from a pass', () => {
+    expect(readGrant(APP_DOCUMENT_GRANT_TYPE, claims)).toEqual(claims);
+    expect(readGrant(PASS_TYPE, claims)).toBeNull();
+    expect(readGrant(APP_DOCUMENT_GRANT_TYPE, { ...claims, aud: PASS_AUDIENCE })).toBeNull();
+  });
+
+  it('is judged for the address and path it came to, then the time, as a pass is', () => {
+    expect(judgeGrant(claims, document, 1000)).toEqual({ ok: true });
+    expect(judgeGrant(claims, { ...document, sessionId: 'other' }, 1000)).toEqual({
+      ok: false,
+      reason: 'wrong-session',
+    });
+    expect(judgeGrant(claims, { ...document, attachmentId: 'a-2' }, 1000)).toEqual({
+      ok: false,
+      reason: 'wrong-document',
+    });
+    expect(judgeGrant(claims, document, 1060)).toEqual({ ok: false, reason: 'expired' });
+    expect(judgeGrant(claims, document, 1000 - 60)).toEqual({ ok: true });
+    expect(judgeGrant(claims, document, 1000 - 61)).toEqual({ ok: false, reason: 'not-yet-valid' });
+  });
+
+  it('is refused in plain text no page of another origin reads, and no cache keeps', async () => {
+    const answer = documentRefused();
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(answer.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(answer.headers.get('access-control-allow-origin')).toBeNull();
+    expect(await answer.text()).not.toContain('<');
   });
 });

@@ -87,7 +87,9 @@ The app is built in layers, and imports point inward only.
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, `ModelChoice`, `shownModel`, and an
   ended session's record as the page words it, `RecordStanding`,
-  `RecordCutOff`, `RecordNotice` and `recordNoticeOf`) and the
+  `RecordCutOff`, `RecordNotice` and `recordNoticeOf`, and the app
+  documents its sealed record keeps, `KeptDocumentsStanding`,
+  `keptAppDocumentsOf` and `keptAppDocumentIds`) and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
   running source is (`source.ts`); and how the address names a dashboard
@@ -120,7 +122,8 @@ The app is built in layers, and imports point inward only.
   `signInWithAnotherAccount`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
-  `openHash`, `replaceHash`, `onHashChange`; `settingsAddress.ts`:
+  `openHash`, `replaceHash`, `onHashChange`, and `pageOrigin`, the page's own
+  origin, which an MCP app's frame may never be; `settingsAddress.ts`:
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`; `runsAddress.ts`:
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
@@ -754,6 +757,33 @@ id, and every status is the API's.
   the composer's commands run through it (`composerCommand` with
   `conversation.command`), so `ui` holds no socket and no runtime. The runtime
   provides the page's `crypto` (`SecureRandom`, a command's id).
+- **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
+  (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
+  address the API gives as its frame opens, asked anew each time
+  (`cloudSessionsService.appDocumentAddress`:
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`,
+  read strictly, an http(s) URL or nothing): the session gateway's app origin
+  for the session (`<id>-<tag>.apps.<domain>`), never this page's or the
+  session's address, with a grant of a minute for the person and that one
+  document. The gateway serves the copy the runner carried out with the
+  record, with the tool's policy, framed by this page's origin alone
+  (`apps/session-gateway/AGENTS.md`, "How an app document goes"). The page
+  asks only for a document the session's sealed record keeps (its entries'
+  attachment ids, `keptAppDocumentsOf` in `domain/sessionChat.ts`, which the
+  API alone gives an address for), so a running session's apps, whose
+  documents are in its sandbox alone, are plain rows, as they are on a
+  deployment with no `APP_DOCUMENTS_URL`. The host is made anew only when
+  those ids change, once, as the record seals: `conversation-ui` has a row
+  that shows no app ask a new host again, so the apps of a chat kept across
+  the end draw once its record is sealed, with no reload. An app's commands
+  run through the chat's conversation, live or stored
+  (`SessionChat.runAppCommand`, `mcpAppCommand` with `conversation.command`),
+  so an ended conversation refuses them in its own words. No link is
+  opened for an app (`openLink` is not given). The frame itself is
+  `conversation-ui`'s (sandboxed, no same-origin, messages only from its own
+  window over its port); this page adds no `message` listener of its own, and
+  one it ever adds must check `event.source`, since an app can post to the
+  page's window.
 - **What the chat says of its connection** (`ChatConnection`): nothing while
   it connects or is up (the timeline says "Loading the conversation…" or
   "Reconnecting…" itself); the client's words and "Trying again…" while it

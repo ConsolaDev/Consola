@@ -385,7 +385,62 @@ describe('loadConfig, the session gateway', () => {
     expect(loadConfig({ ...valid, GATEWAY_SECRET, SESSION_GATEWAY_URL: url }).gateway).toEqual({
       secret: GATEWAY_SECRET,
       addressTemplate,
+      appDocumentsTemplate: null,
     });
+  });
+
+  it.each([
+    ['https://{session}.apps.sprocket.example', 'https://{session}.apps.sprocket.example'],
+    ['http://{session}.apps.localhost:3200/', 'http://{session}.apps.localhost:3200'],
+  ])('reads APP_DOCUMENTS_URL %s beside the gateway', (url, appDocumentsTemplate) => {
+    expect(
+      loadConfig({
+        ...valid,
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        APP_DOCUMENTS_URL: url,
+      }).gateway,
+    ).toEqual({
+      secret: GATEWAY_SECRET,
+      addressTemplate: 'http://{session}.sessions.localhost:3200',
+      appDocumentsTemplate,
+    });
+    expect(
+      loadConfig({
+        ...valid,
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        APP_DOCUMENTS_URL: '',
+      }).gateway?.appDocumentsTemplate,
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      'without the gateway',
+      { APP_DOCUMENTS_URL: 'https://{session}.apps.sprocket.example' },
+      /^APP_DOCUMENTS_URL: needs GATEWAY_SECRET and SESSION_GATEWAY_URL/,
+    ],
+    [
+      "on the sessions' own host",
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        APP_DOCUMENTS_URL: 'http://{session}.sessions.localhost:3300',
+      },
+      /^APP_DOCUMENTS_URL: must name another host than SESSION_GATEWAY_URL/,
+    ],
+    [
+      'that is no template',
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        APP_DOCUMENTS_URL: 'https://apps.sprocket.example',
+      },
+      /^APP_DOCUMENTS_URL: must be an http or https origin/,
+    ],
+  ])('refuses APP_DOCUMENTS_URL %s', (_what, env, problem) => {
+    expect(failureOf({ ...valid, ...env }).problems).toEqual([expect.stringMatching(problem)]);
   });
 
   it.each([

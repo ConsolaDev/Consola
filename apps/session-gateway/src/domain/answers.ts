@@ -87,3 +87,51 @@ export function tooMany(): Response {
 export function badRequest(): Response {
   return json(400, { error: 'invalid_request' });
 }
+
+/**
+ * The gateway's own answers on an app origin, where a frame loads a saved document (42.45,
+ * CON-213): a line of plain text, never script or markup, with no CORS (no page of another origin
+ * reads them), and nothing kept by a cache or sniffed as something else. A document itself is
+ * answered by `mcpAppDocumentResponse`, never here.
+ */
+const documentAnswer = (status: number, text: string, headers: Record<string, string> = {}) =>
+  new Response(`${text}\n`, {
+    status,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      ...NO_STORE,
+      ...headers,
+    },
+  });
+
+/** No such document here: an address that is no session's, a path that names none, or none kept. */
+export function documentNotFound(): Response {
+  return documentAnswer(404, 'There is no such app document.');
+}
+
+/** A grant the gateway refuses: none, not the API's, for another document, expired. */
+export function documentRefused(): Response {
+  return documentAnswer(401, 'This app document needs a grant of its own, and this one is not.');
+}
+
+/** A method that reads no document. */
+export function documentMethodRefused(): Response {
+  return documentAnswer(405, 'App documents are only read.', { allow: 'GET' });
+}
+
+/** The API did not answer, or the gateway reads as many documents as it may: try again shortly. */
+export function documentUnavailable(): Response {
+  return documentAnswer(503, 'The app document cannot be read now.', { 'retry-after': '2' });
+}
+
+/** Too many documents asked for, for one person. */
+export function documentTooMany(): Response {
+  return documentAnswer(429, 'Too many app documents were asked for.', { 'retry-after': '1' });
+}
+
+/** The API answered with what is not the document its entry names, which is never served. */
+export function documentBroken(): Response {
+  return documentAnswer(502, 'The app document is not the one its tool saved.');
+}

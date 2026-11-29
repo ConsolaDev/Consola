@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CallResult, Progress } from '../../application/ports.js';
+import type { CallResult, Progress, ReadResult } from '../../application/ports.js';
 import { Refusal } from '../../application/runDoor.js';
 import type { RunDoor, RunSession, RunSessionEvents } from '../../application/runDoor.js';
 import { LIMITS } from '../../domain/limits.js';
@@ -37,6 +37,9 @@ const TOOLS: ToolDefinition[] = [
   },
 ];
 
+/** The app document the fake door reads. */
+const BOARD = 'ui://catalog-portal/board.html';
+
 type FakeSession = RunSession & {
   events: RunSessionEvents;
   token: string;
@@ -66,6 +69,12 @@ function fakeDoor() {
       onProgress?.({ progress: 1, total: 2, message: 'half way' });
       return { content: [{ type: 'text', text: 'list_issues done' }] };
     },
+    /** The resources each session was asked to read, and how it answers. */
+    reads: [] as string[],
+    read: async (uri: string): Promise<ReadResult | Refusal> =>
+      uri === BOARD
+        ? { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>board</p>' }] }
+        : new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument),
   };
   const door: RunDoor = {
     async open(token, server, events) {
@@ -84,6 +93,10 @@ function fakeDoor() {
         },
         listTools: async () => TOOLS,
         callTool: (name, args, signal, onProgress) => state.call(name, args, signal, onProgress),
+        readResource: async (uri) => {
+          state.reads.push(uri);
+          return state.read(uri);
+        },
         recheck: async () => {
           session.rechecked += 1;
         },
@@ -313,16 +326,36 @@ describe('the run server', () => {
     expect(called).toBe(0);
   });
 
-  it('answers what is not a tool as MCP’s method not found', async () => {
+  it('answers what is neither a tool nor an app’s document as MCP’s method not found', async () => {
     const { server } = setUp();
     const { client } = await agent(server);
     for (const request of [
-      { method: 'resources/list' as const },
       { method: 'prompts/list' as const },
+      { method: 'resources/subscribe' as const, params: { uri: BOARD } },
+      { method: 'completion/complete' as const },
     ]) {
       const error = await mcpErrorOf(client.request(request, ToolListChangedNotificationSchema));
       expect(error.code).toBe(-32_601);
     }
+  });
+
+  it('reads an app’s document through the door, and lists no resource, asking the door nothing', async () => {
+    const { server, state } = setUp();
+    const { client } = await agent(server);
+    expect(client.getServerCapabilities()).toEqual({ tools: { listChanged: true }, resources: {} });
+    expect(await client.listResources()).toEqual({ resources: [] });
+    expect(await client.listResourceTemplates()).toEqual({ resourceTemplates: [] });
+    expect(state.reads).toEqual([]);
+    expect(await client.readResource({ uri: BOARD })).toEqual({
+      contents: [{ uri: BOARD, mimeType: 'text/html;profile=mcp-app', text: '<p>board</p>' }],
+    });
+    // A refusal is the door's words alone, as a call's.
+    const refused = await mcpErrorOf(
+      client.readResource({ uri: 'ui://catalog-portal/other.html' }),
+    );
+    expect(refused.code).toBe(-32_602);
+    expect(refused.message).toBe(`MCP error -32602: ${RUN_WORDS.notAnAppDocument}`);
+    expect(state.reads).toEqual([BOARD, 'ui://catalog-portal/other.html']);
   });
 
   it('passes a call’s progress on with the agent’s own token, and that its tools changed', async () => {

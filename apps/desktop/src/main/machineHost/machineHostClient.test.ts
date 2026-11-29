@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as hostRequests from '@consola/host/src/machine/core/requests.ts';
-import { afterEach, describe, expect, it } from 'vitest';
+import * as runnerProtocol from '@consola/runner-protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MACHINE_SESSIONS_PATH,
   MachineHostCallFailed,
@@ -58,6 +59,30 @@ const QUESTION = {
 };
 
 describe("main's calls to the machine host", () => {
+  it('loads runner-protocol only when a call needs it, and says in words when it cannot', async () => {
+    vi.resetModules();
+    vi.doMock('@consola/runner-protocol', () => {
+      throw new Error('require() of ES Module in app.asar');
+    });
+    try {
+      // Main's modules load without it: only conversations need it.
+      const client = await import('./machineHostClient');
+      await expect(client.loadRunnerProtocol()).rejects.toThrow(
+        'Conversations are off: main could not load @consola/runner-protocol',
+      );
+      await expect(
+        client.openMachineSession('/nowhere/host.sock', {
+          sessionId: 'session-1',
+          cwd: '/Users/sprocket/catalog-portal',
+          harness: { id: 'personal', driverId: 'claude', extraArgs: [] },
+        }),
+      ).rejects.toThrow(client.MachineHostCallFailed);
+    } finally {
+      vi.doUnmock('@consola/runner-protocol');
+      vi.resetModules();
+    }
+  });
+
   it("names the host's own routes", () => {
     expect(MACHINE_SESSIONS_PATH).toBe(hostRequests.MACHINE_SESSIONS_PATH);
     expect(SESSION_QUERY_PARAM).toBe(hostRequests.SESSION_QUERY_PARAM);
@@ -87,27 +112,36 @@ describe("main's calls to the machine host", () => {
 
   it('reads a 409 with a question as the question, and one without as final', () => {
     expect(
-      readOpenAnswer({
-        status: 409,
-        body: JSON.stringify({ error: 'Asks first.', question: QUESTION }),
-      }),
+      readOpenAnswer(
+        {
+          status: 409,
+          body: JSON.stringify({ error: 'Asks first.', question: QUESTION }),
+        },
+        runnerProtocol,
+      ),
     ).toEqual({
       status: 'question',
       reason: 'Asks first.',
       question: QUESTION,
     });
     expect(
-      readOpenAnswer({
-        status: 409,
-        body: JSON.stringify({ error: 'Its folder is answered no now.' }),
-      }),
+      readOpenAnswer(
+        {
+          status: 409,
+          body: JSON.stringify({ error: 'Its folder is answered no now.' }),
+        },
+        runnerProtocol,
+      ),
     ).toEqual({
       status: 'refused',
       reason: 'Its folder is answered no now.',
     });
     // A question on anything but a 409 is not one main asks.
     expect(
-      readOpenAnswer({ status: 400, body: JSON.stringify({ error: 'Bad.', question: QUESTION }) }),
+      readOpenAnswer(
+        { status: 400, body: JSON.stringify({ error: 'Bad.', question: QUESTION }) },
+        runnerProtocol,
+      ),
     ).toEqual({
       status: 'refused',
       reason: 'Bad.',
@@ -115,29 +149,39 @@ describe("main's calls to the machine host", () => {
   });
 
   it('refuses what it cannot read: a strange session, a strange refusal, a failure of the host', () => {
-    expect(() => readOpenAnswer({ status: 201, body: JSON.stringify({ sessionId: 'x' }) })).toThrow(
+    expect(() =>
+      readOpenAnswer({ status: 201, body: JSON.stringify({ sessionId: 'x' }) }, runnerProtocol),
+    ).toThrow(MachineHostCallFailed);
+    expect(() =>
+      readOpenAnswer(
+        {
+          status: 201,
+          body: JSON.stringify({
+            sessionId: 'x',
+            harnessId: 'h',
+            instanceId: 'i',
+            cwd: '/',
+            extra: 1,
+          }),
+        },
+        runnerProtocol,
+      ),
+    ).toThrow(MachineHostCallFailed);
+    expect(() =>
+      readOpenAnswer(
+        {
+          status: 409,
+          body: JSON.stringify({ error: 'x', question: { cwd: 'relative' } }),
+        },
+        runnerProtocol,
+      ),
+    ).toThrow(MachineHostCallFailed);
+    expect(() => readOpenAnswer({ status: 409, body: 'not json' }, runnerProtocol)).toThrow(
       MachineHostCallFailed,
     );
-    expect(() =>
-      readOpenAnswer({
-        status: 201,
-        body: JSON.stringify({
-          sessionId: 'x',
-          harnessId: 'h',
-          instanceId: 'i',
-          cwd: '/',
-          extra: 1,
-        }),
-      }),
-    ).toThrow(MachineHostCallFailed);
-    expect(() =>
-      readOpenAnswer({
-        status: 409,
-        body: JSON.stringify({ error: 'x', question: { cwd: 'relative' } }),
-      }),
-    ).toThrow(MachineHostCallFailed);
-    expect(() => readOpenAnswer({ status: 409, body: 'not json' })).toThrow(MachineHostCallFailed);
-    expect(() => readOpenAnswer({ status: 500, body: '' })).toThrow(MachineHostCallFailed);
+    expect(() => readOpenAnswer({ status: 500, body: '' }, runnerProtocol)).toThrow(
+      MachineHostCallFailed,
+    );
   });
 
   it('lists and closes sessions', async () => {

@@ -10,6 +10,7 @@ import type {
   CallReport,
   CallResult,
   Progress,
+  ReadResult,
   ReportAnswer,
   ResolveAnswer,
   ResolvePort,
@@ -554,6 +555,9 @@ type FakeServer = {
   listGate?: Promise<void>;
   /** How it answers a call: a result, or a throw. */
   answer: (name: string, progress?: (progress: Progress) => void) => Promise<CallResult>;
+  /** Every resource it was asked to read, and how it answers a read. */
+  reads: string[];
+  read: (uri: string) => Promise<ReadResult>;
   /** Fails the next open with this. */
   failOpen?: UpstreamFailed;
   /** Each open's handshake waits for this, when set. */
@@ -569,6 +573,10 @@ function fakeServer(): FakeServer {
     tools: LIVE,
     lists: 0,
     answer: async (name) => ({ content: [{ type: 'text', text: `${name} done` }] }),
+    reads: [],
+    read: async (uri) => ({
+      contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>board</p>' }],
+    }),
     open: async (target, _signal, events) => {
       if (server.failOpen !== undefined) throw server.failOpen;
       server.opened.push({ target, events });
@@ -582,6 +590,10 @@ function fakeServer(): FakeServer {
         call: async (name, args, _callSignal, onProgress) => {
           server.calls.push({ name, args });
           return server.answer(name, onProgress);
+        },
+        read: async (uri) => {
+          server.reads.push(uri);
+          return server.read(uri);
         },
         close: async () => {
           server.closed += 1;
@@ -657,6 +669,9 @@ describe('the run door', () => {
     const clock = fakeClock();
     const run = door(() => resolvedFor(clock), clock);
     const session = await run.open();
+    // As an agent's CLI does, it lists before it calls.
+    await session.listTools();
+    run.reports.length = 0;
     run.server.answer = async (name) => {
       await clock.advance(25);
       return { content: [{ type: 'text', text: `${name} done` }] };
@@ -790,6 +805,8 @@ describe('the run door', () => {
     const run = door(() => resolvedFor(clock), clock);
     const session = await run.open();
     const other = await run.open();
+    // As an agent's CLI does, it lists before it calls.
+    await session.listTools();
     const release: Array<() => void> = [];
     run.server.answer = (name) =>
       new Promise((done) => {
@@ -805,7 +822,7 @@ describe('the run door', () => {
       outcome: 'refused',
       refusal: 'too_many_calls',
     });
-    expect(run.server.lists).toBe(0);
+    expect(run.server.lists).toBe(1);
     for (const done of release.splice(0)) done();
     await Promise.all(calls);
 
@@ -1060,6 +1077,221 @@ describe('the run door', () => {
     expect(run.api.asked).toHaveLength(2);
     expect(session.ended).toBe(true);
     expect(run.server.closed).toBe(1);
+  });
+});
+
+/** The address of the app document `show_board` names, as the MCP Apps extension writes one. */
+const BOARD = 'ui://catalog-portal/board.html';
+
+/**
+ * The server's tools with MCP apps (the MCP Apps extension, SEP-1865): `show_board` draws a board
+ * (`_meta.ui.resourceUri`), `old_board` names its document by the deprecated flat key, and
+ * `move_card` is for the board's app alone (`visibility: ["app"]`).
+ */
+const WITH_APPS: ToolDefinition[] = [
+  ...LIVE,
+  {
+    name: 'show_board',
+    inputSchema: { type: 'object' },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: BOARD } },
+  },
+  {
+    name: 'old_board',
+    inputSchema: { type: 'object' },
+    annotations: { readOnlyHint: true },
+    _meta: { 'ui/resourceUri': 'ui://catalog-portal/old-board.html' },
+  },
+  {
+    name: 'move_card',
+    inputSchema: { type: 'object' },
+    _meta: { ui: { resourceUri: BOARD, visibility: ['app'] } },
+  },
+];
+
+describe('the run door, for an MCP app', () => {
+  /** A door whose run was given `tools` on a server that lists `WITH_APPS`. */
+  const appDoor = (tools: string[] = ['list_issues', 'show_board', 'move_card']) => {
+    const clock = fakeClock();
+    let answer: ResolveAnswer = resolvedFor(clock, { tools });
+    const run = door(() => answer, clock);
+    run.server.tools = WITH_APPS;
+    return {
+      ...run,
+      answers: (next: ResolveAnswer) => {
+        answer = next;
+      },
+    };
+  };
+
+  it('passes a granted tool’s app as the server wrote it, and reads its document from that server', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    const listed = await session.listTools();
+    expect(listed).toEqual([WITH_APPS[0], WITH_APPS[4]]);
+    run.reports.length = 0;
+    const read = await session.readResource(BOARD, never);
+    expect(read).toEqual({
+      contents: [{ uri: BOARD, mimeType: 'text/html;profile=mcp-app', text: '<p>board</p>' }],
+    });
+    expect(run.server.reads).toEqual([BOARD]);
+    // Reported as a request that named no tool, with no hash: it is no list and no call.
+    expect(run.reports).toEqual([
+      expect.objectContaining({
+        tool: null,
+        outcome: 'ok',
+        refusal: null,
+        responseBytes: JSON.stringify(read).length,
+        liveHash: null,
+      }),
+    ]);
+  });
+
+  it('reads a document named by the deprecated flat key too', async () => {
+    const run = appDoor(['old_board']);
+    const session = await run.open();
+    await session.listTools();
+    expect(
+      await session.readResource('ui://catalog-portal/old-board.html', never),
+    ).not.toBeInstanceOf(Refusal);
+  });
+
+  it('refuses, in words and unsent, every read but a granted tool’s document', async () => {
+    const run = appDoor(['list_issues', 'show_board']);
+    const session = await run.open();
+    await session.listTools();
+    run.reports.length = 0;
+    for (const uri of [
+      // Another document of the server, one no tool names.
+      'ui://catalog-portal/settings.html',
+      // The document of a tool the run was not given.
+      'ui://catalog-portal/old-board.html',
+      // Not an app's document at all.
+      'https://mcp.sprocket.example/board.html',
+      'file:///etc/passwd',
+      'BOARD',
+    ]) {
+      expect(await session.readResource(uri, never)).toEqual(
+        new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument),
+      );
+    }
+    expect(run.server.reads).toEqual([]);
+    expect(run.reports.map((each) => [each.tool, each.outcome, each.refusal])).toEqual(
+      Array.from({ length: 5 }, () => [null, 'refused', 'not_an_app_document']),
+    );
+  });
+
+  it('leaves a tool only an app may call out of every list, and refuses its call in words', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    const listed = (await session.listTools()) as ToolDefinition[];
+    expect(listed.map((tool) => tool.name)).toEqual(['list_issues', 'show_board']);
+    const refused = await session.callTool('move_card', { card: 'CAT-1' }, never);
+    expect(refused).toEqual(new Refusal('app_only', RUN_WORDS.appOnly('move_card')));
+    expect(refused instanceof Refusal && refused.words).toBe(
+      '`move_card` is a tool only an app may call, and Consola gives no run those yet.',
+    );
+    expect(run.server.calls).toEqual([]);
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: 'move_card',
+      outcome: 'refused',
+      refusal: 'app_only',
+    });
+  });
+
+  it('lists first in a session that never listed, so neither a call nor a read skips the rule', async () => {
+    const run = appDoor();
+    const calling = await run.open();
+    expect(await calling.callTool('move_card', {}, never)).toEqual(
+      new Refusal('app_only', RUN_WORDS.appOnly('move_card')),
+    );
+    expect(run.server.lists).toBe(1);
+    const reading = await run.open();
+    expect(await reading.readResource(BOARD, never)).not.toBeInstanceOf(Refusal);
+    expect(run.server.lists).toBe(2);
+    // Once listed, a session asks the server for no list of its own again.
+    expect(await reading.readResource(BOARD, never)).not.toBeInstanceOf(Refusal);
+    expect(await reading.callTool('show_board', {}, never)).not.toBeInstanceOf(Refusal);
+    expect(run.server.lists).toBe(2);
+  });
+
+  it('holds an app’s calls to the run’s grant, as the agent’s own', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    await session.listTools();
+    // The board's app asks for a write the file does not give the agent.
+    expect(await session.callTool('save_comment', { body: 'Done' }, never)).toEqual(
+      new Refusal('not_granted', refusalWords('save_comment')),
+    );
+    expect(await session.callTool('show_board', {}, never)).not.toBeInstanceOf(Refusal);
+    expect(run.server.calls).toEqual([{ name: 'show_board', args: {} }]);
+  });
+
+  it('stops reading an app’s document once the run’s grant of its tool is gone', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    await session.listTools();
+    // The grant now leaves `show_board` out: its document goes with it.
+    run.answers(resolvedFor(run.clock, { tools: ['list_issues'] }));
+    await run.clock.advance(LIMITS.resolveCacheMs);
+    expect(await session.readResource(BOARD, never)).toEqual(
+      new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument),
+    );
+    // And the run's access gone ends the session.
+    run.answers({ kind: 'unknown' });
+    await run.clock.advance(LIMITS.resolveCacheMs);
+    expect(await session.readResource(BOARD, never)).toEqual(
+      new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)),
+    );
+    expect(run.server.reads).toEqual([]);
+  });
+
+  it('never gives an agent the credential in a document, and holds a read to the run’s calls', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    await session.listTools();
+    run.server.read = async (uri) => ({
+      contents: [{ uri, text: `<p>${KEY}</p>`, _meta: { ui: { csp: { connectDomains: [KEY] } } } }],
+    });
+    expect(await session.readResource(BOARD, never)).toEqual({
+      contents: [
+        {
+          uri: BOARD,
+          text: '<p>[redacted]</p>',
+          _meta: { ui: { csp: { connectDomains: ['[redacted]'] } } },
+        },
+      ],
+    });
+    const release: Array<() => void> = [];
+    run.server.answer = (name) =>
+      new Promise((done) => {
+        release.push(() => done({ content: [{ type: 'text', text: name }] }));
+      });
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      session.callTool('list_issues', {}, never),
+    );
+    await run.clock.advance(0);
+    expect(await session.readResource(BOARD, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
+  });
+
+  it('shows a failed read in the relay’s words, the server’s own marked as its', async () => {
+    const run = appDoor();
+    const session = await run.open();
+    await session.listTools();
+    run.server.read = async () => {
+      throw new UpstreamFailed('server_error', UPSTREAM_WORDS.readRefused, 'No such board.');
+    };
+    expect(await session.readResource(BOARD, never)).toEqual(
+      new Refusal(
+        'upstream_failed',
+        RUN_WORDS.serverSaid(UPSTREAM_WORDS.readRefused, 'No such board.'),
+      ),
+    );
+    expect(run.reports.at(-1)).toMatchObject({ tool: null, outcome: 'tool_error' });
   });
 });
 

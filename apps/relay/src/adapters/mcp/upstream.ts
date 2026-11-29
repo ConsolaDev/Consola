@@ -9,10 +9,17 @@ import {
   JSONRPCMessageSchema,
   ListToolsResultSchema,
   McpError,
+  ReadResourceResultSchema,
   ToolListChangedNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
-import type { CallResult, Progress, Upstream, UpstreamOpener } from '../../application/ports.js';
+import type {
+  CallResult,
+  Progress,
+  ReadResult,
+  Upstream,
+  UpstreamOpener,
+} from '../../application/ports.js';
 import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import { tallyTools } from '../../domain/tools.js';
@@ -77,7 +84,7 @@ class BrokeOff {
   constructor(readonly failure: unknown) {}
 }
 
-type Stage = 'handshake' | 'list' | 'call';
+type Stage = 'handshake' | 'list' | 'call' | 'read';
 
 const CLIENT = { name: 'consola-relay', version: '0.0.0' };
 
@@ -372,6 +379,7 @@ const REFUSED_AT: Record<Stage, string> = {
   handshake: UPSTREAM_WORDS.handshakeRefused,
   list: UPSTREAM_WORDS.listRefused,
   call: UPSTREAM_WORDS.callRefused,
+  read: UPSTREAM_WORDS.readRefused,
 };
 
 /** The server's own words in its MCP error, without the SDK's `MCP error <code>: `. */
@@ -644,6 +652,19 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
             },
             CallToolResultSchema,
             onprogress === undefined ? options : { ...options, onprogress },
+          ),
+        );
+      },
+
+      async read(uri, callers): Promise<ReadResult> {
+        // An app's document, read as a list is: through the guard, within the list's time. A
+        // server that offers no resources is asked all the same, as the agent's CLI would ask it,
+        // and answers with its own error.
+        return within(LIMITS.connectMs, callers, 'read', (options) =>
+          client.request(
+            { method: 'resources/read', params: { uri } },
+            ReadResourceResultSchema,
+            options,
           ),
         );
       },

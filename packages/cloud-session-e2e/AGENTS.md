@@ -122,11 +122,17 @@ person's client sends the fixture's message, follows the turn to its end,
 stops the session and reads it back from its record: sealed by the runner,
 whole, no document left out, its one app document named with its hash and the
 scrape's policy, and the stored conversation's tool row naming it. Then the app
-restarts with a gateway configured, and its gateway route
-(`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`) refuses
-a caller with no secret and answers the gateway's: the copy the runner carried
-out, whose SHA-256 and length are its entry's, which `mcpAppDocumentResponse`
-answers with the policy, as a frame draws it.
+restarts with a gateway configured and app documents' origins
+(`APP_DOCUMENTS_URL`), and gives the person the document's address (42.45,
+CON-213): the session's app origin on the gateway
+(`<id>-<tag>.apps.localhost`), with a grant whose `sub` is the person. Its
+gateway route (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
+for that person) refuses a caller with no secret and answers the gateway's:
+the copy the runner carried out, whose SHA-256 and length are its entry's.
+Where `*.localhost` resolves, the gateway as it is built (its `dist/main.js`,
+with `APP_DOCUMENTS_URL` and `WEB_URL`) then serves that address exactly as
+`mcpAppDocumentResponse` answers the document (body and headers, the policy
+and the web app's origin as the one ancestor), and nothing without its grant.
 
 The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on

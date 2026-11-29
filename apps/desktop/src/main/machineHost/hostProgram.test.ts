@@ -3,6 +3,7 @@ import {
   SOCKET_PATH_MAX_BYTES,
   fitsSocket,
   machineHostFolders,
+  machineHostLogFile,
   machineHostProgram,
 } from './hostProgram';
 
@@ -98,5 +99,18 @@ describe('machineHostFolders', () => {
     const folders = machineHostFolders({ userData: '/Users/sprocket/Consola', tmpdir, uid: 501 });
     expect(folders.socketPath).toMatch(/^\/tmp\/consola-501-[0-9a-f]{12}\/host\.sock$/);
     expect(Buffer.byteLength(folders.socketPath)).toBeLessThanOrEqual(SOCKET_PATH_MAX_BYTES);
+  });
+});
+
+describe('machineHostLogFile', () => {
+  it("keeps the installed app's log in the system's logs, and a dev or test run's in its profile", () => {
+    const logs = '/Users/sprocket/Library/Logs/Consola';
+    const userData = '/Users/sprocket/Library/Application Support/Consola Test';
+    expect(machineHostLogFile({ installed: true, logs, userData })).toBe(
+      `${logs}/machine-host.log`,
+    );
+    expect(machineHostLogFile({ installed: false, logs, userData })).toBe(
+      `${userData}/logs/machine-host.log`,
+    );
   });
 });

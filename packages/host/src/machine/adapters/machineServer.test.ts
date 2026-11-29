@@ -1007,6 +1007,54 @@ describe('the machine host', () => {
   );
 
   it(
+    "takes ELECTRON_RUN_AS_NODE, which only started it on Electron's Node, from every CLI it runs",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const seen = join(own, 'seen');
+      // A Codex that writes what it saw of the variable, on every run (`--version`, `app-server`).
+      const codex = join(own, 'codex');
+      writeFileSync(
+        codex,
+        [
+          '#!/bin/sh',
+          `printf '%s\\t%s\\n' "\${ELECTRON_RUN_AS_NODE-unset}" "$*" >> '${seen}'`,
+          `[ "$*" = "--version" ] && echo 'codex-cli 0.172.10' && exit 0`,
+          'exit 1',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: codex,
+        configDir: join(machine.home(), '.codex-launch'),
+        extraArgs: [],
+      };
+      mkdirSync(harness.configDir, { recursive: true });
+      const started = await startMachine(stateDir, socketPath, 'none', {
+        ELECTRON_RUN_AS_NODE: '1',
+      });
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-launch',
+        cwd: folder('mh-codex-launch-'),
+        harness,
+      });
+      expect(opened.status).toBe(201);
+      const runs = readFileSync(seen, 'utf8')
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => line.split('\t'));
+      expect(runs).toContainEqual(['unset', '--version']);
+      expect(runs.filter(([variable]) => variable !== 'unset')).toEqual([]);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stops as on SIGTERM once its stdin ends, with --end-with-stdin (the pipe main holds, which closes as main ends)',
     async () => {
       const socketPath = join(folder('mh-'), 's', 'host.sock');
