@@ -101,8 +101,10 @@ Tests, their kits (`*.testkit.ts`) and `src/testing/` may also import
 `@consola/harness-testing` and the package's `devDependencies`.
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
-bundle never takes the server side: `@consola/agent-ui`'s build refuses any
-`@consola/harness-<name>/server…` import (`serverSdkGuard`).
+bundle never takes the server side: `@consola/agent-ui`'s build lets in only a
+harness's `client` and `settings` entries, and refuses every other entry and any
+path to one of its other files (`serverSdkGuard`). A new client entry joins its
+`HARNESS_CLIENT_ENTRIES`, and this package's `CLIENT_FILES`.
 
 ## Toolchain and checks
 

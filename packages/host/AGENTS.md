@@ -106,7 +106,10 @@ registers that have left the copy, `@consola/harness-opencode` and
 `packages/harness-pi/AGENTS.md`), Node code which the same rings may name,
 never `core`, each entry point by its own name (`@consola/harness-pi/server`;
 neither has a root), an entry named `testing` staying a test kit (below,
-`HARNESSES` in `boundary.test.ts`); and `@consola/harness-testing`
+`HARNESSES` in `boundary.test.ts`; `TEST_KITS` knows a harness's kit only by
+that name, so a fork that exports a kit under another name extends
+`TEST_KITS` in the same change, or the rings take it for Node code); and
+`@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
 tests), a test kit, which only `testing` and the tests may name, each entry
@@ -132,9 +135,10 @@ parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host'
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
 there, and OpenCode's and Pi's drivers from the harness packages forked out of
 it, `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
-`c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From the next issue of project 42 on,
-the port forks t3's packages into Consola's own and edits copied files as it
-forks them, and a change is no longer recorded file by file in
+`c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From
+the next issue of project 42 on, the port forks t3's packages into Consola's
+own and edits copied files as it forks them, and a change is no longer recorded
+file by file in
 `vendor/t3code/UPSTREAM.md`. Outside the port, until 42.56 (CON-224) removes the
 rule for good: never copy t3 code into `packages/host`, never edit a vendored
 file from here, and record a change to a vendored file in
@@ -811,7 +815,9 @@ The replay tests compose the same production orchestration through
 `layerForTests`, with one change: the host's guarded Claude driver whose
 adapter is t3's Claude replay adapter. Test kits (`@consola/harness-testing`, any `…/testing`
 entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
-`boundary.test.ts` refuses them anywhere else. Codex's app-server replay left the copy with its
+`boundary.test.ts` refuses them anywhere else. It knows a kit by those names alone
+(`TEST_KITS`): a package that exports one under another name (a harness's `fixtures` entry,
+say) must extend `TEST_KITS` in the same change. Codex's app-server replay left the copy with its
 package and is `@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
 (`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
 file here imports it, tests included.

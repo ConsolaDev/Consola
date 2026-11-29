@@ -26,7 +26,8 @@ const NODE_BUILTINS = 'node:*';
  * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
  * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
  * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
- * only.
+ * only. A kit is known by those names alone: a package that exports one under another name (a
+ * harness's `fixtures` entry, say) extends `matches`'s `TEST_KITS` case in the same change.
  * Codex's app-server replay was one too until it left the copy with its package: as
  * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */

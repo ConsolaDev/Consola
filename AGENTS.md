@@ -458,8 +458,8 @@ harnesses, `packages/harness-opencode` (`@consola/harness-opencode`) and `packag
 OpenCode's SDKs; its OpenCode Go read stays behind t3's usage access, which the host refuses
 every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK). Each imports no
 workspace package but `harness-core` and `conversation`, and its client side (`client`,
-`settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build refuses every
-harness's `server` entries. A fork keeps
+`settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
+entry of a harness package, and no path to its other files. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
