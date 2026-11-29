@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
+import { thirdPartyNotices } from './build/thirdPartyNotices';
 import { imageSourcePolicy } from './src/domain/contentSecurity';
 
 function commit(): string {
@@ -14,48 +13,6 @@ function commit(): string {
   } catch {
     return '';
   }
-}
-
-/** The workspace's packages, which the build bundles from their source or their own builds. */
-const PACKAGES = join(import.meta.dirname, '..', '..', 'packages');
-
-/** The folder under `packages/` a module of the bundle is in, or null for one outside it. */
-function packageFolderOf(id: string): string | null {
-  const inside = relative(PACKAGES, id.split('?')[0] ?? id);
-  if (inside.startsWith('..') || isAbsolute(inside)) return null;
-  return inside.split(sep)[0] || null;
-}
-
-/**
- * Ships the licence of every workspace package the build bundles that is not AGPL like this app,
- * as `notices/<package>/LICENSE`. The forks of t3's code the chat bundles
- * (`@consola/conversation`, `@consola/conversation-client`, `@consola/harness-core`) are MIT
- * under t3's notice, which goes with every copy of them, the page's included.
- */
-function workspaceNotices(): Plugin {
-  return {
-    name: 'consola:workspace-notices',
-    apply: 'build',
-    generateBundle() {
-      const folders = new Set<string>();
-      for (const id of this.getModuleIds()) {
-        const folder = packageFolderOf(id);
-        if (folder) folders.add(folder);
-      }
-      for (const folder of [...folders].sort()) {
-        const manifest = JSON.parse(
-          readFileSync(join(PACKAGES, folder, 'package.json'), 'utf8'),
-        ) as { name: string; license?: string };
-        const licence = join(PACKAGES, folder, 'LICENSE');
-        if (manifest.license?.startsWith('AGPL') || !existsSync(licence)) continue;
-        this.emitFile({
-          type: 'asset',
-          fileName: `notices/${manifest.name}/LICENSE`,
-          source: readFileSync(licence, 'utf8'),
-        });
-      }
-    },
-  };
 }
 
 /**
@@ -84,7 +41,7 @@ function imagePolicy(): Plugin {
 const COMMONJS_LINKED = ['@consola/factory-spec'];
 
 export default defineConfig({
-  plugins: [react(), imagePolicy(), workspaceNotices()],
+  plugins: [react(), imagePolicy(), thirdPartyNotices()],
   optimizeDeps: { include: COMMONJS_LINKED },
   build: {
     commonjsOptions: { include: [/packages\/factory-spec\//, /node_modules/] },
