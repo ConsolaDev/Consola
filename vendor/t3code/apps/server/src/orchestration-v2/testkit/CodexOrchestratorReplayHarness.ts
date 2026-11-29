@@ -2,8 +2,8 @@
 // `@consola/harness-codex/testing`, registered as the run's only adapter. The harness names no
 // orchestration, so its replay harness is assembled here, where the replay scenarios run.
 import type * as CodexReplay from "@consola/codex-protocol/replay";
-import { CodexAdapterV2 } from "@consola/harness-codex/server";
 import {
+  CODEX_DRIVER_KIND,
   type CodexOrchestratorReplayHarnessError,
   decodeCodexReplayTranscript,
   makeReplayDriver,
@@ -30,7 +30,7 @@ export const CodexOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarness
   CodexReplay.CodexAppServerReplayTranscript,
   CodexOrchestratorReplayHarnessError
 > = {
-  driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+  driver: CODEX_DRIVER_KIND,
   decodeTranscript: decodeCodexReplayTranscript,
   makeProviderAdapterRegistryLayer: (
     transcript,

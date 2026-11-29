@@ -20,7 +20,7 @@ describe("providerCompatibility", () => {
   });
 
   it("takes the remote manifest's policy where it has one", () => {
-    const bundled = BUNDLED_MODEL_MANIFEST.compatibility.find((policy) => policy.driver === CODEX);
+    const bundled = BUNDLED_MODEL_MANIFEST.compatibility?.find((policy) => policy.driver === CODEX);
     assert.isDefined(bundled);
     const remote = {
       ...BUNDLED_MODEL_MANIFEST,
