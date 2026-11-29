@@ -62,6 +62,11 @@ const LOCALHOST_RESOLVES = await lookup("probe.sessions.localhost").then(
   ({ address }) => address === "127.0.0.1" || address === "::1",
   () => false,
 );
+if (!LOCALHOST_RESOLVES) {
+  process.stderr.write(
+    "Skipped the conversation through the session gateway: *.localhost does not resolve to loopback here.\n",
+  );
+}
 
 /** The gateway's settings, as its `.env` names them, for the test API and the cell's public key. */
 const gatewayEnvironment = (apiUrl: string, publicKey: KeyObject) => ({
