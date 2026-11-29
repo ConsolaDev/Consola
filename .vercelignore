@@ -6,6 +6,9 @@
 !.vercelignore
 !tools
 !tools/vercel-ignore.mjs
+# The guard every browser build runs (apps/website/vite.config.mjs): no closed-source agent SDK in
+# the site's bundle.
+!tools/closed-source-sdks.mjs
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml

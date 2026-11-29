@@ -137,7 +137,9 @@ describe('refusedImport and refusedFile', () => {
   it('refuse the SDKs, the programs and the copy of t3, subpaths included', () => {
     for (const source of [
       '@anthropic-ai/claude-agent-sdk/sdk.mjs',
+      '@anthropic-ai/claude-agent-sdk/browser',
       '@cursor/sdk',
+      '@cursor/sdk-darwin-arm64',
       '@consola/orchestration',
       '@consola/runner/bin',
       '@consola/agent-ui',
@@ -151,6 +153,8 @@ describe('refusedImport and refusedFile', () => {
     expect(refusedFile('/r/vendor/t3code/packages/shared/src/x.ts')).toBe(true);
     expect(refusedFile('/r/packages/orchestration/src/serverSettings.ts')).toBe(true);
     expect(refusedFile('/r/packages/host/src/testing/replay.ts')).toBe(true);
+    expect(refusedFile('/r/node_modules/@cursor/sdk-darwin-arm64/index.js')).toBe(true);
+    expect(refusedFile('/r/packages/runner/src/bin.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/client.ts')).toBe(false);
   });
 });
