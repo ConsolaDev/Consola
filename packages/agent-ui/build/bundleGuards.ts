@@ -9,9 +9,9 @@
  *   way: a browser reads only harness-core's contract side (its root, `client`, `modelShortName`
  *   and `shared/` entry points) and each other harness's client entry points
  *   (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`), which their boundary tests hold to doing
- *   no I/O. Any other entry is a harness's Node side (`server…`, the `testing` of OpenCode, Muse
- *   Code and Cursor, and every entry of `@consola/harness-testing`, the test kit), which may
- *   import Node's builtins and its SDK, and is refused by name. It also refuses a
+ *   no I/O. Any other entry is a harness's Node side (`server…`, the `testing` of OpenCode, the
+ *   ACP harnesses, Muse Code and Cursor, and every entry of `@consola/harness-testing`, the test
+ *   kit), which may import Node's builtins and its SDK, and is refused by name. It also refuses a
  *   module the build resolved to a harness's file that none of those is or reaches
  *   (`refusedHarnessFile`, `clientFilesIn`), however it was reached: a relative or absolute path,
  *   or an alias.
@@ -23,8 +23,8 @@
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
  *   them, `@consola/conversation`, `@consola/harness-core` and the harnesses' client sides,
- *   `@consola/harness-opencode`, `@consola/harness-pi`, `@consola/harness-muse` and
- *   `@consola/harness-cursor`, included), t3code's
+ *   `@consola/harness-acp-registry`, `-fx`, `-grok`, `-kiro`, `-opencode`, `-pi`, `-muse` and
+ *   `-cursor`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,
@@ -51,9 +51,9 @@ const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\
 /**
  * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
  * (`@consola/conversation`, `@consola/harness-core`, `@consola/harness-opencode`,
- * `@consola/harness-pi`, `@consola/harness-muse`, `@consola/harness-cursor`), which a build
- * reaches by their real path, not through a `node_modules`: so a harness's files are found there
- * (`refusedHarnessFile`).
+ * `@consola/harness-pi`, the ACP harnesses, `@consola/harness-muse` and
+ * `@consola/harness-cursor`), which a build reaches by their real path, not through a
+ * `node_modules`: so a harness's files are found there (`refusedHarnessFile`).
  */
 const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));

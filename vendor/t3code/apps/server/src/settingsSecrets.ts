@@ -18,10 +18,10 @@ import {
 } from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
+import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { cursorClient } from "@consola/harness-cursor/client";
-import { grokClient } from "@t3tools/provider-grok/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
+import { grokClient } from "@consola/harness-grok/client";
+import { kiroClient } from "@consola/harness-kiro/client";
 import { openCodeClient } from "@consola/harness-opencode/client";
 import { museClient } from "@consola/harness-muse/client";
 import { piClient } from "@consola/harness-pi/client";

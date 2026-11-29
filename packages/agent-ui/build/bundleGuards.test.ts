@@ -261,6 +261,8 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-opencode/settings',
       '@consola/harness-pi/client',
       '@consola/harness-pi/settings',
+      '@consola/harness-grok/client',
+      '@consola/harness-acp-registry/settings',
       '@consola/conversation/mcpApp',
       'effect/Schema',
     ]) {
@@ -275,6 +277,10 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-opencode/server/v2/OpenCode2Client',
       '@consola/harness-pi/server',
       '@consola/harness-pi/src/client.ts',
+      '@consola/harness-grok/server/usage',
+      '@consola/harness-kiro/testing',
+      '@consola/harness-acp-registry/server/AcpRegistrySupport',
+      '@consola/harness-acp/server/adapter',
       '@consola/harness-testing/replayWorkspace',
       '@consola/harness-testing/gitRepositoryEnv',
       // The test kit has no client side: a client-named entry of it would be Node code too.
@@ -295,6 +301,8 @@ describe('serverSdkGuard, in the package build', () => {
       `${at('harness-opencode', 'settings.ts')}?v=1`,
       at('harness-pi', 'client.ts'),
       at('harness-pi', 'settings.ts'),
+      at('harness-fx', 'client.ts'),
+      at('harness-acp-registry', 'settings.ts'),
       // Cursor's client re-exports its usage windows, a file of their own.
       at('harness-cursor', 'client.ts'),
       at('harness-cursor', 'usageWindows.ts'),
@@ -314,6 +322,9 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-opencode', 'testing.ts'),
       at('harness-opencode', 'server', 'v2', 'adapter.ts'),
       at('harness-pi', 'server', 'usage.ts'),
+      at('harness-grok', 'server', 'xaiAcpExtension.ts'),
+      at('harness-kiro', 'testing.ts'),
+      at('harness-acp', 'server', 'adapter.ts'),
       at('harness-cursor', 'server', 'sdk.ts'),
       at('harness-cursor', 'server', 'usageLimits.ts'),
       at('harness-cursor', 'server.ts'),
