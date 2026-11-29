@@ -109,7 +109,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
   connects with `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `session/bin.test.ts` starts with
   node), `replayMachine.ts` (the machine host's command over a replay, which
-  `machine/adapters/machineServer.test.ts` starts with node),
+  `machine/adapters/machineServer.test.ts` starts with node; with
+  `CONSOLA_TEST_OUTBOUND_FILE=<file>` it appends every frame the replay's
+  adapter sends the SDK to that file, a JSON line each),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
@@ -856,7 +858,10 @@ and one naming an id the host never stored, refused, and
 with a raw client of the upload (`testing/t3Client.ts`'
 `connectMachineUploads`, none of the client's checks): an image in two chunks,
 refused on another session's socket and in another session's message, a
-message naming it twice refused, and one naming it once reaching the thread.
+message naming it twice refused, and one naming it once reaching the thread,
+with Claude's harness reading the stored file into its prompt (an image block
+of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
+failure but the replay's own at that prompt frame.
 
 ### The host never starts a CLI in full access
 

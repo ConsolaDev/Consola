@@ -118,6 +118,8 @@ export const replayClaudeDriver = (
  */
 export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
+  /** Sees every frame each instance's adapter sends the SDK (the replay's `onOutbound`). */
+  onOutbound?: (frame: unknown) => void,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -144,6 +146,7 @@ export const replayClaudeDriverPerInstance = (
           return replayTitleOn(input.instanceId, count);
         },
         undefined,
+        onOutbound,
       ),
   };
 };
@@ -153,14 +156,15 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   transcript: ReplayTranscript,
   titled: (request: ThreadTitleGenerationInput) => string,
   mcp: ClaudeReplayMcp | undefined,
+  onOutbound?: (frame: unknown) => void,
 ) {
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
   // the app's calls find it running.
-  const adapter = yield* ClaudeReplayHarness.makeAdapter(
-    transcript,
-    mcp === undefined ? undefined : { mcp, holdOpen: true },
-  ).pipe(Effect.orDie);
+  const adapter = yield* ClaudeReplayHarness.makeAdapter(transcript, {
+    ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
+    ...(onOutbound === undefined ? {} : { onOutbound }),
+  }).pipe(Effect.orDie);
   return {
     ...instance,
     snapshot: {

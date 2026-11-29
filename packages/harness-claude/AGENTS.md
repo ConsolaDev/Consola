@@ -107,7 +107,10 @@ itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
 status, resource reads, tool calls and permission rules), and `holdOpen`
 keeps the CLI's session open after the recording's last frame, as a live CLI
 waits, so an app's calls find it running (`@consola/host`'s
-`testing/mcpAppReplay.ts`).
+`testing/mcpAppReplay.ts`). `onOutbound` sees every frame the adapter sends
+the SDK before it is checked against the recording, so a test reads a prompt
+that is not the recording's (`@consola/host`'s machine-host test finds an
+uploaded image's block in it).
 
 ### The Claude Agent SDK
 

@@ -77,12 +77,17 @@ const offlineState = (): string => {
 type Started = { readonly child: ChildProcess; readonly stderr: () => string };
 
 /** Starts the machine host and waits for its ready line, which names the socket. */
-const startMachine = (stateDir: string, socketPath: string, fixture = 'simple') =>
+const startMachine = (
+  stateDir: string,
+  socketPath: string,
+  fixture = 'simple',
+  env: Record<string, string> = {},
+) =>
   new Promise<Started>((resolve, reject) => {
     const child = spawn(
       process.execPath,
       [REPLAY_MACHINE, fixture, 'full-access', '--state-dir', stateDir, '--socket', socketPath],
-      { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+      { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let stdout = '';
     let stderr = '';
@@ -483,7 +488,12 @@ describe('the machine host', () => {
       const [spec, other] = specs;
       if (spec === undefined || other === undefined) throw new Error('two sessions expected');
 
-      const started = await startMachine(stateDir, socketPath);
+      // Every frame the replay's adapter sends the SDK, so the test reads the prompt it built.
+      const outbound = join(folder('mh-frames-'), 'outbound.jsonl');
+      writeFileSync(outbound, '');
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_OUTBOUND_FILE: outbound,
+      });
       for (const { sessionId } of specs) {
         const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
           sessionId,
@@ -574,14 +584,36 @@ describe('the machine host', () => {
       );
       const sent = projection.turnItems.find((item) => item.type === 'user_message');
       expect(sent?.type === 'user_message' && sent.attachments).toEqual([uploaded]);
-      // The replay's script is the fixture's own message, without an image, so the turn stops at
-      // its first frame and the replay says, as the host stops, that the rest went unread (exit
-      // 1): that, and nothing else, is what ends the run.
-      expect(await stopMachine(started)).toBe(1);
-      const said = started.stderr().trim().split('\n');
-      expect(said.at(-1)).toMatch(
-        /^consola-machine-host: Claude Agent SDK replay ended with \d+ unconsumed entries in scenario simple\.$/,
+      // Claude's harness read the stored file into its prompt: an image block of its bytes.
+      const imageData = Buffer.from(bytes).toString('base64');
+      const promptWithImage = () =>
+        readFileSync(outbound, 'utf8')
+          .split('\n')
+          .some((line) => line.includes('"type":"image"') && line.includes(imageData));
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          for (let waited = 0; !promptWithImage() && waited < 30_000; waited += 100) {
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
       );
+      expect(promptWithImage()).toBe(true);
+      // The replay's script is the fixture's own message, without an image, so the turn stops at
+      // that prompt frame (cursor 1, the one read above), and the host exits 1 saying so as it
+      // stops. That is the only failure the host reports: a harness that could not read the
+      // stored file would fail before any prompt frame, and say so.
+      expect(await stopMachine(started)).toBe(1);
+      const failures = started
+        .stderr()
+        .split('\n')
+        .filter(
+          (line) =>
+            line.startsWith('consola-machine-host:') &&
+            !line.startsWith('consola-machine-host: warning:'),
+        );
+      expect(failures).toEqual([
+        'consola-machine-host: Outbound Claude Agent SDK frame did not match replay cursor 1 in scenario simple.',
+      ]);
     },
     TEST_TIMEOUT_MS,
   );
