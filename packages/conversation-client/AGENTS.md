@@ -21,6 +21,10 @@ with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
+`@consola/cloud-session-e2e` drives a cloud session end to end through it as a
+page does (the built cloud app's pass and record routes, the session gateway, a
+runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
+here runs that test too.
 
 It is a fork of the thread path of t3code's `client-runtime`, out of the last
 copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder"), by
