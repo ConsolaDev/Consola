@@ -27,6 +27,7 @@
       "!packages/acp-protocol",
       "!packages/codex-protocol",
       "!packages/conversation",
+      "!packages/harness-acp",
       "!packages/harness-claude",
       "!packages/harness-core",
       "!packages/harness-testing",

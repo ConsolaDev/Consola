@@ -81,8 +81,10 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
 harness builds on, forked out of t3's copy), `packages/harness-testing`
 (`@consola/harness-testing`, MIT, what harness tests run against, forked out of
-t3's copy, for tests only), `packages/harness-claude` (`@consola/harness-claude`,
-MIT, Claude as a harness, forked out of t3's lifted server), `packages/runner` (`@consola/runner`, AGPL, a
+t3's copy, for tests only), `packages/harness-acp` (`@consola/harness-acp`, MIT,
+the shared adapter the ACP harnesses are built on, forked out of t3's copy),
+`packages/harness-claude` (`@consola/harness-claude`, MIT, Claude as a harness,
+forked out of t3's lifted server), `packages/runner` (`@consola/runner`, AGPL, a
 workspace's runner, which starts every cloud session's sandbox), `packages/host`
 (`@consola/host`, AGPL),
 `packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
@@ -283,8 +285,10 @@ cookie, since its state is signed for the workspace, the factory and the
 person, and Slack's events (`POST /api/slack/events/{factoryId}`) are signed
 with the app's signing secret and sit outside the origin check. The secrets
 the app keeps for a connection (a Slack app's client and signing secrets and
-bot token) are sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
-`company/adapters/sealing` alone; without the key Slack is off.
+bot token, and an MCP connection's API key) are sealed with AES-256-GCM under
+`CONNECTION_SECRETS_KEY`, by `company/adapters/sealing` alone; without the
+key Slack and MCP connections are off, and rotating it makes every MCP
+connection read `needs_reconnect` until its key is entered again.
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 
@@ -451,7 +455,12 @@ their gates and checkout, fake CLIs, a provider host for tests) and the fixture 
 test takes from it rather than from `shared` (`gitRepositoryEnv`, `symlinks`), importing no
 workspace package but `harness-core` and `conversation` (its `boundary.test.ts`). It is for tests
 only: no package lists it outside `devDependencies`, by name, alias or path
-(`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). And
+(`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). And `packages/harness-acp`
+(`@consola/harness-acp`, MIT, t3's `LICENSE`), the shared adapter the Agent Client Protocol
+harnesses are built on (42.7): t3's `provider-acp` (the ACP session runtime, the adapter over
+harness-core's contract, the client's file, terminal and permission policy, the MCP-over-ACP
+bridge), which Grok, Kiro, FX, the ACP registry and Antigravity build on, importing no workspace
+package but `harness-core`, `conversation` and `acp-protocol` (its `boundary.test.ts`). And
 `packages/harness-claude` (`@consola/harness-claude`, MIT, t3's `LICENSE`), Claude as a harness
 (42.11): t3's Claude adapter and driver over the Claude Agent SDK, pulled out of the lifted
 server, its reach into the server turned into `harness-core`'s port and helpers, with a
@@ -493,7 +502,8 @@ service keys to start with its package name (effect-tsgo's `deterministicKeys`).
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
-`conversation`, `harness-core`, `harness-testing` and `harness-claude` (above), the forks so far are the two
+`conversation`, `harness-core`, `harness-testing`, `harness-acp` and `harness-claude` (above), the
+forks so far are the two
 generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's

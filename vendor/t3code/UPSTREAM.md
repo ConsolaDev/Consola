@@ -181,6 +181,49 @@ lines and that dependency, is the one edit this fork made to what stays here.
   matches nothing now; the package's own copy of `tsconfig.effect.json` names
   its files (`src/**/*`) in that place.
 
+### The shared ACP adapter: `@consola/harness-acp` (42.7, CON-175)
+
+`provider-acp` left this folder whole, its 21 files, for `packages/harness-acp`
+(`@consola/harness-acp`, `packages/harness-acp/AGENTS.md`), MIT with t3's
+`LICENSE`: `package.json` and the 19 under `src/server/` (ten source files and
+nine tests) by `git mv`, so their history follows, and `tsconfig.json`
+replaced by the package's own (it extends the `tsconfig.base.json` here and a
+copy of `tsconfig.effect.json`). `shared`'s `mcpResponsePayloads.ts`, which
+only its MCP-over-ACP bridge read, went with it (`git mv`, with its test).
+Every importer here imports it as `@consola/harness-acp/server/<file>` and
+depends on it (`"@consola/harness-acp": "workspace:*"`, in place of
+`"@t3tools/provider-acp"`): `provider-acp-registry`, `provider-fx`,
+`provider-grok` and `provider-kiro`, and the lifted server's Antigravity files
+(`orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
+`provider/Drivers/AntigravityDriver.ts`, `provider/AntigravityAuth.ts`,
+`provider/AntigravityProvider.ts`, `provider/antigravityAuthSupport.ts`,
+`provider/acp/AntigravityAcpSupport.ts`, `AntigravityChildWork.ts` and
+`AntigravityProtocol.ts`, `textGeneration/AntigravityTextGeneration.ts`), with
+`mcp/delegatedTaskModes.ts`. The fork made three edits to what stays here:
+that rename, in those import lines and that dependency; `shared`'s `exports`
+no longer lists `./mcpResponsePayloads`; and `process/providerProcesses.ts`,
+which read the session runtime's POSIX process tree reader
+(`makePosixProcessTreeController`, `posixProcessIsZombie`), imports it from
+`@consola/harness-core/server/posixProcessTree` instead, where it now lives
+(below), and no longer imports the package.
+
+- It imports `@consola/harness-core`, `@consola/conversation` and
+  `@consola/acp-protocol` alone among workspace packages: no `contracts`, no
+  `shared`.
+- Its one Effect key, the session runtime's, is
+  `@consola/harness-acp/server/AcpSessionRuntime` (t3's
+  `@t3tools/provider-acp/server/AcpSessionRuntime`); every file here that
+  reads the service imports it from there.
+- The POSIX process tree reader went from its `server/AcpSessionRuntime.ts`
+  to `@consola/harness-core/server/posixProcessTree` (`PosixProcessIdentity`,
+  `PosixProcessTreeController`, `posixProcessIsZombie`,
+  `makePosixProcessTreeController`): `providerProcesses.ts`, which Claude's
+  adapter and the adapters' shared infrastructure read, uses it too, and a
+  harness that is not ACP never imports `harness-acp`.
+- Its tests ran under the root `vite.config.ts` here
+  (`--config ../../vite.config.ts`); they now run under the package's own,
+  which keeps that file's test settings.
+
 ### Claude as a harness: `@consola/harness-claude` (42.11, CON-179)
 
 Claude left the lifted server for `packages/harness-claude` (`@consola/harness-claude`,
@@ -232,8 +275,8 @@ re-exported it, `packages/provider-claude` (its six files), is gone. Every Claud
   toolkits, a todo list projected from task-tool frames).
 - So 48 of the 912 lifted files have left `apps/server` (43 for harness-claude, 5 for
   harness-core), 864 remain, and the two files of Consola's above joined them. Two entry
-  packages remain, `provider-codex` and `server-orchestration`. The 27 copied packages still
-  here hold 1,329 files. `t3`'s test run is 37 files (15 of Claude's 16 test files left, one joined).
+  packages remain, `provider-codex` and `server-orchestration`. The 26 copied packages still
+  here hold 1,306 files. `t3`'s test run is 37 files (15 of Claude's 16 test files left, one joined).
 - `client-runtime`'s `providerClients.ts` takes Claude's entry from `@consola/harness-claude/client`
   (`claudeClient`), and its `state/contextWindow.ts`, like `agent-ui`'s
   `MessagesTimeline.logic.ts`, takes the compaction words from there.
@@ -256,7 +299,7 @@ Asked for:
 | `@t3tools/client-runtime` | `packages/client-runtime` |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
-| `@t3tools/provider-acp` | `packages/provider-acp` |
+| `@t3tools/provider-acp` | `packages/provider-acp` (forked out, above) |
 | `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
 | `@t3tools/provider-opencode` | `packages/provider-opencode` |
 | `@t3tools/provider-pi` | `packages/provider-pi` |
@@ -288,10 +331,10 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
-and `provider-testing`), 27 of them are still here, holding 1,329 files now that the wire's
-and the harnesses' have left `contracts` and `shared` too (Claude's `claudeCompaction.ts` the
-last, with `harness-claude`).
+set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
+`provider-testing` and `provider-acp`), 26 of them are still here, holding 1,306 files now
+that the wire's and the harnesses' have left `contracts` and `shared` too (Claude's
+`claudeCompaction.ts` the last, with `harness-claude`).
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -303,7 +346,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 30 of them still here.
+are already here. 34 copied packages in all, 29 of them still here.
 
 ## Copied root files
 
@@ -430,8 +473,9 @@ the name `t3` those files pass the Effect checks unchanged here too.
 What each entry reaches matters to anything that bundles it. `./server` reaches
 67 lifted files and, among native or vendor code, the Claude Agent SDK,
 `ffi-rs` (through `src/policy/ManagedPolicy.ts`), the `client` subpaths of the
-other providers, `provider-acp`'s `server/AcpSessionRuntime` and the
-source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
+other providers, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7,
+`@consola/harness-core`'s `server/posixProcessTree` in its place, so no
+`harness-acp`) and the source-control packages' `server/driver` subpaths, so not the Cursor SDK. `./testing` reaches
 the whole Claude closure below, `@t3tools/provider-cursor/server` (and with it
 `@cursor/sdk`) included, and is for tests only. The table under `server-orchestration`, "What each entry
 reaches", lists every entry of the three entry packages.
@@ -541,7 +585,7 @@ walked again for the last copy (the same walker gives `d51d8c47`'s counts,
 
 | Package | Entry | Reaches `@cursor/sdk`? | Through |
 |---|---|---|---|
-| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` and the source-control `server/driver` subpaths |
+| `provider-claude` | `./server` (427 files) | no | the Claude Agent SDK, `ffi-rs`, the other providers' `client` subpaths, `provider-acp`'s `server/AcpSessionRuntime` (since 42.7, `@consola/harness-core`'s `server/posixProcessTree` in its place) and the source-control `server/driver` subpaths |
 | `provider-claude` | `./settings` (84) | no | |
 | `provider-claude` | `./testing` (1,029) | yes | `ClaudeAdapterV2.testkit.ts` → `testkit/ProviderReplayHarness.ts` → `workspace/restoreMissingWorktree.ts` → `terminal/Manager.ts` → `provider/ProviderInstanceRegistryHydration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts` → `@t3tools/provider-cursor/server/CursorAgentSdk` (and `CursorAgentSdkProcessRunner`, `CursorSdk`); also `provider/builtInDrivers.ts` → `provider-cursor/server` |
 | `provider-codex` | `./server` (618) | no | `ffi-rs`, the `client` and `server/driver` subpaths of other providers |

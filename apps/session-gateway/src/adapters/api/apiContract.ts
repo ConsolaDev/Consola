@@ -4619,6 +4619,810 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The workspace’s MCP connections
+         * @description Every member sees what is connected: the workspace’s connections, and the connections of the factories they see, with only the grants to factories they see. No answer holds a key.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connections. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnections"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Connect an MCP server
+         * @description Seals the key, saves the connection and its grants and, when a relay is configured, has it read the server’s tools. A server the relay cannot read is kept, its health saying why; with no relay, or one that does not answer, it stays `unchecked`. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpConnectionDraft"];
+                };
+            };
+            responses: {
+                /** @description The connection, added. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description A field is not acceptable (`invalid_connection`, each named). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMcpConnection"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "name_taken";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an MCP connection
+         * @description Forgets the connection, its key and its grants. Only an owner or admin may.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Change an MCP connection
+         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Only an owner or admin may.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpConnectionChange"];
+                };
+            };
+            responses: {
+                /** @description The connection, changed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description A field is not acceptable (`invalid_connection`, each named). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMcpConnection"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set which factories may use an MCP connection
+         * @description Replaces the grants as a whole. Only an owner or admin may.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpGrantsChange"];
+                };
+            };
+            responses: {
+                /** @description The connection, with its grants now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no such connection (`connection_not_found`), or a factory named is not one the caller sees (`factory_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an MCP connection
+         * @description Has the relay read the server’s tools again with the connection’s key, and saves what it read, or the health that says why it could not. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connection, as the check left it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description No relay is configured (`relay_not_configured`), the relay did not answer and nothing changed (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` to open the key with (`connections_not_configured`). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_not_configured";
+                        } | {
+                            /** @enum {string} */
+                            error: "relay_unavailable";
+                        } | {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/factories/{factoryId}/mcp-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A factory’s MCP connections
+         * @description The connections the factory may use (its own, and the workspace’s granted to it), and, for each agent of its latest files, the servers it names and what keeps it from them. Any member who sees the factory may read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    factoryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The factory’s connections and agents. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FactoryMcpConnections"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sessions/{sessionId}/route": {
         parameters: {
             query?: never;
@@ -5449,7 +6253,7 @@ export interface components {
              * @description A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).
              * @enum {string|null}
              */
-            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | null;
+            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | null;
             /** @description The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded. */
             runnerId: string | null;
             /** @description When it was started, in epoch seconds. */
@@ -5759,6 +6563,174 @@ export interface components {
              * @enum {string}
              */
             result: "accepted" | "duplicate" | "ignored";
+        };
+        /** @description The workspace’s connections as the caller sees them. */
+        McpConnections: {
+            /** @description Whether the person may add, change, grant, check and remove: an owner or admin. */
+            canManage: boolean;
+            /** @description Whether a relay is configured on this server, so a connection can be checked. */
+            relayConfigured: boolean;
+            connections: components["schemas"]["McpConnection"][];
+        };
+        /** @description A connected MCP server. Never its key: no answer holds one. */
+        McpConnection: {
+            connectionId: string;
+            /** @description The name agents’ files use for the server. */
+            name: string;
+            displayName: string;
+            url: string;
+            /** @description The header the key travels in, lowercase. */
+            header: string;
+            /** @enum {string} */
+            scheme: "bearer" | "raw";
+            owner: components["schemas"]["McpOwner"];
+            /** @enum {string} */
+            health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description What the last check read, or null before any check read tools. */
+            tools: {
+                names: {
+                    name: string;
+                    readOnly: boolean;
+                }[];
+                /** Format: date-time */
+                checkedAt: string;
+                /** @description The relay has since seen the server list other tools than these. */
+                changed: boolean;
+            } | null;
+            /** @description The factories it is granted to that the caller sees. */
+            grants: components["schemas"]["McpGrant"][];
+        };
+        /** @description Whom a connection belongs to: the whole workspace, or one factory. */
+        McpOwner: {
+            /** @enum {string} */
+            kind: "workspace";
+        } | {
+            /** @enum {string} */
+            kind: "factory";
+            factoryId: string;
+        };
+        /** @description A factory that may use a connection, and how. */
+        McpGrant: {
+            factoryId: string;
+            /**
+             * @description `read`: only the tools that read; `write`: every tool the server lists.
+             * @enum {string}
+             */
+            access: "read" | "write";
+        };
+        InvalidMcpConnection: {
+            /** @enum {string} */
+            error: "invalid_connection";
+            problems: components["schemas"]["McpDraftProblem"][];
+        };
+        /** @description What is wrong with one field of a connection. */
+        McpDraftProblem: {
+            /** @enum {string} */
+            field: "name" | "displayName" | "url" | "header" | "apiKey";
+            message: string;
+        };
+        /** @description A server to connect. `name` is what agents’ files call it (a lowercase name of at most 64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key is sealed before it is stored and never answered. */
+        McpConnectionDraft: {
+            name: string;
+            displayName: string;
+            url: string;
+            header?: string;
+            /** @enum {string} */
+            scheme?: "bearer" | "raw";
+            apiKey: string;
+            /**
+             * @default {
+             *       "kind": "workspace"
+             *     }
+             */
+            owner: {
+                /** @enum {string} */
+                kind: "workspace";
+            } | {
+                /** @enum {string} */
+                kind: "factory";
+                factoryId: string;
+            };
+            /** @default [] */
+            grants: {
+                factoryId: string;
+                /** @enum {string} */
+                access: "read" | "write";
+            }[];
+        };
+        /** @description What to change. The `name` and the owner stay. Naming the address, header, scheme or a new key checks the connection again. */
+        McpConnectionChange: {
+            displayName?: string;
+            url?: string;
+            header?: string;
+            /** @enum {string} */
+            scheme?: "bearer" | "raw";
+            /** @description A new key. Left out or empty, the key it has is kept. */
+            apiKey?: string;
+        };
+        /** @description The factories that may use the connection, as a whole. A factory’s own connection keeps its one grant, for its factory. */
+        McpGrantsChange: {
+            grants: {
+                factoryId: string;
+                /** @enum {string} */
+                access: "read" | "write";
+            }[];
+        };
+        /** @description The Connections section of a factory’s page. */
+        FactoryMcpConnections: {
+            canManage: boolean;
+            connections: components["schemas"]["McpFactoryConnection"][];
+            agents: components["schemas"]["McpAgentServers"][];
+        };
+        /** @description A connection a factory may use, with the access its grant gives and whether the factory’s own connection of the same name shadows it. */
+        McpFactoryConnection: {
+            connectionId: string;
+            /** @description The name agents’ files use for the server. */
+            name: string;
+            displayName: string;
+            url: string;
+            /** @description The header the key travels in, lowercase. */
+            header: string;
+            /** @enum {string} */
+            scheme: "bearer" | "raw";
+            owner: components["schemas"]["McpOwner"];
+            /** @enum {string} */
+            health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description What the last check read, or null before any check read tools. */
+            tools: {
+                names: {
+                    name: string;
+                    readOnly: boolean;
+                }[];
+                /** Format: date-time */
+                checkedAt: string;
+                /** @description The relay has since seen the server list other tools than these. */
+                changed: boolean;
+            } | null;
+            /** @description The factories it is granted to that the caller sees. */
+            grants: components["schemas"]["McpGrant"][];
+            /** @enum {string} */
+            access: "read" | "write";
+            /** @description True for a workspace connection whose name the factory’s own connection also uses: agents use the own one, so this one is listed but not used. */
+            shadowed: boolean;
+        };
+        /** @description An agent of the factory’s latest files, the servers it names and what stops them. */
+        McpAgentServers: {
+            agent: string;
+            servers: {
+                name: string;
+                /** @description The connection it resolves to, or null when it does not (see `problems`). */
+                connectionId: string | null;
+                tools: string[];
+            }[];
+            problems: components["schemas"]["McpServerProblem"][];
+        };
+        /** @description What keeps an agent from a server it names. */
+        McpServerProblem: {
+            server: string | null;
+            /** @enum {string} */
+            code: "not_connected" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools" | "not_in_cloud_runs_yet";
+            message: string;
         };
         /** @description Where the gateway forwards a running session's traffic. */
         GatewayRoute: {

@@ -1,6 +1,8 @@
 {
-  "name": "@t3tools/provider-acp",
+  "name": "@consola/harness-acp",
+  "version": "0.0.0",
   "private": true,
+  "description": "The shared adapter the Agent Client Protocol harnesses are built on (Grok, Kiro, FX, the ACP registry and Antigravity): the ACP session runtime, the adapter over harness-core's contract, the client's file, terminal and permission policy, the MCP-over-ACP bridge, the runtime model, session config options and native logging. A fork of t3code's provider-acp.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -47,21 +49,21 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "test": "vp test run"
   },
   "dependencies": {
+    "@consola/acp-protocol": "workspace:*",
     "@consola/conversation": "workspace:*",
     "@consola/harness-core": "workspace:*",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
     "diff": "8.0.3",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@consola/acp-protocol": "workspace:*",
+    "@consola/harness-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   }
 }

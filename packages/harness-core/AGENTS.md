@@ -57,9 +57,12 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   usage, and `shared`'s Node helpers harnesses share: `HostProcess.ts`,
   `shell.ts`, `AgentScope.ts` (the agent process scope the orchestration hands
   each adapter), `nodeRuntime.ts`, `atomicWrite.ts` with `symlink.ts`,
-  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`, and
-  the server's files a harness and the server share (below, "From t3's
-  server"). Each file is an entry point of its own:
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`;
+  from `provider-acp`, `posixProcessTree.ts`, a Linux process tree read from
+  `/proc` (who a process is, its children, a signal to one), which the ACP
+  session runtime and the lifted server's record of the CLI processes it
+  spawns both read; and the server's files a harness and the server share
+  (below, "From t3's server"). Each file is an entry point of its own:
   `@consola/harness-core/server/<file>`, as `@t3tools/provider-core/server/<file>`
   was.
 
@@ -165,11 +168,23 @@ stay until 42.51 (CON-219).
   - left in `shared`, each for the one harness that uses it to take:
     `claudeCompaction` (taken by `harness-claude`, 42.11, for its `client`
     entry), `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Codex's), `mcpResponsePayloads`
-    (ACP's), `orchestrationTiming` (Muse's), `usageLimits`'
-    `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits `testing/symlinks`
-    and `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
-    CON-174).
+    `providerAuthReturnUrl` (Codex's), `orchestrationTiming` (Muse's),
+    `usageLimits`' `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits
+    `testing/symlinks` and `testing/gitRepositoryEnv`, which are
+    `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went to
+    `harness-acp` (42.7, CON-175).
+- **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
+  `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
+  `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
+  `posixProcessIsZombie`, the Linux `/proc` reader), with its types renamed
+  `PosixProcessIdentity` and `PosixProcessTreeController` (t3's began with
+  `Acp`) and its refusal of a platform its own error,
+  `PosixProcessTreeUnsupportedError` (t3's was the ACP runtime's
+  `AcpProcessGroupTerminationError`, which `harness-acp` still throws). Two
+  read it: `harness-acp`'s session runtime and the lifted server's
+  `process/providerProcesses.ts`, which the adapters' shared infrastructure
+  reads and which provides `ProviderProcesses` (below) to Claude's adapter.
+  `posixProcessTree.test.ts` is new.
 - **From t3's server** (`vendor/t3code/apps/server/src`), with
   `harness-claude` (42.11, CON-179): the server's files Claude's adapter read
   that the server, or another harness, reads too. Whole (`git mv`):
@@ -229,9 +244,11 @@ In project 42's order, `harness-testing` (42.6, CON-174,
 `packages/harness-testing/AGENTS.md`) came first among the harness packages: it
 imports this package and the wire alone, and its `TestProviderHost` holds
 `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
-others). Next are `harness-acp` (42.7, CON-175) and the other harnesses
-(CON-176 to CON-181), each importing only this package, `conversation` and its
-protocol, whose tests run on `harness-testing`. A harness's `client` subpath
+others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
+the shared adapter the ACP harnesses build on, importing only this package,
+`conversation` and `acp-protocol`. Next are the other harnesses (CON-176 to
+CON-181), each importing only this package, `conversation`, its protocol and,
+for the ACP ones, `harness-acp`, whose tests run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
 that reaches into t3's server turns that reach into a port here that the host
 fills ("What a harness asks of its host"): `harness-claude` (42.11,

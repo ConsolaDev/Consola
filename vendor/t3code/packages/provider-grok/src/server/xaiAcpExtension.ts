@@ -9,8 +9,8 @@ import * as Schema from "effect/Schema";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
-import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
+import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
 
 export const xAiRateLimitedErrorCode = -32003;
 const completedXAiPromptIdLimit = 128;
