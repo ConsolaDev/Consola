@@ -281,7 +281,10 @@ session, a 401 marking the server failed):
   tag is the controller's addition, 2026-11-29. The two apps' tests share a
   test vector.) A token the API does not know (404) or a run that ended
   (410) is a 401 too. Every 401 is bare: no body, no `WWW-Authenticate`, so
-  the CLI marks the server failed and tries no OAuth.
+  the CLI marks the server failed and tries no OAuth. An answer given before
+  the body arrived ends its connection (`Connection: close`,
+  `adapters/node/server.ts`), so a sender cannot hold one open by never
+  finishing a body.
 - **A session's id, server and token come before its body.** A request under
   a session's id with another token or server is a 404 from its headers
   alone. A body is read counted in bytes as it arrives, up to
@@ -530,7 +533,8 @@ sessions of a run (initializes that come together included) and closing.
 `adapters/node/node.test.ts` holds the hash, the secret compared as two
 32-byte digests (`timingSafeEqual` spied), the run token's tag (the test
 vector the API's `relayTokens.test.ts` holds too), the internal door and the
-listeners; `adapters/api/relayApi.test.ts` the API's routes against
+listeners (a connection whose body had not arrived when it was answered is
+ended with the answer, `Connection: close`); `adapters/api/relayApi.test.ts` the API's routes against
 `fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
 builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
 by the SDK's client as an agent's CLI: only its tools, a wrong token (a

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { connect } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
@@ -222,7 +223,71 @@ async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
   return { ...served, lines };
 }
 
+/**
+ * Sends `head` and `body` on a raw connection to `port`, and answers what came back, and whether
+ * the relay ended the connection within `waitMs` of its answer.
+ */
+function rawExchange(
+  port: number,
+  head: string,
+  body: string,
+  waitMs = 1000,
+): Promise<{ answer: string; ended: boolean }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let answer = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (ended: boolean) => {
+      if (timer !== undefined) clearTimeout(timer);
+      socket.destroy();
+      resolve({ answer, ended });
+    };
+    socket.on('error', reject);
+    socket.on('data', (chunk) => {
+      answer += chunk.toString('latin1');
+      // Once the answer's head is in, wait to see whether the relay ends the connection.
+      if (timer === undefined && answer.includes('\r\n\r\n')) {
+        timer = setTimeout(() => settle(false), waitMs);
+      }
+    });
+    socket.on('end', () => settle(true));
+    socket.write(`${head}\r\n\r\n${body}`);
+  });
+}
+
 describe('the listeners', () => {
+  it('end a connection whose body was not read before the answer, so a sender cannot hold it', async () => {
+    const served = await listening(
+      async () => new Response(null, { status: 401 }),
+      async () => new Response(null),
+    );
+    // A chunked body still arriving when the door refuses it, unread.
+    const refused = await rawExchange(
+      served.runPort,
+      'POST /mcp/linear HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked',
+      '5\r\nhello\r\n',
+    );
+    expect(refused.answer).toMatch(/^HTTP\/1\.1 401 /);
+    expect(refused.answer.toLowerCase()).toContain('connection: close');
+    expect(refused.ended).toBe(true);
+  });
+
+  it('keep a connection whose body the door read whole', async () => {
+    const served = await listening(
+      async (request) => new Response(await request.text()),
+      async () => new Response(null),
+    );
+    const read = await rawExchange(
+      served.runPort,
+      'POST /mcp/linear HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5',
+      'hello',
+      300,
+    );
+    expect(read.answer).toMatch(/^HTTP\/1\.1 200 /);
+    expect(read.answer.toLowerCase()).not.toContain('connection: close');
+    expect(read.ended).toBe(false);
+  });
+
   it('serve the run door and the internal door on two ports, each its own', async () => {
     const served = await listening(
       async (request) => new Response(`run ${new URL(request.url).pathname}`),

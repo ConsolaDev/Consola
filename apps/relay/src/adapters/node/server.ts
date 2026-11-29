@@ -11,6 +11,9 @@ import type { Log } from '../../application/ports.js';
  *
  * - **A body is read up to its door's cap**, counted in bytes as it arrives: a `Content-Length`
  *   past it is a 413 at once, with nothing read, and a body that passes it stops being read.
+ * - **An answer given before the body arrived** (a refusal from the headers alone) ends the
+ *   connection with it (`Connection: close`), so a sender cannot hold a connection by never
+ *   finishing a body.
  * - **A caller that hangs up** aborts its request's `signal`, and lets its answer go.
  * - **A handler that fails** is a 500, and the log names the error's kind alone: its message can
  *   quote what a server sent.
@@ -132,12 +135,22 @@ function requestOf(incoming: IncomingMessage, max: number, signal: AbortSignal):
   }
 }
 
-/** Writes `response` to `outgoing`, its body as it comes, and lets it go if the caller leaves. */
-async function answer(outgoing: ServerResponse, response: Response): Promise<void> {
+/**
+ * Writes `response` to `outgoing`, its body as it comes, and lets it go if the caller leaves. A
+ * request whose body had not all arrived when it was answered (refused before its body was read)
+ * is answered `Connection: close`, so Node ends the connection once the answer is out: a sender
+ * that never finishes its body cannot hold the connection open.
+ */
+async function answer(
+  incoming: IncomingMessage,
+  outgoing: ServerResponse,
+  response: Response,
+): Promise<void> {
   const headers: Record<string, string> = {};
   response.headers.forEach((value, name) => {
     headers[name] = value;
   });
+  if (!incoming.complete) headers.connection = 'close';
   outgoing.writeHead(response.status, headers);
   const reader = response.body?.getReader();
   if (reader === undefined) {
@@ -188,17 +201,23 @@ function listenerFor(door: Door, name: string, log: Log): Server {
     });
     const request = requestOf(incoming, door.maxBytes, hungUp.signal);
     if (request === null) {
-      outgoing.writeHead(400, { 'content-type': 'text/plain' }).end('Bad request.');
+      outgoing.writeHead(400, { 'content-type': 'text/plain', connection: 'close' });
+      outgoing.end('Bad request.');
       return;
     }
     door
       .handle(request)
-      .then((response) => answer(outgoing, response))
+      .then((response) => answer(incoming, outgoing, response))
       .catch((error: unknown) => {
         log(
           `a request to the ${name} failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
         );
-        if (!outgoing.headersSent) outgoing.writeHead(500, { 'content-type': 'text/plain' });
+        if (!outgoing.headersSent) {
+          outgoing.writeHead(500, {
+            'content-type': 'text/plain',
+            ...(incoming.complete ? {} : { connection: 'close' }),
+          });
+        }
         outgoing.end();
       });
   });
