@@ -6,6 +6,8 @@
     "useIgnoreFile": true
   },
   "files": {
+    // harness-claude's adapter test is just over Biome's default 1 MiB.
+    "maxSize": 2097152,
     "includes": [
       "**",
       "!**/dist",
