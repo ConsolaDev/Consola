@@ -27,6 +27,8 @@ import {
   MCP_HEALTHS,
 } from './mcpConnectionMessages';
 
+const PLACES = ['settings', 'settings-no-relay', 'member', 'factory'] as const;
+
 const draft: McpDraft = {
   name: 'tracker',
   displayName: 'Tracker',
@@ -110,8 +112,40 @@ describe('the words', () => {
     expect(toolsSummary(names)).toBe('12 tools (8 read, 4 write)');
   });
 
-  it('says every health', () => {
-    for (const health of MCP_HEALTHS) expect(healthWords(health)).toMatch(/\.$/);
+  it('says every health, in a sentence, in every place', () => {
+    for (const health of MCP_HEALTHS)
+      for (const place of PLACES) expect(healthWords(health, place)).toMatch(/\.$/);
+  });
+
+  it('names all three causes of a refusal and what to check', () => {
+    const words = healthWords('refused', 'settings');
+    expect(words).toContain('refused the connection');
+    expect(words).toContain('does not speak MCP');
+    expect(words).toContain('address and key');
+  });
+
+  it('offers Check only where the reader has one', () => {
+    for (const health of ['unchecked', 'unreachable', 'refused'] as const) {
+      expect(healthWords(health, 'settings')).toMatch(/press Check/i);
+      for (const place of ['settings-no-relay', 'member', 'factory'] as const)
+        expect(healthWords(health, place)).not.toMatch(/press Check/i);
+    }
+    expect(healthWords('unchecked', 'settings-no-relay')).toContain('no relay');
+    expect(healthWords('unreachable', 'settings-no-relay')).toContain('Edit');
+  });
+
+  it('tells a member to ask, and the factory page to go to Settings', () => {
+    for (const health of ['unchecked', 'unreachable', 'refused', 'needs_reconnect'] as const) {
+      expect(healthWords(health, 'member')).toContain('Ask an owner or admin');
+      expect(healthWords(health, 'member')).not.toMatch(/Edit|Check/);
+      expect(healthWords(health, 'factory')).toContain('Settings › Connections');
+    }
+    expect(healthWords('needs_reconnect', 'settings')).toContain('Edit the connection');
+  });
+
+  it('says a connected server the same everywhere', () => {
+    const [first, ...rest] = PLACES.map((place) => healthWords('ok', place));
+    for (const words of rest) expect(words).toBe(first);
   });
 
   it('words each error answer', () => {

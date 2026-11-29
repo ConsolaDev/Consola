@@ -9,6 +9,7 @@ import {
   MCP_ADD_HINT,
   MCP_ASK_HINT,
   MCP_HEALTH_LABELS,
+  type McpHealthPlace,
   MCP_LIST_STALE,
   MCP_PURPOSE,
   messagesForMcpAnswer,
@@ -334,6 +335,11 @@ function McpRow({
   onChanged: () => Promise<void>;
 }) {
   const { displayName, name, url, health, tools } = connection;
+  const place: McpHealthPlace = !canManage
+    ? 'member'
+    : noRelayId === null
+      ? 'settings'
+      : 'settings-no-relay';
   const [pending, setPending] = useState<'check' | 'remove' | null>(null);
   const [asking, setAsking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
@@ -360,7 +366,7 @@ function McpRow({
       setChecked(
         now.health === 'ok' && now.tools !== null
           ? toolsReadWords(now.tools.names)
-          : healthWords(now.health),
+          : healthWords(now.health, place),
       );
       onShow(now);
       return;
@@ -404,7 +410,7 @@ function McpRow({
         <span className="connections-meta">{grantsWords(connection, nameOf)}</span>
         {health !== 'ok' && (
           <p className="mcp-health" data-health={health}>
-            {healthWords(health)}
+            {healthWords(health, place)}
           </p>
         )}
         {tools?.changed && (

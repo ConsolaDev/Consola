@@ -10,6 +10,7 @@ import {
   HEADER_OTHER_LABEL,
   headerNameHint,
   healthWords,
+  type McpHealthPlace,
   KEY_ADD_HINT,
   KEY_EDIT_HINT,
   MCP_PURPOSE,
@@ -87,6 +88,7 @@ export function McpConnectionDialog({
   mode,
   factories,
   relayConfigured,
+  place,
   onSaved,
   onClose,
 }: {
@@ -96,6 +98,8 @@ export function McpConnectionDialog({
   factories: readonly FactoryName[] | null;
   /** Whether the server has a relay to read tools with; unknown on a factory's page. */
   relayConfigured?: boolean;
+  /** Where the dialog is, which decides the fix its health sentence offers. */
+  place: McpHealthPlace;
   onSaved: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -286,7 +290,12 @@ export function McpConnectionDialog({
       </div>
 
       {saved ? (
-        <Saved connection={saved} relayConfigured={relayConfigured} onDone={onClose} />
+        <Saved
+          connection={saved}
+          relayConfigured={relayConfigured}
+          place={place}
+          onDone={onClose}
+        />
       ) : (
         <>
           {!editing && <p className="factory-dialog-intro">{MCP_PURPOSE}</p>}
@@ -611,10 +620,12 @@ function Grants({
 function Saved({
   connection,
   relayConfigured,
+  place,
   onDone,
 }: {
   connection: McpConnection;
   relayConfigured?: boolean;
+  place: McpHealthPlace;
   onDone: () => void;
 }) {
   const { health, tools } = connection;
@@ -629,7 +640,7 @@ function Saved({
       ) : (
         <p className="mcp-health" data-health={health} role="status">
           {health !== 'unchecked' && <TriangleAlert size={14} aria-hidden="true" />}
-          {healthWords(health)}
+          {healthWords(health, place)}
         </p>
       )}
       {!listed && health === 'unchecked' && relayConfigured === false && (

@@ -44,17 +44,54 @@ export function toolsSummary(names: McpTools['names']): string {
   return `${plural(names.length, 'tool')} (${parts.filter((part) => part !== null).join(', ')})`;
 }
 
-const HEALTH_WORDS: Record<McpHealth, string> = {
-  unchecked: 'Not checked yet. Press Check to read the server’s tools.',
+/**
+ * Where a health is read, which decides the fix its sentence offers: Settings › Connections for
+ * an owner or admin on a server with a relay (`settings`) or without one (`settings-no-relay`,
+ * where Check is off), the same page for a member, who can only ask, or a factory's page, which
+ * has no Check or Edit and points at Settings.
+ */
+export type McpHealthPlace = 'settings' | 'settings-no-relay' | 'member' | 'factory';
+
+const HEALTH_FACTS: Record<McpHealth, string> = {
+  unchecked: 'Not checked yet.',
   ok: 'Connected: the server answered and its tools were read.',
-  unreachable: 'The server did not answer. Check its address, then press Check.',
-  refused: 'The server refused the key. Edit the connection with a new key, then press Check.',
-  needs_reconnect: 'The key no longer opens. Edit the connection and enter it again.',
+  unreachable: 'The server did not answer.',
+  // The API says `refused` for a refused key, a server that does not speak MCP and an answer too large.
+  refused: 'The server refused the connection, or does not speak MCP at this address.',
+  needs_reconnect: 'Consola can no longer read this connection’s key.',
 };
 
-/** One sentence for a connection's health, saying what to do. */
-export function healthWords(health: McpHealth): string {
-  return HEALTH_WORDS[health];
+const HEALTH_FIXES: Record<Exclude<McpHealth, 'ok'>, Record<McpHealthPlace, string>> = {
+  unchecked: {
+    settings: 'Press Check to read the server’s tools.',
+    'settings-no-relay': 'This server has no relay to read tools with.',
+    member: 'Ask an owner or admin to check it.',
+    factory: 'An owner or admin can check it in Settings › Connections.',
+  },
+  unreachable: {
+    settings: 'Check its address, then press Check.',
+    'settings-no-relay': 'Check its address with Edit.',
+    member: 'Ask an owner or admin to check its address.',
+    factory: 'An owner or admin can check its address in Settings › Connections.',
+  },
+  refused: {
+    settings: 'Check its address and key, then press Check.',
+    'settings-no-relay': 'Check its address and key with Edit.',
+    member: 'Ask an owner or admin to check its address and key.',
+    factory: 'An owner or admin can check its address and key in Settings › Connections.',
+  },
+  needs_reconnect: {
+    settings: 'Edit the connection and enter the key again.',
+    'settings-no-relay': 'Edit the connection and enter the key again.',
+    member: 'Ask an owner or admin to enter the key again.',
+    factory: 'An owner or admin can enter the key again in Settings › Connections.',
+  },
+};
+
+/** One sentence for a connection's health, with a fix the reader can do where they read it. */
+export function healthWords(health: McpHealth, place: McpHealthPlace): string {
+  if (health === 'ok') return HEALTH_FACTS.ok;
+  return `${HEALTH_FACTS[health]} ${HEALTH_FIXES[health][place]}`;
 }
 
 /** What a page says when a call for connections came to nothing. */
@@ -84,7 +121,7 @@ export const MCP_HEALTH_LABELS: Record<McpHealth, string> = {
   unchecked: 'Not checked',
   ok: 'Connected',
   unreachable: 'Not answering',
-  refused: 'Key refused',
+  refused: 'Refused',
   needs_reconnect: 'Needs its key again',
 };
 

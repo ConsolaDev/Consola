@@ -100,6 +100,7 @@ export function FactoryMcpSection({
       </div>
       {adding && (
         <McpConnectionDialog
+          place="factory"
           workspace={{ id: workspaceId }}
           mode={{ kind: 'add', owner: { kind: 'factory', factoryId } }}
           factories={[{ id: factoryId, name: factory.name }]}
@@ -224,7 +225,7 @@ function FactoryConnectionRow({ connection }: { connection: FactoryConnection })
         )}
         {!shadowed && health !== 'ok' && (
           <p className="mcp-health" data-health={health}>
-            {healthWords(health)}
+            {healthWords(health, 'factory')}
           </p>
         )}
         {!shadowed && tools?.changed && (

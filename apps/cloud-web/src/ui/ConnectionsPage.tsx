@@ -358,6 +358,7 @@ export function ConnectionsPage({ workspace }: SectionProps) {
           mode={mcpDialog}
           factories={factories}
           relayConfigured={mcpListed?.relayConfigured}
+          place={mcpListed?.relayConfigured === false ? 'settings-no-relay' : 'settings'}
           onSaved={() => mcp.reload(true)}
           onClose={() => setMcpDialog(null)}
         />
