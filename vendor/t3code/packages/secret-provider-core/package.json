@@ -22,6 +22,7 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@consola/harness-core": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "effect": "catalog:"
   },

@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 
 import { ProviderInstanceId } from "@consola/conversation";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 
 import { getCodexServiceTierOptionValue } from "./codexModelOptions.ts";
 

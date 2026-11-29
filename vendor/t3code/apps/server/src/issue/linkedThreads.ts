@@ -4,7 +4,7 @@ import {
   threadIssueKeysEqual,
 } from "@t3tools/contracts";
 import { type ThreadIssueKey } from "@consola/conversation";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

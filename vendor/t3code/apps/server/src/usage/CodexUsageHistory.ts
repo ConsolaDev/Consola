@@ -1,6 +1,6 @@
 import { ModelSelection } from "@consola/conversation";
-import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import type { UsageSpeed } from "@consola/harness-core/server/usage";
+import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

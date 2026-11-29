@@ -1,6 +1,6 @@
 import type { ProviderDriverKind, ProviderReplayTranscript } from "@consola/conversation";
 
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
   transcript: ProviderReplayTranscript,

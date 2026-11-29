@@ -1,4 +1,4 @@
-import type { PullRequestReviewGuideStop } from "@t3tools/contracts";
+import type { PullRequestReviewGuideStop } from "@consola/harness-core";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 

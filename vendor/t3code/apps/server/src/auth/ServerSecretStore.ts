@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
-import { routineSpan } from "@t3tools/shared/observability";
+import { routineSpan } from "@consola/harness-core/shared/observability";
 
 const secretStoreErrorContext = {
   resource: Schema.String,

@@ -1,14 +1,14 @@
-import type { UserInputQuestion } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@consola/harness-core";
 import type {
   ProviderApprovalOption,
   ProviderUserInputAnswers,
 } from "@consola/conversation";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
+import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,
-} from "@t3tools/shared/toolOutput";
+} from "@consola/harness-core/shared/toolOutput";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

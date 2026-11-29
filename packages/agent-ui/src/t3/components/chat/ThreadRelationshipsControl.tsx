@@ -28,10 +28,8 @@ import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
-import {
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,

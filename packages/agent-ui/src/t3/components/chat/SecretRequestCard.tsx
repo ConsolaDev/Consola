@@ -18,7 +18,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { type SecretProviderId } from "@t3tools/contracts";
+import { type SecretProviderId } from "@consola/harness-core";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,

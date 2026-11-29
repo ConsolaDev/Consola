@@ -4,12 +4,12 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-  ProviderSetupError,
   serverProviderDeltas,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   WS_METHODS,
   WsRpcGroup,
 } from '@t3tools/contracts';
+import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -26,8 +26,8 @@ import type {
   ServerAuthDescriptor,
   ServerConfig,
   ServerConfigStreamEvent,
-  ServerProvider,
 } from '@t3tools/contracts';
+import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,
   OrchestrationV2SubscribeThreadInput,

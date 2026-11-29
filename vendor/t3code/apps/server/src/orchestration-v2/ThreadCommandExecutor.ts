@@ -1,5 +1,5 @@
 import type { ThreadId } from "@consola/conversation";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

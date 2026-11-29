@@ -4,7 +4,7 @@ import {
   ProviderSetupError,
   type ChatGptReconnectProfile,
   type ChatGptTransferredProfile,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import { codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
 import * as Clock from "effect/Clock";
@@ -24,8 +24,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
-import type { ProviderAuthFlowContext } from "@t3tools/provider-core/server/providerAuthFlow";
+import * as ProviderAuthFlow from "@consola/harness-core/server/providerAuthFlow";
+import type { ProviderAuthFlowContext } from "@consola/harness-core/server/providerAuthFlow";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 import { withChatGptSessionLock } from "./CodexChatGptSessionLock.ts";

@@ -1,7 +1,7 @@
 import {
   ProviderSetupError,
   type ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

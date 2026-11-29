@@ -1,7 +1,7 @@
 import { EnvironmentId, ProviderInstanceId } from "@consola/conversation";
 import * as Schema from "effect/Schema";
-import { oauthCallbackUrl } from "./oauthCallback.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
+import { oauthCallbackUrl } from "@consola/harness-core/shared/oauthCallback";
 
 export const CodexAuthHandoff = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),

@@ -1,30 +1,30 @@
-import { TextGenerationError } from "@t3tools/contracts";
+import { TextGenerationError } from "@consola/harness-core";
 import { ProviderDriverKind } from "@consola/conversation";
 import { KiroSettings } from "../settings.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@t3tools/provider-core/server/driver";
-import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
-import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+} from "@consola/harness-core/server/driver";
+import { ProviderDriverError } from "@consola/harness-core/server/errors";
+import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
+import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@consola/harness-core/server/maintenanceResolver";
+import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@t3tools/provider-core/server/snapshotSettings";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+} from "@consola/harness-core/server/snapshotSettings";
+import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
 import { type KiroAdapterV2DriverEnv, makeKiroAdapterV2Driver } from "./adapter.ts";
 import {
   buildInitialKiroProviderSnapshot,

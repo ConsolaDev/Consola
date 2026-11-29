@@ -1,19 +1,21 @@
 import {
-  AntigravitySettings,
-  ClaudeSettings,
   CloudSpeechCredentials,
-  CodexSettings,
   EasDeviceHostConfig,
-  type ProviderInstanceConfig,
   type ServerSettings,
-  type SettingsSecretValue,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-  type UsageLimitSourceId,
   isSecretReference,
-  secretSettingsFields,
 } from "@t3tools/contracts";
+import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+  type ProviderInstanceConfig,
+  type SettingsSecretValue,
+  type UsageLimitSourceId,
+  secretSettingsFields,
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";

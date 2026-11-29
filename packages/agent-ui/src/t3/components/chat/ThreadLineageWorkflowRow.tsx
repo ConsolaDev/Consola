@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, SquareIcon } from "lucide-react";

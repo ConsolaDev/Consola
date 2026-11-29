@@ -5,15 +5,17 @@ import {
 } from "./components/chat/composerAttachmentFiles";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   PreviewAnnotationPayloadSchema,
   type PreviewAnnotationPayload,
-  type ServerProvider,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_MODEL_BY_PROVIDER,
+  defaultInstanceIdForDriver,
+  type ServerProvider,
+} from "@consola/harness-core";
 import {
   ResponseContextRecord,
   ElementContextDetails,
@@ -48,9 +50,9 @@ import { DeepMutable } from "effect/Types";
 import {
   createModelSelection,
   draftModelPickMatchesThread,
-  normalizeCustomModelSlug,
   normalizeModelSlug,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
+import { normalizeCustomModelSlug } from "@consola/harness-core/shared/model";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import type {

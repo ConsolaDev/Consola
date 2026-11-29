@@ -1,17 +1,19 @@
 import {
+  type ManagedProviderInstance,
+  type ManagedProviderLimits,
+  type ManagedPolicySummary,
+  resolveProviderInstanceEnabled,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
-  type ManagedProviderInstance,
-  type ManagedProviderLimits,
-  type ManagedPolicySummary,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
-  resolveProviderInstanceEnabled,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
@@ -25,7 +27,7 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
-import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
+import type { ProviderClientDefinition } from "@consola/harness-core/client";
 
 interface KnownDriver {
   readonly label: string;

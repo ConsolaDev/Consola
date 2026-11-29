@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { SettingsSecretValue } from "./settingsSecretValue.ts";
 import { ThreadId, TrimmedNonEmptyString, TrimmedString } from "@consola/conversation";
+import { SettingsSecretValue } from "@consola/harness-core";
 
 export const DevicePlatform = Schema.Literals(["ios", "android"]);
 export type DevicePlatform = typeof DevicePlatform.Type;

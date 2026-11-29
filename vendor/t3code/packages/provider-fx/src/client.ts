@@ -5,7 +5,7 @@
  * @module provider-fx/client
  */
 import { ProviderDriverKind } from "@consola/conversation";
-import { defineProviderClient } from "@t3tools/provider-core/client";
+import { defineProviderClient } from "@consola/harness-core/client";
 
 import { FxSettings } from "./settings.ts";
 

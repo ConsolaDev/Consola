@@ -1,4 +1,4 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@consola/harness-core";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
 import type { AcpSessionModeState } from "./runtimeModel.ts";

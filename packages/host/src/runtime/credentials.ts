@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - A file's name decides whether it is a CLI's login.
 import { basename } from 'node:path';
-import type { ProviderDriver } from '@t3tools/provider-core/server/driver';
+import type { ProviderDriver } from '@consola/harness-core/server/driver';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as HttpClient from 'effect/http/HttpClient';
@@ -87,7 +87,8 @@ export const withoutCliCredentials = Effect.fn('withoutCliCredentials')(function
 
 /**
  * t3's answer for "may T3 read this provider's usage files and sign-in?", always no. t3's drivers
- * read a CLI's login only when it is yes (`withUsageAccess`, `provider-core`'s `usageLimits.ts`):
+ * read a CLI's login only when it is yes (`withUsageAccess`,
+ * `@consola/harness-core/server/usageLimits`):
  * Claude's reset credits and organization id, OpenCode Go's key (from `auth.json` and from
  * OpenCode's own database, opened with `node:sqlite`, which no file system guard sees) and Grok's
  * usage.

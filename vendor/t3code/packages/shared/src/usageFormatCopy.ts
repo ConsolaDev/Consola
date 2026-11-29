@@ -1,12 +1,11 @@
-import type { UsageSource } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-
 import {
   formatRelativeHourShort as formatRelativeHourShortWith,
   usageSourceMessages as usageSourceMessagesWith,
 } from "./usageFormat.ts";
 import type { UsageContractMismatch } from "./usageMerge.ts";
+import type { UsageSource } from "@consola/harness-core";
 
 /** @public */
 export function usageSourceMessages(

@@ -8,11 +8,10 @@ import {
   type ThreadId,
 } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
-
+import { monitorHoldsWakeCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
 import {
   backgroundWorkHoldsCompletion,
-  monitorHoldsWakeCompletion,
-} from "./orchestrationV2PendingBackgroundWork.ts";
+} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
 
 export type AgentAwarenessPhase =
   | "starting"

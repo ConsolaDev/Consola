@@ -1,8 +1,8 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   ProviderDriverKind,
   ProviderInstanceId,

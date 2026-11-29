@@ -1,7 +1,7 @@
 import {
   makeProviderSettingsSchema,
   SettingsSecretValue,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   SourceControlProviderKind,
   TrimmedString,

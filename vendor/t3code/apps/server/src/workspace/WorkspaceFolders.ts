@@ -12,10 +12,10 @@ import {
   type ProjectId,
   type ProjectTrackedFolder,
 } from "@consola/conversation";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
+import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
 import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Context from "effect/Context";

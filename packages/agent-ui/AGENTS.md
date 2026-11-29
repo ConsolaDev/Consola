@@ -616,7 +616,10 @@ the layer's lowest sublayer, whole, and only rolls back, and nothing page-global
 what "What is page-global" lists. The output must contain no `@cursor/sdk` and no
 `@anthropic-ai/claude-agent-sdk`: the build fails on any import of either, subpaths included,
 and names the importing file (`serverSdkGuard`, `build/bundleGuards.ts`), and CI greps `dist/`
-for both as a second check. Either would mean server code reached the browser bundle. The guard
+for both as a second check. Either would mean server code reached the browser bundle. It
+refuses `@consola/harness-core/server/…` too, naming the file the same way: a harness's Node
+side, while the browser reads only harness-core's contract side (its root, `client` and
+`shared/` entry points, held to no I/O by its boundary test). The guard
 is a top-level plugin (`enforce: 'pre'`) for the library and in `worker.plugins` for t3's
 workers: a plugin in `build.rolldownOptions.plugins` runs after Vite's resolver, which answers
 an installed package first, so it is never asked. `build/bundleGuards.test.ts` builds fixtures
@@ -630,7 +633,8 @@ instead of repeated):
 - one entry per package: from `node_modules`, Tailwind (whose preflight and theme the
   stylesheet holds), t3code's copied `@t3tools/*` packages (`vendor/t3code`, under t3's
   `LICENSE`), and the repository's own packages the bundle reaches by their real path,
-  forked out of that copy (`@consola/conversation`, under the t3 `LICENSE` it ships;
+  forked out of that copy (`@consola/conversation` and `@consola/harness-core`, each under the
+  t3 `LICENSE` it ships;
   `packageDirOf`). The text is the package's own `LICENSE`, `COPYING` or `NOTICE` files and
   `LICENSES/` folder; for a package that ships none (four today), its licence's SPDX text with
   the copyright line its readme or `author` names (`build/spdxTexts.ts`, MIT and ISC only);

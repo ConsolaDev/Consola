@@ -7,10 +7,8 @@ import type {
   ResponseContextRecord,
   RuntimeRequestId,
 } from "@consola/conversation";
-import {
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts";
+import { type ServerProviderSkill } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type MessageId,

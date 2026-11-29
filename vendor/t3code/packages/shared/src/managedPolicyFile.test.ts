@@ -7,7 +7,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
-import * as HostProcess from "./HostProcess.ts";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 
 import {
   MACOS_MANAGED_PREFERENCES_PATH,

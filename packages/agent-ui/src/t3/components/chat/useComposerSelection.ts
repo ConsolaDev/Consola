@@ -5,7 +5,7 @@ import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import { type ServerProvider } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ModelSelection,
