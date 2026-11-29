@@ -1,0 +1,113 @@
+{
+  "name": "@consola/conversation-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A conversation's headless client: it connects to a session's host over a socket handed in, signs in with a pass, reconnects, follows a thread from its last sequence, resends a command by its id, and holds the presentation helpers and the MCP app host a view draws with. A fork of the thread path of t3code's client-runtime.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./authorization": {
+      "types": "./src/authorization/index.ts",
+      "import": "./src/authorization/index.ts"
+    },
+    "./connection": {
+      "types": "./src/connection/index.ts",
+      "import": "./src/connection/index.ts"
+    },
+    "./errors": {
+      "types": "./src/errors/index.ts",
+      "import": "./src/errors/index.ts"
+    },
+    "./mcp-apps": {
+      "types": "./src/mcpApps/host.ts",
+      "import": "./src/mcpApps/host.ts"
+    },
+    "./operations": {
+      "types": "./src/operations/commands.ts",
+      "import": "./src/operations/commands.ts"
+    },
+    "./provider-clients": {
+      "types": "./src/providerClients.ts",
+      "import": "./src/providerClients.ts"
+    },
+    "./rpc": {
+      "types": "./src/rpc/index.ts",
+      "import": "./src/rpc/index.ts"
+    },
+    "./state/mcp-apps": {
+      "types": "./src/state/mcpApps.ts",
+      "import": "./src/state/mcpApps.ts"
+    },
+    "./state/pending-user-input": {
+      "types": "./src/state/pendingUserInput.ts",
+      "import": "./src/state/pendingUserInput.ts"
+    },
+    "./state/thread": {
+      "types": "./src/state/thread.ts",
+      "import": "./src/state/thread.ts"
+    },
+    "./state/thread-stream": {
+      "types": "./src/state/threadStream.ts",
+      "import": "./src/state/threadStream.ts"
+    },
+    "./state/turn-item-presentation": {
+      "types": "./src/state/turnItemPresentation.ts",
+      "import": "./src/state/turnItemPresentation.ts"
+    },
+    "./t3ToolSummary": {
+      "types": "./src/t3ToolSummary.ts",
+      "import": "./src/t3ToolSummary.ts"
+    },
+    "./work-log/command-label": {
+      "types": "./src/work-log/commandLabel.ts",
+      "import": "./src/work-log/commandLabel.ts"
+    },
+    "./work-log/item-detail": {
+      "types": "./src/work-log/itemDetail.ts",
+      "import": "./src/work-log/itemDetail.ts"
+    },
+    "./work-log/presentation": {
+      "types": "./src/work-log/presentation.ts",
+      "import": "./src/work-log/presentation.ts"
+    },
+    "./work-log/scroll-anchor": {
+      "types": "./src/work-log/scrollAnchor.ts",
+      "import": "./src/work-log/scrollAnchor.ts"
+    },
+    "./work-log/tool-presentation": {
+      "types": "./src/work-log/toolPresentation.ts",
+      "import": "./src/work-log/toolPresentation.ts"
+    },
+    "./work-log/user-input": {
+      "types": "./src/work-log/userInput.ts",
+      "import": "./src/work-log/userInput.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-acp-registry": "workspace:*",
+    "@consola/harness-antigravity": "workspace:*",
+    "@consola/harness-claude": "workspace:*",
+    "@consola/harness-codex": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@consola/harness-cursor": "workspace:*",
+    "@consola/harness-fx": "workspace:*",
+    "@consola/harness-grok": "workspace:*",
+    "@consola/harness-kiro": "workspace:*",
+    "@consola/harness-muse": "workspace:*",
+    "@consola/harness-opencode": "workspace:*",
+    "@consola/harness-pi": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@consola/host": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}
