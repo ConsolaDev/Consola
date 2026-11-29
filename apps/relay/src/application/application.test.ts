@@ -172,6 +172,53 @@ describe('the resolve cache', () => {
     expect(await cache.report([])).toBe('refused');
     expect(api.reported).toEqual([[]]);
   });
+
+  it('never keeps an answer asked before its token ended, and answers it ended', async () => {
+    const clock = fakeClock();
+    let ended = false;
+    const asked: string[] = [];
+    let answerA: ((answer: ResolveAnswer) => void) | undefined;
+    const api: ResolvePort = {
+      resolve(_token, server) {
+        asked.push(server);
+        if (ended) return Promise.resolve({ kind: 'ended' });
+        // A's first ask waits, as one the API is slow to answer.
+        if (server === 'linear') {
+          return new Promise((resolve) => {
+            answerA = resolve;
+          });
+        }
+        return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock);
+    const a = cache.resolve(TOKEN, 'linear');
+    // While A is asked, B learns the run ended.
+    ended = true;
+    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'ended' });
+    // A's ask, started before the end, now answers as if the run went on: it is not believed.
+    answerA?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+    expect(await a).toEqual({ kind: 'ended' });
+    // Nothing was kept: the next ask for A goes to the API, which refuses it.
+    expect(await cache.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
+    expect(asked).toEqual(['linear', 'sentry', 'linear']);
+  });
+
+  it('keeps answering a server of a token another server of it does not know', async () => {
+    const clock = fakeClock();
+    const api = fakeApi((_token, server) =>
+      server === 'sentry'
+        ? { kind: 'unknown' }
+        : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
+    );
+    const cache = createResolveCache(api, clock);
+    await cache.resolve(TOKEN, SERVER);
+    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
+    // A 404 is the one server's: `linear` is still kept, and not asked again.
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('resolved');
+    expect(api.asked.map((each) => each.server)).toEqual([SERVER, 'sentry']);
+  });
 });
 
 /** A call the relay made, the `index`th of a run, to report. */

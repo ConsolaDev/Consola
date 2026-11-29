@@ -8,9 +8,12 @@ import type { Clock, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
  * - **A resolved answer is kept until `min(until, now + LIMITS.resolveCacheMs)`**, the earlier
  *   of the API's word and the relay's own minute, so a clock that runs behind the API's keeps it
  *   no longer.
- * - **A 404 drops it** (`unknown`: a grant removed, a connection gone), and a 410 drops every
- *   server the token reached (`ended`: the run is over). The next ask goes to the API, so an
- *   access taken away is never served from what was kept.
+ * - **A 404 drops it** (`unknown`: a grant removed, a connection gone, for that one server), and
+ *   a 410 drops every server the token reached (`ended`: the run is over). The next ask goes to
+ *   the API, so an access taken away is never served from what was kept.
+ * - **An answer asked before its token ended is not believed.** Each end is numbered (`epoch`),
+ *   and an ask that started before its token's latest end settles as `ended` and keeps nothing:
+ *   a slow ask for one server cannot bring back a run another server's 410 ended.
  * - **The API's silence grants nothing new.** While the API does not answer (`unavailable`), an
  *   answer past its keeping is served only until its own `until`, never past it, and with
  *   nothing kept the answer is `unavailable`.
@@ -32,33 +35,56 @@ const tokenOf = (key: string): string => key.slice(0, key.lastIndexOf('\n'));
 export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort {
   const kept = new Map<string, Kept>();
   const asking = new Map<string, Promise<ResolveAnswer>>();
+  /** How many token ends there have been: an ask notes it as it starts. */
+  let epoch = 0;
+  /**
+   * Each token's latest end: its epoch, and when, so it is let go once no ask from before it can
+   * still be open (the API's adapter gives an ask a few seconds; this keeps it a minute).
+   */
+  const endedAt = new Map<string, { epoch: number; at: number }>();
 
-  /** Drops every answer no use is left in: past its keeping and past its until. */
+  /** Drops every answer no use is left in, and every end no ask can still predate. */
   const sweep = (now: number): void => {
     for (const [key, entry] of kept) {
       if (now >= entry.freshUntil && now >= entry.answer.untilMs) kept.delete(key);
     }
+    for (const [token, end] of endedAt) {
+      if (now - end.at >= LIMITS.resolveCacheMs) endedAt.delete(token);
+    }
   };
 
-  const forgetToken = (token: string): void => {
+  const endToken = (token: string): void => {
+    epoch += 1;
+    endedAt.set(token, { epoch, at: clock.now() });
     for (const key of [...kept.keys()]) if (tokenOf(key) === token) kept.delete(key);
   };
 
-  const settle = (token: string, key: string, answer: ResolveAnswer): ResolveAnswer => {
+  const settle = (
+    token: string,
+    key: string,
+    askedIn: number,
+    answer: ResolveAnswer,
+  ): ResolveAnswer => {
     const now = clock.now();
+    const end = endedAt.get(token);
+    if (end !== undefined && end.epoch > askedIn) {
+      // The token ended while this was asked: whatever the API said then, it is over now.
+      kept.delete(key);
+      return { kind: 'ended' };
+    }
     switch (answer.kind) {
       case 'resolved': {
         const freshUntil = Math.min(answer.answer.untilMs, now + LIMITS.resolveCacheMs);
         if (freshUntil > now) kept.set(key, { answer: answer.answer, freshUntil });
         else kept.delete(key);
-        if (kept.size > SWEEP_PAST) sweep(now);
+        if (kept.size + endedAt.size > SWEEP_PAST) sweep(now);
         return answer;
       }
       case 'unknown':
         kept.delete(key);
         return answer;
       case 'ended':
-        forgetToken(token);
+        endToken(token);
         return answer;
       case 'unavailable': {
         const old = kept.get(key);
@@ -80,15 +106,16 @@ export function createResolveCache(port: ResolvePort, clock: Clock): ResolvePort
       }
       const pending = asking.get(key);
       if (pending !== undefined) return pending;
+      const askedIn = epoch;
       const asked = port.resolve(token, server).then(
         (answer) => {
           asking.delete(key);
-          return settle(token, key, answer);
+          return settle(token, key, askedIn, answer);
         },
         () => {
           // The port never throws; one that does is the API not answering.
           asking.delete(key);
-          return settle(token, key, { kind: 'unavailable' });
+          return settle(token, key, askedIn, { kind: 'unavailable' });
         },
       );
       asking.set(key, asked);
