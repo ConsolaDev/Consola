@@ -20,7 +20,7 @@ import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@consola/harness-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
-import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import {
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
@@ -63,7 +63,7 @@ import {
   makeAcpAdapterV2,
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
-} from "@t3tools/provider-acp/server/adapter";
+} from "@consola/harness-acp/server/adapter";
 
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
 

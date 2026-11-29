@@ -132,6 +132,7 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   repository_not_offered: 'The runner does not offer this repository, so nothing ran.',
   harness_not_offered: "The runner does not offer the first agent's harness, so nothing ran.",
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
+  connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
 };
 
 const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();

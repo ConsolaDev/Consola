@@ -146,6 +146,10 @@
       "types": "./src/server/pathExpansion.ts",
       "import": "./src/server/pathExpansion.ts"
     },
+    "./server/posixProcessTree": {
+      "types": "./src/server/posixProcessTree.ts",
+      "import": "./src/server/posixProcessTree.ts"
+    },
     "./server/processGroup": {
       "types": "./src/server/processGroup.ts",
       "import": "./src/server/processGroup.ts"
