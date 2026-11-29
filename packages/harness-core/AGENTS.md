@@ -57,7 +57,11 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   usage, and `shared`'s Node helpers harnesses share: `HostProcess.ts`,
   `shell.ts`, `AgentScope.ts` (the agent process scope the orchestration hands
   each adapter), `nodeRuntime.ts`, `atomicWrite.ts` with `symlink.ts`,
-  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`.
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`;
+  and, from `provider-acp`, `posixProcessTree.ts`, a Linux process tree read
+  from `/proc` (who a process is, its children, a signal to one), which the
+  ACP session runtime and the lifted server's record of the CLI processes it
+  spawns both read.
   Each file is an entry point of its own: `@consola/harness-core/server/<file>`,
   as `@t3tools/provider-core/server/<file>` was.
 
@@ -147,6 +151,17 @@ stay until 42.51 (CON-219).
     kits `testing/symlinks` and `testing/gitRepositoryEnv`, which are
     `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
     to `harness-acp` (42.7, CON-175).
+- **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
+  `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
+  `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
+  `posixProcessIsZombie`, the Linux `/proc` reader), with its types renamed
+  `PosixProcessIdentity` and `PosixProcessTreeController` (t3's began with
+  `Acp`) and its refusal of a platform its own error,
+  `PosixProcessTreeUnsupportedError` (t3's was the ACP runtime's
+  `AcpProcessGroupTerminationError`, which `harness-acp` still throws). Two
+  read it: `harness-acp`'s session runtime and the lifted server's
+  `process/providerProcesses.ts`, which Claude's adapter and the adapters'
+  shared infrastructure read. `posixProcessTree.test.ts` is new.
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -172,8 +187,11 @@ Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
 `client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
-provider host is this package's `ProviderHost`) and `@consola/agent-ui`'s copy
-of t3's chat. Each depends on it (`"@consola/harness-core": "workspace:*"`).
+provider host is this package's `ProviderHost`), the harnesses forked out of the
+copy (`@consola/harness-acp` and the four ACP harnesses on it,
+`@consola/harness-grok`, `harness-kiro`, `harness-fx` and
+`harness-acp-registry`) and `@consola/agent-ui`'s copy of t3's chat. Each
+depends on it (`"@consola/harness-core": "workspace:*"`).
 
 A browser reaches it through `client-runtime`, `shared` and `agent-ui`'s
 copy of t3's chat, which read its root and `shared/` entry points, and through

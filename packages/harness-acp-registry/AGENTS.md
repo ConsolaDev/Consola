@@ -66,7 +66,8 @@ host never reads a CLI's login") lists it so.
 ## Where each file came from
 
 Every file of `provider-acp-registry`, moved whole (`git mv`, its history
-follows), with these changes:
+follows) but `tsconfig.json`, which the package's own replaced (below), with
+these changes:
 
 - Its two Effect keys are
   `@consola/harness-acp-registry/server/AcpRegistrySupport/AcpRegistryCatalog`

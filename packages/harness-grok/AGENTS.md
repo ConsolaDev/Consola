@@ -57,8 +57,8 @@ harness. The host registers no Grok instance anyway.
 
 ## Where each file came from
 
-Every file of `provider-grok`, moved whole (`git mv`, its history follows), with
-these changes:
+Every file of `provider-grok`, moved whole (`git mv`, its history follows) but
+`tsconfig.json`, which the package's own replaced (below), with these changes:
 
 - It declares no Effect key, so none was renamed.
 - `server/acpSupport.ts` read `HostProcess.Platform` (a `Context.Reference` with

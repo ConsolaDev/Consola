@@ -48,8 +48,8 @@ of its configured backends (the `providers` keys).
 
 ## Where each file came from
 
-Every file of `provider-fx`, moved whole (`git mv`, its history follows), with
-these changes:
+Every file of `provider-fx`, moved whole (`git mv`, its history follows) but
+`tsconfig.json`, which the package's own replaced (below), with these changes:
 
 - It declares no Effect key, so none was renamed.
 - `package.json` is the package's own: `@consola/acp-protocol` is a dependency

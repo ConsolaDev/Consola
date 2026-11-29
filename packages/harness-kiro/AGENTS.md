@@ -49,8 +49,8 @@ person fills, which the host's secret store never holds.
 
 ## Where each file came from
 
-Every file of `provider-kiro`, moved whole (`git mv`, its history follows), with
-these changes:
+Every file of `provider-kiro`, moved whole (`git mv`, its history follows) but
+`tsconfig.json`, which the package's own replaced (below), with these changes:
 
 - It declares no Effect key, so none was renamed.
 - `package.json` is the package's own: `@consola/acp-protocol` is a dependency
