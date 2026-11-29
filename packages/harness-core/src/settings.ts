@@ -168,6 +168,10 @@ export type CodexSettings = typeof CodexSettings.Type;
 
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
 
+/** One of Claude Code's own setting sources: the user's settings, the folder's, the folder's local ones. */
+export const ClaudeSettingSource = Schema.Literals(["user", "project", "local"]);
+export type ClaudeSettingSource = typeof ClaudeSettingSource.Type;
+
 export const IDLE_COMPACTION_MODES = [
   { value: "onReturn", label: "When you return" },
   { value: "beforeCacheExpires", label: "Before the cache expires (beta)" },
@@ -252,6 +256,16 @@ export const ClaudeSettings = makeProviderSettingsSchema(
           clearWhenEmpty: "omit",
         },
       }),
+    ),
+    /**
+     * Which of Claude Code's own setting sources a session loads (the SDK's `settingSources`).
+     * Absent, all of them, as the CLI does. `["user"]` loads nothing from the session's folder:
+     * none of its `.claude/settings.json`, `.claude/settings.local.json` or `.mcp.json`, so none of
+     * their hooks or MCP servers, and none of its commands, agents or skills. A host sets it on an
+     * instance for folders the person said no to (Consola's machine host, CON-234).
+     */
+    settingSources: Schema.optionalKey(Schema.Array(ClaudeSettingSource)).pipe(
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {

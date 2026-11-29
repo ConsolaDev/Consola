@@ -10,6 +10,12 @@ export {
   type ClaudeAdapterV2DriverEnv,
 } from "./server/ClaudeAdapterV2.ts";
 export { makeClaudeEnvironment } from "./server/ClaudeHome.ts";
+export {
+  CLAUDE_FOLDER_FILES,
+  readClaudeFolderFiles,
+  readClaudeFolderTrust,
+  type ClaudeFolderTrust,
+} from "./server/ClaudeFolderTrust.ts";
 export * as ClaudeResetCredits from "./server/claudeResetCredits.ts";
 export { hasValidClaudeManifestAdapters } from "./server/ClaudeModelManifest.ts";
 export { claudeUsageResponseToLimits, windowLimitsModel } from "./server/claudeUsageLimits.ts";

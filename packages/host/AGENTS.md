@@ -461,7 +461,14 @@ type ThreadServerView = {
   refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
   whose run carries a message that is not a person's (`decideQueuedRun`: the
   host's own, a subagent's report, a provider's notification; read from a
-  fresh snapshot) with `QueuedRunRefused`; and every command once the session
+  fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
+  message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
+  provider instance other than the thread's own, the one it opened on
+  (`otherInstanceNamed`, `ThreadServerView.instanceId`), with
+  `InstanceRefused`, since t3 takes another instance's model as a provider
+  switch (on the machine host, off `nofolder-<id>` onto `harness-<id>`, which
+  loads the folder: "Folder trust"), while another model of its own instance
+  is the person's to pick; and every command once the session
   is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
@@ -620,7 +627,13 @@ port does not close an idle chat.
   carries the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
   `server.refreshProviders` (the composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`), and the four
+  snapshot, or the usage limits alone for `limitsOnly`, for the thread's own
+  instance alone, `ThreadServerView.instanceId`, and the session's own folder
+  alone, with or without an instance named: a folder's probe loads the
+  instance's setting sources, which can run what the folder's settings name,
+  such as Claude's `apiKeyHelper`, so another instance's probe of it, on the
+  machine host `harness-<id>` beside a no's `nofolder-<id>`, would load what
+  the no kept out; `ProviderSetupError` otherwise), and the four
   `mcpApps.*` methods (an MCP app's tool calls, its tool's definition, its
   resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
   app drawn in the session's own thread; another thread, or a context for
@@ -1094,16 +1107,18 @@ warning, and the thread keeps the title seeded from the first message.
 
 A turn runs the person's CLI, as the person, in the session's folder. From t3's source:
 
-- **Claude loads the folder's settings and hooks, with no trust prompt.** A turn's Agent SDK
-  options (`ClaudeAdapterV2.ts:2704-2786` at t3's `c1bc3845`, now
-  `packages/harness-claude/src/server/`) name no
-  `settingSources`, which the SDK reads as all of them (`sdk.d.ts`: "When omitted, all sources
-  are loaded"): user, project and local, so `.claude/settings.json` and
-  `.claude/settings.local.json` in the folder, hooks included, as t3 itself resolves them
-  (`settingSources: ["user", "project", "local"]`, or project and local under a custom
-  Claude home, `ClaudeAdapterV2.ts:4041`, `:6292`). Unlike
-  the capabilities probe and title generation, a turn does not set `disableAllHooks`. The SDK
-  shows no folder-trust dialog, so nothing asks whether the folder is trusted.
+- **Claude loads the folder's settings and hooks, with no trust prompt,** unless its instance
+  names its setting sources (`ClaudeSettings.settingSources`, which the machine host sets on a
+  folder the person said no to: "The machine host", "Folder trust"). A turn's Agent SDK options
+  (`makeClaudeQueryOptions`, `packages/harness-claude/src/server/ClaudeAdapterV2.ts`) otherwise
+  name no `settingSources`, which the SDK reads as all of them (`sdk.d.ts`: "When omitted, all
+  sources are loaded"): user, project and local, so `.claude/settings.json` and
+  `.claude/settings.local.json` in the folder, hooks included, and its `.mcp.json` servers, as t3
+  itself resolves them (`claudeResolvedSettingSources`: all three, or project and local under a
+  custom Claude home). Unlike the capabilities probe and title generation, a turn does not set
+  `disableAllHooks`. The SDK shows no folder-trust dialog, so nothing asks whether the folder is
+  trusted, and Claude Code's own trust record changes nothing (seen with Claude Code 2.1.332,
+  CON-234).
 - **t3 writes into the folder's git repository.** Before a run t3 captures a baseline
   checkpoint (`orchestration-v2/RunExecutionService.ts:1102-1108`, `CheckpointService.captureBaseline`),
   and captures checkpoints as turns end, after the run completes
@@ -1711,9 +1726,11 @@ the app is CON-6). It is the core with four settings of its own:
 consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>]
 ```
 
-- **The rings.** `machine/core/` is pure: a harness record and the instance it becomes
-  (`harnessRecord.ts`), and main's requests (`requests.ts`). `machine/runtime/machineSessions.ts`
-  holds the sessions, `machine/adapters/machineServer.ts` the server and
+- **The rings.** `machine/core/` is pure: a harness record and the instances it becomes
+  (`harnessRecord.ts`), main's requests (`requests.ts`) and the folder-trust rule
+  (`folderTrust.ts`). `machine/runtime/machineSessions.ts` holds the sessions,
+  `machine/runtime/folderTrust.ts` reads what each CLI's record says of a folder,
+  `machine/adapters/machineServer.ts` the server and
   `machine/adapters/stateFolder.ts` the state folder, `machine/bin.ts` the
   wiring and the process, and `machine/main.ts` the bin, which listens for SIGTERM and SIGINT
   before it loads anything, as `session/main.ts` does.
@@ -1731,15 +1748,20 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   Every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES` (`incomingFrameMaxBytes`, `ws`'s
   `maxPayload`, which closes the socket with `1009`), the cap main's relay keeps. Once it listens,
   stdout gets one line, `{"type":"ready","socket":"<path>"}`, and nothing else; every log goes to
-  stderr, its first line a warning that the folder-trust rule (below) is not enforced yet.
+  stderr.
 - **Main's calls** (`MACHINE_SESSIONS_PATH`, the access's own routes, no credential: only the
   person's user reaches the socket): `GET /machine/sessions` lists the open sessions
-  (`{ sessions: [{ sessionId, harnessId, cwd }] }`); `POST /machine/sessions` with
-  `{ sessionId, cwd, harness, model? }` opens one (`201` and the session, `400` with the reader's
-  reason, `409` for a harness it does not run or a session open, or recorded, on another harness
-  or folder, `413` past `MACHINE_REQUEST_MAX_BYTES`, which holds while the body is read, a chunked
-  one included); `DELETE /machine/sessions/<id>` closes one (`204`, or `404` when none is open).
-  Opening an open session again on the same harness and folder answers it as it is.
+  (`{ sessions: [{ sessionId, harnessId, instanceId, cwd }] }`, `instanceId` the record's
+  instance the session runs on, `harness-<id>` or `nofolder-<id>`, the only one its commands may
+  name); `POST /machine/sessions` with
+  `{ sessionId, cwd, harness, model?, folderAnswer? }` opens one (`201` and the session, `400`
+  with the reader's reason, `409` for a harness it does not run, a session open, or recorded, on
+  another harness or folder, or a folder that waits for the person's answer, with the question
+  (below, "Folder trust"), `413` past `MACHINE_REQUEST_MAX_BYTES`, which holds while the body is
+  read, a chunked one included); `DELETE /machine/sessions/<id>` closes one (`204`, or `404` when
+  none is open). A refusal's body is `@consola/runner-protocol`'s `MachineRefusal`
+  (`{ error, question? }`). Opening an open session again on the same harness and folder answers
+  it as it is, where the folder-trust rule lets it go on.
 - **Reaching the socket is running any binary as the person.** An open names its harness record
   whole, `binaryPath` included, and the host runs that binary with the person's user, environment
   and login. The socket is the person's alone, so this is no wider than their own shell, but it
@@ -1761,7 +1783,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   on its CLI's driver (`claude` → `claudeAgent`, `codex` → `codex`; Antigravity's, whose harness
   the host does not register, is refused in words), with `binaryPath`, `homePath` (the config
   folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and `launchArgs` (the extra arguments as t3's
-  launch-argument text, each kept whole, `launchArgsOf`). A record that pins nothing leaves them
+  launch-argument text, each kept whole, `launchArgsOf`); for sessions that load nothing from
+  their folder (below, "Folder trust"), the instance `nofolder-<id>`, the same with its harness's
+  `withoutFolder` added (Claude's `settingSources: ["user"]`). A record that pins nothing leaves them
   empty, which t3 resolves as the ambient environment does (the CLI on the `PATH`, the inherited
   config folder). The open writes the instance into t3's settings (`providerInstances`) when it is
   not there as it is, and waits for t3's provider list to name it: the composition hydrates every
@@ -1814,16 +1838,68 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   runs nothing. So the machine host runs no `codex` until a Codex harness is opened, and then only
   that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
   does on the person's machine" holds for each session.
-- **Folder trust (42.35, CON-203) is not enforced yet** (CON-234, before CON-205). Decided: a conversation loads the
-  folder's `.claude` settings, hooks and project MCP servers only where the harness's CLI already
-  trusts the folder, otherwise Consola asks the person first, keeps the answer itself, and the
-  conversation waits for it; one rule for every harness; a session with a tool policy loads
-  nothing from the folder. Today a Claude turn loads them with no question ("What a turn does").
-  The rule belongs here: the open request carries main's answer for the folder (main keeps it and
-  asks), `machineSessions.ts` refuses to open a session whose folder has none, and on "no" opens
-  it on an instance that loads nothing from the folder, which needs each harness to say whether its
-  CLI trusts a folder and to take its setting sources from the host (Claude's adapter hard-codes
-  `settingSources` today, `ClaudeAdapterV2.ts`).
+- **Folder trust** (42.35, CON-203, kept since CON-234). A session loads its folder's own
+  settings, hooks and MCP servers only where its harness's CLI already trusts the folder (the
+  person answered the CLI's own prompt, in a terminal). Elsewhere it waits for the person: main
+  asks, keeps the answer per folder, never in the CLI's own trust file, and sends it with every
+  open in that folder (`folderAnswer`, `yes` or `no`: `@consola/runner-protocol`'s
+  `FolderAnswer`). One rule for every harness (`machine/core/folderTrust.ts`, `decideFolder`):
+  - **The CLI trusts the folder, or the answer is yes:** the session opens on `harness-<id>` and
+    loads what its CLI loads of the folder. The CLI's trust comes first, a no given before it
+    notwithstanding.
+  - **No:** it opens on `nofolder-<id>`, which loads nothing from the folder.
+  - **No answer, and the CLI does not trust it:** the open is refused `409` with the question
+    (`MachineRefusal`'s `question`, a `FolderQuestion`: the folder's real path, which main keeps
+    the answer by, the harness record, and what the CLI would load as the folder's own, `loads`:
+    the folder's files, a worktree's main checkout's local settings, and the memory and skills of
+    the folders above it, `readClaudeFolderFiles`), and nothing opens until main opens it again
+    with the person's answer.
+  - **A conversation goes on as it began** (`decideHeldFolder`): one open, or recorded, on
+    `nofolder-<id>` goes on there whatever is answered now (it needs no answer); one on
+    `harness-<id>` goes on only where the rule still loads the folder, and is refused, in words,
+    once the answer is no (a thread keeps its instance: a new session takes the no). The host
+    judges an answer only as a session opens: a session open on `harness-<id>` when the person
+    changes their answer to no goes on as it is, its CLI with the folder's settings loaded, so main
+    (CON-205) closes every open session in that folder when it records the no.
+
+  Each harness says how it keeps a folder out (`MACHINE_HARNESSES`' `folderGate`), and what its
+  CLI's record says is read in `machine/runtime/folderTrust.ts`:
+  - **Claude** (`host`). Through the Agent SDK, Claude Code asks no trust question and loads the
+    folder's sources whatever its record says: seen with Claude Code 2.1.332 and the SDK 0.3.321
+    against a throwaway config folder, with `settingSources` left out (t3's turn until now) or all
+    three, the folder's project and local `SessionStart` hooks ran at start, its
+    `UserPromptSubmit` and `Stop` hooks on a turn, its `.mcp.json` server started (with no
+    `enableAllProjectMcpServers` anywhere), and its commands, agents and skills reached the turn's
+    prompt, with `hasTrustDialogAccepted` true or false; with `["user"]` none of them did, and the
+    user's own hooks still ran. So the host keeps the folder out: `nofolder-<id>` carries
+    `settingSources: ["user"]`, which harness-claude's adapter hands the SDK for every turn
+    (dropping a `--setting-sources` launch argument), title generation (`--setting-sources user`)
+    and its own reads of settings. A record whose extra arguments name a file or folder Claude
+    Code reads by a path relative to the session's folder (`--settings`, `--plugin-dir`,
+    `--add-dir`, `--mcp-config`: `relativeFolderPaths`) is refused there, in words, since the
+    path would resolve inside the folder; on `harness-<id>` it is kept. The folder's `CLAUDE.md` did not reach a turn in that check
+    either way, even through `claude -p`, so its loading is the SDK's documented rule (`project`
+    loads it). Its trust is `readClaudeFolderTrust` (harness-claude): the record's
+    `projects[<folder>].hasTrustDialogAccepted` in the config folder's `.claude.json` (else
+    `~/.claude.json`), for the folder's real path or a folder above it up to the first with a
+    `.git`, as Claude Code walks it; anything else, a worktree trusted through its main checkout
+    included, reads as untrusted and costs a question, never a folder loaded unasked.
+  - **Codex** (`cli`). Codex keeps an untrusted folder out itself: with codex-cli 0.172.0,
+    `codex app-server`'s `config/read` disables a folder's `.codex` layer (its config, MCP
+    servers, hooks and exec policies; its skills still load) until Codex's own record trusts the
+    folder (`[projects."<path>"] trust_level = "trusted"`). So a Codex open needs no answer and
+    asks nothing: it always opens on `harness-<id>`, and a yes cannot load an untrusted folder's
+    layer either (Consola writes no Codex trust). That gate is counted on only from the version it
+    was seen in (`MACHINE_HARNESSES`' `cliGateSince`, `0.172.0`; `decideCliGate`): where Codex's
+    record does not trust the folder (`readCodexFolderTrust`, harness-codex: the folder's real path
+    or its repository's, in `<CODEX_HOME>/config.toml`, else "untrusted"), the host asks the
+    record's binary its version (`codex --version`, from the home folder, with the record's
+    config folder) and refuses, in words, a Codex older than that, or one whose version it cannot
+    read, rather than run on a gate it may not have. Whether Codex should be asked too, as Claude
+    is, is the owner's call.
+
+  A session with a tool policy never reaches the machine host: those stay terminal sessions,
+  launched `--restricted` (root `AGENTS.md`, "Never Type Into a Confirmation Menu").
 - **Settings of harnesses it does not register.** The settings file is the machine host's own, in
   its state folder, and only it writes instances there, from records of the drivers it runs: no
   instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all five
@@ -1862,7 +1938,9 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
   paths it refuses, a dead host's socket taken over), `core/socketPath.test.ts`,
-  `machine/core/harnessRecord.test.ts`, and `machine/adapters/machineServer.test.ts`, the machine
+  `machine/core/harnessRecord.test.ts` (the two instances, the open request's `folderAnswer`),
+  `machine/core/folderTrust.test.ts` (the rule's table), and
+  `machine/adapters/machineServer.test.ts`, the machine
   host end to end: started with node over a replay of t3's `simple` fixture
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
@@ -1877,9 +1955,21 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   resumed after a restart (t3's `multi_turn_restart`, one part of the recording per host process,
   `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
   conversation) whose second turn runs, a reopen on another harness or folder refused, and a
-  socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
-  and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
-  cap). `machine/machineBundle.test.ts` builds the
+  socket open on it closed with `4401` as it closes; the folder-trust rule (a no's session on
+  `nofolder-<id>`, as its open answers, whose settings name `settingSources: ["user"]`; a message
+  and a model naming `harness-<id>`, registered by a yes session of the same record in the same
+  folder, refused from the no's own socket, and the no's turn then run on `nofolder-<id>`; a yes, a
+  restart and no answer leaving it there; an untrusted folder with no answer refused with the
+  question, its `loads` named; the same open once the record's `.claude.json` trusts the folder,
+  on `harness-<id>` with no answer; a yes session refused once the answer is no); Codex's gate
+  floor (a fake Codex 0.171.0 refused in a folder its `config.toml` does not trust, its version
+  asked of the record's binary, then opened once the record trusts the folder, and a 0.172.0
+  opened in an untrusted one); the state
+  folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
+  bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
+  ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
+  `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
+  `machine/machineBundle.test.ts` builds the
   bundle, reads its metafile, stages it for this machine (real files, no metafile, the run-time
   packages, none of the SDK's own executables) and runs it from there: it starts and stops, it
   refuses to start without the SDK beside it, and a Claude session on a record that pins nothing

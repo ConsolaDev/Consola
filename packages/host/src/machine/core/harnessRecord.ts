@@ -15,6 +15,7 @@ import { DEFAULT_MODEL_BY_PROVIDER } from '@consola/harness-core';
 import type { ProviderInstanceConfig } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
+import type { FolderGate, FolderSettings } from './folderTrust.ts';
 
 /** A harness record: the fields of the desktop's `Harness` that say how it launches. */
 export type HarnessRecord = {
@@ -29,12 +30,43 @@ export type HarnessRecord = {
   readonly extraArgs: readonly string[];
 };
 
-/** The desktop's drivers the machine host runs, and the harness and t3 driver each one is. */
-export const MACHINE_HARNESSES: Readonly<
-  Record<string, { readonly harness: SessionSpec['harness']; readonly driver: string }>
-> = {
-  claude: { harness: 'claude', driver: 'claudeAgent' },
-  codex: { harness: 'codex', driver: 'codex' },
+/** A CLI the machine host runs: its harness, its t3 driver, and how it keeps a folder out. */
+type MachineHarness = {
+  readonly harness: SessionSpec['harness'];
+  readonly driver: string;
+  /** How a folder's own settings are kept out where the folder-trust rule says (`FolderGate`). */
+  readonly folderGate: FolderGate;
+  /** With `folderGate: 'host'`: what an instance that loads nothing from its folder adds. */
+  readonly withoutFolder?: Readonly<Record<string, unknown>>;
+  /**
+   * With `folderGate: 'cli'`: the first CLI version whose own gate was seen to keep an untrusted
+   * folder out. An older one opens only in a folder its record trusts (`decideCliGate`).
+   */
+  readonly cliGateSince?: string;
+};
+
+/** The desktop's drivers the machine host runs. */
+export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
+  // The Agent SDK loads the folder's sources whatever Claude's record says; the user's alone
+  // load nothing from it (seen with Claude Code 2.1.332, CON-234).
+  claude: {
+    harness: 'claude',
+    driver: 'claudeAgent',
+    folderGate: 'host',
+    withoutFolder: { settingSources: ['user'] },
+  },
+  // `codex app-server` keeps an untrusted folder's `.codex` layer out itself (seen with codex-cli
+  // 0.172.0, CON-234); an older Codex may not, so it opens only where its record trusts the folder.
+  codex: { harness: 'codex', driver: 'codex', folderGate: 'cli', cliGateSince: '0.172.0' },
+};
+
+/**
+ * The instance ids a record's sessions run on, by what they take of their folders. The prefixes
+ * differ from their first letter, so no record's instance of one kind is another's of the other.
+ */
+const INSTANCE_PREFIXES: Readonly<Record<FolderSettings, string>> = {
+  cli: 'harness-',
+  none: 'nofolder-',
 };
 
 /** The desktop's harness ids (`HARNESS_ID_PATTERN`). */
@@ -45,6 +77,8 @@ export type HarnessInstance = {
   readonly harness: SessionSpec['harness'];
   readonly instanceId: ProviderInstanceId;
   readonly config: ProviderInstanceConfig;
+  /** What its sessions take of their folders. */
+  readonly folderSettings: FolderSettings;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -98,27 +132,95 @@ export function launchArgsOf(args: readonly string[]): string {
 }
 
 /**
- * The instance a record becomes: `harness-<id>` (an instance id never one of t3's default ones,
- * which are driver kinds), on the record's CLI, with its binary, config folder and arguments.
- * A record of a CLI the machine host does not run (Antigravity's, whose harness the host does
- * not register) is refused, in words.
+ * Claude Code's flags whose values name files or folders it reads (`--add-dir` and
+ * `--mcp-config` take several), each as settings, plugins, skills or MCP servers: a relative one
+ * resolves inside the session's folder.
+ */
+const FOLDER_PATH_FLAGS: ReadonlySet<string> = new Set([
+  '--settings',
+  '--plugin-dir',
+  '--add-dir',
+  '--mcp-config',
+]);
+const VARIADIC_FLAGS: ReadonlySet<string> = new Set(['--add-dir', '--mcp-config']);
+
+/** A flag's value that is a path relative to the working folder (JSON text is none). */
+const isRelativePath = (value: string): boolean =>
+  value !== '' && !value.startsWith('/') && !value.startsWith('{') && !value.startsWith('[');
+
+/**
+ * The values of a record's extra arguments that name a file or folder Claude Code reads
+ * (`FOLDER_PATH_FLAGS`) by a relative path, as `--flag value`, `--flag=value` or, for the flags
+ * that take several, each value up to the next flag; none after `--`.
+ */
+export function relativeFolderPaths(args: readonly string[]): string[] {
+  const relative: string[] = [];
+  let collecting: { readonly variadic: boolean } | null = null;
+  for (const arg of args) {
+    if (arg === '--') break;
+    if (arg.startsWith('-')) {
+      collecting = null;
+      const equals = arg.indexOf('=');
+      const flag = equals === -1 ? arg : arg.slice(0, equals);
+      if (!FOLDER_PATH_FLAGS.has(flag)) continue;
+      if (equals === -1) {
+        collecting = { variadic: VARIADIC_FLAGS.has(flag) };
+      } else if (isRelativePath(arg.slice(equals + 1))) {
+        relative.push(arg.slice(equals + 1));
+      }
+      continue;
+    }
+    if (collecting === null) continue;
+    if (isRelativePath(arg)) relative.push(arg);
+    if (!collecting.variadic) collecting = null;
+  }
+  return relative;
+}
+
+/** The CLI a record runs, or why the machine host does not run it, in words. */
+export function machineHarnessOf(
+  record: HarnessRecord,
+): MachineHarness | { readonly refused: string } {
+  const known = MACHINE_HARNESSES[record.driverId];
+  if (known !== undefined) return known;
+  return {
+    refused: `Harness ${record.id} runs ${record.driverId}, which the machine host does not run (it runs ${Object.keys(MACHINE_HARNESSES).join(' and ')}).`,
+  };
+}
+
+/**
+ * The instance a record becomes for sessions that take `folderSettings` of their folders: what
+ * the CLI loads of them, on `harness-<id>` (an instance id never one of t3's default ones, which
+ * are driver kinds), or nothing, on `nofolder-<id>`, with its harness's `withoutFolder` added;
+ * either on the record's CLI, with its binary, config folder and arguments. A record of a CLI
+ * the machine host does not run (Antigravity's, whose harness the host does not register), or
+ * one asked to load nothing from the folder that it cannot run so, is refused, in words.
  */
 export function harnessInstanceOf(
   record: HarnessRecord,
+  folderSettings: FolderSettings = 'cli',
 ): HarnessInstance | { readonly refused: string } {
-  const known = MACHINE_HARNESSES[record.driverId];
-  if (known === undefined) {
+  const known = machineHarnessOf(record);
+  if ('refused' in known) return known;
+  if (folderSettings === 'none' && known.withoutFolder === undefined) {
+    return { refused: `Harness ${record.id}'s CLI cannot run without its folder's own settings.` };
+  }
+  // On an instance that loads nothing of its folder, an argument may not bring the folder's files
+  // back in: a relative path resolves inside the folder.
+  const relative = folderSettings === 'none' ? relativeFolderPaths(record.extraArgs) : [];
+  if (relative.length > 0) {
     return {
-      refused: `Harness ${record.id} runs ${record.driverId}, which the machine host does not run (it runs ${Object.keys(MACHINE_HARNESSES).join(' and ')}).`,
+      refused: `Harness ${record.id}'s arguments name ${relative.map((value) => JSON.stringify(value)).join(', ')} by a path relative to the session's folder, whose own settings the answer for it keeps out: give ${relative.length === 1 ? 'it an absolute path' : 'them absolute paths'}.`,
     };
   }
-  const instanceId = `harness-${record.id}`;
+  const instanceId = `${INSTANCE_PREFIXES[folderSettings]}${record.id}`;
   if (!Schema.is(ProviderInstanceId)(instanceId)) {
     return { refused: `Harness ${record.id}'s id is too long for an instance id.` };
   }
   return {
     harness: known.harness,
     instanceId: ProviderInstanceId.make(instanceId),
+    folderSettings,
     config: {
       driver: ProviderDriverKind.make(known.driver),
       displayName: record.id,
@@ -127,9 +229,20 @@ export function harnessInstanceOf(
         binaryPath: record.binaryPath ?? '',
         homePath: record.configDir ?? '',
         launchArgs: launchArgsOf(record.extraArgs),
+        ...(folderSettings === 'none' ? known.withoutFolder : {}),
       },
     },
   };
+}
+
+/** What a record's sessions on `instanceId` take of their folders, or null for another's. */
+export function folderSettingsOfInstance(
+  record: HarnessRecord,
+  instanceId: string,
+): FolderSettings | null {
+  if (instanceId === `${INSTANCE_PREFIXES.cli}${record.id}`) return 'cli';
+  if (instanceId === `${INSTANCE_PREFIXES.none}${record.id}`) return 'none';
+  return null;
 }
 
 /** The session's model on its instance: the one asked for, else the driver's default. */

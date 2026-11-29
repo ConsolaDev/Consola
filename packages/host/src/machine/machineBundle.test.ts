@@ -195,6 +195,8 @@ const failedTurn = async (socketPath: string) => {
     sessionId,
     cwd,
     harness: { id: 'claude', driverId: 'claude', extraArgs: [] },
+    // A fresh folder no CLI trusts: the person said yes to it (the folder-trust rule, CON-234).
+    folderAnswer: 'yes',
   });
   expect(opened.status).toBe(201);
   return Effect.runPromise(
