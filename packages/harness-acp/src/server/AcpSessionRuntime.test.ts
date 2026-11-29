@@ -8,8 +8,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
@@ -190,3 +192,31 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     );
   },
 );
+
+describe("sweepStaleLinuxCgroupSiblings", () => {
+  it.effect("removes a dead host's empty cgroups, made under Consola's prefix or t3's", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "consola-acp-sweep-" });
+      for (const name of [
+        "consola-acp-4001-a", // a dead host's, empty: swept
+        "t3-acp-4002-b", // a dead host's from before the rename, empty: swept
+        "consola-acp-4003-c", // a live host's: kept
+        "t3-acp-4004-d", // a dead host's, still populated: kept
+        "consola-acp-77-e", // this host's own: kept
+        "other-acp-4005-f", // not an ACP runtime's: kept
+      ]) {
+        yield* fileSystem.makeDirectory(path.join(parent, name));
+      }
+      const removed: Array<string> = [];
+      AcpSessionRuntime.sweepStaleLinuxCgroupSiblings(parent, {
+        currentPid: 77,
+        isProcessAlive: (pid) => pid === 4003,
+        readPopulated: (sibling) => (path.basename(sibling) === "t3-acp-4004-d" ? "1" : "0"),
+        remove: (sibling) => removed.push(path.basename(sibling)),
+      });
+      assert.deepStrictEqual([...removed].sort(), ["consola-acp-4001-a", "t3-acp-4002-b"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+});

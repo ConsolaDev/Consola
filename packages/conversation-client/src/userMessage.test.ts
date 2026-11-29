@@ -217,8 +217,8 @@ describe("resolveUserMessagePresentation", () => {
     ).toEqual({ text: "Refresh Oslo", attribution: "app", scheduledTaskId: undefined, app });
   });
 
-  it("attributes older server-sent restart continuations to T3 Code, not another agent", () => {
-    const text = "Note: the T3 server restarted.";
+  it("attributes older server-sent restart continuations to Consola, not another agent", () => {
+    const text = "Note: the Consola server restarted.";
     expect(
       resolveUserMessagePresentation({
         role: "user",

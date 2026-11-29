@@ -65,8 +65,12 @@ with these changes:
   `tsconfig.json` and `tsconfig.effect.json` (below), and
   `src/boundary.test.ts` (below).
 
-Names, messages and temporary folders' prefixes are t3's ("T3 Code", `t3_code`,
-`t3-code`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
+temporary folders' prefixes and the client name the SDK is told (`consola`,
+"Consola"). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
+"Vendored t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold.
 
 ## The rule
 

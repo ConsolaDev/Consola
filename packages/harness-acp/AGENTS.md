@@ -69,8 +69,8 @@ icons are each harness's own `client`).
   model selection's `options` (`ModelSelection.options`), which a thread
   stores with its model selection (t3's server matched `_t3/session-mode` in
   `mcp/delegatedTaskModes.ts`, which left with the MCP toolkits in 42.14). So
-  42.51's rename (CON-219) has to migrate the selections already stored, not
-  only the constants.
+  42.51 (CON-219) kept both: renaming them has to migrate the selections
+  already stored, or keep reading the old ids, not only change the constants.
 - `nativeLogging`: the ACP traffic written to the provider's native log
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
@@ -136,7 +136,16 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   `shared`'s; `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json`
   (below); `src/boundary.test.ts` (below).
 
-Names, tags, error classes and log labels are t3's until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
+variables (`CONSOLA_ACP_MCP_ENDPOINT` and the rest the bridge reads), log
+labels, messages, temporary folders' prefixes and the client name an agent is
+told (`consola`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
+"Vendored t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold. So do the option ids `_t3/session-mode` and `_t3/empty` (above).
+On Linux, an agent's cgroup is `consola-acp-<pid>-…`, and the sweep of a dead
+host's empty cgroups also removes the `t3-acp-<pid>-…` ones a host from before
+42.51 made.
 
 ## The rule
 

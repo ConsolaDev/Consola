@@ -82,8 +82,11 @@ follows), with these changes:
   `src/boundary.test.ts` (below).
 
 `server/driver.ts`, the usage-access gate's file, is t3's byte for byte.
-Names, messages and temporary folders' prefixes are t3's (`T3 Code`, `t3-`)
-until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+temporary folders' prefixes (`consola-…`). What keeps t3's name keeps it for a
+reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server t3's
+adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which
+models are taught and records hold.
 
 `pnpm-workspace.yaml` overrides `effect` under `@opencode/client`,
 `@opencode/protocol` and `@opencode/schema` to the workspace's Effect: OpenCode

@@ -676,7 +676,7 @@ describe("Antigravity tool results", () => {
     );
   });
 
-  it("keeps bounded screenshot bytes from T3 MCP tool results", () => {
+  it("keeps bounded screenshot bytes from Consola MCP tool results", () => {
     const png =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
     const tooLarge = "A".repeat(MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 4);
@@ -828,7 +828,7 @@ describe("Antigravity served reads", () => {
       },
     }).update;
 
-  it("credits a read T3 served before the agent announced it", () => {
+  it("credits a read Consola served before the agent announced it", () => {
     const reads = makeAntigravityReadRepair();
     reads.attempted("/repo/a.ts", true);
     const announced = reads.repair({
@@ -894,8 +894,8 @@ describe("Antigravity served reads", () => {
     });
   });
 
-  it("drops agy's toolSummary from T3 MCP call arguments only", () => {
-    const t3Call = normalizeAntigravityToolCall(
+  it("drops agy's toolSummary from Consola MCP call arguments only", () => {
+    const consolaCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -910,9 +910,9 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(t3Call.data.rawInput).toEqual({ message: "Hello" });
+    expect(consolaCall.data.rawInput).toEqual({ message: "Hello" });
 
-    const proxiedT3Call = normalizeAntigravityToolCall(
+    const proxiedConsolaCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -931,12 +931,12 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(proxiedT3Call.data.rawInput).toEqual({
+    expect(proxiedConsolaCall.data.rawInput).toEqual({
       name: "send_to_user",
       arguments: { message: "Hello" },
     });
 
-    const callMcpProxiedT3Call = normalizeAntigravityToolCall(
+    const callMcpProxiedConsolaCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -959,7 +959,7 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(callMcpProxiedT3Call.data.rawInput).toEqual({
+    expect(callMcpProxiedConsolaCall.data.rawInput).toEqual({
       ServerName: "t3-code",
       ToolName: "tool_call",
       Arguments: {

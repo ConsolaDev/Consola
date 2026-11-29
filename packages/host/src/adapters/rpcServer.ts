@@ -291,10 +291,12 @@ const PROVIDER_STATUS_DEBOUNCE = Duration.millis(200);
 const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
 
 /**
- * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
- * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
+ * The host's own version, which its descriptor names as the server's (`serverVersion`):
+ * `packages/host/package.json` `version` (`rpcServer.test.ts` checks they agree). It was t3's
+ * server version until 42.51; the orchestration still keeps t3's as its own, which t3's model
+ * manifest rates harnesses by (`packages/orchestration/AGENTS.md`).
  */
-export const T3_SERVER_VERSION = '0.1.13';
+export const HOST_VERSION = '0.0.0';
 
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
@@ -363,7 +365,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends: what it does not serve, t3's UI does not offer.
  *
- * Anyone who reaches the port reads it, before any credential (`/.well-known/t3/environment`), so
+ * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
  * port public) names no operating system, architecture or version to scan for: `unknown`, `other`
  * and `GENERIC_SERVER_VERSION`. One that does names its own. The config a client it let in reads
@@ -371,7 +373,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  */
 export const hostEnvironment = (options: {
   readonly sessionId: string;
-  /** Whether it names this machine's platform and t3's server version (on loopback, say). */
+  /** Whether it names this machine's platform and the host's version (on loopback, say). */
   readonly namesMachine: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
@@ -379,7 +381,7 @@ export const hostEnvironment = (options: {
     environmentId: EnvironmentId.make(options.sessionId),
     label: 'Consola host',
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
-    serverVersion: named ? T3_SERVER_VERSION : GENERIC_SERVER_VERSION,
+    serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     capabilities: { repositoryIdentity: false, inlineMessageContext: true },
   };
@@ -620,8 +622,9 @@ const layerHandlers = (
               // As t3's `ws.ts`: the orchestrator's refusal in t3's own words, in `message` and
               // `detail`, or its generic message when it has none; t3's words for the queue's
               // commands where they name what Consola does not offer (`hostRefusalWords`).
-              const t3Words = userFacingDispatchErrorMessage(error.cause);
-              const detail = t3Words === undefined ? undefined : hostRefusalWords(t3Words);
+              const orchestrationWords = userFacingDispatchErrorMessage(error.cause);
+              const detail =
+                orchestrationWords === undefined ? undefined : hostRefusalWords(orchestrationWords);
               return new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,
                 commandType: command.type,

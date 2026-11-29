@@ -1000,7 +1000,7 @@ describe('the machine host', () => {
       expect(bad.status).toBe(400);
       // The cap holds while a body is read, whatever length it says it has (here none).
       expect(await postChunked(socketPath, MACHINE_SESSIONS_PATH, 80)).toBe(413);
-      expect((await call(socketPath, 'GET', '/.well-known/t3/environment')).status).toBe(404);
+      expect((await call(socketPath, 'GET', '/.well-known/consola/environment')).status).toBe(404);
       expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,

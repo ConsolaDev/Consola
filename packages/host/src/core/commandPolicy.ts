@@ -116,14 +116,14 @@ export const USAGE_LIMIT_HOLDS_QUEUE =
 export const NO_LONGER_QUEUED = 'That message is no longer queued.';
 
 /**
- * The words a client is answered with for t3's refusal `t3Words` of one of the queue's commands:
+ * The words a client is answered with for t3's refusal `orchestrationWords` of one of the queue's commands:
  * t3's own, but where they name what Consola's composer does not offer (t3's Continue, for a thread
  * a usage limit stopped) or an internal id (a run's, for a message that has just left the queue).
  */
-export function hostRefusalWords(t3Words: string): string {
-  if (t3Words === 'Continue the limited thread before resuming its queue.') {
+export function hostRefusalWords(orchestrationWords: string): string {
+  if (orchestrationWords === 'Continue the limited thread before resuming its queue.') {
     return USAGE_LIMIT_HOLDS_QUEUE;
   }
-  if (/^Run \S+ is not queued\.$/.test(t3Words)) return NO_LONGER_QUEUED;
-  return t3Words;
+  if (/^Run \S+ is not queued\.$/.test(orchestrationWords)) return NO_LONGER_QUEUED;
+  return orchestrationWords;
 }

@@ -690,15 +690,19 @@ port does not close an idle chat.
   its session's scopes (it asks for a new ticket for every connection it
   opens). The host answers each as t3's handler does, with t3's schemas, and
   the pass is the bearer token, the only credential the host takes:
-  - `GET /.well-known/t3/environment`: the descriptor (the config's
-    environment, above), unauthenticated as in t3. It names the session id
+  - `GET /.well-known/consola/environment`: the descriptor (the config's
+    environment, above), unauthenticated as in t3, which serves it at
+    `/.well-known/t3/environment`; the host answers that too
+    (`T3_CLIENT_DESCRIPTOR_PATH`), for t3's own client (`testing/t3Client.ts`,
+    `@consola/agent-ui`'s chat) until it goes. It names the session id
     and `Consola host`. Since anyone who reaches the port reads it, a host
     bound past loopback (a sandbox's public port) names no platform or
     version: `os` `unknown`, `arch` `other`, `serverVersion` `unknown`
     (`GENERIC_SERVER_VERSION`; t3's client only shows it, and whether it can
     talk to a host is the orchestration protocol's to say). On loopback or
-    with `--dev` it names its own and t3's server version
-    (`sessionHostEnvironment`, over the core's `hostEnvironment`).
+    with `--dev` it names its own platform and the host's version
+    (`HOST_VERSION`, `package.json`'s; `sessionHostEnvironment`, over the
+    core's `hostEnvironment`).
     The config a pass holder reads carries the same environment.
   - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <pass>`:
     `{ ticket, expiresAt }`, a new ticket (above), `expiresAt` its own end.
@@ -1228,8 +1232,9 @@ isolate that process, not the runtime's options, in two layers:
   home of the process's; every CLI config, login or install variable is
   deleted (the ones t3's five drivers and the install probes read, listed in
   `machine.ts` from their source: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-  `OPENCODE_*`, `PI_CODING_AGENT_DIR`, `MISE_*`, `VP_HOME`, API keys, …, and
-  every variable under t3's own test prefixes, `ANTHROPIC_`, `CLAUDE_`,
+  `OPENCODE_*`, `PI_CODING_AGENT_DIR`, `MISE_*`, `VP_HOME`, API keys, …, the
+  variables of t3's that 42.51 named Consola's, `CONSOLA_THREAD_ID` and the rest,
+  and every variable under t3's own test prefixes, `ANTHROPIC_`, `CLAUDE_`,
   `CODEX_`, `OPENAI_`, `T3CODE_`); and `PATH` becomes a trap: fake `claude`,
   `codex`, `opencode` and `pi` before `/usr/bin:/bin`. A CLI started outside a
   test's own machine (from an environment copied as a module loaded, or by

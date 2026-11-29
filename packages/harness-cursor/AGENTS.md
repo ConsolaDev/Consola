@@ -113,8 +113,11 @@ with these changes:
   `tsconfig.json` and `tsconfig.effect.json` (as `packages/harness-muse` has
   them), and `src/boundary.test.ts` (below).
 
-Names, messages and temporary folders' prefixes are t3's ("T3 Code", `t3-code`,
-`t3-cursor-text-`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+temporary folders' prefixes (`consola-cursor-text-`). What keeps t3's name keeps
+it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
+t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
+which models are taught and records hold.
 
 ## The rule
 
