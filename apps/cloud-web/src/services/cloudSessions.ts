@@ -17,7 +17,6 @@ import type {
   StartRefusalCode,
   StopAnswer,
 } from '../domain/cloudSession';
-import { messageForPassAnswer } from '../domain/cloudSessionMessages';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
@@ -27,8 +26,7 @@ import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * or an agent run, which every member sees; the API answers another person's session as not
  * found.
  *
- * Every call answers in domain types and never throws, but `renewPass`, which is the chat's
- * `onPassExpired` and rejects when there is no pass to give. Only a 401 means signed out;
+ * Every call answers in domain types and never throws. Only a 401 means signed out;
  * anything the calls do not expect, a proxy's error page or an API that does not answer
  * included, is `unavailable`. An answer is read defensively, as the contract's types check
  * nothing that arrives.
@@ -240,13 +238,11 @@ export type CloudSessionsService = {
   ): Promise<StartAnswer>;
   /** Ends a session at once, whether or not its runner is connected. */
   stopSession(workspace: Workspace, sessionId: string): Promise<StopAnswer>;
-  /** A pass to a running session's host, and the host's address. */
-  issuePass(workspace: Workspace, sessionId: string): Promise<PassAnswer>;
   /**
-   * A new pass, for the chat's `onPassExpired`: it rejects, with the sentence for why, when the
-   * API gives none (a session no longer running is a 404), so the chat stops asking.
+   * A pass to a running session's host, and the host's address: the page's first, and every one
+   * its chat asks for after (`sessionChat.ts`).
    */
-  renewPass(workspace: Workspace, sessionId: string): Promise<string>;
+  issuePass(workspace: Workspace, sessionId: string): Promise<PassAnswer>;
 };
 
 /**
@@ -351,12 +347,6 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
     },
 
     issuePass,
-
-    async renewPass(workspace, sessionId) {
-      const answer = await issuePass(workspace, sessionId);
-      if (answer.kind === 'issued') return answer.pass.pass;
-      throw new Error(messageForPassAnswer(answer));
-    },
   };
 }
 

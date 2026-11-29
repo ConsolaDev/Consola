@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Keeps the dependency rule: imports point inward only. `domain` holds rules and types,
- * `services` what talks to the API and to Better Auth, and `ui` the React screens. The entry
- * (`main.tsx`, with `env.d.ts`) mounts the app and is not restricted beyond the layers it
- * reaches. Test files are exempt from the layer rules, since they wire real pieces together the
- * way the entry does.
+ * `services` what talks to the API, to Better Auth and to a session's host, and `ui` the React
+ * screens. The entry (`main.tsx`, with `env.d.ts`) mounts the app and is not restricted beyond
+ * the layers it reaches. Test files are exempt from the layer rules, since they wire real pieces
+ * together the way the entry does.
  */
 
 const SRC = import.meta.dirname;
@@ -63,18 +63,23 @@ const LAYERS: Layer[] = [
     // `better-auth/react` is allowed here: it is the auth client, not React. The API is reached
     // only through `createApi`'s client, typed by its contract, so no service sends a request
     // of its own: one would answer in types written by hand, which nothing checks.
+    // `@consola/conversation-client` is allowed here, with the wire it speaks
+    // (`@consola/conversation`): a running session's chat connects to its host through it, the
+    // one connection the page holds that is not the API's (`sessionChat.ts`).
     at: 'services',
     reaches: ['domain', 'services'],
     refuses: ['react', 'react-dom', '@radix-ui/*', NODE_BUILTINS],
+    allows: ['@consola/conversation-client', '@consola/conversation'],
     noGlobals: ['fetch', 'XMLHttpRequest'],
   },
   {
-    // `@consola/agent-ui` is allowed here: the chat a session's page mounts, with its stylesheet.
-    // It is MIT and imports nothing of the apps'; no other workspace package reaches the app.
+    // `@consola/conversation-ui` is allowed here: the chat's view a session's page mounts, with
+    // its stylesheet, which opens no connection. The client and its runtime are the services'
+    // alone, so `ui` imports neither them nor `effect`, and opens no socket.
     at: 'ui',
     reaches: ['domain', 'services', 'ui'],
-    refuses: ['better-auth', '@better-auth/*', NODE_BUILTINS],
-    allows: ['@consola/agent-ui'],
+    refuses: ['better-auth', '@better-auth/*', 'effect', NODE_BUILTINS],
+    allows: ['@consola/conversation-ui'],
     noGlobals: [
       'fetch',
       'history',
@@ -99,6 +104,17 @@ const LAYERS: Layer[] = [
  * those a layer `allows` in its own files (never in a test's).
  */
 const NEVER = ['@consola/*'];
+
+/**
+ * Entries one file alone may import. Effect's HTTP client, sockets, RPC and workers reach the
+ * network (or another thread) around `createApi`'s typed client, so only the chat's connection to
+ * its session's host (`services/sessionChat.ts`, the page's `fetch` and `WebSocket` through
+ * Effect's) may import them: another service that did could call the API with types written by
+ * hand.
+ */
+const ONLY_IN: ReadonlyArray<{ readonly entries: RegExp; readonly file: string }> = [
+  { entries: /^effect\/(http|http-api|socket|rpc|workers)(\/|$)/, file: 'services/sessionChat' },
+];
 
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test\.(?:[cm]?[jt]s|tsx)$/.test(file);
@@ -273,6 +289,8 @@ function violationsOf(file: string, source: string): string[] {
       return test || !own?.allows?.some((pattern) => matches(pattern, specifier));
     }
     if (test) return false;
+    const only = ONLY_IN.find(({ entries }) => entries.test(specifier));
+    if (only) return file.replace(SOURCE_EXTENSION, '') !== only.file;
     return own?.refuses.some((pattern) => matches(pattern, specifier)) ?? false;
   };
 
@@ -392,17 +410,50 @@ describe('the dependency rule', () => {
     ['services/x.ts', '@consola/factory-spec', false],
     ['ui/x.tsx', '@consola/factory-spec', false],
     ['domain/x.test.ts', '@consola/factory-spec', false],
-    // `ui` mounts the chat, `@consola/agent-ui`, and its stylesheet. No other layer may import
-    // it, a test included.
-    ['ui/x.tsx', '@consola/agent-ui', true],
-    ['ui/x.tsx', '@consola/agent-ui/styles.css', true],
+    // `ui` mounts the chat's view, `@consola/conversation-ui`, and its stylesheet. No other
+    // layer may import it, a test included.
+    ['ui/x.tsx', '@consola/conversation-ui', true],
+    ['ui/x.tsx', '@consola/conversation-ui/styles.css', true],
+    ['services/x.ts', '@consola/conversation-ui', false],
+    ['domain/x.ts', '@consola/conversation-ui', false],
+    ['main.tsx', '@consola/conversation-ui', false],
+    ['x.test.ts', '@consola/conversation-ui', false],
+    ['ui/x.test.tsx', '@consola/conversation-ui', false],
+    // `services` hold the chat's connection, `@consola/conversation-client`, with the wire it
+    // speaks and `effect`, its runtime. `ui` reaches none of them, so it opens no socket, and
+    // `domain` neither.
+    ['services/x.ts', '@consola/conversation-client/connection', true],
+    ['services/x.ts', '@consola/conversation-client/state/conversation', true],
+    ['services/x.ts', '@consola/conversation', true],
+    ['services/x.ts', 'effect/Effect', true],
+    // Effect's network entries are the chat's connection's alone, so no other service reaches the
+    // API around `createApi`.
+    ['services/sessionChat.ts', 'effect/http/FetchHttpClient', true],
+    ['services/sessionChat.ts', 'effect/socket/Socket', true],
+    ['services/cloudSessions.ts', 'effect/http/FetchHttpClient', false],
+    ['services/x.ts', 'effect/http/HttpClient', false],
+    ['services/x.ts', 'effect/http-api/HttpApiClient', false],
+    ['services/x.ts', 'effect/socket/Socket', false],
+    ['services/x.ts', 'effect/rpc/RpcClient', false],
+    ['services/x.ts', 'effect/workers/Worker', false],
+    ['services/x.ts', 'effect/http', false],
+    ['services/x.test.ts', 'effect/socket/Socket', true],
+    ['ui/x.tsx', '@consola/conversation-client/connection', false],
+    ['ui/x.tsx', '@consola/conversation-client/operations', false],
+    ['ui/x.tsx', '@consola/conversation', false],
+    ['ui/x.tsx', 'effect', false],
+    ['ui/x.tsx', 'effect/socket/Socket', false],
+    ['domain/x.ts', '@consola/conversation-client/connection', false],
+    ['domain/x.ts', '@consola/conversation', false],
+    ['domain/x.ts', 'effect/Effect', false],
+    ['main.tsx', '@consola/conversation-client/connection', false],
+    ['services/x.test.ts', '@consola/conversation-client/connection', false],
+    // The chat that went before, and the packages behind the host, reach no layer.
+    ['ui/x.tsx', '@consola/agent-ui', false],
+    ['services/x.ts', '@consola/agent-ui', false],
     ['ui/x.tsx', '@consola/host', false],
     ['ui/x.tsx', '@consola/runner-protocol', false],
-    ['services/x.ts', '@consola/agent-ui', false],
-    ['domain/x.ts', '@consola/agent-ui', false],
-    ['main.tsx', '@consola/agent-ui', false],
-    ['x.test.ts', '@consola/agent-ui', false],
-    ['ui/x.test.tsx', '@consola/agent-ui', false],
+    ['services/x.ts', '@consola/host', false],
     ['domain/x.ts', '../../../desktop/src/x', false],
     ['domain/x.ts', './y.test', false],
     ['domain/x.test.ts', '../services/api', true],

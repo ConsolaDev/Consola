@@ -9,6 +9,7 @@ import {
   INVITE_LIMITS,
 } from '../../domain/invitation.js';
 import { REGIONS } from '../../domain/region.js';
+import { SIGN_IN_METHODS } from '../../domain/signInMethods.js';
 import {
   WORKSPACE_NAME_MAX,
   WORKSPACE_PROBLEMS,
@@ -95,6 +96,25 @@ const unsupportedMediaType = json(
 
 const body = <Schema extends z.ZodType>(schema: Schema) => ({
   body: { content: { 'application/json': { schema } }, required: true },
+});
+
+export const SignInMethods = z
+  .strictObject({
+    methods: z.array(z.enum(SIGN_IN_METHODS)).openapi({
+      description:
+        'The ways to sign in here, in the order the page offers them: Google always, GitHub ' +
+        'when its sign-in app is configured, and a code sent by email when email is.',
+    }),
+  })
+  .openapi('SignInMethods', {
+    description: 'How a person may sign in, or sign up: each way does both.',
+  });
+
+export const getSignInMethods = createRoute({
+  method: 'get',
+  path: '/api/sign-in/methods',
+  summary: 'The ways to sign in here',
+  responses: { 200: json(SignInMethods, 'The ways this deployment offers, for anyone.') },
 });
 
 export const getMe = createRoute({
@@ -826,6 +846,7 @@ export const postWorkspace = createRoute({
  * one health route is the composition's, over every part's probe, so it is not among them.
  */
 export const ACCOUNT_ROUTES = [
+  getSignInMethods,
   getMe,
   putActiveWorkspace,
   putActiveWorkspaceIcon,

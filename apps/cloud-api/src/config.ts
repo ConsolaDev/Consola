@@ -90,6 +90,13 @@ export type CloudConfig = {
   /** The deployment's region (`REGION`), which every new workspace is made in. */
   region: Region;
   google: { clientId: string; clientSecret: string };
+  /**
+   * The GitHub OAuth app people sign in with (`GITHUB_SIGN_IN_CLIENT_ID`,
+   * `GITHUB_SIGN_IN_CLIENT_SECRET`): an app of its own, not Consola's GitHub App, which connects
+   * a workspace's repositories. Null when neither is set: then nobody signs in with GitHub. The
+   * secret is never logged.
+   */
+  githubSignIn: { clientId: string; clientSecret: string } | null;
   /** Null when none of its settings is set: then nothing can be connected to GitHub. */
   github: GitHubAppConfig | null;
   /**
@@ -112,7 +119,7 @@ export type CloudConfig = {
   relay: RelayConfig | null;
   /**
    * Null when neither of `RESEND_API_KEY` and `EMAIL_FROM` is set: then no invitation email is
-   * sent. The key is never logged.
+   * sent, and nobody signs in with an emailed code. The key is never logged.
    */
   email: { resendApiKey: string; from: string } | null;
   /**
@@ -200,6 +207,13 @@ type RelaySetting = (typeof RELAY_SETTINGS)[number];
 const EMAIL_SETTINGS = ['RESEND_API_KEY', 'EMAIL_FROM'] as const;
 type EmailSetting = (typeof EMAIL_SETTINGS)[number];
 
+/** The GitHub sign-in app's settings, which go together. */
+const GITHUB_SIGN_IN_SETTINGS = [
+  'GITHUB_SIGN_IN_CLIENT_ID',
+  'GITHUB_SIGN_IN_CLIENT_SECRET',
+] as const;
+type GitHubSignInSetting = (typeof GITHUB_SIGN_IN_SETTINGS)[number];
+
 /** What stands for a session's id in `SESSION_GATEWAY_URL`. */
 export const SESSION_PLACEHOLDER = '{session}';
 
@@ -271,6 +285,17 @@ function relaySecretProblems(input: Record<string, string | undefined>): string[
 /** One problem for each email setting missing beside the other; none when both or none are. */
 function emailSettingProblems(values: Record<EmailSetting, string | undefined>): string[] {
   return togetherProblems(EMAIL_SETTINGS, values, 'sending email needs both, or neither');
+}
+
+/** One problem for each GitHub sign-in setting missing beside the other; none when both or none are. */
+function gitHubSignInSettingProblems(
+  values: Record<GitHubSignInSetting, string | undefined>,
+): string[] {
+  return togetherProblems(
+    GITHUB_SIGN_IN_SETTINGS,
+    values,
+    'signing in with GitHub needs both, or neither',
+  );
 }
 
 /**
@@ -404,6 +429,9 @@ const rawEnv = z.object({
   // No message quotes the value: it is a key.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  GITHUB_SIGN_IN_CLIENT_ID: z.string().optional(),
+  // No message quotes the value: it is a secret.
+  GITHUB_SIGN_IN_CLIENT_SECRET: z.string().optional(),
 });
 
 /** An optional variable set to nothing is unset, as `.env.example` leaves one. */
@@ -417,6 +445,7 @@ const OPTIONAL = [
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
   ...EMAIL_SETTINGS,
+  ...GITHUB_SIGN_IN_SETTINGS,
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
   'RELAY_ALLOW_LOOPBACK',
@@ -555,6 +584,10 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RESEND_API_KEY: input.RESEND_API_KEY,
     EMAIL_FROM: input.EMAIL_FROM,
   });
+  const gitHubSignInMissing = gitHubSignInSettingProblems({
+    GITHUB_SIGN_IN_CLIENT_ID: input.GITHUB_SIGN_IN_CLIENT_ID,
+    GITHUB_SIGN_IN_CLIENT_SECRET: input.GITHUB_SIGN_IN_CLIENT_SECRET,
+  });
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
@@ -565,6 +598,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
     emailMissing.length > 0 ||
+    gitHubSignInMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
     !sandboxHosts.ok
@@ -577,6 +611,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...relayMissing,
       ...relayShared,
       ...emailMissing,
+      ...gitHubSignInMissing,
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
@@ -595,6 +630,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_INTERNAL_URL: relayInternalUrl,
     RESEND_API_KEY: resendApiKey,
     EMAIL_FROM: emailFrom,
+    GITHUB_SIGN_IN_CLIENT_ID: gitHubSignInId,
+    GITHUB_SIGN_IN_CLIENT_SECRET: gitHubSignInSecret,
   } = parsed;
   return {
     databaseUrl: parsed.DATABASE_URL,
@@ -603,6 +640,10 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     port: parsed.PORT ?? DEFAULT_PORT,
     region: parsed.REGION ?? DEFAULT_REGION,
     google: { clientId: parsed.GOOGLE_CLIENT_ID, clientSecret: parsed.GOOGLE_CLIENT_SECRET },
+    githubSignIn:
+      gitHubSignInId !== undefined && gitHubSignInSecret !== undefined
+        ? { clientId: gitHubSignInId.trim(), clientSecret: gitHubSignInSecret.trim() }
+        : null,
     github: github.app,
     githubWebhookSecret: webhookSecret.secret,
     runner:

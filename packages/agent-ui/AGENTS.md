@@ -17,6 +17,11 @@ import '@consola/agent-ui/styles.css';
 It connects to one `@consola/host` session (`packages/host`) and renders t3's chat for it. `hostUrl` is the host's
 `http(s)://` address; its socket's `ws(s)://` address is read as the same host (`src/hostAddress.ts`).
 
+No app mounts it any more: cloud-web, its one embedder, draws a cloud session with
+`@consola/conversation-ui` over `@consola/conversation-client` since 42.31 (CON-199). Its tests
+still lay it out in cloud-web's session page as that page was, reading cloud-web's stylesheets,
+until 42.55 (CON-223) removes the package.
+
 ## Copied code and Consola's code
 
 - **`src/t3/` is t3's**, byte for byte from t3's `apps/web/src/` at the commit in

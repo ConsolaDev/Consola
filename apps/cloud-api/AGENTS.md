@@ -19,7 +19,7 @@ reaches, and reports its calls (below, "The relay").
 
 It holds two kinds of data, in two parts of the app (below):
 
-- **accounts**: people, their Google sign-ins and sessions, the workspaces
+- **accounts**: people, their sign-ins (Google, GitHub, an emailed code) and sessions, the workspaces
   they make, and who is in each with which role, in Better Auth's tables;
 - **company content**: what a workspace makes and keeps, under the Warp model
   (decided 2026-11-22: Consola hosts the runners and keeps what a workspace
@@ -96,7 +96,7 @@ Every table has `workspace_id text not null`, except the accounts tables.
 
 | Table | Why it has no `workspace_id` |
 | --- | --- |
-| `user`, `account`, `session`, `verification` | accounts: a person, the Google account they sign in with, their sessions, a sign-in in progress |
+| `user`, `account`, `session`, `verification` | accounts: a person, the Google or GitHub account they sign in with, their sessions, a sign-in in progress (a provider's state, an emailed code's hash) |
 | `organization` | the workspace registry: its id is the workspace id |
 | `member`, `invitation` | Better Auth's membership, keyed by `organization_id` |
 
@@ -151,7 +151,10 @@ Each part is built in rings, and imports point inward only.
 ### accounts
 
 - `accounts/domain/` holds the rules and the types they speak of: who may join
-  (`mayJoin`), what a new workspace needs (`checkNewWorkspace`) and who owns it
+  (`mayJoin`), the ways to sign in and which a deployment offers
+  (`signInMethods.ts`: `SIGN_IN_METHODS`, `offeredSignInMethods`, an emailed
+  code's length, life and tries), a new account's name (`nameForNewAccount`
+  in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), what a new workspace needs (`checkNewWorkspace`) and who owns it
   (`CREATOR_ROLE`), which workspace a new session opens
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
@@ -164,7 +167,8 @@ Each part is built in rings, and imports point inward only.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
   `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
-  `mayStartSession`, `describeMe`, `checkHealth`) and, in `ports.ts`, the
+  `accountToCreate`, `mayStartSession`, `sendSignInCode`, `describeMe`,
+  `checkHealth`) and, in `ports.ts`, the
   stores and probes they need. A use case is a plain function that takes its
   ports first, and is handed what it cannot read itself: `createWorkspace` is
   handed the deployment's region.
@@ -517,6 +521,45 @@ header. The workspace is the session's active one, and the role is read from
 - **Changes are behind the origin check.** Company changes are authorised by
   the cookie, so they sit behind the front door's origin check (403
   `bad_origin`, below, "Workspaces"), like accounts' changes.
+
+## Signing in
+
+Better Auth signs people in (`adapters/auth/betterAuth.ts`), three ways, each of
+which signs up too: the first sign-in with a verified address makes the
+account. A person whose verified address is the same on two ways is one
+account: Better Auth links a provider's account to the person's when the
+provider says the address is verified.
+
+- **Google**, always (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), asking which
+  account (`prompt=select_account`).
+- **GitHub**, when its sign-in app is configured (`GITHUB_SIGN_IN_CLIENT_ID`,
+  `GITHUB_SIGN_IN_CLIENT_SECRET`, both or neither, `config.githubSignIn`): a
+  GitHub OAuth app of its own, never Consola's GitHub App, which connects
+  repositories ("Connections"). GitHub's address counts as verified only as
+  its `/user/emails` says.
+- **A code sent by email**, when there is a mailer (`RESEND_API_KEY`,
+  `EMAIL_FROM`; the suites' recording fake): Better Auth's email OTP plugin,
+  six digits, kept hashed, working once, for ten minutes and three wrong tries
+  (`signInMethods.ts`). Only its two routes are open
+  (`EMAIL_CODE_PATHS`: `POST /api/auth/email-otp/send-verification-otp` and
+  `POST /api/auth/sign-in/email-otp`); every other route the plugin brings
+  (verifying an address, a password reset, changing an address) is closed, as
+  the organisation plugin's are, and a code of any kind but `sign-in` sends
+  nothing. The email's words are `signInCodeEmail`'s, through
+  `sendSignInCode`. The plugin answers every send alike, so a send that fails
+  is only reported, in a line naming neither the address nor the code.
+
+Every new account goes through `accountToCreate`: `mayJoin` first, then its
+name, `nameForNewAccount` (the provider's, or the one typed on the sign-up
+form, cleaned and cut to 80 characters; with none, the address before the
+`@`). `GET /api/sign-in/methods` (`offeredSignInMethods`) says which ways the
+deployment offers, to anyone, signed in or not: it says what is set up, never
+who has an account. The sign-in page marks "Last used" from a cookie Better
+Auth's last-login-method plugin sets beside the session's once a sign-in
+succeeds (`LAST_SIGN_IN_COOKIE`, `rememberedSignIn`): readable by the page (not
+httpOnly), the session cookie's other attributes, 30 days, holding only the
+way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
+written to the database, and signing out leaves it.
 
 ## Workspaces
 

@@ -107,7 +107,10 @@ export type InviteTokens = {
   hashOf(token: string): string;
 };
 
-/** Sends an invitation's email. `failed` covers every way it did not go; nothing throws. */
+/**
+ * Sends an email: an invitation, or a sign-in code. `failed` covers every way it did not go;
+ * nothing throws.
+ */
 export type InvitationMailer = {
   send(message: {
     to: string;

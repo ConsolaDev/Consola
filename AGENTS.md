@@ -258,7 +258,7 @@ packages' tests use. Before changing it, or adding a provider, read
 
 `apps/cloud-api` (`@consola/cloud-api`, Hono, Better Auth, Drizzle on PGlite
 or Postgres) and `apps/cloud-web` (`@consola/cloud-web`, Vite and React) are
-the company layer: Google sign-in, the workspaces people make, belong to
+the company layer: sign-in (Google, GitHub or an emailed code), the workspaces people make, belong to
 several of and switch between, and what a workspace holds (its teams,
 factories, runs, GitHub connection and cloud sessions with their records). The API is one app
 with one database and one migration chain. Every workspace keeps its region
@@ -374,10 +374,16 @@ either, so any layer of `company` may import it. `cloud-web`'s `domain`
 imports it too, and only there (its `boundary.test.ts`), so a factory's
 definition page checks the files as the person edits them with the very rules
 the API saves them by. It holds no Node builtin, so it loads in a browser
-(its `sha256.test.ts`). Last, `cloud-web`'s `ui` imports `packages/agent-ui`
-(`@consola/agent-ui`, MIT), the chat a running cloud session's page mounts,
-with its stylesheet, and only there, never in `domain`, `services` or a
-test. Setup is in `apps/cloud-api/README.md`. Before changing a cloud app,
+(its `sha256.test.ts`). Last, a running cloud session's chat: `cloud-web`'s
+`ui` imports `packages/conversation-ui` (`@consola/conversation-ui`), the
+conversation's view the session's page mounts, with its stylesheet, which
+opens no connection; and its `services` import `packages/conversation-client`
+(`@consola/conversation-client`, MIT) with the wire it speaks,
+`packages/conversation` (`@consola/conversation`, MIT), which hold the
+connection to the session's host (through the session gateway, with the
+API's pass). Each only there, never in `domain` or a test, and `ui` never
+the client or `effect`, so it opens no socket. Setup is in
+`apps/cloud-api/README.md`. Before changing a cloud app,
 read its own `AGENTS.md` (`apps/cloud-api/AGENTS.md`,
 `apps/cloud-web/AGENTS.md`): it holds the layer rules and the dependency rule
 that keeps them apart.
@@ -428,8 +434,8 @@ its row, its owner's `member` row, its first team and the owner's place in
 that team are written in one transaction.
 
 `mayJoin` (`apps/cloud-api/src/accounts/domain/joinRule.ts`) is checked before an account
-is created and before every new session. It is open for now (any Google
-account with a verified email), so this deployment is for local use only. The
+is created and before every new session. It is open for now (anyone with a
+verified email address, whichever way they sign in), so this deployment is for local use only. The
 later rule that limits it to the company lands in `mayJoin` and so gates every
 sign-in (sessions already open when the rule changes are not ended this
 round). The web app links to the source of the commit it runs (AGPL §13),
@@ -583,8 +589,9 @@ t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on what
 came out of t3:
-`packages/host` (`@consola/host`, AGPL), on the forks alone, one package with two programs over a
-shared core (the thread runtime, the harnesses it registers, the guards, the RPC server; 42.17,
+`packages/host` (`@consola/host`, AGPL), on the forks alone at run time (its tests also use t3's
+`@t3tools/client-runtime`, a devDependency), one package with two programs over a shared core
+(the thread runtime, the harnesses it registers, the guards, the RPC server; 42.17,
 CON-185): the session host (`src/session/`, with an entry and a bundle of its own, 42.18,
 CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
 host, many sessions on a Mac (42.19, to come). The Consola packages it imports are
@@ -595,10 +602,12 @@ host, many sessions on a Mac (42.19, to come). The Consola packages it imports a
 `@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits; it
 imports nothing of the copy itself but t3's client in its tests, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
-t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session, still on the
-copy as well: beside the forks `@consola/conversation`, `@consola/harness-core` and
-`@consola/harness-claude`, it depends on t3's `@t3tools/contracts`, `@t3tools/shared`,
-`@t3tools/client-runtime` and its two secret-provider packages. Beside them,
+t3's chat view behind `AgentChat`, which no app mounts any more: `cloud-web` draws a cloud
+session with `conversation-ui` since 42.31 (CON-199), and `agent-ui` goes in 42.55 (CON-223).
+It is still on the copy as well: beside the forks `@consola/conversation`,
+`@consola/harness-core` and `@consola/harness-claude`, it depends on t3's
+`@t3tools/contracts`, `@t3tools/shared`, `@t3tools/client-runtime` and its two
+secret-provider packages. Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
 it dials the cloud app's runner socket and starts each session in a sandbox through
 `@consola/sandbox` (on E2B, from the `consola-session` template in

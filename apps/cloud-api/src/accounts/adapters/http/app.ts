@@ -48,6 +48,7 @@ import {
 import type { InvitationEmailStatus } from '../../domain/invitation.js';
 import type { SignedIn } from '../../domain/person.js';
 import type { Region } from '../../domain/region.js';
+import type { SignInMethod } from '../../domain/signInMethods.js';
 import {
   checkNewWorkspace,
   mayManageWorkspace,
@@ -63,6 +64,7 @@ import {
   getInvitationPreview,
   getMe,
   getMyInvitations,
+  getSignInMethods,
   listWorkspaces,
   patchActiveWorkspaceMember,
   postActiveWorkspaceInvitation,
@@ -102,6 +104,8 @@ export type AccountRouteDeps = {
   handleAuth: (request: Request) => Promise<Response>;
   /** A request's session, or null when it has none (`currentSessionOf`). */
   currentSession: (headers: Headers) => Promise<SignedIn | null>;
+  /** The ways to sign in here (`offeredSignInMethods`), which the sign-in page offers. */
+  signInMethods: readonly SignInMethod[];
   workspaces: WorkspaceStore;
   memberships: MembershipStore;
   membershipWrites: MembershipWrites;
@@ -184,6 +188,10 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     if (problem !== null) return c.json({ error: problem } as const, 409);
     await next();
   });
+
+  // Open to anyone: the sign-in page asks before anyone is signed in. It says only what is set
+  // up, never who has an account.
+  app.openapi(getSignInMethods, (c) => c.json({ methods: [...deps.signInMethods] }, 200));
 
   app.openapi(getMe, async (c) => {
     const answer = await describeMe(memberships, await currentSession(c.req.raw.headers));

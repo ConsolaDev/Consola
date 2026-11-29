@@ -36,7 +36,7 @@ type Stopping =
 /**
  * One cloud session, laid out as a run's page: its header (the way back, its name, its status and
  * Stop), a line of its facts, then what its status shows (`SessionConversation`): while it runs,
- * the chat, connected straight to the session's host with a pass from the API, under the warning
+ * the chat, connected to the session's host with a pass from the API, under the warning
  * that unpushed changes are lost when it stops. The session is read and its chat's pass kept as
  * `useCloudSession` says.
  *
@@ -52,7 +52,7 @@ export function SessionPage({
   workspace: MyWorkspace;
   sessionId: string;
 }) {
-  const { view, access, readNow, renewPass, showStopped } = useCloudSession(workspace, sessionId);
+  const { view, access, readNow, connect, showStopped } = useCloudSession(workspace, sessionId);
   const [stopping, setStopping] = useState<Stopping>({ kind: 'idle' });
   const now = useNow(30_000);
 
@@ -194,7 +194,7 @@ export function SessionPage({
           <SessionConversation
             session={session}
             access={access}
-            renewPass={renewPass}
+            connect={connect}
             onRetry={readNow}
           />
         </>
