@@ -11,6 +11,7 @@ const placeholder: AuthSettings = {
   authSecret: 'placeholder-secret-for-the-schema-cli-only',
   publicUrl: 'http://localhost:5175',
   google: { clientId: 'placeholder', clientSecret: 'placeholder' },
+  githubSignIn: null,
 };
 
 const { db } = openMemoryDatabase();
@@ -22,4 +23,7 @@ export const auth = createAuth({
   people: stores.people,
   memberships: stores.memberships,
   sessions: stores.sessions,
+  // A mailer, so the schema holds what an emailed code needs too (Better Auth's `verification`).
+  mailer: { send: async () => 'failed' },
+  report: () => {},
 });

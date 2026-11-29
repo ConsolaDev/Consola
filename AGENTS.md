@@ -246,7 +246,7 @@ packages' tests use. Before changing it, or adding a provider, read
 
 `apps/cloud-api` (`@consola/cloud-api`, Hono, Better Auth, Drizzle on PGlite
 or Postgres) and `apps/cloud-web` (`@consola/cloud-web`, Vite and React) are
-the company layer: Google sign-in, the workspaces people make, belong to
+the company layer: sign-in (Google, GitHub or an emailed code), the workspaces people make, belong to
 several of and switch between, and what a workspace holds (its teams,
 factories, runs, GitHub connection and cloud sessions with their records). The API is one app
 with one database and one migration chain. Every workspace keeps its region
@@ -404,8 +404,8 @@ its row, its owner's `member` row, its first team and the owner's place in
 that team are written in one transaction.
 
 `mayJoin` (`apps/cloud-api/src/accounts/domain/joinRule.ts`) is checked before an account
-is created and before every new session. It is open for now (any Google
-account with a verified email), so this deployment is for local use only. The
+is created and before every new session. It is open for now (anyone with a
+verified email address, whichever way they sign in), so this deployment is for local use only. The
 later rule that limits it to the company lands in `mayJoin` and so gates every
 sign-in (sessions already open when the rule changes are not ended this
 round). The web app links to the source of the commit it runs (AGPL §13),

@@ -2863,6 +2863,7 @@ describe('routes', () => {
     ]).toEqual([
       'ALL /api/*',
       'ALL /api/auth/*',
+      'GET /api/sign-in/methods',
       'GET /api/me',
       'PUT /api/me/workspace',
       'PUT /api/me/workspace/icon',
@@ -3215,6 +3216,412 @@ describe('Google sign-in', () => {
     const response = await harness.app.request('/api/auth/error?error=state_mismatch');
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(`${webOrigin()}/?error=state_mismatch`);
+  });
+});
+
+/** Every cookie a response set, as `name=value` pairs a browser would send back. */
+const cookiesOf = (setCookies: string[]) =>
+  setCookies.map((setCookie) => setCookie.split(';')[0]).join('; ');
+
+/** The `Set-Cookie` line for `name` among `setCookies`, or undefined. */
+const setCookieNamed = (setCookies: string[], name: string) =>
+  setCookies.find((setCookie) => setCookie.startsWith(`${name}=`));
+
+/** The cookie that remembers how a browser last signed in. */
+const LAST_SIGN_IN = 'better-auth.last_used_login_method';
+
+/** A client address of its own, so a test that signs in several times is not rate-limited. */
+function nextClient(): string {
+  clients += 1;
+  return `203.0.113.${clients % 250}`;
+}
+
+/** A request to Better Auth as the web app's proxy forwards it, from `client`. */
+function toAuth(path: string, body: unknown, options: { client?: string; headers?: Headers } = {}) {
+  const headers = fromBrowser(options.headers);
+  headers.set('x-forwarded-for', options.client ?? nextClient());
+  return harness.app.request(`/api/auth${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+/** Stand-ins for GitHub's sign-in app, never real credentials. */
+const GITHUB_SIGN_IN = {
+  GITHUB_SIGN_IN_CLIENT_ID: 'Ov23liSprocketSignIn',
+  GITHUB_SIGN_IN_CLIENT_SECRET: 'sprocket-github-sign-in-secret-0123456789',
+};
+
+describe('the ways to sign in', () => {
+  it('are Google alone with neither GitHub nor email set up', async () => {
+    expect(await get('/api/sign-in/methods')).toEqual({
+      status: 200,
+      body: { methods: ['google'] },
+    });
+  });
+
+  it('add GitHub with its sign-in app, and an emailed code with a mailer, in that order', async () => {
+    await restart(GITHUB_SIGN_IN, recordingMailer());
+    expect(await get('/api/sign-in/methods')).toEqual({
+      status: 200,
+      body: { methods: ['google', 'github', 'email'] },
+    });
+    await restart({}, recordingMailer());
+    expect((await get('/api/sign-in/methods')).body).toEqual({ methods: ['google', 'email'] });
+  });
+
+  it('offers no GitHub sign-in without its sign-in app', async () => {
+    const response = await toAuth('/sign-in/social', {
+      provider: 'github',
+      callbackURL: '/',
+      errorCallbackURL: '/',
+    });
+    expect(response.status).not.toBe(200);
+  });
+
+  it('offers no emailed code without a mailer', async () => {
+    const response = await toAuth('/email-otp/send-verification-otp', {
+      email: 'dana@sprocket.test',
+      type: 'sign-in',
+    });
+    expect(response.status).toBe(404);
+  });
+});
+
+describe('GitHub sign-in', () => {
+  beforeEach(async () => {
+    await restart(GITHUB_SIGN_IN);
+  });
+
+  type GitHubSignIn = { state: string; cookie: string; client: string };
+
+  /** Starts GitHub sign-in the way the web app does, keeping what the browser brings back. */
+  async function beginGitHubSignIn(): Promise<GitHubSignIn> {
+    const client = nextClient();
+    const started = await toAuth(
+      '/sign-in/social',
+      { provider: 'github', callbackURL: '/', errorCallbackURL: '/' },
+      { client },
+    );
+    expect(started.status).toBe(200);
+    const { url } = (await started.json()) as { url: string };
+    return {
+      state: new URL(url).searchParams.get('state') ?? '',
+      cookie: cookiesOf(started.headers.getSetCookie()),
+      client,
+    };
+  }
+
+  /**
+   * GitHub's token endpoint and API, answering for a person with `profile` and `emails`. Anything
+   * else the test reaches fails it.
+   */
+  function stubGitHub(
+    profile: Record<string, unknown>,
+    emails: Array<{ email: string; primary: boolean; verified: boolean }>,
+  ) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith('https://github.com/login/oauth/access_token')) {
+        return Response.json({
+          access_token: 'sprocket-github-access-token',
+          token_type: 'bearer',
+          scope: 'read:user,user:email',
+        });
+      }
+      if (url === 'https://api.github.com/user') return Response.json(profile);
+      if (url === 'https://api.github.com/user/emails') return Response.json(emails);
+      throw new Error(`The test made an unexpected request to ${url}`);
+    });
+  }
+
+  /** GitHub sending the browser back to the callback: where the browser is sent next. */
+  async function returnFromGitHub(signIn: GitHubSignIn) {
+    const response = await harness.app.request(
+      `/api/auth/callback/github?code=sprocket-code&state=${encodeURIComponent(signIn.state)}`,
+      { headers: { cookie: signIn.cookie, 'x-forwarded-for': signIn.client } },
+    );
+    const location = response.headers.get('location');
+    return {
+      status: response.status,
+      location: location ? new URL(location, webOrigin()) : null,
+      setCookies: response.headers.getSetCookie(),
+    };
+  }
+
+  const dana = {
+    id: 4242,
+    login: 'dana-ortiz',
+    name: 'Dana Ortiz',
+    email: null,
+    avatar_url: 'https://avatars.githubusercontent.com/u/4242',
+  };
+  const verified = [{ email: 'dana@sprocket.test', primary: true, verified: true }];
+
+  it('starting GitHub sign-in points GitHub back at the web origin, asking which account', async () => {
+    const started = await toAuth('/sign-in/social', {
+      provider: 'github',
+      callbackURL: '/',
+      errorCallbackURL: '/',
+    });
+    const { url } = (await started.json()) as { url: string };
+    const github = new URL(url);
+    expect(github.origin).toBe('https://github.com');
+    expect(github.pathname).toBe('/login/oauth/authorize');
+    expect(github.searchParams.get('client_id')).toBe(GITHUB_SIGN_IN.GITHUB_SIGN_IN_CLIENT_ID);
+    expect(github.searchParams.get('redirect_uri')).toBe(`${webOrigin()}/api/auth/callback/github`);
+    expect(github.searchParams.get('prompt')).toBe('select_account');
+    expect(github.searchParams.get('scope')).toBe('read:user user:email');
+  });
+
+  it('a verified primary email signs a new person in, named as on GitHub, in no workspace', async () => {
+    stubGitHub(dana, verified);
+    const back = await returnFromGitHub(await beginGitHubSignIn());
+
+    expect(back.status).toBe(302);
+    expect(back.location?.origin).toBe(webOrigin());
+    expect(back.location?.searchParams.get('error')).toBeNull();
+    expect(await get('/api/me', new Headers({ cookie: cookiesOf(back.setCookies) }))).toEqual({
+      status: 200,
+      body: {
+        user: {
+          id: expect.any(String),
+          name: 'Dana Ortiz',
+          email: 'dana@sprocket.test',
+          image: dana.avatar_url,
+        },
+        workspace: null,
+      },
+    });
+    expect(await db().select().from(schema.member)).toEqual([]);
+  });
+
+  it('remembers that this browser signed in with GitHub, where the page can read it', async () => {
+    stubGitHub(dana, verified);
+    const back = await returnFromGitHub(await beginGitHubSignIn());
+    const remembered = setCookieNamed(back.setCookies, LAST_SIGN_IN) ?? '';
+    expect(remembered).toMatch(new RegExp(`^${LAST_SIGN_IN}=github;`));
+    expect(remembered.toLowerCase()).not.toContain('httponly');
+    expect(remembered.toLowerCase()).toContain('samesite=lax');
+    expect(remembered).toContain('Path=/');
+  });
+
+  it('a person with no name on GitHub is named by their login', async () => {
+    stubGitHub({ ...dana, name: null }, verified);
+    const back = await returnFromGitHub(await beginGitHubSignIn());
+    const me = await get('/api/me', new Headers({ cookie: cookiesOf(back.setCookies) }));
+    expect(me.body.user.name).toBe('dana-ortiz');
+  });
+
+  it('an unverified email goes back to the web app with an error, and makes no account', async () => {
+    const signIn = await beginGitHubSignIn();
+    stubGitHub(dana, [{ email: 'dana@sprocket.test', primary: true, verified: false }]);
+
+    const { status, location, setCookies } = await returnFromGitHub(signIn);
+
+    expect(status).toBe(302);
+    expect(location?.origin).toBe(webOrigin());
+    expect(location?.searchParams.get('error')).toBe('email_not_verified');
+    expect(await db().select().from(schema.user)).toEqual([]);
+    expect(setCookieNamed(setCookies, LAST_SIGN_IN)).toBeUndefined();
+  });
+
+  it('the same verified address as a Google account is the same person', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const fromGoogle = await returnFromGoogle(await beginGoogleSignIn());
+    const first = await get('/api/me', new Headers({ cookie: cookiesOf(fromGoogle.setCookies) }));
+    vi.restoreAllMocks();
+
+    stubGitHub(dana, verified);
+    const fromGitHub = await returnFromGitHub(await beginGitHubSignIn());
+    const again = await get('/api/me', new Headers({ cookie: cookiesOf(fromGitHub.setCookies) }));
+
+    expect(again.body.user.id).toBe(first.body.user.id);
+    expect(await db().select().from(schema.user)).toHaveLength(1);
+    expect(
+      (await db().select().from(schema.account)).map((account) => account.providerId).sort(),
+    ).toEqual(['github', 'google']);
+  });
+
+  it('never logs the sign-in app’s secret or what GitHub answered', async () => {
+    const log = logged();
+    stubGitHub(dana, verified);
+    await returnFromGitHub(await beginGitHubSignIn());
+    const lines = log();
+    for (const secret of [
+      GITHUB_SIGN_IN.GITHUB_SIGN_IN_CLIENT_SECRET,
+      'sprocket-github-access-token',
+    ]) {
+      expect(lines).not.toContain(secret);
+    }
+  });
+});
+
+describe('signing in with an emailed code', () => {
+  let mailer: RecordingMailer;
+
+  beforeEach(async () => {
+    mailer = recordingMailer();
+    await restart({}, mailer);
+  });
+
+  function sendCode(email: string, type = 'sign-in') {
+    return toAuth('/email-otp/send-verification-otp', { email, type });
+  }
+
+  function signInWithCode(email: string, otp: string, name?: string) {
+    return toAuth('/sign-in/email-otp', name === undefined ? { email, otp } : { email, otp, name });
+  }
+
+  /** The six digits of the last code emailed. */
+  function lastCode(): string {
+    const text = mailer.sent.at(-1)?.text ?? '';
+    const code = /\b(\d{6})\b/.exec(text)?.[1];
+    expect(code, 'a code was emailed').toBeDefined();
+    return code ?? '';
+  }
+
+  /** Signs in with the last code emailed to `email`, and answers who `/api/me` says it is. */
+  async function signedInAs(email: string, name?: string) {
+    const response = await signInWithCode(email, lastCode(), name);
+    expect(response.status).toBe(200);
+    const setCookies = response.headers.getSetCookie();
+    return {
+      me: await get('/api/me', new Headers({ cookie: cookiesOf(setCookies) })),
+      setCookies,
+    };
+  }
+
+  it('emails a six-digit code, leading the subject, naming where to enter it', async () => {
+    expect((await sendCode('dana@sprocket.test')).status).toBe(200);
+
+    expect(mailer.sent).toHaveLength(1);
+    const [message] = mailer.sent;
+    const code = lastCode();
+    expect(message?.to).toBe('dana@sprocket.test');
+    expect(message?.subject).toBe(`${code} is your Consola Cloud sign-in code`);
+    expect(message?.text).toContain('localhost:5175');
+    expect(message?.text).toContain('10 minutes');
+    expect(message?.html).toContain(code);
+  });
+
+  it('keeps no code as it was sent', async () => {
+    await sendCode('dana@sprocket.test');
+    const stored = await db().select().from(schema.verification);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.value).not.toContain(lastCode());
+  });
+
+  it('makes the account the first time, with the name typed, and remembers the way', async () => {
+    await sendCode('Dana@Sprocket.test');
+    const { me, setCookies } = await signedInAs('dana@sprocket.test', '  Dana   Ortiz ');
+
+    expect(me).toEqual({
+      status: 200,
+      body: {
+        user: {
+          id: expect.any(String),
+          name: 'Dana Ortiz',
+          email: 'dana@sprocket.test',
+          image: null,
+        },
+        workspace: null,
+      },
+    });
+    const remembered = setCookieNamed(setCookies, LAST_SIGN_IN) ?? '';
+    expect(remembered).toMatch(new RegExp(`^${LAST_SIGN_IN}=email;`));
+    expect(remembered.toLowerCase()).not.toContain('httponly');
+  });
+
+  it('names an account made with no name by its address', async () => {
+    await sendCode('dana.ortiz@sprocket.test');
+    const { me } = await signedInAs('dana.ortiz@sprocket.test');
+    expect(me.body.user.name).toBe('dana.ortiz');
+  });
+
+  it('signs in a person who has an account already, keeping their name', async () => {
+    const dana = await harness.signIn('dana@sprocket.test', 'Dana Ortiz');
+    await sendCode('dana@sprocket.test');
+    const { me } = await signedInAs('dana@sprocket.test', 'Someone Else');
+    expect(me.body.user).toMatchObject({ id: dana.personId, name: 'Dana Ortiz' });
+    expect(await db().select().from(schema.user)).toHaveLength(1);
+  });
+
+  it('a wrong code signs nobody in, and three wrong tries end the code', async () => {
+    await sendCode('dana@sprocket.test');
+    const code = lastCode();
+    const wrong = code === '000000' ? '111111' : '000000';
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const response = await signInWithCode('dana@sprocket.test', wrong);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'INVALID_OTP' });
+    }
+    const late = await signInWithCode('dana@sprocket.test', code);
+    expect(late.status).toBe(403);
+    expect(await late.json()).toMatchObject({ code: 'TOO_MANY_ATTEMPTS' });
+    expect(await db().select().from(schema.user)).toEqual([]);
+    expect(await db().select().from(schema.session)).toEqual([]);
+  });
+
+  it('a code works once', async () => {
+    await sendCode('dana@sprocket.test');
+    const code = lastCode();
+    expect((await signInWithCode('dana@sprocket.test', code)).status).toBe(200);
+    const again = await signInWithCode('dana@sprocket.test', code);
+    expect(again.status).toBe(400);
+    expect(await db().select().from(schema.session)).toHaveLength(1);
+  });
+
+  it('a code for one address does not sign in another', async () => {
+    await sendCode('dana@sprocket.test');
+    const response = await signInWithCode('sam@sprocket.test', lastCode());
+    expect(response.status).toBe(400);
+    expect(await db().select().from(schema.user)).toEqual([]);
+  });
+
+  it('sends nothing for any other kind of code', async () => {
+    await harness.signIn('dana@sprocket.test', 'Dana Ortiz');
+    for (const type of ['email-verification', 'forget-password']) {
+      await sendCode('dana@sprocket.test', type);
+    }
+    expect(mailer.sent).toEqual([]);
+  });
+
+  it('closes every other route the emailed code brings', async () => {
+    const dana = await signIn('dana@sprocket.test', 'Dana Ortiz');
+    for (const path of [
+      '/email-otp/check-verification-otp',
+      '/email-otp/verify-email',
+      '/email-otp/request-password-reset',
+      '/forget-password/email-otp',
+      '/email-otp/reset-password',
+      '/email-otp/request-email-change',
+      '/email-otp/change-email',
+    ]) {
+      const response = await toAuth(
+        path,
+        { email: 'dana@sprocket.test', otp: '123456', type: 'sign-in', password: 'x'.repeat(12) },
+        { headers: dana.headers },
+      );
+      expect(response.status, path).toBe(404);
+    }
+  });
+
+  it('a send that fails is reported, naming neither the address nor the code', async () => {
+    mailer.answer = 'failed';
+    const log = logged();
+    expect((await sendCode('dana@sprocket.test')).status).toBe(200);
+    const lines = log();
+    expect(lines).toContain('A sign-in code’s email did not go.');
+    expect(lines).not.toContain('dana@sprocket.test');
+    expect(lines).not.toContain(lastCode());
   });
 });
 

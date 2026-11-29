@@ -9,7 +9,8 @@ function cut(name: string): string {
   return chars.length > NAME_MAX ? `${chars.slice(0, NAME_MAX - 1).join('')}…` : clean;
 }
 
-function escapeHtml(text: string): string {
+/** Text made safe to place in an email's HTML. */
+export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -43,7 +44,7 @@ export function invitationEmail(input: {
   });
   const intro = `${sender} invited you to join ${workspace} on Consola as ${ROLE_WORDS[input.role]}.`;
   const expires = `This invite expires on ${date}.`;
-  const ignore = `If you weren't expecting this, you can ignore it. Consola never asks for a password; you join by signing in with Google at ${input.webHost}.`;
+  const ignore = `If you weren't expecting this, you can ignore it. Consola never asks for a password; you join by signing in at ${input.webHost}.`;
 
   const text = [intro, `Join ${workspace}: ${input.link}`, expires, ignore].join('\n\n');
 

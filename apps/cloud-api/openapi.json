@@ -52,6 +52,28 @@
         ],
         "description": "How an “Add to Slack” ended, as the callback names it in the web app’s `?slack=`."
       },
+      "SignInMethods": {
+        "type": "object",
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "google",
+                "github",
+                "email"
+              ]
+            },
+            "description": "The ways to sign in here, in the order the page offers them: Google always, GitHub when its sign-in app is configured, and a code sent by email when email is."
+          }
+        },
+        "required": [
+          "methods"
+        ],
+        "additionalProperties": false,
+        "description": "How a person may sign in, or sign up: each way does both."
+      },
       "Me": {
         "type": "object",
         "properties": {
@@ -4793,6 +4815,23 @@
     "parameters": {}
   },
   "paths": {
+    "/api/sign-in/methods": {
+      "get": {
+        "summary": "The ways to sign in here",
+        "responses": {
+          "200": {
+            "description": "The ways this deployment offers, for anyone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/me": {
       "get": {
         "summary": "Who is signed in",

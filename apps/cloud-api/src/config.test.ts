@@ -28,6 +28,7 @@ describe('loadConfig', () => {
       port: 3100,
       region: 'eu',
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
+      githubSignIn: null,
       github: null,
       githubWebhookSecret: null,
       runner: null,
@@ -484,6 +485,45 @@ describe('seedRefusal', () => {
     ]) {
       expect([url, seedRefusal(url)]).toEqual([url, expect.any(String)]);
     }
+  });
+});
+
+describe('loadConfig, GitHub sign-in', () => {
+  const GITHUB_SIGN_IN_CLIENT_ID = 'Ov23liSprocketSignIn';
+  const GITHUB_SIGN_IN_CLIENT_SECRET = 'sprocket-github-sign-in-secret-0123456789';
+
+  it('has no GitHub sign-in when neither setting is set, or each is empty', () => {
+    expect(loadConfig(valid).githubSignIn).toBeNull();
+    expect(
+      loadConfig({ ...valid, GITHUB_SIGN_IN_CLIENT_ID: '', GITHUB_SIGN_IN_CLIENT_SECRET: '' })
+        .githubSignIn,
+    ).toBeNull();
+  });
+
+  it('reads both together', () => {
+    expect(
+      loadConfig({ ...valid, GITHUB_SIGN_IN_CLIENT_ID, GITHUB_SIGN_IN_CLIENT_SECRET }).githubSignIn,
+    ).toEqual({ clientId: GITHUB_SIGN_IN_CLIENT_ID, clientSecret: GITHUB_SIGN_IN_CLIENT_SECRET });
+  });
+
+  it('names the missing one, never quoting the secret', () => {
+    const withoutId = failureOf({ ...valid, GITHUB_SIGN_IN_CLIENT_SECRET });
+    expect(withoutId.problems).toEqual([
+      expect.stringMatching(
+        /^GITHUB_SIGN_IN_CLIENT_ID: is required when GITHUB_SIGN_IN_CLIENT_SECRET is set/,
+      ),
+    ]);
+    expect(withoutId.message).not.toContain(GITHUB_SIGN_IN_CLIENT_SECRET);
+    expect(failureOf({ ...valid, GITHUB_SIGN_IN_CLIENT_ID }).problems).toEqual([
+      expect.stringMatching(
+        /^GITHUB_SIGN_IN_CLIENT_SECRET: is required when GITHUB_SIGN_IN_CLIENT_ID is set/,
+      ),
+    ]);
+  });
+
+  it('is apart from the GitHub App, which connects repositories', () => {
+    const config = loadConfig({ ...valid, GITHUB_SIGN_IN_CLIENT_ID, GITHUB_SIGN_IN_CLIENT_SECRET });
+    expect(config.github).toBeNull();
   });
 });
 

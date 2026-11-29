@@ -13,6 +13,7 @@ import { createDrizzleStores as createAccountStores } from './accounts/adapters/
 import { inviteTokens } from './accounts/adapters/tokens/inviteTokens.js';
 import { checkHealth as checkAccountsHealth } from './accounts/application/health.js';
 import type { Clock, Departures, InvitationMailer } from './accounts/application/ports.js';
+import { offeredSignInMethods } from './accounts/domain/signInMethods.js';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -181,6 +182,8 @@ export async function composeApi(
       people: accounts.people,
       memberships: accounts.memberships,
       sessions: accounts.sessions,
+      mailer,
+      report,
     },
     extraAuthPlugins,
   );
@@ -272,6 +275,10 @@ export async function composeApi(
   registerAccountRoutes(app, {
     handleAuth: (request) => auth.handler(request),
     currentSession: currentSessionOf(auth),
+    signInMethods: offeredSignInMethods({
+      github: config.githubSignIn !== null,
+      email: mailer !== null,
+    }),
     workspaces: accounts.workspaces,
     memberships: accounts.memberships,
     membershipWrites: accounts.membershipWrites,
