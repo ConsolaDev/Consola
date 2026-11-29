@@ -12,6 +12,8 @@ import {
 import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
+  MCP_APPS_WS_METHODS,
+  McpAppRequestError,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
@@ -105,6 +107,14 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * - `server.refreshProviders`: the composer's model picker and its workspace snapshot (slash
  *   commands and skills of the session's folder) (`apps/web` `chat/ProviderModelPicker.tsx`,
  *   `chat/useProviderWorkspaceSnapshotRefresh.ts`).
+ * - `mcpApps.callTool`, `mcpApps.toolInfo`, `mcpApps.readResource`,
+ *   `mcpApps.updateModelContext`: what an MCP app's frame asks of its server
+ *   (`@consola/conversation-client`'s `state/mcpApps.ts`, which `@consola/conversation-ui`'s
+ *   frame runs through the app that holds the connection), for an app drawn in the session's own
+ *   thread, answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
+ * - `orchestration.getTurnItem`: one of the session's thread's items as t3's client reads it on
+ *   demand (`ThreadHandle.turnItem`): the result an MCP app's tool returned, which the thread's
+ *   projection leaves out, for the app's frame to hand the app.
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -114,6 +124,11 @@ export const SERVED_METHODS = [
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
   WS_METHODS.serverRefreshProviders,
+  ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+  MCP_APPS_WS_METHODS.mcpAppsCallTool,
+  MCP_APPS_WS_METHODS.mcpAppsToolInfo,
+  MCP_APPS_WS_METHODS.mcpAppsReadResource,
+  MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -600,7 +615,44 @@ const layerHandlers = (
           );
       };
 
+      // An MCP app's requests, for an app drawn in the session's own thread: the orchestration
+      // finds the app by its row, refuses a row that drew none, and reaches only the app's own
+      // server, through the provider session that ran its tool. An agent run's dispatched agents'
+      // threads are read-only, so their apps are not served; nor is a model context kept for
+      // another thread than the session's.
+      const ownApp = <A>(
+        input: { readonly threadId: ThreadId; readonly conversationThreadId?: ThreadId },
+        request: () => Effect.Effect<A, McpAppRequestError>,
+      ): Effect.Effect<A, McpAppRequestError> =>
+        input.threadId === threadId &&
+        (input.conversationThreadId === undefined || input.conversationThreadId === threadId)
+          ? request()
+          : Effect.fail(new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }));
+
       const served = ServedRpcGroup.of({
+        // t3's `ws.ts` handler, for the session's own thread alone.
+        [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
+          input.threadId === threadId
+            ? runtime.turnItem(input.itemId).pipe(
+                Effect.map((item) => ({ item })),
+                Effect.mapError((cause) =>
+                  projectionError(`Failed to read item ${input.itemId}`, cause),
+                ),
+              )
+            : Effect.fail(
+                new OrchestrationV2GetThreadProjectionError({
+                  threadId: input.threadId,
+                  message: `This host serves one thread, not ${input.threadId}.`,
+                }),
+              ),
+        [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
+          ownApp(input, () => runtime.mcpApps.callTool(input)),
+        [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>
+          ownApp(input, () => runtime.mcpApps.toolInfo(input)),
+        [MCP_APPS_WS_METHODS.mcpAppsReadResource]: (input) =>
+          ownApp(input, () => runtime.mcpApps.readResource(input)),
+        [MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext]: (input) =>
+          ownApp(input, () => runtime.mcpApps.updateModelContext(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: subscribeThread,
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: dispatchCommand,
         // The session's command rows, or a dispatched agent's (read-only).

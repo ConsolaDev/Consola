@@ -117,7 +117,23 @@ No ring of either program reaches the other's, and no core ring reaches either.
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
   seams, and reach `session/bin.ts` and `machine/bin.ts` (and the machine's
-  sessions' test seam) to run their commands.
+  sessions' test seam) to run their commands. `mcpAppReplay.ts` (42.42,
+  CON-210) replays an MCP app: t3's `claude_mcp_tool_presentation` fixture
+  (Claude calling a claude.ai connector's tools), its CLI saying it can draw
+  apps and its MCP connection answered by a stand-in server of the test's
+  (`ReplayMcpApp`: tools, `ui://` documents, answers), over
+  `@consola/harness-claude/testing`'s `ClaudeReplayMcp`, with the CLI's
+  session held open after the turn (`holdOpen`), as a live CLI waits, so the
+  app's calls find it running. `replaySession.ts` reads the server from the
+  file `CONSOLA_TEST_MCP_APP` names, and takes the session's state folder from
+  `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
+  `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
+  `@consola/conversation-ui`'s browser tests (`src/testing/hostSession.ts`)
+  use both. `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
+  over the socket, as `@consola/conversation-client`'s `sendAppMessage` does,
+  against a `simple` replay whose recorded prompt is replaced by the exact
+  text Claude must be offered (the line naming the app, then the app's words
+  fenced and quoted): the replay fails the turn on any other offer.
 
   `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
   break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)
@@ -383,6 +399,8 @@ type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect<{ sequence: number }, NotOfferedError | ThreadRuntimeError>;
   commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
+  turnItem(itemId: TurnItemId): Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>; // read whole
   server: ThreadServerView; // what the server-config and provider RPCs read
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
@@ -431,6 +449,20 @@ type ThreadServerView = {
   ("The machine host").
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
+- `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
+  what an MCP app drawn in the thread asks of its server. It finds the app by
+  the row that drew it, reaches only that app's server, through the provider
+  session that ran its tool, refuses a tool hidden from the app
+  (`_meta.ui.visibility`), and keeps the app's context for the model as the
+  app's: a provider gets it after a line naming the app, quoted
+  (`McpAppModelContext.forProvider`, `@consola/conversation/mcpApp`'s
+  `mcpAppModelContextText`), so the app can neither close the tag it rides in
+  nor pose as Consola or the person.
+- `turnItem(itemId)` is one of the thread's items as t3's client reads it on
+  demand (the orchestrator's `getTurnItem`, projected for detail as t3's
+  `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
+  leaves out, such as the result an MCP app's tool returned, which its frame
+  hands the app.
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
   `snapshot()` current (t3's `streamStoredEvents`, which runs as long as the
   orchestration does) ends or fails: from then on the snapshot, and the status
@@ -552,7 +584,17 @@ port does not close an idle chat.
   carries the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
   `server.refreshProviders` (the composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`). Each follows its
+  snapshot, or the usage limits alone for `limitsOnly`), and the four
+  `mcpApps.*` methods (an MCP app's tool calls, its tool's definition, its
+  resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
+  app drawn in the session's own thread; another thread, or a context for
+  another conversation, is `McpAppRequestError` `not-an-app` before the
+  orchestration is asked), and `orchestration.getTurnItem` (one of the
+  session's thread's items read whole, `ThreadHandle.turnItem`: the frame
+  reads the result an app's tool returned, which the projection leaves out;
+  another thread is t3's typed not-found error). Whether a tool that writes may run is the person's,
+  asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
+  what an app may reach. Each follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread

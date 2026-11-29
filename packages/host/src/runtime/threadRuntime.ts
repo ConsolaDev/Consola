@@ -10,6 +10,7 @@ import type {
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -30,6 +31,8 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
+import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
+import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
@@ -91,6 +94,19 @@ export type ThreadHandle = {
   commandOutput(
     itemId: TurnItemId,
   ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /**
+   * What the thread's MCP apps ask of their servers (the orchestration's `McpAppRequests`): a
+   * tool call, a tool's definition, a resource read and the app's context for the model, each
+   * through the provider session that ran the app's tool, refused for a tool hidden from the app
+   * or on another server. The host's socket serves them for the session's own thread alone.
+   */
+  readonly mcpApps: McpAppRequests.McpAppRequests['Service'];
+  /**
+   * One of the thread's items as a client reads it on demand (t3's `orchestration.getTurnItem`,
+   * `projectTurnItemForDetail`): what the thread's projection leaves out, such as the result an
+   * MCP app's tool returned, which its frame hands the app. Null for an item the thread has not.
+   */
+  turnItem(itemId: TurnItemId): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
   /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
   readonly server: ThreadServerView;
   /** The thread list's rows for the session, as t3's shell routes read them: `ThreadShellView`. */
@@ -273,7 +289,7 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
   'ThreadRuntimeError',
   {
     sessionId: Schema.String,
-    operation: Schema.Literals(['open', 'dispatch', 'events', 'read its shell']),
+    operation: Schema.Literals(['open', 'dispatch', 'events', 'read its shell', 'read an item']),
     cause: Schema.Defect(),
   },
 ) {
@@ -650,6 +666,12 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       );
     }),
     commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+    mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
+    turnItem: (itemId) =>
+      orchestrator.getTurnItem({ threadId, itemId }).pipe(
+        Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
+        Effect.mapError(failed('read an item')),
+      ),
     server: {
       providers: Context.get(context, ProviderRegistry.ProviderRegistry),
       settings: settings.getSettings,
