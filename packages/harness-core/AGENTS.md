@@ -142,11 +142,11 @@ stay until 42.51 (CON-219).
     `shared` as `shellEnvironmentMessage.test.ts`.
   - left in `shared`, each for the one harness that uses it to take:
     `claudeCompaction`, `codexAuthHandoff`, `generatedImageMarkdown`,
-    `providerAuthReturnUrl` (Claude's and Codex's), `mcpResponsePayloads`
-    (ACP's), `orchestrationTiming` (Muse's), `usageLimits`'
-    `CURSOR_USAGE_WINDOWS` (Cursor's), and the test kits `testing/symlinks`
-    and `testing/gitRepositoryEnv`, which are `harness-testing`'s (42.6,
-    CON-174).
+    `providerAuthReturnUrl` (Claude's and Codex's), `orchestrationTiming`
+    (Muse's), `usageLimits`' `CURSOR_USAGE_WINDOWS` (Cursor's), and the test
+    kits `testing/symlinks` and `testing/gitRepositoryEnv`, which are
+    `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
+    to `harness-acp` (42.7, CON-175).
 - **`src/testing/`**: copies of `shared`'s test setup files, which t3's root
   test config ran for `provider-core` (`longTempDir.ts`, `providerEnv.ts`,
   `gitEnv.ts` with `gitRepositoryEnv.ts`) and of `symlinks.ts`, which tests
@@ -184,9 +184,11 @@ In project 42's order, `harness-testing` (42.6, CON-174,
 `packages/harness-testing/AGENTS.md`) came first among the harness packages: it
 imports this package and the wire alone, and its `TestProviderHost` holds
 `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
-others). Next are `harness-acp` (42.7, CON-175) and the other harnesses
-(CON-176 to CON-181), each importing only this package, `conversation` and its
-protocol, whose tests run on `harness-testing`. A harness's `client` subpath
+others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
+the shared adapter the ACP harnesses build on, importing only this package,
+`conversation` and `acp-protocol`. Next are the other harnesses (CON-176 to
+CON-181), each importing only this package, `conversation`, its protocol and,
+for the ACP ones, `harness-acp`, whose tests run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
 that reaches into t3's server (Claude's adapter reads `config.ts`,
 `serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that
