@@ -4,6 +4,42 @@
  */
 
 export interface paths {
+    "/api/sign-in/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways to sign in here */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The ways this deployment offers, for anyone. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignInMethods"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -7140,6 +7176,11 @@ export interface components {
          * @enum {string}
          */
         SlackCallbackResult: "installed" | "cancelled" | "bad_state" | "expired" | "not_allowed" | "factory_not_found" | "credentials_missing" | "credentials_changed" | "code_refused" | "not_a_bot" | "enterprise_install" | "app_taken" | "wrong_app" | "invalid" | "unavailable" | "not_configured";
+        /** @description How a person may sign in, or sign up: each way does both. */
+        SignInMethods: {
+            /** @description The ways to sign in here, in the order the page offers them: Google always, GitHub when its sign-in app is configured, and a code sent by email when email is. */
+            methods: ("google" | "github" | "email")[];
+        };
         /** @description Who is signed in, and their session’s active workspace. */
         Me: {
             user: components["schemas"]["Person"];

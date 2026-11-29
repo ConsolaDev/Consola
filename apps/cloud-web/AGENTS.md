@@ -21,8 +21,12 @@ The app is built in layers, and imports point inward only.
   `CreateWorkspaceAnswer` and `SwitchWorkspaceAnswer`); the icons a workspace
   can wear (`workspaceIcons.ts`: `WORKSPACE_SYMBOLS` and `WORKSPACE_EMOJIS`,
   the desktop's, with `emojiOf`, `iconLabel`, `iconsMatching`,
-  `workspaceInitial` and `SetIconAnswer`); the sentences (`messages.ts`) for a
-  failed sign-in or sign-out, for each problem with a new workspace, a taken
+  `workspaceInitial` and `SetIconAnswer`); the ways to sign in (`signIn.ts`:
+  `SignInMethod`, `offeredMethods`, `providersOf`, `lastUsedOf`, the two
+  modes' words `MODE_WORDS`, and an emailed code's rules and answers:
+  `codeDigits`, `isWholeCode`, `emailProblem`, `nameProblem`, `waitWords`,
+  `SendCodeAnswer`, `CodeAnswer`); the sentences (`messages.ts`) for a
+  failed sign-in or sign-out, a code not sent or refused, for each problem with a new workspace, a taken
   slug, a failed switch, an icon not set and the create form's hints;
   connections (`connections.ts`: the answers of `/api/connections`, a
   Connect's results and what the callback sent the page back with,
@@ -87,7 +91,7 @@ The app is built in layers, and imports point inward only.
   (`factoryCheck.ts` alone). `apiContract.ts` holds the API's types,
   generated from `apps/cloud-api/openapi.json` (see "The API's contract").
 - `src/services/` is everything that talks to something outside the page: the
-  API (`api.ts`: `loadMe`, `loadWorkspaces`, `createWorkspace`,
+  API (`api.ts`: `loadSignInMethods`, `loadMe`, `loadWorkspaces`, `createWorkspace`,
   `switchWorkspace`, `setWorkspaceIcon`, `loadConnections`,
   `startGitHubConnect`, `loadGitHubChoice`, `connectChosenGitHub`,
   `disconnectGitHub`, through `createApi`, an
@@ -99,7 +103,8 @@ The app is built in layers, and imports point inward only.
   `cloudSessions.ts`: `cloudSessionsService`; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`), Better
-  Auth's client (`authClient.ts`: `signInWithGoogle`, `signOut`,
+  Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
+  `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
   `signInWithAnotherAccount`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
@@ -116,7 +121,8 @@ The app is built in layers, and imports point inward only.
   `definitionBanner.ts`, whether the definition's banner was hidden). A service
   answers in domain types and sentences, never in a library's own.
 - `src/ui/` holds the React screens (`App.tsx` and the cards beside it:
-  `SignInCard`, `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
+  `SignInScreen` with `SignInMethods`, `CodeField` and `useSignInMethods`
+  (see "Signing in"), `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
   Slack's `SlackLinkPage`, an invite's `InvitePage` and `InvitesCard`, and the narrow page's topbar with
   `SignOutButton`), the dashboard (`Dashboard.tsx` with its
   sidebar's workspace menu, `WorkspaceSwitcher`, and `AccountMenu`, its list
@@ -139,7 +145,7 @@ The app is built in layers, and imports point inward only.
   with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
   and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
-  `WorkspaceIcon`, `BrandMark` on the sign-in card) and `styles.css`. A hook
+  `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
@@ -172,7 +178,7 @@ The app is built in layers, and imports point inward only.
   so `Footer.tsx` may read them.
 - Services are called from `ui`. A screen calls the service behind what it
   shows or does: `App.tsx` loads the page's state, and a card calls the
-  service behind its own button (`SignInCard.tsx`, `SignOutButton.tsx`,
+  service behind its own button (`SignInMethods.tsx`, `SignOutButton.tsx`,
   `AccountMenu.tsx`, `CopySlug.tsx`, `CreateWorkspaceCard.tsx`,
   `WorkspaceSwitcher.tsx`).
   `domain` and `main.tsx` call none.
@@ -738,6 +744,50 @@ in the Slack thread). Every member opens and may stop one.
 The section needs the API running with a runner connected (`pnpm dev:cloud`,
 and `apps/cloud-api/AGENTS.md`, "The runner's socket").
 
+## Signing in
+
+A signed-out person sees the sign-in screen (`ui/SignInScreen.tsx`, with
+`ui/SignIn.css`), which signs up too: each way makes the account the first
+time (`apps/cloud-api/AGENTS.md`, "Signing in"). It sits in the narrow column
+with no card around it: Consola's C, a title and a line, then the ways
+(`SignInMethods`), then the switch between "Sign in" and "Create an account",
+which changes only the words and adds "Your name" to the email form, for the
+account a code makes.
+
+- **The API says which ways there are** (`GET /api/sign-in/methods`,
+  `loadSignInMethods`), read once per page load and shared
+  (`useSignInMethods`), in the page's order (`offeredMethods`): a button per
+  provider ("Continue with Google", "Continue with GitHub", each with its mark
+  from `serviceMarks.tsx`), then "or" and an address with "Email me a code".
+  When the API cannot say, Google alone, which every deployment has.
+- **"Last used"** marks the way this browser last signed in: the API's cookie
+  (`lastSignInMethod`, read once as the screen mounts), when it is one of the
+  ways offered (`lastUsedOf`). Its button is ringed in the accent with a tag on
+  its edge; on this page the accent marks only what was chosen, so the email
+  form's own button is filled with the text's colour. A browser that last used
+  a code starts in the address field. Signing out leaves the mark.
+- **A provider's button** sends the person there and back to `returnTo`
+  (`signInWith`), and says "Opening Google…" meanwhile; a failure returns as
+  `?error=`, said by `messageForSignInError`, which cannot tell which provider
+  it was and so names none.
+- **An emailed code** is two steps. The address (and, signing up, the name) is
+  checked as the API would take it (`emailProblem`, `nameProblem`), the code
+  asked for (`sendSignInCode`), and the screen's title becomes "Check your
+  email" (`onCodeStep`). Then six boxes (`CodeField`: one real input, unseen,
+  over boxes drawn in the monospace, so typing, pasting "482 915" and the
+  keyboard's `one-time-code` suggestion all work), which sign in once all six
+  are there (`signInWithCode`, with the name for a new account). Refused, the
+  boxes turn red and shake once, the typed code is selected so the next
+  digits replace it, and the sentence says why (`messageForCodeRefusal`:
+  wrong, expired, too many tries). Taken, "You’re in" shows, and the page
+  reloads as the person (`enterAfterSignIn`). "Send a new code" waits
+  `RESEND_WAIT_SECONDS` (30 s, which keeps under the API's three a minute);
+  "Use another email" goes back. The API answers a send alike whether the
+  address has an account or the email went, so the page never says either.
+- **An invite's card holds the ways too** (`SignInMethods` alone, in its
+  card), and the one-time link from Slack shows the whole screen with its own
+  title (below).
+
 ## Workspaces
 
 The API is `cloud-api` (its `AGENTS.md`, "Workspaces"), and it is the
@@ -865,13 +915,18 @@ under a topbar of their own.
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
-  `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/Sessions.css`),
+  `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/Sessions.css`,
+  `ui/SignIn.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
   the page opens, a factory's chevron turns as it folds, a new icon pops
   into its tile, the slug's icon
-  turns to a check when copied, and the sign-in card's C blinks a cursor when
-  pointed at. A run's status moves only as the run does (its pie fills to
+  turns to a check when copied, and the sign-in screen's C blinks its cursor
+  three times as the screen opens. On the sign-in screen, "Last used" pops
+  onto its button, an emailed code's next box holds the same blinking cursor
+  (a text field's caret, the one thing that blinks for as long as it waits),
+  a refused code shakes its boxes once, and a code taken turns them green
+  from left to right. A run's status moves only as the run does (its pie fills to
   where it is now, its check draws itself as it ends, a run that arrives
   washes in), and nothing loops: a run at work is a pie, not a spinner.
   None of it plays under `prefers-reduced-motion`.
@@ -1071,9 +1126,9 @@ plainly (`not-configured`).
   not know yet (`<PUBLIC_URL>/#/slack/link/<token>`). `App.tsx` shows it in the
   narrow column whoever is signed in, before the dashboard
   (`currentSlackLinkToken`, `onSlackLinkChange`). Signed out, it is the
-  sign-in card with its own title, which signs in back to the link
-  (`signInWithGoogle(returnTo)`: Better Auth takes a relative callback with a
-  hash). Signed in, it reads the link for the session's active workspace
+  sign-in screen with its own title, which signs in back to the link
+  (`SignInScreen`'s `returnTo`: Better Auth takes a relative callback with a
+  hash; a code signs in on the page, which then reloads). Signed in, it reads the link for the session's active workspace
   (`GET /api/slack/link-requests/{token}`, which says whether the link is for
   it: `inActiveWorkspace`) and asks "Link Slack account U… in <Slack
   workspace> to you in <workspace>?" with Link. A link for another of the
@@ -1171,11 +1226,12 @@ not meet the sign-in card without knowing why. What it shows is
 (`previewInvitation`, which masks the address and says whether the invite is
 `forYou`).
 
-- **Signed out, it signs in back to the invite** (`signInWithGoogle(returnTo)`),
-  as the Slack link does.
+- **Signed out, it signs in back to the invite**, every way the API offers
+  (`SignInMethods` in the invite's card, with `returnTo`), as the Slack link
+  does.
 - **An invite for another account** says which account is signed in and offers
-  "Sign in with another account" (`signInWithAnotherAccount`: it signs out,
-  then back in to the same link). Join is not offered, since the API would
+  "Sign in with another account" (`signInWithAnotherAccount`: it signs out
+  and the page reloads, offering every way to sign in again). Join is not offered, since the API would
   refuse it.
 - **Join loads the page's data before leaving the invite** (`onJoined`, then
   `leaveInvite`), so the dashboard opens on the joined workspace and a new

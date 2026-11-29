@@ -15,7 +15,7 @@ import { CreateWorkspaceCard } from './CreateWorkspaceCard';
 import { Dashboard } from './Dashboard';
 import { Footer } from './Footer';
 import { ProfileCard } from './ProfileCard';
-import { SignInCard } from './SignInCard';
+import { SignInScreen } from './SignInScreen';
 import { SignOutButton } from './SignOutButton';
 import { InvitePage } from './InvitePage';
 import { SlackLinkPage } from './SlackLinkPage';
@@ -171,7 +171,7 @@ export function App() {
               invites={page.invites}
             />
           ) : page.me.kind === 'signed-out' ? (
-            <SignInCard error={error} />
+            <SignInScreen error={error} />
           ) : (
             <section className="card">
               <p>
