@@ -5,12 +5,12 @@ import { codexClient } from "@consola/harness-codex/client";
 import { acpRegistryClient } from "@consola/harness-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
 import { modelShortName } from "@consola/harness-core/modelShortName";
-import { cursorClient } from "@t3tools/provider-cursor/client";
+import { cursorClient } from "@consola/harness-cursor/client";
 import { fxClient } from "@consola/harness-fx/client";
 import { grokClient } from "@consola/harness-grok/client";
 import { kiroClient } from "@consola/harness-kiro/client";
-import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@consola/harness-opencode/client";
+import { museClient } from "@consola/harness-muse/client";
 import { piClient } from "@consola/harness-pi/client";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.

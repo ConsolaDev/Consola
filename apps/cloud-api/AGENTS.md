@@ -23,9 +23,9 @@ It holds two kinds of data, in two parts of the app (below):
 - **company content**: what a workspace makes and keeps, under the Warp model
   (decided 2026-11-22: Consola hosts the runners and keeps what a workspace
   makes): its teams, factories with their files, runs and the answers to
-  them, cloud sessions, GitHub installations, the tokens minted for them and
-  GitHub's events, and each factory's Slack app with the Slack accounts people
-  linked.
+  them, cloud sessions and the records of their conversations, GitHub
+  installations, the tokens minted for them and GitHub's events, and each
+  factory's Slack app with the Slack accounts people linked.
 
 Until 2026-11-26 these were two apps, `cloud-global` and a regional cell,
 joined by an outbox, a cell token and an event relay. They were merged
@@ -178,7 +178,9 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`),
+  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`) and
+  their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
+  `sealedRecordTag`),
   agent runs (`agentRun.ts`) and their follow-ups (`followUp.ts`:
   `followUpBody`, `followUpReach`; `hostAddress.ts`: `hostAddressAllowed`,
   the session host addresses the app calls), and GitHub: who may connect it,
@@ -200,15 +202,18 @@ Each part is built in rings, and imports point inward only.
   runs' in `runs.ts`; `seedDemoRuns` and `seedCodeReviewTeam`; the agent runs'
   `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
-  `stopSession`, `applyRunnerUpdate` and `issuePass`; an agent run's
+  `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
+  `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
+  `sessionRecords.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
   `mintGitHubToken`. `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
-  `RunStore`, the `CloudSessionStore`, the `RunnerChannel`, the `PassSigner`,
-  the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
+  `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
+  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
+  `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
   (`InstallChoiceSigner`), the webhook signatures, the
@@ -259,8 +264,9 @@ Each part is built in rings, and imports point inward only.
   - `clock/` is the machine's clock, the `Clock`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
-    (`runnerSocket.ts`), which calls `runnerConnected` and
-    `applyRunnerUpdate` itself. With no runner configured, its channel is
+    (`runnerSocket.ts`), which calls `runnerConnected`, `applyRunnerUpdate`,
+    `receiveRecordMessage` and `sealUnclaimedRecords` itself. With no runner
+    configured, its channel is
     `noRunner`, which answers that none is connected;
   - `host/` is the `HostChannel`, how the app reaches a running session's
     host, over `fetch`, at the address its runner reported, with the headers
@@ -368,21 +374,33 @@ Each part is built in rings, and imports point inward only.
   the two parts' `adapters/persistence` and `shared/`, and no HTTP, auth or
   token library. `testing/` is imported only by tests.
 - No file, tests included, imports another app or a workspace package
-  (`@consola/*`, or `consola`, the desktop), with two exceptions, the shared
+  (`@consola/*`, `consola`, the desktop, or a copied t3code package,
+  `@t3tools/*` and `t3`), with two exceptions, the shared
   packages, which `company` alone may import, from any layer, `domain` and
   `application` included, and the ring's own tests too. Only an entry point
   counts: a path inside one is refused.
   - `@consola/runner-protocol` (`packages/runner-protocol`, MIT), what the app
     and its runners say to each other: the messages over a runner's socket,
-    the readers of a repository and a harness, the session pass's claims, and
-    a follow-up for an agent run's host.
-    The protocol calls the app's side of the socket the cell. It does no I/O,
-    which its own boundary test proves. Before changing it, read
+    the readers of a repository and a harness, the session pass's claims, a
+    follow-up for an agent run's host, and the frame of an ended session's
+    record with the rules that copy it out (below, "An ended session's
+    record"). The protocol calls the app's side of the socket the cell. It
+    does no I/O, which its own boundary test proves. Before changing it, read
     `packages/runner-protocol/AGENTS.md`.
   - `@consola/factory-spec` (`packages/factory-spec`, MIT), the factory files'
     schema and parser every runner shares, with which `company` checks the
     files it stores (below, "Factories"). It parses texts it is handed and
     does no I/O.
+- **No conversation package, ever.** No file, tests included, imports a
+  package that reads or drives a conversation's items, by any spelling, a
+  path into its folder included, and none is a dependency of the app or of a
+  workspace package it depends on (`CONVERSATION_PACKAGES` in
+  `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
+  `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
+  and the copied t3code packages, `@t3tools/*` and anything under
+  `vendor/t3code/`, until CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
+  its frame, with `@consola/runner-protocol`, so a new kind of item needs no
+  deploy of the app (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
   together the way `compose.ts` does. Test code is a test (`*.test.ts`) or a
   test's helpers (`*.test-helpers.ts`, beside the module they help test, such
@@ -1223,6 +1241,8 @@ runner through the `RunnerChannel` port.
   caller's own sessions, newest first; an agent run is a run, listed with
   the runs, below "Agent runs"),
   `GET /api/cloud-sessions/{sessionId}` (`getCloudSession`),
+  `GET /api/cloud-sessions/{sessionId}/record` (`getCloudSessionRecord`,
+  below, "An ended session's record"),
   `POST /api/cloud-sessions/{sessionId}/stop` (`postCloudSessionStop`, 202)
   and `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
   below, "Passes"). They answer codes: `no_runner` (503),
@@ -1616,11 +1636,11 @@ calls this side of the socket the cell.
   (the protocol's `RUNNER_SOCKET_FRAME_LIMIT_BYTES`, 4 MiB, ws's
   `maxPayload`); a larger one closes the socket with 1009 before it is read. A
   frame that is not text, not JSON or not a message `readRunnerMessage` reads
-  is logged with the reader's reason alone, never the frame, and dropped, and
-  the socket stays open. A record's `record.batch` or `record.seal`
-  (`packages/runner-protocol/AGENTS.md`, "Copying a record out") is logged by
-  its type alone and dropped, unanswered, until the app keeps records (42.21,
-  CON-189), so a runner that copies one holds it and sends it again.
+  is logged with the reader's reason alone, never the frame, and dropped,
+  unanswered, and the socket stays open: a message the reader refuses names no
+  session the app can trust. A record's `record.batch` and `record.seal` go to
+  `receiveRecordMessage`, and its answer back on the socket they came on
+  (below, "An ended session's record").
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they
@@ -1646,11 +1666,124 @@ calls this side of the socket the cell.
   `runner_restarted`; and every listed id the app holds as ended, does not
   know, or holds as another runner's, gets a `session.stop`. An id in both
   lists is ended, and so is stopped (ended wins); an id listed twice counts
-  once. Rows of another runner or workspace are never changed.
+  once. Rows of another runner or workspace are never changed. Then, still
+  judging it, `sealUnclaimedRecords` seals the records no runner will seal
+  (below, "An ended session's record"); a list of them that cannot be read
+  closes the socket with 1011 too.
+- **A record's messages** are taken under the rule an update is: dropped,
+  logged by their type alone and unanswered, before the socket's `hello` and
+  on a socket another `hello` replaced, since the runner sends them again on
+  the socket that serves it.
 - **The channel.** `startSession` sends `session.start` with the pass key's
   public half, and `stopSession` a `session.stop`, only on the open socket of
   the runner named, for its workspace; otherwise each rejects, and the use
   cases already answer that.
+
+## An ended session's record
+
+A cloud session's conversation lives in its sandbox's memory, and the sandbox
+stops after ten idle minutes. Its runner copies the session's record out as it
+runs, in numbered batches, and seals it when the session ends; the app keeps
+it and serves it back, so a page can show a conversation whose sandbox has
+stopped (CON-200). The messages, the caps and the rule each message is judged
+by are `@consola/runner-protocol`'s (`packages/runner-protocol/AGENTS.md`,
+"Copying a record out"), which is authoritative: this is the cell's side of
+it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
+`company/application/sessionRecords.ts`, the store in
+`company/adapters/persistence/conversationRecords.ts`.
+
+- **Opaque.** The app reads a record's frame with the protocol alone
+  (`readRunnerMessage`, `judgeConversationRecordMessage`,
+  `sealConversationRecordParts`) and never opens an event, so a new kind of
+  item needs no deploy of the app, and it imports no conversation package
+  (above, "The dependency rule"). Nothing logs what a record holds: a line
+  names ids, numbers and the protocol's reasons, which name fields.
+- **The tables**, each with its `workspace_id`: `conversation_record`, one row
+  per session, made with its first batch and gone with the session (a foreign
+  key to `cloud_session`, cascading), holding the copy (`held`, `bytes`,
+  `sealed`) and, once sealed, who sealed it (`sealed_by`: `runner` or
+  `consola`), why the app refused the copy if it did (`refusal`), and the
+  record as the JSON text its sealer wrote (`record`, with the app documents
+  it leaves out in `dropped_app_documents`), or why its parts could not be put
+  together (`unreadable`); and `conversation_record_batch`, the part each batch
+  carried, as JSON text, until the seal. Text, never `json` or `jsonb`, which
+  refuse the `\u0000` escape an event can hold. Check constraints hold the
+  rules on the row as a backstop.
+- **Whose.** A message counts only for a session the app holds as that
+  runner's, in its workspace (`belongsToRunner`), as an update does; any other
+  is answered `record.refused`, and no copy is touched. A session's status
+  does not matter: its record is sealed after it ends.
+- **Each message** (`receiveRecordMessage`) is judged by
+  `judgeConversationRecordMessage` against the copy the app holds
+  (`EMPTY_CONVERSATION_RECORD_COPY` before the first batch), handed the batch
+  it holds at that number only for an unsealed copy below `held`:
+  - `keep`: a batch is kept with the copy that holds it in one transaction, a
+    compare-and-set on the copy it was judged against, then acknowledged. A
+    seal puts the record together (`sealConversationRecordParts`), keeps it
+    with the sealed copy and drops the batches, in one transaction, then
+    acknowledges it, so a later message below its last is acknowledged without
+    being compared. A record whose parts cannot be put together is sealed
+    `unreadable` all the same, and its seal refused: the app could never keep
+    it. The app documents the record leaves out are logged, by place and
+    reason, and kept with it;
+  - `repeat`: the ack of the last message held; `ahead`, a gap: a
+    `record.resend` from the next it takes, never a refusal;
+  - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
+    for the cap, `unfinished` otherwise) with the app's own end
+    (`consolaEnd`: when the session ended, or now while it runs) and the
+    reason kept as `refusal`, then `record.refused` is answered. The copy
+    comes back sealed, so what was still in flight is acked below its last
+    and refused past it, never sealed again.
+
+  An answer is sent only once what it answers is kept. A write that finds the
+  copy moved, or a store that fails, answers nothing: the runner sends the
+  message again.
+- **The size cap** is the protocol's `CONVERSATION_RECORD_MAX_BYTES` (32 MiB,
+  its batches together, as `conversationRecordBatchBytes` counts them), which
+  the judge applies: the batch that would pass it is refused with its reason,
+  and the record sealed `too-large` with what it held.
+- **No runner will seal it** (`sealUnclaimedRecords`): as a runner's `hello`
+  is judged, and only then, every record the app holds unsealed of that
+  runner's sessions, in its workspace, that the `hello` lists in neither
+  `runningSessionIds` nor `copyingSessionIds` is sealed `unfinished`, with
+  the app's own end. One it cannot seal now is logged and left for the next
+  `hello`, so one record never keeps a runner from being judged. Never at a
+  session's end, which would seal a record its runner is still copying and
+  refuse the runner's own seal.
+- **The route** (`GET /api/cloud-sessions/{sessionId}/record`,
+  `getCloudSessionRecord`, `getSessionRecord`), behind `requireCaller`, for a
+  session the caller sees (`isSeenBy`: their own, or an agent run of the
+  workspace), else 404 `not_found`. It answers `CloudSessionRecord`, by its
+  `state`: `none` (no part of one held: nothing copied yet, or nothing ever
+  will be), `copying` (not sealed yet), `sealed` (the `record` as its sealer
+  wrote it, opaque in the contract, which a reader of items opens with
+  `@consola/conversation`'s envelope; `sealedBy`, `refusal` and
+  `droppedAppDocuments`; the record's own `cutOff` says whether it is whole)
+  or `unreadable` (its `reason`). A sealed or unreadable record never changes.
+  - **The record is never parsed.** The store reads a record's facts
+    (`recordOf`) apart from its text (`recordTextOf`), and the route splices
+    that text, as the sealer wrote it, into the answer after the facts
+    (`sealedRecordBody`): parsing and writing back up to 32 MiB would hold the
+    one event loop, the runner's socket included, for every read. The answer
+    is built as text, so it is the route's one cast past `app.openapi`'s typed
+    answers (with the 304's, whose body is `null`); the HTTP suites read it
+    back with the contract's schema.
+  - **A sealed answer is kept by the browser.** It carries an `ETag`
+    (`sealedRecordTag`: `SEALED_RECORD_ANSWER_VERSION`, moved whenever the
+    answer's shape changes, and the messages the copy holds, which a sealed
+    copy never changes) and `Cache-Control: private, immutable`; a read that
+    names the tag (`If-None-Match`, weakly, `*` included) is 304 with no body,
+    and the record is not read at all. Every other state carries neither.
+  - **`none` and `copying` can be for good**: no batch ever kept, or a runner
+    that never says `hello` again, or restarts under another `--runner-id`
+    (`listUnsealed` reads by the runner's id). A reader polls them while the
+    session runs and for a grace period after it ends (a few minutes), then
+    stops and says the record was never kept (CON-195, CON-200).
+- **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
+  store, the cap with full-size batches included; `conversationRecords.test.ts`
+  the store's compare-and-sets; `runnerSocket.test.ts` the socket's answers and
+  its `hello`; `adapters/http/cloudSessions.test.ts` and `companyApp.test.ts`
+  the route, the latter end to end through a runner's socket.
 
 ## The session gateway
 

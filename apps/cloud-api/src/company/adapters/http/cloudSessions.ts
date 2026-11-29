@@ -1,4 +1,4 @@
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { OpenAPIHono, RouteConfigToTypedResponse } from '@hono/zod-openapi';
 import {
   getSession,
   issuePass,
@@ -8,12 +8,15 @@ import {
   startSession,
   stopSession,
 } from '../../application/cloudSessions.js';
-import type { CloudSessionPorts } from '../../application/ports.js';
+import type { CloudSessionPorts, ConversationRecordStore } from '../../application/ports.js';
+import { getSessionRecord } from '../../application/sessionRecords.js';
+import type { SessionRecordAnswer } from '../../application/sessionRecords.js';
 import { behindCaller } from './caller.js';
 import type { CallerCheck } from './caller.js';
 import {
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
   postCloudSessionPass,
@@ -23,6 +26,37 @@ import {
 const NO_RUNNER = { error: 'no_runner' } as const;
 const NOT_FOUND = { error: 'not_found' } as const;
 
+/** A sealed record never changes, and is the person's to keep: no shared cache holds it. */
+const SEALED_RECORD_CACHE = 'private, immutable';
+
+/** A tag as an `ETag` writes it: quoted, strong. */
+const entityTag = (tag: string) => `"${tag}"`;
+
+/**
+ * Whether `If-None-Match` names `tag`: `*`, or the tag among its list, weak or strong, compared
+ * weakly as that header is.
+ */
+function namedIn(ifNoneMatch: string | undefined, tag: string): boolean {
+  if (ifNoneMatch === undefined) return false;
+  const quoted = entityTag(tag);
+  return ifNoneMatch
+    .split(',')
+    .map((entry) => entry.trim())
+    .some((entry) => entry === '*' || entry === quoted || entry === `W/${quoted}`);
+}
+
+/**
+ * A sealed record's answer, as JSON text: its facts, then the record as the text its sealer
+ * wrote, spliced in last and never parsed or written again, since it can be 32 MiB (parsing and
+ * writing it back would hold the one event loop, the runner's socket included, for each read).
+ * The facts are written with `JSON.stringify`, an object whose text ends with its `}`.
+ */
+function sealedRecordBody(answer: Extract<SessionRecordAnswer, { kind: 'sealed' }>): string {
+  const { sealedBy, refusal, droppedAppDocuments } = answer.facts;
+  const facts = JSON.stringify({ state: 'sealed', sealedBy, refusal, droppedAppDocuments });
+  return `${facts.slice(0, -1)},"record":${answer.recordJson}}`;
+}
+
 /**
  * The cloud session routes, on `app`, each behind the caller check. Each hands its use case the
  * caller and never a workspace or a person from the request; the only body is `{ repository, harness }`,
@@ -30,13 +64,14 @@ const NOT_FOUND = { error: 'not_found' } as const;
  * credential, so no answer of its route is kept by a cache (`no-store`), and nothing here logs it.
  *
  * The options are registered before the session by id, so `/api/cloud-sessions/options` is never
- * read as a session's id.
+ * read as a session's id. A session's record is served as the app holds it, the record itself
+ * as its sealer wrote it, never opened.
  */
 export function cloudSessionRoutes(
   app: OpenAPIHono,
-  deps: { caller: CallerCheck; ports: CloudSessionPorts },
+  deps: { caller: CallerCheck; ports: CloudSessionPorts; records: ConversationRecordStore },
 ): void {
-  const { caller, ports } = deps;
+  const { caller, ports, records } = deps;
   app.openapi(behindCaller(caller, getCloudSessionOptions), (c) => {
     const answer = sessionOptions(ports, c.var.caller);
     if (answer.kind === 'no_runner') return c.json(NO_RUNNER, 503);
@@ -66,6 +101,44 @@ export function cloudSessionRoutes(
     const answer = await getSession(ports, c.var.caller, c.req.valid('param').sessionId);
     if (answer.kind === 'not_found') return c.json(NOT_FOUND, 404);
     return c.json(answer.session, 200);
+  });
+
+  // Typed by its contract by hand: a route with an answer that has no body (304) takes any
+  // `Response`, which would let every answer here past the typecheck.
+  type RecordAnswer = RouteConfigToTypedResponse<typeof getCloudSessionRecord>;
+  app.openapi(behindCaller(caller, getCloudSessionRecord), async (c): Promise<RecordAnswer> => {
+    const ifNoneMatch = c.req.header('if-none-match');
+    const answer = await getSessionRecord(
+      { sessions: ports.sessions, records },
+      c.var.caller,
+      c.req.valid('param').sessionId,
+      (tag) => namedIn(ifNoneMatch, tag),
+    );
+    switch (answer.kind) {
+      case 'not_found':
+        return c.json(NOT_FOUND, 404);
+      case 'ok':
+        return c.json(answer.record, 200);
+      case 'unchanged': {
+        const unchanged = c.body(null, 304, {
+          ETag: entityTag(answer.tag),
+          'Cache-Control': SEALED_RECORD_CACHE,
+        });
+        // A 304 has no body (`null`: a Response refuses any other), which the library types `{}`.
+        return unchanged as unknown as Extract<RecordAnswer, { _status: 304 }>;
+      }
+      case 'sealed': {
+        const response = c.body(sealedRecordBody(answer), 200, {
+          'Content-Type': 'application/json',
+          ETag: entityTag(answer.tag),
+          'Cache-Control': SEALED_RECORD_CACHE,
+        });
+        // The one cast: the body is a `sealed` CloudSessionRecord's JSON, written as text so the
+        // record is never parsed (`sealedRecordBody`), which `c.json` would type. The HTTP suites
+        // read it back with the contract's schema (`cloudSessions.test.ts`, `companyApp.test.ts`).
+        return response as unknown as Extract<RecordAnswer, { _status: 200 }>;
+      }
+    }
   });
 
   app.openapi(behindCaller(caller, postCloudSessionStop), async (c) => {

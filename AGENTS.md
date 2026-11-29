@@ -82,7 +82,9 @@ copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
 harness builds on, forked out of t3's copy), `packages/harness-opencode` and
 `packages/harness-pi` (`@consola/harness-opencode` and `@consola/harness-pi`,
 MIT, OpenCode's and Pi's harnesses, forked out of t3's copy),
-`packages/harness-testing`
+`packages/harness-muse` and `packages/harness-cursor` (`@consola/harness-muse`
+and `@consola/harness-cursor`, MIT, Muse Code's and Cursor's harnesses, forked
+out of t3's copy), `packages/harness-testing`
 (`@consola/harness-testing`, MIT, what harness tests run against, forked out of
 t3's copy, for tests only), `packages/harness-acp` (`@consola/harness-acp`, MIT,
 the shared adapter the ACP harnesses are built on, forked out of t3's copy),
@@ -242,7 +244,7 @@ packages' tests use. Before changing it, or adding a provider, read
 or Postgres) and `apps/cloud-web` (`@consola/cloud-web`, Vite and React) are
 the company layer: Google sign-in, the workspaces people make, belong to
 several of and switch between, and what a workspace holds (its teams,
-factories, runs, GitHub connection and cloud sessions). The API is one app
+factories, runs, GitHub connection and cloud sessions with their records). The API is one app
 with one database and one migration chain. Every workspace keeps its region
 (`eu` or `us`) on its record, and every new workspace takes the deployment's
 (`REGION`, `eu` when unset); no route moves one.
@@ -333,10 +335,12 @@ and its runners say to each other: the runner socket's messages, the readers
 of a repository and a harness, the session pass's claims, the lines a session
 host prints for its runner, a follow-up the app sends an agent run's host, and
 the frame of an ended session's record, which the app keeps without opening
-its items, with the numbered batches, acks and seal that copy it out of the
-sandbox. It does no
-I/O, so any layer of `company` may import it; before changing it, read
-`packages/runner-protocol/AGENTS.md`. `company` also imports
+its items and serves back (`GET /api/cloud-sessions/{sessionId}/record`), with
+the numbered batches, acks and seal that copy it out of the sandbox. The
+protocol does no I/O, so any layer of `company` may import it; before
+changing it, read `packages/runner-protocol/AGENTS.md`. No file of the app
+imports a conversation package (`@consola/conversation`, `harness-*`…: its
+`boundary.test.ts`), so a new kind of item needs no deploy of it. `company` also imports
 `packages/factory-spec` (`@consola/factory-spec`), the factory files' schema
 every runner shares, to check the factory files it stores; it does no I/O
 either, so any layer of `company` may import it. `cloud-web`'s `domain`
@@ -497,7 +501,16 @@ Antigravity's harness (42.13): the Antigravity files of t3's lifted server (its 
 driver over `harness-acp`, sign-in, managed runtime, status probe, skills, usage reader and text
 generation) with t3's tests of them, a browser-safe `client` and `settings`, and a `server`
 entry point that no host registers yet, importing no workspace package but `harness-acp`,
-`acp-protocol`, `harness-core` and `conversation` (its `boundary.test.ts`). A fork keeps
+`acp-protocol`, `harness-core` and `conversation` (its `boundary.test.ts`). And two more (42.10):
+`packages/harness-muse` (`@consola/harness-muse`, MIT, t3's `LICENSE`), t3's `provider-muse`
+over the Muse SDK (MIT), and `packages/harness-cursor`
+(`@consola/harness-cursor`, MIT, t3's `LICENSE`), t3's `provider-cursor` over the Cursor SDK,
+which is closed source: an ordinary npm dependency, which only Cursor's `server/sdk.ts` loads, at
+run time ("Licensing"). Each imports no workspace package but `harness-core` and `conversation`,
+and `harness-testing` in its tests, and its client side (`client`, `settings`: its label, icon
+and settings form, and Cursor's usage windows) loads in a browser (its `boundary.test.ts`). The
+host registers neither: t3's lifted server still lists both drivers, so the host's bundle stubs
+`@consola/harness-cursor/server*` and holds no Cursor SDK (`packages/host/AGENTS.md`). A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
@@ -533,9 +546,9 @@ in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this f
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
-`harness-antigravity`, `harness-opencode`, `harness-pi` and `harness-codex` (above), the forks
-so far are the two generated protocol clients, `packages/acp-protocol` (the Agent Client
-Protocol) and
+`harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse`, `harness-cursor` and
+`harness-codex` (above), the forks so far are the two generated protocol clients,
+`packages/acp-protocol` (the Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
 `package` job runs for any package that has it, fails unless the committed code is what that
@@ -1802,7 +1815,8 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   closed-source agent SDKs below, each with what keeps it out of everything
   Consola hands out.
 - **Closed-source agent SDKs are ordinary dependencies**: the Claude Agent
-  SDK and the Cursor SDK, which the harnesses drive. Their licence never
+  SDK and the Cursor SDK (`@consola/harness-cursor`'s), which the harnesses
+  drive. Their licence never
   blocks a release, a harness or a feature. The one rule:
   Consola never puts a copy of one inside something it hands to other
   people (the desktop installer, a published package, a browser bundle).
