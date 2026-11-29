@@ -104,6 +104,22 @@ export function machineHostFolders(input: {
   return { stateDir: path.join(input.userData, MACHINE_HOST_FOLDER), socketPath };
 }
 
+/**
+ * Where the host's stderr is kept: the installed app's in the system's logs folder
+ * (`~/Library/Logs/Consola/`); a development or test run's in its own profile
+ * (`<userData>/logs/`), so it never writes the person's own log.
+ */
+export function machineHostLogFile(input: {
+  /** The installed app: packaged, and no test run. */
+  installed: boolean;
+  /** `app.getPath('logs')`. */
+  logs: string;
+  userData: string;
+}): string {
+  const folder = input.installed ? input.logs : path.join(input.userData, 'logs');
+  return path.join(folder, 'machine-host.log');
+}
+
 export function fitsSocket(socketPath: string): boolean {
   return Buffer.byteLength(socketPath, 'utf8') <= SOCKET_PATH_MAX_BYTES;
 }

@@ -20,7 +20,7 @@ import { ConversationService, hostSessionIdOf } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
-import { machineHostFolders, machineHostProgram } from './hostProgram';
+import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
 import { loadRunnerProtocol, machineHostCalls } from './machineHostClient';
 import { openRelay } from './relay';
@@ -112,7 +112,11 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
     env: getLoginEnv,
-    logFile: path.join(app.getPath('logs'), 'machine-host.log'),
+    logFile: machineHostLogFile({
+      installed: app.isPackaged && !isTest,
+      logs: app.getPath('logs'),
+      userData,
+    }),
   });
   // `@consola/runner-protocol` (ESM) is loaded now, never as main's modules load: should
   // `require` fail on it inside `app.asar`, only conversations stop, and say why.
