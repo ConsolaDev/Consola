@@ -1222,6 +1222,455 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an invite link is
+         * @description Needs no session, so the link’s holder sees what it is before signing in: the token is the secret. With a session, `forYou` says whether it is for the person signed in.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite, wherever it stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationPreview"];
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invite, by its link
+         * @description The person joins its workspace with its role, in its first team and the teams it holds, and their session opens it. Accepting again answers the same. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is in the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationAccepted"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{token}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline an invite, by its link
+         * @description The invite is closed, and the teams it held let go of it. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The token the invite’s link holds. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is declined. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that token: none ever did, or a new link replaced it. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites I may accept, newest first
+         * @description The pending invites to the person’s address, in every workspace; none while it is not verified. An expired invite, and one whose sender may no longer grant its role, are left out.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invites. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyInvitationsList"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept one of my invites
+         * @description As accepting by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person is in the workspace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationAccepted"];
+                    };
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that id, in any workspace. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline one of my invites
+         * @description As declining by the link does. The person signed in answers it with their own address, which must be verified and the invited one, whatever its case. It takes no `x-consola-workspace`: the person is not in the invite’s workspace yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The invite's id. */
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The invite is declined. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody is signed in. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The invite is for another address, or the person’s is not verified (`invitation_for_another_email`, with the invited one masked), or the change did not come from the web app (`bad_origin`). Nothing changed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationForAnotherEmail"] | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description No invite has that id, in any workspace. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invitation_not_found";
+                        };
+                    };
+                };
+                /** @description The invite is no longer pending, and nothing changed. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationClosed"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces": {
         parameters: {
             query?: never;
@@ -5889,6 +6338,58 @@ export interface components {
             invitation: components["schemas"]["ListedInvitation"];
             /** @description The link that opens the invite, holding its token: the only place the token is. A new one stops the earlier link working. */
             link: string;
+        };
+        /** @description What an invite link is, to whoever holds it. */
+        InvitationPreview: {
+            /**
+             * @description Where the invite stands: only a `pending` one can be accepted. `sender_cannot_grant` once its sender is out of the workspace or no longer holds a role that may invite as `role`, until someone resends it.
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+            workspace: components["schemas"]["InvitedWorkspace"];
+            senderName: string | null;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @description The address invited, masked: its first character, then `…@` and its domain. */
+            invitedEmail: string;
+            /** @description Whether the invite is for the person signed in (their address, verified, whatever its case); null with nobody signed in. */
+            forYou: boolean | null;
+        };
+        /** @description The workspace an invite is to, as the person invited sees it before joining. */
+        InvitedWorkspace: {
+            name: string;
+            icon: ("layout" | "briefcase" | "home" | "code" | "terminal" | "rocket" | "flask" | "lightbulb" | "palette" | "book" | "graduation-cap" | "globe" | "heart" | "star" | "zap" | "coffee" | "music" | "gamepad" | "camera" | "compass" | "mountain" | "leaf" | "sun" | "moon" | "emoji-rocket" | "emoji-sparkles" | "emoji-lightning" | "emoji-fire" | "emoji-target" | "emoji-brain" | "emoji-bulb" | "emoji-tools" | "emoji-laptop" | "emoji-robot" | "emoji-flask" | "emoji-palette" | "emoji-books" | "emoji-note" | "emoji-briefcase" | "emoji-house" | "emoji-coffee" | "emoji-seedling" | "emoji-tree" | "emoji-mountain" | "emoji-ocean" | "emoji-sun" | "emoji-moon" | "emoji-globe" | "emoji-star" | "emoji-heart" | "emoji-music" | "emoji-gamepad" | "emoji-cat" | "emoji-dog" | "emoji-fox" | "emoji-unicorn") | null;
+        };
+        /** @description The workspace the person joined, now their session’s active one. */
+        InvitationAccepted: {
+            workspace: components["schemas"]["MyWorkspace"];
+        };
+        /** @description The invite is for another address than the person’s, or their address is not verified. */
+        InvitationForAnotherEmail: {
+            /** @enum {string} */
+            error: "invitation_for_another_email";
+            /** @description The address invited, masked. */
+            invitedEmail: string;
+        };
+        /** @description The invite can no longer be answered, and this is where it stands. */
+        InvitationClosed: {
+            /** @enum {string} */
+            error: "invitation_closed";
+            /** @enum {string} */
+            state: "accepted" | "declined" | "revoked" | "expired" | "sender_cannot_grant";
+        };
+        MyInvitationsList: {
+            invitations: components["schemas"]["MyInvitation"][];
+        };
+        /** @description An invite the person may accept now. */
+        MyInvitation: {
+            id: string;
+            workspace: components["schemas"]["InvitedWorkspace"];
+            senderName: string | null;
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
+            /** @description When it expires, as an ISO time. */
+            expiresAt: string;
         };
         /** @description Every problem, in the order the rules name them. */
         InvalidWorkspace: {
