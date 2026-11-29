@@ -15,7 +15,8 @@
  *   dependency, say).
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
- *   them, `@consola/conversation` and `@consola/harness-core`, included), t3code's
+ *   them, `@consola/conversation`, `@consola/harness-core` and the harnesses' client sides,
+ *   `@consola/harness-acp-registry`, `-fx`, `-grok` and `-kiro`, included), t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,

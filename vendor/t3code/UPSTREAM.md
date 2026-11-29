@@ -158,7 +158,8 @@ t3's `LICENSE`. Every importer here imports it as
 (`"@consola/harness-testing": "workspace:*"`, in place of
 `"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
 `provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
-`provider-muse`, `provider-opencode` and `provider-pi`, and the lifted
+`provider-muse`, `provider-opencode` and `provider-pi` (of which the four ACP
+ones have left since, below, and kept it), and the lifted
 server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
 `CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
 `textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
@@ -192,7 +193,8 @@ it, with its test, and is gone from `shared`'s `exports`. Every importer here
 imports it as `@consola/harness-acp/server/<file>` and depends on it
 (`"@consola/harness-acp": "workspace:*"`, in place of
 `"@t3tools/provider-acp"`): `provider-acp-registry`, `provider-fx`,
-`provider-grok` and `provider-kiro`, and the lifted server's Antigravity files
+`provider-grok` and `provider-kiro` (which have left since, below, and kept
+it), and the lifted server's Antigravity files
 (`orchestration-v2/Adapters/AntigravityAdapterV2.ts`,
 `provider/Drivers/AntigravityDriver.ts`, `provider/AntigravityAuth.ts`,
 `provider/AntigravityProvider.ts`, `provider/antigravityAuthSupport.ts`,
@@ -213,6 +215,49 @@ stays here.
   (`--config ../../vite.config.ts`); they now run under the package's own,
   which keeps that file's test settings.
 
+### The ACP harnesses: `@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry` (42.8, CON-176)
+
+The four providers built on the shared ACP adapter left this folder whole
+(`git mv`), each for a package of its own, MIT with t3's `LICENSE`:
+
+| Was here as | Files | Is now |
+|---|---|---|
+| `provider-grok` | 23: 14 source files, six tests and a fake agent (`src/server/testFixtures/`) | `@consola/harness-grok` (`packages/harness-grok`) |
+| `provider-kiro` | 11: eight source files and a test | `@consola/harness-kiro` (`packages/harness-kiro`) |
+| `provider-fx` | 18: ten source files and six tests | `@consola/harness-fx` (`packages/harness-fx`) |
+| `provider-acp-registry` | 33: 21 source files, eight tests and two fake installers (`src/server/testing/`) | `@consola/harness-acp-registry` (`packages/harness-acp-registry`) |
+
+(Each count takes in its `package.json` and `tsconfig.json`; each package's
+`AGENTS.md` says what it holds.) Every importer here imports them as
+`@consola/harness-<name>/<entry>` and depends on them
+(`"@consola/harness-<name>": "workspace:*"`, in place of
+`"@t3tools/provider-<name>"`): `client-runtime` (`src/providerClients.ts`, the
+four `client` entries) and the lifted server (`policy/managedProviders.ts`,
+`provider/ProviderInstanceRegistryHydration.ts`, `provider/builtInDrivers.ts`,
+`settingsSecrets.ts`, `terminal/Manager.ts`, `usage/cliproxyApi.ts`). That
+rename, in those import lines and those dependencies, is the one edit this
+fork made to what stays here.
+
+- Each imports `@consola/harness-core`, `@consola/conversation`,
+  `@consola/acp-protocol` and `@consola/harness-acp` alone among workspace
+  packages. The ACP registry's last reach into `contracts`
+  (`learnedModelOptions.ts`'s `ServerSettings`, two tests'
+  `DEFAULT_SERVER_SETTINGS`) is harness-core's `ProviderHostSettings` and
+  `DEFAULT_PROVIDER_HOST_SETTINGS` now, and `@consola/acp-protocol`, which
+  their sources import, is a dependency of each (the copy listed it among the
+  devDependencies).
+- The ACP registry's two Effect keys start with
+  `@consola/harness-acp-registry/server/` (t3's
+  `@t3tools/provider-acp-registry/server/`); the other three declare none.
+- Grok's `server/acpSupport.ts` drops an `Effect.provide(NodeServices.layer)`
+  that changed nothing (it read a `Context.Reference` that layer does not
+  provide), so no source of the four imports `@effect/platform-node`.
+- Their tests ran under the root `vite.config.ts` here
+  (`--config ../../vite.config.ts`); each now runs under its package's own,
+  which keeps that file's test settings.
+- `@consola/host` registers the ACP registry, by its new name; Grok, Kiro and
+  FX it does not register, as before.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -232,13 +277,13 @@ Asked for:
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
 | `@t3tools/provider-acp` | `packages/provider-acp` (forked out, above) |
-| `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` |
+| `@t3tools/provider-acp-registry` | `packages/provider-acp-registry` (forked out, above) |
 | `@t3tools/provider-opencode` | `packages/provider-opencode` |
 | `@t3tools/provider-pi` | `packages/provider-pi` |
 | `@t3tools/provider-cursor` | `packages/provider-cursor` |
-| `@t3tools/provider-grok` | `packages/provider-grok` |
-| `@t3tools/provider-kiro` | `packages/provider-kiro` |
-| `@t3tools/provider-fx` | `packages/provider-fx` |
+| `@t3tools/provider-grok` | `packages/provider-grok` (forked out, above) |
+| `@t3tools/provider-kiro` | `packages/provider-kiro` (forked out, above) |
+| `@t3tools/provider-fx` | `packages/provider-fx` (forked out, above) |
 | `@t3tools/provider-muse` | `packages/provider-muse` |
 | `@t3tools/provider-testing` | `packages/provider-testing` (forked out, above) |
 
@@ -264,8 +309,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
-`provider-testing` and `provider-acp`), 26 of them are still here, holding 1,307 files now
-that the wire's and the harnesses' have left `contracts` and `shared` too.
+`provider-testing`, `provider-acp` and the four ACP providers), 22 of them are still here,
+holding 1,222 files now that the wire's and the harnesses' have left `contracts` and `shared`
+too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -277,7 +323,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 29 of them still here.
+are already here. 34 copied packages in all, 25 of them still here.
 
 ## Copied root files
 
@@ -3336,7 +3382,8 @@ for their cause, not yet on Linux:
 - `provider-fx` `src/server/skills.test.ts`, two tests: they compare paths
   under the temporary folder, which macOS reaches through the `/var` →
   `/private/var` symlink. They pass with `TMPDIR` set to its real path. Also
-  at `d51d8c47`.
+  at `d51d8c47`. The package has left this folder since (`packages/harness-fx`,
+  "Forked out of this folder"), and they fail there the same way.
 - `source-control-github` `src/server/GitHubRest.test.ts`, "reports a gh
   timeout as a timeout and does not cache it", fails when `GH_TOKEN` is set in
   the environment, on any OS. Also at `d51d8c47`.

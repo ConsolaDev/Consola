@@ -186,9 +186,12 @@ imports this package and the wire alone, and its `TestProviderHost` holds
 `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
 others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
 the shared adapter the ACP harnesses build on, importing only this package,
-`conversation` and `acp-protocol`. Next are the other harnesses (CON-176 to
-CON-181), each importing only this package, `conversation`, its protocol and,
-for the ACP ones, `harness-acp`, whose tests run on `harness-testing`. A harness's `client` subpath
+`conversation` and `acp-protocol`. Then the four ACP harnesses on it (42.8,
+CON-176: `harness-grok`, `harness-kiro`, `harness-fx`, `harness-acp-registry`),
+the ACP registry's `learnedModelOptions` reading `ProviderHostSettings`. Next
+are the other harnesses (CON-177 to CON-181), each importing only this package,
+`conversation`, its protocol and, for the ACP ones, `harness-acp`, whose tests
+run on `harness-testing`. A harness's `client` subpath
 imports this package's contract side only, so a browser can read it. A harness
 that reaches into t3's server (Claude's adapter reads `config.ts`,
 `serverSettings.ts`, `processRunner.ts`, `mcpApps/McpAppSnapshot.ts`) turns that
