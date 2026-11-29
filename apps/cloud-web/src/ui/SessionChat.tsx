@@ -7,7 +7,12 @@ import {
   MODEL_PICKER_LABEL,
   THREAD_REFUSED_WORDS,
 } from '../domain/cloudSessionMessages';
-import { CONVERSATION_IMAGE_ORIGINS, shownModel } from '../domain/sessionChat';
+import {
+  CONVERSATION_IMAGE_ORIGINS,
+  keptAppDocumentIds,
+  keptAppDocumentsOf,
+  shownModel,
+} from '../domain/sessionChat';
 import type { ChatConnection, ModelChoice, RecordNotice } from '../domain/sessionChat';
 import { pageOrigin } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
@@ -89,16 +94,25 @@ export function SessionChat({
 }
 
 /**
- * Where the conversation's MCP apps are drawn from (42.45, CON-213): a document an ended
- * session's record keeps, at the address the API gives for it (the session gateway's app origin
- * for the session, with a grant of a minute), asked anew each time a frame opens, and the app's
- * commands run through the chat's conversation, so an ended one runs none. A live session's
- * documents are in its sandbox alone until its record is sealed, so its apps are plain rows.
+ * Where the conversation's MCP apps are drawn from (42.45, CON-213): a document the session's
+ * sealed record keeps (`kept`, its entries' attachment ids), at the address the API gives for it
+ * (the session gateway's app origin for the session, with a grant of a minute), asked anew each
+ * time a frame opens, and the app's commands run through the chat's conversation, so an ended one
+ * runs none. Before the record is sealed (a running session, whose documents are in its sandbox
+ * alone, or one whose record is still being read) no document is asked for, and its apps are
+ * plain rows; the host made once it is sealed is a new one, so those rows ask again.
  */
-function appHostOf(chat: Chat, workspaceId: string, sessionId: string): ConversationAppHost {
+function appHostOf(
+  chat: Chat,
+  workspaceId: string,
+  sessionId: string,
+  kept: ReadonlySet<string>,
+): ConversationAppHost {
   return {
     documentUrl: (app) =>
-      cloudSessionsService.appDocumentAddress({ id: workspaceId }, sessionId, app.attachmentId),
+      kept.has(app.attachmentId)
+        ? cloudSessionsService.appDocumentAddress({ id: workspaceId }, sessionId, app.attachmentId)
+        : undefined,
     run: chat.runAppCommand,
     pageOrigin: pageOrigin(),
   };
@@ -116,9 +130,11 @@ function ChatView({
   onShowsConversation: ((shows: boolean) => void) | undefined;
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
+  // A new host only when the documents the record keeps change: once, as it is sealed.
+  const kept = keptAppDocumentsOf(view.conversation?.record);
   const appHost = useMemo(
-    () => appHostOf(chat, workspaceId, sessionId),
-    [chat, workspaceId, sessionId],
+    () => appHostOf(chat, workspaceId, sessionId, keptAppDocumentIds(kept)),
+    [chat, workspaceId, sessionId, kept],
   );
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<string | null>(null);

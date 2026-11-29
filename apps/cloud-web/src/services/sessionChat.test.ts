@@ -522,6 +522,11 @@ const shownThread = (view: SessionChatView) => {
 
 /** A stop, the one command the tests send: the conversation refuses it once ended. */
 const STOP = { type: 'interrupt' } as unknown as Parameters<SessionChat['runCommand']>[0];
+/** An MCP app's question of its tool, which an ended conversation refuses as it refuses a stop. */
+const TOOL_INFO = {
+  type: 'tool-info',
+  input: { name: 'show_dashboard' },
+} as unknown as Parameters<SessionChat['runAppCommand']>[0];
 
 /** A minute and a half ago, in the API's epoch seconds. */
 const endedJustNow = () => Math.floor(Date.now() / 1000) - 90;
@@ -569,8 +574,11 @@ describe('a session that ends while its chat is open', () => {
       expect(reads()).toBe(1);
       expect(passes()).toBe(passesAtTheEnd);
 
-      // And it takes no message, in the conversation's own words.
+      // And it takes no message, nor an app's command, in the conversation's own words.
       await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
+      await expect(chat.runAppCommand(TOOL_INFO)).rejects.toMatchObject({
+        _tag: 'ConversationEndedError',
+      });
     } finally {
       chat.close();
     }
@@ -640,6 +648,10 @@ describe("an ended session's chat, from its record alone", () => {
       expect({ passes: passes(), reads: reads() }).toEqual({ passes: 0, reads: 1 });
       expect(chat.modelSelection('claude-sonnet-4-5')).toBeUndefined();
       await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
+      // An app's command too: the stored chat runs it through the same conversation.
+      await expect(chat.runAppCommand(TOOL_INFO)).rejects.toMatchObject({
+        _tag: 'ConversationEndedError',
+      });
     } finally {
       chat.close();
     }
