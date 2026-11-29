@@ -8,11 +8,13 @@ Paths below are relative to `packages/conversation-ui`.
 ## What it is
 
 A conversation's view, in Consola's look: the timeline (42.28, Linear
-CON-196 of project 42, "The t3 fork"). It draws every item of a thread from
-the projection `@consola/conversation-client` keeps, live or folded from a
-stored record, and opens no connection of its own. The composer joins it in
-42.29 (CON-197), Consola's own item kinds in 42.30 (CON-198), and an MCP app's
-frame in 42.42 (CON-210). It replaces `@consola/agent-ui` (42.55, CON-223):
+CON-196 of project 42, "The t3 fork") and the composer below it (42.29,
+CON-197). The timeline draws every item of a thread from the projection
+`@consola/conversation-client` keeps, live or folded from a stored record; the
+composer sends the person's messages and answers, as the client's commands,
+through a runner the app hands in. Neither opens a connection of its own.
+Consola's own item kinds join it in 42.30 (CON-198), and an MCP app's frame in
+42.42 (CON-210). It replaces `@consola/agent-ui` (42.55, CON-223):
 cloud-web mounts it in 42.31 and 42.32 (CON-199, CON-200), the desktop's
 renderer in 42.39 (CON-207).
 
@@ -24,19 +26,41 @@ ports no file of t3's.
 ## Mounting it
 
 ```tsx
-import { ConversationTimeline } from '@consola/conversation-ui';
+import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 
 <Theme>{/* Radix Themes, the app's own */}
-  <div style={{ height: '100%' }}>
+  <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
     <ConversationTimeline
-      projection={state.stream.projection}  // ConversationThreadState, from followThread
-      status={state.status}
-      error={state.error}
+      projection={state.stream.projection}  // ConversationState, from openLiveConversation
+      status={state.thread ?? undefined}
+      error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
+    />
+    <ConversationComposer
+      threadId={state.threadId}
+      projection={state.stream.projection}
+      phase={state.phase}               // 'ended' or 'stored': no composer, a line
+      status={state.thread}
+      runCommand={runCommand}           // below
+      modelSelection={picked}           // optional: the thread's model when left out
+      autoFocus={personAskedForIt}      // default false
     />
   </div>
 </Theme>;
+```
+
+The runner is the app's: its services run each command through the
+conversation, so a session that has ended sends nothing, and the composer shows
+what refused it. The runtime provides what `conversation-client` asks of the
+app, `SecureRandom` included.
+
+```ts
+import { composerCommand } from '@consola/conversation-client/operations';
+import type { ComposerCommandRunner } from '@consola/conversation-ui';
+
+const runCommand: ComposerCommandRunner = (command) =>
+  runtime.runPromise(conversation.command(composerCommand(command)));
 ```
 
 - The app follows the thread (`conversation-client`'s `followThread`, or
@@ -165,6 +189,66 @@ draw `<img>` and `<source>` check again. A content security policy on the
 app's page (`img-src`) is welcome as a third wall, but the view does not rely
 on one.
 
+## The composer
+
+`composer/ConversationComposer.tsx`, below the timeline. What it shows is read
+from the projection (`composer/facts.ts`, `composerFacts`): whether a turn runs
+(a run preparing, starting, running or waiting), the messages waiting in the
+queue (the timeline leaves them out until their turn starts), and the requests
+a turn waits on, once each (an approval or an agent's questions whose item
+still waits and whose runtime request is still pending).
+
+- **Commands are data.** The composer names each one as `conversation-client`'s
+  `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
+  `answer-questions`), imported as a type only, since `operations` reaches the
+  socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
+  once the host took it. Nothing else of the client's is run here: the
+  composer reads `state/composer-dispatch` (a message queues while a turn
+  runs), `state/pending-user-input` (a question's answers from what was chosen
+  or typed) and `errors` (`errorDisplayMessage`), none of which reaches the
+  socket.
+- **A refusal shows the host's words** (`refusalText`: the error's marked text,
+  else its `message`), under the message box or the request it answers; the
+  host refuses any command it does not offer, and a conversation that has
+  ended refuses every one with its own sentence.
+- **The composer names every id** (`composer/ids.ts`, a UUID from the page's
+  `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
+  message the host did not confirm (refused, or not answered within the
+  client's 60 seconds) stays in the box with the reason, and sending it again
+  unchanged sends the very command again, ids included, so a message the host
+  did take runs once; an edit makes it a new message. The same answer to a
+  request pressed again keeps its id; another answer gets a new one. A stop is
+  a new command each time.
+- **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
+  the line, and Enter while an input method composes is the method's, as the
+  desktop's prompt composer reads keys. While a turn runs, a message queues
+  (`dispatchMode: 'queue'`) and Stop interrupts the turn (`interruptThreadTurn`
+  with the projection). A thread's first message seeds its title (`titleSeed`),
+  as t3's chat sends it. Nothing is sent before the thread's first projection,
+  or once the host refused the thread. The text is a `<textarea>`'s, sent as
+  typed and never drawn as HTML.
+- **Requests are answered in place,** above the message box: an approval with
+  the provider's own answers (each warning said beside its button) or t3's four
+  (`DEFAULT_APPROVAL_OPTIONS`); questions as a form (a radio or a checkbox per
+  option, the person's own words where the question takes them). A request the
+  provider takes only as a message, or can no longer take, says so and offers
+  nothing. Its text is the agent's: a command as text, a question as untrusted
+  Markdown.
+- **The keyboard.** The composer never takes it as it mounts unless the app
+  says the person asked (`autoFocus`, read once). When what holds it goes away
+  (Stop once the turn ends, a request once it is answered) it moves to the
+  message box, from the going element's layout cleanup, before React removes
+  it. Pressing Send leaves it in the box.
+- **Ended.** `phase` `ended` or `stored` draws no composer, only
+  `ENDED_LINE`.
+- **Not offered:** attachments (the host stores none, `startThreadTurn` sends
+  only attachments a host already holds, and a message's images inside the one
+  socket frame would pass its 16 MiB limit, at the gateway too: they need an
+  upload path of their own), `@` mentions (a session's host serves its one
+  thread, so a thread mention names nothing it knows, and a model picker is the
+  app's, which hands the model in as `modelSelection`), and steering a running
+  turn.
+
 ## The look
 
 `src/styles.css`, every rule scoped to `.consola-conversation` (the root the
@@ -172,6 +256,9 @@ timeline draws), with Radix Themes' tokens only (`--gray-*`, `--accent-*`,
 `--space-*`, `--radius-*`, `--font-size-*`, `--code-font-family`), so it
 follows the page's theme. Status chips are Radix `Badge`s.
 
+- The composer's root is `.consola-conversation.cui-composer`, as tall as what
+  it holds; its message box grows with its text (`field-sizing: content`) to
+  `40vh`.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
@@ -225,7 +312,7 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   virtualizer, `hast`'s types). So no `orchestration`, host, runner,
   `harness-*` server or test code, nothing from `vendor/t3code` or
   `@consola/agent-ui`, no `node:` builtin, no SDK, no `effect` module (the
-  composer adds the ones it reads, each read first);
+  composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
@@ -260,7 +347,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
   policy (origins, addresses not written out in full, `srcset` read as HTML
-  reads one, attachment previews), a link's host and the rows.
+  reads one, attachment previews), a link's host, the rows and the composer's
+  facts (a running turn, the queue, requests once each, dropped once answered,
+  and how a request the provider cannot take live is answered).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app is a placeholder; hostile HTML
@@ -277,13 +366,30 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   end, through a resize too; it is a list with a live region that summarises
   new items, and the keyboard lands on it from "Jump to the latest"; both
   appearances read; and a replayed fixture's conversation is drawn from a host.
-- **The host.** The browser project's global setup (`testing/hostSession.ts`)
-  starts `@consola/host`'s replay session (`consola-host session --dev`, t3's
-  recorded Claude `simple` fixture) on a machine of its own, as the host's
-  tests do, and sends the fixture's message (`testing/sendFixtureMessage.ts`);
-  `host.browser.test.tsx` follows the thread from the page with
-  `conversation-client` over the page's own `WebSocket` and `fetch`, as an
-  app's services would, and the timeline draws the message and the answer.
+  The composer, over a runner that records each command
+  (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
+  the line, an input method's Enter and empty text send nothing, nor does a
+  thread not yet loaded or refused; a message queues while a turn runs, the
+  queue shows, and Stop interrupts with the projection; a refusal shows the
+  host's words and an unchanged resend sends the same ids, an edit new ones;
+  approvals (t3's answers and the provider's, with warnings) and questions (a
+  choice, or the person's words) are answered in place, and a request that
+  cannot be answered says why; it takes the keyboard on mount only when asked,
+  and gets it back when Stop or an answered request goes; an ended or stored
+  conversation shows only the line; both appearances read.
+- **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
+  starts two of `@consola/host`'s replay sessions (`consola-host session
+  --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as
+  the host's tests do. It sends the first one the fixture's message
+  (`testing/sendFixtureMessage.ts`), and reads the message's text and model for
+  the second (`--describe`), since the replay plays only the recorded message.
+  `host.browser.test.tsx` reaches both from the page with `conversation-client`
+  over the page's own `WebSocket` and `fetch`, as an app's services would: the
+  timeline draws the first one's message and answer; on the second, opened with
+  `openLiveConversation`, the test types the fixture's message into the
+  composer and presses Enter, the composer's command runs through the
+  conversation's `command` with `composerCommand`, and the timeline draws the
+  turn through to the answer, after which only Send is left.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
 - The browser project prebundles every dependency the page loads in one pass

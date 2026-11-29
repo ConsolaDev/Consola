@@ -66,7 +66,12 @@ There is no root export; import the narrowest subpath, as in t3.
   (`withSealedRecord`).
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
-  `resendAfterSocketLoss`.
+  `resendAfterSocketLoss`; and a composer's commands as data
+  (`ComposerCommand`: a message, a stop, an approval's answer, a question's
+  answers), which `@consola/conversation-ui`'s composer names by type alone
+  (this module reaches the socket client) and the app runs with
+  `composerCommand`, through `Conversation.command`. The composer names every
+  `commandId` itself, so its retry sends the same command again.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
