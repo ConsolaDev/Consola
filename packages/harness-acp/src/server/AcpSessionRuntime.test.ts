@@ -1,7 +1,3 @@
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
@@ -12,8 +8,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
@@ -196,9 +194,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 );
 
 describe("sweepStaleLinuxCgroupSiblings", () => {
-  it("removes a dead host's empty cgroups, made under Consola's prefix or t3's", () => {
-    const parent = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "consola-acp-sweep-"));
-    try {
+  it.effect("removes a dead host's empty cgroups, made under Consola's prefix or t3's", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "consola-acp-sweep-" });
       for (const name of [
         "consola-acp-4001-a", // a dead host's, empty: swept
         "t3-acp-4002-b", // a dead host's from before the rename, empty: swept
@@ -207,18 +207,16 @@ describe("sweepStaleLinuxCgroupSiblings", () => {
         "consola-acp-77-e", // this host's own: kept
         "other-acp-4005-f", // not an ACP runtime's: kept
       ]) {
-        NodeFS.mkdirSync(NodePath.join(parent, name));
+        yield* fileSystem.makeDirectory(path.join(parent, name));
       }
       const removed: Array<string> = [];
       AcpSessionRuntime.sweepStaleLinuxCgroupSiblings(parent, {
         currentPid: 77,
         isProcessAlive: (pid) => pid === 4003,
-        readPopulated: (sibling) => (NodePath.basename(sibling) === "t3-acp-4004-d" ? "1" : "0"),
-        remove: (sibling) => removed.push(NodePath.basename(sibling)),
+        readPopulated: (sibling) => (path.basename(sibling) === "t3-acp-4004-d" ? "1" : "0"),
+        remove: (sibling) => removed.push(path.basename(sibling)),
       });
       assert.deepStrictEqual([...removed].sort(), ["consola-acp-4001-a", "t3-acp-4002-b"]);
-    } finally {
-      NodeFS.rmSync(parent, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
 });
