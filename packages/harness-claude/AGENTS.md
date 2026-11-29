@@ -99,7 +99,15 @@ security policy), its reference going into the tool's output. A host without
 `snapshotMcpApp` draws no app: the tool stays a plain tool row, and the adapter
 logs a warning naming the server, the tool and the document. The
 runtime's `mcpApps` (`listTools`, `callTool`, `readResource`) are
-harness-core's optional MCP app methods. 42.42 (CON-210) wires the rest.
+harness-core's optional MCP app methods, which the orchestration's
+`McpAppRequests` calls for an app's requests (42.42, CON-210; the host serves
+them for its session's thread, and `@consola/conversation-ui` draws the app).
+Recorded CLIs predate MCP Apps, so a replay answers the CLI's MCP connection
+itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
+status, resource reads, tool calls and permission rules), and `holdOpen`
+keeps the CLI's session open after the recording's last frame, as a live CLI
+waits, so an app's calls find it running (`@consola/host`'s
+`testing/mcpAppReplay.ts`).
 
 ### The Claude Agent SDK
 

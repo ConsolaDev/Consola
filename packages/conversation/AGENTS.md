@@ -22,7 +22,9 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
   `ORCHESTRATION_V2_WS_METHODS`, `MCP_APPS_WS_METHODS` and the orchestration
   protocol's version (`ORCHESTRATION_PROTOCOL_VERSION` and where it travels);
 - MCP apps' shapes (`mcpApps.ts`) and checks (`mcpApp.ts`: an app's resource
-  URI, its content security policy, the documents' bootstraps);
+  URI, its content security policy, the documents' bootstraps, and an app's own
+  words quoted for the model, `quoteMcpAppText`: no `<` that could close the
+  block they ride in, no line that opens as one of Consola's notes);
 - the helpers both ends use to read the wire the same way: the socket's frame
   parts, the bounded snapshot, deduplicated bodies, a run's failure, the manual
   continuation and the timeline (the entry points below);

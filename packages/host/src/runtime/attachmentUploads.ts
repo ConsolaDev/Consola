@@ -249,18 +249,29 @@ export const makeAttachmentUploads = Effect.fn('AttachmentUploads.make')(functio
     }
   });
 
-  // Uploads under way when the host stops leave no partial file; stored ones stay, as the thread
-  // may name them.
+  // Uploads under way when the session closes leave no partial file, and no chunk is taken after
+  // it; stored ones stay, as the thread may name them.
+  let closed = false;
   yield* Effect.addFinalizer(() =>
-    Effect.forEach(
-      [...uploads].filter(([, upload]) => upload.phase === 'receiving'),
-      ([uploadId, upload]) => drop(uploadId, upload),
-      { discard: true },
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        closed = true;
+        yield* Effect.forEach(
+          [...uploads].filter(([, upload]) => upload.phase === 'receiving'),
+          ([uploadId, upload]) => drop(uploadId, upload),
+          { discard: true },
+        );
+      }),
     ),
   );
 
   return {
-    receive: (chunk) => lock.withPermits(1)(take(chunk)),
+    receive: (chunk) =>
+      lock.withPermits(1)(
+        Effect.suspend(() =>
+          closed ? Effect.fail(failed('The session is closed: it takes no more uploads.')) : take(chunk),
+        ),
+      ),
     resolve: (threadId, named) =>
       lock.withPermits(1)(
         Effect.sync(() =>

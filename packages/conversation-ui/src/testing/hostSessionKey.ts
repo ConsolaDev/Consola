@@ -19,3 +19,14 @@ export interface ProvidedComposerHost extends ProvidedHost {
   /** The model the fixture's message runs on (`ModelSelection`'s JSON). */
   readonly modelSelection: { readonly instanceId: string; readonly model: string };
 }
+
+/**
+ * A third replay host, whose fixture's Claude calls an MCP tool drawn as an app
+ * (`@consola/host`'s `testing/mcpAppReplay.ts`, with `apps.ts`' `REPLAY_APP`), its message sent.
+ */
+export const APP_HOST_KEY = 'conversationUiAppHost';
+
+export interface ProvidedAppHost extends ProvidedHost {
+  /** The tests' server of app documents (`appDocuments.ts`), `http://127.0.0.1:<port>`. */
+  readonly appDocumentsOrigin: string;
+}

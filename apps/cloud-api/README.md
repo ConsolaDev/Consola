@@ -436,8 +436,10 @@ the public half of the pass key, which the session's host checks passes with.
 
 A person asks for a pass to their own running session with
 `POST /api/cloud-sessions/<id>/pass`, signed in, and gets
-`{ "pass": "…", "hostUrl": "https://…", "expiresAt": <seconds> }`, never
-cached (`Cache-Control: no-store`). The pass lasts five minutes; the page asks
+`{ "pass": "…", "hostUrl": "https://…", "via": "gateway", "expiresAt": <seconds> }`,
+never cached (`Cache-Control: no-store`). `via` says where `hostUrl` leads:
+`gateway`, the session gateway's address for the session, or `host`, the
+host's own, when no gateway is configured. The pass lasts five minutes; the page asks
 for another. Any session that is not theirs, or not running, is 404.
 
 ## The session gateway
