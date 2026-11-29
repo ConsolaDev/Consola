@@ -81,7 +81,7 @@ export function isJsonToolText(text: string): boolean {
   if (parseJson(text) !== undefined) return true;
   const trimmed = text.trim();
   const documents = trimmed.split(/\n\s*\n/);
-  if (documents.length > 1 && documents.every((document) => parseJson(document) !== undefined)) {
+  if (documents.length > 1 && documents.every((part) => parseJson(part) !== undefined)) {
     return true;
   }
   return trimmed
@@ -117,10 +117,10 @@ function prettyJsonText(text: string): string {
   }
   const lines = trimmed.split("\n").filter((line) => line.trim());
   const documents = lines.map((line) => parseJson(line.trim()));
-  if (documents.some((document) => document === undefined) || hasLossyJsonNumber(trimmed)) {
+  if (documents.some((part) => part === undefined) || hasLossyJsonNumber(trimmed)) {
     return text;
   }
-  return documents.map((document) => JSON.stringify(document, null, 2)).join("\n\n");
+  return documents.map((part) => JSON.stringify(part, null, 2)).join("\n\n");
 }
 
 function formatJsonValue(value: unknown): string | null {

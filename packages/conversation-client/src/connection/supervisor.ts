@@ -888,7 +888,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         current = onRestart ? onRestart.pipe(Effect.andThen(effect)) : effect;
       }
     },
-    (self) => Effect.forkScoped(self),
+    (task) => Effect.forkScoped(task),
   );
 
   const applyNetwork = (network: NetworkStatus) =>
