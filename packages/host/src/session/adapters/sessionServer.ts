@@ -17,7 +17,7 @@ import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
 import { MCP_PATH, serveMcp } from './mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
 import type { PassKeyInvalid } from './passVerifier.ts';
-import { hostEnvironment, hostRedactedUrlParams, listenHost } from '../../adapters/rpcServer.ts';
+import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
 import type { HostAccess, HostListenError, HostListening } from '../../adapters/rpcServer.ts';
 import { makeSocketTickets } from './socketTickets.ts';
 
@@ -31,9 +31,9 @@ export interface SessionServerOptions {
   /** The cell's Ed25519 public key, as an SPKI PEM, that every pass is signed by. */
   readonly publicKeyPem: string;
   /**
-   * A `--dev` host (`bin.ts`): its key pair is its own, and it takes the long pass it signed with
-   * it (`PassLifetime` `dev`). Only on loopback: `listenSessionHost` refuses one bound anywhere
-   * else.
+   * A `--dev` host (`session/bin.ts`): its key pair is its own, and it takes the long pass it
+   * signed with it (`PassLifetime` `dev`). Only on loopback: `listenSessionHost` refuses one bound
+   * anywhere else.
    */
   readonly dev?: boolean;
   /** The session, and its agent run if it is one (`agentRunSession.ts`). */
@@ -50,15 +50,12 @@ const PASS_QUERY_PARAM = 'pass';
  * `resolveRemoteWebSocketConnectionUrl`): one of the host's own (`socketTickets.ts`).
  */
 const WS_TICKET_QUERY_PARAM = 'wsTicket';
-/** The query parameters a pass or a ticket may travel in. */
-const CREDENTIAL_URL_PARAMS = [PASS_QUERY_PARAM, WS_TICKET_QUERY_PARAM] as const;
 /**
- * The query parameters Effect redacts wherever it shows a URL the server is handling (a request's
- * inspection, a logger's or a tracer's URL): Effect's own list, which a custom list replaces, a
- * pass and the ticket.
+ * The query parameters a pass or a ticket may travel in, which the core's server redacts wherever
+ * Effect shows a URL it is handling (a request's inspection, a logger's or a tracer's URL),
+ * beside Effect's own list (`hostRedactedUrlParams`).
  */
-export const HOST_REDACTED_URL_PARAMS: ReadonlyArray<string | RegExp> =
-  hostRedactedUrlParams(CREDENTIAL_URL_PARAMS);
+const CREDENTIAL_URL_PARAMS = [PASS_QUERY_PARAM, WS_TICKET_QUERY_PARAM] as const;
 
 /** Why a socket is refused: no ticket, or one the host did not issue, used, or expired. */
 const TICKET_REFUSED_REASON = 'A valid socket ticket is required.';
@@ -91,20 +88,15 @@ export const sessionHostEnvironment = (
 ) => hostEnvironment({ sessionId: options.sessionId, namesMachine: namesMachine(options) });
 
 /**
- * Serves one session's thread behind its pass, in the caller's scope, as `listenHost` does. Fails
- * with `PassKeyInvalid` when `publicKeyPem` is not an Ed25519 public key, before the port is
- * bound, and with `HostListenError` when it cannot listen.
+ * Who the session host lets in, as the core's server takes it (`HostAccess`): a pass the cell
+ * signed for this session, then a one-time ticket for the socket, the URL parameters either may
+ * travel in redacted, and an agent run's two routes. Fails with `PassKeyInvalid` when
+ * `publicKeyPem` is not an Ed25519 public key. `listenSessionHost` serves with it.
  */
-export const listenSessionHost = (
-  options: SessionServerOptions,
-): Effect.Effect<HostListening, HostListenError | PassKeyInvalid, Scope.Scope> =>
+export const sessionHostAccess = (
+  options: Pick<SessionServerOptions, 'sessionId' | 'publicKeyPem' | 'dev' | 'runtime'>,
+): Effect.Effect<HostAccess, PassKeyInvalid> =>
   Effect.gen(function* () {
-    // A dev host's long pass never reaches a public address (`bin.ts` refuses the flags first).
-    if (options.dev === true && !isLoopback(options.host)) {
-      return yield* Effect.die(
-        new Error(`A --dev host listens only on loopback, not on ${options.host}.`),
-      );
-    }
     // The key is parsed once, before the port is bound: a key that does not parse fails the
     // start, rather than refusing every pass as it arrives.
     const key = yield* parsePassKey(options.publicKeyPem);
@@ -152,18 +144,31 @@ export const listenSessionHost = (
         return null;
       },
     };
+    return access;
+  });
+
+/**
+ * Serves one session's thread behind its pass (`sessionHostAccess`), in the caller's scope, as
+ * `listenHost` does. Fails with `PassKeyInvalid` when `publicKeyPem` is not an Ed25519 public key,
+ * before the port is bound, and with `HostListenError` when it cannot listen.
+ */
+export const listenSessionHost = (
+  options: SessionServerOptions,
+): Effect.Effect<HostListening, HostListenError | PassKeyInvalid, Scope.Scope> =>
+  Effect.gen(function* () {
+    // A dev host's long pass never reaches a public address (`session/bin.ts` refuses the flags
+    // first).
+    if (options.dev === true && !isLoopback(options.host)) {
+      return yield* Effect.die(
+        new Error(`A --dev host listens only on loopback, not on ${options.host}.`),
+      );
+    }
     return yield* listenHost({
       port: options.port,
       host: options.host,
       sessionId: options.sessionId,
       environment: sessionHostEnvironment(options),
-      access,
+      access: yield* sessionHostAccess(options),
       runtime: options.runtime,
     });
   });
-
-/** `listenSessionHost`, serving until the scope closes. */
-export const serveSessionHost = (
-  options: SessionServerOptions,
-): Effect.Effect<never, HostListenError | PassKeyInvalid, Scope.Scope> =>
-  listenSessionHost(options).pipe(Effect.andThen(Effect.never));

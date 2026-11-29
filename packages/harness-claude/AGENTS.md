@@ -124,8 +124,9 @@ bundle's inputs. No browser bundle holds it: a browser reads `./client` alone.
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as
 `./claude-history-worker.ts` from source and `./claude-history-worker.mjs` in a
-bundle), since the SDK reads `CLAUDE_CONFIG_DIR` from the process. The host's
-bundle builds `dist/claude-history-worker.mjs` from that file.
+bundle), since the SDK reads `CLAUDE_CONFIG_DIR` from the process. The session
+host's bundle builds `dist/session/claude-history-worker.mjs` from that file,
+beside its `consola-host.mjs`.
 
 ## Where each file came from
 

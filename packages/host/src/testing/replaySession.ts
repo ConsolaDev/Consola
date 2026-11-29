@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - It writes a session's record where its test reads it.
 /**
  * `consola-host session`, for tests only: the same command (`sessionCommand`, `runHostProcess`
- * from `../bin.ts`), its Claude driver replaying one of t3's recorded fixtures instead of running
- * a CLI. `bin.test.ts` starts it with node:
+ * from `../session/bin.ts`), its Claude driver replaying one of t3's recorded fixtures instead of
+ * running a CLI. `session/bin.test.ts` starts it with node:
  *
  *   node src/testing/replaySession.ts <fixture> <runtime mode | default> session …
  *
@@ -29,7 +29,7 @@ import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import * as Layer from 'effect/Layer';
-import { runHostProcess, sessionCommand } from '../bin.ts';
+import { runHostProcess, sessionCommand } from '../session/bin.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { keptRecord } from './conversationRecord.ts';

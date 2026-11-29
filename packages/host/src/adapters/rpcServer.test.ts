@@ -35,7 +35,8 @@ import * as Tracer from 'effect/Tracer';
 import * as Stream from 'effect/Stream';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import type * as HttpClient from 'effect/http/HttpClient';
-import * as UrlParams from 'effect/http/UrlParams';
+import * as HttpServerRequest from 'effect/http/HttpServerRequest';
+import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Redacted from 'effect/Redacted';
 import {
   fetchRemoteSessionState,
@@ -96,11 +97,13 @@ import { HOST_SCOPES } from './hostHttp.ts';
 import { PassKeyInvalid } from '../session/adapters/passVerifier.ts';
 import { TICKET_LIFETIME_MS } from '../session/adapters/socketTickets.ts';
 import {
-  HOST_REDACTED_URL_PARAMS,
   listenSessionHost,
+  sessionHostAccess,
   sessionHostEnvironment,
 } from '../session/adapters/sessionServer.ts';
+import type { SessionServerOptions } from '../session/adapters/sessionServer.ts';
 import {
+  listenHost,
   NOT_OFFERED_BY_HOST,
   SERVED_METHODS,
   GENERIC_SERVER_VERSION,
@@ -244,10 +247,44 @@ type Served = {
   readonly signPass: () => Effect.Effect<string>;
 };
 
+/** The path `listenInspectingSessionHost` answers with the request, as Effect shows it. */
+const INSPECT_PATH = '/inspect';
+
+/**
+ * The session host as `listenSessionHost` serves it, over the core's `listenHost` with the access
+ * the session host gives it (`sessionHostAccess`), and one route more: `INSPECT_PATH` answers with
+ * the request as Effect shows it, its inspection, which is what a log of it prints. So a test
+ * reads what the session host's server shows of a URL it serves.
+ */
+const listenInspectingSessionHost = Effect.fn('listenInspectingSessionHost')(function* (
+  options: SessionServerOptions,
+) {
+  const access = yield* sessionHostAccess(options);
+  return yield* listenHost({
+    port: options.port,
+    host: options.host,
+    sessionId: options.sessionId,
+    environment: sessionHostEnvironment(options),
+    access: {
+      ...access,
+      route: (url) =>
+        url.pathname === INSPECT_PATH
+          ? Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              // Its inspection, made here in the request's fiber, as a log of it would be.
+              return HttpServerResponse.jsonUnsafe(request);
+            })
+          : (access.route?.(url) ?? null),
+    },
+    runtime: options.runtime,
+  });
+});
+
 /**
  * Opens a session whose Claude driver replays the Claude variant of one of t3's fixtures (as
  * `threadRuntime.test.ts` does), serves it on an ephemeral port with a key pair of the test's
- * own, and runs `body`. `simple` was recorded in full access, so it replays in that mode.
+ * own (with `listen`, `listenSessionHost` unless a test serves it another way), and runs `body`.
+ * `simple` was recorded in full access, so it replays in that mode.
  */
 /** The claude.ai connector the MCP fixture's Claude calls, its scrape drawn as an app. */
 const REPLAY_MCP_APP: ReplayMcpApp = {
@@ -269,12 +306,16 @@ const withServedReplay = <A, E>(
   body: (served: Served) => Effect.Effect<A, E, Scope.Scope>,
   /** A tracer for the server's own work: what it serves runs under it. */
   tracer?: Tracer.Tracer,
-  /** A stand-in for the MCP server the recording reached, whose apps the replay then draws. */
-  mcpApp?: ReplayMcpApp,
-  /** The recording as the test expects it: what Claude is to be offered, say. */
-  recording?: (transcript: ReplayTranscript, text: string) => ReplayTranscript,
+  listen: typeof listenSessionHost = listenSessionHost,
+  replay: {
+    /** A stand-in for the MCP server the recording reached, whose apps the replay then draws. */
+    readonly mcpApp?: ReplayMcpApp;
+    /** The recording as the test expects it: what Claude is to be offered, say. */
+    readonly recording?: (transcript: ReplayTranscript, text: string) => ReplayTranscript;
+  } = {},
 ) =>
   Effect.gen(function* () {
+    const { mcpApp, recording } = replay;
     const loaded = yield* loadReplay(name);
     const { variant, text, cwd } = loaded;
     const recorded =
@@ -285,7 +326,7 @@ const withServedReplay = <A, E>(
         const spec = sessionSpec(name, cwd, variant.modelSelection);
         const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
         const keys = makeKeys();
-        const listening = listenSessionHost({
+        const listening = listen({
           port: 0,
           host: '127.0.0.1',
           sessionId: spec.sessionId,
@@ -459,7 +500,7 @@ it("names t3's server version, the orchestration's (packages/orchestration/packa
   expect(T3_SERVER_VERSION).toBe(version);
 });
 
-describe('serveHost', () => {
+describe('the session host, served over the core (listenSessionHost)', () => {
   it('fails to start, naming the problem and never the key, when the pass key is not an Ed25519 key', async () => {
     const ed448 = generateKeyPairSync('ed448')
       .publicKey.export({ type: 'spki', format: 'pem' })
@@ -835,20 +876,35 @@ describe('serveHost', () => {
     REPLAY_TIMEOUT_MS,
   );
 
-  it('redacts a pass and the ticket wherever Effect shows a URL it serves, as well as its own list', () => {
-    const url =
-      'ws://127.0.0.1:7420/ws?protocol=2&pass=eyJ.sprocket.sig&wsTicket=t-sprocket&Signature=s3';
-    expect(UrlParams.redactUrl(url, HOST_REDACTED_URL_PARAMS)).toBe(
-      'ws://127.0.0.1:7420/ws?protocol=2&pass=REDACTED&wsTicket=REDACTED&Signature=REDACTED',
-    );
-    expect(HOST_REDACTED_URL_PARAMS).toEqual(
-      expect.arrayContaining([
-        ...UrlParams.CurrentRedactedNames.defaultValue(),
-        'pass',
-        'wsTicket',
-      ]),
-    );
-  });
+  it(
+    'redacts a real pass and its ticket wherever Effect shows a URL the session host serves, as well as its own list',
+    () =>
+      withServedReplay(
+        'simple',
+        ({ handle, port, prompt, signPass }) =>
+          Effect.gen(function* () {
+            const pass = yield* signPass();
+            const ticket = yield* issueHostTicket(port, pass);
+            // `Signature` is on Effect's own list, which the host's extends, never replaces.
+            const query = `protocol=2&pass=${pass}&wsTicket=${ticket}&Signature=s3`;
+            const shown = yield* Effect.promise(() =>
+              loopbackFetch(`http://127.0.0.1:${port}${INSPECT_PATH}?${query}`).then((answer) =>
+                answer.text(),
+              ),
+            );
+            expect(shown).not.toContain(pass);
+            expect(shown).not.toContain(ticket);
+            expect(shown, shown).toContain(
+              `"url":"http://127.0.0.1:${port}${INSPECT_PATH}?protocol=2&pass=REDACTED&wsTicket=REDACTED&Signature=REDACTED"`,
+            );
+            // The replay is played to its end, as every served session's is.
+            yield* runTheTurn(handle, prompt);
+          }),
+        undefined,
+        listenInspectingSessionHost,
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
 
   it(
     'hands the pass to no tracer: no span the server makes carries it',
@@ -1132,7 +1188,7 @@ describe('serveHost', () => {
           }),
         undefined,
         undefined,
-        offering(OFFERED_AS_THE_APPS),
+        { recording: offering(OFFERED_AS_THE_APPS) },
       ),
     REPLAY_TIMEOUT_MS,
   );
@@ -1209,7 +1265,8 @@ describe('serveHost', () => {
             }
           }),
         undefined,
-        REPLAY_MCP_APP,
+        undefined,
+        { mcpApp: REPLAY_MCP_APP },
       ),
     REPLAY_TIMEOUT_MS,
   );

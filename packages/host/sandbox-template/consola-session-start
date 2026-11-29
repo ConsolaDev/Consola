@@ -19,7 +19,7 @@
 # checked out, detached. A commit needs a repository: with none, the script
 # stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
-# (src/bundle.test.ts); the runner never sets it.
+# (src/session/bundle.test.ts); the runner never sets it.
 #
 # Stdout belongs to the runner, which reads it as JSON lines: the script prints
 # one line only, `clone-failed`, when the clone or the checkout fails, and then
