@@ -53,8 +53,17 @@ There is no root export; import the narrowest subpath, as in t3.
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
   `resendAfterSocketLoss`.
 - `./work-log/*`, `./state/turn-item-presentation`,
-  `./state/pending-user-input`, `./t3ToolSummary`: the presentation helpers a
-  view draws a timeline with.
+  `./state/pending-user-input`, `./state/thread-execution` (a turn's
+  execution rows, its status and its limits), `./state/subagent-display`,
+  `./state/subagent-runtime`, `./state/command-output` (a command's output
+  folded as a terminal shows it), `./user-message` (a sent message's file
+  cards and context chips), `./state/models` (the thread structure and run
+  summary types), `./t3ToolSummary`: the presentation helpers a view draws a
+  timeline with.
+- `./state/composer-dispatch` (what a composer's text asks for: a message,
+  `/clear`, a side chat, usage limits, Codex feedback) and
+  `./composer-model-mentions` (`@` model mentions, ranked as t3's model
+  picker ranks them): the composer's helpers.
 - `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame)
   and `./state/mcp-apps` (the app's tool calls, resource reads and model
   context, as effects over the session).
@@ -76,20 +85,27 @@ host at an address: only the address's origin is kept, so a gateway's
 per-session address and a sandbox's own both work. Each attempt reads the
 host's descriptor with no pass (`GET /.well-known/t3/environment`: a host that
 serves another session, or another orchestration protocol, is refused before
-any pass is sent), asks for a socket ticket with the pass
-(`POST /api/auth/websocket-ticket/rpc`, `Authorization: Bearer`), and opens
-`/ws` with the ticket alone (`wsTicket`), the orchestration protocol and the
+any pass is sent), asks for a socket ticket with the pass (`POST
+/api/auth/websocket-ticket/rpc`, `Authorization: Bearer`), and opens `/ws`
+with the ticket alone (`wsTicket`), the orchestration protocol and the
 frame-parts flag. `pass` is an effect read again at every attempt, so a
 reconnect asks for a fresh one; a refused ticket (`401`) is a blocked
-connection, which parks until `retryNow`. The pass travels only in that
-header. Renewing a pass before it runs out is 42.25 (CON-193); a
-`MessagePort` transport for the desktop is 42.26 (CON-194), another
+connection, which waits, with no attempt of its own, until `retryNow`, a
+wake-up (`Wakeups`) or a network change (`Connectivity`). The pass travels
+only in that header. Neither the descriptor's label nor its id reaches
+Consola's sentences (both are the host's to choose): a sentence names the host
+by the target's label. Renewing a pass before it runs out is 42.25 (CON-193);
+a `MessagePort` transport for the desktop is 42.26 (CON-194), another
 `ConnectionDriver` whose `checkHost` answers `unchecked`.
 
 The session is t3's (`rpc/session.ts`): ready once the host's config
 subscription sends its first snapshot, ended when that subscription ends,
 pinged, with its frames counted (a socket that goes quiet while its host
-answers is replaced). It speaks `ConversationRpcGroup`:
+answers is replaced). It joins the parts a host sends a long frame in
+(`frameParts=1`: a frame over 48 KiB comes as `\u001e`-marked parts,
+`@consola/conversation/socketFrameParts`) before RpcClient reads it, each
+held-back part counted as a frame, so a large snapshot arriving slowly keeps
+the socket alive. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup` and two of t3's session methods
 (`subscribeServerConfig`, `server.probe`), declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
@@ -99,7 +115,9 @@ structs ignore the rest of t3's `ServerConfig`).
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
 `afterSequence` once it holds a projection (a snapshot first), applies each
 stream item with t3's reducer, and marks the thread `live` at the host's
-completion marker; an unreadable chunk asks for a snapshot next. A host serves
+completion marker; an unreadable chunk asks for a snapshot next. Once the
+supervisor's session is gone the thread is `reconnecting` (its projection
+kept) until the next session subscribes again. A host serves
 its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
@@ -115,6 +133,12 @@ fork drops or what a browser bundle may not hold:
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
   `state/threadHistoryMerge.ts`, `state/pendingUserInput.ts`,
   `state/turnItemPresentation.ts`, `state/orchestrationV2TestFixtures.ts`,
+  `state/threadExecution.ts`, `state/subagentDisplay.ts`,
+  `state/subagentRuntime.ts`, `state/composerDispatch.ts`,
+  `state/commandOutput.ts`, `userMessage.ts`, `composerModelMentions.ts` and
+  `modelSearch.ts`, with the pieces of `state/models.ts` and
+  `state/threadFeedback.ts` they read (the types and `threadRuntimeIsActive`;
+  `parseCodexFeedbackCommand`),
   `errors/` (`translatable`, `safeLog`, `network`, `errorTrace`),
   `connection/connectivity.ts`, `connection/wakeups.ts`,
   `connection/compatibility.ts`.
@@ -137,18 +161,31 @@ fork drops or what a browser bundle may not hold:
   link update keyed without t3's source-control registry),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `connection/supervisor.test.ts`,
-  `operations/commands.test.ts`, `i18n.test.ts`, `boundary.test.ts`.
+  host's replay session, below), `rpc/hostWire.test.ts` (the host's own
+  answers read with `hostWire.ts`'s schemas), `i18n.test.ts`,
+  `boundary.test.ts`. The cut-down files keep t3's tests for what they keep
+  (`connection/supervisor.test.ts`, `rpc/session.test.ts`,
+  `rpc/client.test.ts`, `operations/commands.test.ts`), adapted to the
+  driver seam and a socket handed in.
 - **From `shared`, copied** (`src/shared/`): `commandOutput.ts`,
-  `orchestrationV2PendingBackgroundWork.ts` with its test,
-  `formatTokens` (`usageFormat.ts`) and a context chip's display text
-  (`composerContextDisplay.ts`). The `dynamic_tool` case of
-  `turnItemOutputText` moved to `@consola/harness-core/shared/toolOutputText`
-  instead, so `@consola/harness-pi`'s adapter test reads the same copy.
+  `orchestrationV2PendingBackgroundWork.ts` with its test, `formatTokens`
+  (`usageFormat.ts`), a context chip's display text
+  (`composerContextDisplay.ts`), `terminalOutput.ts` with its test (the fold
+  `state/commandOutput.ts` reads, with `get-east-asian-width`'s wide ranges
+  inlined, MIT), and the few functions the forked modules read of
+  `composerTrigger`, `usageLimits`, `composerContextReferences` (which counts a
+  reference inside a code fence too: t3 skips those with remark, which a browser
+  bundle of this package may not hold), `filePreview`, `image`, `searchRanking`,
+  `path` and `orchestrationTimingCopy`, each saying in its header what it leaves
+  out. `Date.parse`, a machine global here, gives way to `DateTime.make` in
+  `state/threadExecution.ts`. The `dynamic_tool` case of `turnItemOutputText`
+  moved to `@consola/harness-core/shared/toolOutputText` instead, so
+  `@consola/harness-pi`'s adapter test reads the same copy.
 - **gt-i18n** gives way to `i18n.ts`: `msg` with values formats an English ICU
-  sentence at once (arguments, `plural`, `select`); with none it keeps the
-  sentence as a template a resolver fills in (`resolve(sentence, values)`, as
-  t3's tool sentences are read). Consola does not translate its
+  sentence at once (arguments, `plural`, `select`; a plural's `#` and a `number`
+  argument with English digit grouping, as ICU writes them); with none it keeps
+  the sentence as a template a resolver fills in (`resolve(sentence, values)`,
+  as t3's tool sentences are read). Consola does not translate its
   conversations, and gt-i18n reaches General Translation's SDK.
 - **Left behind**, with what only they reached of `contracts`, `shared` and
   the source-control packages: `device/`, `voice-input/`, `relay/`,
@@ -176,9 +213,13 @@ fork drops or what a browser bundle may not hold:
   `HttpClient`, `RpcClient` and `RpcSerialization`, only the members listed):
   no `@t3tools/*`, no other `@consola/*`, no `server/` or `testing` entry, no
   Node builtin, no SDK;
-- it names no global that reaches the machine (`MACHINE_GLOBALS`, the list
-  `conversation`'s test keeps); `mcpApps/host.ts` keeps its one timer
-  (`TIMER_FILES`), as it runs in the page beside its frame;
+- it names no global that reaches the machine (`MACHINE_GLOBALS`: the list
+  `conversation`'s test keeps, and what else reaches the network or another
+  page, `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`
+  and `BroadcastChannel`); `mcpApps/host.ts` keeps its one timer
+  (`TIMER_FILES`), as it runs in the page beside its frame, and posts only
+  through the frame it is handed. A local named like a global reads as that
+  global, so name it otherwise;
 - every entry point is walked, and what it reaches keeps the rule and holds no
   test code;
 - every Effect key starts with `@consola/conversation-client/`;
@@ -204,10 +245,16 @@ The tests run in Node, with `@consola/host`'s setup file (a temporary home, no
 CLI variable, a `PATH` of fake CLIs). `conversation.test.ts` starts the host's
 own test entry (`testing/replayHost.ts`: `consola-host session --dev`
 replaying t3's recorded Claude `simple` fixture, on a machine of its own),
-signs in with the pass it prints, sends the fixture's message, follows the
-thread to its end, then drops the socket and follows the thread on the next
-one from its last sequence. The typecheck reads the host's test modules, and
-through them `@consola/runner-protocol`'s build, which Turborepo builds first.
+signs in with the pass it prints, probes the session, sends the fixture's
+message, follows the thread to its end, then drops the socket (the thread says
+`reconnecting`) and follows the thread on the next one from its last sequence;
+a second case signs in with a wrong pass, sees the connection blocked, and
+connects once a retry brings the right one. `rpc/hostWire.test.ts` asks a
+replay host for its descriptor, a ticket (with its pass and with a wrong one),
+its config and its probe, and decodes each answer with `hostWire.ts`'s
+schemas, so the wire the client declares for itself cannot drift from the
+host's. The typecheck reads the host's test modules, and through them
+`@consola/runner-protocol`'s build, which Turborepo builds first.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Biome, Oxlint and
