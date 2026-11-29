@@ -2,6 +2,7 @@ import { LoaderCircle, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { messageParts } from '../domain/factoryProblems';
+import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
   connectionMeta,
   grantsWords,
@@ -9,7 +10,6 @@ import {
   MCP_ADD_HINT,
   MCP_ASK_HINT,
   MCP_HEALTH_LABELS,
-  type McpHealthPlace,
   MCP_LIST_STALE,
   MCP_PURPOSE,
   messagesForMcpAnswer,

@@ -16,11 +16,8 @@ import {
   shadowedWords,
   TOOLS_CHANGED,
 } from '../domain/mcpConnectionMessages';
-import {
-  type FactoryMcpConnections,
-  type McpFailure,
-  mcpDialogKey,
-} from '../domain/mcpConnections';
+import type { FactoryMcpConnections, McpFailure } from '../domain/mcpConnections';
+import { mcpDialogKey } from '../domain/mcpConnections';
 import { sectionIdOfHash } from '../domain/sections';
 import { hashOfSettingsPage, SETTINGS_SECTION_ID } from '../domain/settings';
 import type { MyWorkspace } from '../domain/workspace';

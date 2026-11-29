@@ -1,6 +1,7 @@
 import { TriangleAlert, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
+import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
   DISPLAY_NAME_HINT,
   FACTORIES_UNREAD,
@@ -10,7 +11,6 @@ import {
   HEADER_OTHER_LABEL,
   headerNameHint,
   healthWords,
-  type McpHealthPlace,
   KEY_ADD_HINT,
   KEY_EDIT_HINT,
   MCP_PURPOSE,

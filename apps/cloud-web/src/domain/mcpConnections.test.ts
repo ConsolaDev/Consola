@@ -114,8 +114,9 @@ describe('the words', () => {
   });
 
   it('says every health, in a sentence, in every place', () => {
-    for (const health of MCP_HEALTHS)
+    for (const health of MCP_HEALTHS) {
       for (const place of PLACES) expect(healthWords(health, place)).toMatch(/\.$/);
+    }
   });
 
   it('names all three causes of a refusal and what to check', () => {
@@ -128,8 +129,9 @@ describe('the words', () => {
   it('offers Check only where the reader has one', () => {
     for (const health of ['unchecked', 'unreachable', 'refused'] as const) {
       expect(healthWords(health, 'settings')).toMatch(/press Check/i);
-      for (const place of ['settings-no-relay', 'member', 'factory'] as const)
+      for (const place of ['settings-no-relay', 'member', 'factory'] as const) {
         expect(healthWords(health, place)).not.toMatch(/press Check/i);
+      }
     }
     expect(healthWords('unchecked', 'settings-no-relay')).toContain('no relay');
     expect(healthWords('unreachable', 'settings-no-relay')).toContain('Edit');
