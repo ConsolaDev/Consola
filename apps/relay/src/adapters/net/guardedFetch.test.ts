@@ -333,6 +333,63 @@ describe('guardedFetch', () => {
     expect((await (await fetch(`${stub.origin}/exactly`)).text()).length).toBe(1024);
   });
 
+  it('cuts an answer past its size however it is read', async () => {
+    const stub = await startStub((_, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write(`{"padding":"${'x'.repeat(1000)}`);
+      response.end(`${'x'.repeat(1000)}"}`);
+    });
+    const fetch = guard({ allowLoopback: true, maxBytes: 1024 });
+    expect(await refusalOf((await fetch(`${stub.origin}/a`)).arrayBuffer())).toBe('too_large');
+    expect(await refusalOf((await fetch(`${stub.origin}/b`)).json())).toBe('too_large');
+    expect(await refusalOf((await fetch(`${stub.origin}/c`)).blob())).toBe('too_large');
+
+    const body = (await fetch(`${stub.origin}/d`)).body;
+    if (body === null) throw new Error('expected a body');
+    const reader = body.getReader();
+    let read = 0;
+    const reading = async () => {
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) return;
+        read += step.value.byteLength;
+      }
+    };
+    expect(await refusalOf(reading())).toBe('too_large');
+    expect(read).toBeLessThanOrEqual(1024);
+  });
+
+  it('looks a name up once per connection, never per request', async () => {
+    const held: ServerResponse[] = [];
+    const connections: number[] = [];
+    const stub = await startStub((request, response) => {
+      connections.push(request.socket.remotePort ?? 0);
+      if (request.url === '/third') {
+        response.end('third');
+        return;
+      }
+      // Both first requests are held until both arrived, so the second needs a connection of its
+      // own.
+      held.push(response);
+      if (held.length === 2) for (const each of held.splice(0)) each.end('ok');
+    });
+    const lookup = answering([{ address: '127.0.0.1', family: 4 }]);
+    const fetch = guard({ allowLoopback: true, lookup });
+    const both = await Promise.all([
+      fetch(`http://localhost:${stub.port}/first`),
+      fetch(`http://localhost:${stub.port}/second`),
+    ]);
+    expect(await Promise.all(both.map((answer) => answer.text()))).toEqual(['ok', 'ok']);
+    expect(lookup.asked).toEqual(['localhost', 'localhost']);
+
+    // A third request goes over a connection kept alive, once one is back in the pool: nothing to
+    // look up.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(await (await fetch(`http://localhost:${stub.port}/third`)).text()).toBe('third');
+    expect(lookup.asked).toEqual(['localhost', 'localhost']);
+    expect(new Set(connections).size).toBe(2);
+  });
+
   it('takes http to 127.0.0.1 only with allowLoopback', async () => {
     const stub = await startStub((request, response) => {
       let body = '';
