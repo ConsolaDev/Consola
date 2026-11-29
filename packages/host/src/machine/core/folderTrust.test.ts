@@ -78,7 +78,11 @@ describe('a CLI that keeps folders out itself', () => {
   });
 
   it('opens where the CLI trusts the folder or its gate is new enough, and refuses in words below it', () => {
-    const gate = { harnessId: 'sprocket-codex', cwd: '/Users/sprocket/catalog-portal', since: '0.172.0' };
+    const gate = {
+      harnessId: 'sprocket-codex',
+      cwd: '/Users/sprocket/catalog-portal',
+      since: '0.172.0',
+    };
     expect(decideCliGate({ ...gate, cliTrusts: false, version: '0.172.0' })).toBe('holds');
     expect(decideCliGate({ ...gate, cliTrusts: true, version: '0.150.0' })).toBe('holds');
     expect(decideCliGate({ ...gate, cliTrusts: false, version: '0.150.0' })).toEqual({
