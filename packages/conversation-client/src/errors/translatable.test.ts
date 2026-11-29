@@ -13,15 +13,15 @@ import {
 const decodeDefect = Schema.decodeUnknownSync(Schema.Defect());
 
 describe("thrownErrorMessage", () => {
-  it("shows the text of a string defect that came back over RPC", () => {
-    const defect = decodeDefect(
-      "RPC contract is registered but unavailable in the control plane: projectClone.start",
-    );
+  it("shows the message of an Error defect that came back over RPC, and nothing for a string", () => {
+    const defect = decodeDefect({
+      name: "NotOfferedByHost",
+      message: "This host does not offer projectClone.start.",
+    });
     const error = Cause.squash(Cause.die(defect));
 
-    expect(thrownErrorMessage(error)).toBe(
-      "RPC contract is registered but unavailable in the control plane: projectClone.start",
-    );
+    expect(thrownErrorMessage(error)).toBe("This host does not offer projectClone.start.");
+    expect(thrownErrorMessage(decodeDefect("a string defect"))).toBeNull();
   });
 
   it("shows an error's marked text, joined by a space", () => {

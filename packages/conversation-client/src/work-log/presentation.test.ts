@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import { compactT3McpToolOutput } from "@consola/harness-core/shared/toolOutput";
 
 import {
-  resolveViewedImageAsset,
+  viewedImageMarkdownSource,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolItemForDisplay,
@@ -233,23 +233,14 @@ describe("resolveWorkEntryToolPresentation", () => {
   });
 });
 
-describe("resolveViewedImageAsset", () => {
-  it("requests the file the agent read when its name holds %, # or ?", () => {
-    const path = "/Users/me/.grok/sessions/%2FUsers%2Fme%2Fproject/shot #1?/1.jpg";
-    expect(
-      resolveViewedImageAsset(path, { threadId: ThreadId.make("thread"), workspaceRoot: "/repo" }),
-    ).toEqual({
-      resource: { _tag: "media-file", threadId: ThreadId.make("thread"), path },
-      alt: "1.jpg",
-      srcFragment: "",
-    });
-  });
-
-  it("still decodes a file URL", () => {
-    expect(
-      resolveViewedImageAsset("file:///repo/my%20shot.png", { threadId: ThreadId.make("thread") })
-        ?.resource.path,
-    ).toBe("/repo/my shot.png");
+describe("viewedImageMarkdownSource", () => {
+  it("escapes what a markdown destination would decode or split off, but not a file URL", () => {
+    expect(viewedImageMarkdownSource("/Users/me/.grok/sessions/%2FUsers/shot #1?/1.jpg")).toBe(
+      "/Users/me/.grok/sessions/%252FUsers/shot %231%3F/1.jpg",
+    );
+    expect(viewedImageMarkdownSource("file:///repo/my%20shot.png")).toBe(
+      "file:///repo/my%20shot.png",
+    );
   });
 });
 

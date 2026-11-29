@@ -4,11 +4,13 @@
  * t3's client marks every sentence it shows with gt-i18n's `msg`, which keeps the sentence and its
  * values for a translator to read later (`mFallback`, or the page's own `m`). Consola shows its
  * conversations in English, and a browser bundle of this package carries no translation library
- * (gt-i18n reaches General Translation's SDK), so `msg` here formats the sentence at once, as
- * gt-i18n formats an English source: ICU MessageFormat's simple arguments (`{host}`), `plural`
+ * (gt-i18n reaches General Translation's SDK), so `msg` with values formats the sentence at once,
+ * as gt-i18n formats an English source: ICU MessageFormat's simple arguments (`{host}`), `plural`
  * (exact `=n` forms, then English's `one` and `other`, `#` for the number) and `select`
- * (`other` when no case matches), nested to any depth, with `'{'` quoting a brace. A resolver is
- * then the identity: `mFallback` hands a formatted sentence back unchanged, so the code that
+ * (`other` when no case matches), nested to any depth, with `'{'` quoting a brace. A sentence
+ * marked with no values stays as written, a template its reader fills in later
+ * (`resolve(sentence, values)`, as t3's tool sentences are read). A resolver then formats only
+ * what comes with values: `mFallback` hands a formatted sentence back unchanged, so the code that
  * still takes a `resolve` (`MFunctionType`) keeps its shape, and a view that translates later
  * passes its own.
  */
@@ -16,16 +18,23 @@
 /** A sentence's values: what its `{name}` arguments, plurals and selects read. */
 export type MessageValues = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
-/** What turns a marked sentence into the text shown: here, the sentence itself. */
-export type MFunctionType = (message: string) => string;
+/**
+ * What turns a marked sentence into the text shown: a sentence `msg` formatted is shown as it is,
+ * and a sentence with its values (t3's tool sentences, `resolve(sentence, values)`) is formatted.
+ */
+export type MFunctionType = (message: string, values?: MessageValues) => string;
 
-/** A sentence in English with its values filled in (ICU MessageFormat, English plural rules). */
-export function msg(message: string, values: MessageValues = {}): string {
-  return formatMessage(message, values, undefined);
+/**
+ * A sentence in English with its values filled in (ICU MessageFormat, English plural rules), or,
+ * with no values, the sentence as written, for a reader to fill in.
+ */
+export function msg(message: string, values?: MessageValues): string {
+  return values === undefined ? message : formatMessage(message, values, undefined);
 }
 
-/** The English text of a marked sentence: `msg` already formatted it. */
-export const mFallback: MFunctionType = (message) => message;
+/** The English text of a marked sentence: `msg` already formatted it, unless values come with it. */
+export const mFallback: MFunctionType = (message, values) =>
+  values === undefined ? message : msg(message, values);
 
 const valueText = (value: MessageValues[string]): string =>
   value === undefined || value === null ? '' : String(value);

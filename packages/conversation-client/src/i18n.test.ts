@@ -10,7 +10,18 @@ describe("msg", () => {
     expect(msg("The environment credential is invalid.")).toBe(
       "The environment credential is invalid.",
     );
-    expect(msg("{missing} stays empty.")).toBe(" stays empty.");
+    expect(msg("{missing} stays empty.", {})).toBe(" stays empty.");
+  });
+
+  it("keeps a sentence marked with no values as a template, which a resolver fills in", () => {
+    const template = msg("{status, select, failed {Failed to link {label} #{number}} other {Linking {label} #{number}}}");
+    expect(template).toContain("{status, select,");
+    expect(mFallback(template, { status: "failed", label: "PR", number: 7 })).toBe(
+      "Failed to link PR #7",
+    );
+    expect(mFallback(template, { status: "inProgress", label: "MR", number: 3 })).toBe(
+      "Linking MR #3",
+    );
   });
 
   it("picks a plural's exact form first, then English's one and other, with # as the number", () => {

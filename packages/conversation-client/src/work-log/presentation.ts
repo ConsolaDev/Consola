@@ -1,4 +1,3 @@
-import { type AssetResource } from "@t3tools/contracts";
 import {
   isToolLifecycleItemType,
   type RuntimeItemStatus,
@@ -11,18 +10,14 @@ import {
   type OrchestrationV2TurnItem,
   type ThreadId,
 } from "@consola/conversation";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpSummaryAction,
   resolveT3McpToolDefinition,
   type T3McpToolDefinition,
   type T3McpToolSummaryAction,
 } from "@consola/harness-core/shared/t3McpToolPresentation";
-import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
-import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
-import { formatTokens } from "@t3tools/shared/usageFormat";
+import { formatTokens } from "../shared/usageFormat.ts";
 import { classifyToolActivity, collectToolFilePaths } from "@consola/harness-core/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@consola/harness-core/shared/toolOutput";
 
@@ -34,9 +29,13 @@ import {
 } from "../t3ToolSummary.ts";
 import { mFallback, msg } from "../i18n.ts";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
+import { changeRequestUrlTarget, DEFAULT_CHANGE_REQUEST_LABEL } from "./changeRequestLabel.ts";
 import type { MFunctionType } from "../i18n.ts";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
+
+/** Which tool rows a thread shows: t3's `ToolCallVisibility` setting (`contracts`' `settings.ts`). */
+export type ToolCallVisibility = "showAll" | "hideSuccessful" | "hideAll" | "zen";
 
 export function toolItemForDisplay(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
@@ -204,11 +203,9 @@ function resolveT3McpToolPresentation(
   const payload = asRecord(data);
   const input =
     asRecord(payload?.arguments) ?? asRecord(payload?.input) ?? asRecord(payload?.rawInput);
-  const urlTarget =
-    typeof input?.url === "string" ? sourceControlClients.parseChangeRequestUrl(input.url) : null;
-  const number = urlTarget?.link.number ?? input?.number;
-  const { shortLabel } = (urlTarget?.definition ?? sourceControlClients.get(undefined))
-    .changeRequest;
+  const urlTarget = typeof input?.url === "string" ? changeRequestUrlTarget(input.url) : null;
+  const number = urlTarget?.number ?? input?.number;
+  const shortLabel = urlTarget?.shortLabel ?? DEFAULT_CHANGE_REQUEST_LABEL;
   const pullRequestNumber =
     actionKind !== undefined &&
     actionKind !== "list-prs" &&
@@ -533,42 +530,12 @@ export function workEntriesViewedImages(
   return [...pendingByPath].map(([path, pending]) => ({ path, pending }));
 }
 
-export interface ViewedImageAsset {
-  readonly resource: Extract<AssetResource, { readonly _tag: "media-file" }>;
-  readonly alt: string;
-  readonly srcFragment: string;
-}
-
 /**
  * A tool reports the literal path it read, not a markdown destination. Escape what markdown
  * resolution would decode or split off, so a name like Grok's `sessions/%2FUsers...` survives.
  */
 export function viewedImageMarkdownSource(path: string): string {
   return /^file:/i.test(path) ? path : path.replace(/[%#?]/g, encodeURIComponent);
-}
-
-export function resolveViewedImageAsset(
-  path: string,
-  input: {
-    readonly threadId: ThreadId;
-    readonly workspaceRoot?: string | null | undefined;
-  },
-): ViewedImageAsset | null {
-  const source = viewedImageMarkdownSource(path);
-  const imageSource = classifyMarkdownImageSource(source, input.workspaceRoot ?? ".");
-  if (imageSource._tag !== "WorkspaceFile") return null;
-  const resolvedFilePath =
-    input.workspaceRoot == null && imageSource.path.startsWith("./")
-      ? imageSource.path.slice(2)
-      : imageSource.path;
-
-  const media = resolveMediaSource(source, {
-    threadId: input.threadId,
-    workspaceRoot: input.workspaceRoot,
-    resolvedFilePath,
-  });
-  if (media === null || media.access !== "environment") return null;
-  return { resource: media.resource, alt: media.name, srcFragment: media.srcFragment };
 }
 
 function toolGroupEntryFiles(

@@ -1,5 +1,5 @@
 import { type UserInputAttachmentAnswerPayload } from "@consola/conversation";
-import { composerContextProviderTextForDisplay } from "@t3tools/shared/composerContextReferences";
+import { composerContextProviderTextForDisplay } from "../shared/composerContextDisplay.ts";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)

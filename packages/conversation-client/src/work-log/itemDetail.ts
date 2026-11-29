@@ -1,9 +1,8 @@
-import type { AssetResource } from "@t3tools/contracts";
 import type {
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
 } from "@consola/conversation";
-import { commandItemOutput } from "@t3tools/shared/commandOutput";
+import { commandItemOutput } from "../shared/commandOutput.ts";
 import { MCP_APP_OUTPUT_KEY } from "@consola/conversation/mcpApp";
 import {
   mcpToolResultOutput,
@@ -13,6 +12,14 @@ import {
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
+
+/** One image of a tool's output, as t3's asset route names it (`contracts`' `AssetResource`). */
+export interface ToolOutputImageAsset {
+  readonly _tag: "tool-output-image";
+  readonly threadId: OrchestrationV2TurnItem["threadId"];
+  readonly itemId: OrchestrationV2TurnItem["id"];
+  readonly index: number;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -281,7 +288,7 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
 
 export function turnItemOutputImages(
   item: OrchestrationV2TurnItem,
-): ReadonlyArray<Extract<AssetResource, { readonly _tag: "tool-output-image" }>> {
+): ReadonlyArray<ToolOutputImageAsset> {
   if (item.type !== "dynamic_tool" || item.outputOmitted === true) return [];
   return toolOutputImages(item.output).map((_, index) => ({
     _tag: "tool-output-image",
