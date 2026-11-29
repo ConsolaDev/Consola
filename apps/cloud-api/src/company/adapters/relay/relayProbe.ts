@@ -13,7 +13,14 @@ export const RELAY_PROBE_TIMEOUT_MS = 15_000;
 /** The most of the relay's answer the app reads, in bytes: past the relay's cap on a tool list. */
 const ANSWER_MAX_BYTES = 4 * 1024 * 1024;
 
-const FAILURE_KINDS = new Set(['unreachable', 'refused', 'not_mcp', 'too_large']);
+type FailureKind = Exclude<ProbeAnswer['kind'], 'tools' | 'relay_unavailable'>;
+const FAILURE_KINDS: ReadonlySet<string> = new Set<FailureKind>([
+  'unreachable',
+  'refused',
+  'not_mcp',
+  'too_large',
+]);
+const isFailureKind = (kind: string): kind is FailureKind => FAILURE_KINDS.has(kind);
 const HASH = /^[0-9a-f]{64}$/;
 const UNAVAILABLE = { kind: 'relay_unavailable' } as const;
 
@@ -76,11 +83,8 @@ export function readProbeAnswer(value: unknown): ProbeAnswer | null {
     }
     return { kind: 'tools', tools, toolsHash: value.toolsHash };
   }
-  if (FAILURE_KINDS.has(value.kind) && typeof value.message === 'string') {
-    return {
-      kind: value.kind as 'unreachable' | 'refused' | 'not_mcp' | 'too_large',
-      message: value.message,
-    };
+  if (isFailureKind(value.kind) && typeof value.message === 'string') {
+    return { kind: value.kind, message: value.message };
   }
   return null;
 }

@@ -32,6 +32,7 @@ describe('loadConfig', () => {
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
+      relay: null,
       connectionSecretsKey: null,
       slackPublicUrl: 'http://localhost:5175',
       sandboxHosts: { suffixes: ['e2b.app'], local: false },
@@ -424,6 +425,59 @@ describe('loadConfig, the session gateway', () => {
     });
     expect(failure.problems).toEqual([expect.stringMatching(/^GATEWAY_SECRET: /)]);
     expect(failure.message).not.toContain(secret);
+  });
+});
+
+describe('loadConfig, the relay', () => {
+  const RELAY_SECRET = 'sprocket-relay-secret-0123456789abcdef';
+  const relay = {
+    RELAY_SECRET,
+    RELAY_URL: 'https://relay.sprocket.example/',
+    RELAY_INTERNAL_URL: 'http://127.0.0.1:3301',
+  };
+
+  it('has no relay when none of its settings is set, or each is empty', () => {
+    expect(loadConfig(valid).relay).toBeNull();
+    expect(
+      loadConfig({ ...valid, RELAY_SECRET: '', RELAY_URL: '', RELAY_INTERNAL_URL: '' }).relay,
+    ).toBeNull();
+  });
+
+  it('reads all three, each address as an origin', () => {
+    expect(loadConfig({ ...valid, ...relay }).relay).toEqual({
+      secret: RELAY_SECRET,
+      url: 'https://relay.sprocket.example',
+      internalUrl: 'http://127.0.0.1:3301',
+    });
+  });
+
+  it('refuses one without the others, never quoting the secret', () => {
+    const alone = failureOf({ ...valid, RELAY_SECRET });
+    expect(alone.problems).toEqual([
+      expect.stringMatching(
+        /^RELAY_URL: is required when RELAY_SECRET is set: a relay needs all three/,
+      ),
+      expect.stringMatching(/^RELAY_INTERNAL_URL: is required when RELAY_SECRET is set/),
+    ]);
+    expect(alone.message).not.toContain(RELAY_SECRET);
+    expect(
+      failureOf({
+        ...valid,
+        RELAY_URL: relay.RELAY_URL,
+        RELAY_INTERNAL_URL: relay.RELAY_INTERNAL_URL,
+      }).problems,
+    ).toEqual([expect.stringMatching(/^RELAY_SECRET: is required/)]);
+  });
+
+  it.each([
+    ['RELAY_SECRET', 'short-secret'],
+    ['RELAY_SECRET', 'sprocket relay secret 0123456789abcdef'],
+    ['RELAY_URL', 'https://relay.sprocket.example/mcp'],
+    ['RELAY_INTERNAL_URL', '127.0.0.1:3301'],
+  ])('refuses a %s of %s, never quoting it', (name, value) => {
+    const failure = failureOf({ ...valid, ...relay, [name]: value });
+    expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
+    if (name === 'RELAY_SECRET') expect(failure.message).not.toContain(value);
   });
 });
 
