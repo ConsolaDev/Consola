@@ -73,14 +73,32 @@ const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
 
 /**
- * Re-hydrates the registry from the settings each time they change. The session host does not
- * compose it (a session's settings are its own and do not change under it).
+ * The instances the settings derive for `drivers`, less those `includes` leaves out (every one
+ * when it is left out): what `layer` hydrates, and what `layerSettingsWatcher` reconciles to.
+ */
+export const includedProviderInstanceConfigMap = (
+  settings: ServerSettings,
+  drivers: ReadonlyArray<HydratedDriver>,
+  includes?: (instance: ProviderInstanceConfig) => boolean,
+): ProviderInstanceConfigMap =>
+  Object.fromEntries(
+    Object.entries(deriveProviderInstanceConfigMap(settings, drivers)).filter(
+      ([, entry]) => includes?.(entry) ?? true,
+    ),
+  );
+
+/**
+ * Re-hydrates the registry from the settings each time they change, keeping to the instances
+ * `includes` lets in, as `layer` does. The session host does not compose it (a session's
+ * settings are its own and do not change under it); the machine host does, since it writes the
+ * person's harnesses into the settings as they come (`packages/host/AGENTS.md`).
  */
 export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
   drivers: ReadonlyArray<HydratedDriver>,
+  includes?: (instance: ProviderInstanceConfig) => boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -94,7 +112,9 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current, drivers));
+                yield* mutator.reconcile(
+                  includedProviderInstanceConfigMap(current, drivers, includes),
+                );
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -140,10 +160,10 @@ export const layer = <R, ROut, E, RIn>(
       const serverSettings = yield* Settings.ServerSettingsService;
       const settings = yield* serverSettings.getSettings;
       const catalog = yield* ProviderSettingsCatalog.ProviderSettingsCatalog;
-      const configMap: ProviderInstanceConfigMap = Object.fromEntries(
-        Object.entries(deriveProviderInstanceConfigMap(settings, options.drivers)).filter(
-          ([, entry]) => options.includes?.(entry) ?? true,
-        ),
+      const configMap = includedProviderInstanceConfigMap(
+        settings,
+        options.drivers,
+        options.includes,
       );
       const hostEnvironment = ManagedProviders.providerHostEnvironment(
         serverSettings.managedPolicy,

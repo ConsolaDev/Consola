@@ -18,7 +18,7 @@ import {
 } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import WebSocket from 'ws';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { hostEnvironment, listenHost } from './rpcServer.ts';
@@ -141,7 +141,7 @@ describe('listenHost on a Unix socket', () => {
 
   it('refuses a path that is not its own: a link, a file, a folder that is a link, a socket another host listens on', async () => {
     const refusedOn = (socketPath: string) =>
-      Effect.runPromise(Effect.exit(Effect.scoped(listenOn(socketPath))));
+      Effect.runPromiseExit(Effect.scoped(listenOn(socketPath)));
     const reasonOf = (exit: Exit.Exit<unknown, unknown>) =>
       Exit.isFailure(exit) ? String(exit.cause) : 'listened';
 
