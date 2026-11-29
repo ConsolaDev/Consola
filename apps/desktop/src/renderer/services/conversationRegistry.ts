@@ -12,7 +12,9 @@
  * window's workspace (deleted, or the window shows another workspace), and,
  * past `MAX_HELD_CONVERSATIONS`, the one shown least recently that no view
  * shows now. A conversation let go is opened again when its session is shown:
- * a new port, and the thread from a snapshot.
+ * a new port, and the thread from a snapshot. What is kept per session beside its conversation
+ * (its composer's draft) goes only with its session (`keepSessionsOf`), as a terminal's text
+ * does: a workspace switch keeps it.
  */
 
 /** How many conversations a window keeps connected while no view shows them. */
@@ -62,23 +64,29 @@ export function showConversation(key: string): () => void {
   };
 }
 
-const keptListeners = new Set<(sessionIds: ReadonlySet<string>) => void>();
-
-/**
- * Hears which sessions the window still holds conversations for, each time it lets the others go:
- * what is kept per session beside its conversation (its composer's draft) goes with it.
- */
-export function onSessionsKept(listener: (sessionIds: ReadonlySet<string>) => void): () => void {
-  keptListeners.add(listener);
-  return () => keptListeners.delete(listener);
-}
-
 /** Lets go of every conversation whose session is not in `sessionIds`. */
 export function keepConversationsOf(sessionIds: ReadonlySet<string>): void {
   for (const [key, entry] of [...held.entries()]) {
     if (!sessionIds.has(entry.held.sessionId)) letGo(key);
   }
-  for (const listener of keptListeners) listener(sessionIds);
+}
+
+const sessionListeners = new Set<(sessionIds: ReadonlySet<string>) => void>();
+
+/**
+ * Hears which conversation sessions still exist, in any workspace, each time that changes: what
+ * is kept per session beside its conversation (its composer's draft) goes only with its session.
+ */
+export function onSessionsExisting(
+  listener: (sessionIds: ReadonlySet<string>) => void,
+): () => void {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+/** Tells what is kept per session which conversation sessions still exist, in any workspace. */
+export function keepSessionsOf(sessionIds: ReadonlySet<string>): void {
+  for (const listener of sessionListeners) listener(sessionIds);
 }
 
 /** How many conversations the window holds: for tests. */

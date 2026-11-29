@@ -903,8 +903,10 @@ socket is running any binary as the person, so:
   leaves the window's workspace (`useConversationHousekeeping`, in
   `MainContent`), and past `MAX_HELD_CONVERSATIONS` the one shown least
   recently that no pane shows; one let go opens again, from a snapshot, when
-  it is shown. Each session's composer draft is held the same way
-  (`components/Conversation/composerDrafts.ts`), in memory only.
+  it is shown. Each session's composer draft is held too
+  (`components/Conversation/composerDrafts.ts`), in memory only, and
+  outlives a workspace switch, as a terminal's text does: it goes only with
+  its session (`keepSessionsOf`).
 - **The folder question is the person's alone.** A `question` from main
   blocks the client (no attempt of its own) and takes the pane
   (`FolderQuestion`): the folder and what it would load, each on one line

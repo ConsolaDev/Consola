@@ -13,7 +13,8 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * the person says yes, a message typed into the composer is answered, and switching to another
  * session while the turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back neither
  * ends the conversation nor starts a terminal: the turn ran on, the window's client stayed
- * connected (main handed out one port), and the other session's draft is where it was left.
+ * connected (main handed out one port), and the other session's draft is where it was left,
+ * after a switch to another workspace and back too.
  * Settled by hand, the conversation
  * is shelved, never deleted as empty: it is still called New Session, since nothing names a
  * conversation yet, and the CLI wrote no transcript under its id.
@@ -151,6 +152,27 @@ test('a new session is a conversation on the machine host, which runs on while i
     await sessionRow(page, 'Catalog follow-up').click();
     await expect(pane(page).locator('.cui-composer textarea')).toHaveValue('A draft for later');
     expect(await portsGiven(app, made.second.id)).toBe(1);
+
+    // Away to another workspace and back: the window lets the conversation go, and opens it
+    // again from a snapshot, but its draft is where it was left, as a terminal's text would be.
+    const elsewhere = path.join(root, 'gearbox');
+    fs.mkdirSync(elsewhere);
+    await page.evaluate(
+      (folder) => window.workspaceAPI.createWorkspace('Gearbox', folder, false, 'sprocket'),
+      elsewhere,
+    );
+    const workspaceButton = (name: RegExp) =>
+      page
+        .getByRole('navigation', { name: 'Workspaces', exact: true })
+        .getByRole('button', { name });
+    await workspaceButton(/Gearbox/).click();
+    await expect(pane(page)).toHaveCount(0);
+    await workspaceButton(/Sprocket/).click();
+    await sessionRow(page, 'Catalog follow-up').click();
+    await expect(pane(page).locator('.cui-composer textarea')).toHaveValue('A draft for later', {
+      timeout: 60_000,
+    });
+    expect(await portsGiven(app, made.second.id)).toBe(2);
 
     // No terminal ever started for either, and neither is marked started.
     await expect(page.locator('[data-conversation-terminal]')).toHaveCount(0);

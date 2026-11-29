@@ -1,15 +1,16 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { EMPTY_DRAFT, isEmptyDraft } from '@consola/conversation-ui';
 import type { ComposerDraft, DraftUpdate } from '@consola/conversation-ui';
-import { onSessionsKept } from '../../services/conversationRegistry';
+import { onSessionsExisting } from '../../services/conversationRegistry';
 
 /*
  * Each session's composer draft, held by the window while its pane is away: the pane unmounts on
  * every tab switch, so the text survives, and a message the host has not confirmed keeps its ids,
  * so sending it again after the client's 60 seconds is the same command. A send that settles
  * while the pane is away still updates its session's draft (`DraftUpdate` is handed the draft
- * held then). In memory only, never written anywhere; a session the window no longer holds a
- * conversation for (deleted, or another workspace shown) loses its draft with it.
+ * held then). A draft outlives its conversation too: a workspace switch lets the conversation go
+ * but keeps the draft, as a terminal keeps its text, and a draft goes only with its session
+ * (`onSessionsExisting`). In memory only, never written anywhere.
  */
 
 const drafts = new Map<string, ComposerDraft>();
@@ -49,7 +50,7 @@ export function useComposerDraft(
   return [draft, change];
 }
 
-onSessionsKept((sessionIds) => {
+onSessionsExisting((sessionIds) => {
   let dropped = false;
   for (const sessionId of [...drafts.keys()]) {
     if (!sessionIds.has(sessionId)) {
