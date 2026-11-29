@@ -1,5 +1,6 @@
 // What the use cases need from the world outside, each implemented by an adapter.
 
+import type { AgentTeam } from '@consola/factory-spec';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import type {
   AgentRun,
@@ -14,6 +15,7 @@ import type {
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
+import type { ServerProblem } from '../domain/mcpConnections.js';
 import type { HeldCopy, RecordSealing, SessionRecord } from '../domain/sessionRecord.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
@@ -476,6 +478,15 @@ export type GatewayPorts = {
  */
 export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'ids' | 'clock'> & {
   factories: FactoryStore;
+  /**
+   * What each agent of a team names that does not resolve (`serversForRun`): a run starts only
+   * when no agent has a problem.
+   */
+  serversForRun: (
+    workspaceId: string,
+    factoryId: string,
+    team: AgentTeam,
+  ) => Promise<{ problems: ReadonlyMap<string, readonly ServerProblem[]> }>;
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;
   report: (line: string) => void;

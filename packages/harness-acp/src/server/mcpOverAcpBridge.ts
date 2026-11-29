@@ -5,12 +5,12 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as AcpSchema from "@consola/acp-protocol/compat";
-
-import { responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 import {
   MCP_TOOL_EXPOSURE_HEADER,
   type McpToolExposureMode,
 } from "@consola/harness-core/server/mcpSession";
+
+import { responsePayloads } from "./mcpResponsePayloads.ts";
 
 const MAX_CONNECTIONS = 16;
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;

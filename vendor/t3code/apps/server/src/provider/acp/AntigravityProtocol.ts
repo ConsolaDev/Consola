@@ -18,13 +18,13 @@ import * as AcpWireSchema from "@consola/acp-protocol/schema-v1";
 import {
   ACP_RAW_INPUT_PATH_KEYS,
   acpChangedPathsOfToolCall,
-} from "@t3tools/provider-acp/server/clientPolicy";
-import type { AcpAdapterV2Flavor } from "@t3tools/provider-acp/server/adapter";
-import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
+} from "@consola/harness-acp/server/clientPolicy";
+import type { AcpAdapterV2Flavor } from "@consola/harness-acp/server/adapter";
+import { parseElicitationForm } from "@consola/harness-acp/server/elicitationForm";
 import {
   extractMcpToolCallIdentity,
   type AcpToolCallState,
-} from "@t3tools/provider-acp/server/runtimeModel";
+} from "@consola/harness-acp/server/runtimeModel";
 
 import {
   ANTIGRAVITY_EDIT_DIFF_OMITTED,

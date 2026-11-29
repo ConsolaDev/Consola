@@ -1,0 +1,323 @@
+import type { AgentServer, TeamAgent } from '@consola/factory-spec';
+import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
+
+/** The `provider` an MCP connection's sealed key and rows carry. */
+export const MCP_PROVIDER = 'mcp';
+
+/** Whether cloud runs can reach MCP servers. Step 7 turns it on; until then a named server blocks a run. */
+export const MCP_IN_CLOUD_RUNS = false;
+
+export type ConnectionAccess = 'read' | 'write';
+export type ConnectionHealth = 'unchecked' | 'ok' | 'unreachable' | 'refused' | 'needs_reconnect';
+
+export type McpTool = {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema: unknown;
+  readOnly: boolean;
+};
+
+/** How a connection reaches its server. `header` is lowercase. */
+export type McpSettings = { url: string; header: string; scheme: 'bearer' | 'raw' };
+
+export type McpDraft = {
+  name: string;
+  displayName: string;
+  url: string;
+  header?: string;
+  scheme?: 'bearer' | 'raw';
+  apiKey: string;
+};
+
+export type DraftProblem = {
+  field: 'name' | 'displayName' | 'url' | 'header' | 'apiKey';
+  message: string;
+};
+
+export type ToolList = {
+  tools: McpTool[];
+  toolsHash: string;
+  readAt: string;
+  liveHash: string | null;
+};
+
+export type StoredConnection = {
+  workspaceId: string;
+  connectionId: string;
+  /** The factory that owns it, or null for a workspace connection. */
+  factoryId: string | null;
+  name: string;
+  displayName: string;
+  settings: McpSettings;
+  health: ConnectionHealth;
+  connectedBy: string;
+  connectedAt: string;
+};
+
+export type Grant = {
+  connectionId: string;
+  factoryId: string;
+  access: ConnectionAccess;
+  grantedBy: string;
+  grantedAt: string;
+};
+
+export type AvailableConnection = {
+  connectionId: string;
+  name: string;
+  ownedByFactory: boolean;
+  access: ConnectionAccess;
+  tools: ToolList | null;
+};
+
+export type ResolvedServer = { name: string; connectionId: string; tools: string[] };
+
+export type ServerProblemCode =
+  | 'not_connected'
+  | 'tools_unread'
+  | 'unknown_tool'
+  | 'write_needs_grant'
+  | 'no_read_only_tools'
+  | 'not_in_cloud_runs_yet';
+
+export type ServerProblem = { server: string | null; code: ServerProblemCode; message: string };
+
+const MAX_URL_CHARS = 2048;
+const MAX_KEY_CHARS = 4096;
+const MAX_DISPLAY_NAME_CHARS = 100;
+const HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
+const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
+const OWN_HEADERS = new Set([
+  'host',
+  'content-length',
+  'cookie',
+  'connection',
+  'transfer-encoding',
+  'mcp-session-id',
+  'mcp-protocol-version',
+]);
+
+const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
+const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
+
+function urlProblem(url: string, loopback: boolean): string | null {
+  if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'Enter the server’s address, like `https://mcp.example.com/mcp`.';
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return 'Leave the user and password out of the address; the key goes in its own field.';
+  }
+  const host = parsed.hostname;
+  const isLoopback = LOOPBACK_HOSTS.has(host);
+  if (parsed.protocol === 'http:') {
+    if (!(loopback && isLoopback)) return 'Use an `https` address.';
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return 'Use an `https` address.';
+  if (host.startsWith('[') || IPV4_PATTERN.test(host)) {
+    if (!(loopback && isLoopback)) return 'Use the server’s host name, not an IP address.';
+  }
+  if (isLoopback && !loopback) return 'Use the server’s public host name.';
+  return null;
+}
+
+function headerProblem(header: string): string | null {
+  const lower = header.toLowerCase();
+  if (!HEADER_PATTERN.test(lower)) {
+    return 'Use letters, digits and dashes only, at most 64 characters.';
+  }
+  if (OWN_HEADERS.has(lower) || lower.startsWith('proxy-')) {
+    return `Consola sets \`${lower}\` itself: name another header.`;
+  }
+  return null;
+}
+
+/** What is wrong with a draft connection, one entry per field at most. */
+export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean }): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  if (!MCP_SERVER_NAME_PATTERN.test(draft.name)) {
+    problems.push({ field: 'name', message: NAME_WORDS });
+  } else if (draft.name === 'consola') {
+    problems.push({ field: 'name', message: CONSOLA_WORDS });
+  }
+  const display = draft.displayName.trim();
+  if (display === '') {
+    problems.push({ field: 'displayName', message: 'Give the connection a name.' });
+  } else if (display.length > MAX_DISPLAY_NAME_CHARS) {
+    problems.push({
+      field: 'displayName',
+      message: `Use a name of at most ${MAX_DISPLAY_NAME_CHARS} characters.`,
+    });
+  }
+  const url = urlProblem(draft.url, policy.loopback);
+  if (url !== null) problems.push({ field: 'url', message: url });
+  if (draft.header !== undefined) {
+    const header = headerProblem(draft.header);
+    if (header !== null) problems.push({ field: 'header', message: header });
+  }
+  if (draft.apiKey === '') problems.push({ field: 'apiKey', message: 'Enter the API key.' });
+  else if (/[\r\n]/.test(draft.apiKey)) {
+    problems.push({ field: 'apiKey', message: 'A key is one line: remove the line break.' });
+  } else if (draft.apiKey.length > MAX_KEY_CHARS) {
+    problems.push({
+      field: 'apiKey',
+      message: `Use a key of at most ${MAX_KEY_CHARS} characters.`,
+    });
+  }
+  return problems;
+}
+
+export function settingsOf(draft: McpDraft): McpSettings {
+  return {
+    url: draft.url,
+    header: (draft.header ?? 'authorization').toLowerCase(),
+    scheme: draft.scheme ?? 'bearer',
+  };
+}
+
+export function credentialHeaders(settings: McpSettings, apiKey: string): Record<string, string> {
+  return { [settings.header]: settings.scheme === 'bearer' ? `Bearer ${apiKey}` : apiKey };
+}
+
+/** What a sealed key is bound to, so it opens only for its own workspace, connection and purpose. */
+export function sealBinding(
+  workspaceId: string,
+  connectionId: string,
+  purpose: 'api_token',
+): string {
+  return `${workspaceId}|${connectionId}|${purpose}`;
+}
+
+/**
+ * The connections a factory may use: those with a grant to it that are a workspace connection or its
+ * own. A factory's own connection always has a grant row for it, so access comes from grants alone.
+ */
+export function availableToFactory(
+  factoryId: string,
+  connections: readonly StoredConnection[],
+  grants: readonly Grant[],
+  lists: ReadonlyMap<string, ToolList>,
+): AvailableConnection[] {
+  const out: AvailableConnection[] = [];
+  for (const connection of connections) {
+    if (connection.factoryId !== null && connection.factoryId !== factoryId) continue;
+    const grant = grants.find(
+      (g) => g.connectionId === connection.connectionId && g.factoryId === factoryId,
+    );
+    if (grant === undefined) continue;
+    out.push({
+      connectionId: connection.connectionId,
+      name: connection.name,
+      ownedByFactory: connection.factoryId === factoryId,
+      access: grant.access,
+      tools: lists.get(connection.connectionId) ?? null,
+    });
+  }
+  return out;
+}
+
+function problem(server: string | null, code: ServerProblemCode, message: string): ServerProblem {
+  return { server, code, message };
+}
+
+/** Resolves each named server: the factory's own connection of that name first, then a granted workspace one. */
+export function resolveAgentServers(
+  servers: readonly AgentServer[],
+  available: readonly AvailableConnection[],
+): { resolved: ResolvedServer[]; problems: ServerProblem[] } {
+  const resolved: ResolvedServer[] = [];
+  const problems: ServerProblem[] = [];
+  for (const server of servers) {
+    const { name } = server;
+    const connection =
+      available.find((c) => c.name === name && c.ownedByFactory) ??
+      available.find((c) => c.name === name);
+    if (connection === undefined) {
+      problems.push(
+        problem(
+          name,
+          'not_connected',
+          `\`${name}\` is not connected for this factory: connect it, or grant the workspace's, in Settings › Connections.`,
+        ),
+      );
+      continue;
+    }
+    if (connection.tools === null) {
+      problems.push(
+        problem(
+          name,
+          'tools_unread',
+          `\`${name}\`'s tools have not been read yet: press Check on it in Settings › Connections.`,
+        ),
+      );
+      continue;
+    }
+    const listed = connection.tools.tools;
+    if (server.tools === undefined) {
+      const readOnly = listed.filter((t) => t.readOnly).map((t) => t.name);
+      if (readOnly.length === 0) {
+        problems.push(
+          problem(
+            name,
+            'no_read_only_tools',
+            `\`${name}\` has no read-only tools: name the tools this agent may use.`,
+          ),
+        );
+      } else resolved.push({ name, connectionId: connection.connectionId, tools: readOnly });
+      continue;
+    }
+    let clean = true;
+    for (const toolName of server.tools) {
+      const found = listed.find((t) => t.name === toolName);
+      if (found === undefined) {
+        clean = false;
+        problems.push(
+          problem(
+            name,
+            'unknown_tool',
+            `\`${name}\` does not list \`${toolName}\`. Check the connection if the server added it.`,
+          ),
+        );
+      } else if (!found.readOnly && connection.access !== 'write') {
+        clean = false;
+        problems.push(
+          problem(
+            name,
+            'write_needs_grant',
+            `\`${toolName}\` changes things in \`${name}\`, and this factory may only read it: grant it Read and write, or remove the tool.`,
+          ),
+        );
+      }
+    }
+    if (clean) {
+      resolved.push({ name, connectionId: connection.connectionId, tools: [...server.tools] });
+    }
+  }
+  return { resolved, problems };
+}
+
+/** Everything that keeps an agent's runs from starting for its servers. */
+export function agentServerProblems(
+  agent: TeamAgent,
+  available: readonly AvailableConnection[],
+): ServerProblem[] {
+  const servers = agent.mcpServers ?? [];
+  if (servers.length === 0) return [];
+  const { problems } = resolveAgentServers(servers, available);
+  if (!MCP_IN_CLOUD_RUNS) {
+    problems.push(
+      problem(
+        null,
+        'not_in_cloud_runs_yet',
+        "Cloud runs cannot reach MCP servers yet, so this factory's runs do not start while an agent names one.",
+      ),
+    );
+  }
+  return problems;
+}

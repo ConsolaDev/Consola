@@ -47,7 +47,7 @@ jobs:
           # (vendor/t3code/UPSTREAM.md), as Biome already treats it. Its
           # alerts are triaged in Linear CON-97, not by this gate. The packages
           # forked out of it (packages/acp-protocol, packages/codex-protocol,
-          # packages/conversation, packages/harness-core,
+          # packages/conversation, packages/harness-acp, packages/harness-core,
           # packages/harness-testing) are left out with it until 42.52 (Linear
           # CON-220) brings the forks under CodeQL, Biome and Oxlint.
           config: |
@@ -57,6 +57,7 @@ jobs:
               - packages/acp-protocol/**
               - packages/codex-protocol/**
               - packages/conversation/**
+              - packages/harness-acp/**
               - packages/harness-core/**
               - packages/harness-testing/**
       - uses: github/codeql-action/analyze@v4

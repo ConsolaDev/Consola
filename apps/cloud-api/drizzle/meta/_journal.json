@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1795915202965,
-      "tag": "0004_conversation_records",
+      "when": 1795909564750,
+      "tag": "0004_mcp_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795917356408,
+      "tag": "0005_conversation_records",
       "breakpoints": true
     }
   ]

@@ -67,7 +67,7 @@ export const CHAT_NOT_LOADED_WORDS = 'The chat couldn’t be loaded. Reload the 
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 
 /**
- * A failure the API decided itself, by its code. The last four are an agent run's that the API
+ * A failure the API decided itself, by its code. The last five are an agent run's that the API
  * could not hand to a runner when the pull request's event arrived: it was recorded failed, and
  * nothing ran.
  */
@@ -83,6 +83,8 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
     `The connected runner has no API key for ${HARNESS_NAMES[harness] ?? harness}, so this run never started.`,
   agent_run_invalid: () =>
     'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
+  connections_unresolved: () =>
+    'An agent of this run names an MCP server that doesn’t resolve, so it never started.',
 };
 
 /**

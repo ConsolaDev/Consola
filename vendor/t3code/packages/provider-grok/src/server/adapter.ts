@@ -30,7 +30,7 @@ import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared
 
 import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
 import {
   applyGrokAcpModelSelection,
   currentGrokModelIdFromSessionSetup,
@@ -63,12 +63,12 @@ import {
   XAiExitPlanModeRequest,
 } from "./xaiAcpExtension.ts";
 import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
+import { acpPermissionDisposition } from "@consola/harness-acp/server/clientPolicy";
 import {
   findModelConfigOption,
   sessionModelStateFromInitialize,
-} from "@t3tools/provider-acp/server/runtimeModel";
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+} from "@consola/harness-acp/server/runtimeModel";
+import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
 import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
@@ -84,7 +84,7 @@ import {
   type AcpAdapterV2ExtensionContext,
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
-} from "@t3tools/provider-acp/server/adapter";
+} from "@consola/harness-acp/server/adapter";
 
 const isXAiPromptFailureText = Schema.is(XAiPromptFailureText);
 

@@ -9,8 +9,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
 import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
-import { findModelConfigOption } from "@t3tools/provider-acp/server/runtimeModel";
-import { flattenSelectChoices } from "@t3tools/provider-acp/server/sessionConfig";
+import { findModelConfigOption } from "@consola/harness-acp/server/runtimeModel";
+import { flattenSelectChoices } from "@consola/harness-acp/server/sessionConfig";
 
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import {

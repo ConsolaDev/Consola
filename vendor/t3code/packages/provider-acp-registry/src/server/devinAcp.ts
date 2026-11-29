@@ -1,6 +1,6 @@
 import type * as AcpSchema from "@consola/acp-protocol/compat";
-import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
-import type { AcpAdapterV2SubagentUpdate } from "@t3tools/provider-acp/server/adapter";
+import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
+import type { AcpAdapterV2SubagentUpdate } from "@consola/harness-acp/server/adapter";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
