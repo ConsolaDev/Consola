@@ -58,6 +58,14 @@ each other, written once so that no side keeps its own copy:
   `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
   the Mac, desktop main plays the runner's part for the machine host.
 
+Desktop main compiles as CommonJS with `node10` resolution, which reads a
+package's top-level `main` and `types`, never `exports` or a subpath: so
+`package.json` names the root entry both ways, and main imports everything
+from the root (`@consola/runner-protocol`), which re-exports every module. At
+run time Electron's Node loads this ESM package with `require` (seen with
+Electron 43's Node 24.22.1). Once desktop main depends on it (CON-205), a
+change here runs the desktop's jobs in CI, since Turborepo counts it.
+
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
 skew applies to `iat` only) and `sid`.

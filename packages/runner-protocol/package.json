@@ -5,6 +5,8 @@
   "description": "What a runner (`@consola/runner`) and its cell, the cloud app, exchange: the messages over the runner's socket, the session pass both sides check, the lines a session host prints, the line the sandbox's start script prints, the template a session's sandbox starts from, the frame of an ended session's record with the numbered batches, acks and seal that copy it out, and what desktop main and the machine host say about a folder's own settings.",
   "license": "MIT",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
