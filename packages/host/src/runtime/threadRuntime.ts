@@ -11,6 +11,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
+  ProviderInstanceId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -275,7 +276,7 @@ export type ThreadServerView = {
    * The thread's own provider instance, the one it opened on: no command moves the thread off it
    * (`InstanceRefused`), and the provider RPCs refresh no other.
    */
-  readonly instanceId: string;
+  readonly instanceId: ProviderInstanceId;
   /** t3's config paths a server config names: keybindings (not served) and logs. */
   readonly keybindingsConfigPath: string;
   readonly logsDir: string;

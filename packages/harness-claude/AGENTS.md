@@ -43,8 +43,13 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `settingSources` names the Claude Code setting sources an instance loads
   (absent, all three): the adapter hands them to the SDK for every turn
   (`makeClaudeQueryOptions`, where a `--setting-sources` launch argument then
-  never reaches the CLI), title generation passes `--setting-sources`, and
-  the adapter's and driver's own reads of settings
+  never reaches the CLI), title generation passes `--setting-sources`, the
+  capability probe hands them to the SDK too (`probeClaudeCapabilities`, the
+  machine's and a folder's: a folder's settings run commands as Claude Code
+  reads them, its `apiKeyHelper` and with Bedrock `awsAuthRefresh` and
+  `awsCredentialExport`, with hooks disabled, as CON-234's review saw with
+  Claude Code 2.1.332; `ClaudeCapabilitiesProbe.test.ts` checks it with a
+  stand-in CLI), and the adapter's and driver's own reads of settings
   (`claudeResolvedSettingSources`: mode availability, the subagent cache TTL,
   model routes) read those alone. The machine host sets `["user"]` on an
   instance for folders the person said no to, which then loads nothing from

@@ -601,7 +601,13 @@ port does not close an idle chat.
   carries the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
   `server.refreshProviders` (the composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`), and the four
+  snapshot, or the usage limits alone for `limitsOnly`, for the thread's own
+  instance alone, `ThreadServerView.instanceId`, and the session's own folder
+  alone, with or without an instance named: a folder's probe loads the
+  instance's setting sources, which can run what the folder's settings name,
+  such as Claude's `apiKeyHelper`, so another instance's probe of it, on the
+  machine host `harness-<id>` beside a no's `nofolder-<id>`, would load what
+  the no kept out; `ProviderSetupError` otherwise), and the four
   `mcpApps.*` methods (an MCP app's tool calls, its tool's definition, its
   resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
   app drawn in the session's own thread; another thread, or a context for
