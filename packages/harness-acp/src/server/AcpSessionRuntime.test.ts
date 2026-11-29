@@ -7,47 +7,63 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 
 const layerTest = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
 
+const clientInfo = { name: "acp-session-runtime-test", version: "0.0.0" };
+
 /**
  * An agent that dies before it answers, the way Antigravity's linux-arm64 build dies on a kernel
- * with 16 KiB pages: it closes its stdin, so the runtime's first write to it fails, says why on
- * stderr and aborts, at once or after `wait` (a `sleep 0` would still start a process, and the
- * race below needs the abort to follow the message at once).
+ * with 16 KiB pages: it reads the runtime's `initialize`, says why on stderr (with its pid) and
+ * waits to be aborted. The `sleep` it starts keeps its stdout open past its death, so the
+ * connection ends by its writer, which fails when Node closes the agent's stdin at its exit: by
+ * then the exit is known, and acp-protocol's grace (`exitedOr`) has nothing to wait for.
  */
-const dyingAgent = (wait?: "0.1") =>
-  [
-    "exec 0<&-",
-    "echo 'stdin closed' >&2",
-    ...(wait === undefined ? [] : [`sleep ${wait}`]),
-    "echo 'Check failed: sysconf(_SC_PAGE_SIZE) == kPageSize' >&2",
-    "kill -ABRT $$",
-  ].join("\n");
+const dyingAgent = [
+  "read -r request",
+  "sleep 30 </dev/null 2>/dev/null &",
+  'echo "pid $$" >&2',
+  "echo 'Check failed: sysconf(_SC_PAGE_SIZE) == kPageSize' >&2",
+  "wait",
+].join("\n");
 
-/** Starts the agent, waits until its stdin is closed, and asks it to initialize. */
-const initializeAgainst = (script: string) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const stdinClosed = yield* Deferred.make<void>();
-      const runtime = yield* AcpSessionRuntime.make({
-        spawn: { command: "sh", args: ["-c", script], cwd: process.cwd() },
-        cwd: process.cwd(),
-        clientInfo: { name: "acp-session-runtime-test", version: "0.0.0" },
-        onStderr: (text) =>
-          text.includes("stdin closed")
-            ? Deferred.succeed(stdinClosed, undefined).pipe(Effect.asVoid)
-            : Effect.void,
-      });
-      // So the runtime's write of `initialize` is the one that finds the pipe closed.
-      yield* Deferred.await(stdinClosed);
-      return yield* runtime.initialize().pipe(Effect.exit);
-    }),
-  );
+/**
+ * Asks the dying agent to initialize and aborts it once the runtime has read what it said, so its
+ * stderr is in hand before it dies. Nothing waits on the clock: an agent that closed its stdin and
+ * aborted itself failed the write at once, and its exit came within the 250 ms grace only when the
+ * abort was quick, which on Linux, where a core dump holds the exit back, it often was not.
+ */
+const initializeAgainstDyingAgent = Effect.scoped(
+  Effect.gen(function* () {
+    const said = yield* Deferred.make<number>();
+    let stderr = "";
+    const runtime = yield* AcpSessionRuntime.make({
+      spawn: { command: "sh", args: ["-c", dyingAgent], cwd: process.cwd() },
+      cwd: process.cwd(),
+      clientInfo,
+      // The runtime's end takes the agent's process group with it, the `sleep` included.
+      ownDetachedProcessGroup: true,
+      processGroupPlatform: process.platform,
+      onStderr: (text) => {
+        stderr += text;
+        const pid = /pid (\d+)/.exec(stderr)?.[1];
+        return pid !== undefined && stderr.includes("Check failed")
+          ? Deferred.succeed(said, Number(pid)).pipe(Effect.asVoid)
+          : Effect.void;
+      },
+    });
+    const pending = yield* runtime.initialize().pipe(Effect.exit, Effect.forkChild);
+    const pid = yield* Deferred.await(said);
+    yield* Effect.sync(() => process.kill(pid, "SIGABRT"));
+    return yield* Fiber.join(pending);
+  }),
+);
 
 /** `initialize` failed with the agent's abort and what it said on stderr, never otherwise. */
 const assertDiedOfAbort = (exit: Exit.Exit<unknown, EffectAcpErrors.AcpError>, label: string) => {
@@ -70,20 +86,106 @@ const assertDiedOfAbort = (exit: Exit.Exit<unknown, EffectAcpErrors.AcpError>, l
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "a request pending when the agent dies",
   () => {
-    it.live("a write that fails while the agent still runs ends with its exit, not the write", () =>
-      initializeAgainst(dyingAgent("0.1")).pipe(
-        Effect.map((exit) => assertDiedOfAbort(exit, "write failed, exit 100 ms later")),
+    // The agent's exit is known when the writer fails, so without acp-protocol's half of the fix
+    // this fails every time: the end would be the write's ("Failed to write an outgoing ACP
+    // message"), with no exit and no stderr.
+    it.live("fails with the agent's exit and stderr, not with the write that found it gone", () =>
+      initializeAgainstDyingAgent.pipe(
+        Effect.map((exit) => assertDiedOfAbort(exit, "agent aborted")),
         Effect.provide(layerTest),
       ),
     );
 
-    // Its end closes the runtime's scope, and the RPC client then resumes the pending call as
-    // interrupted, often before the end's own error reaches it: each attempt is a new race.
-    it.live("fails with the agent's exit when it dies at once, never as interrupted", () =>
+    // The end closes the runtime's scope, and the RPC client resumes the pending call as
+    // interrupted, sometimes before the end's own error reaches it: which comes first is not the
+    // test's to choose, so each attempt may take either order, and every one must fail with the
+    // exit. The order that needs harness-acp's half is held below, every time.
+    it.live("fails with the agent's exit whichever way its end arrives, never as interrupted", () =>
       Effect.gen(function* () {
         for (let attempt = 1; attempt <= 10; attempt++) {
-          assertDiedOfAbort(yield* initializeAgainst(dyingAgent()), `attempt ${attempt}`);
+          assertDiedOfAbort(yield* initializeAgainstDyingAgent, `attempt ${attempt}`);
         }
+      }).pipe(Effect.provide(layerTest)),
+    );
+  },
+);
+
+/** An agent that reads `initialize`, says so on stderr, and never answers. */
+const silentAgent = ["read -r request", "echo 'request read' >&2", "exec sleep 30"].join("\n");
+
+/**
+ * Starts the silent agent in a scope of the test's own and asks it to initialize. The scope closes
+ * once `untilClosed` is done, which waits for the agent to have read the request, so the request
+ * is still pending as it closes; returns the request's exit.
+ */
+const initializeUntilClosed = (
+  options: Pick<AcpSessionRuntime.AcpSessionRuntimeOptions, "onStderr" | "onTermination">,
+  untilClosed: Effect.Effect<void>,
+) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    return yield* Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.make({
+        spawn: { command: "sh", args: ["-c", silentAgent], cwd: process.cwd() },
+        cwd: process.cwd(),
+        clientInfo,
+        ...options,
+      }).pipe(Effect.provideService(Scope.Scope, scope));
+      const pending = yield* runtime.initialize().pipe(Effect.exit, Effect.forkChild);
+      yield* untilClosed;
+      yield* Scope.close(scope, Exit.void);
+      return yield* Fiber.join(pending);
+    }).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
+  });
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "a request pending when the runtime's scope closes",
+  () => {
+    // The runtime records an end it reads on stderr, and the test's `onTermination` holds the
+    // reader there, after the end is recorded and before the end fails the pending request. The
+    // scope then closes, so the RPC client resumes the request as interrupted before the end
+    // reaches it, every time: without harness-acp's half of the fix, it ends interrupted.
+    it.live("fails with the end the runtime recorded, not as interrupted", () =>
+      Effect.gen(function* () {
+        const end = new EffectAcpErrors.AcpTransportError({
+          detail: "The agent's stderr ended the session",
+          cause: undefined,
+        });
+        const recorded = yield* Deferred.make<void>();
+        const exit = yield* initializeUntilClosed(
+          {
+            onStderr: (text) => (text.includes("request read") ? Effect.fail(end) : Effect.void),
+            onTermination: () =>
+              Deferred.succeed(recorded, undefined).pipe(Effect.andThen(Effect.never)),
+          },
+          Deferred.await(recorded),
+        );
+        assert.isTrue(Exit.isFailure(exit), "initialize succeeded");
+        if (!Exit.isFailure(exit)) return;
+        const error = Cause.findErrorOption(exit.cause);
+        assert.isTrue(Option.isSome(error), Cause.pretty(exit.cause));
+        if (Option.isNone(error)) return;
+        assert.strictEqual(error.value, end);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    // A stop the runtime was asked for (its scope closing) records no end, so its pending requests
+    // stay interrupted.
+    it.live("stays interrupted when the runtime is stopped with no end recorded", () =>
+      Effect.gen(function* () {
+        const read = yield* Deferred.make<void>();
+        const exit = yield* initializeUntilClosed(
+          {
+            onStderr: (text) =>
+              text.includes("request read")
+                ? Deferred.succeed(read, undefined).pipe(Effect.asVoid)
+                : Effect.void,
+          },
+          Deferred.await(read),
+        );
+        assert.isTrue(Exit.isFailure(exit), "initialize succeeded");
+        if (!Exit.isFailure(exit)) return;
+        assert.isTrue(Cause.hasInterruptsOnly(exit.cause), Cause.pretty(exit.cause));
       }).pipe(Effect.provide(layerTest)),
     );
   },

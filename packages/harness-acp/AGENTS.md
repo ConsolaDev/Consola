@@ -116,8 +116,15 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   before the end's own error reached them, so Antigravity's install read an agent
   that aborted as cancelled (`runLoggedRequest`). A stop the runtime was asked for
   records no end, so its calls are still interrupted. `AcpSessionRuntime.test.ts`
-  runs an agent that closes its stdin and aborts, at once and a moment later, with
-  `acp-protocol`'s half of the fix (a failed write named by the agent's exit).
+  holds both halves of the fix in an order it sets, never on the clock. An agent
+  reads `initialize` and is aborted by the test once its stderr is read, while a
+  `sleep` it started keeps its stdout open, so the connection ends by its writer
+  with the exit already known: that fails without `acp-protocol`'s half (a failed
+  write named by the agent's exit), and runs ten times more whichever way the end
+  reaches the call. A request pending when the runtime's scope closes, after the
+  runtime recorded an end and before the end reached the request (`onTermination`
+  holds it there), fails without this half; a stop with no end leaves it
+  interrupted.
 - **From `shared`:** `src/server/mcpResponsePayloads.ts`, with its test, moved
   whole: only the MCP-over-ACP bridge read it, so it is this package's, not
   harness-core's (which holds what two or more harnesses share).
