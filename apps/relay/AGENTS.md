@@ -439,12 +439,20 @@ Research: MCP connections for agents in sandboxes", principle 13):
   held to the same rule. A CLI lists as it connects, so this costs nothing in
   practice.
 
-Not done here, and why: a document is not pinned by hash with the tool
-definitions, since pinning is not built for definitions either (the design's
-non-goals). The probe's `toolsHash` covers a tool's `_meta`, so a changed
-`resourceUri` or `visibility` reads as a changed tool, but not the document's
-bytes. And a call is not logged with the app as its caller, which the relay
-cannot know.
+Not done here, and why:
+
+- **A document is not pinned by hash** with the tool definitions. Pinning is
+  not built for definitions either (the design's non-goals), and the
+  document's pinning waits for it (Linear CON-250). The probe's `toolsHash`
+  covers a tool's `_meta`, so a changed `resourceUri` or `visibility` reads
+  as a changed tool, but the document's bytes are not hashed.
+- **A call is not logged with the app as its caller.** The owner dropped this
+  on 2026-11-29: the relay cannot verify who made a call, and a label the
+  sandbox sets itself would mislead.
+- **A read and a failed list look alike in `mcp_call`**: both are
+  `tool: null` with no hash. Nothing reads `mcp_call` yet. A view of a run's
+  calls will need a `kind` column (and the field in `RelayCall`) to tell
+  them apart.
 
 ## The internal door
 
