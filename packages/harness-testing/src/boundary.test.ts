@@ -197,9 +197,11 @@ describe('the package is what harness tests run against, over harness-core and t
       expect.arrayContaining([
         'TestProviderHost.ts',
         'fakeCli.ts',
+        'gitRepositoryEnv.ts',
         'replayGate.ts',
         'replayTranscript.ts',
         'replayWorkspace.ts',
+        'symlinks.ts',
       ]),
     );
     expect(
@@ -217,7 +219,17 @@ describe('the package is what harness tests run against, over harness-core and t
   });
 
   it('exports only source files that exist, none of them test code, and no root', () => {
-    expect(Object.keys(packageJson.exports)).not.toContain('.');
+    // The replay files, the fakes and the test host t3's provider-testing exported, and the two
+    // fixture helpers forked tests take from here rather than from t3's shared.
+    expect(Object.keys(packageJson.exports).sort()).toEqual([
+      './TestProviderHost',
+      './fakeCli',
+      './gitRepositoryEnv',
+      './replayGate',
+      './replayTranscript',
+      './replayWorkspace',
+      './symlinks',
+    ]);
     for (const [entry, target] of Object.entries(packageJson.exports)) {
       expect(target.types, entry).toBe(target.import);
       expect(target.import, entry).toMatch(/^\.\/src\/.+\.ts$/);

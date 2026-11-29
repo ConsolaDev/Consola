@@ -1,4 +1,6 @@
-// Mirrors the server's set in apps/server/src/vcs/VcsProcess.ts: a copy of shared's testing/gitRepositoryEnv.ts, which replayWorkspace.ts imported before the fork.
+// Mirrors the server's set in apps/server/src/vcs/VcsProcess.ts. A copy of shared's
+// testing/gitRepositoryEnv.ts, which replayWorkspace.ts imported before the fork; forked tests
+// take it from here (`@consola/harness-testing/gitRepositoryEnv`), never from shared.
 const REPOSITORY_SELECTORS = new Set([
   "GIT_DIR",
   "GIT_WORK_TREE",
