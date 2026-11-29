@@ -83,7 +83,8 @@ core's, and its own bin and wiring ("The machine host", below):
   (`requests.ts`).
 - `machine/runtime/`: its sessions on one composition (`machineSessions.ts`).
 - `machine/adapters/`: its server on a Unix socket (`machineServer.ts`, over
-  the core's `listenHost`).
+  the core's `listenHost`), and its state folder, made private and locked
+  (`stateFolder.ts`).
 - `machine/main.ts`, its bin (`consola-machine-host`), which reaches
   `machine/bin.ts` alone, as `main.ts` reaches `bin.ts`; and `machine/bin.ts`,
   where the core and the machine program meet: its arguments, the ready line
@@ -257,9 +258,11 @@ program; a program builds on it at three seams:
   `adapters/socketPath.ts`, "The machine host") and `access` is a `HostAccess`:
   t3's auth descriptor; a bearer credential's verifier (`Admission`, its
   expiry, or `CredentialRefused`) and the socket's tickets, for t3's calls
-  before the socket; whether a socket may open, until when, and which session
-  it is served (`SocketAdmission`: a `ServedSession`, its id, its environment,
-  `hostEnvironment`, naming the machine or not, and its thread); the URL
+  before the socket; whether a socket may open, until when (its credential's
+  end, `until`, and its session's, `sessionEnd`: either closes it with `4401`),
+  and which session it is served (`SocketAdmission`: a `ServedSession`, its id,
+  its environment, `hostEnvironment`, naming the machine or not, and its
+  thread); the URL
   parameters a credential may travel in, which the server redacts; and the
   program's own routes, answered before anything else. `httpSession` is the
   session t3's calls before the socket serve, or `null` for a host that serves
@@ -371,6 +374,7 @@ type ThreadHandle = {
   shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
   lastActivityMs(): number;
   ended: Effect<never, ThreadStreamEnded>; // fails once snapshot() would stop following the thread
+  closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
 };
 
@@ -403,9 +407,15 @@ type ThreadServerView = {
   sequence: no event is missed or repeated (Review Focus 2).
 - `dispatch` asks `decideCommand` first and refuses anything not offered with
   `NotOfferedError`, before t3 sees it, and a command that takes an id the host
-  keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`. It answers t3's dispatch result, the
+  keeps for its own (`claimsHostId`, "Agent runs") with `HostIdRefused`, and
+  every command once the session is closed with `SessionClosed`. It answers t3's dispatch result, the
   sequence the command's events were stored at; a command id t3 already
   accepted is not run again (t3 answers its first sequence).
+- `closed` completes once the scope the session was opened in closes, before
+  anything the session opened stops (its finalizer runs first): from then on
+  `dispatch` refuses every command, and a dispatch already under way is waited
+  for (up to 5 seconds). The machine host closes a session's sockets on it
+  ("The machine host").
 - `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
   thread's command rows: the hub its provider sessions write to.
 - `ended` fails with `ThreadStreamEnded` once the stream that keeps
@@ -1385,15 +1395,21 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
 
 - **The rings.** `machine/core/` is pure: a harness record and the instance it becomes
   (`harnessRecord.ts`), and main's requests (`requests.ts`). `machine/runtime/machineSessions.ts`
-  holds the sessions, `machine/adapters/machineServer.ts` the server, `machine/bin.ts` the
+  holds the sessions, `machine/adapters/machineServer.ts` the server and
+  `machine/adapters/stateFolder.ts` the state folder, `machine/bin.ts` the
   wiring and the process, and `machine/main.ts` the bin, which listens for SIGTERM and SIGINT
   before it loads anything, as `main.ts` does.
 - **The socket.** `listenMachineHost` is the core's `listenHost` on `{ socketPath }`
-  (`adapters/socketPath.ts`): the folder made `0700` (a folder of the user's that others may open
-  is made private), the socket `0600` once bound, and nothing at the path that is not the host's
-  own replaced: a symbolic link, a file, a folder, another user's socket, or a socket a host still
-  answers on refuses the start; a socket a host that died left is taken over. A path longer than
-  a Unix socket's address holds (103 bytes) is refused. Closing the scope removes the socket.
+  (`adapters/socketPath.ts`): a folder the host makes is made `0700`, and one that is there must be
+  the user's own and private (`decidePrivateFolder`: one others may open refuses the start and is
+  left as it was, never made private); the socket is made `0600` once bound, and nothing at the
+  path that is not the host's own is replaced: a symbolic link, a file, a folder, another user's
+  socket, or a socket a host still answers on refuses the start; a socket a host that died left is
+  taken over. A path longer than a Unix socket's address holds (103 bytes) is refused, so main
+  chooses a short one: the default under `~/Library/Application Support/Consola/` is about 95 of
+  those bytes for a short user name, and a longer name or folder passes the limit (a folder of its
+  own under the system's temporary folder, or `~/.consola/`, is shorter). Closing the scope removes
+  the socket.
   Every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES` (`incomingFrameMaxBytes`, `ws`'s
   `maxPayload`, which closes the socket with `1009`), the cap main's relay keeps. Once it listens,
   stdout gets one line, `{"type":"ready","socket":"<path>"}`, and nothing else; every log goes to
@@ -1402,14 +1418,22 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   person's user reaches the socket): `GET /machine/sessions` lists the open sessions
   (`{ sessions: [{ sessionId, harnessId, cwd }] }`); `POST /machine/sessions` with
   `{ sessionId, cwd, harness, model? }` opens one (`201` and the session, `400` with the reader's
-  reason, `409` for a harness it does not run or a session open on another harness or folder,
-  `413` past `MACHINE_REQUEST_MAX_BYTES`); `DELETE /machine/sessions/<id>` closes one (`204`, or
-  `404` when none is open). Opening an open session again on the same harness and folder answers
-  it as it is.
+  reason, `409` for a harness it does not run or a session open, or recorded, on another harness
+  or folder, `413` past `MACHINE_REQUEST_MAX_BYTES`, which holds while the body is read, a chunked
+  one included); `DELETE /machine/sessions/<id>` closes one (`204`, or `404` when none is open).
+  Opening an open session again on the same harness and folder answers it as it is.
+- **Reaching the socket is running any binary as the person.** An open names its harness record
+  whole, `binaryPath` included, and the host runs that binary with the person's user, environment
+  and login. The socket is the person's alone, so this is no wider than their own shell, but it
+  makes main the one that decides what runs: main builds every open from its own records (the
+  harness record, the session's folder), never from fields the renderer sends (CON-205).
 - **A socket per session.** `GET /ws?session=<id>`, with t3's protocol parameter (and
   `frameParts=1`, as main opens it), is served that open session's thread as the session host
-  serves its one (`SocketAdmission.session`), with no end (`until: null`); a socket naming no open
-  session is refused with `4401`. None of t3's calls before the socket is served
+  serves its one (`SocketAdmission.session`), with no credential's end (`until: null`) but its
+  session's (`sessionEnd`, the handle's `closed`): once the session closes (main's `DELETE`, or its
+  thread's event stream ending) every socket on it is closed with `4401` (`Session <id> was
+  closed.`), and its thread refuses every command (`SessionClosed`), so a socket opened before
+  the close can start no turn. A socket naming no open session is refused with `4401`. None of t3's calls before the socket is served
   (`httpSession: null`): each is the `404` of an unknown path. Its environment names the machine
   (`hostEnvironment`, `namesMachine: true`), its id the session's.
 - **Harness records become instances.** A record is the desktop's `Harness` launch fields
@@ -1433,16 +1457,34 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
   folder, so a second session in a folder joins the project the first filed. Titles go to the
   folder's project (`OpenPolicy.titles` `project`, t3's `projectSettingsOverrides`), on the first
-  session's instance there: **a known gap**, two sessions on two harnesses in one folder title
-  both on the first one's account; a per-thread title port in the orchestration closes it. A
-  session whose thread's event stream ends is closed. Closing a session lets its provider
-  sessions go (t3's `detach`, which ends a CLI no other thread uses) and stops following it; its
-  thread stays in the record. Stopping the process closes every session, then the composition.
+  session's instance there. **Until the orchestration takes a title model per thread** (a
+  follow-up), a session in a folder whose project titles on another instance (another account,
+  maybe another vendor) asks no one for a title: the handle sends its first message without its
+  seed and sets the seed as the thread's title itself (`thread.metadata.update` under the host's
+  own id), so t3 starts no title generation and the thread keeps the title its first message
+  seeds, as where a harness has no title generation. A session whose thread's event stream ends
+  is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
+  under way is waited for, its sockets close), then lets its provider sessions go (t3's `detach`,
+  which ends a CLI no other thread uses), read from the record; its thread stays in the record.
+  Stopping the process closes every session, then the composition.
 - **The record on disk.** t3's SQLite file, `<state-dir>/userdata/statev2.sqlite` (the
   orchestration's `SqlitePersistence.layerConfig`, migrated as t3's server opens it), beside t3's
   settings, `<state-dir>/userdata/settings.json`, which keeps the instances. After a restart
   nothing is open until main opens it again; opening a session whose thread the record holds
-  follows that thread as it is, its conversation there; a message sent then goes on in the same thread, which t3 resumes from the record as its server does after a restart.
+  follows that thread as it is, its conversation there, but only on the harness instance and in
+  the folder's project the record holds it on (another is a `409`, as for an open session). A
+  message sent then goes on in the same thread, and t3 resumes the CLI's own conversation from the
+  record (Claude's `resume`), as its server does after a restart.
+- **The state folder** (`machine/adapters/stateFolder.ts`, before t3 opens anything in it): made
+  `0700` when it is not there, and one that is there must be the user's own and private, as the
+  socket's folder; t3's `userdata/` is made `0700`, and the record and the settings `0600` (SQLite
+  makes the record's `-wal` and `-shm` with the record's mode, and t3's settings writes keep the
+  file's). A fresh settings file is `{"enableProviderUpdateChecks":false}`: the host asks no one
+  online for a CLI's latest version or t3's model manifest, since the person's CLIs are theirs to
+  update. The folder is locked for the process (`machine-host.lock`, an exclusive SQLite
+  transaction, let go when the process ends however it ends), so a second host on the same folder,
+  on any socket, refuses to start (`Another machine host has the state folder <dir> open.`)
+  rather than open the same record.
 - **What it runs on the Mac.** Each session's CLI is its record's binary with its record's config
   folder, as the person, and Claude's through the Agent SDK with `pathToClaudeCodeExecutable`.
   Building the composition composes Codex's installation service, which runs `codex --version`
@@ -1480,9 +1522,15 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
   config folders of their own, a message to each over its socket (`testing/t3Client.ts`
-  `connectMachineSession`, `ws`'s `ws+unix:` URL), a restart on the production composition
-  (`replayMachine.ts none`), both conversations read back, a close, and each record's binary
-  seen running with its own config folder alone. `machine/machineBundle.test.ts` builds the
+  `connectMachineSession`, `ws`'s `ws+unix:` URL), the second session's title its seed, a restart
+  on the production composition (`replayMachine.ts none`), both conversations read back, a close,
+  and each record's binary seen running with its own config folder alone; a session resumed after
+  a restart (t3's `multi_turn_restart`, one part of the recording per host process,
+  `replayMachine.ts multi_turn_restart:1` then `:2`, the second `query.open` resuming the CLI's
+  conversation) whose second turn runs, a reopen on another harness or folder refused, and a
+  socket open on it closed with `4401` as it closes; the state folder's modes, its fresh settings
+  and its lock; and the refusals (a harness it does not run, a bad body, a chunked one past the
+  cap). `machine/machineBundle.test.ts` builds the
   bundle, reads its metafile, runs it from a folder laid out as the installer will and sees it
   refuse to start without the SDK beside it.
 
