@@ -1557,7 +1557,10 @@ calls this side of the socket the cell.
   `maxPayload`); a larger one closes the socket with 1009 before it is read. A
   frame that is not text, not JSON or not a message `readRunnerMessage` reads
   is logged with the reader's reason alone, never the frame, and dropped, and
-  the socket stays open.
+  the socket stays open. A record's `record.batch` or `record.seal`
+  (`packages/runner-protocol/AGENTS.md`, "Copying a record out") is logged by
+  its type alone and dropped, unanswered, until the app keeps records (42.21,
+  CON-189), so a runner that copies one holds it and sends it again.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they
