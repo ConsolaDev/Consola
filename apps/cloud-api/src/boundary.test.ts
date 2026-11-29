@@ -84,6 +84,7 @@ const COMPANY_ADAPTERS = [
   'company/adapters/slack',
   'company/adapters/sealing',
   'company/adapters/host',
+  'company/adapters/relay',
 ];
 const ACCOUNTS = ['accounts/domain', 'accounts/application', ...ACCOUNTS_ADAPTERS];
 const COMPANY = ['company/domain', 'company/application', ...COMPANY_ADAPTERS];
@@ -223,6 +224,15 @@ const LAYERS: Layer[] = [
   // The sessions' hosts over `fetch`, at the address a runner reported: no HTTP framework, no
   // database, and no token library, since the pass is signed in `adapters/token`.
   adapter('company', 'company/adapters/host', [
+    ...HTTP_LIBRARIES,
+    ...DATABASE_LIBRARIES,
+    ...AUTH_LIBRARIES,
+    ...TOKEN_LIBRARIES,
+  ]),
+
+  // The relay's internal door over `fetch`, at the configured address alone, and a run's relay
+  // tokens with `node:crypto`: no HTTP framework, no database, and no token library.
+  adapter('company', 'company/adapters/relay', [
     ...HTTP_LIBRARIES,
     ...DATABASE_LIBRARIES,
     ...AUTH_LIBRARIES,

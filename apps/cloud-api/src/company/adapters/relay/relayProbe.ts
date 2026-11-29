@@ -1,0 +1,149 @@
+import type { ProbeAnswer, RelayProbe } from '../../application/connectionPorts.js';
+import type { McpTool } from '../../domain/mcpConnections.js';
+
+/** Where the relay's internal door reads a server's tools. */
+export const RELAY_PROBE_PATH = '/internal/probe';
+
+/**
+ * How long the app waits for the relay to read a server's tools, in milliseconds: past the
+ * relay's own connect timeout, so its answer of why arrives.
+ */
+export const RELAY_PROBE_TIMEOUT_MS = 15_000;
+
+/** The most of the relay's answer the app reads, in bytes: past the relay's cap on a tool list. */
+const ANSWER_MAX_BYTES = 4 * 1024 * 1024;
+
+const FAILURE_KINDS = new Set(['unreachable', 'refused', 'not_mcp', 'too_large']);
+const HASH = /^[0-9a-f]{64}$/;
+const UNAVAILABLE = { kind: 'relay_unavailable' } as const;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The answer's text, or null when it is longer than `max` bytes or cannot be read. */
+async function boundedText(response: Response, max: number): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return null;
+  }
+}
+
+function readTool(value: unknown): McpTool | null {
+  if (!isRecord(value) || typeof value.name !== 'string' || value.name === '') return null;
+  if (typeof value.readOnly !== 'boolean' || !('inputSchema' in value)) return null;
+  if (value.title !== undefined && typeof value.title !== 'string') return null;
+  if (value.description !== undefined && typeof value.description !== 'string') return null;
+  const tool: McpTool = {
+    name: value.name,
+    inputSchema: value.inputSchema,
+    readOnly: value.readOnly,
+  };
+  if (value.title !== undefined) tool.title = value.title;
+  if (value.description !== undefined) tool.description = value.description;
+  return tool;
+}
+
+/**
+ * What the internal door answered, as the probe's port says it: the tools and their hash (each
+ * tool's name, title, description, input schema and whether it is read-only, nothing more), or a
+ * failure with the relay's words. Null for anything else.
+ */
+export function readProbeAnswer(value: unknown): ProbeAnswer | null {
+  if (!isRecord(value) || typeof value.kind !== 'string') return null;
+  if (value.kind === 'tools') {
+    if (!Array.isArray(value.tools) || typeof value.toolsHash !== 'string') return null;
+    if (!HASH.test(value.toolsHash)) return null;
+    const tools: McpTool[] = [];
+    for (const each of value.tools as unknown[]) {
+      const tool = readTool(each);
+      if (tool === null) return null;
+      tools.push(tool);
+    }
+    return { kind: 'tools', tools, toolsHash: value.toolsHash };
+  }
+  if (FAILURE_KINDS.has(value.kind) && typeof value.message === 'string') {
+    return {
+      kind: value.kind as 'unreachable' | 'refused' | 'not_mcp' | 'too_large',
+      message: value.message,
+    };
+  }
+  return null;
+}
+
+/**
+ * The relay's internal door over `fetch`: `POST <internalUrl>/internal/probe` with
+ * `Authorization: Bearer <RELAY_SECRET>` and `{ url, headers }` (the server's address and the
+ * headers that carry its credential), answered 200 with a probe answer as JSON (`readProbeAnswer`).
+ * It is the app's one call out for MCP, and only to the configured `RELAY_INTERNAL_URL`: the app
+ * never connects to a server itself. A redirect is never followed, the answer is read up to
+ * `ANSWER_MAX_BYTES`, and the call gives up after `timeoutMs`. Every failure (no answer in time,
+ * a redirect, another status, an answer too large, unreadable or of another shape) is
+ * `relay_unavailable`, and `report` hears why in one line that quotes nothing the relay sent: not
+ * the address, the headers, the credential or the answer.
+ */
+export function createRelayProbe(options: {
+  internalUrl: string;
+  secret: string;
+  timeoutMs?: number;
+  report?: (line: string) => void;
+}): RelayProbe {
+  const timeoutMs = options.timeoutMs ?? RELAY_PROBE_TIMEOUT_MS;
+  const report = options.report ?? (() => {});
+  const endpoint = new URL(RELAY_PROBE_PATH, options.internalUrl);
+  const unavailable = (why: string) => {
+    report(`The relay's internal door ${why}, so the server's tools were not read.`);
+    return UNAVAILABLE;
+  };
+  return {
+    async probe(target) {
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${options.secret}`,
+            'content-type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify({ url: target.url, headers: target.headers }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch {
+        return unavailable('could not be reached in time, or answered with a redirect');
+      }
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        return unavailable(
+          response.status === 401
+            ? 'refused RELAY_SECRET (401): the relay and the API hold different secrets'
+            : `answered ${response.status}`,
+        );
+      }
+      const text = await boundedText(response, ANSWER_MAX_BYTES);
+      if (text === null) return unavailable('answered more than the app reads, or broke off');
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        return unavailable('answered what is no JSON');
+      }
+      return readProbeAnswer(value) ?? unavailable('answered what is no probe answer');
+    },
+  };
+}
