@@ -4,19 +4,23 @@
  * harness record becomes (`harnessInstanceOf`), which this writes into the orchestration's settings
  * for t3's settings watcher to hydrate. A session opens once; opening it again while it is open
  * answers it as it is, and after a restart opens it over its record, which still holds its thread.
- * Closing it lets its provider sessions go (t3's `detach`, which ends a CLI no other thread uses)
- * and stops following it; its thread stays in the record.
+ * Closing it closes its thread's handle first (no command is taken from then on, and its sockets
+ * close: `ThreadHandle.closed`), then lets its provider sessions go (t3's `detach`, which ends a
+ * CLI no other thread uses); its thread stays in the record.
  */
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import { ThreadId } from '@consola/conversation';
 import type { RuntimeMode } from '@consola/conversation';
+import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
+import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
@@ -25,13 +29,9 @@ import {
   HOST_RUNTIME_MODE,
   NOTHING_ADDED,
   openSessionIn,
-} from '../../runtime/threadRuntime.ts';
-import type {
-  Composition,
-  CompositionLayer,
-  ThreadHandle,
   ThreadRuntimeError,
 } from '../../runtime/threadRuntime.ts';
+import type { Composition, CompositionLayer, ThreadHandle } from '../../runtime/threadRuntime.ts';
 import type { CompositionOptions } from '../../runtime/orchestration.ts';
 import { harnessInstanceOf, modelSelectionOn } from '../core/harnessRecord.ts';
 import type { HarnessInstance } from '../core/harnessRecord.ts';
@@ -60,7 +60,10 @@ export class MachineStartFailed extends Schema.TaggedError<MachineStartFailed>()
 export type MachineSession = OpenSessionView & { readonly handle: ThreadHandle };
 
 export interface MachineSessions {
-  /** Opens a session, or answers it as it is when it is open on the same harness and folder. */
+  /**
+   * Opens a session, or answers it as it is when it is open on the same harness and folder; one
+   * open, or recorded, on another harness or folder is refused (`MachineRefused`).
+   */
   readonly open: (
     request: OpenRequest,
   ) => Effect.Effect<MachineSession, MachineRefused | ThreadRuntimeError>;
@@ -104,6 +107,8 @@ const makeSessions = (
     const settings = Context.get(context, ServerSettings.ServerSettingsService);
     const providers = Context.get(context, ProviderRegistry.ProviderRegistry);
     const providerSessions = Context.get(context, ProviderSessionManager.ProviderSessionManagerV2);
+    const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+    const projects = Context.get(context, ProjectService.ProjectService);
     const open = new Map<
       string,
       { readonly session: MachineSession; readonly scope: Scope.Closeable }
@@ -147,13 +152,23 @@ const makeSessions = (
       const entry = open.get(sessionId);
       if (entry === undefined) return false;
       open.delete(sessionId);
+      // The handle first: it takes no command from then on (one under way is waited for), so no
+      // turn starts a CLI after its provider sessions were let go, and its sockets close.
+      yield* Scope.close(entry.scope, Exit.void);
       const threadId = ThreadId.make(sessionId);
-      const sessionIds = new Set(
-        entry.session.handle
-          .snapshot()
-          .providerThreads.flatMap((thread) =>
-            thread.providerSessionId === null ? [] : [thread.providerSessionId],
+      // Read from the record, not the handle's last snapshot, which stopped following it.
+      const providerThreads = yield* orchestrator.getThreadSnapshot(threadId).pipe(
+        Effect.map((snapshot) => snapshot.projection.providerThreads),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`Session ${sessionId}'s provider sessions could not be read.`, cause).pipe(
+            Effect.as(entry.session.handle.snapshot().providerThreads),
           ),
+        ),
+      );
+      const sessionIds = new Set(
+        providerThreads.flatMap((thread) =>
+          thread.providerSessionId === null ? [] : [thread.providerSessionId],
+        ),
       );
       for (const providerSessionId of sessionIds) {
         yield* providerSessions
@@ -169,11 +184,36 @@ const makeSessions = (
             ),
           );
       }
-      yield* Scope.close(entry.scope, Exit.void);
       return true;
     });
 
     const close = (sessionId: string) => lock.withPermits(1)(closeEntry(sessionId));
+
+    // Why the record's thread of the session may not open as `request` asks, or null: the record
+    // keeps the thread's instance (the harness record's, `harness-<id>`) and its folder's project.
+    const recordedElsewhere = (request: OpenRequest, instance: HarnessInstance) =>
+      Effect.gen(function* () {
+        const thread = yield* orchestrator.getThreadShell(ThreadId.make(request.sessionId));
+        if (thread === null) return null;
+        // The folder's project as t3 finds it (it normalizes the path), so the same folder matches.
+        const folderProject = yield* projects.getByWorkspaceRoot(request.cwd);
+        const recordedRoot = Option.match(yield* projects.getById(thread.projectId), {
+          onNone: () => 'a folder it no longer has',
+          onSome: (project) => project.workspaceRoot,
+        });
+        if (thread.providerInstanceId !== instance.instanceId) {
+          return `Session ${request.sessionId} is recorded on ${thread.providerInstanceId} in ${recordedRoot}, not on ${instance.instanceId}.`;
+        }
+        if (Option.isNone(folderProject) || folderProject.value.id !== thread.projectId) {
+          return `Session ${request.sessionId} is recorded in ${recordedRoot}, not in ${request.cwd}.`;
+        }
+        return null;
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadRuntimeError({ sessionId: request.sessionId, operation: 'open', cause }),
+        ),
+      );
 
     const openSession = (request: OpenRequest) =>
       lock.withPermits(1)(
@@ -192,6 +232,10 @@ const makeSessions = (
           }
           const instance = harnessInstanceOf(request.harness);
           if ('refused' in instance) return yield* new MachineRefused({ reason: instance.refused });
+          // After a restart the record may hold the thread: it opens only on the harness and in
+          // the folder it was recorded on, as an open session does.
+          const recorded = yield* recordedElsewhere(request, instance);
+          if (recorded !== null) return yield* new MachineRefused({ reason: recorded });
           yield* writeInstance(instance);
           const spec: SessionSpec = {
             sessionId: request.sessionId,

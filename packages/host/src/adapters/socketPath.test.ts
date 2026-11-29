@@ -58,7 +58,8 @@ const openAccess: HostAccess = {
   },
   verify: () => Effect.fail({ missing: true }),
   issueTicket: () => Effect.die('no tickets'),
-  admitSocket: () => Effect.succeed({ admitted: true, session, until: null }),
+  admitSocket: () =>
+    Effect.succeed({ admitted: true, session, until: null, sessionEnd: null }),
   redactedUrlParams: [],
 };
 

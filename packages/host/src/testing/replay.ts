@@ -145,6 +145,23 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   };
 });
 
+/**
+ * One CLI process's share of a recording that ran the CLI more than once (`multi_turn_restart`:
+ * a turn, a restart, then a turn that resumes the first one's conversation): part `n` (from 1) is
+ * the entries from the `n`th `query.open` up to the next, so a host that stops between the two
+ * plays each part whole.
+ */
+export const transcriptPart = (transcript: ReplayTranscript, part: number): ReplayTranscript => {
+  const opens = transcript.entries.flatMap((entry, index) =>
+    entry.type === 'expect_outbound' && entry.label?.startsWith('query.open') === true
+      ? [index]
+      : [],
+  );
+  const start = opens[part - 1];
+  if (start === undefined) throw new Error(`the recording has no part ${part}`);
+  return { ...transcript, entries: transcript.entries.slice(start, opens[part]) };
+};
+
 /** One of t3's recorded fixtures, as its Claude variant replays it. */
 export type LoadedReplay = {
   /** The fixture's Claude variant: its model and t3's own checks of the replay. */
@@ -152,6 +169,8 @@ export type LoadedReplay = {
   readonly transcript: ReplayTranscript;
   /** The fixture's first message. */
   readonly text: string;
+  /** Every message the fixture sends, in order (the first is `text`). */
+  readonly messages: readonly string[];
   /** A git workspace of the fixture's own, with its files. */
   readonly cwd: string;
 };
@@ -161,6 +180,9 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
   const fixture = ORCHESTRATOR_REPLAY_FIXTURES.find((candidate) => candidate.name === name);
   const variant = fixture?.providers.find((provider) => provider.driver === 'claudeAgent');
   const input = fixture?.buildInput();
+  const messages = (input?.steps ?? []).flatMap((step) =>
+    step.type === 'message' ? [step.text] : [],
+  );
   const message = input?.steps.find((step) => step.type === 'message');
   if (variant === undefined || message?.type !== 'message') {
     return yield* Effect.die(new Error(`t3 has no Claude replay of ${name}`));
@@ -175,7 +197,7 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
     }),
   );
   const cwd = yield* checkpointWorkspace(name, input?.workspaceFiles);
-  const loaded: LoadedReplay = { variant, transcript, text: message.text, cwd };
+  const loaded: LoadedReplay = { variant, transcript, text: message.text, messages, cwd };
   return loaded;
 });
 
@@ -190,20 +212,24 @@ export const sessionSpec = (
   ...(modelSelection === undefined ? {} : { modelSelection }),
 });
 
-/** A thread's first message, as t3's chat sends it: its text seeds the thread's title. */
+/**
+ * A thread's message, as t3's chat sends it: its first (`order` 1, the default), whose text seeds
+ * the thread's title, or a later one.
+ */
 export const sendMessage = (
   spec: SessionSpec,
   text: string,
   modelSelection: ModelSelection,
+  order = 1,
 ): OrchestrationV2Command => ({
   type: 'message.dispatch',
   createdBy: 'user',
   creationSource: 'web',
-  commandId: CommandId.make(`command:${spec.sessionId}:message-1`),
+  commandId: CommandId.make(`command:${spec.sessionId}:message-${order}`),
   threadId: ThreadId.make(spec.sessionId),
-  messageId: MessageId.make(`message:${spec.sessionId}:1`),
+  messageId: MessageId.make(`message:${spec.sessionId}:${order}`),
   text,
-  titleSeed: text,
+  ...(order === 1 ? { titleSeed: text } : {}),
   attachments: [],
   modelSelection,
   dispatchMode: { type: 'start_immediately' },

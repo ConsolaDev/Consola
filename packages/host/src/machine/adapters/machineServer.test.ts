@@ -14,12 +14,14 @@ import * as Option from 'effect/Option';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterEach, describe, expect, it, onTestFinished } from 'vite-plus/test';
+import NodeWebSocket from 'ws';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.ts';
 import { loadReplay, sendMessage, statuses } from '../../testing/replay.ts';
-import { connectMachineSession } from '../../testing/t3Client.ts';
+import { connectMachineSession, machineSocketUrl } from '../../testing/t3Client.ts';
 import type { T3Client } from '../../testing/t3Client.ts';
 import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
+import { sessionClosedReason } from './machineServer.ts';
 
 /**
  * The machine host end to end, as desktop main will drive it (CON-205): started with node over a
@@ -151,24 +153,42 @@ const withSession = <A, E>(
     ),
   );
 
-/** Sends the fixture's message on the session's instance and waits for its run to complete. */
+/**
+ * Sends one of the fixture's messages (the first, unless `order` says) on the session's instance
+ * and waits until `order` runs have completed.
+ */
 const converse = (
   socketPath: string,
   spec: SessionSpec,
   text: string,
   modelSelection: ModelSelection,
+  order = 1,
 ) =>
   withSession(socketPath, spec.sessionId, (client) =>
     Effect.gen(function* () {
       yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
-        sendMessage(spec, text, modelSelection),
+        sendMessage(spec, text, modelSelection, order),
       );
       for (;;) {
         const projection = yield* projectionOf(client, spec.sessionId);
-        if (statuses(projection).includes('completed')) return projection;
+        const done = statuses(projection).filter((status) => status === 'completed');
+        if (done.length >= order) return projection;
         yield* Effect.sleep(Duration.millis(100));
       }
     }),
+  );
+
+/** A socket opened on a session as main opens one, and how it closed once it does. */
+const openRawSocket = (socketPath: string, sessionId: string) =>
+  new Promise<{ readonly closed: Promise<{ readonly code: number; readonly reason: string }> }>(
+    (resolve, reject) => {
+      const socket = new NodeWebSocket(machineSocketUrl(socketPath, sessionId));
+      const closed = new Promise<{ readonly code: number; readonly reason: string }>((done) => {
+        socket.once('close', (code, reason) => done({ code, reason: reason.toString() }));
+      });
+      socket.once('open', () => resolve({ closed }));
+      socket.once('error', reject);
+    },
   );
 
 describe('the machine host', () => {
@@ -285,6 +305,92 @@ describe('the machine host', () => {
         }
       }
       expect(machine.calls().filter((call) => call.cli !== 'codex')).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'resumes a session after a restart: a turn runs on, the CLI resuming its conversation; a reopen on another harness or folder is refused; closing it closes its sockets',
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      // Recorded as one CLI's two turns with a restart between them: the second `query.open`
+      // resumes the first one's conversation (`resume`), which the replay checks it is sent.
+      const replay = await Effect.runPromise(
+        loadReplay('multi_turn_restart').pipe(Scope.provide(scope)),
+      );
+      const model = replay.variant.modelSelection.model;
+      const [first, second] = replay.messages;
+      if (first === undefined || second === undefined) throw new Error('two messages expected');
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-resume';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const open = { sessionId, cwd: replay.cwd, harness, model };
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+
+      // The first CLI process: the first turn. Exit 0 says the replay played all of its part.
+      const before = await startMachine(stateDir, socketPath, 'multi_turn_restart:1');
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open)).status).toBe(201);
+      await converse(socketPath, spec, first, modelSelection);
+      expect(await stopMachine(before)).toBe(0);
+
+      // After the restart: the record holds the thread on `harness-personal` in the fixture's
+      // folder, so another harness or another folder is refused, as for an open session.
+      const after = await startMachine(stateDir, socketPath, 'multi_turn_restart:2');
+      const otherHarness = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        ...open,
+        harness: { ...harness, id: 'work' },
+      });
+      expect(otherHarness.status).toBe(409);
+      expect(JSON.stringify(otherHarness.json)).toMatch(/recorded on harness-personal/);
+      const otherFolder = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        ...open,
+        cwd: folder('mh-elsewhere-'),
+      });
+      expect(otherFolder.status).toBe(409);
+      expect(JSON.stringify(otherFolder.json)).toMatch(/is recorded in .*, not in /);
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+
+      // Opened as recorded, the second message runs a turn: t3 resumes the CLI's conversation
+      // from the record (the replay's second `query.open`, with `resume`).
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open)).status).toBe(201);
+      const projection = await converse(socketPath, spec, second, modelSelection, 2);
+      expect(statuses(projection)).toEqual(['completed', 'completed']);
+      const conversation = conversationOf(projection);
+      expect(conversation.map((message) => message.type)).toEqual([
+        'user_message',
+        'assistant_message',
+        'user_message',
+        'assistant_message',
+      ]);
+      expect(conversation[1]?.text).toContain('first fixture turn complete');
+      expect(conversation[3]?.text).toContain('second fixture turn complete');
+
+      // A socket open on the session when main closes it is closed with it (`4401`), and a new
+      // one is refused.
+      const socket = await openRawSocket(socketPath, sessionId);
+      expect((await call(socketPath, 'DELETE', `${MACHINE_SESSIONS_PATH}/${sessionId}`)).status).toBe(
+        204,
+      );
+      expect(await socket.closed).toEqual({ code: 4401, reason: sessionClosedReason(sessionId) });
+      const refused = await openRawSocket(socketPath, sessionId);
+      expect(await refused.closed).toEqual({
+        code: 4401,
+        reason: `No session ${sessionId} is open.`,
+      });
+      expect(await stopMachine(after)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

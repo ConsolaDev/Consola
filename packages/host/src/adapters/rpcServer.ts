@@ -161,6 +161,12 @@ export type SocketAdmission =
        * the end of the credential that let it in. `null` keeps it open until it closes.
        */
       readonly until: { readonly atSeconds: number; readonly reason: string } | null;
+      /**
+       * When the session it is served ends before the host does (the machine host's, closed by
+       * its client or stopped): an effect that completes then, and the socket is closed with
+       * `4401` and `reason`. `null` for a session that lasts as long as its host.
+       */
+      readonly sessionEnd: { readonly ended: Effect.Effect<void>; readonly reason: string } | null;
     }
   | {
       readonly admitted: false;
@@ -573,7 +579,11 @@ const layerHandlers = (
           .pipe(
             Effect.map(({ sequence }) => ({ sequence })),
             Effect.mapError((error) => {
-              if (error._tag === 'NotOfferedError' || error._tag === 'HostIdRefused') {
+              if (
+                error._tag === 'NotOfferedError' ||
+                error._tag === 'HostIdRefused' ||
+                error._tag === 'SessionClosed'
+              ) {
                 return refused(error.message);
               }
               // As t3's `ws.ts`: the orchestrator's refusal in t3's own words, in `message` and
@@ -768,15 +778,16 @@ const refuseConnection = Effect.fn('host.refuseConnection')(
 /**
  * One connection's RPC server, as t3's `ws.ts` runs one per socket. Its admission bounds it: at
  * its `until` (the end of the credential that let it in) the socket is closed with `4401` and
- * its reason, as a connection with that credential would be refused then; a socket that closes
- * first cancels it.
+ * its reason, as a connection with that credential would be refused then, and so it is once its
+ * `sessionEnd` completes (the session it is served ended); a socket that closes first cancels
+ * both.
  */
 const serveRpc = Effect.fn('host.serveRpc')(function* (
   auth: ServerAuthDescriptor,
   url: URL,
   admission: Extract<SocketAdmission, { admitted: true }>,
 ) {
-  const { until } = admission;
+  const { until, sessionEnd } = admission;
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
   yield* RpcServer.make(WsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
@@ -793,15 +804,30 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
   const frameParts = url.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
   const request = yield* HttpServerRequest.HttpServerRequest;
   const upgraded = yield* Deferred.make<Socket.Socket>();
-  // Forked in the connection's scope, which closes when its socket does.
+  // Closes the socket with `4401` once `after` completes, in a fiber forked in the connection's
+  // scope, which closes when its socket does.
+  const closeAfter = Effect.fn('host.closeSocketAfter')(function* (
+    after: Effect.Effect<void>,
+    reason: string,
+  ) {
+    const socket = yield* Deferred.await(upgraded);
+    yield* after;
+    const writer = yield* socket.writer;
+    yield* writer.write(new Socket.CloseEvent(4401, reason));
+  });
   if (until !== null) {
-    yield* Effect.gen(function* () {
-      const socket = yield* Deferred.await(upgraded);
+    const expiry = Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
       yield* Effect.sleep(Duration.millis(Math.max(0, until.atSeconds * 1000 - nowMs)));
-      const writer = yield* socket.writer;
-      yield* writer.write(new Socket.CloseEvent(4401, until.reason));
-    }).pipe(Effect.scoped, Effect.ignore, Effect.forkScoped);
+    });
+    yield* closeAfter(expiry, until.reason).pipe(Effect.scoped, Effect.ignore, Effect.forkScoped);
+  }
+  if (sessionEnd !== null) {
+    yield* closeAfter(sessionEnd.ended, sessionEnd.reason).pipe(
+      Effect.scoped,
+      Effect.ignore,
+      Effect.forkScoped,
+    );
   }
   return yield* httpEffect.pipe(
     Effect.provideService(

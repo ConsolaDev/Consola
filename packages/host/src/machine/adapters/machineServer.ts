@@ -5,8 +5,10 @@
  *
  * - its own routes (`MACHINE_SESSIONS_PATH`): `GET` lists the open sessions, `POST` opens one on
  *   the harness record it names, `DELETE …/<id>` closes one;
- * - `GET /ws?session=<id>` opens a socket served that open session, with no end (`until: null`):
- *   it stays open until it closes; a socket naming no open session is refused (`4401`);
+ * - `GET /ws?session=<id>` opens a socket served that open session, with no credential's end
+ *   (`until: null`) but the session's (`sessionEnd`): it is closed with `4401` once the session
+ *   closes (main's `DELETE`, or its thread's event stream ending), and the session's thread
+ *   refuses every command from then on; a socket naming no open session is refused (`4401`);
  * - none of t3's calls before the socket (no descriptor, ticket or session reads): main relays
  *   sockets alone, so each is the `404` of an unknown path;
  * - every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES`, the cap main's relay keeps.
@@ -62,6 +64,10 @@ const served = (session: MachineSession): ServedSession => ({
   environment: hostEnvironment({ sessionId: session.sessionId, namesMachine: true }),
   runtime: session.handle,
 });
+
+/** Why a socket of a session that closed is closed (`4401`). */
+export const sessionClosedReason = (sessionId: string): string =>
+  `Session ${sessionId} was closed.`;
 
 const refused = (status: number, reason: string) =>
   HttpServerResponse.jsonUnsafe({ error: reason }, { status });
@@ -132,7 +138,12 @@ export const listenMachineHost = (
         const session = sessions.get(sessionId);
         return session === undefined
           ? { admitted: false, reason: `No session ${sessionId} is open.` }
-          : { admitted: true, session: served(session), until: null };
+          : {
+              admitted: true,
+              session: served(session),
+              until: null,
+              sessionEnd: { ended: session.handle.closed, reason: sessionClosedReason(sessionId) },
+            };
       }),
     redactedUrlParams: [],
     route: machineRoute(sessions),

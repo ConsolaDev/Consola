@@ -148,6 +148,8 @@ export const listenSessionHost = (
                 admitted: true,
                 session,
                 until: { atSeconds: redeemed.passExpiresAtSeconds, reason: PASS_EXPIRED_REASON },
+                // The session lasts as long as its host.
+                sessionEnd: null,
               };
         }),
       redactedUrlParams: CREDENTIAL_URL_PARAMS,

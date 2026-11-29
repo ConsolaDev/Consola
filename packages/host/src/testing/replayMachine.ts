@@ -2,12 +2,14 @@
 /**
  * The machine host's command over a replay, which a test starts with node:
  *
- *   node src/testing/replayMachine.ts <fixture | none> <runtime mode | default> --state-dir <dir> [--socket <path>]
+ *   node src/testing/replayMachine.ts <fixture[:part] | none> <runtime mode | default> --state-dir <dir> [--socket <path>]
  *
  * As `machine/bin.ts` runs it, but every harness instance's Claude driver replays the fixture's
  * recording (`replayClaudeDriverPerInstance`) in place of a CLI's turns, and its threads open in
  * the mode the fixture was recorded in. Each instance is still made from its harness record, so its
- * probes run its own binary with its own config folder. `none` runs the production composition and
+ * probes run its own binary with its own config folder. `<fixture>:<n>` replays only the recording's
+ * `n`th CLI process (`transcriptPart`), for a host stopped and started again between two turns.
+ * `none` runs the production composition and
  * mode (`machine/bin.ts` `main`'s), for a start that only reads the record back: a replay whose
  * recording is left unplayed fails as it stops.
  */
@@ -19,9 +21,10 @@ import {
   makeMachineSessionsForTests,
 } from '../machine/runtime/machineSessions.ts';
 import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
-import { loadReplay, replayClaudeDriverPerInstance } from './replay.ts';
+import { loadReplay, replayClaudeDriverPerInstance, transcriptPart } from './replay.ts';
 
-const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
+const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
+const [fixture = '', part] = asked.split(':');
 
 runMachineProcess(
   fixture === 'none'
@@ -29,9 +32,10 @@ runMachineProcess(
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
+          const played = part === undefined ? transcript : transcriptPart(transcript, Number(part));
           return yield* machineCommand(argv, (options) =>
             makeMachineSessionsForTests(
-              layerCompositionForTests(options, [replayClaudeDriverPerInstance(transcript)]),
+              layerCompositionForTests(options, [replayClaudeDriverPerInstance(played)]),
               mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
             ),
           );

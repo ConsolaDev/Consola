@@ -18,6 +18,7 @@ import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
@@ -72,15 +73,16 @@ export type ThreadHandle = {
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
    * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
-   * takes an id the host keeps for its own (`claimsHostId`). Answers t3's dispatch result: the
-   * sequence the command's events were stored at (a command id already accepted is not run again,
-   * and answers its first sequence).
+   * takes an id the host keeps for its own (`claimsHostId`), and every command once the session
+   * is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
+   * were stored at (a command id already accepted is not run again, and answers its first
+   * sequence).
    */
   dispatch(
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | ThreadRuntimeError
+    NotOfferedError | HostIdRefused | SessionClosed | ThreadRuntimeError
   >;
   /**
    * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
@@ -101,6 +103,12 @@ export type ThreadHandle = {
    * would go stale, so the session must stop. Never succeeds; closing the scope ends it quietly.
    */
   readonly ended: Effect.Effect<never, ThreadStreamEnded>;
+  /**
+   * Completes once the session is closed (the scope it was opened in closes), before anything it
+   * opened stops: from then on `dispatch` refuses every command, and a dispatch already under way
+   * is waited for (up to `CLOSE_DISPATCH_WAIT`) before the rest closes.
+   */
+  readonly closed: Effect.Effect<void>;
   /**
    * The threads the session's own thread started, which its clients may read and its shell lists
    * after it: what a program added to the session as it opened (`SessionAddition`), such as the
@@ -292,6 +300,15 @@ export class NotOfferedError extends Schema.TaggedError<NotOfferedError>()('NotO
   }
 }
 
+/** The session is closed: its thread takes no more commands (`ThreadHandle.closed`). */
+export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionClosed', {
+  sessionId: Schema.String,
+}) {
+  override get message(): string {
+    return `Session ${this.sessionId} is closed: it takes no more commands.`;
+  }
+}
+
 /** A client's command took an id the host keeps for its own commands (`claimsHostId`). */
 export class HostIdRefused extends Schema.TaggedError<HostIdRefused>()('HostIdRefused', {
   commandType: Schema.String,
@@ -356,6 +373,12 @@ export type CompositionLayer = ReturnType<typeof layerComposition>;
 export type Composition = Context.Context<Layer.Success<CompositionLayer>>;
 
 const toStderr = Effect.provideService(Logger.LogToStderr, true);
+
+/** How long closing a session waits for a dispatch already under way (`ThreadHandle.closed`). */
+const CLOSE_DISPATCH_WAIT = Duration.seconds(5);
+
+/** More dispatches than ever run at once: each holds one permit, closing takes them all. */
+const DISPATCH_PERMITS = 1_000_000;
 
 /**
  * Builds `composition` in the caller's scope and starts it in t3's order (`startOrchestration`):
@@ -599,6 +622,21 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     },
   };
 
+  // Closing the session refuses every command from then on, and waits for one under way, before
+  // anything else the session opened stops (this finalizer, added last, runs first).
+  const closed = yield* Deferred.make<void>();
+  let isClosed = false;
+  const dispatching = yield* Semaphore.make(DISPATCH_PERMITS);
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      isClosed = true;
+      yield* Deferred.succeed(closed, undefined);
+      yield* dispatching
+        .withPermits(DISPATCH_PERMITS)(Effect.void)
+        .pipe(Effect.timeoutOption(CLOSE_DISPATCH_WAIT));
+    }),
+  );
+
   const handle: ThreadHandle = {
     snapshot: () => current.projection,
     snapshotSequence: () => current.snapshotSequence,
@@ -611,10 +649,15 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       if (claimsHostId(command)) {
         return yield* new HostIdRefused({ commandType: command.type });
       }
-      const result = yield* orchestrator
-        .dispatch(command)
-        .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
-      return { sequence: result.sequence };
+      return yield* dispatching.withPermits(1)(
+        Effect.gen(function* () {
+          if (isClosed) return yield* new SessionClosed({ sessionId });
+          const result = yield* orchestrator
+            .dispatch(command)
+            .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
+          return { sequence: result.sequence };
+        }),
+      );
     }),
     commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
     server: {
@@ -628,6 +671,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     shell,
     lastActivityMs: () => lastActivity,
     ended: Deferred.await(streamEnded),
+    closed: Deferred.await(closed),
     children,
   };
   const opened: OpenedSession<A> = { handle, added };
