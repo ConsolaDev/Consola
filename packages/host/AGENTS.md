@@ -786,9 +786,10 @@ The bytes are the person's and untrusted:
   (`[Attached file "<name>" is saved at: <path>]`), so the wire refuses one
   with a control character, a line or paragraph separator or an invisible
   formatting character (a right-to-left override would hide its extension),
-  and harness-core quotes it (`quoteAttachmentName`: quotes and backslashes
-  escaped, anything invisible written as `\u{…}`), so it closes neither its
-  quote nor its frame.
+  and harness-core quotes it, in a turn's prompt and in the title prompts
+  with its type (`quoteAttachmentName`: quotes and backslashes escaped,
+  anything invisible written as `\u{…}`), so it closes neither its quote nor
+  its frame.
 - **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
   `UNSENT_UPLOADS_MAX_BYTES` (256 MiB, twice the 128 MiB one message may
   carry in all, `ATTACHMENT_MESSAGE_MAX_BYTES`) of uploads no message has
