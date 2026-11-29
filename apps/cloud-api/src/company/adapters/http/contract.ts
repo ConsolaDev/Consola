@@ -22,6 +22,7 @@ import {
   WAITING_ON,
 } from '../../domain/run.js';
 import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
+import { HOST_VIAS } from '../../domain/sessionGateway.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
 import { callerFailures, changeFailures } from './caller.js';
@@ -1230,6 +1231,10 @@ export const CloudSessionPass = z
         "The session pass, a compact JWS signed with Consola's own pass key, which the session's host checks.",
     }),
     hostUrl: z.string().openapi({ description: "The origin the session's host listens on." }),
+    via: z.enum(HOST_VIAS).openapi({
+      description:
+        "Where `hostUrl` leads: `gateway`, the session gateway's address for this session, which the gateway checks the pass against; `host`, the session host's own address, as its runner reported it, when the deployment has no gateway. A page told `gateway` refuses an address that does not name this session before it sends a pass.",
+    }),
     expiresAt: z
       .number()
       .int()

@@ -1,4 +1,4 @@
-import { isHarness, isSessionStatus } from '../domain/cloudSession';
+import { isHarness, isPassVia, isSessionStatus } from '../domain/cloudSession';
 import type {
   AgentRunReport,
   AgentRunState,
@@ -194,6 +194,8 @@ function isPass(body: unknown): body is CloudSessionPass {
     isText(body.pass) &&
     body.pass !== '' &&
     isHostAddress(body.hostUrl) &&
+    // Where the address leads: a pass that does not say is none the chat can use.
+    isPassVia(body.via) &&
     isTime(body.expiresAt)
   );
 }

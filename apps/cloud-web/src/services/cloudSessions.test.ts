@@ -25,6 +25,7 @@ const session: CloudSession = {
 const pass: CloudSessionPass = {
   pass: 'pass-1',
   hostUrl: 'https://7420-sandbox.e2b.test',
+  via: 'host',
   expiresAt: 1_795_000_300,
 };
 
@@ -444,7 +445,7 @@ describe('issuePass', () => {
       'https://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.sprocket.test',
       'http://0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f.sessions.localhost:3200',
     ]) {
-      const body = { ...pass, hostUrl };
+      const body = { ...pass, hostUrl, via: 'gateway' };
       const { service } = harness({ [PASS]: { status: 200, body } });
       expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'issued', pass: body });
     }
@@ -453,6 +454,14 @@ describe('issuePass', () => {
   it('is unavailable for a pass whose host is not an http(s) address', async () => {
     for (const hostUrl of ['javascript:alert(1)', 'not a url', 7420]) {
       const { service } = harness({ [PASS]: { status: 200, body: { ...pass, hostUrl } } });
+      expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
+    }
+  });
+
+  it('is unavailable for a pass that does not say where its address leads', async () => {
+    const { via: _via, ...unsaid } = pass;
+    for (const body of [unsaid, { ...pass, via: 'sandbox' }, { ...pass, via: null }]) {
+      const { service } = harness({ [PASS]: { status: 200, body } });
       expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
     }
   });

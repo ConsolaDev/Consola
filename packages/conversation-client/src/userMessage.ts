@@ -2,6 +2,7 @@ import {
   type ChatAttachment,
   type ChatFileAttachment,
   type GuestMessageAttribution,
+  type McpAppMessageAttribution,
   type OrchestrationMessageContext,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
@@ -66,16 +67,29 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?:
+    | {
+        readonly guest?: GuestMessageAttribution | undefined;
+        readonly app?: McpAppMessageAttribution | undefined;
+      }
+    | undefined;
 }): {
   readonly text: string;
-  readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
+  readonly attribution: "automation" | "agent" | "t3code" | "guest" | "app" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  /** Set when `attribution` is "app": the MCP app whose words these are. */
+  readonly app?: McpAppMessageAttribution;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
+  }
+  // An MCP app's message (`context.app`) is the app's words, which the person let through: it is
+  // never shown as the person's own (`@consola/conversation`'s `McpAppMessageAttribution`).
+  const app = message.context?.app;
+  if (app !== undefined) {
+    return { text: message.text, attribution: "app", scheduledTaskId: undefined, app };
   }
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;

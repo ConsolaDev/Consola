@@ -619,7 +619,9 @@ describe('issuePass', () => {
     now.value = 5000;
     const answer = await issuePass(ports, caller(), 'session-1');
     if (answer.kind !== 'ok') throw new Error(`expected a pass, got ${answer.kind}`);
+    // With no gateway, the address is the host's own, and the answer says so.
     expect(answer.hostUrl).toBe('https://3000-abc.e2b.example');
+    expect(answer.via).toBe('host');
     expect(claimsOf(answer.pass)).toEqual({
       aud: PASS_AUDIENCE,
       sub: 'person-1',
@@ -688,6 +690,7 @@ describe('issuePass', () => {
       expect(answer).toMatchObject({
         kind: 'ok',
         hostUrl: ADDRESS,
+        via: 'gateway',
       });
       const shown = [
         await getSession(fake.ports, caller(), 'session-1'),

@@ -1,4 +1,5 @@
 import type { ThreadId, TurnItemId } from "@consola/conversation";
+import { mcpAppModelContextText } from "@consola/conversation/mcpApp";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -40,7 +41,12 @@ export class McpAppModelContext extends Context.Service<
   }
 >()("@consola/orchestration/mcpApps/McpAppModelContext") {}
 
-/** The thread's notes as a provider turn or steer sends them; a failed read sends none. */
+/**
+ * The thread's notes as a provider turn or steer sends them; a failed read sends none. Each note's
+ * text names its app and says the words are the app's, then quotes them (`mcpAppModelContextText`),
+ * so inside the tag a provider wraps it in, the app can neither close the tag nor pose as Consola
+ * or the person.
+ */
 export const forProvider = Effect.fn("McpAppModelContext.forProvider")(function* (
   modelContext: McpAppModelContext["Service"],
   threadId: ThreadId,
@@ -59,7 +65,7 @@ export const forProvider = Effect.fn("McpAppModelContext.forProvider")(function*
     // tool names are free text that would break the tag Codex wraps
     // the context in.
     key: `mcp_app_${entry.itemId.replace(/[^\w.-]/g, "_")}`,
-    text: entry.text,
+    text: mcpAppModelContextText(entry, entry.text),
     updatedAt: entry.updatedAt,
   }));
 });

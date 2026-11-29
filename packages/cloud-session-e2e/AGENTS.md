@@ -61,9 +61,11 @@ Then it asks the app's API as a person would: a session starts, runs, and is
 given a pass. Its host is reached as a page reaches it, through
 `@consola/conversation-client` (`packages/conversation-client/AGENTS.md`):
 `HostConnection.layerWebSocket` at the address the runner reported (a host's
-own, which `readHostAddress` takes as an origin on loopback), with a pass
-provider that asks the app's pass route as the person
-(`POST /api/cloud-sessions/{sessionId}/pass`, as cloud-web asks it), so the
+own, as the pass says, `via: 'host'`, which `readHostAddress` takes as an
+origin on loopback), with `gateway` set from the pass's `via` as cloud-web's
+page sets it (`throughGateway`), and a pass provider that asks the app's pass
+route as the person (`POST /api/cloud-sessions/{sessionId}/pass`, as
+cloud-web asks it), so the
 client reads the host's descriptor, asks a socket ticket for the pass and
 opens the socket with it. `openLiveConversation` follows the session's
 thread, the `simple` fixture's message goes through the conversation's
@@ -106,13 +108,14 @@ its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`
 (`http://{session}.sessions.localhost:<port>`), so the runner dials it again,
 and the gateway starts beside it with the same secret, the app's address and
 the public half of the pass key alone. The session's answers and its pass
-name its gateway address (`<id>-<tag>`), never the sandbox's; the app gives
-the gateway, and only it, the sandbox's route; a refused pass reads at the
-gateway exactly as the host words it; the client takes the address as the
-gateway's for that session (`readHostAddress` with `gatewaySessionId`) and
-would refuse the sandbox's own as one; the client, through the gateway
-(`gateway: true`: a ticket at the session's address for the app's pass, then
-the socket there), gets the fixture's answer; the app restarts while that
+name its gateway address (`<id>-<tag>`), never the sandbox's, and the pass
+says so (`via: 'gateway'`); the app gives the gateway, and only it, the
+sandbox's route; a refused pass reads at the gateway exactly as the host
+words it; the client takes the address as the gateway's for that session
+(`readHostAddress` with `gatewaySessionId`) and would refuse the sandbox's
+own as one; the client, through the gateway (`gateway: true`, from the pass's
+`via`: a ticket at the session's address for the app's pass, then the socket
+there), gets the fixture's answer; the app restarts while that
 socket is open, and the same socket still answers (`server.probe`, with the
 supervisor's generation unchanged and no failure); and once the session is
 stopped the gateway reaches its host no more. Every variable the app reads is set by the test,

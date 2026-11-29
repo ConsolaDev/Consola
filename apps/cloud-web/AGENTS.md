@@ -84,7 +84,7 @@ The app is built in layers, and imports point inward only.
   `mcpDialogClosed`) and their
   sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a running
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
-  `isGatewayAddress`, `ChatConnection`, `ModelChoice`, `shownModel`) and the
+  `throughGateway`, `ChatConnection`, `ModelChoice`, `shownModel`) and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
   running source is (`source.ts`); and how the address names a dashboard
@@ -725,11 +725,12 @@ id, and every status is the API's.
   /api/cloud-sessions/{sessionId}/pass`) once it reads the session running,
   and opens the chat with it; closing the chat (it unmounts) ends the runtime,
   the socket with it. The client (`HostConnection.layerWebSocket`) signs in
-  at the address the pass names, with `gateway` set when the address is the
-  session gateway's (`isGatewayAddress`: a first label of a session's id and
-  the API's 20-hex tag, since the pass answer does not say), so it refuses
-  another session's gateway address, and plain `http:` off loopback, before
-  any pass is sent. The first pass is handed over once; every later one
+  at the address the pass names, with `gateway` set unless the pass says the
+  address is the host's own (`throughGateway`: the answer's `via`, which the
+  service reads strictly, `isPassVia`, and never the address itself), so it
+  refuses an address the pass says is the gateway's that does not name this
+  session, and plain `http:` off loopback, before any pass is sent: the check
+  fails closed. The first pass is handed over once; every later one
   (renewal, a refused ticket, a reconnect) is asked of the API as the client
   wants it, only while the session runs (`shouldRenewPass`), and an answer of
   none (a 404) has the page read the session at once. The client follows the
