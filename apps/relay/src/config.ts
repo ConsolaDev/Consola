@@ -17,9 +17,9 @@ export type RelayConfig = {
   /** `INTERNAL_PORT` (3301 when unset): the internal door, for the API alone, never exposed. */
   internalPort: number;
   /**
-   * `RELAY_ALLOW_LOOPBACK` (`1`, or unset): whether a connection out may be `http` to this
-   * machine's loopback, for development and tests against a stub server. Nothing else private is
-   * ever allowed.
+   * `RELAY_ALLOW_LOOPBACK` (`true` or `false`, as the API's; false when unset): whether a
+   * connection out may go to this machine's loopback, for development and tests against a stub
+   * server. Nothing else private is ever allowed.
    */
   allowLoopback: boolean;
 };
@@ -97,9 +97,9 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
   }
 
   const loopback = value('RELAY_ALLOW_LOOPBACK');
-  if (loopback !== '' && loopback !== '1') {
+  if (loopback !== '' && loopback !== 'true' && loopback !== 'false') {
     problems.push(
-      'RELAY_ALLOW_LOOPBACK: must be 1, or unset (1 lets a connection out be http to this machine, for development)',
+      'RELAY_ALLOW_LOOPBACK: must be true or false (true lets a connection out go to this machine, for development)',
     );
   }
 
@@ -108,5 +108,5 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
   if (problems.length > 0 || apiUrl === null || runPort === null || internalPort === null) {
     throw new ConfigError(problems);
   }
-  return { secret, apiUrl, host, runPort, internalPort, allowLoopback: loopback === '1' };
+  return { secret, apiUrl, host, runPort, internalPort, allowLoopback: loopback === 'true' };
 }

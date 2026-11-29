@@ -70,7 +70,7 @@ CON-227; until then there is nothing to start.
 over undici, with an `Agent` of its own:
 
 - **https only.** `http` goes only to `127.0.0.1`, `::1` or `localhost`, and
-  only with `RELAY_ALLOW_LOOPBACK=1` (development and tests). Anything else is
+  only with `RELAY_ALLOW_LOOPBACK=true` (development and tests). Anything else is
   `Refused('not_https')`.
 - **The address checked is the address connected.** A name is resolved by the
   socket's own lookup as each connection is made (`connect.lookup`, the
@@ -157,10 +157,9 @@ the API (`ci-scope.mjs`).
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
 - `HOST` (`127.0.0.1`), `RUN_PORT` (3300) and `INTERNAL_PORT` (3301, never the
   run door's): where the doors listen.
-- `RELAY_ALLOW_LOOPBACK`: `1` lets a connection out go to this machine's
-  loopback (development and tests, against a stub server); unset, never. Any
-  other value refuses to start. (The API's own `RELAY_ALLOW_LOOPBACK` is
-  `true` or `false`.)
+- `RELAY_ALLOW_LOOPBACK`: `true` or `false`, as the API's own: `true` lets a
+  connection out go to this machine's loopback (development and tests, against
+  a stub server); `false` or unset, never. Any other value refuses to start.
 
 ## Tests
 

@@ -49,13 +49,14 @@ describe('loadConfig', () => {
     ]);
   });
 
-  it("takes loopback only as '1'", () => {
-    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: '1' }).allowLoopback).toBe(true);
+  it('takes loopback as true or false, as the API does', () => {
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: 'true' }).allowLoopback).toBe(true);
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: 'false' }).allowLoopback).toBe(false);
     expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: undefined }).allowLoopback).toBe(false);
     expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: '' }).allowLoopback).toBe(false);
-    for (const value of ['true', 'yes', '0', 'false', '2']) {
+    for (const value of ['1', '0', 'yes', 'TRUE', 'True']) {
       expect(problemsOf({ ...valid, RELAY_ALLOW_LOOPBACK: value })).toEqual([
-        expect.stringMatching(/^RELAY_ALLOW_LOOPBACK: must be 1, or unset/),
+        expect.stringMatching(/^RELAY_ALLOW_LOOPBACK: must be true or false/),
       ]);
     }
   });

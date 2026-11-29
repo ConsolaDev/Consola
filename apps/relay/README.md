@@ -23,7 +23,7 @@ pnpm --filter @consola/relay dev     # tsx watch, restarting on every edit
 
 The API reaches the internal door at its `RELAY_INTERNAL_URL` (`http://127.0.0.1:3301`), and a
 sandbox the run door at `RELAY_URL` (the development tunnel's `https://relay-dev.consola.dev`).
-`RELAY_ALLOW_LOOPBACK=1` lets the relay reach a stub MCP server on this machine over `http`.
+`RELAY_ALLOW_LOOPBACK=true` lets the relay reach a stub MCP server on this machine over `http`.
 
 ## Check it
 
