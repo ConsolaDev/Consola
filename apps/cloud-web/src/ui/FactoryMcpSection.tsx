@@ -16,7 +16,11 @@ import {
   shadowedWords,
   TOOLS_CHANGED,
 } from '../domain/mcpConnectionMessages';
-import type { FactoryMcpConnections, McpFailure } from '../domain/mcpConnections';
+import {
+  type FactoryMcpConnections,
+  type McpFailure,
+  mcpDialogKey,
+} from '../domain/mcpConnections';
 import { sectionIdOfHash } from '../domain/sections';
 import { hashOfSettingsPage, SETTINGS_SECTION_ID } from '../domain/settings';
 import type { MyWorkspace } from '../domain/workspace';
@@ -100,6 +104,7 @@ export function FactoryMcpSection({
       </div>
       {adding && (
         <McpConnectionDialog
+          key={mcpDialogKey({ kind: 'add', owner: { kind: 'factory', factoryId } })}
           place="factory"
           workspace={{ id: workspaceId }}
           mode={{ kind: 'add', owner: { kind: 'factory', factoryId } }}

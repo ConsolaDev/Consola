@@ -359,3 +359,16 @@ export function mcpConnectionChecked(list: McpList, connection: McpConnection): 
       : list;
   return mcpReadAsked(patched);
 }
+
+/**
+ * The key a dialog is mounted under: a connection's own for Edit, `add` (or the owner it adds
+ * for) for Add, so a new open always mounts a fresh dialog and never reuses a closed one's state.
+ */
+export function mcpDialogKey(
+  mode:
+    | { kind: 'add'; owner?: { kind: 'workspace' } | { kind: 'factory'; factoryId: string } }
+    | { kind: 'edit'; connection: { connectionId: string } },
+): string {
+  if (mode.kind === 'edit') return `edit:${mode.connection.connectionId}`;
+  return mode.owner?.kind === 'factory' ? `add:${mode.owner.factoryId}` : 'add';
+}

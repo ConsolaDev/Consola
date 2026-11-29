@@ -60,6 +60,7 @@ import type {
   GitHubResult,
 } from '../domain/connections';
 import { factoryNamer } from '../domain/mcpConnectionMessages';
+import { mcpDialogKey } from '../domain/mcpConnections';
 import { slackConnected } from '../domain/slack';
 import type { SlackConnectionsAnswer, SlackResult } from '../domain/slack';
 import { isSlackSuccess, messageForSlackResult } from '../domain/slackMessages';
@@ -354,6 +355,7 @@ export function ConnectionsPage({ workspace }: SectionProps) {
 
       {mcpDialog !== null && (
         <McpConnectionDialog
+          key={mcpDialogKey(mcpDialog)}
           workspace={{ id: workspaceId }}
           mode={mcpDialog}
           factories={factories}

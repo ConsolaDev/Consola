@@ -273,6 +273,10 @@ export function McpConnectionDialog({
         event.stopPropagation();
         if (!pending) onClose();
       }}
+      // Chrome honours a prevented `cancel` once per user action, so a second Escape mid-save
+      // closes the element anyway: the page's state follows the dialog. A save still running
+      // finishes and its `onSaved` still reads the list; nothing opens again.
+      onClose={onClose}
     >
       <div className="factory-dialog-head">
         <h2 id={`${id}-title`} className="factory-dialog-title">

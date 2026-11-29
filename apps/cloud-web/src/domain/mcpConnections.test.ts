@@ -12,6 +12,7 @@ import {
   mcpFormProblems,
   mcpReadAnswered,
   mcpReadAsked,
+  mcpDialogKey,
   newMcpDraft,
   suggestMcpName,
   withAccess,
@@ -420,5 +421,18 @@ describe('the list a page shows', () => {
       true,
     );
     expect(list.shown?.factories).toEqual(factories);
+  });
+});
+
+describe('mcpDialogKey', () => {
+  it('mounts a fresh dialog for each Add and each connection edited', () => {
+    expect(mcpDialogKey({ kind: 'add' })).toBe('add');
+    expect(mcpDialogKey({ kind: 'add', owner: { kind: 'factory', factoryId: 'f-1' } })).toBe(
+      'add:f-1',
+    );
+    expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } })).toBe('edit:c-1');
+    expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-2' } })).not.toBe(
+      mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } }),
+    );
   });
 });
