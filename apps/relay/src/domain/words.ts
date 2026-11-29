@@ -88,6 +88,25 @@ const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u206
 /** A surrogate with no other half. */
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
+/**
+ * What an agent hears from the run door when its request goes no further. `server` is a name the
+ * door's path took (`SERVER_NAME_PATTERN`), so it can be quoted as it is.
+ */
+export const RUN_WORDS = {
+  accessEnded: (server: string) =>
+    `This run no longer reaches \`${server}\`: its run ended, or its access was taken away.`,
+  apiUnavailable:
+    'The relay could not check this run’s access with Consola just now. Try again in a minute.',
+  connectionChanged: (server: string) =>
+    `The connection \`${server}\` changed while this session was open. Call the tool again.`,
+  sessionEnded: (server: string) =>
+    `The session with \`${server}\` ended before this request. Call the tool again.`,
+  tooManyCalls: `This run has ${LIMITS.callsPerRun} calls open already, the most the relay runs at once. Wait for one to finish.`,
+  relayFailed: 'The relay failed to make the call.',
+  /** A failure, with the server's own words after it, marked as the server's. */
+  serverSaid: (words: string, said: string) => `${words} The server said: ${said}`,
+} as const;
+
 /** A credential header's value, and its token when it is `<scheme> <token>`: what to redact. */
 function secretsIn(headerValues: readonly string[]): string[] {
   const secrets = new Set<string>();
@@ -115,8 +134,84 @@ export function serverWords(text: string, headerValues: readonly string[]): stri
     .replaceAll(LONE_SURROGATE, '')
     .replaceAll(/ {2,}/g, ' ')
     .trim();
-  for (const secret of secretsIn(headerValues)) words = words.replaceAll(secret, REDACTED);
+  words = redactedWith(words, secretsIn(headerValues));
   return [...words].slice(0, LIMITS.serverSaidChars).join('');
+}
+
+const redactedWith = (text: string, secrets: readonly string[]): string => {
+  let out = text;
+  for (const secret of secrets) out = out.replaceAll(secret, REDACTED);
+  return out;
+};
+
+/**
+ * `text` with every credential the server was sent (`headerValues`, whole or as its token) as
+ * `[redacted]`: what a server echoes of its key never reaches an agent.
+ */
+export const redactedText = (text: string, headerValues: readonly string[]): string =>
+  redactedWith(text, secretsIn(headerValues));
+
+/** What JSON calls an object. */
+const isPlainObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * A copy of `value` (what a server answered, as JSON reads it) with every credential the server
+ * was sent as `[redacted]` in every string in it, its objects' keys included. Written with a list
+ * of its own instead of recursion, so an answer nested deeper than the stack goes is still read.
+ * The copy has the value's shape: strings stay strings, arrays arrays and objects objects.
+ */
+export function redactedEverywhere<T>(value: T, headerValues: readonly string[]): T {
+  const secrets = secretsIn(headerValues);
+  /** Where each copy goes, with what it copies: a container is filled as its turn comes. */
+  const todo: Array<{ from: unknown; put: (copy: unknown) => void }> = [];
+  let root: unknown;
+  todo.push({
+    from: value,
+    put: (copy) => {
+      root = copy;
+    },
+  });
+  for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+    const { from, put } = next;
+    if (typeof from === 'string') {
+      put(redactedWith(from, secrets));
+    } else if (Array.isArray(from)) {
+      const items: readonly unknown[] = from;
+      const copy: unknown[] = Array.from({ length: items.length });
+      put(copy);
+      items.forEach((item, index) => {
+        todo.push({
+          from: item,
+          put: (inner) => {
+            copy[index] = inner;
+          },
+        });
+      });
+    } else if (isPlainObject(from)) {
+      const copy = {};
+      put(copy);
+      for (const [key, item] of Object.entries(from)) {
+        const name = redactedWith(key, secrets);
+        todo.push({
+          from: item,
+          put: (inner) => {
+            // Defined, not assigned: a key named `__proto__` is a key like any other.
+            Object.defineProperty(copy, name, {
+              value: inner,
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          },
+        });
+      }
+    } else {
+      put(from);
+    }
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the copy has the value's shape, only its strings' text changed
+  return root as T;
 }
 
 /**

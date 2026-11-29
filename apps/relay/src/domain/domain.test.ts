@@ -1,10 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { OUTCOME_OF, SERVER_NAME_PATTERN, isCredentialHeaders, reportedTool } from './calls.js';
 import { LIMITS } from './limits.js';
 import { canonicalJson, canonicalToolsJson, onlyGranted, tallyTools, toolsHash } from './tools.js';
 import type { ToolDefinition } from './tools.js';
-import { refusalWords, serverWords, tooLargeWords } from './words.js';
+import {
+  UPSTREAM_FAILURES,
+  redactedEverywhere,
+  redactedText,
+  refusalWords,
+  serverWords,
+  tooLargeWords,
+} from './words.js';
 
 const tool = (name: string, more: Partial<ToolDefinition> = {}): ToolDefinition => ({
   name,
@@ -249,5 +257,108 @@ describe('the words', () => {
     // A key split by an escape is found once the escape is gone.
     expect(serverWords('key sk-sprocket-\u001b[0m0123456789', headers)).toBe('key [redacted]');
     expect(serverWords('nothing to hide', ['', ' '])).toBe('nothing to hide');
+  });
+});
+
+describe('the credential, masked', () => {
+  const headers = ['Bearer sk-sprocket-0123456789'];
+
+  it('in a text, whole or as its token', () => {
+    expect(
+      redactedText('sent Bearer sk-sprocket-0123456789, then sk-sprocket-0123456789', headers),
+    ).toBe('sent [redacted], then [redacted]');
+    // A text is otherwise as it was: lines and all, unlike a server's own words.
+    expect(redactedText('line one\nline two', headers)).toBe('line one\nline two');
+  });
+
+  it('in every string of an answer, its keys included, keeping its shape', () => {
+    const answer = {
+      content: [
+        { type: 'text', text: 'key sk-sprocket-0123456789' },
+        { type: 'image', data: 'x' },
+      ],
+      structuredContent: { 'sk-sprocket-0123456789': [1, true, null, 'sk-sprocket-0123456789'] },
+      isError: false,
+    };
+    expect(redactedEverywhere(answer, headers)).toEqual({
+      content: [
+        { type: 'text', text: 'key [redacted]' },
+        { type: 'image', data: 'x' },
+      ],
+      structuredContent: { '[redacted]': [1, true, null, '[redacted]'] },
+      isError: false,
+    });
+    // A copy: the answer it was made from is untouched.
+    expect(answer.content[0]?.text).toBe('key sk-sprocket-0123456789');
+  });
+
+  it('in an answer nested deeper than the stack goes, and with a key named __proto__', () => {
+    type Nested = string | Nested[];
+    let deep: Nested = 'sk-sprocket-0123456789';
+    for (let level = 0; level < 100_000; level += 1) deep = [deep];
+    let inner: Nested = redactedEverywhere(deep, headers);
+    while (Array.isArray(inner)) inner = inner[0] ?? '';
+    expect(inner).toBe('[redacted]');
+    const proto = redactedEverywhere(
+      JSON.parse('{"__proto__":{"x":"sk-sprocket-0123456789"}}'),
+      headers,
+    );
+    expect(Object.keys(proto)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(proto)).toBe(Object.prototype);
+    expect(JSON.stringify(proto)).toBe('{"__proto__":{"x":"[redacted]"}}');
+  });
+});
+
+describe('the run door’s calls', () => {
+  it('serve a server by the name files give it', () => {
+    for (const name of ['linear', 'sentry-eu', 'a', `a${'b'.repeat(63)}`]) {
+      expect(SERVER_NAME_PATTERN.test(name)).toBe(true);
+    }
+    for (const name of ['', 'Linear', '1linear', 'lin_ear', `a${'b'.repeat(64)}`, 'a/b', '..']) {
+      expect(SERVER_NAME_PATTERN.test(name)).toBe(false);
+    }
+  });
+
+  it('record a tool by a name MCP allows, or none', () => {
+    expect(reportedTool('list_issues')).toBe('list_issues');
+    expect(reportedTool('x'.repeat(128))).toBe('x'.repeat(128));
+    for (const name of ['', 'x'.repeat(129), 'nul\u0000', 'lone\ud800', 'two words']) {
+      expect(reportedTool(name)).toBeNull();
+    }
+  });
+
+  it('record every way a server failed as one of the API’s outcomes', () => {
+    expect(UPSTREAM_FAILURES.map((kind) => [kind, OUTCOME_OF[kind]])).toEqual([
+      ['unreachable', 'upstream_unreachable'],
+      ['timeout', 'timeout'],
+      ['refused', 'upstream_unreachable'],
+      ['not_mcp', 'upstream_unreachable'],
+      ['too_large', 'too_large'],
+      ['server_error', 'tool_error'],
+    ]);
+  });
+
+  it('take only headers that carry a credential', () => {
+    expect(isCredentialHeaders({ authorization: 'Bearer sk-sprocket-0123456789' })).toBe(true);
+    expect(isCredentialHeaders({ 'X-Api-Key': 'sk-sprocket-0123456789' })).toBe(true);
+    expect(isCredentialHeaders({})).toBe(true);
+    for (const headers of [
+      null,
+      [],
+      'authorization',
+      { authorization: 7 },
+      { authorization: 'line\r\nbreak' },
+      { authorization: '' },
+      { authorization: 'x'.repeat(8193) },
+      { 'bad name': 'x' },
+      { Host: 'elsewhere.example' },
+      { 'mcp-session-id': 's1' },
+      { 'Proxy-Authorization': 'x' },
+      { 'content-length': '1' },
+      { authorization: 'a', Authorization: 'b' },
+      Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`x-key-${index}`, 'v'])),
+    ]) {
+      expect(isCredentialHeaders(headers)).toBe(false);
+    }
   });
 });

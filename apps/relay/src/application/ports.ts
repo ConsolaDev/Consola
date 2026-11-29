@@ -1,3 +1,4 @@
+import type { CallOutcome } from '../domain/calls.js';
 import type { ToolDefinition } from '../domain/tools.js';
 
 /**
@@ -21,6 +22,9 @@ export type CallResult = {
   isError?: boolean;
 };
 
+/** How far a call has got, as the server says (MCP's `notifications/progress`, less its token). */
+export type Progress = { progress: number; total?: number; message?: string };
+
 /** One MCP session with one server, as its client. */
 export type Upstream = {
   /**
@@ -29,14 +33,40 @@ export type Upstream = {
    * the list is kept).
    */
   list(signal?: AbortSignal): Promise<ToolDefinition[]>;
-  /** Calls one tool with its arguments (an object, or none). */
-  call(name: string, args: unknown, signal: AbortSignal): Promise<CallResult>;
+  /**
+   * Calls one tool with its arguments (an object, or none). `onProgress` hears the server's
+   * progress on it, when the caller asks for it.
+   */
+  call(
+    name: string,
+    args: unknown,
+    signal: AbortSignal,
+    onProgress?: (progress: Progress) => void,
+  ): Promise<CallResult>;
   /** Ends the session with the server and every request still open. Never fails. */
   close(): Promise<void>;
 };
 
+/** What a session with a server tells its opener as it goes. */
+export type UpstreamEvents = {
+  /**
+   * The server says its tool list changed. Best-effort: it can say so only on a request's
+   * answer, since the relay holds no standing stream (`AGENTS.md`, "The upstream").
+   */
+  toolsChanged?(): void;
+  /**
+   * The session can no longer be used: the server ended it (a 404 to a request under its
+   * session's id), or it closed by itself. Not heard when the opener closes it.
+   */
+  ended?(): void;
+};
+
 /** Connects to a server and opens an MCP session with it. */
-export type UpstreamOpener = (target: UpstreamTarget, signal?: AbortSignal) => Promise<Upstream>;
+export type UpstreamOpener = (
+  target: UpstreamTarget,
+  signal?: AbortSignal,
+  events?: UpstreamEvents,
+) => Promise<Upstream>;
 
 /** SHA-256 of a text, as 64 lowercase hex digits. An adapter gives it. */
 export type Hasher = (text: string) => string;
@@ -84,15 +114,6 @@ export type ResolveAnswer =
   | { kind: 'unknown' }
   | { kind: 'ended' }
   | { kind: 'unavailable' };
-
-/** How a call through the relay ended, as the API records it (`RELAY_CALL_OUTCOMES`). */
-export type CallOutcome =
-  | 'ok'
-  | 'tool_error'
-  | 'refused'
-  | 'upstream_unreachable'
-  | 'timeout'
-  | 'too_large';
 
 /**
  * One call through the relay, as the API records it (`RelayCall`), never its arguments or its

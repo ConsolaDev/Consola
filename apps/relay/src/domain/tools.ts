@@ -116,7 +116,7 @@ export type ToolListProblem =
   | 'duplicate';
 
 /** How many bytes `text` takes as UTF-8 (a lone surrogate as the three of its replacement). */
-function utf8Bytes(text: string): number {
+export function utf8Bytes(text: string): number {
   let bytes = 0;
   for (const character of text) {
     const point = character.codePointAt(0) ?? 0;

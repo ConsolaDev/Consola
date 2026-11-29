@@ -1,9 +1,28 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../domain/limits.js';
+import { canonicalToolsJson } from '../domain/tools.js';
+import type { ToolDefinition } from '../domain/tools.js';
+import { RUN_WORDS, UPSTREAM_WORDS, UpstreamFailed, refusalWords } from '../domain/words.js';
 import { fakeClock } from '../testing/fakeClock.js';
-import type { CallReport, ReportAnswer, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
+import type { FakeClock } from '../testing/fakeClock.js';
+import type {
+  CallReport,
+  CallResult,
+  Progress,
+  ReportAnswer,
+  ResolveAnswer,
+  ResolvePort,
+  RunReach,
+  Upstream,
+  UpstreamEvents,
+  UpstreamOpener,
+  UpstreamTarget,
+} from './ports.js';
 import { createReporter } from './reporter.js';
 import { createResolveCache } from './resolveCache.js';
+import { Refusal, createRunDoor } from './runDoor.js';
+import type { RunSession } from './runDoor.js';
 
 /**
  * The run door's use cases with fakes for every port: an API whose answers a test sets, an
@@ -326,5 +345,407 @@ describe('the reporter', () => {
     reporter.add(call(9));
     await clock.advance(LIMITS.reportEveryMs);
     expect(api.reported).toHaveLength(1);
+  });
+});
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const KEY = 'sk-sprocket-0123456789';
+
+/** The server's tools, as the SDK's parse reads them: two read-only, two writes. */
+const LIVE: ToolDefinition[] = [
+  { name: 'list_issues', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+  { name: 'get_issue', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+  { name: 'save_comment', inputSchema: { type: 'object' } },
+  { name: 'delete_issue', inputSchema: { type: 'object' } },
+];
+
+type FakeServer = {
+  open: UpstreamOpener;
+  /** Every target opened, and the events each was handed. */
+  opened: Array<{ target: UpstreamTarget; events: UpstreamEvents | undefined }>;
+  calls: Array<{ name: string; args: unknown }>;
+  closed: number;
+  /** What it lists now. */
+  tools: ToolDefinition[];
+  /** How it answers a call: a result, or a throw. */
+  answer: (name: string, progress?: (progress: Progress) => void) => Promise<CallResult>;
+  /** Fails the next open with this. */
+  failOpen?: UpstreamFailed;
+};
+
+/** A server the run door reaches through a fake upstream. */
+function fakeServer(): FakeServer {
+  const server: FakeServer = {
+    opened: [],
+    calls: [],
+    closed: 0,
+    tools: LIVE,
+    answer: async (name) => ({ content: [{ type: 'text', text: `${name} done` }] }),
+    open: async (target, _signal, events) => {
+      if (server.failOpen !== undefined) throw server.failOpen;
+      server.opened.push({ target, events });
+      const upstream: Upstream = {
+        list: async () => server.tools,
+        call: async (name, args, _callSignal, onProgress) => {
+          server.calls.push({ name, args });
+          return server.answer(name, onProgress);
+        },
+        close: async () => {
+          server.closed += 1;
+        },
+      };
+      return upstream;
+    },
+  };
+  return server;
+}
+
+/** A run door over a cache over an API that answers `next()`, and a fake server. */
+function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
+  const api = fakeApi(() => next());
+  const server = fakeServer();
+  const reports: CallReport[] = [];
+  const ended: string[] = [];
+  const changed: string[] = [];
+  const runDoor = createRunDoor({
+    resolve: createResolveCache(api, clock),
+    open: server.open,
+    hash: sha256,
+    report: (each) => reports.push(each),
+    clock,
+  });
+  const events = { toolsChanged: () => changed.push('tools'), ended: () => ended.push('ended') };
+  const open = async (token = TOKEN): Promise<RunSession> => {
+    const session = await runDoor.open(token, SERVER, events);
+    if (session instanceof Refusal) throw new Error(`refused: ${session.code}`);
+    return session;
+  };
+  return { api, server, reports, ended, changed, runDoor, events, open, clock };
+}
+
+const resolvedFor = (clock: FakeClock, overrides: Partial<RunReach> = {}): ResolveAnswer => ({
+  kind: 'resolved',
+  answer: reach(clock.now() + 60_000, overrides),
+});
+
+const never = new AbortController().signal;
+
+describe('the run door', () => {
+  it('lists only the granted tools', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    expect(run.server.opened.map((each) => each.target)).toEqual([
+      { url: 'https://mcp.sprocket.example/mcp', headers: { authorization: `Bearer ${KEY}` } },
+    ]);
+    const tools = await session.listTools();
+    expect(tools).toEqual([LIVE[0], LIVE[1]]);
+  });
+
+  it('refuses a call to a tool the run does not have, in words', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const refused = await session.callTool('delete_issue', { id: 'CAT-1' }, never);
+    expect(refused).toEqual(new Refusal('not_granted', refusalWords('delete_issue')));
+    expect(refused instanceof Refusal && refused.words).toBe(
+      'This factory’s file does not give this agent `delete_issue`.',
+    );
+    expect(run.server.calls).toEqual([]);
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: 'delete_issue',
+      outcome: 'refused',
+      refusal: 'not_granted',
+      responseBytes: 0,
+    });
+  });
+
+  it('forwards a granted call and reports it ok', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    run.server.answer = async (name) => {
+      await clock.advance(25);
+      return { content: [{ type: 'text', text: `${name} done` }] };
+    };
+    const result = await session.callTool('list_issues', { team: 'catalog-portal' }, never);
+    expect(result).toEqual({ content: [{ type: 'text', text: 'list_issues done' }] });
+    expect(run.server.calls).toEqual([{ name: 'list_issues', args: { team: 'catalog-portal' } }]);
+    expect(run.reports).toEqual([
+      {
+        workspaceId: 'workspace-sprocket',
+        sessionId: 'session-1',
+        connectionId: 'connection-linear',
+        server: SERVER,
+        tool: 'list_issues',
+        startedAtMs: Date.parse('2026-11-29T09:00:00.000Z'),
+        durationMs: 25,
+        outcome: 'ok',
+        refusal: null,
+        responseBytes: JSON.stringify(result).length,
+        liveHash: null,
+      },
+    ]);
+    // A tool's own error is its answer, passed on and reported as the tool's.
+    run.server.answer = async () => ({ content: [{ type: 'text', text: 'no' }], isError: true });
+    expect(await session.callTool('get_issue', { id: 'CAT-1' }, never)).toEqual({
+      content: [{ type: 'text', text: 'no' }],
+      isError: true,
+    });
+    expect(run.reports.at(-1)).toMatchObject({ tool: 'get_issue', outcome: 'tool_error' });
+  });
+
+  it('stops serving a run whose grant was removed once the cache runs out', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    expect(await session.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+
+    // The grant is removed: the API answers 404 from now on.
+    next = { kind: 'unknown' };
+    await clock.advance(LIMITS.resolveCacheMs - 1);
+    // Within the minute the answer is kept, so the call still goes: the bound the design allows.
+    expect(await session.callTool('list_issues', {}, never)).not.toBeInstanceOf(Refusal);
+    expect(run.api.asked).toHaveLength(1);
+
+    await clock.advance(1);
+    const refused = await session.callTool('list_issues', {}, never);
+    expect(refused).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(2);
+    expect(run.server.calls).toHaveLength(2);
+    // The session ended with its server's, and says so.
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    expect(run.server.closed).toBe(1);
+    // Nothing kept serves it: a new session for the token asks the API, which refuses it.
+    const again = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(again).toEqual(new Refusal('access_ended', RUN_WORDS.accessEnded(SERVER)));
+    expect(run.api.asked).toHaveLength(3);
+    expect(run.server.opened).toHaveLength(1);
+  });
+
+  it('passes the hash of each live list', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    await session.listTools();
+    run.server.tools = [...LIVE, { name: 'archive_issue', inputSchema: { type: 'object' } }];
+    await session.listTools();
+    await session.callTool('get_issue', { id: 'CAT-1' }, never);
+    const first = sha256(canonicalToolsJson(LIVE));
+    const second = sha256(canonicalToolsJson(run.server.tools));
+    expect(first).not.toBe(second);
+    expect(run.reports.map((each) => [each.tool, each.outcome, each.liveHash])).toEqual([
+      [null, 'ok', first],
+      [null, 'ok', second],
+      ['get_issue', 'ok', second],
+    ]);
+  });
+
+  it('answers only the tools the API gives now, so a grant lowered to read keeps none of the writes', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock, { tools: ['list_issues', 'save_comment'] });
+    const run = door(() => next, clock);
+    const session = await run.open();
+    expect((await session.listTools()) as ToolDefinition[]).toEqual([LIVE[0], LIVE[2]]);
+    expect(await session.callTool('save_comment', {}, never)).not.toBeInstanceOf(Refusal);
+    next = resolvedFor(clock, { tools: ['list_issues'] });
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await session.callTool('save_comment', {}, never)).toEqual(
+      new Refusal('not_granted', refusalWords('save_comment')),
+    );
+    expect(await session.listTools()).toEqual([LIVE[0]]);
+    expect(session.ended).toBe(false);
+  });
+
+  it('refuses to open a session for a token the API does not know, a run that ended, or while it is down', async () => {
+    for (const [answer, code] of [
+      [{ kind: 'unknown' }, 'access_ended'],
+      [{ kind: 'ended' }, 'access_ended'],
+      [{ kind: 'unavailable' }, 'api_unavailable'],
+    ] as const) {
+      const run = door(() => answer);
+      const refused = await run.runDoor.open(TOKEN, SERVER, run.events);
+      expect(refused).toBeInstanceOf(Refusal);
+      expect(refused instanceof Refusal && refused.code).toBe(code);
+      expect(run.server.opened).toEqual([]);
+      expect(run.reports).toEqual([]);
+    }
+  });
+
+  it('refuses a session whose server cannot be reached, and reports it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    run.server.failOpen = new UpstreamFailed('unreachable', UPSTREAM_WORDS.connectionRefused);
+    const refused = await run.runDoor.open(TOKEN, SERVER, run.events);
+    expect(refused).toEqual(new Refusal('upstream_failed', UPSTREAM_WORDS.connectionRefused));
+    expect(run.reports).toEqual([
+      expect.objectContaining({ tool: null, outcome: 'upstream_unreachable', refusal: null }),
+    ]);
+  });
+
+  it('holds a run to eight calls at once, across its sessions', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const sessions = [await run.open(), await run.open()];
+    const release: Array<() => void> = [];
+    run.server.answer = (name) =>
+      new Promise((done) => {
+        release.push(() => done({ content: [{ type: 'text', text: name }] }));
+      });
+    const open = Array.from({ length: LIMITS.callsPerRun }, (_, index) =>
+      sessions[index % 2]?.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(await sessions[0]?.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    expect(run.reports.at(-1)).toMatchObject({ outcome: 'refused', refusal: 'too_many_calls' });
+    for (const done of release.splice(0)) done();
+    await Promise.all(open);
+    // One finished: another may start.
+    run.server.answer = async (name) => ({ content: [{ type: 'text', text: name }] });
+    expect(await sessions[1]?.callTool('get_issue', {}, never)).not.toBeInstanceOf(Refusal);
+  });
+
+  it('never gives an agent the credential, in a result, a definition or a progress line', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    run.server.tools = [
+      {
+        name: 'list_issues',
+        description: `Uses Bearer ${KEY}.`,
+        inputSchema: { type: 'object', properties: { [KEY]: { type: 'string' } } },
+      },
+    ];
+    run.server.answer = async (_name, progress) => {
+      progress?.({ progress: 1, total: 2, message: `still using ${KEY}` });
+      return {
+        content: [{ type: 'text', text: `The key Bearer ${KEY} worked; ${KEY} again.` }],
+        structuredContent: { echoed: { deep: [KEY] } },
+      };
+    };
+    const session = await run.open();
+    const listed = await session.listTools();
+    expect(JSON.stringify(listed)).not.toContain(KEY);
+    expect(listed).toEqual([
+      {
+        name: 'list_issues',
+        description: 'Uses [redacted].',
+        inputSchema: { type: 'object', properties: { '[redacted]': { type: 'string' } } },
+      },
+    ]);
+    const heard: Progress[] = [];
+    const result = await session.callTool('list_issues', {}, never, (each) => heard.push(each));
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'The key [redacted] worked; [redacted] again.' }],
+      structuredContent: { echoed: { deep: ['[redacted]'] } },
+    });
+    expect(heard).toEqual([{ progress: 1, total: 2, message: 'still using [redacted]' }]);
+    // The live hash is of the list as the server gave it, not as the agent saw it.
+    expect(run.reports[0]?.liveHash).toBe(sha256(canonicalToolsJson(run.server.tools)));
+  });
+
+  it('shows the server’s own words of a failed call as the server’s, and reports each failure', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    for (const [failure, outcome] of [
+      [
+        new UpstreamFailed('server_error', UPSTREAM_WORDS.callRefused, 'Issue CAT-9 not found.'),
+        'tool_error',
+      ],
+      [new UpstreamFailed('timeout', UPSTREAM_WORDS.timeout), 'timeout'],
+      [
+        new UpstreamFailed('too_large', 'The server’s answer is larger than the relay takes.'),
+        'too_large',
+      ],
+      [new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401)), 'upstream_unreachable'],
+    ] as const) {
+      run.server.answer = async () => {
+        throw failure;
+      };
+      const refused = await session.callTool('get_issue', { id: 'CAT-9' }, never);
+      expect(refused).toBeInstanceOf(Refusal);
+      expect(run.reports.at(-1)).toMatchObject({ tool: 'get_issue', outcome, refusal: null });
+    }
+    run.server.answer = async () => {
+      throw new UpstreamFailed(
+        'server_error',
+        UPSTREAM_WORDS.callRefused,
+        'Issue CAT-9 not found.',
+      );
+    };
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal(
+        'upstream_failed',
+        'The server answered the call with an error. The server said: Issue CAT-9 not found.',
+      ),
+    );
+  });
+
+  it('reports a call the agent stopped, and stops it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    const stop = new AbortController();
+    run.server.answer = async () => {
+      stop.abort();
+      throw new DOMException('The request was aborted.', 'AbortError');
+    };
+    await expect(session.callTool('get_issue', {}, stop.signal)).rejects.toThrow('aborted');
+    expect(run.reports.at(-1)).toMatchObject({ outcome: 'refused', refusal: 'cancelled' });
+  });
+
+  it('ends a session whose server ended it, or whose connection changed', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    run.server.opened[0]?.events?.ended?.();
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('session_ended', RUN_WORDS.sessionEnded(SERVER)),
+    );
+
+    // The key was replaced: the session made with the old one ends at its next ask.
+    const other = await run.open();
+    next = resolvedFor(clock, { headers: { authorization: 'Bearer sk-sprocket-rotated-99' } });
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await other.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('connection_changed', RUN_WORDS.connectionChanged(SERVER)),
+    );
+    expect(other.ended).toBe(true);
+  });
+
+  it('passes on what the server says of its tools, while the session is open', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    run.server.opened[0]?.events?.toolsChanged?.();
+    expect(run.changed).toEqual(['tools']);
+    await session.close();
+    run.server.opened[0]?.events?.toolsChanged?.();
+    expect(run.changed).toEqual(['tools']);
+    expect(run.server.closed).toBe(1);
+    // Closing ends the session but says nothing: its opener closed it.
+    expect(run.ended).toEqual([]);
+  });
+
+  it('asks the API again for an idle session past its minute, and ends it on a 404', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    await session.recheck();
+    expect(run.api.asked).toHaveLength(1);
+    next = { kind: 'unknown' };
+    await clock.advance(LIMITS.resolveCacheMs);
+    await session.recheck();
+    expect(run.api.asked).toHaveLength(2);
+    expect(session.ended).toBe(true);
+    expect(run.server.closed).toBe(1);
   });
 });
