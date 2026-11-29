@@ -5,7 +5,10 @@
  * config state are left out.
  */
 import { EnvironmentId } from "@consola/conversation";
-import { splitSocketFrame } from "@consola/conversation/socketFrameParts";
+import {
+  SOCKET_JOINED_FRAME_MAX_BYTES,
+  splitSocketFrame,
+} from "@consola/conversation/socketFrameParts";
 import { ServerProvider } from "@consola/harness-core";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -327,6 +330,20 @@ describe("RpcSessionFactory", () => {
 
       expect(yield* session.initialConfig).toEqual(config);
     }),
+  );
+
+  it.effect("ends the session when a host's parts join past the limit of a joined frame", () =>
+    Effect.gen(function* () {
+      const { session, socket } = yield* readySession();
+      // Five parts of 15 MiB, none of them a frame's end: the fifth joins past 64 MiB.
+      const part = "\u001e" + "x".repeat(15 * 1024 * 1024);
+      expect(5 * (part.length - 1)).toBeGreaterThan(SOCKET_JOINED_FRAME_MAX_BYTES);
+      for (let index = 0; index < 5; index += 1) socket.serverMessage(part);
+
+      const closed = yield* Effect.flip(session.closed);
+      expect(closed).toMatchObject({ _tag: "ConnectionTransientError", reason: "transport" });
+      expect(socket.readyState).toBe(TestWebSocket.CLOSED);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("owns one scoped socket and exposes readiness, the probe and closure", () =>

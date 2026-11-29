@@ -13,13 +13,12 @@ export {
 } from './items/TurnItemView.tsx';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
+  allowedSrcset,
   attachmentPreviewAllowed,
   type ImagePolicy,
   imageSourceAllowed,
   makeImagePolicy,
   NO_IMAGES,
-  srcsetAllowed,
-  srcsetUrls,
 } from './markdown/imagePolicy.ts';
 export { CONVERSATION_SANITIZE_SCHEMA } from './markdown/sanitizeSchema.ts';
 export {

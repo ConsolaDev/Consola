@@ -174,10 +174,19 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   plain text when the address is not a web address, or when the image sits
   inside a link already (`[![](image)](address)`), since a link may not hold
   another.
-- A `<source>` loads only when every image of its `srcset` is allowed (the
-  allowlist keeps `srcset` with any URL), and every `<source>` of a picture
-  whose `<img>` was refused goes. An allowed image loads lazily and without a
-  referrer.
+- A `srcset` is kept only when it is a simple list (`allowedSrcset`): split
+  on every comma, each candidate is a URL alone or a URL then one width or
+  density descriptor (`640w`, `2x`, `1.5x`), no URL holds whitespace, a comma
+  or a parenthesis, and every URL may load by the rule above. Anything else
+  drops the whole `srcset` (an `<img>` keeps its `src`, checked on its own).
+  The policy never tries to read a `srcset` as HTML does: HTML lets a URL hold
+  commas and a descriptor hold parentheses, and a reader that differs from it
+  in the least (a depth count, where HTML's first `)` closes every `(`) checks
+  URLs the browser never uses and passes one it does. A kept `srcset` is
+  written out again as the policy read it. The allowlist keeps `srcset` on a
+  `<source>` only, with any URL; a `<source>` whose `srcset` is dropped goes,
+  and so does every `<source>` of a picture whose `<img>` was refused. An
+  allowed image loads lazily and without a referrer.
 - An attachment's preview (`attachmentPreviewUrl`, which the app answers) is
   drawn only from a `blob:` URL or a raster `data:` image, which the app made
   and which reach no network. An agent's `data:` image in Markdown is refused
@@ -349,10 +358,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
-  policy (origins, addresses not written out in full, `srcset` read as HTML
-  reads one, attachment previews), a link's host, the rows and the composer's
-  facts (a running turn, the queue, requests once each, dropped once answered,
-  and how a request the provider cannot take live is answered).
+  policy (origins, addresses not written out in full, only a simple `srcset`,
+  with parenthesis tricks, commas in URLs and odd spaces refused, attachment
+  previews), a link's host, the rows and the composer's facts (a running turn,
+  the queue, requests once each, dropped once answered, and how a request the
+  provider cannot take live is answered).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app is a placeholder; hostile HTML
@@ -363,7 +373,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   the item with the address unchanged; a refused image inside a link is text;
   an image on another origin, or one not written out in full, is never
   requested (Playwright's record of every request the page makes,
-  `watchRequests`), from Markdown, raw `<img>`, `<picture>` or a `srcset`,
+  `watchRequests`), from Markdown, raw `<img>`, `<picture>` or a `srcset`
+  (one whose parentheses hide a refused image from a depth count included),
   while allowed ones load from a loopback image server the config starts
   (`imageServerPort`); 2,000 rows draw a few dozen, and the list follows the
   end, through a resize too; it is a list with a live region that summarises

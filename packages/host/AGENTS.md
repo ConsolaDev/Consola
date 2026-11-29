@@ -44,7 +44,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
-  connected as `@t3tools/client-runtime` connects it), `replaySession.ts`
+  connected as `@t3tools/client-runtime` connects it, which the host's own
+  tests and `@consola/agent-ui`'s use; the end-to-end test connects with
+  `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
@@ -71,9 +73,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   session end to end against the built cloud app) uses it too, by path: its
   `vite.config.ts` takes `setup.ts` as its setup file, and its
   `src/cloudSession.test.ts` imports `machine.ts` (`writeFakeClis`, `readCalls`,
-  `cliVariablesIn`, `homeVariables`, `pathWith`), `replay.ts` (`loadReplay`,
-  `sendMessage`, `REPLAY_TITLE`) and `t3Client.ts` (`connectHost`,
-  `connectT3Client`, `hostSocketUrl`), and has the runner's local sandboxes
+  `cliVariablesIn`, `homeVariables`, `pathWith`) and `replay.ts` (`loadReplay`,
+  `REPLAY_TITLE`); it talks to the host through `@consola/conversation-client`,
+  not `t3Client.ts`. It has the runner's local sandboxes
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
   --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
