@@ -111,7 +111,7 @@ export type KeptDocumentsStanding =
   | { readonly kind: Exclude<RecordStanding['kind'], 'sealed'> }
   | {
       readonly kind: 'sealed';
-      readonly appDocuments: readonly { readonly attachmentId: string }[];
+      readonly appDocuments: ReadonlyArray<{ readonly attachmentId: string }>;
     };
 
 /**
