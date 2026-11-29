@@ -262,7 +262,7 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     // its own included: the page hears its policy refuse the web page, and the web page gets no
     // request. The view stops the app and takes its frame away. Nothing opens outside the app.
     await page.evaluate(() => {
-      const refused: { directive: string; blocked: string }[] = [];
+      const refused: Array<{ directive: string; blocked: string }> = [];
       (window as unknown as { __framesRefused?: typeof refused }).__framesRefused = refused;
       document.addEventListener('securitypolicyviolation', (event) => {
         refused.push({ directive: event.effectiveDirective, blocked: event.blockedURI });
@@ -275,8 +275,11 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
       .poll(() =>
         page.evaluate(
           () =>
-            (window as unknown as { __framesRefused?: { directive: string; blocked: string }[] })
-              .__framesRefused,
+            (
+              window as unknown as {
+                __framesRefused?: Array<{ directive: string; blocked: string }>;
+              }
+            ).__framesRefused,
         ),
       )
       .toContainEqual({ directive: 'frame-src', blocked: `${new URL(away).origin}/` });
