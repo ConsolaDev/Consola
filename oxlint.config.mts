@@ -187,6 +187,48 @@ export default defineConfig({
   },
   overrides: [
     {
+      // t3's code has a backlog of these, each to be cleared by hand: they warn in the forks
+      // until it is, and are errors everywhere else. First, so the overrides below that turn
+      // some of them off still do.
+      files: FORKS,
+      rules: {
+        // Narrow instead of asserting (CON-251: "Narrow instead of asserting with `!` in the
+        // forks", https://linear.app/consola/issue/CON-251).
+        'typescript/no-non-null-assertion': 'warn',
+        // Parse a payload before reading it (CON-252: "Read the forks' dynamic values without
+        // Reflect.get", https://linear.app/consola/issue/CON-252).
+        'quality/no-reflect-apply': 'warn',
+        'quality/no-reflect-get': 'warn',
+        // A real type, or `unknown` read through a parse (CON-253: "Type the forks' `any`",
+        // https://linear.app/consola/issue/CON-253).
+        'typescript/no-explicit-any': 'warn',
+        'typescript/no-unsafe-argument': 'warn',
+        'typescript/no-unsafe-assignment': 'warn',
+        'typescript/no-unsafe-call': 'warn',
+        'typescript/no-unsafe-member-access': 'warn',
+        'typescript/no-unsafe-return': 'warn',
+        // An empty block says why it is empty (CON-254: "Say why each empty block in the forks is
+        // empty", https://linear.app/consola/issue/CON-254).
+        'no-empty': 'warn',
+      },
+    },
+    {
+      // The preset turns these off in tests and in JavaScript, before the override above warns
+      // on them in the forks: off again there.
+      files: FORKS.flatMap((fork) => [
+        fork.replace('/**', '/**/*.{test,spec}.{ts,tsx,mts,cts}'),
+        fork.replace('/**', '/**/*.{js,jsx,mjs,cjs}'),
+      ]),
+      rules: {
+        'typescript/no-explicit-any': 'off',
+        'typescript/no-unsafe-argument': 'off',
+        'typescript/no-unsafe-assignment': 'off',
+        'typescript/no-unsafe-call': 'off',
+        'typescript/no-unsafe-member-access': 'off',
+        'typescript/no-unsafe-return': 'off',
+      },
+    },
+    {
       // These packages type-check against the ES2020 library, which has no
       // Array#at, String#replaceAll, Error cause or Object.hasOwn.
       files: [
@@ -311,31 +353,6 @@ export default defineConfig({
         'apps/desktop/tests/fixtures/**',
       ],
       rules: { 'react/rules-of-hooks': 'off' },
-    },
-    {
-      // t3's code has a backlog of these, each to be cleared by hand: they warn in the forks
-      // until it is, and are errors everywhere else.
-      files: FORKS,
-      rules: {
-        // Narrow instead of asserting (CON-251: "Narrow instead of asserting with `!` in the
-        // forks", https://linear.app/consola/issue/CON-251).
-        'typescript/no-non-null-assertion': 'warn',
-        // Parse a payload before reading it (CON-252: "Read the forks' dynamic values without
-        // Reflect.get", https://linear.app/consola/issue/CON-252).
-        'quality/no-reflect-apply': 'warn',
-        'quality/no-reflect-get': 'warn',
-        // A real type, or `unknown` read through a parse (CON-253: "Type the forks' `any`",
-        // https://linear.app/consola/issue/CON-253).
-        'typescript/no-explicit-any': 'warn',
-        'typescript/no-unsafe-argument': 'warn',
-        'typescript/no-unsafe-assignment': 'warn',
-        'typescript/no-unsafe-call': 'warn',
-        'typescript/no-unsafe-member-access': 'warn',
-        'typescript/no-unsafe-return': 'warn',
-        // An empty block says why it is empty (CON-254: "Say why each empty block in the forks is
-        // empty", https://linear.app/consola/issue/CON-254).
-        'no-empty': 'warn',
-      },
     },
     {
       // Playwright requires the fixtures argument to be destructured.
