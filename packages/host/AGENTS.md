@@ -393,7 +393,10 @@ type ThreadServerView = {
   the row that drew it, reaches only that app's server, through the provider
   session that ran its tool, refuses a tool hidden from the app
   (`_meta.ui.visibility`), and keeps the app's context for the model as the
-  app's.
+  app's: a provider gets it after a line naming the app, quoted
+  (`McpAppModelContext.forProvider`, `@consola/conversation/mcpApp`'s
+  `mcpAppModelContextText`), so the app can neither close the tag it rides in
+  nor pose as Consola or the person.
 - `turnItem(itemId)` is one of the thread's items as t3's client reads it on
   demand (the orchestrator's `getTurnItem`, projected for detail as t3's
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
