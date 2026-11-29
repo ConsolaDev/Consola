@@ -6,9 +6,9 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import { describe, expect, it } from 'vite-plus/test';
 import { AGENT_RUN_TOOLS, toolValue } from '../core/agentRunTools.ts';
-import type { AgentRunSession, ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
 import { MCP_PATH, serveMcp } from './mcpHttp.ts';
-import { listenHost } from './rpcServer.ts';
+import { listenSessionHost } from './sessionServer.ts';
 
 const TOKEN = 'a-token-for-the-sprocket-orchestrator';
 const ORCHESTRATOR = ThreadId.make('session-sprocket-run');
@@ -202,8 +202,8 @@ describe('the host’s /mcp route', () => {
     .publicKey.export({ type: 'spki', format: 'pem' })
     .toString();
 
-  const serving = (runtime: ThreadHandle) =>
-    listenHost({
+  const serving = (runtime: SessionHandle) =>
+    listenSessionHost({
       port: 0,
       host: '127.0.0.1',
       sessionId: ORCHESTRATOR,
@@ -214,8 +214,8 @@ describe('the host’s /mcp route', () => {
   it('serves an agent run’s tools, and is a 404 like any other path for every other session', () =>
     Effect.gen(function* () {
       const { agentRun } = fakeRun();
-      const run = yield* serving({ agentRun } as unknown as ThreadHandle);
-      const plain = yield* serving({ agentRun: null } as unknown as ThreadHandle);
+      const run = yield* serving({ agentRun } as unknown as SessionHandle);
+      const plain = yield* serving({ agentRun: null } as unknown as SessionHandle);
       const listed = yield* Effect.promise(() => sendListTools(run.port, bearer));
       expect(listed.status).toBe(200);
       expect(listed.headers.get('access-control-allow-origin')).toBeNull();

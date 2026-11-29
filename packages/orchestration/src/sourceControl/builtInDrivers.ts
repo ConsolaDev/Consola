@@ -41,4 +41,7 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
+  // t3's feature flags, which only this registry reads, from the host process's environment as
+  // t3's server reads them (`T3CODE_FEATURE_FLAGS`); with none set, every flag is off.
+  Layer.provide(FeatureFlags.layer),
 );

@@ -2,6 +2,7 @@
 import { basename } from 'node:path';
 import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
 import type {
+  ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
@@ -36,10 +37,6 @@ import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegis
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import { claimsHostId, decideCommand, HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import { openAgentRun } from './agentRun.ts';
-import type { AgentRunHandle } from './agentRun.ts';
-import { makeAgentRunMcp } from './agentRunMcp.ts';
-import type { AgentRunMcp } from './agentRunMcp.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
 import {
@@ -47,6 +44,7 @@ import {
   layerOrchestrationForTests,
   startOrchestration,
 } from './orchestration.ts';
+import type { OrchestrationOptions } from './orchestration.ts';
 
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
 export type ThreadEvent = OrchestrationV2StoredEvent;
@@ -111,35 +109,106 @@ export type ThreadHandle = {
    */
   readonly ended: Effect.Effect<never, ThreadStreamEnded>;
   /**
-   * A session started as an agent run (`SessionSpec.agentRun`): its dispatched agents, its tools
-   * over MCP and its report (`agentRun.ts`). Null for every other session.
+   * The threads the session's own thread started, which its clients may read and its shell lists
+   * after it: what a program added to the session as it opened (`SessionAddition`), such as the
+   * session host's agent run and its dispatched agents. Null for a session nothing was added to.
    */
-  readonly agentRun: AgentRunSession | null;
+  readonly children: ChildThreads | null;
 };
 
-/** An agent run's handle, with its MCP credentials' port and tokens (`agentRunMcp.ts`). */
-export type AgentRunSession = AgentRunHandle & Pick<AgentRunMcp, 'setPort' | 'threadForToken'>;
+/**
+ * A thread the session's own thread started (an agent run's dispatched agent, say), read through
+ * read-only: no command reaches one from a client.
+ */
+export type ChildThread = {
+  readonly threadId: ThreadId;
+  snapshot(): OrchestrationV2ThreadProjection;
+  snapshotSequence(): number;
+  events(
+    afterSequence?: number,
+  ): Stream.Stream<OrchestrationV2StoredEvent, Orchestrator.OrchestratorV2Error>;
+  commandOutput(
+    itemId: TurnItemId,
+  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /** Its row of the shell, `null` when t3 has none. */
+  readonly shellRow: Effect.Effect<
+    OrchestrationV2ThreadShell | null,
+    Orchestrator.OrchestratorV2Error
+  >;
+};
 
-/** What a client may read of a thread: the session's own, or an agent run's dispatched agent's. */
+/** The threads a session's own thread started (`ThreadHandle.children`). */
+export type ChildThreads = {
+  /** Every one, in the order they were started. */
+  children(): readonly ChildThread[];
+  /** One of them, or undefined for any other id. */
+  child(threadId: string): ChildThread | undefined;
+};
+
+/**
+ * What the composition hands a program's addition as the session opens (`SessionAddition.open`):
+ * the session's thread and project, the model its thread opened on, and the services it may act
+ * through.
+ */
+export type OpenedThread = {
+  readonly sessionId: string;
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly modelSelection: ModelSelection;
+  readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
+  readonly providers: ProviderRegistry.ProviderRegistry['Service'];
+  readonly commandOutput: CommandOutputHub.CommandOutputHub['Service'];
+};
+
+/**
+ * What a program adds to a session as it opens it (`ThreadRuntime.openWith`): the session host's
+ * agent run, say. The core knows only its shape: the mode its thread opens in, the MCP sessions
+ * its provider sessions get, and what it opens once the thread exists, whose threads are the
+ * session's children.
+ */
+export type SessionAddition<A extends ChildThreads | null> = {
+  /** The mode the session's thread opens in, in place of the runtime's (`HOST_RUNTIME_MODE`). */
+  readonly runtimeMode?: RuntimeMode;
+  /**
+   * t3's MCP credentials and provider MCP sessions for the session's provider sessions, in place
+   * of the stand-in that gives none (`standIns.ts` `layerMcp`).
+   */
+  readonly mcp?: OrchestrationOptions['mcp'];
+  /** Opens it in the session's scope, once the thread is created and followed. */
+  readonly open: (
+    thread: OpenedThread,
+  ) => Effect.Effect<A, Orchestrator.OrchestratorV2Error, Scope.Scope>;
+};
+
+/** A session opened with an addition: its handle, and what the addition opened. */
+export type OpenedSession<A extends ChildThreads | null> = {
+  readonly handle: ThreadHandle;
+  readonly added: A;
+};
+
+/** `open`'s addition: nothing, so the session has no children. */
+const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
+
+/** What a client may read of a thread: the session's own, or one of its children. */
 export type ReadableThread = Pick<
   ThreadHandle,
   'snapshot' | 'snapshotSequence' | 'events' | 'commandOutput'
 >;
 
 /**
- * The thread a client may read by `threadId`: the session's own (`sessionId`), or, for an agent
- * run, one of its dispatched agents, read-only (no command reaches one from a client); undefined
+ * The thread a client may read by `threadId`: the session's own (`sessionId`), or one of its
+ * children (`ThreadHandle.children`), read-only (no command reaches one from a client); undefined
  * for any other id.
  */
 export function readableThread(
   handle: Pick<ThreadHandle, 'snapshot' | 'snapshotSequence' | 'events' | 'commandOutput'> & {
-    readonly agentRun?: AgentRunSession | null;
+    readonly children?: ChildThreads | null;
   },
   sessionId: string,
   threadId: string,
 ): ReadableThread | undefined {
   if (threadId === sessionId) return handle;
-  const child = handle.agentRun?.child(threadId);
+  const child = handle.children?.child(threadId);
   if (child === undefined) return undefined;
   return {
     snapshot: child.snapshot,
@@ -192,7 +261,7 @@ export type ThreadShellView = {
   readonly thread: Effect.Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>;
   /**
    * The stored events of every thread the shell lists, after `afterSequence`: the session's
-   * (`ThreadHandle.events`), and for an agent run its dispatched agents' too.
+   * (`ThreadHandle.events`), and its children's too (`ThreadHandle.children`).
    */
   events(afterSequence: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /** A listed thread's row now, `null` for a thread the shell does not list. */
@@ -262,32 +331,28 @@ export interface ThreadRuntimeTestSeam {
    * `streamStoredEvents` had ended (`ThreadHandle.ended`).
    */
   readonly endEventsAfter?: number;
-  /**
-   * `false` keeps the MCP stand-in for an agent run, as for any other session: a recorded fixture
-   * holds no MCP server in its first frame, so a replay of an agent run must start without one.
-   */
-  readonly agentRunMcp?: boolean;
 }
 
 /**
  * Every thread opens in t3's mode that asks before a command runs or a file is written. t3's own
- * default (`DEFAULT_RUNTIME_MODE`) is `full-access`, which asks nothing; the host never uses it.
+ * default (`DEFAULT_RUNTIME_MODE`) is `full-access`, which asks nothing; the host never uses it
+ * but where a program's addition asks for it (`SessionAddition.runtimeMode`: the session host's
+ * agent runs, which run only in a sandbox).
  */
 export const HOST_RUNTIME_MODE: RuntimeMode = 'approval-required';
-
-/**
- * The one exception: an agent run's threads (`SessionSpec.agentRun`), which nobody watches or
- * approves, open in `full-access`. It runs only in a sandbox, which is its boundary (`bin.ts`
- * refuses `--agent-run` with `--dev`).
- */
-export const AGENT_RUN_RUNTIME_MODE: RuntimeMode = 'full-access';
 
 export class ThreadRuntime extends Context.Service<
   ThreadRuntime,
   {
+    /** Opens a session: its orchestration, its project and its thread, in the caller's scope. */
     readonly open: (
       spec: SessionSpec,
     ) => Effect.Effect<ThreadHandle, ThreadRuntimeError, Scope.Scope>;
+    /** `open`, with what a program adds to the session (`SessionAddition`). */
+    readonly openWith: <A extends ChildThreads>(
+      spec: SessionSpec,
+      addition: SessionAddition<A>,
+    ) => Effect.Effect<OpenedSession<A>, ThreadRuntimeError, Scope.Scope>;
   }
 >()('@consola/host/runtime/threadRuntime') {}
 
@@ -303,231 +368,236 @@ const make = (
   runtimeMode: RuntimeMode,
   orchestration: typeof layerOrchestration,
   endEventsAfter?: number,
-  agentRunMcp = true,
-) =>
-  Layer.succeed(
+) => {
+  const openSession = Effect.fn('ThreadRuntime.openWith')(function* <A extends ChildThreads | null>(
+    spec: SessionSpec,
+    addition: SessionAddition<A>,
+  ) {
+    const sessionId = spec.sessionId;
+    const threadId = ThreadId.make(sessionId);
+    const failed = (operation: ThreadRuntimeError['operation']) => (cause: unknown) =>
+      new ThreadRuntimeError({ sessionId, operation, cause });
+    const toStderr = Effect.provideService(Logger.LogToStderr, true);
+
+    // What the addition gives the provider sessions (an agent run's `/mcp`); else none.
+    const mcp = addition.mcp;
+    const context = yield* Layer.build(
+      orchestration({
+        stateDir: options.stateDir,
+        harness: spec.harness,
+        ...(mcp === undefined ? {} : { mcp }),
+      }),
+    ).pipe(Effect.mapError(failed('open')), toStderr);
+    yield* startOrchestration.pipe(
+      Effect.provideContext(context),
+      Effect.mapError(failed('open')),
+      toStderr,
+    );
+    const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+    const projects = Context.get(context, ProjectService.ProjectService);
+    const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
+    const settings = Context.get(context, ServerSettings.ServerSettingsService);
+    const config = Context.get(context, ServerConfig.ServerConfig);
+
+    // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
+    // thread runs on. The session's provider is the only one hydrated, so titles go there:
+    // a selection already on the session's instance (the state folder's own) is kept.
+    const titles = titleModelSelection(spec);
+    const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
+    if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
+      yield* settings
+        .updateSettings({ textGenerationModelSelection: titles })
+        .pipe(Effect.mapError(failed('open')), toStderr);
+    }
+
+    const projectId = ProjectId.make(`project:${sessionId}`);
+    yield* projects
+      .create({
+        commandId: CommandId.make(`command:${sessionId}:project.create`),
+        projectId,
+        title: basename(spec.cwd) || spec.cwd,
+        workspaceRoot: spec.cwd,
+      })
+      .pipe(Effect.mapError(failed('open')), toStderr);
+    const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
+    yield* orchestrator
+      .dispatch({
+        type: 'thread.create',
+        createdBy: 'user',
+        creationSource: 'web',
+        commandId: CommandId.make(`command:${sessionId}:thread.create`),
+        threadId,
+        projectId,
+        title: 'New thread',
+        modelSelection,
+        runtimeMode: addition.runtimeMode ?? runtimeMode,
+        interactionMode: 'default',
+        branch: null,
+        worktreePath: null,
+      })
+      .pipe(Effect.mapError(failed('open')), toStderr);
+
+    let current = yield* orchestrator
+      .getThreadSnapshot(threadId)
+      .pipe(Effect.mapError(failed('open')));
+    let lastActivity = yield* Clock.currentTimeMillis;
+    const projections = yield* SubscriptionRef.make(current.projection);
+    const reading = yield* Semaphore.make(1);
+    // Reads the projection again; a slower read never replaces a newer one.
+    const refresh = reading.withPermits(1)(
+      Effect.gen(function* () {
+        const next = yield* orchestrator.getThreadSnapshot(threadId);
+        if (next.snapshotSequence >= current.snapshotSequence) {
+          current = next;
+          yield* SubscriptionRef.set(projections, next.projection);
+        }
+        lastActivity = yield* Clock.currentTimeMillis;
+      }),
+    );
+
+    // Every stored event refreshes the snapshot, so a request waits there with no one
+    // watching. `streamStoredEvents` is the unbounded subscription t3 gives its workers: it
+    // ends only with the orchestration, so its end, or its failure, ends the session
+    // (`ended`). Its interruption, as the scope closes, is the session's own stop, and quiet.
+    const streamEnded = yield* Deferred.make<never, ThreadStreamEnded>();
+    const storedEvents =
+      endEventsAfter === undefined
+        ? orchestrator.streamStoredEvents
+        : orchestrator.streamStoredEvents.pipe(Stream.take(endEventsAfter));
+    yield* storedEvents.pipe(
+      Stream.filter((stored) => stored.sequence > current.snapshotSequence),
+      Stream.runForEachArray(() =>
+        refresh.pipe(
+          Effect.catchCause((cause) => Effect.logError('Session snapshot refresh failed.', cause)),
+        ),
+      ),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) => Effect.logError('Session event stream failed.', cause),
+      ),
+      Effect.andThen(Deferred.fail(streamEnded, new ThreadStreamEnded({ sessionId }))),
+      toStderr,
+      Effect.forkScoped,
+    );
+
+    // What the program adds, opened once the thread is created and followed: its threads are
+    // the session's children.
+    const added = yield* addition
+      .open({
+        sessionId,
+        threadId,
+        projectId,
+        modelSelection,
+        orchestrator,
+        providers: Context.get(context, ProviderRegistry.ProviderRegistry),
+        commandOutput,
+      })
+      .pipe(Effect.mapError(failed('open')), toStderr);
+    const children: ChildThreads | null = added;
+
+    const threadEvents = (afterSequence?: number) =>
+      orchestrator
+        .streamStoredEventsFrom({
+          threadId,
+          ...(afterSequence === undefined ? {} : { afterSequence }),
+        })
+        .pipe(Stream.mapError(failed('events')));
+    const threadShell = orchestrator
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(failed('read its shell')));
+    const shell: ThreadShellView = {
+      snapshot: Effect.gen(function* () {
+        const snapshotSequence = current.snapshotSequence;
+        const thread = yield* threadShell;
+        const project = yield* projects
+          .getShell(projectId)
+          .pipe(Effect.mapError(failed('read its shell')));
+        // The session's children follow its thread, read-only (`rpcServer.ts`).
+        const childRows: OrchestrationV2ThreadShell[] = [];
+        for (const child of children?.children() ?? []) {
+          const row = yield* child.shellRow.pipe(Effect.mapError(failed('read its shell')));
+          if (row !== null && row.archivedAt === null) childRows.push(row);
+        }
+        const snapshot: OrchestrationV2ShellSnapshot = {
+          schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+          snapshotSequence,
+          projects: Option.toArray(project),
+          threads: [
+            ...(thread === null || thread.archivedAt !== null ? [] : [thread]),
+            ...childRows,
+          ],
+          archivedThreads: [],
+        };
+        return snapshot;
+      }),
+      thread: threadShell,
+      events: (afterSequence) =>
+        children === null
+          ? threadEvents(afterSequence)
+          : orchestrator.streamStoredEventsFrom({ afterSequence }).pipe(
+              Stream.filter(
+                (stored) =>
+                  stored.event.threadId === threadId ||
+                  children.child(stored.event.threadId) !== undefined,
+              ),
+              Stream.mapError(failed('events')),
+            ),
+      row: (id) => {
+        if (id === threadId) return threadShell;
+        const child = children?.child(id);
+        return child === undefined
+          ? Effect.succeed(null)
+          : child.shellRow.pipe(Effect.mapError(failed('read its shell')));
+      },
+    };
+
+    const handle: ThreadHandle = {
+      snapshot: () => current.projection,
+      snapshotSequence: () => current.snapshotSequence,
+      snapshots: () => SubscriptionRef.changes(projections),
+      events: threadEvents,
+      dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
+        if (decideCommand(command.type) === 'not-offered') {
+          return yield* new NotOfferedError({ commandType: command.type });
+        }
+        if (claimsHostId(command)) {
+          return yield* new HostIdRefused({ commandType: command.type });
+        }
+        const result = yield* orchestrator
+          .dispatch(command)
+          .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
+        return { sequence: result.sequence };
+      }),
+      commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+      mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
+      server: {
+        providers: Context.get(context, ProviderRegistry.ProviderRegistry),
+        settings: settings.getSettings,
+        settingsChanges: settings.subscribeChanges,
+        cwd: spec.cwd,
+        keybindingsConfigPath: config.keybindingsConfigPath,
+        logsDir: config.logsDir,
+      },
+      shell,
+      lastActivityMs: () => lastActivity,
+      ended: Deferred.await(streamEnded),
+      children,
+    };
+    const opened: OpenedSession<A> = { handle, added };
+    return opened;
+  });
+
+  return Layer.succeed(
     ThreadRuntime,
     ThreadRuntime.of({
-      open: Effect.fn('ThreadRuntime.open')(function* (spec: SessionSpec) {
-        const sessionId = spec.sessionId;
-        const threadId = ThreadId.make(sessionId);
-        const failed = (operation: ThreadRuntimeError['operation']) => (cause: unknown) =>
-          new ThreadRuntimeError({ sessionId, operation, cause });
-        const toStderr = Effect.provideService(Logger.LogToStderr, true);
-
-        // An agent run's provider sessions get the host's `/mcp` server; every other keeps none.
-        const mcp = spec.agentRun !== undefined && agentRunMcp ? yield* makeAgentRunMcp : undefined;
-        const context = yield* Layer.build(
-          orchestration({
-            stateDir: options.stateDir,
-            harness: spec.harness,
-            ...(mcp === undefined ? {} : { mcp: mcp.layer }),
-          }),
-        ).pipe(Effect.mapError(failed('open')), toStderr);
-        yield* startOrchestration.pipe(
-          Effect.provideContext(context),
-          Effect.mapError(failed('open')),
-          toStderr,
-        );
-        const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
-        const projects = Context.get(context, ProjectService.ProjectService);
-        const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
-        const settings = Context.get(context, ServerSettings.ServerSettingsService);
-        const config = Context.get(context, ServerConfig.ServerConfig);
-
-        // t3 titles a thread with `textGenerationModelSelection`, Codex by default, whatever the
-        // thread runs on. The session's provider is the only one hydrated, so titles go there:
-        // a selection already on the session's instance (the state folder's own) is kept.
-        const titles = titleModelSelection(spec);
-        const settingsNow = yield* settings.getSettings.pipe(Effect.mapError(failed('open')));
-        if (settingsNow.textGenerationModelSelection.instanceId !== titles.instanceId) {
-          yield* settings
-            .updateSettings({ textGenerationModelSelection: titles })
-            .pipe(Effect.mapError(failed('open')), toStderr);
-        }
-
-        const projectId = ProjectId.make(`project:${sessionId}`);
-        yield* projects
-          .create({
-            commandId: CommandId.make(`command:${sessionId}:project.create`),
-            projectId,
-            title: basename(spec.cwd) || spec.cwd,
-            workspaceRoot: spec.cwd,
-          })
-          .pipe(Effect.mapError(failed('open')), toStderr);
-        yield* orchestrator
-          .dispatch({
-            type: 'thread.create',
-            createdBy: 'user',
-            creationSource: 'web',
-            commandId: CommandId.make(`command:${sessionId}:thread.create`),
-            threadId,
-            projectId,
-            title: 'New thread',
-            modelSelection: spec.modelSelection ?? defaultModelSelection(spec.harness),
-            runtimeMode: spec.agentRun === undefined ? runtimeMode : AGENT_RUN_RUNTIME_MODE,
-            interactionMode: 'default',
-            branch: null,
-            worktreePath: null,
-          })
-          .pipe(Effect.mapError(failed('open')), toStderr);
-
-        let current = yield* orchestrator
-          .getThreadSnapshot(threadId)
-          .pipe(Effect.mapError(failed('open')));
-        let lastActivity = yield* Clock.currentTimeMillis;
-        const projections = yield* SubscriptionRef.make(current.projection);
-        const reading = yield* Semaphore.make(1);
-        // Reads the projection again; a slower read never replaces a newer one.
-        const refresh = reading.withPermits(1)(
-          Effect.gen(function* () {
-            const next = yield* orchestrator.getThreadSnapshot(threadId);
-            if (next.snapshotSequence >= current.snapshotSequence) {
-              current = next;
-              yield* SubscriptionRef.set(projections, next.projection);
-            }
-            lastActivity = yield* Clock.currentTimeMillis;
-          }),
-        );
-
-        // Every stored event refreshes the snapshot, so a request waits there with no one
-        // watching. `streamStoredEvents` is the unbounded subscription t3 gives its workers: it
-        // ends only with the orchestration, so its end, or its failure, ends the session
-        // (`ended`). Its interruption, as the scope closes, is the session's own stop, and quiet.
-        const streamEnded = yield* Deferred.make<never, ThreadStreamEnded>();
-        const storedEvents =
-          endEventsAfter === undefined
-            ? orchestrator.streamStoredEvents
-            : orchestrator.streamStoredEvents.pipe(Stream.take(endEventsAfter));
-        yield* storedEvents.pipe(
-          Stream.filter((stored) => stored.sequence > current.snapshotSequence),
-          Stream.runForEachArray(() =>
-            refresh.pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError('Session snapshot refresh failed.', cause),
-              ),
-            ),
-          ),
-          Effect.catchCauseIf(
-            (cause) => !Cause.hasInterruptsOnly(cause),
-            (cause) => Effect.logError('Session event stream failed.', cause),
-          ),
-          Effect.andThen(Deferred.fail(streamEnded, new ThreadStreamEnded({ sessionId }))),
-          toStderr,
-          Effect.forkScoped,
-        );
-
-        const agentRun: AgentRunSession | null =
-          spec.agentRun === undefined
-            ? null
-            : {
-                ...(yield* openAgentRun({
-                  sessionId,
-                  threadId,
-                  projectId,
-                  run: spec.agentRun,
-                  defaultModel: spec.modelSelection ?? defaultModelSelection(spec.harness),
-                  orchestrator,
-                  providers: Context.get(context, ProviderRegistry.ProviderRegistry),
-                  commandOutput,
-                }).pipe(Effect.mapError(failed('open')), toStderr)),
-                // With the MCP stand-in (a replay's), no credential is ever issued or found.
-                setPort: mcp?.setPort ?? (() => Effect.void),
-                threadForToken: mcp?.threadForToken ?? (() => null),
-              };
-
-        const threadEvents = (afterSequence?: number) =>
-          orchestrator
-            .streamStoredEventsFrom({
-              threadId,
-              ...(afterSequence === undefined ? {} : { afterSequence }),
-            })
-            .pipe(Stream.mapError(failed('events')));
-        const threadShell = orchestrator
-          .getThreadShell(threadId)
-          .pipe(Effect.mapError(failed('read its shell')));
-        const shell: ThreadShellView = {
-          snapshot: Effect.gen(function* () {
-            const snapshotSequence = current.snapshotSequence;
-            const thread = yield* threadShell;
-            const project = yield* projects
-              .getShell(projectId)
-              .pipe(Effect.mapError(failed('read its shell')));
-            // An agent run's dispatched agents follow its thread, read-only (`rpcServer.ts`).
-            const childRows: OrchestrationV2ThreadShell[] = [];
-            for (const child of agentRun?.children() ?? []) {
-              const row = yield* child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-              if (row !== null && row.archivedAt === null) childRows.push(row);
-            }
-            const snapshot: OrchestrationV2ShellSnapshot = {
-              schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-              snapshotSequence,
-              projects: Option.toArray(project),
-              threads: [
-                ...(thread === null || thread.archivedAt !== null ? [] : [thread]),
-                ...childRows,
-              ],
-              archivedThreads: [],
-            };
-            return snapshot;
-          }),
-          thread: threadShell,
-          events: (afterSequence) =>
-            agentRun === null
-              ? threadEvents(afterSequence)
-              : orchestrator.streamStoredEventsFrom({ afterSequence }).pipe(
-                  Stream.filter(
-                    (stored) =>
-                      stored.event.threadId === threadId ||
-                      agentRun.child(stored.event.threadId) !== undefined,
-                  ),
-                  Stream.mapError(failed('events')),
-                ),
-          row: (id) => {
-            if (id === threadId) return threadShell;
-            const child = agentRun?.child(id);
-            return child === undefined
-              ? Effect.succeed(null)
-              : child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-          },
-        };
-
-        const handle: ThreadHandle = {
-          snapshot: () => current.projection,
-          snapshotSequence: () => current.snapshotSequence,
-          snapshots: () => SubscriptionRef.changes(projections),
-          events: threadEvents,
-          dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
-            if (decideCommand(command.type) === 'not-offered') {
-              return yield* new NotOfferedError({ commandType: command.type });
-            }
-            if (claimsHostId(command)) {
-              return yield* new HostIdRefused({ commandType: command.type });
-            }
-            const result = yield* orchestrator
-              .dispatch(command)
-              .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
-            return { sequence: result.sequence };
-          }),
-          commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
-          mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
-          server: {
-            providers: Context.get(context, ProviderRegistry.ProviderRegistry),
-            settings: settings.getSettings,
-            settingsChanges: settings.subscribeChanges,
-            cwd: spec.cwd,
-            keybindingsConfigPath: config.keybindingsConfigPath,
-            logsDir: config.logsDir,
-          },
-          shell,
-          lastActivityMs: () => lastActivity,
-          ended: Deferred.await(streamEnded),
-          agentRun,
-        };
+      open: Effect.fn('ThreadRuntime.open')(function* (spec) {
+        const { handle } = yield* openSession(spec, NOTHING_ADDED);
         return handle;
       }),
+      openWith: openSession,
     }),
   );
+};
 
 /**
  * The host's thread runtime: each session on its harness's guarded driver alone, every thread in
@@ -556,5 +626,4 @@ export const layerForTests = (
         seam.drivers ?? [hostDriverFor(orchestrationOptions.harness)],
       ),
     seam.endEventsAfter,
-    seam.agentRunMcp ?? true,
   );

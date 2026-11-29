@@ -8,7 +8,7 @@ import {
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   WS_METHODS,
   WsRpcGroup,
-} from '@t3tools/contracts';
+} from '@consola/orchestration/serverWire.ts';
 import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
@@ -28,7 +28,7 @@ import type {
   ServerAuthDescriptor,
   ServerConfig,
   ServerConfigStreamEvent,
-} from '@t3tools/contracts';
+} from '@consola/orchestration/serverWire.ts';
 import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,
@@ -81,18 +81,11 @@ import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
-import { isLoopback } from '../core/bind.ts';
-import type { PassLifetime } from '../core/pass.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
-import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
 import { serveHostHttp } from './hostHttp.ts';
-import { MCP_PATH, serveMcp } from './mcpHttp.ts';
+import type { HostHttp } from './hostHttp.ts';
 import { subscribeHostShell } from './hostShell.ts';
-import { parsePassKey, verifyPassWith } from './passVerifier.ts';
-import type { PassKey, PassKeyInvalid } from './passVerifier.ts';
-import { makeSocketTickets } from './socketTickets.ts';
-import type { SocketTickets } from './socketTickets.ts';
 
 /**
  * The methods of t3's `WsRpcGroup` this host serves; it answers every other with
@@ -162,8 +155,56 @@ export class HostListenError extends Schema.TaggedError<HostListenError>()('Host
 /** A listening host: its port, and how many clients it serves now. */
 export interface HostListening {
   readonly port: number;
-  /** The RPC connections open now: each socket whose pass was let in, until it closes. */
+  /** The RPC connections open now: each socket `HostAccess` let in, until it closes. */
   readonly connectedClients: () => number;
+}
+
+/** Whether a socket may open (`HostAccess.admitSocket`), and until when. */
+export type SocketAdmission =
+  | {
+      readonly admitted: true;
+      /**
+       * When the socket is closed (`4401`), in epoch seconds, and the reason it is closed with:
+       * the end of the credential that let it in. `null` keeps it open until it closes.
+       */
+      readonly until: { readonly atSeconds: number; readonly reason: string } | null;
+    }
+  | {
+      readonly admitted: false;
+      /** Why: the socket is upgraded and closed with `4401` and this reason. */
+      readonly reason: string;
+    };
+
+/**
+ * Who the host lets in, which its program decides (the session host's: a pass, then a one-time
+ * ticket for the socket, `session/adapters/sessionServer.ts`). The core serves t3's calls with it
+ * and keeps no credential of its own.
+ */
+export interface HostAccess {
+  /** t3's auth descriptor, which its client reads in the config and the session route. */
+  readonly auth: ServerAuthDescriptor;
+  /** Verifies the bearer credential of t3's calls before the socket (`hostHttp.ts`). */
+  readonly verify: HostHttp['verify'];
+  /** A ticket for the socket, for a credential just verified (`hostHttp.ts`). */
+  readonly issueTicket: HostHttp['issueTicket'];
+  /** Whether the socket a request opens may open, by its URL (where t3's client puts a ticket). */
+  readonly admitSocket: (url: URL) => Effect.Effect<SocketAdmission>;
+  /**
+   * The query parameters a credential may travel in, which the server redacts wherever it shows a
+   * URL (`hostRedactedUrlParams`).
+   */
+  readonly redactedUrlParams: readonly string[];
+  /**
+   * The program's own routes, answered before the core's, before anything else is looked at;
+   * `null` for a path that is none of them.
+   */
+  readonly route?: (
+    url: URL,
+  ) => Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    never,
+    HttpServerRequest.HttpServerRequest
+  > | null;
 }
 
 export interface HostServerOptions {
@@ -171,54 +212,37 @@ export interface HostServerOptions {
   readonly port: number;
   /** The address to bind. The caller chooses it; this server adds no default. */
   readonly host: string;
-  /** The one session this host serves: a pass must name it, and it is the thread's id. */
+  /** The one session this host serves: its thread's id, and its environment's. */
   readonly sessionId: string;
-  /** The cell's Ed25519 public key, as an SPKI PEM, that every pass is signed by. */
-  readonly publicKeyPem: string;
-  /**
-   * A `--dev` host (`bin.ts`): its key pair is its own, and it takes the long pass it signed with
-   * it (`PassLifetime` `dev`). Only on loopback: `listenHost` refuses one bound anywhere else.
-   */
-  readonly dev?: boolean;
+  /** The host as a t3 environment (`hostEnvironment`), which anyone who reaches the port reads. */
+  readonly environment: ExecutionEnvironmentDescriptor;
+  /** Who it lets in (`HostAccess`). */
+  readonly access: HostAccess;
   readonly runtime: ThreadHandle;
 }
 
 /** The path t3's client connects to (`connection/resolver.ts`, t3's `ws.ts` route). */
 const WS_PATH = '/ws';
 /**
- * Where a client might put a pass. The socket takes none (a ticket alone opens it), but the name
- * is redacted wherever the server shows a URL, so a client that sends one leaves it in no log.
- */
-const PASS_QUERY_PARAM = 'pass';
-/**
- * Where t3's client puts the ticket it was issued (`authorization/remote.ts`
- * `resolveRemoteWebSocketConnectionUrl`): one of the host's own (`socketTickets.ts`).
- */
-const WS_TICKET_QUERY_PARAM = 'wsTicket';
-/**
  * The query parameters Effect redacts wherever it shows a URL the server is handling (a request's
- * inspection, a logger's or a tracer's URL): Effect's own list, which a custom list replaces, a
- * pass and the ticket.
+ * inspection, a logger's or a tracer's URL): Effect's own list, which a custom list replaces, and
+ * the ones a credential may travel in (`HostAccess.redactedUrlParams`).
  */
-export const HOST_REDACTED_URL_PARAMS: ReadonlyArray<string | RegExp> = [
+export const hostRedactedUrlParams = (
+  credentialParams: readonly string[],
+): ReadonlyArray<string | RegExp> => [
   ...UrlParams.CurrentRedactedNames.defaultValue(),
-  PASS_QUERY_PARAM,
-  WS_TICKET_QUERY_PARAM,
+  ...credentialParams,
 ];
 /**
- * t3's `ws.ts` `WS_RPC_SERVER_OPTIONS` (`ws.ts:3829-3833`, reproduced: ws.ts is not lifted): a
- * defect ends its request only, not every request on the socket.
+ * t3's `WS_RPC_SERVER_OPTIONS`, as its `ws.ts` set it: a defect ends its request only, not every
+ * request on the socket.
  */
 const WS_RPC_SERVER_OPTIONS = { disableTracing: true, disableFatalDefects: true } as const;
-/** t3's `PROVIDER_STATUS_DEBOUNCE_MS` (`ws.ts:732`): changes that arrive together are sent once. */
+/** t3's `PROVIDER_STATUS_DEBOUNCE_MS` (its `ws.ts`): changes that arrive together are sent once. */
 const PROVIDER_STATUS_DEBOUNCE = Duration.millis(200);
 /** How long a refused socket is given to answer its close frame. */
 const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
-
-/** Why a socket is refused: no ticket, or one the host did not issue, used, or expired. */
-const TICKET_REFUSED_REASON = 'A valid socket ticket is required.';
-/** Why a connection the pass let in is closed (`4401`) at the pass's `exp`. */
-const PASS_EXPIRED_REASON = 'The session pass has expired.';
 
 /**
  * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
@@ -228,18 +252,6 @@ export const T3_SERVER_VERSION = '0.1.13';
 
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
-
-/**
- * The host is no t3 auth server: a connection is let in by its pass, and that is the only session
- * it holds. t3's client needs a descriptor; `sessionCookieName` is t3's name, and the host sets no
- * cookie.
- */
-const HOST_AUTH: ServerAuthDescriptor = {
-  policy: 'remote-reachable',
-  bootstrapMethods: [],
-  sessionMethods: ['bearer-access-token'],
-  sessionCookieName: 't3_session',
-};
 
 type WsRpc = RpcGroup.Rpcs<typeof WsRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -265,7 +277,7 @@ const notOffered = (rpc: WsRpc) => {
     : () => Effect.die(refusal);
 };
 
-/** t3's `readSettingsClient` (`ws.ts:821-827`, reproduced): the client's settings capabilities. */
+/** The client's settings capabilities, read from its socket's URL as t3's `ws.ts` read them. */
 const readSettingsClient = (url: URL): SettingsClient => {
   const capabilities = url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(',') ?? [];
   return {
@@ -302,15 +314,18 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends: what it does not serve, t3's UI does not offer.
  *
- * Anyone who reaches the port reads it, before any pass (`/.well-known/t3/environment`), so a host
- * bound past loopback (a sandbox's, its port public) names no operating system, architecture or
- * version to scan for: `unknown`, `other` and `GENERIC_SERVER_VERSION`. On loopback, or as a
- * `--dev` host, it names its own. The config a pass holder reads carries the same environment.
+ * Anyone who reaches the port reads it, before any credential (`/.well-known/t3/environment`), so
+ * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
+ * port public) names no operating system, architecture or version to scan for: `unknown`, `other`
+ * and `GENERIC_SERVER_VERSION`. One that does names its own. The config a client it let in reads
+ * carries the same environment.
  */
-export const hostEnvironment = (
-  options: Pick<HostServerOptions, 'sessionId' | 'host' | 'dev'>,
-): ExecutionEnvironmentDescriptor => {
-  const named = options.dev === true || isLoopback(options.host);
+export const hostEnvironment = (options: {
+  readonly sessionId: string;
+  /** Whether it names this machine's platform and t3's server version (on loopback, say). */
+  readonly namesMachine: boolean;
+}): ExecutionEnvironmentDescriptor => {
+  const named = options.namesMachine;
   return {
     environmentId: EnvironmentId.make(options.sessionId),
     label: 'Consola host',
@@ -322,15 +337,15 @@ export const hostEnvironment = (
 };
 
 /**
- * t3's `withoutWorkspaceSnapshots` (`ws.ts:497-515`), less its on-demand machine-catalog branches:
- * for a client that fetches each folder's snapshot itself.
+ * Providers without their workspace snapshots, for a client that fetches each folder's snapshot
+ * itself (t3's `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches).
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
 
 /**
- * t3's `withProviderStatusDeltas` (`ws.ts:517-538`, reproduced): provider changes as deltas from
- * the list this client last received.
+ * Provider changes as deltas from the list this client last received, as t3's `ws.ts` sends them
+ * (`withProviderStatusDeltas`).
  */
 export const withProviderStatusDeltas =
   (sent: readonly ServerProvider[]) =>
@@ -368,7 +383,7 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
       const { runtime, sessionId } = options;
       const threadId = ThreadId.make(sessionId);
       const { server } = runtime;
-      const environment = hostEnvironment(options);
+      const { environment } = options;
 
       const loadServerConfig = Effect.fn('host.loadServerConfig')(function* (
         workspaceSnapshotsOnDemand: boolean,
@@ -381,7 +396,7 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
         );
         const config: ServerConfig = {
           environment,
-          auth: HOST_AUTH,
+          auth: options.access.auth,
           cwd: server.cwd,
           keybindingsConfigPath: server.keybindingsConfigPath,
           keybindings: [],
@@ -720,12 +735,12 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
     }),
   );
 
-/** The pass already let the connection in: every method's scope check passes. */
+/** The program's access already let the connection in: every method's scope check passes. */
 const layerAuthorization = Layer.succeed(RpcScopeAuthorization)((effect) => effect);
 
 /**
- * t3's `hasCompatibleOrchestrationProtocol` (`ws.ts:814-819`, reproduced): the client must speak
- * the orchestration protocol this server does. Its 426 answer is t3's (`ws.ts:3858-3865`).
+ * Whether the client speaks the orchestration protocol this server does, as t3's `ws.ts` asks
+ * (`hasCompatibleOrchestrationProtocol`); a client that does not gets t3's `426` answer.
  */
 const hasCompatibleOrchestrationProtocol = (url: URL) =>
   url.searchParams.get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
@@ -736,13 +751,13 @@ const hasCompatibleOrchestrationProtocol = (url: URL) =>
  * (it sees no HTTP status); anything else gets a `401`.
  */
 const refuseConnection = Effect.fn('host.refuseConnection')(
-  function* () {
+  function* (reason: string) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const upgraded = yield* Effect.exit(request.upgrade);
     if (Exit.isFailure(upgraded)) return HttpServerResponse.empty({ status: 401 });
     const reader = yield* upgraded.value.reader;
     const writer = yield* upgraded.value.writer;
-    yield* writer.write(new Socket.CloseEvent(4401, TICKET_REFUSED_REASON));
+    yield* writer.write(new Socket.CloseEvent(4401, reason));
     // The close handshake ends when the client's close frame ends the reader.
     yield* Effect.forever(reader.pull).pipe(
       Effect.ignore,
@@ -755,14 +770,15 @@ const refuseConnection = Effect.fn('host.refuseConnection')(
 );
 
 /**
- * One connection's RPC server, as t3's `ws.ts` runs one per socket. The pass that let it in
- * bounds it: at the pass's `exp` (`expiresAtSeconds`) the socket is closed with `4401`, as a
- * connection with that pass would be refused then; a socket that closes first cancels it.
+ * One connection's RPC server, as t3's `ws.ts` runs one per socket. Its admission bounds it: at
+ * its `until` (the end of the credential that let it in) the socket is closed with `4401` and
+ * its reason, as a connection with that credential would be refused then; a socket that closes
+ * first cancels it.
  */
 const serveRpc = Effect.fn('host.serveRpc')(function* (
   options: HostServerOptions,
   url: URL,
-  expiresAtSeconds: number,
+  until: Extract<SocketAdmission, { admitted: true }>['until'],
 ) {
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
   yield* RpcServer.make(WsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -773,18 +789,20 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
     Effect.forkScoped,
   );
   // A client that asks for frame parts gets large frames split, and every socket carries t3's
-  // heartbeat, as t3's server wraps them (`ws.ts:3974-3988`).
+  // heartbeat, as t3's server wraps them.
   const frameParts = url.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
   const request = yield* HttpServerRequest.HttpServerRequest;
   const upgraded = yield* Deferred.make<Socket.Socket>();
   // Forked in the connection's scope, which closes when its socket does.
-  yield* Effect.gen(function* () {
-    const socket = yield* Deferred.await(upgraded);
-    const nowMs = yield* Clock.currentTimeMillis;
-    yield* Effect.sleep(Duration.millis(Math.max(0, expiresAtSeconds * 1000 - nowMs)));
-    const writer = yield* socket.writer;
-    yield* writer.write(new Socket.CloseEvent(4401, PASS_EXPIRED_REASON));
-  }).pipe(Effect.scoped, Effect.ignore, Effect.forkScoped);
+  if (until !== null) {
+    yield* Effect.gen(function* () {
+      const socket = yield* Deferred.await(upgraded);
+      const nowMs = yield* Clock.currentTimeMillis;
+      yield* Effect.sleep(Duration.millis(Math.max(0, until.atSeconds * 1000 - nowMs)));
+      const writer = yield* socket.writer;
+      yield* writer.write(new Socket.CloseEvent(4401, until.reason));
+    }).pipe(Effect.scoped, Effect.ignore, Effect.forkScoped);
+  }
   return yield* httpEffect.pipe(
     Effect.provideService(
       HttpServerRequest.HttpServerRequest,
@@ -802,63 +820,46 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
 }, Effect.provide(RpcSerialization.layerJson));
 
 /**
- * Every request: `GET /ws` with a ticket the host issued becomes an RPC connection; the ticket is
- * taken before anything else is answered. The calls t3's client makes before the socket (the
- * descriptor, a ticket for its pass, the session) are `hostHttp.ts`'s, where the pass is
- * verified; neither is ever logged.
+ * Every request: the program's own routes first (`HostAccess.route`), then `GET /ws`, which
+ * becomes an RPC connection once `HostAccess.admitSocket` lets it in, before anything else is
+ * answered. The calls t3's client makes before the socket (the descriptor, a ticket for its
+ * credential, the session) and its orchestration reads are `hostHttp.ts`'s, where the credential
+ * is verified; neither is ever logged.
  */
 const app = Effect.fn('host.app')(function* (
   options: HostServerOptions,
-  key: PassKey,
-  tickets: SocketTickets,
   connections: { open: number },
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   // A request line no URL can be made of (`GET http://[ HTTP/1.1`) is the client's error.
   const url = URL.parse(request.url, 'http://consola-host.invalid');
   if (url === null) return HttpServerResponse.empty({ status: 400 });
-  const lifetime: PassLifetime = options.dev === true ? 'dev' : 'cell';
-  const verify = (pass: string) =>
-    Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-      verifyPassWith(pass, key, options.sessionId, Math.floor(nowMs / 1000), lifetime),
-    );
-  // An agent run's tools, for its threads' CLIs alone: a thread's token, never a pass, and no
-  // CORS (`mcpHttp.ts`). Every other session has no `/mcp`: it is the `404` below.
-  const agentRun = options.runtime.agentRun;
-  if (url.pathname === MCP_PATH && agentRun !== null) return yield* serveMcp(agentRun);
-  // A person's follow-up for an agent run's orchestrator, from the cell: a pass, and no CORS
-  // (`followUpHttp.ts`). Every other session has no such path: it is the `404` below.
-  if (url.pathname === FOLLOW_UP_PATH && agentRun !== null) {
-    return yield* serveFollowUp(agentRun, verify, options.sessionId);
-  }
+  const { access } = options;
+  const own = access.route?.(url) ?? null;
+  if (own !== null) return yield* own;
   // Everything but the socket: t3's calls before it, and a CORS-readable `404` for the rest.
   if (url.pathname !== WS_PATH) {
     return yield* serveHostHttp(
       {
-        environment: hostEnvironment(options),
-        auth: HOST_AUTH,
-        verify,
-        issueTicket: (claims) =>
-          Effect.map(Clock.currentTimeMillis, (nowMs) => tickets.issue(claims.exp, nowMs)),
+        environment: options.environment,
+        auth: access.auth,
+        verify: access.verify,
+        issueTicket: access.issueTicket,
         runtime: options.runtime,
       },
       url,
     );
   }
   if (request.method !== 'GET') return HttpServerResponse.empty({ status: 404 });
-  // The socket opens with a ticket alone, used once (`socketTickets.ts`); never with a pass.
-  const redeemed = tickets.redeem(
-    url.searchParams.get(WS_TICKET_QUERY_PARAM) ?? '',
-    yield* Clock.currentTimeMillis,
-  );
-  if (redeemed === null) return yield* refuseConnection();
+  const admission = yield* access.admitSocket(url);
+  if (!admission.admitted) return yield* refuseConnection(admission.reason);
   return yield* hasCompatibleOrchestrationProtocol(url)
     ? // A connection counts from the moment it is let in until its socket closes.
       Effect.acquireUseRelease(
         Effect.sync(() => {
           connections.open += 1;
         }),
-        () => serveRpc(options, url, redeemed.passExpiresAtSeconds),
+        () => serveRpc(options, url, admission.until),
         () =>
           Effect.sync(() => {
             connections.open -= 1;
@@ -877,25 +878,15 @@ const app = Effect.fn('host.app')(function* (
 });
 
 /**
- * Serves one session's thread at `ws://<host>:<port>/ws` in the caller's scope, and answers the
- * port it listens on (the one asked for, or the ephemeral one `0` got) and its count of connected
- * clients. Closing the scope stops the server and its connections. Fails with `PassKeyInvalid`
- * when `publicKeyPem` is not an Ed25519 public key, and with `HostListenError` when it cannot
- * listen.
+ * Serves one session's thread at `ws://<host>:<port>/ws` in the caller's scope, to whoever
+ * `access` lets in, and answers the port it listens on (the one asked for, or the ephemeral one
+ * `0` got) and its count of connected clients. Closing the scope stops the server and its
+ * connections. Fails with `HostListenError` when it cannot listen.
  */
 export const listenHost = (
   options: HostServerOptions,
-): Effect.Effect<HostListening, HostListenError | PassKeyInvalid, Scope.Scope> =>
+): Effect.Effect<HostListening, HostListenError, Scope.Scope> =>
   Effect.gen(function* () {
-    // A dev host's long pass never reaches a public address (`bin.ts` refuses the flags first).
-    if (options.dev === true && !isLoopback(options.host)) {
-      return yield* Effect.die(
-        new Error(`A --dev host listens only on loopback, not on ${options.host}.`),
-      );
-    }
-    // The key is parsed once, before the port is bound: a key that does not parse fails the
-    // start, rather than refusing every pass as it arrives.
-    const key = yield* parsePassKey(options.publicKeyPem);
     const server = yield* NodeHttpServer.make(() => createServer(), {
       port: options.port,
       host: options.host,
@@ -906,14 +897,15 @@ export const listenHost = (
       websocket: { clientTracking: false },
     }).pipe(Effect.mapError((cause) => new HostListenError({ cause })));
     const connections = { open: 0 };
-    const tickets = makeSocketTickets();
-    // No request span: one would record the request's URL, and the socket's ticket travels in
-    // it (`wsTicket`). Every request runs with the ticket, and the pass a client might still put
-    // there (refused), among the redacted query parameters, so nothing that shows a URL shows
-    // either.
-    yield* server.serve(app(options, key, tickets, connections)).pipe(
+    // No request span: one would record the request's URL, and a credential may travel in it (a
+    // socket's ticket). Every request runs with the parameters a credential may travel in among
+    // the redacted query parameters, so nothing that shows a URL shows one.
+    yield* server.serve(app(options, connections)).pipe(
       Effect.provideService(HttpMiddleware.TracerDisabledWhen, () => true),
-      Effect.provideService(UrlParams.CurrentRedactedNames, HOST_REDACTED_URL_PARAMS),
+      Effect.provideService(
+        UrlParams.CurrentRedactedNames,
+        hostRedactedUrlParams(options.access.redactedUrlParams),
+      ),
     );
     const address = server.address;
     const listening: HostListening = {
@@ -922,9 +914,3 @@ export const listenHost = (
     };
     return listening;
   });
-
-/** `listenHost`, serving until the scope closes. */
-export const serveHost = (
-  options: HostServerOptions,
-): Effect.Effect<never, HostListenError | PassKeyInvalid, Scope.Scope> =>
-  listenHost(options).pipe(Effect.andThen(Effect.never));

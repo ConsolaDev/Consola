@@ -2153,6 +2153,11 @@ brackets):
 | 3858-3865 (3704-3711) | the `426` answer to an incompatible protocol | the same body; unchanged |
 | 3974-3988 (3814-3827) | splitting large frames for a client that asks, and t3's heartbeat on every socket | the same wrapping; the heartbeat is new |
 
+Since 42.17 (CON-185) these are plain host code: the host imports nothing of
+this copy and edits its own code freely, so `rpcServer.ts` names them after
+`ws.ts` without its lines, and this table records what they were diffed against
+at the last copy.
+
 The handlers themselves follow these `ws.ts` handlers, written as host glue
 over the helpers above (re-read for the last copy; lines at `c1bc3845`):
 `subscribeOrchestrationV2Thread` (930-1165; a replay after a deletion now
@@ -2192,7 +2197,8 @@ schemas from `@t3tools/contracts` (`ExecutionEnvironmentDescriptor`,
 `AuthWebSocketTicketResult`, `AuthSessionState` with `authScopeResponse`,
 `EnvironmentAuthInvalidError`). Where the host differs: the ticket is the host's
 own, random, in memory and good for one socket once
-(`packages/host/src/adapters/socketTickets.ts`; the host keeps no sessions), a
+(`packages/host/src/session/adapters/socketTickets.ts`; the host keeps no
+sessions), a
 pass for another session is `invalid_credential` (t3's ticket call declares no
 other refusal), and only the `rpc` ticket path is served.
 

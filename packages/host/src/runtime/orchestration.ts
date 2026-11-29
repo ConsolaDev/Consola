@@ -11,9 +11,6 @@ import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEven
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
 import * as OpenCodeRuntime from '@consola/harness-opencode/server/OpenCodeRuntime';
 import * as OpenCodeServerLedger from '@consola/harness-opencode/server/OpenCodeServerLedger';
-import * as OtelEnvironment from '@t3tools/shared/otelEnvironment';
-import { DEFAULT_SIGNAL_EXPORT } from '@t3tools/shared/observability';
-import * as FeatureFlags from '@t3tools/shared/FeatureFlags';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
@@ -58,7 +55,6 @@ import * as PullRequestProviderRegistry from '@consola/orchestration/pullRequest
 import * as PullRequestReadCache from '@consola/orchestration/pullRequest/PullRequestReadCache.ts';
 import * as PullRequestService from '@consola/orchestration/pullRequest/PullRequestService.ts';
 import * as WorkspacePaths from '@consola/orchestration/workspace/WorkspacePaths.ts';
-import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import * as SourceControlBuiltInDrivers from '@consola/orchestration/sourceControl/builtInDrivers.ts';
@@ -86,55 +82,13 @@ export interface OrchestrationOptions {
   /** The session's harness: the one provider the composition hydrates (`hostDriverFor`). */
   readonly harness: SessionSpec['harness'];
   /**
-   * t3's MCP credentials and provider MCP sessions: an agent run's (`agentRunMcp.ts`), which give
-   * each provider session the host's `/mcp` server; absent, the stand-in that gives none
-   * (`standIns.ts` `layerMcp`).
+   * t3's MCP credentials and provider MCP sessions: a program's addition's
+   * (`threadRuntime.ts` `SessionAddition.mcp`: the session host's agent run gives each provider
+   * session the host's `/mcp` server); absent, the stand-in that gives none (`standIns.ts`
+   * `layerMcp`).
    */
   readonly mcp?: typeof HostStandIns.layerMcp;
 }
-
-/** t3's `ServerConfig` for a host: t3's own paths under `stateDir`, and no HTTP server. */
-const layerServerConfig = (stateDir: string) =>
-  Layer.effect(
-    ServerConfig.ServerConfig,
-    Effect.gen(function* () {
-      const paths = yield* ServerConfig.deriveServerPaths(stateDir, undefined, {
-        baseDirIsExplicit: true,
-      });
-      yield* ServerConfig.ensureServerDirectories(paths);
-      return ServerConfig.ServerConfig.of({
-        logLevel: 'Info',
-        traceMinLevel: 'Info',
-        traceTimingEnabled: false,
-        traceBatchWindowMs: 200,
-        traceMaxBytes: 10 * 1024 * 1024,
-        traceMaxFiles: 10,
-        otlpTracesUrl: undefined,
-        otlpMetricsUrl: undefined,
-        otlpLogsUrl: undefined,
-        otlpTracesExport: DEFAULT_SIGNAL_EXPORT,
-        otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
-        otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
-        otelEnvironment: OtelEnvironment.none,
-        mode: 'web',
-        port: 0,
-        host: undefined,
-        cwd: stateDir,
-        baseDir: stateDir,
-        ...paths,
-        staticDir: undefined,
-        devUrl: undefined,
-        devAllowedOrigins: [],
-        noBrowser: true,
-        startupPresentation: 'browser',
-        desktopBootstrapToken: undefined,
-        autoBootstrapProjectFromCwd: false,
-        logWebSocketEvents: false,
-        tailscaleServeEnabled: false,
-        tailscaleServePort: 443,
-      });
-    }),
-  );
 
 /**
  * A Codex instance in t3's managed mode: t3 signs a ChatGPT account in itself, keeps its tokens in
@@ -190,7 +144,6 @@ const layerPullRequestService = PullRequestService.layer.pipe(
   Layer.provide(PullRequestFilesViewed.layer),
   Layer.provide(PullRequestReadCache.layer),
   Layer.provide(layerSourceControlProviderRegistry),
-  Layer.provide(SourceControlRateLimit.layer),
 );
 
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
@@ -238,10 +191,7 @@ const layerServerBase = (stateDir: string) =>
     Layer.provideMerge(ServerSettings.layer.pipe(Layer.provideMerge(ManagedPolicy.layer))),
     Layer.provideMerge(HostStandIns.layerSecretStore),
     Layer.provideMerge(SqlitePersistence.layerMemory),
-    Layer.provideMerge(layerServerConfig(stateDir)),
-    // t3's feature flags, read from the host's environment as t3's server reads them
-    // (`T3CODE_FEATURE_FLAGS`); with none set, every flag is off.
-    Layer.provideMerge(FeatureFlags.layer),
+    Layer.provideMerge(ServerConfig.layerEmbedded(stateDir)),
     // The host process's own environment and home, read when the composition is built, so every
     // t3 service agrees with what a CLI it starts inherits (t3 caches its defaults for good).
     Layer.provideMerge(Layer.sync(HostProcess.Environment, () => process.env)),
