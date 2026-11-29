@@ -198,8 +198,11 @@ to every rule above, with stub servers on loopback and a fake lookup whose
 "public" answers are in documentation ranges that route nowhere: `http` to a
 public host, a name that resolves to `10.0.0.5`, answers that mix a public
 and a private address, the metadata address in each of its spellings, every
-3xx, an answer past its size (declared, streamed, or compressed), loopback
-only with `allowLoopback`, the connection going to the address checked and a
-name that resolves elsewhere later, the timeout before and during the body,
-and errors that quote neither what the server sent nor the address given.
-`config.test.ts` and `boundary.test.ts` hold the rest.
+3xx, an answer past its size (declared, streamed, compressed, and however it
+is read), loopback only with `allowLoopback`, the connection going to the
+address checked and a name that resolves elsewhere later, one lookup per
+connection, only HTTP/1.1 offered (read from the ClientHello), the timeout
+before and during the body, an answer the platform cannot carry, and errors
+that quote neither what the server sent nor the address given. `placeOf` is
+tested on its own, for what is public as well as what is not, with no
+connection. `config.test.ts` and `boundary.test.ts` hold the rest.
