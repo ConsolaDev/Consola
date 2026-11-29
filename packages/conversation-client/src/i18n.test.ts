@@ -36,6 +36,15 @@ describe("msg", () => {
     ).toBe("Delegated 2 tasks");
   });
 
+  it("groups a plural's # and a number argument's digits, as ICU does, and not a simple one", () => {
+    const files = "{count, plural, one {# file} other {# files}}";
+    expect(msg(files, { count: 1234 })).toBe("1,234 files");
+    expect(msg(files, { count: 1 })).toBe("1 file");
+    expect(msg("{tokens, number} tokens", { tokens: 1234567 })).toBe("1,234,567 tokens");
+    expect(msg("{tokens, number} tokens", { tokens: "many" })).toBe("many tokens");
+    expect(msg("Port {port}", { port: 3100 })).toBe("Port 3100");
+  });
+
   it("picks a select's case, or other, and nests plurals inside it", () => {
     const sentence =
       "{tool, select, read {Read {count, plural, one {# file} other {# files}}} other {Used {tool}}}";

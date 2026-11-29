@@ -7,7 +7,9 @@
  * (gt-i18n reaches General Translation's SDK), so `msg` with values formats the sentence at once,
  * as gt-i18n formats an English source: ICU MessageFormat's simple arguments (`{host}`), `plural`
  * (exact `=n` forms, then English's `one` and `other`, `#` for the number) and `select`
- * (`other` when no case matches), nested to any depth, with `'{'` quoting a brace. A sentence
+ * (`other` when no case matches), nested to any depth, with `'{'` quoting a brace. A plural's `#`
+ * and a `{name, number}` argument are written with English digit grouping (`1,234`), as
+ * gt-i18n's ICU formatter writes them; a simple argument is the value as written. A sentence
  * marked with no values stays as written, a template its reader fills in later
  * (`resolve(sentence, values)`, as t3's tool sentences are read). A resolver then formats only
  * what comes with values: `mFallback` hands a formatted sentence back unchanged, so the code that
@@ -35,6 +37,12 @@ export function msg(message: string, values?: MessageValues): string {
 /** The English text of a marked sentence: `msg` already formatted it, unless values come with it. */
 export const mFallback: MFunctionType = (message, values) =>
   values === undefined ? message : msg(message, values);
+
+/** English digit grouping, as ICU writes a plural's `#` and a `number` argument. */
+const NUMBER_FORMAT = new Intl.NumberFormat('en');
+
+const numberText = (value: number): string =>
+  Number.isFinite(value) ? NUMBER_FORMAT.format(value) : String(value);
 
 const valueText = (value: MessageValues[string]): string =>
   value === undefined || value === null ? '' : String(value);
@@ -92,7 +100,11 @@ function formatArgument(body: string, values: MessageValues, pound: number | und
     const chosen = pick(valueText(values[name])) ?? pick('other');
     return chosen === undefined ? '' : formatMessage(chosen, values, pound);
   }
-  // `number`, `date` and the other formatted kinds: the value as written.
+  if (kind === 'number') {
+    const value = values[name];
+    return typeof value === 'number' ? numberText(value) : valueText(value);
+  }
+  // `date` and the other formatted kinds: the value as written.
   return valueText(values[name]);
 }
 
@@ -116,7 +128,7 @@ function formatMessage(message: string, values: MessageValues, pound: number | u
       out += formatArgument(message.slice(index + 1, close), values, pound);
       index = close;
     } else if (char === '#' && pound !== undefined) {
-      out += String(pound);
+      out += numberText(pound);
     } else {
       out += char;
     }
