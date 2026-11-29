@@ -40,3 +40,88 @@ export type UpstreamOpener = (target: UpstreamTarget, signal?: AbortSignal) => P
 
 /** SHA-256 of a text, as 64 lowercase hex digits. An adapter gives it. */
 export type Hasher = (text: string) => string;
+
+/** The time, and a timer: the use cases make neither. */
+export type Clock = {
+  /** The time now, in milliseconds since the epoch. */
+  now(): number;
+  /** Runs `run` once, `ms` from now. The function it returns stops it, if it has not run. */
+  after(ms: number, run: () => void): () => void;
+};
+
+/**
+ * Where the relay says what it did: a session's id, a server's or a tool's name, an outcome, a
+ * count, or an error's name or code. Never a token, a header, an argument or a result, and never
+ * an error's message, which can quote what a server sent.
+ */
+export type Log = (line: string) => void;
+
+/**
+ * What a run's token reaches on one server, as the API answered it (`RelayResolve` in its
+ * contract): the connection's address and the headers that carry its credential, the tools the
+ * run may call there, and until when the answer may be kept.
+ */
+export type RunReach = {
+  sessionId: string;
+  workspaceId: string;
+  factoryId: string;
+  connectionId: string;
+  url: string;
+  headers: Record<string, string>;
+  /** The tools the run may call, worked out by the API: the relay applies no hint itself. */
+  tools: string[];
+  /** The answer's `until`, in milliseconds since the epoch. */
+  untilMs: number;
+};
+
+/**
+ * The API's answer for a run's token on a server: what it reaches; `unknown` (404: a token or a
+ * server the run does not have, or a grant gone); `ended` (410: the run ended); or `unavailable`,
+ * the API did not answer as it should, so nothing is known.
+ */
+export type ResolveAnswer =
+  | { kind: 'resolved'; answer: RunReach }
+  | { kind: 'unknown' }
+  | { kind: 'ended' }
+  | { kind: 'unavailable' };
+
+/** How a call through the relay ended, as the API records it (`RELAY_CALL_OUTCOMES`). */
+export type CallOutcome =
+  | 'ok'
+  | 'tool_error'
+  | 'refused'
+  | 'upstream_unreachable'
+  | 'timeout'
+  | 'too_large';
+
+/**
+ * One call through the relay, as the API records it (`RelayCall`), never its arguments or its
+ * result. `tool` is null for a request that named none (a list, a connect). Its start is a time
+ * here; the API's adapter writes it as ISO 8601 UTC.
+ */
+export type CallReport = {
+  workspaceId: string;
+  sessionId: string;
+  connectionId: string;
+  server: string;
+  tool: string | null;
+  startedAtMs: number;
+  durationMs: number;
+  outcome: CallOutcome;
+  /** Why the relay refused it, a `snake_case` code, when `outcome` is `refused`. */
+  refusal: string | null;
+  responseBytes: number;
+  /** The hash of the tool list the server gave live in that session, when one was read. */
+  liveHash: string | null;
+};
+
+/** What became of a report: recorded; refused as a whole (400, never sent again); or not taken. */
+export type ReportAnswer = 'recorded' | 'refused' | 'unavailable';
+
+/** The API's relay routes (`apps/cloud-api`, "The relay"), asked with `RELAY_SECRET`. */
+export type ResolvePort = {
+  /** What `token` reaches on `server`. Never throws: a failure is `unavailable`. */
+  resolve(token: string, server: string): Promise<ResolveAnswer>;
+  /** Sends the API calls the relay made. Never throws. */
+  report(calls: readonly CallReport[]): Promise<ReportAnswer>;
+};
