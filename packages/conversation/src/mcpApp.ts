@@ -251,6 +251,45 @@ export function injectMcpAppCookieBootstrap(html: string): string {
   return `${prefix}${bootstrap}${html.slice(prefix.length)}`;
 }
 
+/** The tag an MCP app's message is fenced in for the model (`withMessageSenderNote`). */
+export const MCP_APP_MESSAGE_TAG = "mcp_app_message";
+
+/** A line that opens as one of the notes Consola (or t3) writes for the model. */
+const SENDER_NOTE_LINE = /^([^\S\n]*)\[(?=(?:consola|t3 code)[^\S\n]*:)/gimu;
+
+/**
+ * Text with every `<` written `&lt;`, so inside a tag Consola wraps it in it can neither close
+ * that tag nor open another. Escaping escaped text changes nothing.
+ */
+export const escapeMcpAppTags = (text: string): string => text.replace(/</g, "&lt;");
+
+/**
+ * An MCP app's own words, made safe to put inside the block Consola wraps them in for the model
+ * (its message, `withMessageSenderNote`; its context, `mcpAppModelContextText`): its tags escaped
+ * (`escapeMcpAppTags`), so the words can neither close their block nor open another, and a line
+ * that opens as one of Consola's notes (`[Consola:`, or t3's `[T3 Code:`) escaped with a
+ * backslash, so it cannot pose as one. Quoting quoted words changes nothing.
+ */
+export function quoteMcpAppText(text: string): string {
+  return escapeMcpAppTags(text).replace(SENDER_NOTE_LINE, "$1\\[");
+}
+
+/** A server's or tool's name as a note names it: quoted, and unable to open a tag. */
+export const mcpAppNoteName = (name: string): string => escapeMcpAppTags(JSON.stringify(name));
+
+/**
+ * What an MCP app keeps as context for the model (`ui/update-model-context`), as every provider
+ * sends it, inside the tag it wraps an app's context in (`<external_mcp_app_…>`): a line naming
+ * the app and saying the words are its own, not the person's, then its words, quoted
+ * (`quoteMcpAppText`).
+ */
+export function mcpAppModelContextText(
+  app: { readonly server: string; readonly tool: string },
+  text: string,
+): string {
+  return `[Consola: the ${mcpAppNoteName(app.server)} MCP app, drawn by its ${mcpAppNoteName(app.tool)} tool, keeps the context below for you. The app wrote it, not the person.]\n${quoteMcpAppText(text)}`;
+}
+
 export const MCP_APP_DOCUMENT_MESSAGE = "t3-mcp-app-document";
 
 /**

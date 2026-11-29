@@ -354,8 +354,13 @@ Consola's window, and it can show text someone else wrote.
   runs, and every other asks the person, naming the tool and showing its
   arguments (`decideMcpAppToolCall`). A message the app asks to send asks too,
   and is sent as the app's (`sendAppMessage`: `context.app`, queued, never a
-  command); so does a link (`openLink`). What the app tells the model as
-  context runs unasked: the host keeps it as the app's.
+  command), which the model reads after a line naming the app, fenced in an
+  `<mcp_app_message>` block and quoted (`withMessageSenderNote`,
+  `quoteMcpAppText`), so the app's words can neither end the block nor pose as
+  Consola's note or the person's; so does a link (`openLink`). What the app
+  tells the model as context runs unasked: the host keeps it as the app's, and
+  every provider gets it after a line naming the app, quoted
+  (`mcpAppModelContextText`), inside the tag it wraps an app's context in.
 - **A question cannot be answered by a press the app timed** (clickjacking):
   it is drawn over the frame, covering it whole, so the frame never moves or
   resizes, and the frame is `inert` while it is open; its yes stays disabled
