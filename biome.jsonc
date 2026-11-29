@@ -28,6 +28,7 @@
       "!packages/codex-protocol",
       "!packages/conversation",
       "!packages/harness-core",
+      "!packages/harness-testing",
       // The API's contract and the web app's types, generated and compared byte for byte.
       "!apps/cloud-api/openapi.json",
       "!apps/cloud-web/src/domain/apiContract.ts",

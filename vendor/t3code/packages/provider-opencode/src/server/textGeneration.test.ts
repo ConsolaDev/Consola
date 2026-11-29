@@ -17,7 +17,7 @@ import * as NetService from "@consola/harness-core/server/Net";
 import { beforeEach, expect } from "vite-plus/test";
 
 import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 import * as OpenCodeTextGeneration from "./textGeneration.ts";
