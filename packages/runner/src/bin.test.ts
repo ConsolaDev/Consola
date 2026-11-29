@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REDACTED } from '@consola/runner-protocol';
+import { conversationRecordHead, REDACTED } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -26,7 +26,8 @@ import {
   UsageError,
 } from './bin.ts';
 import { HARNESS_API_KEYS, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
-import { MACHINE_VARIABLES } from './testing/localProvider.ts';
+import { MACHINE_VARIABLES, STAND_IN_HOST } from './testing/localProvider.ts';
+import { STAND_IN_RECORD_EVENTS, STAND_IN_RECORD_STARTED_AT } from './testing/standInRecord.ts';
 
 const SRC = import.meta.dirname;
 /** The runner as production starts it: the package's bin, on E2B. */
@@ -255,6 +256,7 @@ describe('consola-runner', () => {
           harnesses: ['claude'],
           runningSessionIds: [],
           endedSessions: [],
+          copyingSessionIds: [],
         });
         expect(cell.authorizations).toEqual([`Bearer ${RUNNER_SECRET}`]);
 
@@ -559,6 +561,129 @@ describe('consola-runner', () => {
         expect(runner.printed).toEqual([]);
         expect(runner.stderr()).toMatch(message);
         for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+});
+
+describe("consola-runner and a session's record", () => {
+  /** Sandboxes whose stand-in host prints its session's record. */
+  const RECORDING_HOST = JSON.stringify([...STAND_IN_HOST, '--record']);
+  /** Sandboxes whose stand-in host prints a record whose head names another session's thread. */
+  const SPOILING_HOST = JSON.stringify([
+    ...STAND_IN_HOST,
+    '--record-thread',
+    'session-sprocket-someone-else',
+  ]);
+
+  const startOn = (cell: { send: (message: unknown) => void }, sessionId: string) => {
+    const { publicKey } = generateKeyPairSync('ed25519');
+    cell.send({
+      type: 'session.start',
+      sessionId,
+      workspaceId: 'workspace-sprocket',
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    });
+  };
+
+  /** Every frame up to and including the session's end. */
+  const untilEnd = Effect.fn('untilEnd')(function* (
+    cell: { next: Effect.Effect<Frame> },
+    sessionId: string,
+  ) {
+    const frames: Frame[] = [];
+    for (;;) {
+      const frame = yield* cell.next;
+      frames.push(frame);
+      if (frame.sessionId === sessionId && frame.status === 'stopped') return frames;
+    }
+  });
+
+  it(
+    "copies the record its session's host prints out to the cell, seals it when the session stops, and sends what the cell did not acknowledge again after the next hello",
+    () =>
+      Effect.gen(function* () {
+        const cell = yield* fakeRunnerCell;
+        const runner = yield* startRunner(
+          LOCAL_RUNNER,
+          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: RECORDING_HOST },
+        );
+        expect(yield* cell.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
+        const sessionId = 'session-sprocket-runner-rec';
+        startOn(cell, sessionId);
+        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
+        // The head and the events the host printed after `ready`, in the record's first batch.
+        expect(yield* cell.next).toEqual({
+          type: 'record.batch',
+          sessionId,
+          sequence: 0,
+          part: {
+            head: conversationRecordHead({
+              threadId: sessionId,
+              startedAt: STAND_IN_RECORD_STARTED_AT,
+            }),
+            events: STAND_IN_RECORD_EVENTS,
+            appDocuments: [],
+          },
+        });
+        cell.send({ type: 'record.ack', sessionId, sequence: 0 });
+
+        // The cell's stop: the host's last word, then the seal, the end the runner's own.
+        cell.send({ type: 'session.stop', sessionId });
+        const [seal, ...rest] = yield* untilEnd(cell, sessionId);
+        expect(seal).toMatchObject({
+          type: 'record.seal',
+          sessionId,
+          sequence: 1,
+          end: { cutOff: null },
+        });
+        expect(rest).toEqual([{ type: 'session.update', sessionId, status: 'stopped' }]);
+
+        // The seal unacknowledged when the socket goes: listed, and sent again, after the hello.
+        cell.close(1011, 'the cell restarts');
+        expect(yield* cell.next).toMatchObject({
+          type: 'hello',
+          runningSessionIds: [],
+          copyingSessionIds: [sessionId],
+        });
+        expect(yield* cell.next).toEqual(seal);
+        cell.send({ type: 'record.ack', sessionId, sequence: 1 });
+
+        runner.signal('SIGTERM');
+        expect(yield* runner.exited).toEqual({ code: 0, signal: null });
+        expect(runner.printed).toEqual([]);
+        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "sends nothing of a record whose head names another session's thread, and says why in its log",
+    () =>
+      Effect.gen(function* () {
+        const cell = yield* fakeRunnerCell;
+        const runner = yield* startRunner(
+          LOCAL_RUNNER,
+          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: SPOILING_HOST },
+        );
+        expect(yield* cell.next).toMatchObject({ type: 'hello' });
+        const sessionId = 'session-sprocket-runner-spoiled';
+        startOn(cell, sessionId);
+        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
+        yield* waitFor(
+          () => runner.stderr().includes(`session ${sessionId}: its record's copy is dropped`),
+          'the copy to be dropped',
+        );
+        cell.send({ type: 'session.stop', sessionId });
+        expect(yield* untilEnd(cell, sessionId)).toEqual([
+          { type: 'session.update', sessionId, status: 'stopped' },
+        ]);
+        runner.signal('SIGTERM');
+        expect(yield* runner.exited).toEqual({ code: 0, signal: null });
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );

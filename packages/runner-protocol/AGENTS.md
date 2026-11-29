@@ -370,7 +370,7 @@ spoils is its own session's alone.
   on. One comes for each message the cell read past the gap, so a runner
   resends once per gap: it ignores a `record.resend` from the number it last
   resent from until an ack moves past it (should that resend fail again, the
-  overdue resend below covers it).
+  overdue probe below covers it: the resend that answers a probe is acted on).
 - `record.refused` (`{ sessionId, sequence, reason }`, the judge's reason, at
   most `RECORD_REFUSAL_REASON_MAX` characters): the cell can never keep this
   record's copy. It keeps nothing more of it and seals what it holds at once,
@@ -403,10 +403,16 @@ dropped unanswered; the runner reads its own batches first (above), and these
 bounds end what is left.
 
 **Resending.** A runner holds every message the cell has not acknowledged, and
-sends them again, in order, after each `hello`, when a `record.resend` asks
-(above), and when an answer is overdue (the database may be down). The cell
-drops a repeat (the same content under a number it holds) and acknowledges it,
-so a resend costs nothing.
+sends them again, in order, after each `hello` and when a `record.resend` asks
+(above). When an ack is overdue (the database may be down), it probes: it sends
+one message of the copy again, alone, and the cell's answer (an ack of what it
+holds, or a resend from the first it lacks) says what to send next, so a cell
+that is only slow, still holding the rest in its queue, is never sent them
+twice (`packages/runner/AGENTS.md`, "Copying a session's record out"). An
+answer never says that an earlier message was lost: the cell answers in the
+order it read, but a message sent again may still wait in its queue as it was
+first sent. The cell drops a repeat (the same content under a number it holds)
+and acknowledges it, so a resend costs nothing.
 
 **Who will seal a record** (`hello`'s `copyingSessionIds`). A runner lists a
 session in `copyingSessionIds` from, at the latest, the moment it leaves
