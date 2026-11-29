@@ -2,17 +2,19 @@
   "name": "@consola/host",
   "version": "0.0.0",
   "private": true,
-  "description": "Runs Consola sessions over the orchestration and the harnesses it registers, and serves t3's chat RPC to a browser: two programs (the session host, and the machine host to come) over one shared core.",
+  "description": "Runs Consola sessions over the orchestration and the harnesses it registers, and serves t3's chat RPC: two programs (the session host, for one session in a sandbox, and the machine host, for many sessions on a Mac) over one shared core.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "consola-host": "./src/main.ts"
+    "consola-host": "./src/main.ts",
+    "consola-machine-host": "./src/machine/main.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run",
     "bundle": "node scripts/bundle.ts",
-    "template:build": "node scripts/bundle.ts && node scripts/build-template.ts"
+    "template:build": "node scripts/bundle.ts && node scripts/build-template.ts",
+    "bundle:machine": "node scripts/bundle-machine.ts"
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",

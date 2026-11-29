@@ -43,6 +43,17 @@ const folder = (prefix: string): string => {
   return dir;
 };
 
+/** A state folder whose t3 settings turn update checks off: the host asks no one online. */
+const offlineState = (): string => {
+  const stateDir = folder('mh-state-');
+  mkdirSync(join(stateDir, 'userdata'));
+  writeFileSync(
+    join(stateDir, 'userdata', 'settings.json'),
+    JSON.stringify({ enableProviderUpdateChecks: false }),
+  );
+  return stateDir;
+};
+
 type Started = { readonly child: ChildProcess; readonly stderr: () => string };
 
 /** Starts the machine host and waits for its ready line, which names the socket. */
@@ -169,7 +180,7 @@ describe('the machine host', () => {
       onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
       const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
       const model = replay.variant.modelSelection.model;
-      const stateDir = folder('mh-state-');
+      const stateDir = offlineState();
       const socketPath = join(folder('mh-'), 's', 'host.sock');
       // Each harness record pins a binary and a config folder of its own.
       const own = folder('mh-clis-');
@@ -281,7 +292,7 @@ describe('the machine host', () => {
   it(
     'refuses a harness it does not run, and a body that is not an open request',
     async () => {
-      const stateDir = folder('mh-state-');
+      const stateDir = offlineState();
       const socketPath = join(folder('mh-'), 's', 'host.sock');
       const started = await startMachine(stateDir, socketPath);
       const antigravity = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
