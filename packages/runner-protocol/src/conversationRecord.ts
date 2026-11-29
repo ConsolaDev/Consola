@@ -88,8 +88,10 @@ export type ConversationRecordAppDocumentPolicy = {
 
 /**
  * An MCP app's saved document (`ui://`), as a record names it. Its bytes are not in the record:
- * they travel and are kept beside it, as a blob named by `sha256`, so a document never has to fit
- * in a part of the record, and whoever serves it checks it against the hash (42.46, CON-214).
+ * they travel beside it (chunks named by `sha256`, printed once for every entry of the same bytes)
+ * and are kept beside it as a blob named by `sha256`, once a record however many entries name it,
+ * so a document never has to fit in a part of the record, and whoever serves it checks it against
+ * the hash (42.46, CON-214).
  *
  * - `attachmentId`: the id the tool item's MCP app reference names;
  * - `sha256` and `bytes`: the saved document's digest in lowercase hex, and its length;
@@ -433,7 +435,9 @@ export function conversationRecordEnd(input: {
 /**
  * Why a sealer leaves out a document its reader would keep, worded to follow the entry's name
  * (`` `appDocuments[2]` `` and then these words), or null to keep it: the cell leaves out a
- * document whose bytes it does not hold whole and as its entry says (`appDocumentBytesProblem`).
+ * document whose bytes it does not hold whole and as its entry says, and any past what it keeps of
+ * a record (`keepAppDocuments`). A seal asks it once for each entry the reader would keep, in the
+ * record's order, and keeps each it answers null for, so it may count what it kept.
  */
 export type AppDocumentProblem = (document: ConversationRecordAppDocument) => string | null;
 

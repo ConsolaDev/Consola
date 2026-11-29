@@ -505,11 +505,19 @@ chunks (`gatherAppDocumentTexts`: each document's chunks numbered from 0,
 once each and in order, no more than
 `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` together; anything else leaves
 that hash with no text), and the seal takes a `documentProblem`
-(`AppDocumentProblem`): the cell's is `appDocumentBytesProblem`, which, with
-its own SHA-256, leaves out a document whose bytes did not come, did not come
-whole, are another length than its entry says or whose digest is not its
-hash, naming it in `droppedAppDocuments`, so its tool shows as a plain row. The
-cell keeps the bytes of every document the record keeps beside it. The runner
+(`AppDocumentProblem`, asked once for each entry the reader would keep, in
+order, so it may count what it kept): the cell's is `keepAppDocuments`'s,
+which, with its own SHA-256, leaves out a document whose bytes did not come,
+did not come whole, are another length than its entry says or whose digest is
+not its hash (`appDocumentBytesProblem`'s check, each hash's text measured and
+hashed once however many entries name it), and any entry past
+`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` (1,000) entries or
+`CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` (100) distinct documents,
+naming each in `droppedAppDocuments`, so its tool shows as a plain row and the
+record still seals. t3 saves a fresh document under a new id on every call of
+an app's tool, so twins (entries of the same bytes) are normal: the cell keeps
+each kept document's bytes once beside the record (`kept`), as a blob named by
+its hash that every entry of those bytes refers to. The runner
 never changes a chunk (a scrub would change the bytes): one that holds a
 secret, or that joined to the end of the one before it does, is left out, so
 the document never comes whole and is left out too.

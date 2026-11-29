@@ -12,10 +12,10 @@ import {
   readConversationRecord,
 } from '@consola/conversation/conversationRecord';
 import {
-  appDocumentBytesProblem,
   conversationRecordEnd,
   cutOffForHostCopy,
   gatherAppDocumentTexts,
+  keepAppDocuments,
   readHostLine,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
@@ -211,12 +211,12 @@ export const sealedPrintedRecord = (
       appDocumentChunks: printed.appDocumentChunks,
     },
   ];
-  const texts = gatherAppDocumentTexts(parts);
   const sha256Of = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  const keeper = keepAppDocuments(gatherAppDocumentTexts(parts), sha256Of);
   const seal = sealConversationRecordParts({
     parts,
     end: conversationRecordEnd({ endedAt: DateTime.formatIso(DateTime.nowUnsafe()), cutOff }),
-    documentProblem: (document) => appDocumentBytesProblem(document, texts, sha256Of),
+    documentProblem: keeper.problem,
   });
   if (!seal.ok) throw new Error(`the seal refuses the record: ${seal.reason}`);
   // Carried and kept as JSON text, as the runner sends it and the cell serves it.
@@ -225,8 +225,8 @@ export const sealedPrintedRecord = (
   if (!read.ok) throw new Error(`the reader refuses the record: ${read.reason}`);
   const documents = new Map<string, string>();
   for (const document of read.value.appDocuments) {
-    const text = texts.get(document.sha256);
-    if (text?.ok === true) documents.set(document.attachmentId, text.value);
+    const text = keeper.kept.get(document.sha256);
+    if (text !== undefined) documents.set(document.attachmentId, text);
   }
   return {
     cutOff,

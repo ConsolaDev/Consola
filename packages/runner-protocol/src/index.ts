@@ -52,7 +52,10 @@ export {
   sealConversationRecord,
 } from './conversationRecord.js';
 export {
+  type AppDocumentKeeper,
   appDocumentBytesProblem,
+  CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX,
+  CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
   CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
@@ -64,6 +67,7 @@ export {
   EMPTY_CONVERSATION_RECORD_COPY,
   gatherAppDocumentTexts,
   judgeConversationRecordMessage,
+  keepAppDocuments,
   type RefusedRecordCutOff,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';

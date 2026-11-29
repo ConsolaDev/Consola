@@ -14,8 +14,11 @@ import type {
 } from './conversationRecord.js';
 import {
   appDocumentBytesProblem,
+  CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX,
+  CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   gatherAppDocumentTexts,
+  keepAppDocuments,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
 import { readHostLine } from './hostLine.js';
@@ -218,7 +221,7 @@ describe("gathering a record's documents", () => {
     const sealed = sealConversationRecordParts({
       parts: recordParts,
       end,
-      documentProblem: (entry) => appDocumentBytesProblem(entry, texts, sha256Of),
+      documentProblem: keepAppDocuments(texts, sha256Of).problem,
     });
     expect(sealed.ok).toBe(true);
     if (!sealed.ok) return;
@@ -230,5 +233,126 @@ describe("gathering a record's documents", () => {
     // Without a check, a sealer keeps what the reader keeps, as before.
     const unchecked = sealConversationRecordParts({ parts: recordParts, end });
     expect(unchecked.ok && unchecked.value.record.appDocuments).toHaveLength(3);
+  });
+});
+
+describe("what the cell keeps of a record's documents", () => {
+  /** A digest that counts the texts it hashes. */
+  const counting = () => {
+    const hashed: string[] = [];
+    return {
+      hashed,
+      sha256Of: (text: string) => {
+        hashed.push(text);
+        return sha256Of(text);
+      },
+    };
+  };
+  const twinOf = (index: number): ConversationRecordAppDocument => ({
+    ...document,
+    attachmentId: `session-1-html-${index}`,
+  });
+
+  it("keeps an app's many calls as entries of one document, hashed once", () => {
+    // t3 saves a fresh document under a new id on every call of an app's tool: twins are normal.
+    const entries = Array.from({ length: 200 }, (_, index) => wire(twinOf(index)));
+    const recordParts: ConversationRecordPart[] = [
+      { head, events: [], appDocuments: entries, appDocumentChunks: chunksOf(HTML) },
+    ];
+    const digest = counting();
+    const keeper = keepAppDocuments(gatherAppDocumentTexts(recordParts), digest.sha256Of);
+    const sealed = sealConversationRecordParts({
+      parts: recordParts,
+      end,
+      documentProblem: keeper.problem,
+    });
+    expect(sealed.ok && sealed.value.record.appDocuments).toHaveLength(200);
+    expect(sealed.ok && sealed.value.droppedAppDocuments).toEqual([]);
+    expect(digest.hashed).toEqual([HTML]);
+    expect([...keeper.kept]).toEqual([[SHA, HTML]]);
+    // A twin that says another length is left out, and the rest stay.
+    expect(keeper.problem({ ...twinOf(900), bytes: document.bytes + 1 })).toContain(
+      'another length',
+    );
+  });
+
+  it('keeps no more entries and distinct documents than its caps, and names the rest', () => {
+    const texts = ['<p>a</p>', '<p>b</p>', '<p>c</p>'];
+    const entryOf = (text: string, index: number): ConversationRecordAppDocument => ({
+      attachmentId: `session-1-html-${index}`,
+      sha256: sha256Of(text),
+      bytes: utf8Length(text),
+    });
+    const recordParts: ConversationRecordPart[] = [
+      {
+        head,
+        events: [],
+        appDocuments: [
+          entryOf(texts[0] ?? '', 0),
+          entryOf(texts[1] ?? '', 1),
+          entryOf(texts[2] ?? '', 2),
+          entryOf(texts[0] ?? '', 3),
+          entryOf(texts[1] ?? '', 4),
+        ].map(wire),
+        appDocumentChunks: texts.flatMap((text) => chunksOf(text)),
+      },
+    ];
+    const digest = counting();
+    const keeper = keepAppDocuments(gatherAppDocumentTexts(recordParts), digest.sha256Of, {
+      entries: 3,
+      contents: 2,
+    });
+    const sealed = sealConversationRecordParts({
+      parts: recordParts,
+      end,
+      documentProblem: keeper.problem,
+    });
+    expect(sealed.ok).toBe(true);
+    if (!sealed.ok) return;
+    expect(sealed.value.record.appDocuments.map((entry) => entry.attachmentId)).toEqual([
+      'session-1-html-0',
+      'session-1-html-1',
+      'session-1-html-3',
+    ]);
+    expect(sealed.value.droppedAppDocuments).toEqual([
+      { index: 2, reason: '`appDocuments[2]` is past the 2 distinct app documents a record keeps' },
+      { index: 4, reason: '`appDocuments[4]` is past the 3 app documents a record keeps' },
+    ]);
+    // What is past a cap is never hashed.
+    expect(digest.hashed).toEqual([texts[0], texts[1]]);
+    expect([...keeper.kept.keys()]).toEqual([sha256Of(texts[0] ?? ''), sha256Of(texts[1] ?? '')]);
+  });
+
+  it("seals a record whose agent printed far more entries than it keeps, past Postgres's bind limit", () => {
+    // One document, and entries enough to pass 65,535 bind parameters were each a row.
+    const count = 20_000;
+    const entries = Array.from({ length: count }, (_, index) => twinOf(index));
+    const recordParts: ConversationRecordPart[] = [
+      { head, events: [], appDocuments: entries, appDocumentChunks: chunksOf(HTML) },
+    ];
+    const digest = counting();
+    const keeper = keepAppDocuments(gatherAppDocumentTexts(recordParts), digest.sha256Of);
+    const sealed = sealConversationRecordParts({
+      parts: recordParts,
+      end,
+      documentProblem: keeper.problem,
+    });
+    expect(sealed.ok).toBe(true);
+    if (!sealed.ok) return;
+    expect(sealed.value.record.appDocuments).toHaveLength(
+      CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+    );
+    expect(sealed.value.droppedAppDocuments).toHaveLength(
+      count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+    );
+    expect(sealed.value.droppedAppDocuments[0]).toEqual({
+      index: CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+      reason: `\`appDocuments[${CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX}]\` is past the ${CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX} app documents a record keeps`,
+    });
+    expect(digest.hashed).toHaveLength(1);
+    expect(keeper.kept.size).toBe(1);
+    expect(CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX).toBeLessThan(
+      CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
+    );
   });
 });
