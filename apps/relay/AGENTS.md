@@ -117,6 +117,11 @@ connects:
   loopback.
 - **HTTP/1.1 only.** The agents offer no HTTP/2 (undici's `allowH2` is off),
   so no HTTP/2 frame parser faces a server that may be hostile.
+- **At most `LIMITS.connectionsPerOrigin` (32) connections to one origin**,
+  every session's together; past them a request waits for one, within its
+  own time. It bounds what one server can draw out of the relay, whatever
+  it makes the relay send, and is set past `callsPerRun` so one run cannot
+  take every connection to a server many factories share.
 - **No redirect is followed.** Every 3xx is `Refused('redirect')`, its body
   discarded.
 - **An answer is read up to `maxBytes`**, counted as it is read (after
@@ -149,6 +154,12 @@ back on the global one. It gives the use cases an `Upstream`
   found" by the SDK; the transport never reconnects (`maxRetries: 0`).
   Requests go by `client.request` with the SDK's result schemas, never its
   helpers.
+- **A server is answered little.** The SDK answers each request a server puts
+  in an answer (a `ping`, or "method not found") with a POST of its own. At
+  most `LIMITS.serverRequests` (8) such replies go to a server over a
+  session; the rest are answered by the relay itself, with nothing sent. An
+  answer that carries more than that many requests fails its own request,
+  `not_mcp`, and is read no further.
 - **No standing stream.** The transport would open a GET event stream after
   the handshake, for a server's messages outside any request
   (`notifications/tools/list_changed`). The relay answers that GET itself as
@@ -157,41 +168,66 @@ back on the global one. It gives the use cases an `Upstream`
   a guard of its own, with an idle timeout and a cap per message), and what a
   run may call is fixed when it starts, from the checked list, so a changed
   list widens nothing. `list_changed` stays best-effort: a server may still
-  send it on the stream of a request's answer.
+  send it on the stream of a request's answer. So MCP's resumable streams (a
+  server that ends a request's event stream after an event with an id, for
+  the client to resume it by a GET with `Last-Event-ID`) cannot work here,
+  by design: with no GET and no reconnecting, such an answer ends without
+  answering, and fails its request.
 - **One parse, one hash.** `list` returns the tools as the SDK's
   `ListToolsResultSchema` read them (it keeps the fields MCP defines and
   drops the rest), and `toolsHash` (`domain/tools.ts`) hashes their
   canonical JSON: the probe's `toolsHash` and the run door's hash of each
   live list are that one function over that one parse, so an unchanged
-  server never reads as changed.
+  server never reads as changed. The hash therefore covers every field the
+  SDK keeps (`_meta`, `outputSchema`, `icons`…) and is tied to the SDK's
+  version: an upgrade that keeps or drops another field shifts every stored
+  hash (each connection then reads as changed until checked again), and a
+  server whose `_meta` varies between lists reads as changed each time.
 - **The limits are the API's** (`domain/limits.ts`): at most 1000 tools on at
-  most as many pages, 2 MiB of their JSON, a name of 1 to 128 of the letters
-  MCP allows, a title of at most 200 characters and a description of at most
-  10 000, no name twice. A list past one is `too_large`, with words that say
-  which, and is neither kept nor passed on: never cut, since what a person
-  reviews must be what an agent gets.
-- **An answer that breaks off fails its request at once.** The SDK reads an
-  event stream apart from the request it answers, so one the guard cuts (past
-  its cap or its time), or that carries what is not JSON-RPC, would otherwise
-  leave the request to wait out its time. The relay knows each answer's
-  request by its JSON-RPC id and hands the SDK that request's error then.
+  most as many pages, 2 MiB in all (of their JSON, or of the answers that
+  carried them when those held more: what a parse drops was still read), a
+  name of 1 to 128 of the letters MCP allows, a title of at most 200
+  characters and a description of at most 10 000, no tool nested deeper than
+  64 levels, no name twice. A list past one is `too_large`, with words that
+  say which, and is neither kept nor passed on: never cut, since what a
+  person reviews must be what an agent gets. A list that comes back to a
+  cursor it gave is `not_mcp` at once. `domain.test.ts` reads the API's
+  numbers from its reader (`relayProbe.ts`), so the two cannot drift.
+- **No answer waits out its time.** The SDK reads an event stream apart from
+  the request it answers, so one the guard cuts (past its cap or its time),
+  one that breaks, ends without the answer, or carries what is not JSON-RPC
+  would otherwise leave the request to wait out its time. The relay knows
+  each answer's request by its JSON-RPC id and hands the SDK that request's
+  error: at once when the answer fails, and one task after it ends or is let
+  go (once the SDK has read its last event), as closed.
 - **Its own times.** Connecting (the handshake) takes at most
   `LIMITS.connectMs`, a whole list as long again, a call `LIMITS.callMs`,
   and ending a session (`DELETE`) `LIMITS.closeMs`; a caller's `signal`
-  bounds them further.
+  bounds them further. A handshake that fails after the server issued a
+  session ends it too, with a `DELETE` of the relay's own (the SDK's sends
+  nothing once its transport is closed).
 - **Every failure is an `UpstreamFailed`** (`domain/words.ts`): a kind
   (`unreachable`, `timeout`, `refused`, `not_mcp`, `too_large`,
   `server_error`) and fixed words, never the server's (the SDK's own errors
   quote an HTTP error's body). A `server_error` alone keeps the server's own
-  message apart, cut, in `serverSaid`, for the run door to show an agent as
-  the server's; nothing logs it. The caller's own abort stays the caller's.
+  message apart, in `serverSaid`, for the run door to show an agent as the
+  server's, cleaned by `serverWords`: one line, no control character, escape
+  sequence or reordering mark, no lone surrogate, every value of the
+  credential's headers (whole, or as its token) `[redacted]`, cut on whole
+  characters. Nothing logs it. The caller's own abort stays the caller's.
+  What the SDK cannot read (no JSON, no JSON-RPC, a protocol version it
+  lacks) is `not_mcp`; only the relay's own ending of a session explains an
+  error as closed, since the SDK ends one itself as a handshake fails.
 
-`probe(open, hash, target, signal?)` is the internal door's answer, the
+`probe(open, hash, target, signal)` is the internal door's answer, the
 API's `ProbeAnswer`, which its `readProbeAnswer` reads strictly: the tools,
 each with `readOnly` (`annotations.readOnlyHint === true`), and `toolsHash`;
 or `unreachable` (a timeout included), `refused` (a 401 or 403, or an MCP
 error of the server's), `not_mcp` or `too_large`, with the relay's words.
-It ends the server's session before it answers. The `Hasher` it takes
+It ends the server's session before it answers. Its `signal` is required:
+the API waits for an answer only 15 s (`RELAY_PROBE_TIMEOUT_MS`), while
+connecting and listing each take up to `LIMITS.connectMs`, so the internal
+door bounds the whole probe by `LIMITS.connectMs`. The `Hasher` it takes
 (SHA-256, hex) is a port: its adapter comes with the doors.
 
 ## The rings
@@ -203,7 +239,8 @@ that speaks it:
 - `src/domain/` holds the rules and the values they speak of (`refused.ts`:
   why the guard refuses a connection; `limits.ts`, `tools.ts` and
   `words.ts`: the numbers, a server's tools and what the relay says), and
-  `src/application/` the use cases and their ports (`ports.ts`, `probe.ts`). Both are pure: no package, no `node:` builtin, and no
+  `src/application/` the use cases and their ports (`ports.ts`,
+  `probe.ts`). Both are pure: no package, no `node:` builtin, and no
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…).
@@ -263,7 +300,8 @@ and a private address, the metadata address in each of its spellings, every
 3xx, an answer past its size (declared, streamed, compressed, and however it
 is read), loopback only with `allowLoopback`, the connection going to the
 address checked and a name that resolves elsewhere later, one lookup per
-connection, only HTTP/1.1 offered (read from the ClientHello), the timeout
+connection, at most 32 connections to one server (the rest queued), only
+HTTP/1.1 offered (read from the ClientHello), the timeout
 before and during the body, an answer the platform cannot carry, and errors
 that quote neither what the server sent nor the address given. `placeOf` is
 tested on its own, for what is public as well as what is not, with no
@@ -277,9 +315,16 @@ page, the list's limits (1001 tools, a 3 MiB description), an answer past
 the guard's cap declared or streamed (event stream and JSON, failing at
 once), a refused connection, a server that never answers, a refused key
 (and the key sent on every request), HTML, what is not JSON-RPC, a server
-with no tools; and that only the guard connects (a name its lookup puts on
-a private address, a redirect within the server's origin, no standing GET),
-the session ended, and a call's result, its tool's error, the server's MCP
-error and the caller's own abort. `domain/domain.test.ts` holds the canonical
-JSON, the limits and the words. `config.test.ts` and `boundary.test.ts` hold
+with no tools, a handshake that is not MCP (not JSON, not JSON-RPC, no
+handshake, a protocol version MCP lacks) and the session it issued ended,
+an answer that ends without answering (an empty event stream, a 202), a
+list that comes back to a cursor, pages whose answers hold more than their
+tools, a few of a server's pings answered and thousands refused within the
+budget; that only the guard connects (a name its lookup puts on a private
+address, a redirect within the server's origin, no standing GET); that a
+probe without a signal does not typecheck; the session ended, and a call's
+result, its tool's error, the server's MCP error (the credential redacted)
+and the caller's own abort. `domain/domain.test.ts` holds the canonical JSON,
+the limits (the API's, read from its reader), the depth, the words and the
+cleaning of a server's. `config.test.ts` and `boundary.test.ts` hold
 the rest.

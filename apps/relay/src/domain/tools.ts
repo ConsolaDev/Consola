@@ -88,7 +88,9 @@ export function canonicalToolsJson(tools: readonly ToolDefinition[]): string {
 /**
  * The hash of a server's tools, `tools_hash`: SHA-256 (the `hash` given) of their canonical JSON.
  * The probe's hash and the run door's hash of each live list are this one function over the one
- * parse (`ToolDefinition`), so an unchanged server never reads as changed.
+ * parse (`ToolDefinition`), so an unchanged server never reads as changed. It covers every field
+ * the SDK's parse keeps (`_meta` among them), so it is tied to the SDK's version (`AGENTS.md`, "The
+ * upstream").
  */
 export const toolsHash = (tools: readonly ToolDefinition[], hash: (text: string) => string) =>
   hash(canonicalToolsJson(tools));
