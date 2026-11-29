@@ -14,7 +14,7 @@ into `vendor/t3code/apps/server`. 42.11 (Linear CON-179) of project 42 ("The t3
 fork") forked them out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`,
 "Forked out of this folder"), so Claude is a package of its own for the first
 time. The host registers its driver (`packages/host/src/runtime/drivers.ts`);
-the orchestration (42.14, CON-182) will never name it.
+the orchestration (42.14, CON-182, `@consola/orchestration`) never names it.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -27,6 +27,8 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `CLAUDE_PROVIDER`, `CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL`,
   `createClaudeAdapterV2`, and what t3's server and the host's tests read of
   Claude: `makeClaudeEnvironment` (the terminal's), `ClaudeResetCredits`,
+  `claudeRefusedBeforePrompt` (`server/turnFailures.ts`: the refusals before a
+  prompt t3's turn start named itself, which the host hands the orchestration),
   `hasValidClaudeManifestAdapters` (the model manifest's check of Claude's
   adapter metadata), `claudeUsageResponseToLimits` and `windowLimitsModel`
   (the usage limit sources'). Node code, and the SDK with it.
@@ -53,14 +55,14 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   test's host (attachments at `<id><extension>`, MCP apps saved as
   `<attachment id>.html`, no settings). The orchestration's replay harness
   builds its registry over `ClaudeReplayHarness`
-  (`vendor/t3code/apps/server/src/orchestration-v2/testkit/ClaudeOrchestratorReplayHarness.ts`),
+  (`packages/orchestration/src/orchestration-v2/testkit/ClaudeOrchestratorReplayHarness.ts`),
   and the host's replay tests hand its adapter to the host's own driver
   (`packages/host/src/testing/replay.ts`).
 
 ## What it asks of its host
 
 Where t3's Claude reached into the server, it asks harness-core instead, and
-the host (t3's server today, the orchestration and the host after 42.14) fills
+the host (the orchestration and the session host, since 42.14) fills
 it:
 
 - **`ProviderHost`** (`@consola/harness-core/server/ProviderHost`):
@@ -78,7 +80,7 @@ it:
   (`makeClaudeAdapterV2`'s `host`, which a `ProviderHost` satisfies).
 - **harness-core's services and helpers**, one copy for every harness and the
   server: `ProviderInstallationGate`, `ProviderProcesses` (the Reference; the
-  server's `process/providerProcesses.ts` provides it, so Claude never reaches
+  server's `process/providerProcesses.ts` provided it until 42.14, so Claude never reaches
   the ACP runtime that one uses), `resetCreditCoordinator`, `processRunner`,
   `ProviderTextDeltaCoalescer`, `providerEventLogging`
   (`shouldPersistProviderEvent`, `boundProviderEventForLogging`),
@@ -163,9 +165,10 @@ stay until 42.51 (CON-219).
 
 ### What stayed with the orchestration
 
-The orchestrator's tests of Claude stay in the lifted server, and go with the
-orchestration (42.14, CON-182, whose own tests hold the replay scenarios):
-they run t3's orchestrator, which this package never imports.
+The orchestrator's tests of Claude stayed in the lifted server and went with
+the orchestration (42.14, CON-182, `packages/orchestration`, whose own tests
+hold the replay scenarios): they run t3's orchestrator, which this package
+never imports.
 
 - `orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts`: the 35
   replay scenarios (`fixtures/*/claude_transcript.ndjson`, with each scenario's
@@ -173,10 +176,10 @@ they run t3's orchestrator, which this package never imports.
   `ClaudeOrchestratorReplayHarness`. A scenario is the orchestration's: its
   commands, its transcripts per harness and the projections they make sit
   together under `fixtures/`, for every harness alike.
-- `orchestration-v2/testkit/ClaudeOrchestration.integration.test.ts`: the two
-  cases of `ClaudeAdapterV2.test.ts` that needed the server, the read-only
-  allowlist against the server's MCP toolkits and a todo list projected from
-  task-tool frames.
+- `orchestration-v2/testkit/ClaudeOrchestration.integration.test.ts`: a todo
+  list projected from task-tool frames, a case of `ClaudeAdapterV2.test.ts`
+  that needed the server. Its other case there, the read-only allowlist against
+  t3's MCP toolkits, left with the toolkits (no host serves them).
 
 ## The rule
 

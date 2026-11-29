@@ -30,6 +30,7 @@ const AGENT_UI = '@consola/agent-ui';
 const CLOUD_API = '@consola/cloud-api';
 const CLOUD_WEB = '@consola/cloud-web';
 const SESSION_GATEWAY = '@consola/session-gateway';
+const RELAY = '@consola/relay';
 
 /**
  * The folder of the copied t3code packages (vendor/t3code/UPSTREAM.md). They
@@ -60,6 +61,18 @@ const AGENT_UI_READS = new Set([
 ]);
 const LOCKFILE = 'pnpm-lock.yaml';
 
+/**
+ * The copied `ssh` package's launcher test
+ * (vendor/t3code/packages/ssh/src/launcherTestHarness.ts) runs the
+ * orchestration's `src/cli/sshHelper.ts` by path, and through it
+ * `cloud/serviceProtocol.ts`, `desktopUpdate/DesktopUpdateMarker.ts` and its
+ * package.json. The graph cannot see that: the orchestration depends on `ssh`,
+ * never the other way. So a change to the orchestration runs the vendor job,
+ * until 42.54 (CON-222) takes `ssh` and the helper out together.
+ */
+const ORCHESTRATION = '@consola/orchestration';
+const SSH = '@t3tools/ssh';
+
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
 
@@ -85,13 +98,15 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
   // package.json cannot declare that: Vercel uploads the site without
   // `packages/` (`.vercelignore`), so a workspace dependency would not install.
   if (packages.has(DESKTOP)) packages.add(WEBSITE);
-  // The web app's and the session gateway's API types are generated from cloud-api's
-  // openapi.json, read as a file: no app imports another, so the graph cannot say they depend on
-  // the API.
+  // The web app's, the session gateway's and the relay's API types are generated from
+  // cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot say
+  // they depend on the API.
   if (packages.has(CLOUD_API)) {
     packages.add(CLOUD_WEB);
     packages.add(SESSION_GATEWAY);
+    packages.add(RELAY);
   }
+  if (packages.has(ORCHESTRATION) && all.includes(SSH)) packages.add(SSH);
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
   // The chat view's page tests read the desktop's and cloud-web's CSS as
   // files, and cloud-web's Radix Themes from its node_modules: a change to

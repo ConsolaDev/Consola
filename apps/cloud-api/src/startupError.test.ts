@@ -22,6 +22,7 @@ const config: CloudConfig = {
   githubWebhookSecret: 'sprocket-test-webhook-secret-0123456789',
   runner: null,
   gateway: null,
+  relay: null,
   email: null,
   connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
   slackPublicUrl: 'http://localhost:5175',
@@ -127,6 +128,16 @@ describe('describeStartupFailure', () => {
     };
     const failure = new Error(`the gateway presented ${secret}`);
     expect(describeStartupFailure(failure, withGateway)).toBe('the gateway presented <hidden>');
+  });
+
+  it("never shows the relay's secret", () => {
+    const secret = 'sprocket-relay-secret-0123456789abcdef';
+    const withRelay: CloudConfig = {
+      ...config,
+      relay: { secret, url: 'https://relay.sprocket.test', internalUrl: 'http://127.0.0.1:3301' },
+    };
+    const failure = new Error(`the relay presented ${secret}`);
+    expect(describeStartupFailure(failure, withRelay)).toBe('the relay presented <hidden>');
   });
 
   it('never shows the connection secrets key', () => {

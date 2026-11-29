@@ -20,18 +20,24 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
 }
 
 /**
- * The host at the address serves another session than the one asked for. The sentence names only
- * the session asked for: the id the host answered with is the host's to choose.
+ * The host at the address, or behind the port, serves another session than the one asked for.
+ * The sentence names only the session asked for: the id the host answered with is the host's to
+ * choose. Over a port (`overPort`) there is no address to name, so the port gets its own sentence.
  */
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;
+  readonly overPort?: boolean;
 }): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
     ...translatableDetail(
-      msg("This address now serves another session, not {expected}.", {
-        expected: input.expected,
-      }),
+      input.overPort === true
+        ? msg("This port reaches a host that does not serve {expected}.", {
+            expected: input.expected,
+          })
+        : msg("This address now serves another session, not {expected}.", {
+            expected: input.expected,
+          }),
     ),
   });
 }

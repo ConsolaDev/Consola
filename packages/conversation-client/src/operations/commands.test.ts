@@ -38,6 +38,8 @@ import type { RpcSession } from "../rpc/session.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
   cancelQueuedRun,
+  type ComposerCommand,
+  composerCommand,
   dismissThreadUserInput,
   editQueuedRun,
   interruptThreadTurn,
@@ -997,6 +999,56 @@ describe("the conversation's commands", () => {
         "command-through-reconnect",
       ]);
       expect(commands[1]).toEqual(commands[0]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("runs each command a composer names, by the commandId it names", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands });
+      const projection = {
+        ...v2Projection,
+        runs: [{ id: "run-sprocket-1", status: "running" }],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const requestId = RuntimeRequestId.make("request-sprocket-1");
+      const composed: ReadonlyArray<ComposerCommand> = [
+        {
+          type: "send-message",
+          input: { ...message, commandId: CommandId.make("composer-send"), dispatchMode: "queue" },
+        },
+        {
+          type: "interrupt",
+          input: { threadId, projection, commandId: CommandId.make("composer-stop") },
+        },
+        {
+          type: "answer-approval",
+          input: { threadId, requestId, decision: "accept", commandId: CommandId.make("composer-yes") },
+        },
+        {
+          type: "answer-questions",
+          input: {
+            threadId,
+            requestId,
+            answers: { scope: "Both" },
+            commandId: CommandId.make("composer-answer"),
+          },
+        },
+      ];
+      for (const command of composed) {
+        yield* composerCommand(command).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        );
+      }
+      expect(commands.map((command) => [command.type, command.commandId])).toEqual([
+        ["message.dispatch", "composer-send"],
+        ["run.interrupt", "composer-stop"],
+        ["runtime-request.respond", "composer-yes"],
+        ["runtime-request.respond", "composer-answer"],
+      ]);
+      expect(commands[0]).toMatchObject({ dispatchMode: { type: "queue_after_active" } });
+      expect(commands[1]).toMatchObject({ runId: "run-sprocket-1" });
+      expect(commands[2]).toMatchObject({ requestId, decision: "accept" });
+      expect(commands[3]).toMatchObject({ requestId, answers: { scope: "Both" } });
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

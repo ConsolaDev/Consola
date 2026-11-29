@@ -149,7 +149,9 @@ const executeEnvironmentHttpRequest = <A>(
               msg("Could not reach the remote environment at {url}.", { url: requestUrl }),
             ]),
             i18nMessage: [msg("Could not reach the remote environment at {url}.", { url: requestUrl })],
-            cause,
+            // What went wrong beneath the client, never the client's error itself: that holds the
+            // request, and a ticket request's headers hold the pass.
+            cause: "cause" in cause.reason ? cause.reason.cause : cause.reason._tag,
           }),
       ),
     );

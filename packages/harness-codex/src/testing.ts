@@ -8,4 +8,8 @@ export * from "./server/CodexAdapterV2.testkit.ts";
 export * from "./server/CodexReplayTranscripts.testkit.ts";
 // What the orchestration's tests name of Codex: its driver kind and the capabilities its adapter
 // reports, so they take them from the test kit rather than the Node entry.
-export { CODEX_DRIVER_KIND, CodexProviderCapabilitiesV2 } from "./server/CodexAdapterV2.ts";
+export {
+  CODEX_DRIVER_KIND,
+  CodexProviderCapabilitiesV2,
+  normalizeCodexThreadLoadModelSelection,
+} from "./server/CodexAdapterV2.ts";

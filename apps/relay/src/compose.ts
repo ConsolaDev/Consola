@@ -1,0 +1,121 @@
+import { createRelayApi } from './adapters/api/relayApi.js';
+import { openUpstream } from './adapters/mcp/upstream.js';
+import { createRunServer } from './adapters/mcp/runServer.js';
+import { guardedFetch } from './adapters/net/guardedFetch.js';
+import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
+import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
+import { serveRelay } from './adapters/node/server.js';
+import type { Clock, Log } from './application/ports.js';
+import { probe } from './application/probe.js';
+import { createReporter } from './application/reporter.js';
+import { createResolveCache } from './application/resolveCache.js';
+import { createRunDoor } from './application/runDoor.js';
+import type { RelayConfig } from './config.js';
+import { LIMITS } from './domain/limits.js';
+
+/** The machine's clock, its timers never holding the process up. */
+export const systemClock: Clock = {
+  now: () => Date.now(),
+  after(ms, run) {
+    const timer = setTimeout(run, ms);
+    timer.unref();
+    return () => clearTimeout(timer);
+  },
+};
+
+/**
+ * How often idle sessions are ended, the rest have the API asked again, and the cache lets go of
+ * what it keeps past use: well within a run's minute (`LIMITS.resolveCacheMs`), so an access
+ * taken away ends an idle session within two, and an answer's credential is gone within half a
+ * minute of its `until`.
+ */
+export const SWEEP_EVERY_MS = 30_000;
+
+/** A running relay: where its doors listen, and how to stop it. */
+export type RunningRelay = {
+  runPort: number;
+  internalPort: number;
+  /** Sends the API the calls held now, without waiting for the reporter's turn. */
+  flush(): Promise<void>;
+  /**
+   * Stops it: every session ends, with its server's (a `DELETE` each, within its time), then
+   * both doors, then the calls held are reported.
+   */
+  close(): Promise<void>;
+};
+
+/**
+ * The relay, assembled and listening: the one place adapters are built and handed the ports they
+ * need. One guard serves the whole process (its connection pools are never closed), and one
+ * opener over it serves both doors: the run door's sessions and the internal door's probes. The
+ * guard's time is a call's (`LIMITS.callMs`), the longest a request may take; the opener bounds
+ * a connect and a list more tightly. The tests build through it too, on port 0, so they test the
+ * wiring that runs.
+ */
+export async function startRelay(
+  config: RelayConfig,
+  deps: { log: Log; clock: Clock },
+): Promise<RunningRelay> {
+  const { log, clock } = deps;
+  const guarded = guardedFetch({
+    allowLoopback: config.allowLoopback,
+    maxBytes: LIMITS.messageBytes,
+    timeoutMs: LIMITS.callMs,
+  });
+  const open = openUpstream(guarded);
+  const api = createRelayApi({ apiUrl: config.apiUrl, secret: config.secret, log });
+  const reporter = createReporter(api, clock, log);
+  const cache = createResolveCache(api, clock, sha256);
+  const door = createRunDoor({
+    resolve: cache,
+    open,
+    hash: sha256,
+    report: (call) => reporter.add(call),
+    clock,
+  });
+  const run = createRunServer({
+    door,
+    hash: sha256,
+    tokenCheck: runTokenCheck(config.secret),
+    clock,
+    log,
+  });
+  const internal = createInternalDoor({
+    secret: config.secret,
+    probe: (target, signal) => probe(open, sha256, target, signal),
+    log,
+  });
+  const served = await serveRelay({
+    host: config.host,
+    run: { port: config.runPort, handle: run.handle, maxBytes: LIMITS.messageBytes },
+    internal: { port: config.internalPort, handle: internal, maxBytes: BODY_MAX },
+    log,
+  });
+
+  let stopSweep: (() => void) | undefined;
+  let stopped = false;
+  const sweepLater = (): void => {
+    if (stopped) return;
+    stopSweep = clock.after(SWEEP_EVERY_MS, () => {
+      cache.sweep();
+      run
+        .sweep()
+        .catch(() => log('a sweep of the sessions failed'))
+        .finally(sweepLater);
+    });
+  };
+  sweepLater();
+
+  return {
+    runPort: served.runPort,
+    internalPort: served.internalPort,
+    flush: () => reporter.flush(),
+    close: async () => {
+      stopped = true;
+      stopSweep?.();
+      await run.close();
+      await served.close();
+      await reporter.close();
+    },
+  };
+}

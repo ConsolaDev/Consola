@@ -11,11 +11,11 @@
  *
  * With `--record` (which a test puts before the session command, in `CONSOLA_TEST_SESSION_HOST`)
  * it also prints its session's record as the host prints one (`@consola/runner-protocol`, "Copying
- * a record out"): right after `ready`, the head for its session's thread and each of
- * `STAND_IN_RECORD_EVENTS` (`standInRecord.ts`), then, on SIGTERM or SIGINT, its last word,
+ * a record out"): right after `ready`, the head for its session's thread and each of that
+ * thread's `standInRecordEvents` (`standInRecord.ts`), then, on SIGTERM or SIGINT, its last word,
  * `record-done` with the copy whole and the lines it printed, before it exits. With
- * `--record-thread <id>` the head names that thread instead, as an agent in the sandbox could
- * print one naming another session's.
+ * `--record-thread <id>` the head and the events name that thread instead, as an agent in the
+ * sandbox could print a record naming another session's.
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
 import { conversationRecordHead } from '@consola/runner-protocol';
 import type { HostLine } from '@consola/runner-protocol';
-import { STAND_IN_RECORD_EVENTS, STAND_IN_RECORD_STARTED_AT } from './standInRecord.ts';
+import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './standInRecord.ts';
 
 const fail = (problem: string): never => {
   process.stderr.write(`stand-in host: ${problem}\n`);
@@ -61,6 +61,7 @@ try {
 }
 const recordThread = values['record-thread'];
 const printsRecord = values.record === true || recordThread !== undefined;
+const recordEvents = standInRecordEvents(recordThread ?? sessionId);
 
 const say = (line: HostLine) => process.stdout.write(`${JSON.stringify(line)}\n`);
 
@@ -78,7 +79,7 @@ const stop = () => {
   const done: HostLine = {
     type: 'record-done',
     copy: 'whole',
-    events: STAND_IN_RECORD_EVENTS.length,
+    events: recordEvents.length,
     appDocuments: 0,
   };
   process.stdout.write(`${JSON.stringify(done)}\n`, close);
@@ -95,5 +96,5 @@ server.listen(Number(values.port ?? '0'), '127.0.0.1', () => {
       startedAt: STAND_IN_RECORD_STARTED_AT,
     }),
   });
-  for (const event of STAND_IN_RECORD_EVENTS) say({ type: 'record-event', event });
+  for (const event of recordEvents) say({ type: 'record-event', event });
 });

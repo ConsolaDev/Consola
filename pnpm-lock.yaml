@@ -653,6 +653,34 @@ importers:
         specifier: ^9.1.0
         version: 9.1.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
 
+  apps/relay:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+      openapi-fetch:
+        specifier: 0.17.0
+        version: 0.17.0
+      undici:
+        specifier: 8.13.1
+        version: 8.13.1
+    devDependencies:
+      '@types/node':
+        specifier: ^20.11.19
+        version: 20.19.31
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@20.19.31)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(vite@7.3.8(@types/node@20.19.31)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)
+
   apps/session-gateway:
     dependencies:
       '@consola/runner-protocol':
@@ -1050,6 +1078,9 @@ importers:
       '@consola/conversation':
         specifier: workspace:*
         version: link:../conversation
+      '@consola/conversation-client':
+        specifier: workspace:*
+        version: link:../conversation-client
       '@consola/host':
         specifier: workspace:*
         version: link:../host
@@ -1068,9 +1099,6 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.17
         version: 0.5.17
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../../vendor/t3code/packages/contracts
       '@types/node':
         specifier: 'catalog:'
         version: 24.12.4
@@ -1197,6 +1225,79 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/conversation-ui:
+    dependencies:
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/conversation-client':
+        specifier: workspace:*
+        version: link:../conversation-client
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@tanstack/react-virtual':
+        specifier: 3.14.23
+        version: 3.14.23(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      react-markdown:
+        specifier: 10.1.0
+        version: 10.1.0(@types/react@19.2.10)(react@19.2.4)(supports-color@10.2.2)
+      rehype-raw:
+        specifier: 'catalog:'
+        version: 7.0.0
+      rehype-sanitize:
+        specifier: 'catalog:'
+        version: 6.0.0
+      remark-gfm:
+        specifier: 'catalog:'
+        version: 4.0.1(supports-color@10.2.2)
+    devDependencies:
+      '@consola/host':
+        specifier: workspace:*
+        version: link:../host
+      '@radix-ui/themes':
+        specifier: 3.3.0
+        version: 3.3.0(@types/react-dom@19.2.3(@types/react@19.2.10))(@types/react@19.2.10)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@types/hast':
+        specifier: 3.0.5
+        version: 3.0.5
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      '@types/react':
+        specifier: 19.2.10
+        version: 19.2.10
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.10)
+      '@vitejs/plugin-react':
+        specifier: 6.1.2
+        version: 6.1.2(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1))(oxc-transform-react@0.152.0)
+      '@vitest/browser-playwright':
+        specifier: 5.1.1
+        version: 5.1.1(@types/node@24.12.4)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1))(playwright@1.62.1)(vitest@5.1.1)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+      playwright:
+        specifier: 1.62.1
+        version: 1.62.1
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
+      react-dom:
+        specifier: 19.2.4
+        version: 19.2.4(react@19.2.4)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: npm:@voidzero-dev/vite-plus-core@8.3.8001
+        version: '@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1)'
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vitest@5.1.1)(yaml@2.9.1)
 
   packages/factory-spec:
     dependencies:
@@ -1767,6 +1868,9 @@ importers:
       '@consola/harness-pi':
         specifier: workspace:*
         version: link:../harness-pi
+      '@consola/orchestration':
+        specifier: workspace:*
+        version: link:../orchestration
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../runner-protocol
@@ -1776,9 +1880,6 @@ importers:
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../vendor/t3code/packages/contracts
-      '@t3tools/server-orchestration':
-        specifier: workspace:*
-        version: link:../../vendor/t3code/packages/server-orchestration
       '@t3tools/shared':
         specifier: workspace:*
         version: link:../../vendor/t3code/packages/shared
@@ -1791,9 +1892,6 @@ importers:
       jose:
         specifier: 6.2.10
         version: 6.2.10
-      t3:
-        specifier: workspace:*
-        version: link:../../vendor/t3code/apps/server
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -1822,6 +1920,118 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
+
+  packages/orchestration:
+    dependencies:
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../conversation
+      '@consola/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@effect/platform-node':
+        specifier: 4.1.6
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
+      '@effect/platform-node-shared':
+        specifier: 4.1.6
+        version: 4.1.6(patch_hash=f6aef893f2212c4eaa4fe97f84cead4d6ef7ba1651be51dfe28506578eb970ed)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))
+      '@ff-labs/fff-node':
+        specifier: 0.11.0
+        version: 0.11.0(patch_hash=93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252)
+      '@t3tools/contracts':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/contracts
+      '@t3tools/secret-provider-core':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/secret-provider-core
+      '@t3tools/secret-provider-definitions':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/secret-provider-definitions
+      '@t3tools/secret-provider-onepassword':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/secret-provider-onepassword
+      '@t3tools/shared':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/shared
+      '@t3tools/source-control-azure-devops':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-azure-devops
+      '@t3tools/source-control-bitbucket':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-bitbucket
+      '@t3tools/source-control-core':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-core
+      '@t3tools/source-control-cursor-origin':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-cursor-origin
+      '@t3tools/source-control-definitions':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-definitions
+      '@t3tools/source-control-forgejo':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-forgejo
+      '@t3tools/source-control-gitcafe':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-gitcafe
+      '@t3tools/source-control-github':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-github
+      '@t3tools/source-control-gitlab':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-gitlab
+      '@t3tools/source-control-tanstack-source':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/source-control-tanstack-source
+      '@t3tools/ssh':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/ssh
+      '@t3tools/tailscale':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/tailscale
+      character-entities:
+        specifier: 2.0.2
+        version: 2.0.2
+      character-entities-legacy:
+        specifier: 3.0.0
+        version: 3.0.0
+      effect:
+        specifier: 4.1.6
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+      ffi-rs:
+        specifier: 1.3.2
+        version: 1.3.2
+    devDependencies:
+      '@consola/codex-protocol':
+        specifier: workspace:*
+        version: link:../codex-protocol
+      '@consola/harness-antigravity':
+        specifier: workspace:*
+        version: link:../harness-antigravity
+      '@consola/harness-claude':
+        specifier: workspace:*
+        version: link:../harness-claude
+      '@consola/harness-codex':
+        specifier: workspace:*
+        version: link:../harness-codex
+      '@consola/harness-testing':
+        specifier: workspace:*
+        version: link:../harness-testing
+      '@effect/vitest':
+        specifier: 4.1.6
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.0))(vitest@5.1.1)(yaml@2.9.0)
+      '@t3tools/client-runtime':
+        specifier: workspace:*
+        version: link:../../vendor/t3code/packages/client-runtime
+      '@types/node':
+        specifier: 24.12.4
+        version: 24.12.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 1.8.0
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.0))(vitest@5.1.1)(yaml@2.9.0)
 
   packages/runner:
     dependencies:
@@ -1896,172 +2106,6 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
-  vendor/t3code/apps/server:
-    dependencies:
-      '@consola/acp-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/acp-protocol
-      '@consola/codex-protocol':
-        specifier: workspace:*
-        version: link:../../../../packages/codex-protocol
-      '@consola/conversation':
-        specifier: workspace:*
-        version: link:../../../../packages/conversation
-      '@consola/harness-acp':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp
-      '@consola/harness-acp-registry':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-acp-registry
-      '@consola/harness-antigravity':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-antigravity
-      '@consola/harness-claude':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-claude
-      '@consola/harness-codex':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-codex
-      '@consola/harness-core':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-core
-      '@consola/harness-cursor':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-cursor
-      '@consola/harness-fx':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-fx
-      '@consola/harness-grok':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-grok
-      '@consola/harness-kiro':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-kiro
-      '@consola/harness-muse':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-muse
-      '@consola/harness-opencode':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-opencode
-      '@consola/harness-pi':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-pi
-      '@effect/platform-node':
-        specifier: 4.1.6
-        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.1)
-      '@effect/platform-node-shared':
-        specifier: 4.1.6
-        version: 4.1.6(patch_hash=f6aef893f2212c4eaa4fe97f84cead4d6ef7ba1651be51dfe28506578eb970ed)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))
-      '@ff-labs/fff-node':
-        specifier: 0.11.0
-        version: 0.11.0(patch_hash=93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252)
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@t3tools/issue-tracker-jira':
-        specifier: workspace:*
-        version: link:../../packages/issue-tracker-jira
-      '@t3tools/issue-tracker-linear':
-        specifier: workspace:*
-        version: link:../../packages/issue-tracker-linear
-      '@t3tools/secret-provider-core':
-        specifier: workspace:*
-        version: link:../../packages/secret-provider-core
-      '@t3tools/secret-provider-definitions':
-        specifier: workspace:*
-        version: link:../../packages/secret-provider-definitions
-      '@t3tools/secret-provider-onepassword':
-        specifier: workspace:*
-        version: link:../../packages/secret-provider-onepassword
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      '@t3tools/source-control-azure-devops':
-        specifier: workspace:*
-        version: link:../../packages/source-control-azure-devops
-      '@t3tools/source-control-bitbucket':
-        specifier: workspace:*
-        version: link:../../packages/source-control-bitbucket
-      '@t3tools/source-control-core':
-        specifier: workspace:*
-        version: link:../../packages/source-control-core
-      '@t3tools/source-control-cursor-origin':
-        specifier: workspace:*
-        version: link:../../packages/source-control-cursor-origin
-      '@t3tools/source-control-definitions':
-        specifier: workspace:*
-        version: link:../../packages/source-control-definitions
-      '@t3tools/source-control-forgejo':
-        specifier: workspace:*
-        version: link:../../packages/source-control-forgejo
-      '@t3tools/source-control-gitcafe':
-        specifier: workspace:*
-        version: link:../../packages/source-control-gitcafe
-      '@t3tools/source-control-github':
-        specifier: workspace:*
-        version: link:../../packages/source-control-github
-      '@t3tools/source-control-gitlab':
-        specifier: workspace:*
-        version: link:../../packages/source-control-gitlab
-      '@t3tools/source-control-tanstack-source':
-        specifier: workspace:*
-        version: link:../../packages/source-control-tanstack-source
-      '@t3tools/ssh':
-        specifier: workspace:*
-        version: link:../../packages/ssh
-      '@t3tools/tailscale':
-        specifier: workspace:*
-        version: link:../../packages/tailscale
-      character-entities:
-        specifier: 2.0.2
-        version: 2.0.2
-      character-entities-legacy:
-        specifier: 3.0.0
-        version: 3.0.0
-      diff:
-        specifier: 8.0.3
-        version: 8.0.3
-      effect:
-        specifier: 4.1.6
-        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
-      ffi-rs:
-        specifier: 1.3.2
-        version: 1.3.2
-      proper-lockfile:
-        specifier: 4.1.2
-        version: 4.1.2
-      stream-chain:
-        specifier: 4.2.5
-        version: 4.2.5
-      stream-json:
-        specifier: 3.7.0
-        version: 3.7.0
-      yaml:
-        specifier: 2.9.0
-        version: 2.9.0
-      yauzl:
-        specifier: 3.4.0
-        version: 3.4.0
-    devDependencies:
-      '@consola/harness-testing':
-        specifier: workspace:*
-        version: link:../../../../packages/harness-testing
-      '@effect/vitest':
-        specifier: 4.1.6
-        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.0))(vitest@5.1.1)(yaml@2.9.0)
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      '@types/proper-lockfile':
-        specifier: 4.1.4
-        version: 4.1.4
-      '@types/yauzl':
-        specifier: 3.4.0
-        version: 3.4.0
-      vite-plus:
-        specifier: 1.8.0
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.0))(vitest@5.1.1)(yaml@2.9.0)
 
   vendor/t3code/packages/client-runtime:
     dependencies:
@@ -2311,22 +2355,6 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
-
-  vendor/t3code/packages/server-orchestration:
-    dependencies:
-      '@t3tools/client-runtime':
-        specifier: workspace:*
-        version: link:../client-runtime
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      t3:
-        specifier: workspace:*
-        version: link:../../apps/server
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
 
   vendor/t3code/packages/shared:
     dependencies:
@@ -5851,6 +5879,12 @@ packages:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
+  '@tanstack/react-virtual@3.14.23':
+    resolution: {integrity: sha512-Oyy58qQwdaQieA+A4WUDtnh9D1rv5FZvGdw8og9Xeyh88V6HH94vMSyV5i9ATIbYNe9t5Ix0WXRo9NOTpHDkYw==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   '@tanstack/router-core@1.171.8':
     resolution: {integrity: sha512-PbrTBbofFcacrH3RLgHYILRqTFnAGq+gXrXoA/vo7qUSkJpSO4GWfLtrtCahD4VayzRm19IPwcjPPLEugag6pw==}
     engines: {node: '>=20.19'}
@@ -5860,6 +5894,9 @@ packages:
 
   '@tanstack/store@0.9.3':
     resolution: {integrity: sha512-8reSzl/qGWGGVKhBoxXPMWzATSbZLZFWhwBAFO9NAyp0TxzfBP0mIrGb8CP8KrQTmvzXlR/vFPPUrHTLBGyFyw==}
+
+  '@tanstack/virtual-core@3.19.8':
+    resolution: {integrity: sha512-Oz/SYBo/aVPyQkwtOw7Q23myITUgFIof2glQqydYJAPL6mH2SkJDkvDKZTklB+7gv5jGLZQhyTcd7SO1A1EODQ==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -6246,9 +6283,6 @@ packages:
 
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
-
-  '@types/yauzl@3.4.0':
-    resolution: {integrity: sha512-NRPn5w6h8dhcnmx3YIRQcqMywY/+nND/uOkJessedcrowO3C0AssHp3tMJpxKAwOhFOo0OV1y9VtsC5hbKKBAw==}
 
   '@ungap/structured-clone@1.3.0':
     resolution: {integrity: sha512-WmoN8qaIAo7WTYWbAZuG8PYEhn5fkz7dZrqTBZ7dtt//lL2Gwms1IcnQ5yHqjDfX8Ft5j4YzDM23f87zBfDe9g==}
@@ -8622,9 +8656,6 @@ packages:
     resolution: {integrity: sha512-AYmHttE70cwNJVXdfPMCANGivFlmc3bGGpMG0GqH5S5vE3RgtEuLlkqbhRfe94Csv/ZEd1TUbv2dMUHpw4p1Bg==}
     engines: {node: '>=20'}
 
-  pend@1.2.0:
-    resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
-
   pg-cloudflare@1.4.1:
     resolution: {integrity: sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ==}
 
@@ -9262,13 +9293,6 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  stream-chain@4.2.5:
-    resolution: {integrity: sha512-Wtyq3bNE3ggLR0v2vftqvuhltym3WbZAkZpfIrkr5F/6vpeUmWmwTgXa16zD87gpahwJ/Qulq3zVfUlgIc0J2A==}
-    engines: {node: '>=22'}
-
-  stream-json@3.7.0:
-    resolution: {integrity: sha512-rCSBdcBP/bPk6T8QFcxAj1MSzAuc5i49cYW6IE7sYObNEPccBJIUiL6fU9c9BWt40aJK0siVynLX7lWaW8alXw==}
-
   string-width@4.2.3:
     resolution: {integrity: sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==}
     engines: {node: '>=8'}
@@ -9834,10 +9858,6 @@ packages:
   yargs@18.0.0:
     resolution: {integrity: sha512-4UEqdc2RYGHZc7Doyqkrqiln3p9X2DZVxaGbwhn2pi7MrRagKaOcIKe8L3OxYcbhXLgLFUS3zAYuQjKBQgmuNg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=23}
-
-  yauzl@3.4.0:
-    resolution: {integrity: sha512-jIH9yLR9wqr0wOS0TpBvo/g/2UgZH5qePVbjgRliiF0BYvOZyaBknKsF+x9Iht0O6sqgnB93rCICdOZFecJuDw==}
-    engines: {node: '>=12'}
 
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
@@ -12571,6 +12591,12 @@ snapshots:
       react-dom: 19.2.4(react@19.2.4)
       use-sync-external-store: 1.7.0(react@19.2.4)
 
+  '@tanstack/react-virtual@3.14.23(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+    dependencies:
+      '@tanstack/virtual-core': 3.19.8
+      react: 19.2.4
+      react-dom: 19.2.4(react@19.2.4)
+
   '@tanstack/router-core@1.171.8':
     dependencies:
       '@tanstack/history': 1.162.0
@@ -12581,6 +12607,8 @@ snapshots:
   '@tanstack/store@0.8.1': {}
 
   '@tanstack/store@0.9.3': {}
+
+  '@tanstack/virtual-core@3.19.8': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -12976,10 +13004,6 @@ snapshots:
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 20.19.31
-
-  '@types/yauzl@3.4.0':
-    dependencies:
-      '@types/node': 24.12.4
 
   '@ungap/structured-clone@1.3.0': {}
 
@@ -16229,8 +16253,6 @@ snapshots:
 
   pele@1.8.0: {}
 
-  pend@1.2.0: {}
-
   pg-cloudflare@1.4.1:
     optional: true
 
@@ -17039,12 +17061,6 @@ snapshots:
   statuses@2.0.2: {}
 
   std-env@4.3.0: {}
-
-  stream-chain@4.2.5: {}
-
-  stream-json@3.7.0:
-    dependencies:
-      stream-chain: 4.2.5
 
   string-width@4.2.3:
     dependencies:
@@ -18047,10 +18063,6 @@ snapshots:
       string-width: 7.2.0
       y18n: 5.0.8
       yargs-parser: 22.0.0
-
-  yauzl@3.4.0:
-    dependencies:
-      pend: 1.2.0
 
   yocto-queue@0.1.0: {}
 

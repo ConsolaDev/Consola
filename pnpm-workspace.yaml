@@ -4,8 +4,6 @@ packages:
   # Copied from t3code (vendor/t3code/UPSTREAM.md).
   - vendor/t3code
   - vendor/t3code/packages/*
-  # t3 server files lifted by Consola, at their upstream path.
-  - vendor/t3code/apps/*
 
 # Versions the copied t3code packages ask for with `catalog:`, at t3's values
 # (vendor/t3code/UPSTREAM.md). Consola's own packages pin their versions.

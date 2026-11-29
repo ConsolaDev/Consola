@@ -7,9 +7,10 @@
  * app as it is built (`@consola/cloud-api`'s `dist/main.js`) on a PGlite folder of the test's own;
  * the runner over local sandboxes (`@consola/runner`'s `src/testing/localRunner.ts`), whose
  * sandboxes run the host's session command over a replayed Claude (`@consola/host`'s
- * `src/testing/replaySession.ts`); and t3's own client, connected to the session's host with the
- * pass the app signed. A person is signed in by a session the test writes into the app's
- * database, and every request carries its cookie, signed as Better Auth signs one.
+ * `src/testing/replaySession.ts`); and the conversation client Consola's pages draw with
+ * (`@consola/conversation-client`), connected to the session's host with the passes the app signs,
+ * as a page connects. A person is signed in by a session the test writes into the app's database,
+ * and every request carries its cookie, signed as Better Auth signs one.
  *
  * Every process runs on a machine of the test's own (`@consola/host`'s `src/testing/machine.ts`):
  * a temporary home, no CLI or API-key variable, none of the runner's secrets (an E2B key, a git
@@ -36,25 +37,53 @@ import {
   readCalls,
   writeFakeClis,
 } from '@consola/host/src/testing/machine.ts';
-import { loadReplay, REPLAY_TITLE, sendMessage } from '@consola/host/src/testing/replay.ts';
-import { connectHost, connectT3Client, hostSocketUrl } from '@consola/host/src/testing/t3Client.ts';
+import { loadReplay, REPLAY_TITLE } from '@consola/host/src/testing/replay.ts';
 import {
   RUNNER_SECRET_VARIABLES,
   STAND_IN_HOST,
 } from '@consola/runner/src/testing/localProvider.ts';
 import {
-  STAND_IN_RECORD_EVENTS,
+  STAND_IN_RECORD_NOTICE,
   STAND_IN_RECORD_STARTED_AT,
+  STAND_IN_RECORD_TITLES,
+  standInRecordEvents,
 } from '@consola/runner/src/testing/standInRecord.ts';
-import { WS_METHODS } from '@t3tools/contracts';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
-import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
+import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import {
+  Connectivity,
+  ConnectionTransientError,
+  EnvironmentSupervisor,
+  HostConnection,
+  HostConnectionTarget,
+  readHostAddress,
+  Wakeups,
+} from '@consola/conversation-client/connection';
+import type { PassProvider } from '@consola/conversation-client/connection';
+import { startThreadTurn } from '@consola/conversation-client/operations';
+import { HOST_WS_METHODS, request } from '@consola/conversation-client/rpc';
+import {
+  ConversationRecordReadError,
+  openLiveConversation,
+  openStoredConversation,
+} from '@consola/conversation-client/state/conversation';
+import type {
+  Conversation,
+  ConversationRecordAnswer,
+  ConversationRecordSource,
+  ConversationState,
+} from '@consola/conversation-client/state/conversation';
+import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
-import * as Schema from 'effect/Schema';
+import * as Result from 'effect/Result';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import * as Socket from 'effect/socket/Socket';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 const resolve = createRequire(import.meta.url).resolve;
@@ -143,6 +172,8 @@ type CloudSession = {
   readonly title: string | null;
   readonly error: string | null;
   readonly errorCode: string | null;
+  /** When it ended, in epoch seconds; null while it lives. */
+  readonly endedAt: number | null;
 };
 
 type CloudSessionPass = { readonly pass: string; readonly hostUrl: string };
@@ -499,62 +530,163 @@ const sandboxProcesses = (): number[] => {
 const noneAlive = (pids: readonly number[], what: string) =>
   waitFor(() => (pids.every((pid) => !isAlive(pid)) ? true : undefined), what);
 
-/** The answer's text, when `item` carries the `simple` fixture's complete answer. */
-const answerIn = (item: OrchestrationV2ThreadStreamItem): string | undefined => {
-  if (item.kind === 'snapshot') {
-    for (const turnItem of item.projection.turnItems) {
-      if (turnItem.type === 'assistant_message' && turnItem.text.includes(ASSISTANT_TEXT)) {
-        return turnItem.text;
-      }
-    }
-    return undefined;
-  }
-  if (
-    item.kind === 'event' &&
-    item.event.type === 'turn-item.updated' &&
-    item.event.payload.type === 'assistant_message' &&
-    item.event.payload.text.includes(ASSISTANT_TEXT)
-  ) {
-    return item.event.payload.text;
+/**
+ * What the conversation's client was handed and wrote down: every pass, and every log entry of the
+ * program it ran in (the client's fibers and the test's), each whole, as JSON.
+ */
+type ClientSeen = { readonly passes: string[]; readonly logged: string[] };
+
+const clientSeen = (): ClientSeen => ({ passes: [], logged: [] });
+
+/** A failure of the app's pass route, as the attempt's: retried with backoff, as a page's is. */
+const noPass = (detail: string) =>
+  new ConnectionTransientError({ reason: 'remote-unavailable', detail });
+
+/**
+ * The pass provider a page hands the client: the app's pass route for the session (`POST
+ * /api/cloud-sessions/{id}/pass`), asked as the person, as cloud-web asks it, each pass kept for
+ * the secret check. The client asks it for each socket, and again once a pass is due for renewal.
+ */
+const passFromApp = (sessionId: string, seen: ClientSeen): PassProvider =>
+  Effect.tryPromise({
+    try: () => askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${sessionId}/pass`),
+    catch: () => noPass('The app did not answer.'),
+  }).pipe(
+    Effect.flatMap((answer) =>
+      answer.status === 200
+        ? Effect.succeed(answer.body.pass)
+        : Effect.fail(noPass(`The app gave no pass (${answer.status}).`)),
+    ),
+    Effect.tap((pass) => Effect.sync(() => seen.passes.push(pass))),
+  );
+
+/**
+ * Where a page's client reads an ended session's record: the app's record route (`GET
+ * /api/cloud-sessions/{id}/record`), its answer handed in as it came.
+ */
+const recordFromApp = (sessionId: string): ConversationRecordSource => ({
+  read: Effect.tryPromise({
+    try: () => askApp<ConversationRecordAnswer>('GET', `/api/cloud-sessions/${sessionId}/record`),
+    catch: () => new ConversationRecordReadError({ message: 'The app did not answer.' }),
+  }).pipe(
+    Effect.flatMap((answer) =>
+      answer.status === 200
+        ? Effect.succeed(answer.body)
+        : Effect.fail(
+            new ConversationRecordReadError({ message: `The app answered ${answer.status}.` }),
+          ),
+    ),
+  ),
+});
+
+/**
+ * A logger that keeps every entry whole, as JSON (its message parts, its cause and its
+ * annotations), for the secret check, and prints nothing.
+ */
+const keepLogs = (seen: ClientSeen) =>
+  Logger.layer([Logger.make((entry) => seen.logged.push(Logger.formatJson.log(entry)))], {
+    mergeWithExisting: false,
+  });
+
+/**
+ * The client's layers for the session's host at `address` (the sandbox's own, or the session's
+ * gateway address with `gateway`), as a page provides them: its `WebSocket` and `fetch` (Node's
+ * globals here), the app's pass route and the page's `crypto` (a command's id). Every log of the
+ * program it is provided to, the client's own fibers and the test's alike, goes to `keepLogs`.
+ */
+const clientLayer = (sessionId: string, address: string, gateway: boolean, seen: ClientSeen) =>
+  EnvironmentSupervisor.layer(
+    new HostConnectionTarget({
+      environmentId: EnvironmentId.make(sessionId),
+      label: "Sprocket's cloud session",
+    }),
+  ).pipe(
+    Layer.provide(
+      HostConnection.layerWebSocket({
+        httpBaseUrl: address,
+        gateway,
+        pass: passFromApp(sessionId, seen),
+      }),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        Connectivity.layerUnknown,
+        Wakeups.layerNone,
+        Socket.layerWebSocketConstructorGlobal,
+        FetchHttpClient.layer,
+      ),
+    ),
+    Layer.provideMerge(Layer.merge(keepLogs(seen), SecureRandom.layerWebCrypto)),
+  );
+
+/** The conversation's state once `holds` says so, waited for up to `WAIT_MS`. */
+const stateWhere = (
+  conversation: Conversation,
+  what: string,
+  holds: (state: ConversationState) => boolean,
+) =>
+  SubscriptionRef.changes(conversation.state).pipe(
+    Stream.filter(holds),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.timeoutOrElse({
+      duration: Duration.millis(WAIT_MS),
+      orElse: () => Effect.die(new Error(`timed out waiting for ${what}`)),
+    }),
+  );
+
+/** The answer's text, once the conversation's projection holds the `simple` fixture's answer. */
+const answerIn = (state: ConversationState): string | undefined => {
+  for (const item of state.stream.projection?.turnItems ?? []) {
+    if (item.type === 'assistant_message' && item.text.includes(ASSISTANT_TEXT)) return item.text;
   }
   return undefined;
 };
 
-/**
- * Sends the `simple` fixture's first message to the session's host as t3's chat sends it, through
- * t3's own client (a socket ticket for the pass, then the socket), and answers with the reply's
- * text: from the thread's snapshot or its live events, whichever holds it first.
- */
-const chat = Effect.fn('chat')(function* (hostPort: number, pass: string, sessionId: string) {
+/** The `simple` fixture's message, the `n`th of the conversation, as a page's composer sends it. */
+const fixtureMessage = Effect.fn('fixtureMessage')(function* (threadId: ThreadId, n: number) {
   const { variant, text } = yield* loadReplay('simple');
-  const { client } = yield* connectHost(hostPort, pass);
-  const answered = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
-    threadId: ThreadId.make(sessionId),
-  }).pipe(
-    Stream.map(answerIn),
-    Stream.filter((answer): answer is string => answer !== undefined),
-    Stream.runHead,
-    Effect.forkScoped,
-  );
-  yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
-    sendMessage({ sessionId, harness: 'claude', cwd: '' }, text, variant.modelSelection),
-  );
-  const answer = yield* Fiber.join(answered).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(WAIT_MS),
-      orElse: () => Effect.die(new Error('the host sent no answer in time')),
-    }),
-  );
-  return Option.getOrElse(answer, () => '');
-}, Effect.scoped);
+  return startThreadTurn({
+    threadId,
+    message: {
+      messageId: MessageId.make(`message:${threadId}:${n}`),
+      role: 'user',
+      text,
+      attachments: [],
+    },
+    modelSelection: variant.modelSelection,
+    titleSeed: text,
+  });
+});
 
-/** Every secret the test made: none may show in what any app process or the runner printed. */
-const expectNothingSecretPrinted = (passes: readonly string[]) => {
+/**
+ * Sends the `simple` fixture's first message in `conversation` once it follows its host live,
+ * through the conversation's `command` as a page sends one, and answers with the reply's text
+ * once the projection holds it.
+ */
+const chat = Effect.fn('chat')(function* (conversation: Conversation) {
+  yield* stateWhere(conversation, 'the conversation to follow its host', (state) => {
+    return state.thread === 'live';
+  });
+  yield* conversation.command(yield* fixtureMessage(conversation.threadId, 1));
+  const answered = yield* stateWhere(conversation, "the host's answer", (state) => {
+    return answerIn(state) !== undefined;
+  });
+  return answerIn(answered) ?? '';
+});
+
+/**
+ * Every secret the test made: none may show in what any app process, the gateway or the runner
+ * printed, nor in any entry logged where the conversation's client ran (`client`, when one
+ * connected): its message parts, its cause and its annotations.
+ */
+const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSeen) => {
   const { runner, passPrivateKey, signedIn } = current();
   const printed = [
     ...[...apps, ...gateways].flatMap((app) => [app.stdout(), app.stderr()]),
     runner.stdout(),
     runner.stderr(),
+    ...(client?.logged ?? []),
   ].join('\n');
   const secrets = [
     RUNNER_SECRET,
@@ -681,17 +813,71 @@ describe('a cloud session', () => {
       expect(issued.status).toBe(200);
       expect(issued.body.hostUrl).toBe(hostUrl);
       const { pass } = issued.body;
-      const answer = await Effect.runPromise(chat(Number(new URL(hostUrl).port), pass, id));
-      expect(answer).toContain(ASSISTANT_TEXT);
-      // The host titled the thread, and the title reached the app through the runner.
-      await waitFor(
-        async () => ((await readSession(id)).title === REPLAY_TITLE ? true : undefined),
-        "the thread's title to reach the app",
+      // The page's client takes the address as a host's own (not the gateway's): an origin on
+      // loopback, where plain http keeps the pass on this machine.
+      expect(readHostAddress(hostUrl)).toEqual(Result.succeed(hostUrl));
+
+      const client = clientSeen();
+      const threadId = ThreadId.make(id);
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const conversation = yield* openLiveConversation(threadId, {
+            source: recordFromApp(id),
+            interval: '500 millis',
+          });
+          // Signed in with a pass the app signed (a ticket for it, then the socket), the message
+          // sent, and the host's answer followed live.
+          const answer = yield* chat(conversation);
+          expect(answer).toContain(ASSISTANT_TEXT);
+          expect(client.passes.length).toBeGreaterThan(0);
+          // The host titled the thread: the client shows the title, and it reached the app
+          // through the runner.
+          yield* stateWhere(conversation, "the thread's title", (state) => {
+            return state.stream.projection?.thread.title === REPLAY_TITLE;
+          });
+          yield* Effect.promise(() =>
+            waitFor(
+              async () => ((await readSession(id)).title === REPLAY_TITLE ? true : undefined),
+              "the thread's title to reach the app",
+            ),
+          );
+
+          const stopped = yield* Effect.promise(() =>
+            askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`),
+          );
+          expect(stopped.status).toBe(202);
+          expect(stopped.body).toMatchObject({ status: 'stopped' });
+          // The page reads the session stopped and says so: the client lets the host go, and the
+          // conversation takes no more messages.
+          yield* conversation.ended;
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => !state.desired),
+            Stream.runHead,
+          );
+          const refused = yield* conversation
+            .command(yield* fixtureMessage(threadId, 2))
+            .pipe(Effect.flip);
+          expect(refused._tag).toBe('ConversationEndedError');
+          // Its record is read from the app, which holds none: the host prints its record from
+          // 42.23 (CON-191), which turns this into `sealed`. Until then the page keeps what it saw
+          // live, and reads again. Whatever the first read brings (an answer, a failure, a sealed
+          // record) is compared at once.
+          const ended = yield* stateWhere(conversation, "the record's first read", (state) => {
+            const { record } = state;
+            if (record.kind === 'not-read') return false;
+            return record.kind !== 'waiting' || record.answer !== null || record.error !== null;
+          });
+          expect(ended).toMatchObject({
+            phase: 'ended',
+            thread: null,
+            record: { kind: 'waiting', answer: 'none', error: null },
+            projectionFrom: 'host',
+          });
+          expect(answerIn(ended)).toContain(ASSISTANT_TEXT);
+        }).pipe(Effect.provide(clientLayer(id, hostUrl, false, client)), Effect.scoped),
       );
 
-      const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
-      expect(stopped.status).toBe(202);
-      expect(stopped.body).toMatchObject({ status: 'stopped' });
       // The app told the runner, which stopped the sandbox: its replayed host is gone.
       await noneAlive(sandbox, "the sandbox's processes to end");
       expect(await readSession(id)).toMatchObject({
@@ -700,7 +886,7 @@ describe('a cloud session', () => {
         errorCode: null,
       });
       expect(isRunning(current().runner.child)).toBe(true);
-      expectNothingSecretPrinted([pass]);
+      expectNothingSecretPrinted([pass, ...client.passes], client);
     },
     TEST_TIMEOUT_MS,
   );
@@ -731,7 +917,11 @@ describe('a cloud session', () => {
 });
 
 /** A session's record as the app answers it (`CloudSessionRecord` in its contract). */
-type CloudSessionRecord = { readonly state: 'none' | 'copying' | 'sealed' | 'unreadable' };
+type CloudSessionRecord = {
+  readonly state: 'none' | 'copying' | 'sealed' | 'unreadable';
+  /** A sealed record's JSON, of which the test reads its end. */
+  readonly record?: { readonly endedAt: string };
+};
 
 const readRecord = async (sessionId: string): Promise<CloudSessionRecord> => {
   const answer = await askApp<CloudSessionRecord>('GET', `/api/cloud-sessions/${sessionId}/record`);
@@ -780,12 +970,52 @@ describe("a cloud session's record", () => {
           version: 1,
           threadId: id,
           startedAt: STAND_IN_RECORD_STARTED_AT,
-          events: STAND_IN_RECORD_EVENTS,
+          events: standInRecordEvents(id),
           appDocuments: [],
           endedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
           cutOff: null,
         },
       });
+
+      // A page opened once the session ended reads it through the client, from the record alone
+      // (no host, no pass): the runner's seal, read and folded as the live stream is.
+      const { endedAt } = await readSession(id);
+      expect(endedAt).toEqual(expect.any(Number));
+      const stored = await Effect.runPromise(
+        Effect.gen(function* () {
+          const conversation = yield* openStoredConversation(ThreadId.make(id), {
+            source: recordFromApp(id),
+            endedAt: DateTime.makeUnsafe(Number(endedAt) * 1000),
+          });
+          return yield* stateWhere(conversation, 'the record to be read', (state) => {
+            return state.record.kind !== 'not-read' && state.record.kind !== 'waiting';
+          });
+        }).pipe(Effect.scoped),
+      );
+      expect(stored).toMatchObject({
+        phase: 'stored',
+        thread: null,
+        projectionFrom: 'record',
+        record: {
+          kind: 'sealed',
+          sealedBy: 'runner',
+          refusal: null,
+          cutOff: null,
+          startedAt: STAND_IN_RECORD_STARTED_AT,
+          endedAt: sealed.record?.endedAt,
+          appDocuments: [],
+          droppedAppDocuments: [],
+        },
+      });
+      // The stand-in's thread: created, a notice, then renamed, at its last event's sequence.
+      expect(stored.stream.sequence).toBe(6);
+      expect(stored.stream.projection?.thread).toMatchObject({
+        id,
+        title: STAND_IN_RECORD_TITLES[1],
+      });
+      expect(stored.stream.projection?.turnItems).toMatchObject([
+        { type: 'system_notice', message: STAND_IN_RECORD_NOTICE },
+      ]);
       expectNothingSecretPrinted([]);
     },
     TEST_TIMEOUT_MS,
@@ -854,7 +1084,10 @@ const startGatewayProcess = async (gateway: AppGateway): Promise<Started> => {
   return started;
 };
 
-/** A ticket's request, as t3's client sends it, to `origin`: its status and body. */
+/**
+ * A ticket's request to `origin`, as the conversation client sends it (`POST
+ * /api/auth/websocket-ticket/rpc`, the pass as a bearer token): its status and body.
+ */
 const askTicket = async (origin: string, pass: string | null) => {
   const response = await fetch(`${origin}/api/auth/websocket-ticket/rpc`, {
     method: 'POST',
@@ -862,26 +1095,6 @@ const askTicket = async (origin: string, pass: string | null) => {
   });
   return { status: response.status, body: await response.text() };
 };
-
-/** A ticket's answer, as t3's client reads one. */
-const decodeTicket = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ ticket: Schema.String })),
-);
-
-/**
- * t3's client connected through the gateway at `address` (the session's own), as client-runtime
- * connects with a bearer token: a ticket for the pass, then the socket at the same address.
- */
-const connectThrough = Effect.fn('connectThrough')(function* (address: string, pass: string) {
-  const asked = yield* Effect.promise(() => askTicket(address, pass));
-  if (asked.status !== 200) {
-    return yield* Effect.die(new Error(`the gateway issued no ticket (${asked.status})`));
-  }
-  const { ticket } = yield* decodeTicket(asked.body).pipe(Effect.orDie);
-  const url = new URL(hostSocketUrl(Number(new URL(address).port), ticket));
-  url.hostname = new URL(address).hostname;
-  return yield* connectT3Client(url.toString());
-});
 
 describe('a cloud session through the session gateway', () => {
   it.skipIf(!LOCALHOST_RESOLVES)(
@@ -914,7 +1127,7 @@ describe('a cloud session through the session gateway', () => {
       expect(route.hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       expect(route.headers).toEqual({});
 
-      // A refused pass reads at the gateway exactly as the host words it, for t3's client.
+      // A refused pass reads at the gateway exactly as the host words it, for the client.
       for (const sent of [null, 'not-a-pass']) {
         const atGateway = await askTicket(address, sent);
         const atHost = await askTicket(route.hostUrl, sent);
@@ -922,41 +1135,40 @@ describe('a cloud session through the session gateway', () => {
         expect(JSON.parse(atGateway.body)).toEqual(JSON.parse(atHost.body));
       }
 
+      // The page's client takes the address as the session gateway's for this session (its id,
+      // then the tag), and would refuse the sandbox's own as one.
+      expect(readHostAddress(address, { gatewaySessionId: id })).toEqual(Result.succeed(address));
+      expect(readHostAddress(route.hostUrl, { gatewaySessionId: id })).toEqual(
+        Result.fail('not-the-session-gateway-address'),
+      );
+
+      const client = clientSeen();
       const answers = await Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const { variant, text } = yield* loadReplay('simple');
-            const { client } = yield* connectThrough(address, pass);
-            const answered = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
-              threadId: ThreadId.make(id),
-            }).pipe(
-              Stream.map(answerIn),
-              Stream.filter((answer): answer is string => answer !== undefined),
-              Stream.runHead,
-              Effect.forkScoped,
-            );
-            yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
-              sendMessage(
-                { sessionId: id, harness: 'claude', cwd: '' },
-                text,
-                variant.modelSelection,
-              ),
-            );
-            const answer = yield* Fiber.join(answered).pipe(
-              Effect.timeoutOrElse({
-                duration: Duration.millis(WAIT_MS),
-                orElse: () => Effect.die(new Error('the host sent no answer in time')),
-              }),
-            );
-            // The API restarts, as a deploy does, while the chat's socket is open: it stays.
-            yield* Effect.promise(() => restartApp(gateway));
-            const probed = yield* client[WS_METHODS.serverProbe]({});
-            return { answer: Option.getOrElse(answer, () => ''), probed };
-          }),
-        ),
+        Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const conversation = yield* openLiveConversation(ThreadId.make(id), {
+            source: recordFromApp(id),
+          });
+          // Through the gateway: a ticket at the session's address for a pass the app signed,
+          // then the socket there.
+          const answer = yield* chat(conversation);
+          const before = yield* SubscriptionRef.get(supervisor.state);
+          // The API restarts, as a deploy does, while the chat's socket is open: it stays (the
+          // same socket answers, never one opened again).
+          yield* Effect.promise(() => restartApp(gateway));
+          const probed = yield* request(HOST_WS_METHODS.serverProbe, {});
+          const after = yield* SubscriptionRef.get(supervisor.state);
+          return { answer, probed, before, after };
+        }).pipe(Effect.provide(clientLayer(id, address, true, client)), Effect.scoped),
       );
       expect(answers.answer).toContain(ASSISTANT_TEXT);
       expect(answers.probed).toBeDefined();
+      expect(answers.before).toMatchObject({ phase: 'connected', lastFailure: null });
+      expect(answers.after).toMatchObject({
+        phase: 'connected',
+        generation: answers.before.generation,
+        lastFailure: null,
+      });
 
       // The session ends: its sandbox stops, and the gateway reaches its host no more.
       const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
@@ -966,7 +1178,7 @@ describe('a cloud session through the session gateway', () => {
         const descriptor = await fetch(`${address}/.well-known/t3/environment`);
         return descriptor.status === 200 ? undefined : descriptor.status;
       }, 'the gateway to stop reaching the ended session');
-      expectNothingSecretPrinted([pass]);
+      expectNothingSecretPrinted([pass, ...client.passes], client);
     },
     TEST_TIMEOUT_MS,
   );

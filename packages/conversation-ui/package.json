@@ -1,0 +1,53 @@
+{
+  "name": "@consola/conversation-ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A conversation's view in Consola's look: the timeline, drawn from the thread conversation-client follows, every item as untrusted Markdown, and the composer, which sends the person's messages and answers through a runner the app hands in. It opens no connection of its own.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "dev": "vp dev dev --config vite.config.ts --port 5177",
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json && effect-tsgo tsrs --noEmit -p tsconfig.node.json",
+    "test": "vp test run --project unit --project browser",
+    "setup:browser": "playwright install --with-deps chromium"
+  },
+  "peerDependencies": {
+    "@radix-ui/themes": "^3.3.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "dependencies": {
+    "@consola/conversation": "workspace:*",
+    "@consola/conversation-client": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@tanstack/react-virtual": "3.14.23",
+    "react-markdown": "10.1.0",
+    "rehype-raw": "catalog:",
+    "rehype-sanitize": "catalog:",
+    "remark-gfm": "catalog:"
+  },
+  "devDependencies": {
+    "@consola/host": "workspace:*",
+    "@radix-ui/themes": "3.3.0",
+    "@types/hast": "3.0.5",
+    "@types/node": "catalog:",
+    "@types/react": "19.2.10",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.1.2",
+    "@vitest/browser-playwright": "5.1.1",
+    "effect": "catalog:",
+    "playwright": "1.62.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "typescript": "5.9.3",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "catalog:"
+  }
+}

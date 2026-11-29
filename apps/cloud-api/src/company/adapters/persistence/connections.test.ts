@@ -222,6 +222,26 @@ describe('the connection store', () => {
     expect(await store.updateMcp(W, 'nope', { displayName: 'x' })).toBe('not_found');
   });
 
+  it('notes a live hash only when its call started after the Check and the live note kept', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    await store.saveTools(W, 'c1', {
+      tools: [tool('a')],
+      toolsHash: 'h1',
+      readAt: '2026-11-29T11:00:00.000Z',
+    });
+    const live = async () => (await store.toolLists(W)).get('c1')?.liveHash;
+    await store.noteLiveHash(W, 'c1', 'old', '2026-11-29T10:59:00.000Z');
+    expect(await live()).toBeNull();
+    await store.noteLiveHash(W, 'c1', 'h1', '2026-11-29T12:00:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'older', '2026-11-29T11:30:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'same-instant', '2026-11-29T12:00:00.000Z');
+    expect(await live()).toBe('h1');
+    await store.noteLiveHash(W, 'c1', 'h3', '2026-11-29T12:00:01.000Z');
+    expect(await live()).toBe('h3');
+  });
+
   it('keeps tool lists, the live hash and health', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     await store.insertMcp({ connection: connection('c2', 'linear'), secret: secret(), grants: [] });
@@ -307,6 +327,35 @@ describe('the connection store', () => {
     expect(await store.findMcp(W, 'c1')).toEqual(expect.objectContaining(expected));
     expect(await store.remove(W, 'c1')).toBe('removed');
     expect(await store.listMcp(W)).toEqual([]);
+  });
+
+  it('records calls in one write, a tool or none, and none for a connection that is gone', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    const call = (callId: string, connectionId: string, tool: string | null) => ({
+      workspaceId: W,
+      callId,
+      sessionId: 's1',
+      factoryId: 'factory-support',
+      connectionId,
+      server: 'slack',
+      tool,
+      startedAt: '2026-11-29T11:00:00.000Z',
+      durationMs: 12,
+      outcome: 'ok' as const,
+      refusal: null,
+      responseBytes: 100,
+    });
+    await store.recordCalls([]);
+    await store.recordCalls([call('call-1', 'c1', 'post'), call('call-2', 'c1', null)]);
+    const rows = await db.select().from(mcpCalls).orderBy(mcpCalls.callId);
+    expect(rows.map((r) => [r.callId, r.tool, r.factoryId, r.startedAt.toISOString()])).toEqual([
+      ['call-1', 'post', 'factory-support', '2026-11-29T11:00:00.000Z'],
+      ['call-2', null, 'factory-support', '2026-11-29T11:00:00.000Z'],
+    ]);
+    await expect(
+      store.recordCalls([call('call-3', 'c1', 'post'), call('call-4', 'gone', 'post')]),
+    ).rejects.toThrow();
+    expect(await db.select().from(mcpCalls)).toHaveLength(2);
   });
 
   it('keeps one workspace’s connections from another’s', async () => {

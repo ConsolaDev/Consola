@@ -27,7 +27,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
   reads it; "Agent runs").
 - `src/runtime/` holds Effect services over the vendored t3 packages. It may
-  import them (by package name, or `t3/<path>.ts` for a lifted server file) and
+  import them (by package name, or `@consola/orchestration/<path>.ts` for a file of
+  t3's orchestration, below) and
   `core/`, never `adapters/`.
 - `src/adapters/` is everything that touches the outside: the WebSocket server,
   verifying a pass's signature, the socket's tickets (`socketTickets.ts`), the
@@ -44,7 +45,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
   replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
-  connected as `@t3tools/client-runtime` connects it), `replaySession.ts`
+  connected as `@t3tools/client-runtime` connects it, which the host's own
+  tests and `@consola/agent-ui`'s use; the end-to-end test connects with
+  `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `bin.test.ts` starts with node),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
@@ -71,9 +74,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   session end to end against the built cloud app) uses it too, by path: its
   `vite.config.ts` takes `setup.ts` as its setup file, and its
   `src/cloudSession.test.ts` imports `machine.ts` (`writeFakeClis`, `readCalls`,
-  `cliVariablesIn`, `homeVariables`, `pathWith`), `replay.ts` (`loadReplay`,
-  `sendMessage`, `REPLAY_TITLE`) and `t3Client.ts` (`connectHost`,
-  `connectT3Client`, `hostSocketUrl`), and has the runner's local sandboxes
+  `cliVariablesIn`, `homeVariables`, `pathWith`) and `replay.ts` (`loadReplay`,
+  `REPLAY_TITLE`); it talks to the host through `@consola/conversation-client`,
+  not `t3Client.ts`. It has the runner's local sandboxes
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
   --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
@@ -85,11 +88,14 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   its `src/testing/replayHost.ts` imports `machine.ts` (`writeFakeClis`,
   `readCalls`, `cliVariablesIn`, `homeVariables`, `pathWith`) and spawns
   `replaySession.ts` with node (`simple full-access session --dev --session-id
-  … --harness claude --port 0`, signing in with the `dev-pass` it prints;
-  with `CONSOLA_TEST_RECORD_FILE=<file>`, which `replaySession.ts` reads, the
-  session's thread is kept in that file as it closes, as an ended session's
-  whole record made by `conversationRecord.ts`' `keptRecord`), and
-  its `src/conversation.test.ts` imports `replay.ts` (`loadReplay`). Its
+  … --harness claude --port 0`, signing in with the `dev-pass` it prints, or
+  `--pass-public-key …` in `--dev`'s place; with `CONSOLA_TEST_REPLAY_PACE_MS`
+  for a turn that streams for a while; with `CONSOLA_TEST_RECORD_FILE=<file>`,
+  which `replaySession.ts` reads, the session's thread is kept in that file as
+  it closes, as an ended session's whole record made by
+  `conversationRecord.ts`' `keptRecord`), its `src/conversation.test.ts` and
+  `src/gateway.test.ts` import `replay.ts` (`loadReplay`), and its
+  `gateway.test.ts` signs passes with `cellPass.ts` (`signCellPass`). Its
   typecheck reads these modules too. Run
   `pnpm --filter @consola/conversation-client test` after changing any of
   these, or the session command.
@@ -97,7 +103,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but seven, each by
+No file imports another `@consola/*` package, tests included, but eight, each by
 its own name or an entry point it exports, never a path inside it
 (`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
 (MIT), what a runner, its cell (the cloud app) and the session hosts it starts
@@ -128,6 +134,13 @@ name (`@consola/harness-codex/server`; none has a root), an entry named
 kit under another name extends `TEST_KITS` in the same change, or the rings
 take it for Node code; Grok's, Kiro's and FX's harnesses, which the host does
 not register, are refused); and
+`@consola/orchestration` (MIT), t3's orchestration, what was left of its lifted
+server once the harnesses had left it (`packages/orchestration/AGENTS.md`), Node
+code the rings that run t3's runtime may name (`runtime`, `adapters`, `testing`,
+`bin.ts`), never `core`, every module by its path
+(`@consola/orchestration/orchestration-v2/Orchestrator.ts`, `ORCHESTRATION` in
+`boundary.test.ts`, never the bare name), its `testkit/` modules, `….testkit.ts`
+files and `testing` entry staying test kits; and
 `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
@@ -150,10 +163,14 @@ The agent adapters, contracts and chat RPC come from `vendor/t3code/` and are
 imported by their package names, and so do the forks out of it: the thread's
 wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what every
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
-parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
-names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there, and the drivers of the ACP registry, Claude, OpenCode and Pi from the
-harness packages forked out of it, `@consola/harness-acp-registry`,
+parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`), and t3's
+orchestration, `@consola/orchestration` (what was left of t3's lifted server,
+`packages/orchestration/AGENTS.md`), whose modules the host names by their
+paths (`@consola/orchestration/<path>.ts`), as it named the lifted files
+(`t3/<path>.ts`) before: the host's names from t3's `contracts`, `shared` and
+`provider-core` that left them come from there, and the drivers of the ACP
+registry, Claude, OpenCode and Pi from the harness packages forked out of it,
+`@consola/harness-acp-registry`,
 `@consola/harness-claude` (Claude's files left the lifted server for it),
 `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
 `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From
@@ -166,7 +183,7 @@ file from here, and record a change to a vendored file in
 `vendor/t3code/UPSTREAM.md` with its reason, in the same commit.
 
 One exception, and only this one: `src/adapters/rpcServer.ts` reproduces a few
-small helpers private to t3's `apps/server/src/ws.ts`, which is not lifted (it
+small helpers private to t3's `apps/server/src/ws.ts`, which was never lifted (it
 is t3's whole RPC server) and exports none of them: `withoutWorkspaceSnapshots`
 (less its machine-catalog branches), `withProviderStatusDeltas`,
 `hasCompatibleOrchestrationProtocol`, `readSettingsClient`, the values of
@@ -197,7 +214,8 @@ handling, ingestion or projection of its own.
   for its task folders, t3's `ProviderHostLive` over that same
   config and settings, the model manifest, git and source control, and t3's
   `ProviderInstanceRegistry` hydrated from one driver, the session's harness's
-  (`hostDriverFor`), with t3's `ProviderRegistry` (its provider list) over it.
+  (`hostDriverFor`), by the orchestration's hydration, with t3's
+  `ProviderRegistry` (its provider list) over it.
   Codex's installation service (`@consola/harness-codex`'s
   `CodexInstallation`) is composed only for a Codex session
   (`layerNoCodexInstallation`, "Stand-ins").
@@ -208,12 +226,24 @@ handling, ingestion or projection of its own.
   harness in the caller's scope, points t3's thread titles at the session's
   provider (below), files the session's folder as its project (t3 takes a
   turn's cwd from its project) and dispatches `thread.create`.
-- `drivers.ts`: `HOST_DRIVERS`, t3's `BUILT_IN_DRIVERS` for the five harnesses
-  (never Cursor), each wrapped by `withoutCliCredentialsDriver`; `hostDriverFor`,
-  the one of them a harness runs; each harness's default model; and
-  `titleModelSelection`, where its titles go. The unguarded list is not
+- `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the five harnesses (never
+  Cursor; Antigravity's harness is not registered), each wrapped by
+  `withoutCliCredentialsDriver`; `hostDriverFor`, the one of them a harness
+  runs; each harness's default model; `titleModelSelection`, where its titles
+  go; and what the orchestration, which names no harness, asks of the
+  harnesses the host registers (`packages/orchestration/AGENTS.md`, "It names
+  no harness"): their settings forms (`HOST_SETTINGS_FORMS`, one per driver,
+  for `ProviderSettingsCatalog`), what they know of their own failures
+  (`HOST_TURN_FAILURES`, for `ProviderTurnFailures`: Claude's refusals before a
+  prompt, Codex's unanswered requests and failure codes, an ACP agent's failed
+  session reload, each a predicate its harness exports) and their manifest
+  rules (`HOST_MANIFEST_CHECKS`: Claude's adapter metadata). `orchestration.ts`
+  provides the three (`layerHarnessKnowledge`). The unguarded list is not
   exported, and `layerOrchestration` takes no drivers: it hydrates
-  `hostDriverFor(harness)` alone.
+  `hostDriverFor(harness)` alone, through the orchestration's
+  `ProviderInstanceRegistryHydration.layer`, handing it the drivers' harness
+  infrastructure (Claude's query runner, Codex's app-server client factory, the
+  ACP registry's catalog).
 - `credentials.ts`: the guard that keeps every driver off a CLI's login (below).
 - `standIns.ts`: services that are not t3's own (below, with the rest).
 
@@ -428,7 +458,7 @@ port does not close an idle chat.
     answer). t3's client stops on it (blocked, `authentication`), which is
     where `@consola/agent-ui` asks for a new pass.
   - Every answer, a `404` included, carries t3's browser API CORS headers
-    (`HttpMiddleware.cors` with the lifted `t3/httpCors.ts` lists: any origin,
+    (`HttpMiddleware.cors` with the orchestration's `httpCors.ts` lists: any origin,
     no cookies), so a page on another origin can make these calls and read a
     `404`.
   - **Once connected**, t3's client reads two orchestration routes over HTTP
@@ -505,12 +535,14 @@ port does not close an idle chat.
   waits for every socket to end, so a scope closed with a client connected
   would hang. `listenHost` turns it off (`websocket: { clientTracking: false }`).
 
-Nothing under `adapters/` reaches the Cursor SDK beyond the runtime: of the
-lifted modules `rpcServer.ts` imports, only `serverSettings.ts` and
-`orchestration-v2/ThreadManagementService.ts` reach `@consola/harness-cursor`
-at all, through modules the runtime already imports (`serverSettings.ts` →
-`settingsSecrets.ts` → `@consola/harness-cursor/client`, the harness's client
-side, which does not name `@cursor/sdk`; `ThreadManagementService.ts` → the orchestrator's graph, below).
+Nothing under `adapters/` reaches the Cursor SDK, or any harness the host does
+not register: the orchestration's modules `rpcServer.ts` imports
+(`serverSettings.ts`, `orchestration-v2/ThreadManagementService.ts`,
+`provider/ProviderSettingsCatalog.ts`, …) name no harness, which the
+orchestration's `boundary.test.ts` checks along every chain ("No harness the
+host does not register is in its graph", below), and the settings it redacts
+for a client take their secret fields from the forms the host registers
+(`HOST_SETTINGS_FORMS`, through `providerSecretFieldsOf`).
 
 ### The host never starts a CLI in full access
 
@@ -763,7 +795,9 @@ version that keeps what is built on it working.
   replaces it with its own (`agentRunMcp.ts`, "Agent runs").
 - `layerTerminals` for `TerminalManager`: t3's terminals are PTYs
   (`node-pty`), which the host does not carry; it runs no project setup script.
-  Every terminal reads as not running.
+  Every terminal reads as not running, so the host fills none of the
+  orchestration's `TerminalProviderEnvironment` (what a harness adds to a
+  terminal it did not start).
 - `withoutCliCredentialsDriver` around each of t3's drivers (`credentials.ts`,
   above), and the managed-Codex filter on the instance configs.
 - `ServerConfig`'s values (its paths are t3's `deriveServerPaths`).
@@ -782,32 +816,21 @@ usage-limit recovery, agent session import, feedback and secret requests).
 t3 logs go to stderr (`Logger.LogToStderr`), so stdout stays free for the
 host's own output.
 
-### The Cursor SDK is in the runtime's module graph
+### No harness the host does not register is in its graph
 
-`threadRuntime.ts` reaches Cursor's harness, the Node side of
-`@consola/harness-cursor` (t3's `provider-cursor`, forked out by 42.10), through
-static imports, because t3's orchestration does. That side names `@cursor/sdk`
-in 13 files, as types, and its loader (`server/sdk.ts`) requires it at run time
-(`packages/harness-cursor/AGENTS.md`, "The SDK is closed source"):
-
-- `t3/orchestration-v2/Orchestrator.ts` → `RunExecutionService.ts` →
-  `RunFinalizationService.ts` → `vcs/VcsStatusBroadcaster.ts` →
-  `git/GitWorkflowService.ts` → `git/GitManager.ts` →
-  `project/ProjectSetupScriptRunner.ts` → `terminal/Manager.ts` →
-  `provider/ProviderInstanceRegistryHydration.ts` →
-  `provider/ProviderOrchestrationAdapterInfrastructure.ts` →
-  `@consola/harness-cursor/server/CursorAgentSdk` (and
-  `CursorAgentSdkProcessRunner`, `CursorSdk`); also `ProviderInstanceRegistryHydration.ts`
-  → `provider/builtInDrivers.ts` → `@consola/harness-cursor/server`.
-- `orchestration.ts` → `provider/ProviderOrchestrationAdapterInfrastructure.ts`
-  (for `layerIdAllocator`) → the same modules; `standIns.ts` →
-  `terminal/Manager.ts` → the same.
-
-`drivers.ts` and `credentials.ts` reach none of it. Nothing the host runs
-calls the Cursor SDK (no Cursor driver is hydrated). The host's bundle keeps it
-out ("The bundle and the session template"): it stubs
-`@consola/harness-cursor/server*`, and its build fails on any `@cursor/sdk` in
-what it writes.
+The orchestration names no harness (42.14, CON-182; its `boundary.test.ts`
+walks every chain from its source), so what `threadRuntime.ts` reaches of the
+harnesses is what `drivers.ts` imports: Claude's, Codex's, OpenCode's, Pi's and
+the ACP registry's (with `@consola/harness-acp` beneath it). Before, t3's
+orchestration reached Cursor's harness and its SDK statically
+(`RunExecutionService.ts` → … → `provider/ProviderOrchestrationAdapterInfrastructure.ts`
+→ `@consola/harness-cursor/server/CursorAgentSdk`, and `provider/builtInDrivers.ts`
+→ every harness), and the bundle stubbed those modules. Neither file holds a
+harness now (`builtInDrivers.ts` is gone), so the bundle stubs nothing: it
+refuses any import of `@consola/harness-cursor` (`refuseCursor`), fails on any
+`@cursor/sdk` left in what it writes, and its test finds no module of a harness
+the host does not register (Cursor, Antigravity, Grok, Kiro, FX, Muse) among
+its inputs ("The bundle and the session template").
 
 ### Tests
 
@@ -1115,10 +1138,9 @@ build it and its id), from a bundle rather than from source.
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`
   or `@consola/sandbox`, and no E2B SDK (`bundle.test.ts`). Nor does it hold
-  `@napi-rs/keyring`: `@consola/harness-antigravity`, which t3's list of drivers
-  (`provider/builtInDrivers.ts`) brings in though the host registers no
-  Antigravity, reads Antigravity's usage from its own SQLite files, and t3
-  dropped the reader that needed the keyring before the last copy. Its exceptions:
+  a harness the host does not register (no Antigravity, so no reader of its
+  usage either) or `@napi-rs/keyring`, which t3 dropped before the last copy.
+  Its exceptions:
   - **External:** `@ff-labs/fff-node` (t3's workspace file search) and
     `ffi-rs` (the native bridge it loads). t3 requires both at run time with
     `createRequire(import.meta.url)`, so from beside the bundle:
@@ -1132,11 +1154,11 @@ build it and its id), from a bundle rather than from source.
     requires inside a `try`. `bundle.test.ts` lists every package the bundle
     requires as it runs (its `createRequire` calls, which the metafile does
     not show, and its `__require`s) and fails on any it does not name.
-  - **Stubbed:** `@consola/harness-cursor/server*` (`CURSOR_STUBS`), so the
-    Cursor SDK is never in it ("The Cursor SDK is in the runtime's module
-    graph"). Each stub has the exports its importers read as they load, and
-    throws if Cursor is ever used; a path with no stub fails the build, and so
-    does any `@cursor/sdk` left in what it writes.
+  - **Refused:** `@consola/harness-cursor` (`refuseCursor`): an import of it
+    fails the build, naming what imported it, and so does any `@cursor/sdk`
+    left in what it writes ("No harness the host does not register is in its
+    graph"). Nothing reaches it today; should something again, it is cut where
+    it starts, never stubbed.
   - **Bundled: the Claude Agent SDK's JavaScript**, through
     `@consola/harness-claude`, which depends on it. It goes in at the version
     and with the peers the lockfile resolves (0.3.321, `@anthropic-ai/sdk`

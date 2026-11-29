@@ -7,8 +7,14 @@ Paths below are relative to `packages/cloud-session-e2e`.
 
 ## What it is
 
-One test, `src/cloudSession.test.ts`: a Consola cloud session end to end, with
-no Google, no credential and no sandbox provider. Each case starts:
+Two tests. `src/standInRecord.test.ts` is quick and starts nothing: it seals
+the runner's stand-in record (`@consola/runner`'s `src/testing/standInRecord.ts`)
+as the cell does, reads it back through JSON with `@consola/conversation`'s
+`readConversationRecord` and folds it with `conversation-client`'s
+`foldConversationRecord`, so a drift between those events and the wire shows
+there before the slow record case below meets it. `src/cloudSession.test.ts` is
+a Consola cloud session end to end, with no Google, no credential and no
+sandbox provider. Each of its cases starts:
 
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
   PGlite folder of the test's own, with every variable it reads set by the
@@ -51,22 +57,44 @@ carries the web app's origin (`PUBLIC_URL`), as a browser would send it, and
 reads who is asking from the cookie and the person's role from `member`, as
 it does for anyone ("Who is asking" in `apps/cloud-api/AGENTS.md`).
 
-Then it asks the app's API as a person would: a session starts, runs, is given
-a pass, and its host (reached at the address the runner reported, with a socket
-ticket for the pass, as t3's client connects) answers the `simple` fixture's
-message; the host's title reaches the app; a person's stop ends the session
-and its sandbox's processes. The second case stops the runner with SIGTERM
-while a session runs, and the app must hold that session `stopped`, the end
-the runner said before it closed its socket.
+Then it asks the app's API as a person would: a session starts, runs, and is
+given a pass. Its host is reached as a page reaches it, through
+`@consola/conversation-client` (`packages/conversation-client/AGENTS.md`):
+`HostConnection.layerWebSocket` at the address the runner reported (a host's
+own, which `readHostAddress` takes as an origin on loopback), with a pass
+provider that asks the app's pass route as the person
+(`POST /api/cloud-sessions/{sessionId}/pass`, as cloud-web asks it), so the
+client reads the host's descriptor, asks a socket ticket for the pass and
+opens the socket with it. `openLiveConversation` follows the session's
+thread, the `simple` fixture's message goes through the conversation's
+`command` (`startThreadTurn`), and the host's answer and its title show in the
+client's projection; the title reaches the app too. A person's stop ends the
+session and its sandbox's processes; the test then says the session ended, as
+a page does once it reads it stopped: the client lets the host go, a second
+message is refused (`ConversationEndedError`), and the record is read from the
+app's record route (`GET /api/cloud-sessions/{sessionId}/record`, the
+`ConversationRecordSource`), which answers `none`, as the real host prints no
+record until 42.23 (CON-191), while what was seen live stays. The second case
+stops the runner with SIGTERM while a session runs, and the app must hold that
+session `stopped`, the end the runner said before it closed its socket.
+
+A pass from the app lives five minutes (`PASS_LIFETIME_SECONDS`), and the
+client renews one 30 seconds before it runs out, so no case runs long enough
+to see a renewal; `conversation-client`'s `gateway.test.ts` follows a thread
+across renewals of eight-second passes through the gateway's own code.
 
 The record's case starts the runner again with its sandboxes running the
 runner's stand-in host with `--record` (`@consola/runner`'s
 `src/testing/standInHost.ts`, which prints the record `standInRecord.ts`
-holds; the real host prints its own from 42.23, CON-191). The app holds the
-session's record `copying` while it runs (`GET
-/api/cloud-sessions/{sessionId}/record`), and once a person stops it, sealed by
-the runner and whole: its head names the session's thread, its events are the
-stand-in's, and its end is the runner's. It is whole because a local sandbox's
+holds: a short thread's stored events, in the wire's JSON; the real host
+prints its own from 42.23, CON-191). The app holds the session's record
+`copying` while it runs (`GET /api/cloud-sessions/{sessionId}/record`), and
+once a person stops it, sealed by the runner and whole: its head names the
+session's thread, its events are the stand-in's, and its end is the runner's.
+Then a page opened after the end reads it through the client from the record
+alone (`openStoredConversation`, from the session's `endedAt`, with no host
+and no pass): `sealed` by the `runner`, whole, and folded into the stand-in's
+thread as its live stream would be. It is whole because a local sandbox's
 stop sends the host SIGTERM, on which the stand-in prints its last word; E2B's
 stop destroys the sandbox first, so there the same stop seals `unfinished`
 until 42.23 (CON-191) makes the stop graceful (`packages/runner/AGENTS.md`,
@@ -80,11 +108,14 @@ and the gateway starts beside it with the same secret, the app's address and
 the public half of the pass key alone. The session's answers and its pass
 name its gateway address (`<id>-<tag>`), never the sandbox's; the app gives
 the gateway, and only it, the sandbox's route; a refused pass reads at the
-gateway exactly as the host words it; t3's own client, through the gateway
-(a ticket at the session's address, then the socket there), gets the
-fixture's answer; the app restarts while that socket is open, and the socket
-still answers (`server.probe`); and once the session is stopped the gateway
-reaches its host no more. Every variable the app reads is set by the test,
+gateway exactly as the host words it; the client takes the address as the
+gateway's for that session (`readHostAddress` with `gatewaySessionId`) and
+would refuse the sandbox's own as one; the client, through the gateway
+(`gateway: true`: a ticket at the session's address for the app's pass, then
+the socket there), gets the fixture's answer; the app restarts while that
+socket is open, and the same socket still answers (`server.probe`, with the
+supervisor's generation unchanged and no failure); and once the session is
+stopped the gateway reaches its host no more. Every variable the app reads is set by the test,
 `LOCAL_SANDBOXES=true` and the gateway's settings included (empty for the
 other cases), so the developer's `.env` fills none. The case needs
 `*.localhost` to resolve to loopback, as browsers and most systems' resolvers
@@ -100,9 +131,12 @@ so on stderr.
   `src/testing/machine.ts`). After each case, every fake CLI's recorded call
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
-  and none may show in what the app (each of its three runs) or the runner
-  printed: the runner's secret, the auth secret, the pass key, the session
-  secrets key, the session's token and every pass. The processes it
+  and none may show in what the app (each of its three runs), the gateway or
+  the runner printed, nor in any entry logged where the conversation client
+  runs (the client's fibers and the test's, each entry kept whole as JSON:
+  its message parts, its cause and its annotations): the runner's secret, the
+  auth secret, the pass key, the session secrets key, the session's token and
+  every pass, the client's included. The processes it
   starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
   which the runner's `localProvider.ts` hands on: an E2B key, a git token, an
   API key) and

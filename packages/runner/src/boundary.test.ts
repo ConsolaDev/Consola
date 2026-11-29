@@ -494,7 +494,7 @@ describe('the dependency rule', () => {
         '@t3tools/server-orchestration',
         '@consola/harness-claude/server',
         't3',
-        't3/orchestration-v2/Orchestrator.ts',
+        '@consola/orchestration/orchestration-v2/Orchestrator.ts',
         '@anthropic-ai/claude-agent-sdk',
         '@cursor/sdk',
         'effect-acp',

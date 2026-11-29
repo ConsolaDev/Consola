@@ -448,7 +448,7 @@ describe("the package is Pi's harness, over harness-core and the wire", () => {
     // Never another workspace package, a path inside an allowed one, t3's copy or an SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/usage.ts', '@t3tools/shared/serverSettings', false],
-    ['server/driver.ts', 't3/provider/builtInDrivers.ts', false],
+    ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],
     ['server/driver.ts', '@consola/harness-opencode/server', false],
     ['server/driver.ts', '@consola/harness-acp', false],
     ['server/driver.ts', '@consola/host', false],

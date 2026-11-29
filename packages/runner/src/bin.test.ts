@@ -27,7 +27,7 @@ import {
 } from './bin.ts';
 import { HARNESS_API_KEYS, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
 import { MACHINE_VARIABLES, STAND_IN_HOST } from './testing/localProvider.ts';
-import { STAND_IN_RECORD_EVENTS, STAND_IN_RECORD_STARTED_AT } from './testing/standInRecord.ts';
+import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
 
 const SRC = import.meta.dirname;
 /** The runner as production starts it: the package's bin, on E2B. */
@@ -625,7 +625,7 @@ describe("consola-runner and a session's record", () => {
               threadId: sessionId,
               startedAt: STAND_IN_RECORD_STARTED_AT,
             }),
-            events: STAND_IN_RECORD_EVENTS,
+            events: standInRecordEvents(sessionId),
             appDocuments: [],
           },
         });

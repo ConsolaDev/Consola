@@ -8,10 +8,15 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as ServerConfig from 't3/config.ts';
-import * as ServerSettings from 't3/serverSettings.ts';
+import * as ServerConfig from '@consola/orchestration/config.ts';
+import * as ProviderTurnFailures from '@consola/orchestration/orchestration-v2/ProviderTurnFailures.ts';
+import * as ModelManifest from '@consola/orchestration/provider/ModelManifest.ts';
+import * as ProviderSettingsCatalog from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
+import * as TerminalManager from '@consola/orchestration/terminal/Manager.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { isolateMachine } from '../testing/machine.ts';
+import { HOST_MANIFEST_CHECKS, HOST_SETTINGS_FORMS, HOST_TURN_FAILURES } from './drivers.ts';
 import { layerOrchestration } from './orchestration.ts';
 
 /** A machine of the test's own: a temporary home and fake CLIs (`../testing/machine.ts`). */
@@ -57,6 +62,23 @@ describe('layerOrchestration', () => {
         });
         expect(config.stateDir).toBe(join(stateDir, 'userdata'));
         expect(config.attachmentsDir).toBe(join(stateDir, 'userdata', 'attachments'));
+
+        // What the orchestration asks of the harnesses is `Context.Reference`s whose defaults
+        // know no harness, so a composition that forgot one would build and run, wrong in
+        // silence: no Codex request read as unanswered (and so retried, maybe repeating a
+        // write), no secret field moved to the store, every managed policy's driver unknown,
+        // any fetched manifest taken. Each is the host's own value, the very one.
+        expect(Context.get(context, ProviderTurnFailures.ProviderTurnFailures)).toBe(
+          HOST_TURN_FAILURES,
+        );
+        expect(Context.get(context, ProviderSettingsCatalog.ProviderSettingsCatalog)).toBe(
+          HOST_SETTINGS_FORMS,
+        );
+        expect(Context.get(context, ModelManifest.ModelManifestChecks)).toBe(HOST_MANIFEST_CHECKS);
+        // The fourth is left at its default on purpose: it is what a harness adds to a t3
+        // terminal it did not start, and the host runs no t3 terminal (`layerTerminals`, a
+        // stand-in whose terminals never run). A host that runs them must fill it.
+        expect(context.mapUnsafe.has(TerminalManager.TerminalProviderEnvironment.key)).toBe(false);
 
         // One settings service: what the drivers read is the settings file.
         // A driver reads its part of them (`ProviderHostSettings`); the value is the whole file's.

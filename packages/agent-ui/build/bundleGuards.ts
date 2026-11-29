@@ -14,7 +14,9 @@
  *   kit), which may import Node's builtins and its SDK, and is refused by name. It also refuses a
  *   module the build resolved to a harness's file that none of those is or reaches
  *   (`refusedHarnessFile`, `clientFilesIn`), however it was reached: a relative or absolute path,
- *   or an alias.
+ *   or an alias. t3's orchestration (`@consola/orchestration`), Node code throughout, is refused
+ *   whole: every entry by name and every file of `packages/orchestration` by where it is
+ *   (`refusedOrchestrationFile`).
  *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
@@ -61,6 +63,27 @@ const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));
 
 const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
 
+/**
+ * t3's orchestration (`@consola/orchestration`): what turns a harness's events into a thread's
+ * record, over SQLite, git and the provider registry, run by a session's host. It is Node code
+ * throughout, with no client side, so every entry of it is refused, and so is every file of its
+ * folder (`packages/orchestration`), however a build reached it.
+ */
+const ORCHESTRATION_PACKAGE = /^@consola\/orchestration(\/|$)/;
+const ORCHESTRATION_FOLDER = 'orchestration';
+
+/** Whether a browser bundle may import `source`: never the orchestration, by any entry. */
+export const orchestrationImportAllowed = (source: string): boolean =>
+  !ORCHESTRATION_PACKAGE.test(source);
+
+/** A file of the orchestration's folder (`packages/orchestration/…`), its manifest included. */
+export const refusedOrchestrationFile = (id: string): boolean => {
+  const clean = id.split('?')[0] ?? id;
+  if (!clean.startsWith(WORKSPACE_PACKAGES)) return false;
+  const [name, ...rest] = clean.slice(WORKSPACE_PACKAGES.length).split(sep);
+  return name === ORCHESTRATION_FOLDER && rest.length > 0;
+};
+
 /** A harness package by name, `@consola/harness-<name>`, and the entry point after it. */
 const HARNESS_PACKAGE = /^@consola\/(harness-[a-z0-9-]+)(?:\/(.*))?$/;
 const HARNESS_CORE = 'harness-core';
@@ -103,9 +126,13 @@ export const refusedImport = (source: string, importer: string | undefined): str
   SERVER_SDK.test(source)
     ? `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
       `bundle (@consola/agent-ui AGENTS.md, "Build").`
-    : `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
-      `browser bundle, only harness-core's contract side and a harness's client entry points ` +
-      `(@consola/agent-ui AGENTS.md, "Build").`;
+    : !orchestrationImportAllowed(source) || refusedOrchestrationFile(source)
+      ? `${importer ?? '(an entry)'} imports ${source}. t3's orchestration ` +
+        `(@consola/orchestration) is Node code and must not reach the browser bundle ` +
+        `(@consola/agent-ui AGENTS.md, "Build").`
+      : `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
+        `browser bundle, only harness-core's contract side and a harness's client entry points ` +
+        `(@consola/agent-ui AGENTS.md, "Build").`;
 
 /** A source file's path without its extension, so `./client` and `./client.ts` are one file. */
 const withoutExtension = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/, '');
@@ -225,28 +252,36 @@ const pathTarget = (source: string, importer: string | undefined): string | unde
 
 /** The message of a module the build loaded from a harness's Node side, whoever named it. */
 export const refusedLoad = (id: string): string =>
-  `The bundle loads ${id}. A harness's Node side must not reach the browser bundle, only ` +
-  `harness-core's contract side and a harness's client entry points (@consola/agent-ui ` +
-  `AGENTS.md, "Build").`;
+  refusedOrchestrationFile(id)
+    ? `The bundle loads ${id}. t3's orchestration (@consola/orchestration) is Node code and ` +
+      `must not reach the browser bundle (@consola/agent-ui AGENTS.md, "Build").`
+    : `The bundle loads ${id}. A harness's Node side must not reach the browser bundle, only ` +
+      `harness-core's contract side and a harness's client entry points (@consola/agent-ui ` +
+      `AGENTS.md, "Build").`;
 
 export const serverSdkGuard = (): Plugin => ({
   name: 'consola-agent-ui:server-sdk-guard',
   enforce: 'pre',
   resolveId(source, importer) {
-    if (SERVER_SDK.test(source) || !harnessImportAllowed(source)) {
+    if (
+      SERVER_SDK.test(source) ||
+      !orchestrationImportAllowed(source) ||
+      !harnessImportAllowed(source)
+    ) {
       throw new Error(refusedImport(source, importer));
     }
-    // A path into a harness's Node side, named by the file that imports it.
+    // A path into a harness's Node side or the orchestration, named by the file that imports it.
     const target = pathTarget(source, importer);
-    if (target !== undefined && refusedHarnessFile(target)) {
+    if (target !== undefined && (refusedHarnessFile(target) || refusedOrchestrationFile(target))) {
       throw new Error(refusedImport(target, importer));
     }
     return null;
   },
   // What a module resolved to, however it was reached (an alias, a resolver's own path): a file of
-  // a harness's Node side is refused as the build loads it, which knows no importer.
+  // a harness's Node side or of the orchestration is refused as the build loads it, which knows no
+  // importer.
   load(id) {
-    if (refusedHarnessFile(id)) throw new Error(refusedLoad(id));
+    if (refusedHarnessFile(id) || refusedOrchestrationFile(id)) throw new Error(refusedLoad(id));
     return null;
   },
 });

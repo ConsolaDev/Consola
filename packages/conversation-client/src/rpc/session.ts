@@ -383,7 +383,12 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ).pipe(
       Effect.filterOrElse(
         (config) => config.environment.environmentId === connection.environmentId,
-        () => environmentMismatchError({ expected: connection.environmentId }),
+        () =>
+          environmentMismatchError({
+            expected: connection.environmentId,
+            // A port's connection has no address (`connection/messagePort.ts`).
+            overPort: connection.httpBaseUrl === null,
+          }),
       ),
       Effect.withSpan("environment.initialSync"),
     );

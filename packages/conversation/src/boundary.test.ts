@@ -35,8 +35,9 @@ const ALL = '*';
  * calls `fetch`, `effect/process/ChildProcess` spawns), and the wire would reach the machine through
  * them while naming no global. So a module is here only when the wire needs it, and a module that
  * also holds members that reach the machine is listed with the members the wire uses alone:
- * `effect/socket/Socket`, whose `make` wraps a socket it is handed and whose
- * `layerWebSocketConstructorGlobal` calls `globalThis.WebSocket`, and `effect/DateTime`, whose
+ * `effect/socket/Socket`, whose `make` wraps a socket it is handed and whose errors are data
+ * (a joined frame's refusal), and whose `layerWebSocketConstructorGlobal` calls
+ * `globalThis.WebSocket`, and `effect/DateTime`, whose
  * `nowUnsafe` reads the clock. Add a module, or a member, only after reading what it reaches.
  */
 const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> = {
@@ -58,7 +59,7 @@ const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> =
   'effect/rpc/Rpc': ALL,
   'effect/rpc/RpcGroup': ALL,
   'effect/rpc/RpcMiddleware': ALL,
-  'effect/socket/Socket': ['Socket', 'make'],
+  'effect/socket/Socket': ['Socket', 'SocketCloseError', 'SocketError', 'make'],
 };
 
 /**

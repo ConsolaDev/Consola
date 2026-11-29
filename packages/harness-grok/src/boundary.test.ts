@@ -471,7 +471,7 @@ describe("the package is Grok's harness, over the shared ACP adapter, harness-co
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@t3tools/provider-acp/server/adapter', false],
-    ['server/driver.ts', 't3/provider/builtInDrivers.ts', false],
+    ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],
     ['server/driver.ts', '@consola/harness-kiro/server', false],
     ['server/driver.ts', '@consola/harness-fx/server', false],
     ['server/driver.ts', '@consola/harness-acp-registry/server', false],

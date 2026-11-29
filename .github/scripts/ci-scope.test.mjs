@@ -32,14 +32,27 @@ test('a push to main checks everything', () => {
   );
 });
 
-test('a change to the cloud API checks the web app and the session gateway too, whose API types are generated from it', () => {
+test('a change to the cloud API checks the web app, the session gateway and the relay too, whose API types are generated from it', () => {
   for (const file of ['apps/cloud-api/openapi.json', 'apps/cloud-api/src/main.ts']) {
     assert.deepEqual(checks(pr([file], ['@consola/cloud-api'])), {
       desktop: false,
       website: false,
-      packages: ['@consola/cloud-api', '@consola/cloud-web', '@consola/session-gateway'],
+      packages: [
+        '@consola/cloud-api',
+        '@consola/cloud-web',
+        '@consola/relay',
+        '@consola/session-gateway',
+      ],
     });
   }
+});
+
+test('a change to the relay alone checks only the relay', () => {
+  assert.deepEqual(checks(pr(['apps/relay/src/config.ts'], ['@consola/relay'])), {
+    desktop: false,
+    website: false,
+    packages: ['@consola/relay'],
+  });
 });
 
 test('a change to the desktop checks the website too, whose demo is its renderer', () => {
@@ -131,6 +144,35 @@ test('a change to the chat view alone runs its job and nothing vendored', () => 
     vendored,
   });
   assert.deepEqual(jobs(result), { agentUi: true, vendor: false, packages: [] });
+});
+
+test('a change to the orchestration runs the vendor job, whose ssh launcher test runs its ssh helper by path', () => {
+  const withSsh = [...withOwnJobs, '@consola/orchestration', '@t3tools/ssh'];
+  const result = scope({
+    event: 'pull_request',
+    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
+    affected: ['@consola/host', '@consola/orchestration'],
+    all: withSsh,
+    vendored: [...vendored, '@t3tools/ssh'],
+  });
+  assert.deepEqual(jobs(result), {
+    agentUi: false,
+    vendor: true,
+    packages: ['@consola/host', '@consola/orchestration'],
+  });
+  // Once `ssh` has left the copy (42.54), the rule names nothing.
+  const withoutSsh = scope({
+    event: 'pull_request',
+    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
+    affected: ['@consola/host', '@consola/orchestration'],
+    all: [...withOwnJobs, '@consola/orchestration'],
+    vendored,
+  });
+  assert.deepEqual(jobs(withoutSsh), {
+    agentUi: false,
+    vendor: false,
+    packages: ['@consola/host', '@consola/orchestration'],
+  });
 });
 
 // The chat view's page tests read the desktop's and cloud-web's CSS as files

@@ -67,10 +67,10 @@ icons are each harness's own `client`).
   the agent offers a config option of that very id) and `_t3/empty` back into
   `""` before it sets an option. They live on Consola's own wire instead: in a
   model selection's `options` (`ModelSelection.options`), which a thread
-  stores with its model selection, and the lifted server's
-  `mcp/delegatedTaskModes.ts` matches `_t3/session-mode`. So 42.51's rename
-  (CON-219) has to migrate the selections already stored, not only the
-  constants.
+  stores with its model selection (t3's server matched `_t3/session-mode` in
+  `mcp/delegatedTaskModes.ts`, which left with the MCP toolkits in 42.14). So
+  42.51's rename (CON-219) has to migrate the selections already stored, not
+  only the constants.
 - `nativeLogging`: the ACP traffic written to the provider's native log
   (`makeAcpNativeLoggerFactory`).
 - `stderr`: the tail of the agent's stderr, cleaned for a failure's message.
@@ -80,18 +80,15 @@ Who imports it, by these entry points: the four ACP harnesses,
 and `@consola/harness-kiro` (`packages/harness-<name>`, forked out of t3's
 `provider-acp-registry`, `provider-fx`, `provider-grok` and `provider-kiro` by
 42.8, CON-176); `@consola/harness-antigravity` (`packages/harness-antigravity`,
-the lifted server's Antigravity files, forked out by 42.13, CON-181); and one
-more of the lifted server's own files, `mcp/delegatedTaskModes.ts`
-(`vendor/t3code/apps/server/src`). Each depends on it
-(`"@consola/harness-acp": "workspace:*"`). The host imports nothing of it
-itself; it reaches it through the ACP registry, which it registers
-(`@consola/harness-acp-registry/server` and its `AcpRegistrySupport`), and
-through the lifted server it runs, whose built-in driver list
-(`provider/builtInDrivers.ts`, from `ProviderInstanceRegistryHydration.ts`)
-names the Antigravity (`@consola/harness-antigravity/server`), Grok, Kiro and
-FX drivers, none of which the host registers. Claude's adapter does not reach
-it: the process tree `process/providerProcesses.ts` reads for it is
-harness-core's.
+the lifted server's Antigravity files, forked out by 42.13, CON-181). Each
+depends on it (`"@consola/harness-acp": "workspace:*"`). The orchestration
+(`@consola/orchestration`, 42.14) names no harness, this one included. The host
+imports nothing of it itself; it reaches it through the ACP registry, which it
+registers (`@consola/harness-acp-registry/server` and its `AcpRegistrySupport`),
+and hands the orchestration `server/turnFailures`'s
+`acpNativeSessionLoadFailed` (an ACP agent failing to reload its session as a
+turn starts, which t3's turn start named itself) through the registry's
+`./server`. Claude's adapter does not reach it.
 
 ## Where each file came from
 
@@ -104,7 +101,7 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   `AcpSessionRuntime.ts` (the process identity and controller types, the Linux
   `/proc` reader, `posixProcessIsZombie`, `makePosixProcessTreeController`) is
   `@consola/harness-core/server/posixProcessTree`, since the lifted server's
-  `process/providerProcesses.ts`, which Claude's adapter reads, uses it too,
+  `process/providerProcesses.ts` (gone with 42.14), which Claude's adapter read, used it too,
   and a harness that is not ACP never imports this package. The runtime keeps
   its `Acp`-named types as aliases of harness-core's, and words harness-core's
   refusal of a platform (`PosixProcessTreeUnsupportedError`) as its own
