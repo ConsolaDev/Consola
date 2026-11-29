@@ -18,6 +18,13 @@ export function decideCommand(type: string): 'run' | 'not-offered' {
   return OFFERED_COMMANDS.has(type) ? 'run' : 'not-offered';
 }
 
+/** What of a client's command can name a provider instance: any of t3's commands is one. */
+export type InstanceNaming = {
+  readonly type: string;
+  readonly modelSelection?: unknown;
+  readonly providerInstanceId?: unknown;
+};
+
 /**
  * The provider instance a client's command names that is not the thread's own (`own`), or null.
  * A thread runs on the instance it opened on, and nothing a client sends moves it: t3 takes a
@@ -26,21 +33,17 @@ export function decideCommand(type: string): 'run' | 'not-offered' {
  * machine host, from `nofolder-<id>`, which loads nothing of the folder, to `harness-<id>`, which
  * loads it). Another model on the thread's own instance is the person's to pick.
  */
-export function otherInstanceNamed(command: object, own: string): string | null {
+export function otherInstanceNamed(command: InstanceNaming, own: string): string | null {
   const named: unknown[] = [];
-  if ('modelSelection' in command) {
-    const selection = command.modelSelection;
-    if (selection !== undefined) {
-      named.push(
-        typeof selection === 'object' && selection !== null && 'instanceId' in selection
-          ? selection.instanceId
-          : selection,
-      );
-    }
+  const selection = command.modelSelection;
+  if (selection !== undefined) {
+    named.push(
+      typeof selection === 'object' && selection !== null && 'instanceId' in selection
+        ? selection.instanceId
+        : selection,
+    );
   }
-  if ('providerInstanceId' in command && command.providerInstanceId !== undefined) {
-    named.push(command.providerInstanceId);
-  }
+  if (command.providerInstanceId !== undefined) named.push(command.providerInstanceId);
   for (const instanceId of named) {
     if (instanceId !== own) return typeof instanceId === 'string' ? instanceId : String(instanceId);
   }
