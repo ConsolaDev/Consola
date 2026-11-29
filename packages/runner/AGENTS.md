@@ -86,7 +86,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   ports `http://127.0.0.1:<port>`), `localRunner.ts` (the runner command over
   it), `standInHost.ts` (the session host a local sandbox runs unless a test
   names another: it prints `ready`, answers every request and runs no agent;
-  with `--record` it prints a record too, `standInRecord.ts`'s, and with
+  with `--record` it prints a record too, `standInRecord.ts`'s: a short
+  thread's stored events in the wire's JSON, spelled out since the runner
+  imports no conversation package, so a client can read them; with
   `--record-thread <id>` one whose head names another thread, as an agent
   could) and `recordModules.ts` (above). No other ring reaches it, so only `*.test.ts`
   files and a test's `node` use it; it may reach `bin.ts` to run its command.
@@ -101,7 +103,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `CONSOLA_TEST_SESSION_HOST` naming `@consola/host`'s
   `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
   host over a replayed Claude, or, for its record's case, the stand-in with
-  `--record`. Run
+  `--record`, whose record it reads back through `@consola/conversation-client`
+  as a page does. Run
   `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after changing
   any of these, or the runner command.
 
