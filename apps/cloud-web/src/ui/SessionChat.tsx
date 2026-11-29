@@ -90,6 +90,7 @@ function ChatView({ chat, sessionId }: { chat: Chat; sessionId: string }) {
             modelSelection={modelSelection}
             draft={draft}
             onDraftChange={changeDraft}
+            allowAttachments
           />
         </div>
       )}

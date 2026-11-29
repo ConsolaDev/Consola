@@ -8,11 +8,14 @@ import { CONVERSATION_IMAGE_ORIGINS } from './sessionChat';
 
 /**
  * Where the app's own images come from: its own origin, `data:` (the stylesheets' small icons),
- * people's pictures from Google's sign-in, and GitHub accounts' avatars (Connections).
+ * `blob:` (the preview of an image the person attaches in a session's composer, made by the page
+ * from their own file, CON-232), people's pictures from Google's sign-in, and GitHub accounts'
+ * avatars (Connections).
  */
 export const APP_IMAGE_SOURCES: readonly string[] = [
   "'self'",
   'data:',
+  'blob:',
   'https://*.googleusercontent.com',
   'https://avatars.githubusercontent.com',
 ];
