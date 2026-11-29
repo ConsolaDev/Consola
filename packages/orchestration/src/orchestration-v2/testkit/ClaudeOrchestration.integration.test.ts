@@ -1,25 +1,14 @@
-// Consola's file (vendor/t3code/UPSTREAM.md, "Forked out of this folder", harness-claude): the
-// two cases of t3's `ClaudeAdapterV2.test.ts` that need this server, kept with it when Claude's
-// adapter left for `@consola/harness-claude`, whose own tests run every other case. One checks
-// Claude's read-only allowlist against this server's MCP toolkits; the other replays task-tool
-// frames through the orchestrator and reads the projected plan.
-import { CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS } from "@consola/harness-claude/testing";
+// Consola's file (vendor/t3code/UPSTREAM.md, "Forked out of this folder", harness-claude): a case
+// of t3's `ClaudeAdapterV2.test.ts` that needs the orchestration, kept with it when Claude's
+// adapter left for `@consola/harness-claude`, whose own tests run every other case: it replays
+// task-tool frames through the orchestrator and reads the projected plan. A second case, which
+// checked Claude's read-only allowlist against t3's MCP toolkits, left with the toolkits (42.14):
+// no host serves them.
 import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
 import { ProviderDriverKind, type ProviderReplayTranscript } from "@consola/conversation";
 import { assert, describe, it } from "@effect/vitest";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { Tool } from "effect/ai";
 
-import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
-import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
-import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
-import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
-import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
-import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
-import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
 import { ClaudeOrchestratorReplayHarness } from "./ClaudeOrchestratorReplayHarness.ts";
 import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
 import { runOrchestratorV2Scenario } from "./OrchestratorScenario.ts";
@@ -33,30 +22,6 @@ import {
 } from "./fixtures/shared.ts";
 
 describe("Claude's adapter in this server", () => {
-  it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
-    const readOnlyToolNames = [
-      ...Object.values(OrchestratorToolkit.tools),
-      ...Object.values(ThreadToolkit.tools),
-      ...Object.values(WorktreeToolkit.tools),
-      ...Object.values(ProjectToolkit.tools),
-      ...Object.values(EnvironmentToolkit.tools),
-      ...Object.values(ThemeToolkit.tools),
-      ...Object.values(PreviewControlsToolkit.tools),
-      ...Object.values(HtmlToolkit.tools),
-      ...Object.values(MessageToolkit.tools),
-    ]
-      .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
-      .map((tool) => `mcp__t3-code__${tool.name}`)
-      .sort();
-
-    // regression: #32022 Claude Plan mode asks before every non-read-only MCP call
-    assert.include(readOnlyToolNames, "mcp__t3-code__t3_background_wait");
-    assert.deepEqual(
-      [...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
-      readOnlyToolNames,
-    );
-  });
-
   const NATIVE_SESSION = "native-thread-claude-wake";
 
   /** A root task tool's call and its result, as Claude Code streams them. */
