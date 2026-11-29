@@ -9,6 +9,8 @@ import {
   CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
+  CONVERSATION_RECORD_RESENDS_MAX,
+  CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
   cutOffForHostCopy,
   EMPTY_CONVERSATION_RECORD_COPY,
   judgeConversationRecordMessage,
@@ -225,6 +227,7 @@ describe('judgeConversationRecordMessage', () => {
         kind: 'refuse',
         reason: expect.stringContaining(words),
         sealWith,
+        copy: expect.any(Object),
         answer: {
           type: 'record.refused',
           sessionId: SESSION,
@@ -232,8 +235,51 @@ describe('judgeConversationRecordMessage', () => {
           reason: expect.stringContaining(words),
         },
       });
+      // A refusal that seals hands back the copy sealed; one that does not leaves it as it was.
+      if (step.kind !== 'refuse') throw new Error(step.kind);
+      if (sealWith !== null) expect(step.copy.sealed).toBe(true);
     },
   );
+
+  it('hands back the refused copy sealed, so messages still in flight never ask for a resend', () => {
+    const copy = copyOf(batch0, batch1);
+    const refused = judgeConversationRecordMessage(
+      copy,
+      batch(1, { events: [event(5)], appDocuments: [document(1)] }),
+      batch1,
+    );
+    expect(refused).toMatchObject({
+      kind: 'refuse',
+      sealWith: 'unfinished',
+      copy: { ...copy, sealed: true },
+    });
+    if (refused.kind !== 'refuse') throw new Error(refused.kind);
+    // Batch 3 was already on its way: past the next, but the record is sealed, so no resend.
+    expect(judgeConversationRecordMessage(refused.copy, batch(3, batch2.part), null)).toMatchObject(
+      {
+        kind: 'refuse',
+        sealWith: null,
+        copy: refused.copy,
+      },
+    );
+    expect(judgeConversationRecordMessage(refused.copy, batch(2, batch2.part), null)).toMatchObject(
+      {
+        kind: 'refuse',
+        sealWith: null,
+      },
+    );
+    expect(judgeConversationRecordMessage(refused.copy, batch1, null)).toEqual({
+      kind: 'repeat',
+      answer: ack(1),
+    });
+    // A refusal that seals nothing (the copy was sealed already) leaves the copy as it was.
+    const sealed = copyOf(batch0, sealAt(1));
+    expect(judgeConversationRecordMessage(sealed, sealAt(2), null)).toMatchObject({
+      kind: 'refuse',
+      sealWith: null,
+      copy: sealed,
+    });
+  });
 
   it('refuses the batch that would take the record past its size cap, sealing it too-large', () => {
     const bytes = conversationRecordBatchBytes(batch1);
@@ -370,11 +416,15 @@ describe('the caps and the bound', () => {
     ).toBeGreaterThan(utf8Length(line));
   });
 
-  it('holds a record of several full batches, and gives a stalled copy up after an hour', () => {
+  it('holds a record of several full batches, and bounds what a runner keeps of its copies', () => {
     expect(CONVERSATION_RECORD_MAX_BYTES).toBeGreaterThanOrEqual(
       8 * CONVERSATION_RECORD_BATCH_MAX_BYTES,
     );
+    // A stalled copy is given up after an hour connected, or after its oldest message's 60th send.
     expect(CONVERSATION_RECORD_GIVE_UP_MS).toBe(60 * 60 * 1000);
+    expect(CONVERSATION_RECORD_RESENDS_MAX).toBe(60);
+    // What a runner holds of all its copies: room for eight whole records, never less than one.
+    expect(CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES).toBe(8 * CONVERSATION_RECORD_MAX_BYTES);
   });
 });
 

@@ -139,6 +139,12 @@ export type ConversationRecordPart = {
  * numbered from 0, every batch and then the seal, one after the other: the cell keeps each in
  * order, acknowledges it (`RecordAck`), and drops a repeat of one it holds (the same content under
  * the same number), so a runner resends what was not acknowledged without a batch landing twice.
+ *
+ * A runner reads every batch it builds back as the cell will (`readRunnerMessage` of its JSON)
+ * before it sends it, and ends the copy when that refuses it: the agent can print a head that
+ * names another session's thread, and a batch the cell's reader refuses is dropped unanswered,
+ * so every later message would be answered with a resend from 0, and resent, for as long as the
+ * runner keeps the copy.
  */
 export type RecordBatch = {
   readonly type: 'record.batch';

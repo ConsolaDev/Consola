@@ -51,7 +51,7 @@ each other, written once so that no side keeps its own copy:
 - how that record is copied out of the sandbox (`src/conversationRecordCopy.ts`,
   with its lines in `src/hostLine.ts` and its messages in `src/messages.ts`):
   the host's record lines, the runner's numbered batches and seal, the cell's
-  answers, their caps, the bound on a copy that never moves, and the rule the
+  answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
@@ -329,7 +329,15 @@ session runs, in two hops, and none of them opens an event:
    agent can print any line. An event that cannot fit in a batch ends the copy,
    sealed `too-large`. A batch over the frame limit would have the cell close
    the socket (1009), and its resend after the next `hello` close it again: one
-   sandbox would take the workspace's runner socket down. The runner writes the
+   sandbox would take the workspace's runner socket down. It also reads every
+   batch it builds back as the cell will (`readRunnerMessage` of its JSON)
+   before it sends it, and ends the copy (drops it, logs it with the session's
+   id, lists the session no more) when its own reader refuses one: the agent
+   can print a `record-head` that names another session's thread, and the
+   cell would drop that batch 0 unanswered, answer every later message with a
+   resend from 0, and the resends would push up to 32 MiB through the cell's
+   one runner queue, again and again, until the runner gave the copy up. The
+   runner writes the
    end when the session ends, its `cutOff` from the host's `record-done` and
    the lines it took (`cutOffForHostCopy`: no `record-done` is `unfinished`;
    counts other than the lines it took are `copy-fell-behind`; otherwise
@@ -373,11 +381,26 @@ spoils is its own session's alone.
 store refuses for good, the cell refuses, and seals the record at once (with
 no batch held there is no record to seal). A store that fails for now answers
 nothing, and the runner resends. A copy that never moves is bounded on the
-runner's side: a runner gives a copy up once its oldest unacknowledged message
-has gone unacknowledged for `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time
-connected to the cell, dropping what it holds of it and logging it with the
-session's id. A message the cell's reader refuses names no session it can
-trust, and is dropped unanswered; the same bound ends it.
+runner's side, three ways, each giving the copy up (dropping what it holds of
+it, logging it with the session's id, and listing the session in
+`copyingSessionIds` no more, so the cell seals it `unfinished` at the next
+`hello`):
+
+- its oldest unacknowledged message has gone unacknowledged for
+  `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected to the cell;
+- or that message has been sent `CONVERSATION_RECORD_RESENDS_MAX` (60) times,
+  the first send included: a socket that drops and comes back keeps the
+  connected time short, while every `hello` sends the copy again;
+- or, across all its copies, the runner holds more than
+  `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB: its unacknowledged
+  messages, each as `conversationRecordBatchBytes` counts a batch, and what it
+  has read and not yet batched). While the cell is away no copy moves and
+  neither bound above runs out; past this one the runner drops its oldest
+  copies (the oldest unacknowledged message first) until it holds no more.
+
+A message the cell's reader refuses names no session it can trust, and is
+dropped unanswered; the runner reads its own batches first (above), and these
+bounds end what is left.
 
 **Resending.** A runner holds every message the cell has not acknowledged, and
 sends them again, in order, after each `hello`, when a `record.resend` asks
@@ -440,8 +463,12 @@ record is put together. The step says what to do and what to answer:
   browser reads back whole to show an ended conversation). Keep nothing more,
   send the refusal, and seal what the copy holds with `sealWith`: `too-large`
   for the cap, `unfinished` otherwise, nothing for a record sealed already or
-  one that holds no batch. A runner never sends a batch past the cap: it stops
-  the copy and seals the record `too-large`.
+  one that holds no batch. Keep `copy` with the seal, in one transaction: it
+  is sealed when `sealWith` is set, so a message still in flight is judged
+  against a sealed record (acked below its last, refused past it), never
+  answered with a resend and sealed a second time at the next `hello`. A
+  runner never sends a batch past the cap: it stops the copy and seals the
+  record `too-large`.
 
 **Putting it together** (`sealConversationRecordParts`): the parts of the
 batches the cell holds, in order, and the end (the seal's, or the cell's own),
