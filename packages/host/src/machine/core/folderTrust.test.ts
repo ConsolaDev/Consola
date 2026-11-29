@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { FOLDER_QUESTION_LOADS_MAX, readFolderQuestion } from '@consola/runner-protocol';
 import {
+  argumentsIntoFolderReason,
   decideCliGate,
   decideFolder,
   decideHeldFolder,
@@ -92,5 +93,18 @@ describe('a CLI that keeps folders out itself', () => {
     expect(decideCliGate({ ...gate, cliTrusts: false, version: null })).toMatchObject({
       refused: expect.stringContaining('of a version it could not read'),
     });
+  });
+});
+
+describe('arguments that could reach into the folder', () => {
+  it('names each, and what would keep it out', () => {
+    expect(
+      argumentsIntoFolderReason('personal', [
+        { flag: '--settings', value: '[x.json' },
+        { flag: '--plugin-dir', value: '' },
+      ]),
+    ).toBe(
+      'Harness personal\'s arguments give --settings "[x.json", --plugin-dir "", which its CLI could read inside the session\'s folder, whose own settings the answer for it keeps out: give each an absolute path, or a JSON object where the flag takes one.',
+    );
   });
 });

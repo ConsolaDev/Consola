@@ -1879,8 +1879,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     (`argumentsIntoFolder`, over harness-claude's `claudeLaunchArgPathsInFolder`, which parses
     them as the adapter does: `--settings`, `--agents`, whose agents can define MCP servers,
     `--mcp-config`, `--system-prompt-file`, `--append-system-prompt-file`, `--debug-file`,
-    `--add-dir` and `--plugin-dir`, by a relative path, or a `~/` one where the CLI gets it as
-    written); on `harness-<id>` it is kept. The folder's `CLAUDE.md` did not reach a turn in that check
+    `--add-dir` and `--plugin-dir`). It fails closed: only an absolute path, a `~/` one where the
+    adapter reads the file itself, or, for a flag that takes one, a JSON object every reader reads
+    as JSON is kept; a relative path, an array, JSON that does not parse, and a bare or empty
+    value are refused. On `harness-<id>` the arguments are kept as they are. The folder's `CLAUDE.md` did not reach a turn in that check
     either way, even through `claude -p`, so its loading is the SDK's documented rule (`project`
     loads it). Its trust is `readClaudeFolderTrust` (harness-claude): the record's
     `projects[<folder>].hasTrustDialogAccepted` in the config folder's `.claude.json` (else

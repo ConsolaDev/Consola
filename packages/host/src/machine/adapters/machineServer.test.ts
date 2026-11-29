@@ -658,7 +658,7 @@ describe('the machine host', () => {
         status: 409,
         json: {
           error:
-            'Harness personal\'s arguments name --agents "team.json" by a path inside the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path.',
+            'Harness personal\'s arguments give --agents "team.json", which its CLI could read inside the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path, or a JSON object where the flag takes one.',
         },
       });
       expect(

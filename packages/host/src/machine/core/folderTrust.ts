@@ -127,12 +127,13 @@ export function decideCliGate(input: {
 
 /**
  * Why a record may not open on its instance that loads nothing from its folder: its arguments
- * name files or folders the CLI would read inside the folder (a relative path resolves there).
+ * name files or folders by something other than an absolute path, or a JSON object where the
+ * flag takes one, which the CLI could read inside the folder (a relative path resolves there).
  */
 export function argumentsIntoFolderReason(
   harnessId: string,
   paths: ReadonlyArray<{ readonly flag: string; readonly value: string }>,
 ): string {
   const named = paths.map(({ flag, value }) => `${flag} ${JSON.stringify(value)}`).join(', ');
-  return `Harness ${harnessId}'s arguments name ${named} by a path inside the session's folder, whose own settings the answer for it keeps out: give ${paths.length === 1 ? 'it an absolute path' : 'them absolute paths'}.`;
+  return `Harness ${harnessId}'s arguments give ${named}, which its CLI could read inside the session's folder, whose own settings the answer for it keeps out: give ${paths.length === 1 ? 'it' : 'each'} an absolute path, or a JSON object where the flag takes one.`;
 }
