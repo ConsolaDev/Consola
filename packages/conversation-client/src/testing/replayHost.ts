@@ -11,7 +11,14 @@
  * this machine's home and no config folder, so no CLI of the developer's can run.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -43,29 +50,40 @@ export interface ReplayHost {
    */
   readonly pass: string;
   readonly httpBaseUrl: string;
+  /** Ends the session now (SIGTERM) and waits for the host to exit. */
+  readonly stop: Effect.Effect<void>;
+  /**
+   * The session's record as the host kept it when it stopped (`keepRecord`): its JSON text, or
+   * null when there is none (the host was not asked to keep it, or has not stopped).
+   */
+  readonly keptRecord: Effect.Effect<string | null>;
 }
 
 /**
  * Starts a replay host for `sessionId` in the caller's scope, which stops it (SIGTERM) and checks
  * the machine's CLI calls as it closes. With `passPublicKeyFile` (an Ed25519 public key, SPKI PEM)
  * it is no `--dev` host: it takes the passes that key's private half signs, as a cloud session's
- * host takes the cell's, and prints no pass of its own.
+ * host takes the cell's, and prints no pass of its own. With `keepRecord`, the host keeps its
+ * thread as an ended session's whole record as it stops (`CONSOLA_TEST_RECORD_FILE`,
+ * `replaySession.ts`), which `keptRecord` reads.
  */
 export const startReplayHost = Effect.fn('startReplayHost')(function* (
   sessionId: string,
-  options: { readonly passPublicKeyFile?: string } = {},
+  options: { readonly passPublicKeyFile?: string; readonly keepRecord?: boolean } = {},
 ) {
   const keyed = options.passPublicKeyFile !== undefined;
   const root = mkdtempSync(join(tmpdir(), 'consola-conversation-client-host-'));
   const home = join(root, 'home');
   const bin = join(root, 'bin');
   const record = join(root, 'cli-calls.tsv');
+  const recordFile = join(root, 'conversation-record.json');
   for (const dir of [home, bin]) mkdirSync(dir, { recursive: true });
   writeFileSync(record, '');
   writeFakeClis(bin, record);
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of cliVariablesIn(env)) delete env[name];
   Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
+  if (options.keepRecord === true) env.CONSOLA_TEST_RECORD_FILE = recordFile;
 
   const child = spawn(
     process.execPath,
@@ -131,6 +149,18 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (
       orElse: () => Effect.die(new Error(`The host did not start in time.\n${stderr.slice(-4000)}`)),
     }),
   );
-  const host: ReplayHost = { sessionId, port, pass, httpBaseUrl: `http://127.0.0.1:${port}` };
+  const host: ReplayHost = {
+    sessionId,
+    port,
+    pass,
+    httpBaseUrl: `http://127.0.0.1:${port}`,
+    stop: Effect.promise(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      await exited;
+    }),
+    keptRecord: Effect.sync(() =>
+      existsSync(recordFile) ? readFileSync(recordFile, 'utf8') : null,
+    ),
+  };
   return host;
 });

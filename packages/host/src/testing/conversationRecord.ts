@@ -54,10 +54,9 @@ const JsonText = Schema.fromJsonString(Schema.Unknown);
 
 /**
  * The thread's stored events through `through`, as the host replays them (`events()`), kept as
- * an ended session's record in JSON text, read back and folded: what a client reading the record
- * shows. Dies when the record is refused, with its reason.
+ * an ended session's whole record, in JSON text as it is printed, carried and kept.
  */
-export const storedProjection = Effect.fn('storedProjection')(function* (
+export const keptRecord = Effect.fn('keptRecord')(function* (
   handle: Pick<ThreadHandle, 'events'>,
   sessionId: string,
   through: number,
@@ -70,7 +69,7 @@ export const storedProjection = Effect.fn('storedProjection')(function* (
   );
   const [created] = events;
   if (created === undefined) return yield* Effect.die(new Error('no event was stored'));
-  const kept = yield* Schema.encodeEffect(JsonText)(
+  return yield* Schema.encodeEffect(JsonText)(
     encodeConversationRecord({
       threadId: sessionId,
       startedAt: DateTime.formatIso(created.event.occurredAt),
@@ -79,6 +78,18 @@ export const storedProjection = Effect.fn('storedProjection')(function* (
       cutOff: null,
     }),
   ).pipe(Effect.orDie);
+});
+
+/**
+ * The record `keptRecord` keeps, read back and folded: what a client reading the record shows.
+ * Dies when the record is refused, with its reason.
+ */
+export const storedProjection = Effect.fn('storedProjection')(function* (
+  handle: Pick<ThreadHandle, 'events'>,
+  sessionId: string,
+  through: number,
+) {
+  const kept = yield* keptRecord(handle, sessionId, through);
   const read = readConversationRecord(
     yield* Schema.decodeEffect(JsonText)(kept).pipe(Effect.orDie),
   );
