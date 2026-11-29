@@ -5,7 +5,7 @@ import {
   makeProviderSettingsSchema,
   secretSetting,
   SettingsSecretValue,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { TrimmedString } from "@consola/conversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

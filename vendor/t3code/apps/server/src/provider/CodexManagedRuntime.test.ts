@@ -1,13 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off - checks the host's default Codex directory without writing to it.
 import * as NodeURL from "node:url";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings } from "@consola/harness-core";
 import { EnvironmentId, ProviderInstanceId } from "@consola/conversation";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

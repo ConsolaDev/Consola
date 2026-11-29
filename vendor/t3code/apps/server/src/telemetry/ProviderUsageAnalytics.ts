@@ -23,7 +23,7 @@ import * as Layer from "effect/Layer";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
-} from "@t3tools/shared/model";
+} from "@consola/harness-core/shared/model";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 import { modelLabel } from "./ProviderDimensions.ts";

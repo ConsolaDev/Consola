@@ -1,12 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  SecretProviderId,
   SecretProviderKind,
   ServerSettings,
   ServerSettingsPatch,
+} from "@t3tools/contracts";
+import {
+  SecretProviderId,
   UsageLimitSourceId,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProjectId,
   ProviderDriverKind,
@@ -15,8 +17,8 @@ import {
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
-import { resolveServerBackgroundActivitySettings } from "./backgroundActivitySettings.ts";
-import { createModelSelection } from "./model.ts";
+import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
+import { createModelSelection } from "@consola/harness-core/shared/model";
 import { resolveProjectScripts } from "./projectScripts.ts";
 import {
   applyServerSettingsPatch,

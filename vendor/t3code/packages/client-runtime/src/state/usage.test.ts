@@ -1,11 +1,11 @@
 import {
-  ProviderSetupError,
   UsageDay,
   USAGE_CONTRACT_VERSION,
   type UsageModelFilter,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import { ProviderSetupError } from "@consola/harness-core";
 import {
   EnvironmentId,
   ProviderInstanceId,

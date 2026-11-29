@@ -2,10 +2,8 @@ import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
-import {
-  isRuntimeModeAbove,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import {
   CommandId,
   type EnvironmentId,

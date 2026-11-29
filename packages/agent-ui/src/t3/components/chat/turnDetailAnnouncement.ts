@@ -1,7 +1,7 @@
 import type { ScreenReaderAnnouncements } from "@t3tools/contracts";
 import type { RunId } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
-import { searchToolLabelParts } from "@t3tools/shared/toolActivity";
+import { searchToolLabelParts } from "@consola/harness-core/shared/toolActivity";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";

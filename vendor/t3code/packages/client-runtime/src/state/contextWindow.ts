@@ -1,8 +1,8 @@
 import {
   resolveIdleCompaction,
-  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { type ServerProvider } from "@consola/harness-core";
 import {
   type ModelSelection,
   type OrchestrationV2ProviderTurn,

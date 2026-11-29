@@ -1,8 +1,8 @@
 import type {
   GuestShareView,
   GuestThreadModel,
-  ServerProvider,
 } from "@t3tools/contracts";
+import type { ServerProvider } from "@consola/harness-core";
 import type { OrchestrationV2AppThread } from "@consola/conversation";
 
 /** The thread's model as the owner's composer labels it, from the configured providers. */

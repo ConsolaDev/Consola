@@ -9,10 +9,10 @@ import {
   ThreadId,
   type OrchestrationV2ProviderTurn,
 } from "@consola/conversation";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

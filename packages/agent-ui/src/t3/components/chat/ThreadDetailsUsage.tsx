@@ -3,7 +3,7 @@ import {
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,

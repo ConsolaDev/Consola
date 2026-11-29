@@ -23,9 +23,10 @@ const ANY_PACKAGE = '*';
 /** Every `node:` builtin, however it is spelled. */
 const NODE_BUILTINS = 'node:*';
 /**
- * t3's test kits: `@t3tools/provider-testing`, any package's `testing` entry
- * (`@t3tools/provider-claude/testing`), and any `testkit` module of the lifted server
- * (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests only.
+ * The test kits: `@consola/harness-testing` (t3's `provider-testing`, forked out of the copy), any
+ * package's `testing` entry (`@t3tools/provider-claude/testing`), and any `testkit` module of the
+ * lifted server (`t3/orchestration-v2/testkit/…`, `….testkit.ts`). Replays and fakes are for tests
+ * only.
  * Codex's app-server replay was one too until it left the copy with its package: as
  * `@consola/codex-protocol/replay` it is a Consola package's, which no ring names (`NEVER`).
  */
@@ -85,6 +86,38 @@ const CONVERSATION_ENTRIES = Object.keys(
     }
   ).exports,
 ).map((entry) => (entry === '.' ? CONVERSATION : `${CONVERSATION}/${entry.slice(2)}`));
+/**
+ * What every harness builds on (MIT), forked out of t3's provider-core and the harness parts of
+ * its contracts and shared, in two sides read from its `exports`. Its contract side (the root,
+ * `client` and `modelShortName`: the provider and instance shapes, settings, model selection,
+ * labels) does no I/O, so every ring may name it. Its server side (`@consola/harness-core/server/…`:
+ * the adapter contract, drivers, the host's port, the CLI helpers) is Node code, which the rings
+ * that run t3's runtime may name, never `core`.
+ */
+const HARNESS_CORE = '@consola/harness-core';
+const HARNESS_CORE_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../harness-core/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => (entry === '.' ? HARNESS_CORE : `${HARNESS_CORE}/${entry.slice(2)}`));
+const HARNESS_CORE_CONTRACT = HARNESS_CORE_ENTRIES.filter(
+  (entry) => !entry.startsWith(`${HARNESS_CORE}/server/`),
+);
+/**
+ * What harness tests run against (MIT), forked out of t3's provider-testing: replays of recorded
+ * transcripts, fake CLIs, a provider host for tests. A test kit (`TEST_KITS`), so only `testing`
+ * and the tests may name it, each of its entry points read from its `exports` (it has no root).
+ */
+const HARNESS_TESTING = '@consola/harness-testing';
+const HARNESS_TESTING_ENTRIES = Object.keys(
+  (
+    JSON.parse(readFileSync(join(SRC, '../../harness-testing/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+).map((entry) => `${HARNESS_TESTING}/${entry.slice(2)}`);
 
 const LAYERS: Layer[] = [
   {
@@ -94,8 +127,9 @@ const LAYERS: Layer[] = [
     reaches: ['core'],
     refuses: [NODE_BUILTINS, 'effect/process', 'ws', 'jose'],
     noGlobals: MACHINE_GLOBALS,
-    // The protocol's and the wire's types and readers.
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
+    // The protocol's and the wire's types and readers, and the harnesses' shapes, never the
+    // harnesses' Node side.
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_CONTRACT],
   },
   {
     // Effect services over the vendored packages. Free to use them and `core`, never the
@@ -104,14 +138,14 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
   },
   {
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
   },
   {
     // What tests share (an isolated machine, fake CLIs, the command over a replay). No other ring
@@ -122,7 +156,12 @@ const LAYERS: Layer[] = [
     refuses: [],
     noGlobals: [],
     testSeams: true,
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
+    consola: [
+      RUNNER_PROTOCOL,
+      ...CONVERSATION_ENTRIES,
+      ...HARNESS_CORE_ENTRIES,
+      ...HARNESS_TESTING_ENTRIES,
+    ],
   },
   // The bin: signal handlers first, then the program, loaded from `bin.ts` alone. No package,
   // so its handlers are in place before anything loads.
@@ -139,7 +178,7 @@ const LAYERS: Layer[] = [
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES],
+    consola: [RUNNER_PROTOCOL, ...CONVERSATION_ENTRIES, ...HARNESS_CORE_ENTRIES],
   },
 ];
 
@@ -342,7 +381,7 @@ function matches(pattern: string, specifier: string): boolean {
   if (pattern === NODE_BUILTINS) return isBuiltin(specifier);
   if (pattern === TEST_KITS) {
     return (
-      packageName(specifier) === '@t3tools/provider-testing' ||
+      packageName(specifier) === HARNESS_TESTING ||
       /\/testing$/.test(specifier) ||
       /(^|\/)testkit\//.test(specifier) ||
       /\.testkit\.ts$/.test(specifier)
@@ -370,11 +409,14 @@ const TESTED_MODULE: Readonly<Record<string, string>> = { 'bundle.test.ts': 'bin
 /**
  * The Consola packages `file` may import: its layer's, or, for a test, the layer of the module it
  * sits beside or tests (`bin.test.ts` and `bundle.test.ts` are `bin`'s; `boundary.test.ts` beside
- * no module takes none).
+ * no module takes none), and the test kit, `@consola/harness-testing`, as every test could name
+ * t3's `provider-testing` before it left the copy.
  */
 function consolaAllowedIn(file: string): string[] {
   const module = TESTED_MODULE[file] ?? file.replace(SOURCE_EXTENSION, '').replace(/\.test$/, '');
-  return layerOf(module)?.consola ?? [];
+  const layer = layerOf(module);
+  if (!layer) return [];
+  return isTestFile(file) ? [...layer.consola, ...HARNESS_TESTING_ENTRIES] : layer.consola;
 }
 
 /**
@@ -485,7 +527,7 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', 't3/orchestration-v2/Orchestrator.ts', true],
     ['runtime/x.ts', 'node:path', true],
     ['runtime/x.ts', './drivers.ts', true],
-    ['runtime/x.ts', '@t3tools/provider-testing/replayWorkspace', false],
+    ['runtime/x.ts', '@consola/harness-testing/replayWorkspace', false],
     ['runtime/x.ts', '@t3tools/provider-claude/testing', false],
     ['runtime/x.ts', '@t3tools/server-orchestration/testing', false],
     ['runtime/x.ts', 't3/orchestration-v2/testkit/ProviderReplayHarness.ts', false],
@@ -498,7 +540,7 @@ describe('the dependency rule', () => {
     ['runtime/x.test.ts', '@consola/codex-protocol/replay', false],
     ['runtime/x.test.ts', '@t3tools/provider-claude/testing', true],
     ['adapters/x.ts', '@t3tools/provider-claude/testing', false],
-    ['bin.ts', '@t3tools/provider-testing/replayGate', false],
+    ['bin.ts', '@consola/harness-testing/replayGate', false],
     ['runtime/x.ts', '../testing/machine.ts', false],
     ['adapters/x.ts', '../testing/machine.ts', false],
     ['bin.ts', './testing/machine.ts', false],
@@ -552,6 +594,34 @@ describe('the dependency rule', () => {
     ['x.test.ts', '@consola/conversation', false],
     ['adapters/x.ts', '@consola/conversation/src/index.ts', false],
     ['adapters/x.ts', '@consola/conversation/rpc', false],
+    // What every harness builds on: its contract side in every ring, its Node side where t3's
+    // runtime runs, never in `core`.
+    ['core/x.ts', '@consola/harness-core', true],
+    ['core/x.ts', '@consola/harness-core/client', true],
+    ['runtime/x.ts', '@consola/harness-core', true],
+    ['runtime/x.ts', '@consola/harness-core/server/driver', true],
+    ['adapters/x.ts', '@consola/harness-core/server/ProviderHost', true],
+    ['testing/x.ts', '@consola/harness-core/server/textGeneration', true],
+    ['bin.ts', '@consola/harness-core', true],
+    ['runtime/x.test.ts', '@consola/harness-core/server/HostProcess', true],
+    ['core/x.ts', '@consola/harness-core/server/driver', false],
+    ['core/x.test.ts', '@consola/harness-core/server/driver', false],
+    ['main.ts', '@consola/harness-core', false],
+    ['x.test.ts', '@consola/harness-core', false],
+    ['runtime/x.ts', '@consola/harness-core/src/index.ts', false],
+    ['runtime/x.ts', '@consola/harness-core/server', false],
+    // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
+    // each entry point by its own name (it has no root).
+    ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],
+    ['testing/x.ts', '@consola/harness-testing/fakeCli', true],
+    ['runtime/x.test.ts', '@consola/harness-testing/TestProviderHost', true],
+    ['bin.test.ts', '@consola/harness-testing/fakeCli', true],
+    ['core/x.ts', '@consola/harness-testing/replayGate', false],
+    ['adapters/x.ts', '@consola/harness-testing/replayTranscript', false],
+    ['main.ts', '@consola/harness-testing/fakeCli', false],
+    ['x.test.ts', '@consola/harness-testing/fakeCli', false],
+    ['testing/x.ts', '@consola/harness-testing', false],
+    ['testing/x.ts', '@consola/harness-testing/src/fakeCli.ts', false],
     ...[
       'core/x.ts',
       'runtime/x.ts',

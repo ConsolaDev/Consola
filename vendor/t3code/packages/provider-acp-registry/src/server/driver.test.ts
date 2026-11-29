@@ -1,16 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
   AcpRegistryOperationError,
-  DEFAULT_SERVER_SETTINGS,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { toCustomModelSetting } from "@t3tools/shared/model";
+import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
+import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
+import { toCustomModelSetting } from "@consola/harness-core/shared/model";
 import { AcpRegistrySettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

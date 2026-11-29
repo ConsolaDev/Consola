@@ -1,7 +1,7 @@
 import {
   type ProviderUsageAccess,
   withProviderUsageAccess,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ProviderDriverKind,

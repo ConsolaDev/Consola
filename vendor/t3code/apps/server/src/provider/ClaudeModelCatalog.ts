@@ -3,7 +3,7 @@ import {
   type ModelCapabilities,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type ModelSelection,
   ProviderDriverKind,
@@ -14,9 +14,9 @@ import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
-  readCustomModelEntries,
-} from "@t3tools/shared/model";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+} from "@consola/harness-core/shared/model";
+import { readCustomModelEntries } from "@consola/harness-core/shared/model";
+import { compareSemverVersions } from "@consola/harness-core/shared/semver";
 
 import {
   type ClaudeCodeCompatibility,
@@ -24,7 +24,7 @@ import {
   decodeClaudeModelAdapter,
   decodeClaudeProfileAdapter,
 } from "./ClaudeModelManifest.ts";
-import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
+import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
 import { BUNDLED_MODEL_MANIFEST, resolveProviderCatalog } from "./ModelManifest.ts";
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
+    "@consola/harness-core": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "@t3tools/source-control-core": "workspace:*",

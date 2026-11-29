@@ -1,4 +1,4 @@
-import * as HostProcess from "../HostProcess.ts";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { unsetInheritedGitRepositoryEnv } from "./gitRepositoryEnv.ts";
 
 // A test run started from `git bisect run`, `git rebase --exec` or a hook inherits GIT_DIR. Every git

@@ -1,5 +1,6 @@
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
-import type { ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@consola/harness-core";
 import type { EnvironmentId } from "@consola/conversation";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { T, useGT } from "gt-react";

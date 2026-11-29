@@ -73,8 +73,59 @@ package here that does depends on it (`"@consola/conversation":
 `shared`: the first is a view's (a CSV attachment's preview, read only by
 `agent-ui`'s copy of t3's chat), and the second reads t3's MCP tool
 presentation (`t3McpToolPresentation.ts`) to name background work. The harness
-parts of `contracts` are 42.3's (CON-171), and what is left of `contracts` and
-`shared` 42.54's (CON-222).
+parts of `contracts` went to `@consola/harness-core` (below), and what is left of
+`contracts` and `shared` is 42.54's (CON-222).
+
+### What every harness builds on: `@consola/harness-core` (42.3, CON-171)
+
+`packages/harness-core` (`packages/harness-core/AGENTS.md`) holds
+`provider-core`, the harness parts of `contracts` and the helpers of `shared` a
+harness imports. Every importer in this folder and in
+`packages/agent-ui/src/t3` imports those names from `@consola/harness-core` (the
+contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
+`server/<file>`), and every package here that does depends on it
+(`"@consola/harness-core": "workspace:*"`, in place of
+`"@t3tools/provider-core"`).
+
+- Gone: `packages/provider-core`, moved whole (`git mv`) to
+  `packages/harness-core/src`.
+- Gone from `packages/contracts/src`, moved whole: `acpRegistry.ts`,
+  `model.ts`, `providerInstance.ts`, `providerPolicy.ts`, `providerRuntime.ts`,
+  `providerSetup.ts`, `providerUsageLimits.ts`, `secretReference.ts`,
+  `usageLimitSourceId.ts`, with the tests of three (`acpRegistry`,
+  `providerInstance`, `providerSetup`). `src/index.ts` no longer exports them.
+- Split, the part a harness names moved and the rest kept here: `settings.ts`,
+  `server.ts` (its provider snapshot shapes, `serverProvider.ts` there),
+  `usage.ts`, `background.ts`, `git.ts`, `provider.ts`,
+  `pullRequestReviewGuide.ts`, `resourceTelemetry.ts` and
+  `settingsSecretValue.ts`. What stayed imports what moved from
+  `@consola/harness-core`. `ServerSettings` takes eight of its fields from
+  `ProviderHostSettings` there, the part of the server's settings a harness
+  reads through `ProviderHost`, which now names it rather than `ServerSettings`.
+- Gone from `packages/shared/src`, moved whole, and from its `exports`: the
+  helpers more than one harness imports (or a harness and the orchestration),
+  with what they reach, into `src/shared/` when they do no I/O and
+  `src/server/` otherwise (`packages/harness-core/AGENTS.md`, "Where each file
+  came from", lists them): `model.ts`, `toolOutput.ts`, `toolActivity.ts`,
+  `schemaJson.ts`, `cliRelease.ts`, `KeyedLock.ts`, `Struct.ts`, `Array.ts`,
+  `hostClassification.ts`, `mediaPreview.ts`, `video.ts`, `grepOutput.ts`,
+  `windowsSystem.ts`, `semver.ts`, `cliArgs.ts`, `oauthCallback.ts`,
+  `t3McpToolPresentation.ts`, `backgroundActivitySettings.ts`,
+  `appImageRuntimeEnv.ts`, `relaySigning.ts`, `HostProcess.ts`, `shell.ts`,
+  `AgentScope.ts`, `nodeRuntime.ts`, `atomicWrite.ts`, `symlink.ts`,
+  `nodeSqliteClient.ts`, `envTrampoline.ts`, `Net.ts` and `PtyAdapter.ts`,
+  with their tests; `shell.test.ts`'s case that decodes a desktop telemetry
+  message stayed as `src/shellEnvironmentMessage.test.ts`. Their Effect keys
+  start with `@consola/harness-core/`.
+- Split, the part a harness or `provider-core` reads moved into `src/shared/`:
+  `assistantCitations.ts`, `composerContextReferences.ts`,
+  `composerInlineTokens.ts`, `git.ts`, `htmlRender.ts`, `image.ts`,
+  `observability.ts`, `orchestrationV2PendingBackgroundWork.ts`, `path.ts`,
+  `usageLimits.ts`. What both halves read (the citation link format, the skill
+  mention pattern, the routine span attribute) is defined there and imported
+  here.
+- `shared/src/testing/` stays whole; `harness-core` has copies of the setup
+  files t3's root test config ran for `provider-core`, and of `symlinks.ts`.
 
 ### The protocol clients: `@consola/acp-protocol` and `@consola/codex-protocol` (42.5, CON-173)
 
@@ -96,6 +147,40 @@ A fork is a workspace package under `packages/`, so CI checks it in its own
 `vendor` job below; a change to it still runs the `vendor` job too, for the
 packages here that import it.
 
+### What harness tests run against: `@consola/harness-testing` (42.6, CON-174)
+
+`provider-testing` left this folder whole (`git mv`, its six files:
+`fakeCli.ts`, `replayGate.ts`, `replayTranscript.ts`, `replayWorkspace.ts` with
+its test, `TestProviderHost.ts`) for `packages/harness-testing`
+(`@consola/harness-testing`, `packages/harness-testing/AGENTS.md`), MIT with
+t3's `LICENSE`. Every importer here imports it as
+`@consola/harness-testing/<entry>` and lists it in `devDependencies`
+(`"@consola/harness-testing": "workspace:*"`, in place of
+`"@t3tools/provider-testing"`): the tests of `provider-acp-registry`,
+`provider-cursor`, `provider-fx`, `provider-grok`, `provider-kiro`,
+`provider-muse`, `provider-opencode` and `provider-pi`, and the lifted
+server's test kits and tests (`ClaudeAdapterV2.testkit.ts`,
+`CodexAdapterV2.testkit.ts`, `orchestration-v2/testkit/`,
+`textGeneration/CodexTextGeneration.test.ts`). That rename, in those import
+lines and that dependency, is the one edit this fork made to what stays here.
+
+- It imports `@consola/harness-core` and `@consola/conversation` alone among
+  workspace packages: `TestProviderHost` holds harness-core's
+  `ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` by default), not
+  `contracts`' `ServerSettings`, which still satisfies it, so the tests here
+  that hand it `DEFAULT_SERVER_SETTINGS` are unchanged; and `replayWorkspace.ts`
+  reads a copy of `shared`'s `testing/gitRepositoryEnv.ts`, which `shared` keeps.
+- That copy, and one of `shared`'s `testing/symlinks.ts`, are entry points of
+  their own (`@consola/harness-testing/gitRepositoryEnv`, `/symlinks`): a test
+  forked out of this folder takes them from there, while what stays here reads
+  `shared`'s.
+- It is for tests only: no package lists it outside `devDependencies`
+  (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job).
+- The root `tsconfig.effect.json` and `vite.config.ts` here still name
+  `packages/provider-testing` among the test kits their overrides cover, which
+  matches nothing now; the package's own copy of `tsconfig.effect.json` names
+  its files (`src/**/*`) in that place.
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
@@ -110,7 +195,7 @@ Asked for:
 |---|---|
 | `@t3tools/contracts` | `packages/contracts` |
 | `@t3tools/shared` | `packages/shared` |
-| `@t3tools/provider-core` | `packages/provider-core` |
+| `@t3tools/provider-core` | `packages/provider-core` (forked out, above) |
 | `@t3tools/client-runtime` | `packages/client-runtime` |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
@@ -123,7 +208,7 @@ Asked for:
 | `@t3tools/provider-kiro` | `packages/provider-kiro` |
 | `@t3tools/provider-fx` | `packages/provider-fx` |
 | `@t3tools/provider-muse` | `packages/provider-muse` |
-| `@t3tools/provider-testing` | `packages/provider-testing` |
+| `@t3tools/provider-testing` | `packages/provider-testing` (forked out, above) |
 
 Pulled in by those (`workspace:` dependencies, transitively):
 
@@ -146,8 +231,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 | `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
-set by a relative path. Since the protocol clients left (above), 29 of them are still here,
-holding 1,480 files now that the wire's have left `contracts` and `shared` too.
+set by a relative path. Since the forks left (above: the protocol clients, `provider-core`
+and `provider-testing`), 27 of them are still here, holding 1,330 files now that the wire's
+and the harnesses' have left `contracts` and `shared` too.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -159,7 +245,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 32 of them still here.
+are already here. 34 copied packages in all, 30 of them still here.
 
 ## Copied root files
 
@@ -2962,7 +3048,7 @@ which no file system a host provides can stop) and sends it to `opencode.ai`; no
 setting or injected service turned it off, and five driver tests of that read were
 skipped (`NOT_RUN_HERE`, in a `vitest.config.ts` of Consola's). t3 now runs that read
 only when the instance has usage access (`withUsageAccess(usageAccess, …)`, from
-`provider-core`'s `usageLimits.ts`), which the driver's `create` takes as an input. The
+`provider-core`'s `usageLimits.ts`, now `@consola/harness-core`'s), which the driver's `create` takes as an input. The
 host's credentials guard answers it no for every driver (`@consola/host`'s
 `AGENTS.md`, "The host never reads a CLI's login"), so the file is t3's again, byte
 for byte, with its test script, and the driver's tests all run.

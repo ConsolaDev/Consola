@@ -12,7 +12,7 @@ import type {
   IssueViewerPermissions,
 } from "@t3tools/contracts";
 import type { PullRequestState } from "@consola/conversation";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { decodeJsonResult } from "@consola/harness-core/shared/schemaJson";
 import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";

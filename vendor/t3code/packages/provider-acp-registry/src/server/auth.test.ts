@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
-import { type ProviderAuthState } from "@t3tools/contracts";
+import { type ProviderAuthState } from "@consola/harness-core";
 import { ProviderInstanceId } from "@consola/conversation";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as Deferred from "effect/Deferred";
@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import type * as AcpSchema from "@consola/acp-protocol/compat";
 import { AcpRequestError } from "@consola/acp-protocol/errors";
 
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as PtyAdapter from "@consola/harness-core/server/PtyAdapter";
 import { formatFailureDetail, makeAcpRegistryAuth } from "./auth.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";

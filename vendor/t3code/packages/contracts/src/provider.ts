@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-import { SignInUrl } from "./providerSetup.ts";
 import {
   ChatAttachment,
   getProviderAttachmentLimitError,
@@ -11,6 +10,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@consola/conversation";
+import { SignInUrl } from "@consola/harness-core";
 
 export const ProviderSendTurnInput = Schema.Struct({
   threadId: ThreadId,
@@ -70,19 +70,6 @@ export const ProviderMcpSignInCompleteResult = Schema.Struct({
   signedInAt: IsoDateTime,
 });
 export type ProviderMcpSignInCompleteResult = typeof ProviderMcpSignInCompleteResult.Type;
-
-/** Safe to show: never carries the callback URL, codes or tokens. */
-export class ProviderMcpSignInError extends Schema.TaggedError<ProviderMcpSignInError>()(
-  "ProviderMcpSignInError",
-  {
-    server: Schema.String,
-    detail: Schema.String,
-  },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
 
 export class ProviderUploadFeedbackError extends Schema.TaggedError<ProviderUploadFeedbackError>()(
   "ProviderUploadFeedbackError",

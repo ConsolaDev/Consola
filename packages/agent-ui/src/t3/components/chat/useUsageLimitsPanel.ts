@@ -3,7 +3,7 @@ import { m } from "~/i18n/messages";
 import type {
   ServerProvider,
   UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import type {
   EnvironmentId,
   ProviderInstanceId,

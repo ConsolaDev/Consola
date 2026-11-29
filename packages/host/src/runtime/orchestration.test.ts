@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as ProviderHost from '@t3tools/provider-core/server/ProviderHost';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -58,9 +58,11 @@ describe('layerOrchestration', () => {
         expect(config.attachmentsDir).toBe(join(stateDir, 'userdata', 'attachments'));
 
         // One settings service: what the drivers read is the settings file.
+        // A driver reads its part of them (`ProviderHostSettings`); the value is the whole file's.
         const read = yield* host.settings.get;
-        expect(read).toEqual(yield* settings.getSettings);
-        expect(read.threadTitleInstructions).toBe(SETTINGS.threadTitleInstructions);
+        const file = yield* settings.getSettings;
+        expect(read).toEqual(file);
+        expect(file.threadTitleInstructions).toBe(SETTINGS.threadTitleInstructions);
 
         // No credential is stored: t3's credential store sits on the host's secret store.
         const credentials = yield* host.credentials('claudeAgent', 'sprocket');

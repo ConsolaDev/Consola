@@ -1,5 +1,5 @@
-import type { ChatGptHandoffInput, ChatGptHandoffState } from "@t3tools/contracts";
-import { ProviderSetupError } from "@t3tools/contracts";
+import type { ChatGptHandoffInput, ChatGptHandoffState } from "@consola/harness-core";
+import { ProviderSetupError } from "@consola/harness-core";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

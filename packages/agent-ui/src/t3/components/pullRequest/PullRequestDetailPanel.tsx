@@ -20,11 +20,11 @@ import {
   type PullRequestListEntry,
   type PullRequestUpdateMethod,
   type PullRequestRef,
-  type PullRequestReviewGuideStop,
   type PullRequestSummary,
   resolveEnvironmentMachineKind,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { type PullRequestReviewGuideStop } from "@consola/harness-core";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

@@ -8,9 +8,11 @@ import {
   type EnvironmentMachineKind,
   type ProjectEntry,
   type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   type EnvironmentId,
   type ProviderDriverKind,

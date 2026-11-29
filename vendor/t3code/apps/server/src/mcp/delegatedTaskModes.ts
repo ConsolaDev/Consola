@@ -3,8 +3,8 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
-  type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
+import { type ProviderOptionDescriptor } from "@consola/harness-core";
 import {
   type ModelSelection,
   type ProviderInteractionMode,

@@ -1,9 +1,9 @@
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretProviderLabel,
   type SecretProviderConfig,
 } from "@t3tools/contracts";
+import { SecretProviderId } from "@consola/harness-core";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,

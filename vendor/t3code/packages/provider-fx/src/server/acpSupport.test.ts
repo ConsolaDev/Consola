@@ -6,7 +6,7 @@ import * as Exit from "effect/Exit";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 
-import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterV2RuntimePolicy } from "@consola/harness-core/server/ProviderAdapter";
 
 import {
   applyFxModelSelection,

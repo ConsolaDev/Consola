@@ -1,7 +1,7 @@
 import {
   ProviderSetupError,
   type ProviderAuthMethod,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import { type ProviderInstanceId } from "@consola/conversation";
 import type { AcpRegistrySettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -19,8 +19,8 @@ import * as Schema from "effect/Schema";
 import type * as AcpSchema from "@consola/acp-protocol/compat";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
+import * as PtyAdapter from "@consola/harness-core/server/PtyAdapter";
+import * as ProviderAuthFlow from "@consola/harness-core/server/providerAuthFlow";
 import { normalizeAcpRegistryAuthMethods, normalizeAcpRegistryWebUrl } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";

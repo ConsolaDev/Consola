@@ -28,12 +28,12 @@ import * as EffectAcpClient from "@consola/acp-protocol/client";
 import * as EffectAcpErrors from "@consola/acp-protocol/errors";
 import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
 import * as EffectAcpProtocol from "@consola/acp-protocol/protocol";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { AgentScope, AgentScopeThreadId, RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
+import { AgentScope, AgentScopeThreadId, RAISE_OOM_SCORE_LINE } from "@consola/harness-core/server/AgentScope";
+import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
 
-import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
+import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 import {
   collectSessionConfigOptionValues,

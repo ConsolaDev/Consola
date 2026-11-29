@@ -1,4 +1,4 @@
-import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type AntigravitySettings,
@@ -6,12 +6,12 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
+} from "@consola/harness-core";
 import {
   ProviderDriverKind,
   type RuntimeMode,
 } from "@consola/conversation";
-import { createModelCapabilities } from "@t3tools/shared/model";
+import { createModelCapabilities } from "@consola/harness-core/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -30,16 +30,16 @@ import { acpProviderOptionDescriptors } from "@t3tools/provider-acp/server/sessi
 import {
   DeferringFailedCheck,
   makeManagedServerProvider,
-} from "@t3tools/provider-core/server/managedProvider";
+} from "@consola/harness-core/server/managedProvider";
 import {
   makeManualOnlyProviderMaintenanceCapabilities,
   type ProviderMaintenanceCapabilities,
-} from "@t3tools/provider-core/server/maintenanceResolver";
+} from "@consola/harness-core/server/maintenanceResolver";
 import {
   buildServerProvider,
   isCommandMissingCause,
   type ServerProviderDraft,
-} from "@t3tools/provider-core/server/snapshotProbe";
+} from "@consola/harness-core/server/snapshotProbe";
 
 import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
 

@@ -2,16 +2,16 @@ import {
   audioMimeTypeFromExtension,
   isWorkspaceImagePreviewPath,
   mediaMimeTypeFromExtension,
-} from "./mediaPreview.ts";
+} from "@consola/harness-core/shared/mediaPreview";
 export {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaKindFromPath,
   mediaMimeTypeFromExtension,
-} from "./mediaPreview.ts";
-import { GENERIC_MIME_TYPES } from "./image.ts";
+} from "@consola/harness-core/shared/mediaPreview";
+import { GENERIC_MIME_TYPES } from "@consola/harness-core/shared/image";
 import { parseUrl } from "./url.ts";
-import { videoMimeType } from "./video.ts";
+import { videoMimeType } from "@consola/harness-core/shared/video";
 
 const EPUB_PREVIEW_PATH = "/epub-preview.html";
 

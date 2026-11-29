@@ -3,9 +3,9 @@ import {
   type AuthMcpApprovalDetails,
   AuthMcpApprovalError,
   AuthMcpAuthorizationRequest,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
 } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@consola/harness-core";
 import { AuthMcpClientAccess } from "@consola/conversation";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/client-runtime/contract-labels";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";

@@ -1,8 +1,8 @@
-import type { ServerProviderUpdateRequiredModel } from "@t3tools/contracts";
-import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
-import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
-import { codexModelFamily } from "@t3tools/shared/model";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import type { ServerProviderUpdateRequiredModel } from "@consola/harness-core";
+import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
+import type { ServerProviderDraft } from "@consola/harness-core/server/snapshotProbe";
+import { codexModelFamily } from "@consola/harness-core/shared/model";
+import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "@consola/conversation";

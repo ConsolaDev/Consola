@@ -4,9 +4,9 @@
 // A secret the user pasted in chat goes straight to such a file, with no card.
 import {
   SecretRequestError,
-  type SecretReference,
   type SecretRequestAnswerInput,
 } from "@t3tools/contracts";
+import { type SecretReference } from "@consola/harness-core";
 import {
   CommandId,
   SecretRef,

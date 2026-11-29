@@ -13,7 +13,7 @@ import * as SourceControlRateLimit from "@t3tools/source-control-core/server/Sou
 import {
   collectUint8StreamChunks,
   decodeUtf8,
-} from "@t3tools/provider-core/server/collectStreamText";
+} from "@consola/harness-core/server/collectStreamText";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
