@@ -1,6 +1,7 @@
 import { Menu, MenuItem, app, protocol } from 'electron';
 import { IPC_CHANNELS } from '../shared/constants';
 import { WORK_ITEM_ASSET_SCHEME } from '../shared/workItemAssets';
+import { MCP_APP_DOCUMENT_SCHEME } from '../shared/machineConversation';
 import { setupAppUpdates } from './appUpdates';
 import { allDrivers } from './drivers';
 import { guardTestLaunches, testLaunches } from './drivers/testLaunchGuard';
@@ -37,8 +38,13 @@ app.setName('Consola');
 // before ready; standard gives the URLs a host and query main can parse, and
 // secure keeps them loadable from any page. Deliberately not fetch-capable:
 // the scheme exists to fill <img> elements, not to hand responses to script.
+// An MCP app's saved document (shared/machineConversation.ts, main/machineHost/appDocuments.ts):
+// standard, so a document's origin is a host of this scheme's own, never the page's or a web
+// page's; secure, as an https document is. Not fetch-capable, CORS-enabled or able to bypass a
+// page's policy: it exists to fill an app's sandboxed frame, and nothing reads it from script.
 protocol.registerSchemesAsPrivileged([
   { scheme: WORK_ITEM_ASSET_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: MCP_APP_DOCUMENT_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 // Hiding the Dock after ready is too late to prevent launch activation.

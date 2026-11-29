@@ -1,11 +1,16 @@
 import { request } from 'node:http';
-import { readMachineRefusal } from '@consola/runner-protocol';
+import type { IncomingHttpHeaders } from 'node:http';
+import {
+  CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
+  readMachineRefusal,
+} from '@consola/runner-protocol';
 import type { FolderAnswer, FolderQuestion } from '@consola/runner-protocol';
 
 /**
  * Main's calls to the machine host, over its Unix socket (`@consola/host`'s
- * `machine/adapters/machineServer.ts`): list, open and close sessions. No credential travels:
- * the socket is `0600` in a `0700` folder, the person's own user's alone.
+ * `machine/adapters/machineServer.ts`): list, open and close sessions, and read an open
+ * session's saved MCP app document. No credential travels: the socket is `0600` in a `0700`
+ * folder, the person's own user's alone.
  *
  * An open names its harness record whole, `binaryPath` included, and the host runs that binary
  * as the person. So the request is built by main from main's records (`ConversationService`),
@@ -17,6 +22,34 @@ export const MACHINE_SESSIONS_PATH = '/machine/sessions';
 
 /** The query parameter of `GET /ws` naming the open session a socket is served. */
 export const SESSION_QUERY_PARAM = 'session';
+
+/** `<MACHINE_SESSIONS_PATH>/<id>/<APP_DOCUMENTS_SEGMENT>/<attachment id>`: a saved app document. */
+export const APP_DOCUMENTS_SEGMENT = 'app-documents';
+
+/**
+ * The sandbox every app document is served in (`@consola/conversation/mcpApp`'s
+ * `MCP_APP_FRAME_SANDBOX`, pinned by this module's test): its scripts and forms run, at an opaque
+ * origin, never the page's, with no popup, top navigation or download.
+ */
+export const APP_DOCUMENT_SANDBOX = 'allow-scripts allow-forms';
+
+/**
+ * The headers of an app document's answer besides its policy: `mcpAppDocumentResponse`'s, which
+ * the host answers with (pinned by this module's test). Main sends these and the policy, and
+ * nothing else of the host's.
+ */
+export const APP_DOCUMENT_HEADERS: Readonly<Record<string, string>> = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+};
+
+/**
+ * The largest app document main reads: the largest the orchestration saves and a record names,
+ * with room for the bootstraps the host puts in front of it.
+ */
+export const APP_DOCUMENT_MAX_BYTES = CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES + 64 * 1024;
 
 /** How long an open may take: it waits for t3 to hydrate the record's instance, maybe a probe. */
 const OPEN_TIMEOUT_MS = 60_000;
@@ -60,6 +93,14 @@ export type MachineOpenAnswer =
   | { status: 'question'; reason: string; question: FolderQuestion }
   | { status: 'refused'; reason: string };
 
+/**
+ * What the host answered for an app document: the document, served as the host answered it (its
+ * bytes and the policy its tool declared, with the frame's sandbox first), or none, in words.
+ */
+export type MachineAppDocument =
+  | { status: 'document'; body: Buffer; policy: string }
+  | { status: 'none'; reason: string };
+
 /** The host answered something main cannot read, or did not answer. */
 export class MachineHostCallFailed extends Error {
   constructor(message: string) {
@@ -73,14 +114,20 @@ interface Answer {
   body: string;
 }
 
+interface RawAnswer extends Answer {
+  bytes: Buffer;
+  headers: IncomingHttpHeaders;
+}
+
 function call(
   socketPath: string,
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body: unknown,
   timeoutMs: number,
-): Promise<Answer> {
-  return new Promise<Answer>((resolve, reject) => {
+  maxBytes = ANSWER_MAX_BYTES,
+): Promise<RawAnswer> {
+  return new Promise<RawAnswer>((resolve, reject) => {
     const text = body === undefined ? undefined : JSON.stringify(body);
     const asked = request(
       {
@@ -100,19 +147,22 @@ function call(
         const chunks: Buffer[] = [];
         response.on('data', (chunk: Buffer) => {
           size += chunk.length;
-          if (size > ANSWER_MAX_BYTES) {
+          if (size > maxBytes) {
             response.destroy();
             reject(new MachineHostCallFailed('The machine host answered more than main reads.'));
             return;
           }
           chunks.push(chunk);
         });
-        response.on('end', () =>
+        response.on('end', () => {
+          const bytes = Buffer.concat(chunks);
           resolve({
             status: response.statusCode ?? 0,
-            body: Buffer.concat(chunks).toString('utf8'),
-          }),
-        );
+            body: bytes.toString('utf8'),
+            bytes,
+            headers: response.headers,
+          });
+        });
         response.on('error', (error) => reject(new MachineHostCallFailed(error.message)));
       },
     );
@@ -225,15 +275,66 @@ export async function closeMachineSession(socketPath: string, sessionId: string)
   );
 }
 
+/**
+ * Reads what the host answered for an app document strictly: a `200` whose headers are exactly
+ * `APP_DOCUMENT_HEADERS` and a policy that starts with the frame's sandbox, or a `404` refusal.
+ * Anything else throws: main never serves a document whose answer it cannot vouch for.
+ */
+export function readAppDocumentAnswer(answer: RawAnswer): MachineAppDocument {
+  if (answer.status === 404) {
+    const refusal = readMachineRefusal(json(answer.body));
+    if (!refusal.ok) {
+      throw new MachineHostCallFailed('The machine host refused an app document unreadably.');
+    }
+    return { status: 'none', reason: refusal.value.error };
+  }
+  if (answer.status !== 200) {
+    throw new MachineHostCallFailed(
+      `The machine host did not answer the app document (${answer.status}).`,
+    );
+  }
+  for (const [name, value] of Object.entries(APP_DOCUMENT_HEADERS)) {
+    if (answer.headers[name.toLowerCase()] !== value) {
+      throw new MachineHostCallFailed(`The machine host answered an app document without ${name}.`);
+    }
+  }
+  const policy = answer.headers['content-security-policy'];
+  if (typeof policy !== 'string' || !policy.startsWith(`sandbox ${APP_DOCUMENT_SANDBOX}; `)) {
+    throw new MachineHostCallFailed('The machine host answered an app document with no sandbox.');
+  }
+  return { status: 'document', body: answer.bytes, policy };
+}
+
+/**
+ * An open session's saved MCP app document (`attachmentId`), as the host serves it: only one its
+ * thread drew. `hostSessionId` is the session's id on the host (`hostSessionIdOf`).
+ */
+export async function readMachineAppDocument(
+  socketPath: string,
+  hostSessionId: string,
+  attachmentId: string,
+): Promise<MachineAppDocument> {
+  const path = `${MACHINE_SESSIONS_PATH}/${encodeURIComponent(hostSessionId)}/${APP_DOCUMENTS_SEGMENT}/${encodeURIComponent(attachmentId)}`;
+  return readAppDocumentAnswer(
+    await call(socketPath, 'GET', path, undefined, CALL_TIMEOUT_MS, APP_DOCUMENT_MAX_BYTES),
+  );
+}
+
 /** Main's calls, bound to nothing: each names the socket the host is on now. */
 export interface MachineHostCalls {
   open: (socketPath: string, open: MachineOpenRequest) => Promise<MachineOpenAnswer>;
   list: (socketPath: string) => Promise<MachineSessionView[]>;
   close: (socketPath: string, sessionId: string) => Promise<boolean>;
+  appDocument: (
+    socketPath: string,
+    hostSessionId: string,
+    attachmentId: string,
+  ) => Promise<MachineAppDocument>;
 }
 
 export const machineHostCalls: MachineHostCalls = {
   open: openMachineSession,
   list: listMachineSessions,
   close: closeMachineSession,
+  appDocument: readMachineAppDocument,
 };

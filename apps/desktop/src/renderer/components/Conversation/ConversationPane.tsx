@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
+import type { ConversationAppHost } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { Session } from '../../../shared/workspace';
@@ -19,6 +20,11 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * into the composer, as a session's terminal takes it on mount; nothing else here does.
  * Before the conversation opens, the host may ask about the session's folder: the question takes
  * the pane until the person answers it. A session main will not open here says why.
+ *
+ * An MCP app is drawn in its tool's place (42.43, CON-211) from the document main serves on its
+ * own scheme, to an address main makes for this window and session (`appHostOf`); the frame is
+ * `@consola/conversation-ui`'s, sandboxed, at an opaque origin, with messages taken only from its
+ * own window. Nothing here listens to the page's messages: a frame can post to the window.
  */
 export default function ConversationPane({
   session,
@@ -44,6 +50,7 @@ function ConversationView({
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
   const [draft, changeDraft] = useComposerDraft(sessionId);
+  const appHost = useMemo(() => appHostOf(conversation), [conversation]);
   const { access } = view;
   const state = view.conversation;
 
@@ -88,6 +95,7 @@ function ConversationView({
           status={state === null ? 'loading' : (state.thread ?? undefined)}
           error={state?.error ?? null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
+          appHost={appHost}
         />
       </div>
       {state && (
@@ -107,6 +115,21 @@ function ConversationView({
       )}
     </div>
   );
+}
+
+/**
+ * What the timeline draws MCP apps with: each app's document from main's address for this window
+ * and session, asked anew each time its frame opens, its commands run through the conversation,
+ * and the page's own origin (the app reads it as its host's), which no document is served on.
+ * No link is opened for an app (`openLink` is left out): the person's browser is a later choice.
+ */
+function appHostOf(conversation: SessionConversation): ConversationAppHost {
+  return {
+    documentUrl: (app) => conversation.appDocumentUrl(app),
+    run: conversation.runAppCommand,
+    pageOrigin: window.location.origin,
+    platform: 'desktop',
+  };
 }
 
 /** What stops the conversation from connecting: nothing while it connects or is up. */
