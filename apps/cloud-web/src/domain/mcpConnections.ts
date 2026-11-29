@@ -279,3 +279,83 @@ export function editChanges(connection: McpConnection, draft: McpDraft): boolean
     grantsChanged(connection.grants, draft.grants)
   );
 }
+
+/** What a read of Settings › Connections' MCP part answers: the connections, and the factories. */
+export type McpRead = {
+  answer:
+    | { kind: 'loaded'; connections: McpConnections }
+    | Exclude<McpFailure, { kind: 'name-taken' }>;
+  /** The factories the person sees, which name connections and grants; null when not read. */
+  factories: FactoryName[] | null;
+};
+
+/**
+ * What the page shows: the last read it showed, `stale` when a later quiet read did not answer and
+ * the list stayed, and the number of the latest read asked, the only one whose answer is shown.
+ */
+export type McpList = {
+  shown: (McpRead & { stale: boolean }) | null;
+  asked: number;
+};
+
+export const MCP_LIST_START: McpList = { shown: null, asked: 0 };
+
+/** A read just asked: the list that waits for it, and its number, to answer it with. */
+export type McpReadAsked = { list: McpList; asked: number };
+
+/** A read is asked: from now on only its answer is shown, and any read asked before is dropped. */
+export function mcpReadAsked(list: McpList): McpReadAsked {
+  const asked = list.asked + 1;
+  return { list: { ...list, asked }, asked };
+}
+
+/**
+ * A read answered. It is shown only when it is the latest asked. A quiet read (the page's own,
+ * after a change) that found Consola Cloud not answering keeps the list shown, marked `stale`,
+ * and the factories' names it could not read again, so a moment's outage never empties the page;
+ * a read the person asked for shows what it found.
+ */
+export function mcpReadAnswered(
+  list: McpList,
+  asked: number,
+  read: McpRead,
+  quiet: boolean,
+): McpList {
+  if (asked !== list.asked) return list;
+  const { shown } = list;
+  if (quiet && shown?.answer.kind === 'loaded') {
+    if (read.answer.kind === 'unavailable') return { ...list, shown: { ...shown, stale: true } };
+    if (read.answer.kind === 'loaded' && read.factories === null) {
+      return { ...list, shown: { ...read, factories: shown.factories, stale: false } };
+    }
+  }
+  return { ...list, shown: { ...read, stale: false } };
+}
+
+/**
+ * A connection a Check answered, put in its place at once. A read in flight may have been
+ * answered before the check, so it is dropped, and the caller runs the read asked here, which
+ * shows the check and anything changed meanwhile (an edit just saved).
+ */
+export function mcpConnectionChecked(list: McpList, connection: McpConnection): McpReadAsked {
+  const { shown } = list;
+  const patched: McpList =
+    shown?.answer.kind === 'loaded'
+      ? {
+          ...list,
+          shown: {
+            ...shown,
+            answer: {
+              kind: 'loaded',
+              connections: {
+                ...shown.answer.connections,
+                connections: shown.answer.connections.connections.map((c) =>
+                  c.connectionId === connection.connectionId ? connection : c,
+                ),
+              },
+            },
+          },
+        }
+      : list;
+  return mcpReadAsked(patched);
+}

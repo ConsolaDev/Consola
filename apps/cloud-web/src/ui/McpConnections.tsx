@@ -9,6 +9,7 @@ import {
   MCP_ADD_HINT,
   MCP_ASK_HINT,
   MCP_HEALTH_LABELS,
+  MCP_LIST_STALE,
   MCP_PURPOSE,
   messagesForMcpAnswer,
   NO_RELAY_FOR_CHECK,
@@ -16,11 +17,17 @@ import {
   TOOLS_CHANGED,
   toolsReadWords,
 } from '../domain/mcpConnectionMessages';
+import {
+  MCP_LIST_START,
+  mcpConnectionChecked,
+  mcpReadAnswered,
+  mcpReadAsked,
+} from '../domain/mcpConnections';
 import type {
-  FactoryName,
   McpConnection,
   McpConnections,
-  McpFailure,
+  McpList,
+  McpRead,
   McpTools,
 } from '../domain/mcpConnections';
 import { factoriesService } from '../services/factories';
@@ -35,70 +42,95 @@ function rise(index: number): CSSProperties {
 }
 
 /**
- * What Settings › Connections holds of MCP connections (CON-228): the API's answer, and the
- * factories the person sees, which name a factory's own connection, a grant, and the owners and
- * grants the dialog offers. `factories` is null when they could not be read; the rows still show.
+ * What Settings › Connections shows of MCP connections (CON-228): the API's answer, the factories
+ * the person sees (which name a factory's own connection and a grant, and are offered as owners
+ * and grants; null when they could not be read), and whether a quiet read since could not
+ * refresh it (`stale`).
  */
-export type McpLoad = {
-  answer:
-    | { kind: 'loaded'; connections: McpConnections }
-    | Exclude<McpFailure, { kind: 'name-taken' }>;
-  factories: FactoryName[] | null;
-};
+export type McpLoad = NonNullable<McpList['shown']>;
 
 /**
  * Reads the workspace's MCP connections and the factories beside them, for the Connections page.
- * `reload` reads both again; `show` puts a connection the API just answered (a Check) in its place,
- * with no read in between. Only the latest read's answer is shown.
+ * `reload` reads both again: loud for the person's Try again, quiet (`true`) for the page's own
+ * read after a change, which keeps the list when Consola Cloud does not answer. `show` puts a
+ * connection a Check answered in its place and reads again, since a read in flight may predate
+ * the check. Only the latest read asked is shown (`mcpReadAnswered`).
  */
 export function useMcpConnections(workspaceId: string) {
+  const list = useRef<McpList>(MCP_LIST_START);
   const [state, setState] = useState<McpLoad | null>(null);
-  const latest = useRef(0);
 
-  const reload = useCallback(async () => {
-    const asked = ++latest.current;
-    const [answer, factories] = await Promise.all([
-      mcpConnectionsService.load({ id: workspaceId }),
-      factoriesService.loadFactories({ id: workspaceId }),
-    ]);
-    if (asked !== latest.current) return;
-    setState({
-      answer,
-      factories:
-        factories.kind === 'listed'
-          ? factories.factories.map(({ id, name }) => ({ id, name }))
-          : null,
-    });
-  }, [workspaceId]);
+  const apply = useCallback((next: McpList) => {
+    list.current = next;
+    setState(next.shown);
+  }, []);
+
+  const answer = useCallback(
+    async (asked: number, quiet: boolean) => {
+      const [connections, factories] = await Promise.all([
+        mcpConnectionsService.load({ id: workspaceId }),
+        factoriesService.loadFactories({ id: workspaceId }),
+      ]);
+      const read: McpRead = {
+        answer: connections,
+        factories:
+          factories.kind === 'listed'
+            ? factories.factories.map(({ id, name }) => ({ id, name }))
+            : null,
+      };
+      apply(mcpReadAnswered(list.current, asked, read, quiet));
+    },
+    [workspaceId, apply],
+  );
+
+  const reload = useCallback(
+    async (quiet = false) => {
+      const next = mcpReadAsked(list.current);
+      list.current = next.list;
+      await answer(next.asked, quiet);
+    },
+    [answer],
+  );
 
   useEffect(() => {
     void reload();
+    // A read asked after this one, never run, drops whatever is still in flight.
     return () => {
-      latest.current++;
+      list.current = mcpReadAsked(list.current).list;
     };
   }, [reload]);
 
-  const show = useCallback((connection: McpConnection) => {
-    latest.current++;
-    setState((shown) => {
-      if (shown?.answer.kind !== 'loaded') return shown;
-      const { connections } = shown.answer;
-      return {
-        ...shown,
-        answer: {
-          kind: 'loaded',
-          connections: {
-            ...connections,
-            connections: connections.connections.map((c) =>
-              c.connectionId === connection.connectionId ? connection : c,
-            ),
-          },
-        },
-      };
-    });
-  }, []);
+  const show = useCallback(
+    (connection: McpConnection) => {
+      const next = mcpConnectionChecked(list.current, connection);
+      apply(next.list);
+      void answer(next.asked, true);
+    },
+    [answer, apply],
+  );
 
   return { state, reload, show };
+}
+
+/** Beside a list a quiet read could not refresh: it may be out of date, with Try again. */
+function StaleNotice({ onRetry }: { onRetry: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <p className="connections-hint mcp-note">
+      <span role="status">{MCP_LIST_STALE}</span>{' '}
+      <button
+        type="button"
+        className="mcp-link"
+        disabled={pending}
+        onClick={() => {
+          setPending(true);
+          void onRetry().then(() => setPending(false));
+        }}
+      >
+        {pending ? 'Trying again…' : 'Try again'}
+      </button>
+    </p>
+  );
 }
 
 /** Text with what sits between backticks set as code, as every page sets a name. */
@@ -145,14 +177,20 @@ export function McpAvailable({
   load,
   onAdd,
   onRetry,
+  onQuietRetry,
 }: {
   load: McpLoad;
   onAdd: () => void;
+  /** The person's Try again, when the connections could not be read. */
   onRetry: () => Promise<void>;
+  /** Try again beside a list a quiet read could not refresh, which keeps it shown. */
+  onQuietRetry: () => Promise<void>;
 }) {
   const [pending, setPending] = useState(false);
   const { answer } = load;
   const canManage = answer.kind === 'loaded' && answer.connections.canManage;
+  // With rows in Connected, they say what is connected, and the notice of a stale list sits there.
+  const none = answer.kind === 'loaded' && answer.connections.connections.length === 0;
   const hint =
     answer.kind !== 'loaded'
       ? messagesForMcpAnswer(answer)
@@ -160,54 +198,57 @@ export function McpAvailable({
         ? MCP_ADD_HINT
         : MCP_ASK_HINT;
   return (
-    <ul className="connections-list">
-      <li className="connections-service connections-rise">
-        <span className="connections-tile">
-          <ServiceMark service="mcp" />
-        </span>
-        <div className="connections-text">
-          <span className="connections-name">MCP server</span>
-          <span className="connections-description">{MCP_PURPOSE}</span>
-          <span className="connections-hint">
-            <Words text={hint} />
+    <>
+      <ul className="connections-list">
+        <li className="connections-service connections-rise">
+          <span className="connections-tile">
+            <ServiceMark service="mcp" />
           </span>
-        </div>
-        <div className="connections-aside">
-          {answer.kind === 'loaded' ? (
-            canManage ? (
-              <button
-                type="button"
-                className="settings-button accent connections-connect"
-                onClick={onAdd}
-              >
-                Add
-              </button>
+          <div className="connections-text">
+            <span className="connections-name">MCP server</span>
+            <span className="connections-description">{MCP_PURPOSE}</span>
+            <span className="connections-hint">
+              <Words text={hint} />
+            </span>
+          </div>
+          <div className="connections-aside">
+            {answer.kind === 'loaded' ? (
+              canManage ? (
+                <button
+                  type="button"
+                  className="settings-button accent connections-connect"
+                  onClick={onAdd}
+                >
+                  Add
+                </button>
+              ) : (
+                none && <span className="settings-chip">Not connected</span>
+              )
             ) : (
-              <span className="settings-chip">Not connected</span>
-            )
-          ) : (
-            answer.kind === 'unavailable' && (
-              <button
-                type="button"
-                className="settings-button"
-                disabled={pending}
-                onClick={() => {
-                  setPending(true);
-                  void onRetry().then(() => setPending(false));
-                }}
-              >
-                <RotateCw
-                  className={pending ? 'connections-spin' : undefined}
-                  size={16}
-                  aria-hidden="true"
-                />
-                Try again
-              </button>
-            )
-          )}
-        </div>
-      </li>
-    </ul>
+              answer.kind === 'unavailable' && (
+                <button
+                  type="button"
+                  className="settings-button"
+                  disabled={pending}
+                  onClick={() => {
+                    setPending(true);
+                    void onRetry().then(() => setPending(false));
+                  }}
+                >
+                  <RotateCw
+                    className={pending ? 'connections-spin' : undefined}
+                    size={16}
+                    aria-hidden="true"
+                  />
+                  Try again
+                </button>
+              )
+            )}
+          </div>
+        </li>
+      </ul>
+      {none && load.stale && <StaleNotice onRetry={onQuietRetry} />}
+    </>
   );
 }
 
@@ -219,6 +260,7 @@ export function McpAvailable({
 export function McpConnected({
   workspaceId,
   connections,
+  stale,
   nameOf,
   onEdit,
   onShow,
@@ -226,6 +268,8 @@ export function McpConnected({
 }: {
   workspaceId: string;
   connections: McpConnections;
+  /** A quiet read since could not refresh the list: it says so beside it, with Try again. */
+  stale: boolean;
   nameOf: (factoryId: string) => string;
   onEdit: (connection: McpConnection) => void;
   onShow: (connection: McpConnection) => void;
@@ -252,6 +296,7 @@ export function McpConnected({
           />
         ))}
       </ul>
+      {stale && <StaleNotice onRetry={onChanged} />}
       {noRelay && (
         <p id={noRelayId} className="connections-hint mcp-note">
           {NO_RELAY_FOR_CHECK}

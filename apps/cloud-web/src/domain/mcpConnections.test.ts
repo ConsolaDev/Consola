@@ -7,14 +7,18 @@ import {
   editChanges,
   grantsChanged,
   headerChoiceOf,
+  MCP_LIST_START,
+  mcpConnectionChecked,
   mcpFormProblems,
+  mcpReadAnswered,
+  mcpReadAsked,
   newMcpDraft,
   suggestMcpName,
   withAccess,
   withHeaderChoice,
   withOwner,
 } from './mcpConnections';
-import type { McpConnection, McpDraft } from './mcpConnections';
+import type { McpConnection, McpDraft, McpList, McpRead } from './mcpConnections';
 import {
   healthWords,
   messagesForMcpAnswer,
@@ -267,5 +271,120 @@ describe('the dialog’s form', () => {
     expect(editChanges(connection, form)).toBe(false);
     expect(editChanges(connection, { ...form, apiKey: 'sk-new' })).toBe(true);
     expect(editChanges(connection, withAccess(form, 'f-desk', 'write'))).toBe(true);
+  });
+});
+
+describe('the list a page shows', () => {
+  const tracker: McpConnection = {
+    connectionId: 'c-1',
+    name: 'tracker',
+    displayName: 'Tracker',
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    owner: { kind: 'workspace' },
+    health: 'unchecked',
+    tools: null,
+    grants: [],
+  };
+  const docs: McpConnection = {
+    ...tracker,
+    connectionId: 'c-2',
+    name: 'docs',
+    displayName: 'Docs',
+  };
+  const factories = [{ id: 'f-desk', name: 'Support Desk' }];
+  const listed = (...connections: McpConnection[]): McpRead => ({
+    answer: {
+      kind: 'loaded',
+      connections: { canManage: true, relayConfigured: true, connections },
+    },
+    factories,
+  });
+  const unavailable: McpRead = { answer: { kind: 'unavailable' }, factories: null };
+  const rows = (list: McpList) =>
+    list.shown?.answer.kind === 'loaded'
+      ? list.shown.answer.connections.connections.map((c) => `${c.displayName}:${c.health}`)
+      : list.shown?.answer.kind;
+
+  /** The list once a first read answered `read`. */
+  function loadedWith(read: McpRead): McpList {
+    const first = mcpReadAsked(MCP_LIST_START);
+    return mcpReadAnswered(first.list, first.asked, read, false);
+  }
+
+  it('shows only the latest read asked', () => {
+    let list = loadedWith(listed(tracker));
+    const a = mcpReadAsked(list);
+    const b = mcpReadAsked(a.list);
+    list = mcpReadAnswered(b.list, b.asked, listed(tracker, docs), true);
+    list = mcpReadAnswered(list, a.asked, listed(), true);
+    expect(rows(list)).toEqual(['Tracker:unchecked', 'Docs:unchecked']);
+  });
+
+  it('keeps an edit and a check that cross: a read in flight never undoes the check', () => {
+    // An edit was saved (its read is in flight), then Check answered before that read did.
+    let list = loadedWith(listed(tracker, docs));
+    const afterEdit = mcpReadAsked(list);
+    const checked = mcpConnectionChecked(afterEdit.list, { ...tracker, health: 'ok' });
+    expect(rows(checked.list)).toEqual(['Tracker:ok', 'Docs:unchecked']);
+    expect(checked.asked).not.toBe(afterEdit.asked);
+    // The edit's read, sent before the check, answers with the edit and the old health: dropped.
+    list = mcpReadAnswered(
+      checked.list,
+      afterEdit.asked,
+      listed(tracker, { ...docs, displayName: 'Manuals' }),
+      true,
+    );
+    expect(rows(list)).toEqual(['Tracker:ok', 'Docs:unchecked']);
+    // The read the check asked for shows both.
+    list = mcpReadAnswered(
+      list,
+      checked.asked,
+      listed({ ...tracker, health: 'ok' }, { ...docs, displayName: 'Manuals' }),
+      true,
+    );
+    expect(rows(list)).toEqual(['Tracker:ok', 'Manuals:unchecked']);
+  });
+
+  it('keeps the list a quiet read could not refresh, and says it may be out of date', () => {
+    const shown = loadedWith(listed(tracker));
+    const quiet = mcpReadAsked(shown);
+    const list = mcpReadAnswered(quiet.list, quiet.asked, unavailable, true);
+    expect(rows(list)).toEqual(['Tracker:unchecked']);
+    expect(list.shown?.stale).toBe(true);
+    const again = mcpReadAsked(list);
+    const fresh = mcpReadAnswered(again.list, again.asked, listed(tracker, docs), true);
+    expect(fresh.shown?.stale).toBe(false);
+    expect(rows(fresh)).toEqual(['Tracker:unchecked', 'Docs:unchecked']);
+  });
+
+  it('shows what a read the person asked for answered, and any refusal but a moment’s outage', () => {
+    const shown = loadedWith(listed(tracker));
+    const loud = mcpReadAsked(shown);
+    expect(rows(mcpReadAnswered(loud.list, loud.asked, unavailable, false))).toBe('unavailable');
+    const quiet = mcpReadAsked(shown);
+    expect(
+      rows(
+        mcpReadAnswered(
+          quiet.list,
+          quiet.asked,
+          { answer: { kind: 'switched' }, factories: null },
+          true,
+        ),
+      ),
+    ).toBe('switched');
+  });
+
+  it('keeps the factories’ names when a quiet read could not read them again', () => {
+    const shown = loadedWith(listed(tracker));
+    const quiet = mcpReadAsked(shown);
+    const list = mcpReadAnswered(
+      quiet.list,
+      quiet.asked,
+      { ...listed(tracker), factories: null },
+      true,
+    );
+    expect(list.shown?.factories).toEqual(factories);
   });
 });

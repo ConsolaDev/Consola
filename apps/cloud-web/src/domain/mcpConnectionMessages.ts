@@ -124,6 +124,9 @@ export function grantsWords(connection: McpConnection, nameOf: (id: string) => s
 /** The warning on a connection whose server listed other tools since an admin checked it. */
 export const TOOLS_CHANGED = 'The server’s tools changed since they were checked.';
 
+/** Beside a list a quiet read could not refresh. */
+export const MCP_LIST_STALE = 'Consola Cloud didn’t answer, so this list may be out of date.';
+
 /** Why Check cannot be pressed on a server with no relay. */
 export const NO_RELAY_FOR_CHECK =
   'Check needs a relay to read tools with, and this server has none yet. Whoever runs it sets one up.';

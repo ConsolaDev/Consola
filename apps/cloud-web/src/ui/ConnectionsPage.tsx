@@ -216,17 +216,19 @@ export function ConnectionsPage({ workspace }: SectionProps) {
     <McpConnected
       workspaceId={workspaceId}
       connections={mcpListed}
+      stale={mcp.state?.stale ?? false}
       nameOf={factoryNamer(factories)}
       onEdit={(connection) => setMcpDialog({ kind: 'edit', connection })}
       onShow={mcp.show}
-      onChanged={mcp.reload}
+      onChanged={() => mcp.reload(true)}
     />
   );
   const mcpAvailableEntry = mcp.state && (
     <McpAvailable
       load={mcp.state}
       onAdd={() => setMcpDialog({ kind: 'add' })}
-      onRetry={mcp.reload}
+      onRetry={() => mcp.reload()}
+      onQuietRetry={() => mcp.reload(true)}
     />
   );
   const anyConnected = githubConnected || slackIsConnected || mcpIsConnected;
@@ -356,7 +358,7 @@ export function ConnectionsPage({ workspace }: SectionProps) {
           mode={mcpDialog}
           factories={factories}
           relayConfigured={mcpListed?.relayConfigured}
-          onSaved={mcp.reload}
+          onSaved={() => mcp.reload(true)}
           onClose={() => setMcpDialog(null)}
         />
       )}

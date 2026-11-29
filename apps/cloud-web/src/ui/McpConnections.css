@@ -618,3 +618,26 @@
     grid-column: 1;
   }
 }
+
+/* Try again, inside the sentence that says a list may be out of date. */
+.mcp-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-11);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.mcp-link:disabled {
+  color: var(--gray-a10);
+  cursor: default;
+}
+
+.mcp-link:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
