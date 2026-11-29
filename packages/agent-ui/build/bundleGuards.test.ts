@@ -204,6 +204,8 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-pi/settings',
       '@consola/harness-claude/client',
       '@consola/harness-claude/settings',
+      '@consola/harness-grok/client',
+      '@consola/harness-acp-registry/settings',
       '@consola/conversation/mcpApp',
       'effect/Schema',
     ]) {
@@ -221,6 +223,10 @@ describe('serverSdkGuard, in the package build', () => {
       '@consola/harness-claude/server',
       '@consola/harness-claude/testing',
       '@consola/harness-claude/claudeCompaction',
+      '@consola/harness-grok/server/usage',
+      '@consola/harness-kiro/testing',
+      '@consola/harness-acp-registry/server/AcpRegistrySupport',
+      '@consola/harness-acp/server/adapter',
       '@consola/harness-testing/replayWorkspace',
       '@consola/harness-testing/gitRepositoryEnv',
       // The test kit has no client side: a client-named entry of it would be Node code too.
@@ -245,6 +251,8 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-claude', 'settings.ts'),
       // Not an entry point: Claude's `client.ts` reads it by a relative import.
       at('harness-claude', 'claudeCompaction.ts'),
+      at('harness-fx', 'client.ts'),
+      at('harness-acp-registry', 'settings.ts'),
       join(packages, 'conversation', 'src', 'orchestrationV2.ts'),
       join(packages, 'harness-pi', 'package.json'),
       '\0virtual:module',
@@ -264,6 +272,9 @@ describe('serverSdkGuard, in the package build', () => {
       at('harness-claude', 'server', 'ClaudeAdapterV2.ts'),
       at('harness-claude', 'server', 'ClaudeAdapterV2.testkit.ts'),
       at('harness-claude', 'boundary.test.ts'),
+      at('harness-grok', 'server', 'xaiAcpExtension.ts'),
+      at('harness-kiro', 'testing.ts'),
+      at('harness-acp', 'server', 'adapter.ts'),
       at('harness-testing', 'fakeCli.ts'),
       at('harness-testing', 'client.ts'),
       at('harness-testing', 'symlinks.ts'),

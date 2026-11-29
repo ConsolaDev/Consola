@@ -1,13 +1,13 @@
 import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
-} from "@t3tools/provider-acp-registry/server";
+} from "@consola/harness-acp-registry/server";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "@consola/harness-claude/server";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@t3tools/provider-cursor/server";
-import { FxDriver, type FxDriverEnv } from "@t3tools/provider-fx/server";
-import { GrokDriver, type GrokDriverEnv } from "@t3tools/provider-grok/server";
+import { FxDriver, type FxDriverEnv } from "@consola/harness-fx/server";
+import { GrokDriver, type GrokDriverEnv } from "@consola/harness-grok/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@consola/harness-opencode/server";
 import { MuseDriver, type MuseDriverEnv } from "@t3tools/provider-muse/server";
 import { PiDriver, type PiDriverEnv } from "@consola/harness-pi/server";
@@ -15,7 +15,7 @@ import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,
 } from "@consola/harness-core/server/driver";
-import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
+import { KiroDriver, type KiroDriverEnv } from "@consola/harness-kiro/server";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv

@@ -83,7 +83,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but six, each by
+No file imports another `@consola/*` package, tests included, but seven, each by
 its own name or an entry point it exports, never a path inside it
 (`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
 (MIT), what a runner, its cell (the cloud app) and the session hosts it starts
@@ -100,16 +100,19 @@ selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run t3's runtime may (`runtime`,
 `adapters`, `testing`, `bin.ts`), never `core`; the harnesses the host
-registers that have left the copy, `@consola/harness-claude`,
-`@consola/harness-opencode` and `@consola/harness-pi` (MIT, forked out of t3's
-lifted server's Claude files, `provider-opencode` and `provider-pi`:
-`packages/harness-claude/AGENTS.md`, `packages/harness-opencode/AGENTS.md`,
+registers that have left the copy, `@consola/harness-acp-registry`,
+`@consola/harness-claude`, `@consola/harness-opencode` and `@consola/harness-pi`
+(MIT, forked out of t3's `provider-acp-registry`, its lifted server's Claude
+files, `provider-opencode` and `provider-pi`:
+`packages/harness-acp-registry/AGENTS.md`, `packages/harness-claude/AGENTS.md`,
+`packages/harness-opencode/AGENTS.md`,
 `packages/harness-pi/AGENTS.md`), Node code which the same rings may name,
 never `core`, each entry point by its own name (`@consola/harness-pi/server`;
 none has a root), an entry named `testing` staying a test kit (below,
 `HARNESSES` in `boundary.test.ts`; `TEST_KITS` knows a harness's kit only by
 that name, so a fork that exports a kit under another name extends
-`TEST_KITS` in the same change, or the rings take it for Node code); and
+`TEST_KITS` in the same change, or the rings take it for Node code; Grok's,
+Kiro's and FX's harnesses, which the host does not register, are refused); and
 `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
 (`packages/harness-testing/AGENTS.md`: replays, fake CLIs, a provider host for
@@ -134,9 +137,10 @@ wire, `@consola/conversation` (`packages/conversation/AGENTS.md`), and what ever
 harness builds on, `@consola/harness-core` (t3's `provider-core` with the harness
 parts of `contracts` and `shared`, `packages/harness-core/AGENTS.md`): the host's
 names from t3's `contracts`, `shared` and `provider-core` that left them come from
-there, and Claude's, OpenCode's and Pi's drivers from the harness packages forked
-out of it, `@consola/harness-claude` (Claude's files left the lifted server for
-it), `@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
+there, and the drivers of the ACP registry, Claude, OpenCode and Pi from the
+harness packages forked out of it, `@consola/harness-acp-registry`,
+`@consola/harness-claude` (Claude's files left the lifted server for it),
+`@consola/harness-opencode` and `@consola/harness-pi`. The copy at t3's
 `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3 again. From
 the next issue of project 42 on, the port forks t3's packages into Consola's
 own and edits copied files as it forks them, and a change is no longer recorded

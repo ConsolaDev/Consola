@@ -5,8 +5,8 @@ import {
 } from '@consola/harness-core';
 import { ProviderDriverKind } from '@consola/conversation';
 import type { ModelSelection } from '@consola/conversation';
-import { AcpRegistryDriver } from '@t3tools/provider-acp-registry/server';
-import type { AcpRegistryDriverEnv } from '@t3tools/provider-acp-registry/server';
+import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
+import type { AcpRegistryDriverEnv } from '@consola/harness-acp-registry/server';
 import { ClaudeDriver } from '@consola/harness-claude/server';
 import type { ClaudeDriverEnv } from '@consola/harness-claude/server';
 import { CodexDriver } from '@t3tools/provider-codex/server';

@@ -1,0 +1,54 @@
+{
+  "name": "@consola/harness-acp-registry",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ACP registry harness: any agent in the Agent Client Protocol's registry (Claude ACP, Copilot, Devin, Droid, Kimi and others), installed and run over the shared ACP adapter, with the registry's catalog and runtime coordinator, sign-in, probe and text generation, and a client subpath for its label, icon and settings form. A fork of t3code's provider-acp-registry.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    },
+    "./server/AcpRegistrySupport": {
+      "types": "./src/server/AcpRegistrySupport.ts",
+      "import": "./src/server/AcpRegistrySupport.ts"
+    },
+    "./server/AcpRegistryRuntimeCoordinator": {
+      "types": "./src/server/AcpRegistryRuntimeCoordinator.ts",
+      "import": "./src/server/AcpRegistryRuntimeCoordinator.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@consola/acp-protocol": "workspace:*",
+    "@consola/conversation": "workspace:*",
+    "@consola/harness-acp": "workspace:*",
+    "@consola/harness-core": "workspace:*",
+    "@noble/hashes": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@consola/harness-testing": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^5.9.3",
+    "vite-plus": "catalog:"
+  }
+}
