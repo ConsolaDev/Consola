@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - The test's cell listens on a port of this machine.
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { conversationRecordHead } from '@consola/runner-protocol';
 import type { CellMessage, SessionUpdate } from '@consola/runner-protocol';
 import type * as Cause from 'effect/Cause';
 import * as Deferred from 'effect/Deferred';
@@ -13,6 +14,9 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type { LiveSessions } from './sandboxSessions.ts';
 import { CELL_FRAME_LIMIT_BYTES, makeCellSocket } from './cellSocket.ts';
+import type { RecordCopyLimits } from '../core/recordCopies.ts';
+import { makeRecordCopier } from './recordCopies.ts';
+import type { RecordCopier } from './recordCopies.ts';
 import type { CellSocket } from './cellSocket.ts';
 
 const SECRET = 'runner-secret-sprocket-0123456789abcdef';
@@ -458,3 +462,179 @@ describe('makeCellSocket', () => {
       }),
     ));
 });
+
+describe("makeCellSocket and the sessions' records", () => {
+  const SESSION = 'session-acme-rec';
+
+  /** A runner's socket with record copies on it, the cell's record answers handed to them. */
+  const recordingRunner = Effect.fn('recordingRunner')(function* (
+    cell: FakeCell,
+    limits: Partial<RecordCopyLimits> = {},
+  ) {
+    const logged: string[] = [];
+    const log = (message: string) => Effect.sync(() => logged.push(message));
+    const socket = yield* Effect.acquireRelease(
+      makeCellSocket({
+        url: cell.url,
+        secret: SECRET,
+        runnerId: 'runner-sprocket-1',
+        offer: OFFER,
+        reconnectDelay: () => 50,
+        log,
+      }),
+      (socket) => socket.close,
+    );
+    const records = yield* makeRecordCopier({
+      send: socket.sendRecord,
+      log,
+      secretValues: [SECRET],
+      limits,
+    });
+    return { socket, records, logged };
+  });
+
+  const connectRecording = (
+    runner: { readonly socket: CellSocket; readonly records: RecordCopier },
+    live: () => LiveSessions,
+  ) =>
+    runner.socket.connect({
+      live,
+      onMessage: (message) =>
+        message.type === 'record.ack' ||
+        message.type === 'record.resend' ||
+        message.type === 'record.refused'
+          ? runner.records.answer(message)
+          : Effect.void,
+      records: runner.records.onSocket,
+    });
+
+  it("lists the sessions still copying in hello, sends every message the cell has not acknowledged after it, in order, and stops once the seal's ack comes", () =>
+    run(
+      Effect.gen(function* () {
+        const cell = yield* fakeCell();
+        const runner = yield* recordingRunner(cell);
+        // A record copied and sealed while no socket was open: held for the first hello.
+        yield* runner.records.take(SESSION, {
+          type: 'record-head',
+          head: conversationRecordHead({
+            threadId: SESSION,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          }),
+        });
+        yield* runner.records.take(SESSION, { type: 'record-event', event: { n: 1 } });
+        yield* runner.records.take(SESSION, {
+          type: 'record-done',
+          copy: 'whole',
+          events: 1,
+          appDocuments: 0,
+        });
+        yield* runner.records.end(SESSION);
+        expect(runner.socket.sendRecord('{}')).toBe(false);
+        yield* connectRecording(runner, () => ({ sessionIds: [], states: [] }));
+
+        const first = yield* cell.next;
+        expect(yield* first.next).toMatchObject({
+          type: 'hello',
+          runningSessionIds: [],
+          endedSessions: [],
+          copyingSessionIds: [SESSION],
+        });
+        const batch = yield* first.next;
+        expect(batch).toMatchObject({
+          type: 'record.batch',
+          sessionId: SESSION,
+          sequence: 0,
+          part: { events: [{ n: 1 }], appDocuments: [] },
+        });
+        const seal = yield* first.next;
+        expect(seal).toMatchObject({ type: 'record.seal', sessionId: SESSION, sequence: 1 });
+
+        // Unacknowledged when the socket drops: both go again after the next hello.
+        first.socket.terminate();
+        yield* first.closed;
+        const second = yield* cell.next;
+        expect(yield* second.next).toMatchObject({ type: 'hello', copyingSessionIds: [SESSION] });
+        expect(yield* second.next).toEqual(batch);
+        expect(yield* second.next).toEqual(seal);
+        second.socket.send(json({ type: 'record.ack', sessionId: SESSION, sequence: 1 }));
+        yield* waitUntil(() => runner.records.heldBytes() === 0, 'the ack of the seal');
+
+        // Done: listed no more, and nothing follows the next hello but what the runner says.
+        second.socket.terminate();
+        yield* second.closed;
+        const third = yield* cell.next;
+        expect(yield* third.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
+        yield* runner.socket.send(running('session-acme-9'));
+        expect(yield* third.next).toEqual(running('session-acme-9'));
+      }),
+    ));
+
+  it('drains a backlog held through a disconnect within its budget, each message once, as the cell answers', () =>
+    run(
+      Effect.gen(function* () {
+        const cell = yield* fakeCell();
+        // Six batches of about 300 KiB (two do not fit in one), and a budget of two of them.
+        const runner = yield* recordingRunner(cell, {
+          batchMaxBytes: 400 * 1024,
+          inFlightMaxBytes: 700 * 1024,
+        });
+        yield* runner.records.take(SESSION, {
+          type: 'record-head',
+          head: conversationRecordHead({
+            threadId: SESSION,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          }),
+        });
+        for (let n = 0; n < 6; n += 1) {
+          yield* runner.records.take(SESSION, {
+            type: 'record-event',
+            event: { n, text: 'y'.repeat(300 * 1024) },
+          });
+        }
+        yield* runner.records.end(SESSION);
+        expect(runner.records.heldBytes()).toBeGreaterThan(6 * 300 * 1024);
+        yield* connectRecording(runner, () => ({ sessionIds: [], states: [] }));
+
+        const connection = yield* cell.next;
+        expect(yield* connection.next).toMatchObject({
+          type: 'hello',
+          copyingSessionIds: [SESSION],
+        });
+        const seen: number[] = [];
+        for (;;) {
+          const frame = yield* connection.next;
+          expect(frame.sessionId).toBe(SESSION);
+          const sequence = Number(frame.sequence);
+          seen.push(sequence);
+          // Never more out than the budget: two batches at most, unanswered.
+          expect(runner.records.inFlight()).toBeLessThanOrEqual(700 * 1024);
+          connection.socket.send(json({ type: 'record.ack', sessionId: SESSION, sequence }));
+          if (frame.type === 'record.seal') break;
+        }
+        // A batch for each event, then the seal, each once and in order.
+        expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        yield* waitUntil(() => runner.records.heldBytes() === 0, 'the seal acknowledged');
+      }),
+    ));
+
+  it('names no copying session in a hello whose socket was given no record copies', () =>
+    run(
+      Effect.gen(function* () {
+        const cell = yield* fakeCell();
+        yield* runnerOf(cell);
+        const connection = yield* cell.next;
+        expect(yield* connection.next).not.toHaveProperty('copyingSessionIds');
+      }),
+    ));
+});
+
+/** Waits until `check` holds; dies when it does not in time. */
+const waitUntil = (check: () => boolean, what: string) =>
+  Effect.gen(function* () {
+    while (!check()) yield* Effect.sleep(Duration.millis(10));
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: WAIT,
+      orElse: () => Effect.die(new Error(`no ${what} in time`)),
+    }),
+  );

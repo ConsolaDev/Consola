@@ -8,12 +8,22 @@
  * and answers every request with 200 and the session's id. On SIGTERM or SIGINT it closes and
  * exits 0. A flag it does not know, a missing session id or a key file it cannot read is a start
  * failure: a line on stderr, exit 1, nothing on stdout.
+ *
+ * With `--record` (which a test puts before the session command, in `CONSOLA_TEST_SESSION_HOST`)
+ * it also prints its session's record as the host prints one (`@consola/runner-protocol`, "Copying
+ * a record out"): right after `ready`, the head for its session's thread and each of
+ * `STAND_IN_RECORD_EVENTS` (`standInRecord.ts`), then, on SIGTERM or SIGINT, its last word,
+ * `record-done` with the copy whole and the lines it printed, before it exits. With
+ * `--record-thread <id>` the head names that thread instead, as an agent in the sandbox could
+ * print one naming another session's.
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
+import { conversationRecordHead } from '@consola/runner-protocol';
 import type { HostLine } from '@consola/runner-protocol';
+import { STAND_IN_RECORD_EVENTS, STAND_IN_RECORD_STARTED_AT } from './standInRecord.ts';
 
 const fail = (problem: string): never => {
   process.stderr.write(`stand-in host: ${problem}\n`);
@@ -27,6 +37,8 @@ const { values, positionals } = (() => {
       strict: true,
       allowPositionals: true,
       options: {
+        record: { type: 'boolean' },
+        'record-thread': { type: 'string' },
         'pass-public-key': { type: 'string' },
         'session-id': { type: 'string' },
         harness: { type: 'string' },
@@ -47,6 +59,8 @@ try {
 } catch {
   fail('cannot read the pass public key file.');
 }
+const recordThread = values['record-thread'];
+const printsRecord = values.record === true || recordThread !== undefined;
 
 const say = (line: HostLine) => process.stdout.write(`${JSON.stringify(line)}\n`);
 
@@ -55,11 +69,31 @@ const server = createServer((_request, response) => {
   response.end(JSON.stringify({ sessionId }));
 });
 const stop = () => {
-  server.close(() => process.exit(0));
-  server.closeAllConnections();
+  const close = () => {
+    server.close(() => process.exit(0));
+    server.closeAllConnections();
+  };
+  if (!printsRecord) return close();
+  // Written before it exits: a pipe's writes are not synchronous everywhere.
+  const done: HostLine = {
+    type: 'record-done',
+    copy: 'whole',
+    events: STAND_IN_RECORD_EVENTS.length,
+    appDocuments: 0,
+  };
+  process.stdout.write(`${JSON.stringify(done)}\n`, close);
 };
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 server.listen(Number(values.port ?? '0'), '127.0.0.1', () => {
   say({ type: 'ready', port: (server.address() as AddressInfo).port });
+  if (!printsRecord) return;
+  say({
+    type: 'record-head',
+    head: conversationRecordHead({
+      threadId: recordThread ?? sessionId,
+      startedAt: STAND_IN_RECORD_STARTED_AT,
+    }),
+  });
+  for (const event of STAND_IN_RECORD_EVENTS) say({ type: 'record-event', event });
 });

@@ -38,7 +38,14 @@ import {
 } from '@consola/host/src/testing/machine.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage } from '@consola/host/src/testing/replay.ts';
 import { connectHost, connectT3Client, hostSocketUrl } from '@consola/host/src/testing/t3Client.ts';
-import { RUNNER_SECRET_VARIABLES } from '@consola/runner/src/testing/localProvider.ts';
+import {
+  RUNNER_SECRET_VARIABLES,
+  STAND_IN_HOST,
+} from '@consola/runner/src/testing/localProvider.ts';
+import {
+  STAND_IN_RECORD_EVENTS,
+  STAND_IN_RECORD_STARTED_AT,
+} from '@consola/runner/src/testing/standInRecord.ts';
 import { WS_METHODS } from '@t3tools/contracts';
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2ThreadStreamItem } from '@consola/conversation';
@@ -565,6 +572,36 @@ const expectNothingSecretPrinted = (passes: readonly string[]) => {
   expect(runner.stdout()).toBe('');
 };
 
+/**
+ * The runner over local sandboxes, dialling `app`, with only the test's stand-ins for its
+ * secrets; its sandboxes' start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`).
+ */
+const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Started =>
+  startNode(
+    LOCAL_RUNNER,
+    ['--cell-url', `ws://127.0.0.1:${app.port}/api/runner`, '--runner-id', RUNNER_ID],
+    {
+      ...on.env,
+      CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
+      CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
+      ANTHROPIC_API_KEY: 'test',
+      GIT_TOKEN: 'test',
+      CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
+    },
+  );
+
+/** The runner has said hello once the app offers its repository and harness to the person. */
+const untilRunnerConnected = async (runner: Started) => {
+  const options = await waitFor(async () => {
+    if (!isRunning(runner.child)) {
+      throw new Error(`the runner exited; its stderr:\n${runner.stderr()}`);
+    }
+    const answer = await askApp<unknown>('GET', '/api/cloud-sessions/options');
+    return answer.status === 200 ? answer.body : undefined;
+  }, 'the runner to connect');
+  expect(options).toEqual({ repositories: [REPOSITORY], harnesses: ['claude'] });
+};
+
 beforeEach(async () => {
   if (!existsSync(APP_MAIN)) {
     throw new Error(
@@ -594,29 +631,9 @@ beforeEach(async () => {
   // The app's own key for passes (`pass-key:generate` makes one the same way).
   const passPrivateKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
   const app = await startApp(on, { workspaceId: signedIn.workspaceId, passPrivateKey });
-  const runner = startNode(
-    LOCAL_RUNNER,
-    ['--cell-url', `ws://127.0.0.1:${app.port}/api/runner`, '--runner-id', RUNNER_ID],
-    {
-      ...env,
-      CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
-      CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
-      ANTHROPIC_API_KEY: 'test',
-      GIT_TOKEN: 'test',
-      CONSOLA_TEST_SESSION_HOST: JSON.stringify(REPLAY_SESSION_HOST),
-    },
-  );
+  const runner = startRunner(on, app, REPLAY_SESSION_HOST);
   cloud = { machine: on, signedIn, passPrivateKey, app, runner, sandboxPids: [] };
-
-  // The runner has said hello once the app offers its repository and harness to the person.
-  const options = await waitFor(async () => {
-    if (!isRunning(runner.child)) {
-      throw new Error(`the runner exited; its stderr:\n${runner.stderr()}`);
-    }
-    const answer = await askApp<unknown>('GET', '/api/cloud-sessions/options');
-    return answer.status === 200 ? answer.body : undefined;
-  }, 'the runner to connect');
-  expect(options).toEqual({ repositories: [REPOSITORY], harnesses: ['claude'] });
+  await untilRunnerConnected(runner);
 }, WAIT_MS * 2);
 
 afterEach(async () => {
@@ -706,6 +723,68 @@ describe('a cloud session', () => {
         status: 'stopped',
         error: null,
         errorCode: null,
+      });
+      expectNothingSecretPrinted([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/** A session's record as the app answers it (`CloudSessionRecord` in its contract). */
+type CloudSessionRecord = { readonly state: 'none' | 'copying' | 'sealed' | 'unreadable' };
+
+const readRecord = async (sessionId: string): Promise<CloudSessionRecord> => {
+  const answer = await askApp<CloudSessionRecord>('GET', `/api/cloud-sessions/${sessionId}/record`);
+  expect(answer.status).toBe(200);
+  return answer.body;
+};
+
+describe("a cloud session's record", () => {
+  it(
+    'is copied out by the runner while the session runs, sealed by it when the session stops, and read back from the app',
+    async () => {
+      // The real host prints its record from 42.23 (CON-191): until then this case's sandboxes run
+      // the runner's stand-in host, which prints one as the protocol says a host does.
+      const before = current().runner;
+      before.child.kill('SIGTERM');
+      expect(await before.exited).toEqual({ code: 0, signal: null });
+      const { machine: on, app } = current();
+      const runner = startRunner(on, app, [...STAND_IN_HOST, '--record']);
+      cloud = { ...current(), runner };
+      await untilRunnerConnected(runner);
+
+      const { id } = await startSession();
+      expect(await sessionOnceNot(id, 'starting')).toMatchObject({ status: 'running' });
+      const sandbox = sandboxProcesses();
+      // The record's first batch, its head and events, kept while the session runs.
+      await waitFor(
+        async () => ((await readRecord(id)).state === 'copying' ? true : undefined),
+        'the record to be copying',
+      );
+
+      const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
+      expect(stopped.status).toBe(202);
+      await noneAlive(sandbox, "the sandbox's processes to end");
+      // The host's last word came as it stopped, then the runner's seal.
+      const sealed = await waitFor(async () => {
+        const record = await readRecord(id);
+        return record.state === 'sealed' ? record : undefined;
+      }, 'the record to be sealed');
+      expect(sealed).toEqual({
+        state: 'sealed',
+        sealedBy: 'runner',
+        refusal: null,
+        droppedAppDocuments: [],
+        record: {
+          format: 'consola.conversation-record',
+          version: 1,
+          threadId: id,
+          startedAt: STAND_IN_RECORD_STARTED_AT,
+          events: STAND_IN_RECORD_EVENTS,
+          appDocuments: [],
+          endedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+          cutOff: null,
+        },
       });
       expectNothingSecretPrinted([]);
     },
