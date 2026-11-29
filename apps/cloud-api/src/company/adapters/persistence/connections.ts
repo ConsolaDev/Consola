@@ -27,22 +27,50 @@ type GrantRow = typeof connectionGrants.$inferSelect;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function readSettings(text: string): McpSettings | null {
+/** Settings read field by field: a field that does not parse takes its default. */
+function readSettings(text: string): McpSettings {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  const record = isRecord(value) ? value : {};
+  return {
+    url: typeof record.url === 'string' ? record.url : '',
+    header: typeof record.header === 'string' ? record.header : 'authorization',
+    scheme: record.scheme === 'raw' ? 'raw' : 'bearer',
+  };
+}
+
+/** Whether the settings text parses whole, as settings. */
+function settingsParse(text: string): boolean {
   try {
     const value: unknown = JSON.parse(text);
-    if (
+    return (
       isRecord(value) &&
       typeof value.url === 'string' &&
       typeof value.header === 'string' &&
       (value.scheme === 'bearer' || value.scheme === 'raw')
-    ) {
-      return { url: value.url, header: value.header, scheme: value.scheme };
-    }
+    );
   } catch {
-    // Not JSON: not settings.
+    return false;
+  }
+}
+
+/** The name of the constraint a failed statement broke, read through its causes. */
+function brokenConstraint(error: unknown): string | null {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 5; depth++) {
+    const named = current as { constraint?: unknown; constraint_name?: unknown };
+    if (typeof named.constraint === 'string') return named.constraint;
+    if (typeof named.constraint_name === 'string') return named.constraint_name;
+    current = current.cause;
   }
   return null;
 }
+
+const NAME_INDEXES = new Set(['connection_workspace_name', 'connection_factory_name']);
 
 function readTools(text: string): McpTool[] | null {
   try {
@@ -70,18 +98,19 @@ function readTools(text: string): McpTool[] | null {
   }
 }
 
-/** A connection row as the domain holds it, or null for one whose settings do not parse. */
-function connectionOf(row: ConnectionRow): StoredConnection | null {
-  const settings = readSettings(row.settings);
-  if (settings === null) return null;
+/**
+ * A connection row as the domain holds it. A row whose settings do not parse stays visible, as
+ * `needs_reconnect`, so an admin can edit (which rewrites them) or remove it.
+ */
+function connectionOf(row: ConnectionRow): StoredConnection {
   return {
     workspaceId: row.workspaceId,
     connectionId: row.connectionId,
     factoryId: row.factoryId,
     name: row.name,
     displayName: row.displayName,
-    settings,
-    health: row.health,
+    settings: readSettings(row.settings),
+    health: settingsParse(row.settings) ? row.health : 'needs_reconnect',
     connectedBy: row.connectedBy,
     connectedAt: row.connectedAt.toISOString(),
   };
@@ -125,7 +154,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
           and(eq(connections.workspaceId, workspaceId), eq(connections.provider, MCP_PROVIDER)),
         )
         .orderBy(connections.connectedAt, connections.connectionId);
-      return rows.flatMap((row) => connectionOf(row) ?? []);
+      return rows.map(connectionOf);
     },
 
     async findMcp(workspaceId, connectionId) {
@@ -167,8 +196,15 @@ export function createConnectionStore(db: Database): ConnectionStore {
         });
         return 'inserted';
       } catch (error) {
-        // The name's unique indexes are the only unique constraint a new id can break.
-        if (failedWith(error, UNIQUE_VIOLATION)) return 'name_taken';
+        // Only the name's indexes mean a taken name; a repeated id or grant is a caller's bug.
+        const constraint = brokenConstraint(error);
+        if (
+          failedWith(error, UNIQUE_VIOLATION) &&
+          constraint !== null &&
+          NAME_INDEXES.has(constraint)
+        ) {
+          return 'name_taken';
+        }
         throw error;
       }
     },

@@ -264,6 +264,35 @@ describe('the connection store', () => {
     }
   });
 
+  it('throws, not name_taken, for a repeated grant or connection id', async () => {
+    const f = await factoryOf(W, 'Support');
+    await expect(
+      store.insertMcp({
+        connection: connection('c1', 'slack'),
+        secret: secret(),
+        grants: [grant('c1', f.id), grant('c1', f.id)],
+      }),
+    ).rejects.toThrow();
+    expect(await store.listMcp(W)).toEqual([]);
+    await store.insertMcp({ connection: connection('c2', 'linear'), secret: secret(), grants: [] });
+    await expect(
+      store.insertMcp({ connection: connection('c2', 'other'), secret: secret(), grants: [] }),
+    ).rejects.toThrow();
+  });
+
+  it('keeps a connection with unreadable settings visible, and removable', async () => {
+    await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
+    await db.update(connections).set({ settings: 'garbled', health: 'ok' });
+    const expected = {
+      settings: { url: '', header: 'authorization', scheme: 'bearer' },
+      health: 'needs_reconnect',
+    };
+    expect(await store.listMcp(W)).toEqual([expect.objectContaining(expected)]);
+    expect(await store.findMcp(W, 'c1')).toEqual(expect.objectContaining(expected));
+    expect(await store.remove(W, 'c1')).toBe('removed');
+    expect(await store.listMcp(W)).toEqual([]);
+  });
+
   it('keeps one workspace’s connections from another’s', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     expect(await store.remove('other', 'c1')).toBe('not_found');
