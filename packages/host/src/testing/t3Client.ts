@@ -19,6 +19,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { RpcClient, RpcSerialization } from 'effect/rpc';
 import * as Socket from 'effect/socket/Socket';
+import NodeWebSocket from 'ws';
 
 /**
  * The socket URL t3's client opens for a host on this machine: `/ws` (`connection/resolver.ts`),
@@ -95,13 +96,16 @@ export type T3Client = {
  * the config subscription's first snapshot arrives. client-runtime's package exports name its
  * session factory nowhere, so it is rebuilt here from the same calls.
  */
-export const connectT3Client = Effect.fn('connectT3Client')(function* (url: string) {
+export const connectT3Client = Effect.fn('connectT3Client')(function* (
+  url: string,
+  webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
+) {
   const layerSocket = Layer.effect(
     Socket.Socket,
     Effect.map(Effect.service(Socket.Socket), joinSocketFrameParts),
   ).pipe(
     Layer.provide(Socket.layerWebSocket(url, { openTimeout: '15 seconds' })),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    Layer.provide(webSockets),
   );
   const layerProtocol = Layer.effect(
     RpcClient.Protocol,
@@ -138,3 +142,31 @@ export const connectHost = (port: number, pass: string) =>
   issueHostTicket(port, pass).pipe(
     Effect.flatMap((ticket) => connectT3Client(hostSocketUrl(port, ticket))),
   );
+
+/**
+ * The machine host's socket URL for one of its sessions (`ws`'s `ws+unix:` form, which a browser's
+ * WebSocket cannot open), as desktop main opens it (CON-205): t3's orchestration protocol, frame
+ * parts, and the session.
+ */
+export const machineSocketUrl = (socketPath: string, sessionId: string): string => {
+  const query = new URLSearchParams({
+    [ORCHESTRATION_PROTOCOL_QUERY_PARAM]: String(ORCHESTRATION_PROTOCOL_VERSION),
+    [SOCKET_FRAME_PARTS_QUERY_PARAM]: '1',
+    session: sessionId,
+  });
+  return `ws+unix://${socketPath}:/ws?${query.toString()}`;
+};
+
+/** WebSockets made by `ws`, which opens a Unix socket's URL (`machineSocketUrl`). */
+export const layerNodeWebSockets: Layer.Layer<Socket.WebSocketConstructor> = Layer.succeed(
+  Socket.WebSocketConstructor,
+  (url, options) =>
+    new NodeWebSocket(
+      url,
+      typeof options === 'object' && !Array.isArray(options) ? undefined : options,
+    ) as unknown as globalThis.WebSocket,
+);
+
+/** t3's client connected to one session of a machine host on its Unix socket. */
+export const connectMachineSession = (socketPath: string, sessionId: string) =>
+  connectT3Client(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);

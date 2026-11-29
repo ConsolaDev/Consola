@@ -594,7 +594,10 @@ came out of t3:
 (the thread runtime, the harnesses it registers, the guards, the RPC server; 42.17,
 CON-185): the session host (`src/session/`, with an entry and a bundle of its own, 42.18,
 CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
-host, many sessions on a Mac (42.19, to come). The Consola packages it imports are
+host (`src/machine/`, `consola-machine-host`, 42.19, CON-187), many sessions on a Mac over one
+composition, its record t3's SQLite file in Consola's state folder, served on a Unix socket only
+the person's user can open (`0600`), which desktop main will start and relay (CON-205). The
+Consola packages it imports are
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
 `@consola/orchestration` and the harnesses it registers that have left the copy
 (`@consola/harness-acp-registry`,
