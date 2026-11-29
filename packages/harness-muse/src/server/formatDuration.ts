@@ -1,5 +1,5 @@
 export function formatDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs < 0) return "0ms";
+  if (!Number.isFinite(durationMs) || durationMs < 0) return '0ms';
   if (durationMs < 1_000) return `${Math.max(1, Math.round(durationMs))}ms`;
   if (durationMs < 10_000) return `${Math.round(durationMs / 100) / 10}s`;
   const totalSeconds = Math.round(durationMs / 1_000);
@@ -12,5 +12,5 @@ export function formatDuration(durationMs: number): string {
   if (hours > 0) parts.push(`${hours}h`);
   if (minutes > 0) parts.push(`${minutes}m`);
   if (seconds > 0 || minutes > 0) parts.push(`${seconds}s`);
-  return parts.join(" ");
+  return parts.join(' ');
 }

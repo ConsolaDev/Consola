@@ -1,6 +1,6 @@
-import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 
 interface RecordedResponse {
   readonly status: number;
@@ -13,28 +13,28 @@ const SPA_HTML =
   '<!doctype html>\n<html lang="en" style="background-color: var(--v2-background-bg-deep, #fafafa)">\n';
 
 export const OPENCODE_2_RESPONSES = {
-  "/api/info": {
+  '/api/info': {
     status: 200,
-    contentType: "application/json",
+    contentType: 'application/json',
     body: '{"version":"2.0.18","pid":2393556,"urls":["http://127.0.0.1:48771"],"paths":{"tmp":"/tmp/opencode"}}',
   },
-  "/global/health": { status: 200, contentType: "text/html", body: SPA_HTML },
+  '/global/health': { status: 200, contentType: 'text/html', body: SPA_HTML },
   unauthorized: {
     status: 401,
-    contentType: "application/json",
+    contentType: 'application/json',
     body: '{"_tag":"UnauthorizedError","message":"Authentication required"}',
   },
 } satisfies Record<string, RecordedResponse>;
 
 export const OPENCODE_2_WORKSPACE_RESPONSES = {
-  "/api/command": {
+  '/api/command': {
     status: 200,
-    contentType: "application/json",
+    contentType: 'application/json',
     body: '{"location":{"directory":"/work"},"data":[{"name":"init","description":"guided AGENTS.md setup"},{"name":"review","description":"review changes [commit|branch|pr], defaults to uncommitted"},{"name":"bee","description":"B command"}]}',
   },
-  "/api/skill": {
+  '/api/skill': {
     status: 200,
-    contentType: "application/json",
+    contentType: 'application/json',
     body: '{"location":{"directory":"/work"},"data":[{"id":"opencode","name":"OpenCode","description":"Use this skill for any question about OpenCode itself.","path":"/builtin/opencode.md","content":"# OpenCode"},{"id":"report","name":"Report","description":"Use when the user wants to report an opencode issue or bug.","path":"/builtin/report.md","content":"<!-- Built-in skill. -->"},{"id":"plum","name":"plum","description":"plum skill","path":"/work/.opencode/skills/plum/SKILL.md","content":"Say PLUM."}]}',
   },
 } satisfies Record<string, RecordedResponse>;
@@ -50,14 +50,14 @@ export const OPENCODE_2_SKILL_EVENTS = {
 };
 
 export const OPENCODE_1_RESPONSES = {
-  "/api/info": { status: 200, contentType: "text/html", body: SPA_HTML },
-  "/global/health": {
+  '/api/info': { status: 200, contentType: 'text/html', body: SPA_HTML },
+  '/global/health': {
     status: 200,
-    contentType: "application/json",
+    contentType: 'application/json',
     body: '{"healthy":true,"version":"1.18.32"}',
   },
   // 1.x also answers a wrong password with an empty 401 on every path.
-  unauthorized: { status: 401, body: "" },
+  unauthorized: { status: 401, body: '' },
 } satisfies Record<string, RecordedResponse>;
 
 export function replayOpenCodeServer(
@@ -71,7 +71,7 @@ export function replayOpenCodeServer(
   const answers: Record<string, RecordedResponse | undefined> = responses;
   // Both versions decode Basic credentials as UTF-8.
   const expected = password
-    ? `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`
+    ? `Basic ${Buffer.from(`opencode:${password}`, 'utf8').toString('base64')}`
     : undefined;
   return HttpClient.make((request) => {
     const path = new URL(request.url).pathname;
@@ -85,7 +85,7 @@ export function replayOpenCodeServer(
         request,
         new Response(recorded.body, {
           status: recorded.status,
-          headers: recorded.contentType ? { "content-type": recorded.contentType } : {},
+          headers: recorded.contentType ? { 'content-type': recorded.contentType } : {},
         }),
       ),
     );

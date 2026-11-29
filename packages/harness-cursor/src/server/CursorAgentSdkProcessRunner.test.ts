@@ -1,25 +1,25 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@consola/conversation";
-import { AgentScope } from "@consola/harness-core/server/AgentScope";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
+import { ProviderSessionId, ThreadId } from '@consola/conversation';
+import { AgentScope } from '@consola/harness-core/server/AgentScope';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
-import * as CursorAgentSdk from "./CursorAgentSdk.ts";
-import * as CursorAgentSdkProcessRunner from "./CursorAgentSdkProcessRunner.ts";
-import { scrubCursorWorkerEnvironment } from "./CursorAgentSdkWorker.ts";
+import * as CursorAgentSdk from './CursorAgentSdk.ts';
+import * as CursorAgentSdkProcessRunner from './CursorAgentSdkProcessRunner.ts';
+import { scrubCursorWorkerEnvironment } from './CursorAgentSdkWorker.ts';
 import {
   deserializeRunResult,
   deserializeWorkerError,
   serializeRunResult,
   serializeWorkerError,
-} from "./CursorAgentSdkWorkerProtocol.ts";
-import { isCursorSdkError, tagCursorSdkError } from "./sdk.ts";
+} from './CursorAgentSdkWorkerProtocol.ts';
+import { isCursorSdkError, tagCursorSdkError } from './sdk.ts';
 
 // Minimal fake worker script implementing the NDJSON worker protocol in a real child Node process.
 const FAKE_WORKER_SCRIPT = `
@@ -199,96 +199,96 @@ rl.on("close", () => process.exit(0));
 `;
 
 const openInput = {
-  operation: "create" as const,
-  options: { model: { id: "default" } },
-  threadId: ThreadId.make("thread-worker-test"),
-  providerSessionId: ProviderSessionId.make("provider-session-worker-test"),
+  operation: 'create' as const,
+  options: { model: { id: 'default' } },
+  threadId: ThreadId.make('thread-worker-test'),
+  providerSessionId: ProviderSessionId.make('provider-session-worker-test'),
 };
 
-describe("CursorAgentSdkWorkerProtocol", () => {
-  it("preserves SDK error classification, rate limits, and abort causes without loading @cursor/sdk", () => {
+describe('CursorAgentSdkWorkerProtocol', () => {
+  it('preserves SDK error classification, rate limits, and abort causes without loading @cursor/sdk', () => {
     const configErr = tagCursorSdkError(
-      new Error("Cannot use this model: mystery"),
-      "ConfigurationError",
+      new Error('Cannot use this model: mystery'),
+      'ConfigurationError',
     );
     const restoredConfig = deserializeWorkerError(serializeWorkerError(configErr));
-    assert.isTrue(isCursorSdkError(restoredConfig, "ConfigurationError"));
-    assert.isTrue(isCursorSdkError(restoredConfig, "CursorSdkError"));
-    assert.isFalse(isCursorSdkError(restoredConfig, "AuthenticationError"));
+    assert.isTrue(isCursorSdkError(restoredConfig, 'ConfigurationError'));
+    assert.isTrue(isCursorSdkError(restoredConfig, 'CursorSdkError'));
+    assert.isFalse(isCursorSdkError(restoredConfig, 'AuthenticationError'));
 
-    const rateErr = Object.assign(new Error("Quota exceeded"), {
-      name: "RateLimitError",
-      code: "PRO_USER_USAGE_LIMIT",
+    const rateErr = Object.assign(new Error('Quota exceeded'), {
+      name: 'RateLimitError',
+      code: 'PRO_USER_USAGE_LIMIT',
       status: 429,
     });
     const restoredResult = deserializeRunResult(
       serializeRunResult({
-        id: "r1",
-        requestId: "req1",
-        status: "error",
-        model: { id: "default" },
+        id: 'r1',
+        requestId: 'req1',
+        status: 'error',
+        model: { id: 'default' },
         durationMs: 1,
         error: rateErr,
       } as never),
     );
     assert.isTrue(CursorAgentSdk.isCursorUsageLimitError(restoredResult.error));
-    assert.equal(restoredResult.error?.message, "Quota exceeded");
+    assert.equal(restoredResult.error?.message, 'Quota exceeded');
 
-    const abortInner = Object.assign(new Error("aborted"), { name: "AbortError" });
-    const wrappedAbort = new Error("outer", { cause: abortInner });
+    const abortInner = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const wrappedAbort = new Error('outer', { cause: abortInner });
     const restoredAbort = deserializeWorkerError(serializeWorkerError(wrappedAbort));
     assert.isTrue(CursorAgentSdk.isCursorCancellationError(restoredAbort));
 
     const nullProto = Object.create(null) as Record<string, unknown>;
     const restoredNullProto = deserializeWorkerError(serializeWorkerError(nullProto));
-    assert.equal(restoredNullProto.message, "[Unserializable error]");
+    assert.equal(restoredNullProto.message, '[Unserializable error]');
   });
 
-  it("keeps the servers a team MCP policy blocked", () => {
+  it('keeps the servers a team MCP policy blocked', () => {
     const blocked = Object.assign(
-      new Error("Inline mcpServers were rejected by team MCP policy and were not started"),
+      new Error('Inline mcpServers were rejected by team MCP policy and were not started'),
       {
-        name: "InlineMcpServersBlockedError",
-        servers: [{ name: "t3-code", reason: "teamPolicy", message: "Blocked by team policy" }],
+        name: 'InlineMcpServersBlockedError',
+        servers: [{ name: 't3-code', reason: 'teamPolicy', message: 'Blocked by team policy' }],
       },
     );
     const wrapped = Object.assign(new Error(blocked.message, { cause: blocked }), {
-      name: "UnknownAgentError",
+      name: 'UnknownAgentError',
     });
     const restored = deserializeWorkerError(serializeWorkerError(wrapped));
-    assert.deepEqual(CursorAgentSdk.blockedInlineMcpServers(restored), ["t3-code"]);
+    assert.deepEqual(CursorAgentSdk.blockedInlineMcpServers(restored), ['t3-code']);
   });
 });
 
-describe("scrubCursorWorkerEnvironment", () => {
-  it("removes the AppImage runtime env the worker inherited before agent shells see it", () => {
+describe('scrubCursorWorkerEnvironment', () => {
+  it('removes the AppImage runtime env the worker inherited before agent shells see it', () => {
     const env: NodeJS.ProcessEnv = {
-      APPIMAGE: "/home/ada/T3-Code.AppImage",
-      APPDIR: "/tmp/.mount_T3-test",
-      ARGV0: "T3-Code.AppImage",
-      OWD: "/home/ada",
-      ELECTRON_RUN_AS_NODE: "1",
-      LD_LIBRARY_PATH: "/tmp/.mount_T3-test/usr/lib",
-      PATH: "/tmp/.mount_T3-test/usr/bin:/usr/bin",
-      CURSOR_API_KEY: "key",
+      APPIMAGE: '/home/ada/T3-Code.AppImage',
+      APPDIR: '/tmp/.mount_T3-test',
+      ARGV0: 'T3-Code.AppImage',
+      OWD: '/home/ada',
+      ELECTRON_RUN_AS_NODE: '1',
+      LD_LIBRARY_PATH: '/tmp/.mount_T3-test/usr/lib',
+      PATH: '/tmp/.mount_T3-test/usr/bin:/usr/bin',
+      CURSOR_API_KEY: 'key',
     };
     scrubCursorWorkerEnvironment(env);
-    assert.deepStrictEqual(env, { PATH: "/usr/bin", CURSOR_API_KEY: "key" });
+    assert.deepStrictEqual(env, { PATH: '/usr/bin', CURSOR_API_KEY: 'key' });
   });
 });
 
-describe("CursorAgentSdkProcessRunner", () => {
+describe('CursorAgentSdkProcessRunner', () => {
   const writeFakeWorker = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-cursor-worker-test-" });
-    const scriptPath = path.join(dir, "fake-worker.cjs");
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-cursor-worker-test-' });
+    const scriptPath = path.join(dir, 'fake-worker.cjs');
     yield* fs.writeFileString(scriptPath, FAKE_WORKER_SCRIPT);
     return scriptPath;
   });
 
   it.live(
-    "runs a full session out of process with ordered deltas, scope hooks, and clean shutdown",
+    'runs a full session out of process with ordered deltas, scope hooks, and clean shutdown',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -328,12 +328,12 @@ describe("CursorAgentSdkProcessRunner", () => {
           );
 
           const session = yield* runner.open(openInput);
-          assert.equal(session.agentId, "agent-worker-1");
+          assert.equal(session.agentId, 'agent-worker-1');
           assert.isTrue(session.isAlive?.());
           const otherSession = yield* runner.open({
             ...openInput,
-            threadId: ThreadId.make("thread-worker-test-2"),
-            providerSessionId: ProviderSessionId.make("provider-session-worker-test-2"),
+            threadId: ThreadId.make('thread-worker-test-2'),
+            providerSessionId: ProviderSessionId.make('provider-session-worker-test-2'),
           });
           yield* otherSession.close;
           assert.isFalse(otherSession.isAlive?.());
@@ -346,57 +346,57 @@ describe("CursorAgentSdkProcessRunner", () => {
           const firstDeltaGate = yield* Deferred.make<void>();
           const startupPhases: Array<string> = [];
           const run = yield* session.send({
-            message: "hi",
+            message: 'hi',
             onStartupPhase: (phase) => Effect.sync(() => startupPhases.push(phase)),
             onDelta: (update) =>
               Effect.gen(function* () {
-                const text = (update as { readonly text?: string }).text ?? "";
-                if (text === "early-") {
+                const text = (update as { readonly text?: string }).text ?? '';
+                if (text === 'early-') {
                   yield* Deferred.succeed(firstDeltaGate, undefined);
                 }
                 receivedDeltas.push(text);
               }),
           });
-          assert.equal(run.runId, "run-worker-1");
-          assert.deepEqual(startupPhases, ["plugins"]);
+          assert.equal(run.runId, 'run-worker-1');
+          assert.deepEqual(startupPhases, ['plugins']);
           yield* Deferred.await(firstDeltaGate);
 
-          const steerOutcome = yield* run.steer!("change course");
-          assert.equal(steerOutcome, "complete_delivered");
+          const steerOutcome = yield* run.steer!('change course');
+          assert.equal(steerOutcome, 'complete_delivered');
 
           const result = yield* run.wait;
-          assert.equal(result.status, "finished");
-          assert.equal(result.result, "early-late");
-          assert.deepEqual(receivedDeltas, ["early-", "late"]);
+          assert.equal(result.status, 'finished');
+          assert.equal(result.result, 'early-late');
+          assert.deepEqual(receivedDeltas, ['early-', 'late']);
 
           const [messagesA, messagesB] = yield* Effect.all(
             [session.listMessages, session.listMessages],
-            { concurrency: "unbounded" },
+            { concurrency: 'unbounded' },
           );
           assert.lengthOf(messagesA, 1);
           assert.lengthOf(messagesB, 1);
           const usage = yield* session.readContextUsage!;
           assert.deepEqual(usage, { usedTokens: 120, maxTokens: 1000 });
-          assert.isTrue(yield* session.runCheckpointed!("run-worker-1"));
-          assert.isFalse(yield* session.runCheckpointed!("other"));
-          yield* session.rewindAfterRun!("run-worker-1");
+          assert.isTrue(yield* session.runCheckpointed!('run-worker-1'));
+          assert.isFalse(yield* session.runCheckpointed!('other'));
+          yield* session.rewindAfterRun!('run-worker-1');
           yield* session.close;
           assert.isFalse(session.isAlive?.());
 
           assert.deepEqual(unregisteredPids, registeredPids);
-          assert.deepEqual(stoppedUnits, ["unit-cursor-sdk"]);
-          assert.include(protocolEvents, "agent.open");
-          assert.include(protocolEvents, "agent.opened");
-          assert.include(protocolEvents, "run.started");
-          assert.include(protocolEvents, "interaction.update");
-          assert.include(protocolEvents, "run.completed");
-          assert.include(protocolEvents, "agent.close");
+          assert.deepEqual(stoppedUnits, ['unit-cursor-sdk']);
+          assert.include(protocolEvents, 'agent.open');
+          assert.include(protocolEvents, 'agent.opened');
+          assert.include(protocolEvents, 'run.started');
+          assert.include(protocolEvents, 'interaction.update');
+          assert.include(protocolEvents, 'run.completed');
+          assert.include(protocolEvents, 'agent.close');
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.live(
-    "preserves ConfigurationError classification across IPC and cleans up on open failure",
+    'preserves ConfigurationError classification across IPC and cleans up on open failure',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -408,7 +408,7 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
-              env: { FAKE_WORKER_MODE: "config-error" },
+              env: { FAKE_WORKER_MODE: 'config-error' },
               registerProcess: () => () => {
                 unregistered = true;
               },
@@ -417,17 +417,17 @@ describe("CursorAgentSdkProcessRunner", () => {
           });
 
           const error = yield* Effect.flip(runner.open(openInput));
-          assert.isTrue(isCursorSdkError(error.cause, "ConfigurationError"));
+          assert.isTrue(isCursorSdkError(error.cause, 'ConfigurationError'));
           assert.isTrue(
             error.cause instanceof Error &&
-              error.cause.message.startsWith("Cannot use this model:"),
+              error.cause.message.startsWith('Cannot use this model:'),
           );
           assert.isTrue(unregistered);
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("fails run.wait with exit code and stderr when the worker crashes mid-run", () =>
+  it.live('fails run.wait with exit code and stderr when the worker crashes mid-run', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const scriptPath = yield* writeFakeWorker;
@@ -438,7 +438,7 @@ describe("CursorAgentSdkProcessRunner", () => {
           resolveLaunch: Effect.succeed({
             command: executable,
             args: [scriptPath],
-            env: { FAKE_WORKER_MODE: "crash-mid-run" },
+            env: { FAKE_WORKER_MODE: 'crash-mid-run' },
             registerProcess: () => () => {
               Deferred.doneUnsafe(unregistered, Exit.void);
             },
@@ -447,14 +447,14 @@ describe("CursorAgentSdkProcessRunner", () => {
         });
 
         const session = yield* runner.open(openInput);
-        const run = yield* session.send({ message: "hi" });
+        const run = yield* session.send({ message: 'hi' });
         const error = yield* Effect.flip(run.wait);
         const msg = CursorAgentSdk.cursorSdkFailureMessage(error);
-        assert.include(msg, "code 17");
-        assert.notInclude(msg, "fatal worker boom");
+        assert.include(msg, 'code 17');
+        assert.notInclude(msg, 'fatal worker boom');
         const diagnostic = error.cause instanceof Error ? error.cause.cause : undefined;
         assert.isTrue(
-          diagnostic instanceof Error && diagnostic.message.includes("fatal worker boom"),
+          diagnostic instanceof Error && diagnostic.message.includes('fatal worker boom'),
         );
         // Dead worker scope tears down immediately instead of waiting for sessions to close.
         yield* Deferred.await(unregistered);
@@ -467,7 +467,7 @@ describe("CursorAgentSdkProcessRunner", () => {
   );
 
   it.live(
-    "preserves an already-received runDone when the worker exits while onDelta is running",
+    'preserves an already-received runDone when the worker exits while onDelta is running',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -479,7 +479,7 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
-              env: { FAKE_WORKER_MODE: "exit-after-done" },
+              env: { FAKE_WORKER_MODE: 'exit-after-done' },
             }),
             protocolLoggerFor: () => undefined,
             onWorkerTerminated: () => {
@@ -491,10 +491,10 @@ describe("CursorAgentSdkProcessRunner", () => {
           const deltaStarted = yield* Deferred.make<void>();
           const releaseDelta = yield* Deferred.make<void>();
           const run = yield* session.send({
-            message: "hi",
+            message: 'hi',
             onDelta: (update) =>
               Effect.gen(function* () {
-                if ((update as { readonly text?: string }).text === "early-") {
+                if ((update as { readonly text?: string }).text === 'early-') {
                   yield* Deferred.succeed(deltaStarted, undefined);
                   yield* Deferred.await(releaseDelta);
                 }
@@ -504,14 +504,14 @@ describe("CursorAgentSdkProcessRunner", () => {
           yield* Deferred.await(workerTerminated);
           yield* Deferred.succeed(releaseDelta, undefined);
           const result = yield* run.wait;
-          assert.equal(result.status, "finished");
-          assert.equal(result.result, "early-late");
+          assert.equal(result.status, 'finished');
+          assert.equal(result.result, 'early-late');
           yield* session.close;
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("cancels a started run when send is interrupted before handing it off", () =>
+  it.live('cancels a started run when send is interrupted before handing it off', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const scriptPath = yield* writeFakeWorker;
@@ -523,20 +523,20 @@ describe("CursorAgentSdkProcessRunner", () => {
           resolveLaunch: Effect.succeed({
             command: executable,
             args: [scriptPath],
-            env: { FAKE_WORKER_MODE: "cancel" },
+            env: { FAKE_WORKER_MODE: 'cancel' },
           }),
           protocolLoggerFor: () => (event) => {
-            if (event.payload.type === "run.started") {
+            if (event.payload.type === 'run.started') {
               return Deferred.succeed(startedLogged, undefined).pipe(Effect.andThen(Effect.never));
             }
-            if (event.payload.type === "run.cancel" && event.direction === "incoming") {
+            if (event.payload.type === 'run.cancel' && event.direction === 'incoming') {
               return Deferred.succeed(cancelled, undefined).pipe(Effect.asVoid);
             }
             return Effect.void;
           },
         });
         const session = yield* runner.open(openInput);
-        const sending = yield* Effect.forkChild(session.send({ message: "hi" }));
+        const sending = yield* Effect.forkChild(session.send({ message: 'hi' }));
         yield* Deferred.await(startedLogged);
         yield* Fiber.interrupt(sending);
         yield* Deferred.await(cancelled);
@@ -546,7 +546,7 @@ describe("CursorAgentSdkProcessRunner", () => {
   );
 
   it.live(
-    "closes the session when send is interrupted after transmission before acknowledgment",
+    'closes the session when send is interrupted after transmission before acknowledgment',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -558,17 +558,17 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
-              env: { FAKE_WORKER_MODE: "hang-send" },
+              env: { FAKE_WORKER_MODE: 'hang-send' },
             }),
             protocolLoggerFor: () => (event) =>
-              event.payload.type === "run.started"
+              event.payload.type === 'run.started'
                 ? Deferred.succeed(receivedByWorker, undefined).pipe(Effect.asVoid)
                 : Effect.void,
           });
 
           const session = yield* runner.open(openInput);
           assert.isTrue(session.isAlive?.());
-          const sending = yield* Effect.forkChild(session.send({ message: "hi" }));
+          const sending = yield* Effect.forkChild(session.send({ message: 'hi' }));
           yield* Deferred.await(receivedByWorker);
           yield* Fiber.interrupt(sending);
           assert.isFalse(session.isAlive?.());
@@ -577,7 +577,7 @@ describe("CursorAgentSdkProcessRunner", () => {
       ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("cancels an interrupted text generation in a worker that other sessions keep alive", () =>
+  it.live('cancels an interrupted text generation in a worker that other sessions keep alive', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const scriptPath = yield* writeFakeWorker;
@@ -589,23 +589,23 @@ describe("CursorAgentSdkProcessRunner", () => {
           resolveLaunch: Effect.succeed({
             command: executable,
             args: [scriptPath],
-            env: { FAKE_WORKER_MODE: "hang-text" },
+            env: { FAKE_WORKER_MODE: 'hang-text' },
           }),
           protocolLoggerFor: () => (event) =>
-            event.payload.type === "run.started"
+            event.payload.type === 'run.started'
               ? Deferred.succeed(received, undefined).pipe(Effect.asVoid)
-              : event.payload.type === "run.cancel"
+              : event.payload.type === 'run.cancel'
                 ? Deferred.succeed(cancelled, undefined).pipe(Effect.asVoid)
                 : Effect.void,
         });
         const session = yield* runner.open(openInput);
         const generating = yield* Effect.forkChild(
           runner.textGenerate!({
-            prompt: "title",
-            apiKey: "key",
-            model: { id: "default" },
-            cwd: "/tmp",
-            stateRoot: "/tmp",
+            prompt: 'title',
+            apiKey: 'key',
+            model: { id: 'default' },
+            cwd: '/tmp',
+            stateRoot: '/tmp',
           }),
         );
         yield* Deferred.await(received);
@@ -617,7 +617,7 @@ describe("CursorAgentSdkProcessRunner", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("forwards cancel and runs textGenerate in a disposable child process", () =>
+  it.live('forwards cancel and runs textGenerate in a disposable child process', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const scriptPath = yield* writeFakeWorker;
@@ -627,15 +627,15 @@ describe("CursorAgentSdkProcessRunner", () => {
           resolveLaunch: Effect.succeed({
             command: executable,
             args: [scriptPath],
-            env: { FAKE_WORKER_MODE: "cancel" },
+            env: { FAKE_WORKER_MODE: 'cancel' },
           }),
           protocolLoggerFor: () => undefined,
         });
         const session = yield* cancelRunner.open(openInput);
-        const run = yield* session.send({ message: "hi" });
+        const run = yield* session.send({ message: 'hi' });
         yield* run.cancel;
         const cancelled = yield* run.wait;
-        assert.equal(cancelled.status, "cancelled");
+        assert.equal(cancelled.status, 'cancelled');
         yield* session.close;
 
         let textGenUnregistered = false;
@@ -643,7 +643,7 @@ describe("CursorAgentSdkProcessRunner", () => {
           resolveLaunch: Effect.succeed({
             command: executable,
             args: [scriptPath],
-            env: { FAKE_WORKER_MODE: "rate-limit-text" },
+            env: { FAKE_WORKER_MODE: 'rate-limit-text' },
             registerProcess: () => () => {
               textGenUnregistered = true;
             },
@@ -651,13 +651,13 @@ describe("CursorAgentSdkProcessRunner", () => {
           protocolLoggerFor: () => undefined,
         });
         const textResult = yield* textGenRunner.textGenerate!({
-          prompt: "title",
-          apiKey: "key",
-          model: { id: "default" },
-          cwd: "/tmp",
-          stateRoot: "/tmp",
+          prompt: 'title',
+          apiKey: 'key',
+          model: { id: 'default' },
+          cwd: '/tmp',
+          stateRoot: '/tmp',
         });
-        assert.equal(textResult.status, "error");
+        assert.equal(textResult.status, 'error');
         assert.isTrue(CursorAgentSdk.isCursorUsageLimitError(textResult.error));
         assert.isTrue(textGenUnregistered);
       }),
@@ -665,7 +665,7 @@ describe("CursorAgentSdkProcessRunner", () => {
   );
 
   it.live(
-    "settles active runs on a closed session without disrupting peer sessions on the shared worker",
+    'settles active runs on a closed session without disrupting peer sessions on the shared worker',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -677,7 +677,7 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
-              env: { FAKE_WORKER_MODE: "cancel" },
+              env: { FAKE_WORKER_MODE: 'cancel' },
               registerProcess: (pid) => {
                 registeredPids.push(pid);
                 return () => {};
@@ -689,17 +689,17 @@ describe("CursorAgentSdkProcessRunner", () => {
           const sessionA = yield* runner.open(openInput);
           const sessionB = yield* runner.open({
             ...openInput,
-            threadId: ThreadId.make("thread-worker-test-peer"),
-            providerSessionId: ProviderSessionId.make("provider-session-worker-test-peer"),
+            threadId: ThreadId.make('thread-worker-test-peer'),
+            providerSessionId: ProviderSessionId.make('provider-session-worker-test-peer'),
           });
           assert.lengthOf(registeredPids, 1);
 
           // Start a run on sessionA that stays pending, then close sessionA while sessionB keeps the worker alive.
-          const runA = yield* sessionA.send({ message: "hi" });
+          const runA = yield* sessionA.send({ message: 'hi' });
           const waitA = yield* Effect.forkChild(Effect.flip(runA.wait));
           yield* sessionA.close;
           const errorA = yield* Fiber.join(waitA);
-          assert.include(CursorAgentSdk.cursorSdkFailureMessage(errorA), "closed");
+          assert.include(CursorAgentSdk.cursorSdkFailureMessage(errorA), 'closed');
           assert.isFalse(sessionA.isAlive?.());
           assert.isTrue(sessionB.isAlive?.());
           assert.lengthOf(yield* sessionB.listMessages, 1);
@@ -709,7 +709,7 @@ describe("CursorAgentSdkProcessRunner", () => {
   );
 
   it.live(
-    "forwards background shell events across IPC, routes stop(), and ends orphans on worker crash",
+    'forwards background shell events across IPC, routes stop(), and ends orphans on worker crash',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -720,7 +720,7 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
-              env: { FAKE_WORKER_MODE: "background-shell" },
+              env: { FAKE_WORKER_MODE: 'background-shell' },
             }),
             protocolLoggerFor: () => undefined,
           });
@@ -732,13 +732,13 @@ describe("CursorAgentSdkProcessRunner", () => {
 
           const session = yield* runner.open(openInput);
           const run = yield* session.send({
-            message: "watch it",
+            message: 'watch it',
             onBackgroundShell: (event) =>
               Effect.gen(function* () {
-                if (event.type === "started") {
+                if (event.type === 'started') {
                   const { stop, ...started } = event;
                   events.push(started);
-                  if (event.id === "sh-1") yield* Deferred.succeed(startedFirst, stop);
+                  if (event.id === 'sh-1') yield* Deferred.succeed(startedFirst, stop);
                   return;
                 }
                 events.push(event);
@@ -755,22 +755,22 @@ describe("CursorAgentSdkProcessRunner", () => {
           yield* Deferred.await(bothEnded);
 
           assert.deepEqual(events, [
-            { type: "started", id: "sh-1", pid: 4101, command: "sleep 60" },
-            { type: "started", id: "sh-2", pid: 4102, command: "tail -f" },
+            { type: 'started', id: 'sh-1', pid: 4101, command: 'sleep 60' },
+            { type: 'started', id: 'sh-2', pid: 4102, command: 'tail -f' },
             {
-              type: "ended",
-              id: "sh-1",
+              type: 'ended',
+              id: 'sh-1',
               pid: 4101,
-              command: "sleep 60",
+              command: 'sleep 60',
               stopped: true,
               exitCode: undefined,
               outputPath: undefined,
             },
             {
-              type: "ended",
-              id: "sh-2",
+              type: 'ended',
+              id: 'sh-2',
               pid: 4102,
-              command: "tail -f",
+              command: 'tail -f',
               stopped: true,
               exitCode: undefined,
               outputPath: undefined,

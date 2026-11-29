@@ -1,29 +1,25 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
-import {
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
-import * as Sink from "effect/Sink";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HttpClient from "effect/http/HttpClient";
-import { vi } from "vite-plus/test";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import * as sdk from "./sdk.ts";
-import { MuseDriver } from "./driver.ts";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { expect, it } from '@effect/vitest';
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import { ProviderInstanceId, ProviderSessionId, ThreadId } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
+import * as Sink from 'effect/Sink';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HttpClient from 'effect/http/HttpClient';
+import { vi } from 'vite-plus/test';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import * as sdk from './sdk.ts';
+import { MuseDriver } from './driver.ts';
 
-vi.mock("./sdk.ts", { spy: true });
+vi.mock('./sdk.ts', { spy: true });
 
 const layerTest = TestProviderHost.layer({
   runBackgroundWork: false,
@@ -42,41 +38,41 @@ const layerTest = TestProviderHost.layer({
   Layer.provideMerge(
     Layer.succeed(
       HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+      HttpClient.make(() => Effect.die('Unexpected HTTP request')),
     ),
   ),
 );
 
 function nativeHost() {
-  let notify: Parameters<sdk.MuseSdkHost["connection"]["onNotification"]>[0] = () => {};
+  let notify: Parameters<sdk.MuseSdkHost['connection']['onNotification']>[0] = () => {};
   let close!: () => void;
   const closed = new Promise<void>((resolve) => {
     close = resolve;
   });
   const host: sdk.MuseSdkHost = {
     connection: {
-      mintCommandId: () => "command",
+      mintCommandId: () => 'command',
       request: async (method) =>
-        method.startsWith("session/")
+        method.startsWith('session/')
           ? {
-              session: { sessionId: "command", modelId: "muse-wonder-1.0", activeTurnId: null },
+              session: { sessionId: 'command', modelId: 'muse-wonder-1.0', activeTurnId: null },
               history: { items: [] },
             }
-          : method === "model/list"
+          : method === 'model/list'
             ? {
-                providerId: "meta",
+                providerId: 'meta',
                 models: [
                   {
-                    modelId: "muse-wonder-1.0",
-                    displayLabel: "Muse",
-                    providerId: "meta",
+                    modelId: 'muse-wonder-1.0',
+                    displayLabel: 'Muse',
+                    providerId: 'meta',
                     isDefault: true,
                   },
                 ],
               }
             : {},
       command: async (_method, params) => ({
-        session: { sessionId: params.sessionId, modelId: "muse-wonder-1.0", activeTurnId: null },
+        session: { sessionId: params.sessionId, modelId: 'muse-wonder-1.0', activeTurnId: null },
         history: { items: [] },
       }),
       onNotification: (handler) => {
@@ -95,18 +91,18 @@ function nativeHost() {
   return {
     host,
     emit: (method: string, params: Record<string, unknown>) =>
-      notify({ jsonrpc: "2.0", method, params }),
+      notify({ jsonrpc: '2.0', method, params }),
   };
 }
 
-it.layer(layerTest)("MuseDriver usage", (it) => {
+it.layer(layerTest)('MuseDriver usage', (it) => {
   it.effect(
-    "keeps the newest complete account report across late reports and refresh without probing for usage",
+    'keeps the newest complete account report across late reports and refresh without probing for usage',
     () =>
       Effect.gen(function* () {
         const hosts: ReturnType<typeof nativeHost>[] = [];
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        using spawn = vi.spyOn(spawner, "spawn").mockImplementation(() =>
+        using spawn = vi.spyOn(spawner, 'spawn').mockImplementation(() =>
           Effect.succeed(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
@@ -115,7 +111,7 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),
               stdin: Sink.drain,
-              stdout: Stream.encodeText(Stream.make("muse 1.0.3-R2198.1")),
+              stdout: Stream.encodeText(Stream.make('muse 1.0.3-R2198.1')),
               stderr: Stream.empty,
               all: Stream.empty,
               getInputFd: () => Sink.drain,
@@ -128,35 +124,35 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
           hosts.push(fake);
           return fake.host;
         };
-        const original = (yield* Effect.promise(() => vi.importActual<typeof sdk>("./sdk.ts")))
+        const original = (yield* Effect.promise(() => vi.importActual<typeof sdk>('./sdk.ts')))
           .createMuseSdkHostEffect;
         using _hostEffect = vi
-          .spyOn(sdk, "createMuseSdkHostEffect")
+          .spyOn(sdk, 'createMuseSdkHostEffect')
           .mockImplementation((options) => original(options, createHost));
-        using _host = vi.spyOn(sdk, "createMuseSdkHost").mockImplementation(createHost);
-        const instanceId = ProviderInstanceId.make("muse-test");
+        using _host = vi.spyOn(sdk, 'createMuseSdkHost').mockImplementation(createHost);
+        const instanceId = ProviderInstanceId.make('muse-test');
         const instance = yield* MuseDriver.create({
           instanceId,
-          displayName: "Muse test",
+          displayName: 'Muse test',
           enabled: true,
           environment: [],
           config: { ...MuseDriver.defaultConfig(), binaryPath: process.execPath },
         });
         yield* Stream.take(instance.snapshot.streamChanges, 1).pipe(Stream.runDrain);
-        expect((yield* instance.snapshot.getSnapshot).status).toBe("ready");
+        expect((yield* instance.snapshot.getSnapshot).status).toBe('ready');
         expect((yield* instance.snapshot.getSnapshot).usageLimits).toBeUndefined();
         const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: "full-access",
-          interactionMode: "default",
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
           cwd: null,
         });
         const sessions = yield* Effect.forEach(
-          ["one", "two"],
+          ['one', 'two'],
           Effect.fnUntraced(function* (id) {
             const runtime = yield* instance.orchestrationAdapter.openSession({
               threadId: ThreadId.make(id),
               providerSessionId: ProviderSessionId.make(id),
-              modelSelection: { instanceId, model: "muse-wonder-1.0", options: [] },
+              modelSelection: { instanceId, model: 'muse-wonder-1.0', options: [] },
               runtimePolicy: policy,
             });
             const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
@@ -166,7 +162,7 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
             );
             yield* runtime.ensureThread({
               threadId: ThreadId.make(id),
-              modelSelection: { instanceId, model: "muse-wonder-1.0", options: [] },
+              modelSelection: { instanceId, model: 'muse-wonder-1.0', options: [] },
               runtimePolicy: policy,
             });
             return { fake: hosts.at(-1)!, events };
@@ -183,34 +179,34 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
           report: ReturnType<typeof reading>,
         ) {
           const session = sessions[index]!;
-          session.fake.emit("usage/changed", report);
+          session.fake.emit('usage/changed', report);
           // The following context event acknowledges that this host has processed the report.
-          session.fake.emit("session/contextUsage", {
-            sessionId: "command",
+          session.fake.emit('session/contextUsage', {
+            sessionId: 'command',
             usedTokens: report.observedAtMs,
           });
           yield* Queue.take(session.events).pipe(
             Effect.repeat({
               until: (event) =>
-                event.type === "provider_thread.updated" &&
+                event.type === 'provider_thread.updated' &&
                 event.providerThread.contextUsage?.usedTokens === report.observedAtMs,
             }),
           );
         });
-        yield* publish(1, reading(1791447762610, 70, "tier-2"));
+        yield* publish(1, reading(1791447762610, 70, 'tier-2'));
         const latest = yield* instance.snapshot.getSnapshot;
         expect(latest.usageLimits?.unavailable).toBeUndefined();
         expect(latest.usageLimits?.windows.map((window) => window.usedPercent)).toEqual([70, 50]);
-        expect(latest.auth.label).toBe("tier-2");
-        yield* publish(0, reading(1791447761610, 10, "tier-1"));
+        expect(latest.auth.label).toBe('tier-2');
+        yield* publish(0, reading(1791447761610, 10, 'tier-1'));
         expect((yield* instance.snapshot.getSnapshot).usageLimits).toEqual(latest.usageLimits);
-        expect((yield* instance.snapshot.getSnapshot).auth.label).toBe("tier-2");
+        expect((yield* instance.snapshot.getSnapshot).auth.label).toBe('tier-2');
         const callsBeforeUsageRefresh = spawn.mock.calls.length;
         yield* instance.snapshot.refreshUsage!;
         expect(spawn.mock.calls.length).toBe(callsBeforeUsageRefresh);
         const refreshed = yield* instance.snapshot.refresh;
         expect(refreshed.usageLimits).toEqual(latest.usageLimits);
-        expect(refreshed.auth.label).toBe("tier-2");
+        expect(refreshed.auth.label).toBe('tier-2');
       }),
   );
 });

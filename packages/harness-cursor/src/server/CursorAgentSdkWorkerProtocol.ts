@@ -6,26 +6,26 @@ import type {
   SDKUserMessage,
   SendOptions,
   SteerAckOutcome,
-} from "@cursor/sdk";
-import type { OrchestrationV2ProviderSession, ThreadId } from "@consola/conversation";
+} from '@cursor/sdk';
+import type { OrchestrationV2ProviderSession, ThreadId } from '@consola/conversation';
 
 import type {
   CursorAgentSdkOpenInput,
   CursorAgentSdkProtocolLogEvent,
   CursorAgentSdkTextGenerateInput,
   CursorContextUsage,
-} from "./CursorAgentSdk.ts";
-import { type CursorSdkErrorKind, getCursorSdkErrorKind, tagCursorSdkError } from "./sdk.ts";
+} from './CursorAgentSdk.ts';
+import { type CursorSdkErrorKind, getCursorSdkErrorKind, tagCursorSdkError } from './sdk.ts';
 
 export type SerializedBackgroundShellEvent =
   | {
-      readonly type: "started";
+      readonly type: 'started';
       readonly id: string;
       readonly pid: number | undefined;
       readonly command: string;
     }
   | {
-      readonly type: "ended";
+      readonly type: 'ended';
       readonly id: string;
       readonly pid: number | undefined;
       readonly command: string;
@@ -50,8 +50,8 @@ function serializeBlockedMcpServers(value: unknown): ReadonlyArray<string> | und
   if (!Array.isArray(value)) return undefined;
   const names = value.flatMap((server: unknown) => {
     const name =
-      typeof server === "object" && server !== null ? safeGetProperty(server, "name") : undefined;
-    return typeof name === "string" ? [name] : [];
+      typeof server === 'object' && server !== null ? safeGetProperty(server, 'name') : undefined;
+    return typeof name === 'string' ? [name] : [];
   });
   return names.length === 0 ? undefined : names;
 }
@@ -61,88 +61,88 @@ export interface SerializedRunnerFailure {
   readonly cause: SerializedWorkerError;
 }
 
-export type SerializedRunResult = Omit<RunResult, "error"> & {
+export type SerializedRunResult = Omit<RunResult, 'error'> & {
   readonly error?: SerializedWorkerError | undefined;
 };
 
 export type CursorWorkerRequest =
   | {
       readonly id: number;
-      readonly type: "open";
-      readonly operation: CursorAgentSdkOpenInput["operation"];
+      readonly type: 'open';
+      readonly operation: CursorAgentSdkOpenInput['operation'];
       readonly agentId?: string;
       readonly storeCwd?: string;
       readonly options: AgentOptions;
       readonly threadId: ThreadId;
-      readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+      readonly providerSessionId: OrchestrationV2ProviderSession['id'];
     }
   | {
       readonly id: number;
-      readonly type: "send";
+      readonly type: 'send';
       readonly sessionId: number;
       readonly message: string | SDKUserMessage;
-      readonly options?: Omit<SendOptions, "onDelta">;
+      readonly options?: Omit<SendOptions, 'onDelta'>;
       readonly summarize?: boolean;
       readonly resume?: boolean;
       readonly listenBackgroundShells?: boolean;
     }
   | {
       readonly id: number;
-      readonly type: "stopBackgroundShell";
+      readonly type: 'stopBackgroundShell';
       readonly sessionId: number;
       readonly shellId: string;
     }
   | {
       readonly id: number;
-      readonly type: "steer";
+      readonly type: 'steer';
       readonly sendId: number;
       readonly text: string;
     }
   | {
       readonly id: number;
-      readonly type: "cancel";
+      readonly type: 'cancel';
       readonly sendId: number;
     }
   | {
       readonly id: number;
-      readonly type: "listMessages";
+      readonly type: 'listMessages';
       readonly sessionId: number;
     }
   | {
       readonly id: number;
-      readonly type: "readContextUsage";
+      readonly type: 'readContextUsage';
       readonly sessionId: number;
     }
   | {
       readonly id: number;
-      readonly type: "runCheckpointed";
+      readonly type: 'runCheckpointed';
       readonly sessionId: number;
       readonly runId?: string;
     }
   | {
       readonly id: number;
-      readonly type: "rewindAfterRun";
+      readonly type: 'rewindAfterRun';
       readonly sessionId: number;
       readonly runId: string;
     }
   | {
       readonly id: number;
-      readonly type: "closeSession";
+      readonly type: 'closeSession';
       readonly sessionId: number;
     }
   | {
       readonly id: number;
-      readonly type: "cancelTextGenerate";
+      readonly type: 'cancelTextGenerate';
       readonly textGenerateId: number;
     }
   | {
       /** Closes every session and exits the worker. */
       readonly id: number;
-      readonly type: "close";
+      readonly type: 'close';
     }
   | ({
       readonly id: number;
-      readonly type: "textGenerate";
+      readonly type: 'textGenerate';
     } & CursorAgentSdkTextGenerateInput);
 
 export type CursorWorkerResponsePayload =
@@ -157,47 +157,47 @@ export type CursorWorkerResponsePayload =
 
 export type CursorWorkerMessage =
   | {
-      readonly type: "response";
+      readonly type: 'response';
       readonly id: number;
       readonly ok: true;
       readonly result: CursorWorkerResponsePayload;
     }
   | {
-      readonly type: "response";
+      readonly type: 'response';
       readonly id: number;
       readonly ok: false;
       readonly error: SerializedRunnerFailure;
     }
   | {
-      readonly type: "delta";
+      readonly type: 'delta';
       readonly sendId: number;
       readonly update: InteractionUpdate;
     }
   | {
-      readonly type: "startupPhase";
+      readonly type: 'startupPhase';
       readonly sendId: number;
       readonly phase: string;
     }
   | {
-      readonly type: "runDone";
+      readonly type: 'runDone';
       readonly sendId: number;
       readonly ok: true;
       readonly result: SerializedRunResult;
     }
   | {
-      readonly type: "runDone";
+      readonly type: 'runDone';
       readonly sendId: number;
       readonly ok: false;
       readonly error: SerializedRunnerFailure;
     }
   | {
-      readonly type: "protocolLog";
-      readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+      readonly type: 'protocolLog';
+      readonly providerSessionId: OrchestrationV2ProviderSession['id'];
       readonly sessionId?: number;
       readonly event: CursorAgentSdkProtocolLogEvent;
     }
   | {
-      readonly type: "backgroundShell";
+      readonly type: 'backgroundShell';
       readonly sessionId: number;
       readonly event: SerializedBackgroundShellEvent;
     };
@@ -213,11 +213,11 @@ function safeGetProperty(target: object, key: string): unknown {
 }
 
 function safeErrorString(value: unknown): string {
-  if (typeof value === "string") return value;
+  if (typeof value === 'string') return value;
   try {
     return String(value);
   } catch {
-    return "[Unserializable error]";
+    return '[Unserializable error]';
   }
 }
 
@@ -226,18 +226,18 @@ export function serializeWorkerError(
   depth = 0,
   seen = new Set<object>(),
 ): SerializedWorkerError {
-  if (typeof cause === "object" && cause !== null) {
+  if (typeof cause === 'object' && cause !== null) {
     if (seen.has(cause)) {
-      return { name: "Error", message: "[Circular error cause]" };
+      return { name: 'Error', message: '[Circular error cause]' };
     }
     seen.add(cause);
-    const rawName = safeGetProperty(cause, "name");
-    const rawMessage = safeGetProperty(cause, "message");
-    const rawStack = safeGetProperty(cause, "stack");
-    const rawCode = safeGetProperty(cause, "code");
-    const rawStatus = safeGetProperty(cause, "status");
-    const servers = serializeBlockedMcpServers(safeGetProperty(cause, "servers"));
-    const rawCause = depth < MAX_ERROR_CAUSE_DEPTH ? safeGetProperty(cause, "cause") : undefined;
+    const rawName = safeGetProperty(cause, 'name');
+    const rawMessage = safeGetProperty(cause, 'message');
+    const rawStack = safeGetProperty(cause, 'stack');
+    const rawCode = safeGetProperty(cause, 'code');
+    const rawStatus = safeGetProperty(cause, 'status');
+    const servers = serializeBlockedMcpServers(safeGetProperty(cause, 'servers'));
+    const rawCause = depth < MAX_ERROR_CAUSE_DEPTH ? safeGetProperty(cause, 'cause') : undefined;
     let sdkErrorKind: CursorSdkErrorKind | undefined;
     try {
       sdkErrorKind = getCursorSdkErrorKind(cause);
@@ -245,18 +245,18 @@ export function serializeWorkerError(
       sdkErrorKind = undefined;
     }
     return {
-      name: typeof rawName === "string" && rawName.length > 0 ? rawName : "Error",
-      message: typeof rawMessage === "string" ? rawMessage : safeErrorString(cause),
-      ...(typeof rawStack === "string" ? { stack: rawStack } : {}),
-      ...(typeof rawCode === "string" ? { code: rawCode } : {}),
-      ...(typeof rawStatus === "number" ? { status: rawStatus } : {}),
+      name: typeof rawName === 'string' && rawName.length > 0 ? rawName : 'Error',
+      message: typeof rawMessage === 'string' ? rawMessage : safeErrorString(cause),
+      ...(typeof rawStack === 'string' ? { stack: rawStack } : {}),
+      ...(typeof rawCode === 'string' ? { code: rawCode } : {}),
+      ...(typeof rawStatus === 'number' ? { status: rawStatus } : {}),
       ...(sdkErrorKind === undefined ? {} : { sdkErrorKind }),
       ...(servers === undefined ? {} : { servers }),
       ...(rawCause === undefined ? {} : { cause: serializeWorkerError(rawCause, depth + 1, seen) }),
     };
   }
   return {
-    name: "Error",
+    name: 'Error',
     message: safeErrorString(cause),
   };
 }
@@ -273,10 +273,10 @@ export function deserializeWorkerError(serialized: SerializedWorkerError): Error
     error.stack = serialized.stack;
   }
   if (serialized.code !== undefined) {
-    Reflect.set(error, "code", serialized.code);
+    Reflect.set(error, 'code', serialized.code);
   }
   if (serialized.status !== undefined) {
-    Reflect.set(error, "status", serialized.status);
+    Reflect.set(error, 'status', serialized.status);
   }
   if (serialized.sdkErrorKind !== undefined) {
     tagCursorSdkError(error, serialized.sdkErrorKind);
@@ -284,7 +284,7 @@ export function deserializeWorkerError(serialized: SerializedWorkerError): Error
   if (serialized.servers !== undefined) {
     Reflect.set(
       error,
-      "servers",
+      'servers',
       serialized.servers.map((name) => ({ name })),
     );
   }
@@ -312,11 +312,11 @@ export function deserializeRunResult(result: SerializedRunResult): RunResult {
 }
 
 function jsonReplacer(_key: string, value: unknown): unknown {
-  if (typeof value === "bigint") {
+  if (typeof value === 'bigint') {
     return value.toString();
   }
   if (value instanceof Uint8Array) {
-    return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64");
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64');
   }
   return value;
 }

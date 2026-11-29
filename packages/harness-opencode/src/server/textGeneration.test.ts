@@ -1,35 +1,35 @@
-import { settingsSecretLiteral, TextGenerationError } from "@consola/harness-core";
-import { ProviderInstanceId } from "@consola/conversation";
-import { OpenCodeSettings } from "../settings.ts";
-import type { OpencodeClient } from "@opencode-ai/sdk/v2";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as TestClock from "effect/testing/TestClock";
-import * as NetService from "@consola/harness-core/server/Net";
-import { beforeEach, expect } from "vite-plus/test";
+import { settingsSecretLiteral, TextGenerationError } from '@consola/harness-core';
+import { ProviderInstanceId } from '@consola/conversation';
+import { OpenCodeSettings } from '../settings.ts';
+import type { OpencodeClient } from '@opencode-ai/sdk/v2';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { it } from '@effect/vitest';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as TestClock from 'effect/testing/TestClock';
+import * as NetService from '@consola/harness-core/server/Net';
+import { beforeEach, expect } from 'vite-plus/test';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
-import * as OpenCodeTextGeneration from "./textGeneration.ts";
-import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
-import { DEFAULT_VARIANT_CHOICE_ID } from "@consola/harness-core/shared/model";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import * as OpenCodeServerOwner from './OpenCodeServerOwner.ts';
+import * as OpenCodeTextGeneration from './textGeneration.ts';
+import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
+import { DEFAULT_VARIANT_CHOICE_ID } from '@consola/harness-core/shared/model';
 
 const runtimeMock = {
   state: {
     startCalls: [] as string[],
     promptUrls: [] as string[],
     promptParts: [] as ReadonlyArray<unknown>[],
-    promptInputs: [] as Array<Parameters<OpencodeClient["session"]["prompt"]>[0]>,
+    promptInputs: [] as Array<Parameters<OpencodeClient['session']['prompt']>[0]>,
     authHeaders: [] as Array<string | null>,
     closeCalls: [] as string[],
     sessionCreateCalls: 0,
@@ -67,7 +67,7 @@ const runtimeMock = {
   },
 };
 
-const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
+const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime['Service'] = {
   startOpenCodeServerProcess: ({ binaryPath, serverPassword, environment }) =>
     Effect.gen(function* () {
       const index = runtimeMock.state.startCalls.length + 1;
@@ -88,7 +88,7 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         ...(effectiveServerPassword !== undefined
           ? { serverPassword: effectiveServerPassword }
           : {}),
-        version: "1.14.19",
+        version: '1.14.19',
         isRunning: Effect.succeed(true),
         exitCode: Effect.never,
       };
@@ -97,25 +97,25 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
     runtimeMock.state.connectionError
       ? Effect.fail(
           new OpenCodeRuntime.OpenCodeRuntimeError({
-            operation: "global.health",
+            operation: 'global.health',
             detail: runtimeMock.state.connectionError.message,
             cause: runtimeMock.state.connectionError,
           }),
         )
       : Effect.succeed({
-          url: serverUrl ?? "http://127.0.0.1:4301",
+          url: serverUrl ?? 'http://127.0.0.1:4301',
           ...(serverPassword ? { serverPassword } : {}),
-          version: "1.14.19",
+          version: '1.14.19',
           exitCode: null,
           external: Boolean(serverUrl),
         }),
-  runOpenCodeCommand: () => Effect.succeed({ stdout: "", stderr: "", code: 0 }),
+  runOpenCodeCommand: () => Effect.succeed({ stdout: '', stderr: '', code: 0 }),
   createOpenCodeSdkClient: ({ baseUrl, serverPassword }) =>
     ({
       provider: {
         list: async () => ({
           data: {
-            all: [{ id: "openai", models: { "gpt-5": { id: "gpt-5" } } }],
+            all: [{ id: 'openai', models: { 'gpt-5': { id: 'gpt-5' } } }],
           },
         }),
       },
@@ -143,7 +143,7 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
           return { data: true };
         },
         prompt: async (
-          input: Parameters<OpencodeClient["session"]["prompt"]>[0],
+          input: Parameters<OpencodeClient['session']['prompt']>[0],
           options?: { readonly signal?: AbortSignal },
         ) => {
           runtimeMock.state.promptInputs.push(input);
@@ -161,10 +161,10 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
               data: {
                 parts: [
                   {
-                    type: "text",
+                    type: 'text',
                     text: JSON.stringify({
-                      subject: "Improve OpenCode reuse",
-                      body: "Reuse one server for the full action.",
+                      subject: 'Improve OpenCode reuse',
+                      body: 'Reuse one server for the full action.',
                     }),
                   },
                 ],
@@ -174,13 +174,13 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         },
       },
     }) as unknown as ReturnType<
-      OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
+      OpenCodeRuntime.OpenCodeRuntime['Service']['createOpenCodeSdkClient']
     >,
   loadOpenCodeInventory: () =>
     Effect.fail(
       new OpenCodeRuntime.OpenCodeRuntimeError({
-        operation: "loadOpenCodeInventory",
-        detail: "OpenCodeRuntimeTestDouble.loadOpenCodeInventory not used in this test",
+        operation: 'loadOpenCodeInventory',
+        detail: 'OpenCodeRuntimeTestDouble.loadOpenCodeInventory not used in this test',
         cause: null,
       }),
     ),
@@ -188,14 +188,14 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
 };
 
 const DEFAULT_TEST_MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make("opencode"),
-  model: "openai/gpt-5",
+  instanceId: ProviderInstanceId.make('opencode'),
+  model: 'openai/gpt-5',
 };
 const DEFAULT_COMMIT_MESSAGE_INPUT = {
   cwd: process.cwd(),
-  branch: "feature/opencode-reuse",
-  stagedSummary: "M README.md",
-  stagedPatch: "diff --git a/README.md b/README.md",
+  branch: 'feature/opencode-reuse',
+  stagedSummary: 'M README.md',
+  stagedPatch: 'diff --git a/README.md b/README.md',
   modelSelection: DEFAULT_TEST_MODEL_SELECTION,
 };
 
@@ -220,16 +220,16 @@ const layerOpenCodeTextGenerationExistingServerTest = Layer.succeed(
 );
 
 const DEFAULT_OPENCODE_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
-  binaryPath: "fake-opencode",
+  binaryPath: 'fake-opencode',
 });
 const EXISTING_SERVER_OPENCODE_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
-  binaryPath: "fake-opencode",
-  serverUrl: "http://127.0.0.1:9999",
-  serverPassword: "secret-password",
+  binaryPath: 'fake-opencode',
+  serverUrl: 'http://127.0.0.1:9999',
+  serverPassword: 'secret-password',
 });
 const EXTERNAL_SERVER_WITHOUT_AUTH_OPENCODE_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
-  binaryPath: "fake-opencode",
-  serverUrl: "http://127.0.0.1:9999",
+  binaryPath: 'fake-opencode',
+  serverUrl: 'http://127.0.0.1:9999',
 });
 
 function withOpenCodeTextGeneration<A, E, R>(
@@ -263,8 +263,8 @@ const advanceIdleClock = Effect.gen(function* () {
   yield* Effect.yieldNow;
 });
 
-it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
-  it.effect("omits stale reasoning variants when generating commit messages", () =>
+it.layer(layerOpenCodeTextGenerationTest)('OpenCodeTextGeneration', (it) => {
+  it.effect('omits stale reasoning variants when generating commit messages', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         yield* textGeneration.generateCommitMessage({
@@ -272,23 +272,23 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
           modelSelection: {
             ...DEFAULT_TEST_MODEL_SELECTION,
             options: [
-              { id: "variant", value: "medium" },
-              { id: "agent", value: "plan" },
+              { id: 'variant', value: 'medium' },
+              { id: 'agent', value: 'plan' },
             ],
           },
         });
 
         expect(runtimeMock.state.promptInputs).toHaveLength(1);
         expect(runtimeMock.state.promptInputs[0]).toMatchObject({
-          model: { providerID: "openai", modelID: "gpt-5" },
-          agent: "plan",
+          model: { providerID: 'openai', modelID: 'gpt-5' },
+          agent: 'plan',
         });
-        expect(runtimeMock.state.promptInputs[0]).not.toHaveProperty("variant");
+        expect(runtimeMock.state.promptInputs[0]).not.toHaveProperty('variant');
       }),
     ),
   );
 
-  it.effect("cancels or times out an in-flight session creation before prompting", () =>
+  it.effect('cancels or times out an in-flight session creation before prompting', () =>
     withOpenCodeTextGeneration(EXISTING_SERVER_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         const timedOut = yield* Deferred.make<AbortSignal | undefined>();
@@ -303,7 +303,7 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
         yield* TestClock.adjust(Duration.minutes(3));
         const timeoutError = yield* Fiber.join(timedOutFiber).pipe(Effect.flip);
         expect(timeoutError).toBeInstanceOf(TextGenerationError);
-        expect(timeoutError.detail).toBe("OpenCode did not finish generating in time.");
+        expect(timeoutError.detail).toBe('OpenCode did not finish generating in time.');
         expect(timedOutSignal?.aborted).toBe(true);
 
         const started = yield* Deferred.make<AbortSignal | undefined>();
@@ -326,11 +326,11 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
     ),
   );
 
-  it.effect("cancels only its prompt session while another generation uses the shared server", () =>
+  it.effect('cancels only its prompt session while another generation uses the shared server', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         const started = yield* Deferred.make<AbortSignal | undefined>();
-        runtimeMock.state.sessionResult = { data: { id: "cancelled-session" } };
+        runtimeMock.state.sessionResult = { data: { id: 'cancelled-session' } };
         runtimeMock.state.onPrompt = (signal) => {
           Deferred.doneUnsafe(started, Effect.succeed(signal));
           return new Promise<never>(() => {});
@@ -342,7 +342,7 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
 
         const otherStarted = yield* Deferred.make<AbortSignal | undefined>();
         const otherReply = Promise.withResolvers<{ data: { parts: ReadonlyArray<unknown> } }>();
-        runtimeMock.state.sessionResult = { data: { id: "other-session" } };
+        runtimeMock.state.sessionResult = { data: { id: 'other-session' } };
         runtimeMock.state.onPrompt = (otherSignal) => {
           Deferred.doneUnsafe(otherStarted, Effect.succeed(otherSignal));
           return otherReply.promise;
@@ -358,72 +358,72 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
         expect(signal?.aborted).toBe(true);
         expect(otherSignal?.aborted).toBe(false);
         expect(runtimeMock.state.sessionCalls).toEqual([
-          "abort cancelled-session",
-          "delete cancelled-session",
+          'abort cancelled-session',
+          'delete cancelled-session',
         ]);
         expect(runtimeMock.state.closeCalls).toEqual([]);
 
         otherReply.resolve({
           data: {
-            parts: [{ type: "text", text: '{"subject":"Other generation completed","body":""}' }],
+            parts: [{ type: 'text', text: '{"subject":"Other generation completed","body":""}' }],
           },
         });
-        expect((yield* Fiber.join(otherFiber)).subject).toBe("Other generation completed");
-        expect(runtimeMock.state.startCalls).toEqual(["fake-opencode"]);
+        expect((yield* Fiber.join(otherFiber)).subject).toBe('Other generation completed');
+        expect(runtimeMock.state.startCalls).toEqual(['fake-opencode']);
         expect(runtimeMock.state.promptUrls).toEqual([
-          "http://127.0.0.1:4301",
-          "http://127.0.0.1:4301",
+          'http://127.0.0.1:4301',
+          'http://127.0.0.1:4301',
         ]);
         expect(runtimeMock.state.sessionCalls).toEqual([
-          "abort cancelled-session",
-          "delete cancelled-session",
-          "delete other-session",
+          'abort cancelled-session',
+          'delete cancelled-session',
+          'delete other-session',
         ]);
         expect(runtimeMock.state.closeCalls).toEqual([]);
       }),
     ),
   );
 
-  it.effect("excludes generic files from thread title generation", () =>
+  it.effect('excludes generic files from thread title generation', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         runtimeMock.state.promptResult = {
           data: {
-            parts: [{ type: "text", text: '{"title":"Review uploaded report"}' }],
+            parts: [{ type: 'text', text: '{"title":"Review uploaded report"}' }],
           },
         };
 
         yield* textGeneration.generateThreadTitle({
           cwd: process.cwd(),
-          message: "Review these attachments.",
+          message: 'Review these attachments.',
           modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           attachments: [
             {
-              type: "image",
-              id: "thread-image-attachment",
-              name: "screenshot.png",
-              mimeType: "image/png",
+              type: 'image',
+              id: 'thread-image-attachment',
+              name: 'screenshot.png',
+              mimeType: 'image/png',
               sizeBytes: 3,
             },
             {
-              type: "file",
-              id: "thread-report-attachment-pdf",
-              name: "report.pdf",
-              mimeType: "application/pdf",
+              type: 'file',
+              id: 'thread-report-attachment-pdf',
+              name: 'report.pdf',
+              mimeType: 'application/pdf',
               sizeBytes: 42,
             },
           ],
         });
 
         expect(runtimeMock.state.promptParts[0]).toEqual([
-          expect.objectContaining({ type: "text" }),
-          expect.objectContaining({ type: "file", filename: "screenshot.png" }),
+          expect.objectContaining({ type: 'text' }),
+          expect.objectContaining({ type: 'file', filename: 'screenshot.png' }),
         ]);
       }),
     ),
   );
 
-  it.effect("gives up and aborts the session when a prompt never settles", () =>
+  it.effect('gives up and aborts the session when a prompt never settles', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         const started = yield* Deferred.make<AbortSignal | undefined>();
@@ -434,7 +434,7 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
         };
         runtimeMock.state.onAbort = () => {
           sessionAborts += 1;
-          return Promise.reject(new Error("abort observed"));
+          return Promise.reject(new Error('abort observed'));
         };
         const fiber = yield* textGeneration
           .generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT)
@@ -444,14 +444,14 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
 
         const error = yield* Fiber.join(fiber).pipe(Effect.flip);
         expect(error).toBeInstanceOf(TextGenerationError);
-        expect(error.detail).toBe("OpenCode did not finish generating in time.");
+        expect(error.detail).toBe('OpenCode did not finish generating in time.');
         expect(signal?.aborted).toBe(true);
         expect(sessionAborts).toBe(1);
       }),
     ),
   );
 
-  it.effect("uses an environment-only password for a locally spawned server", () =>
+  it.effect('uses an environment-only password for a locally spawned server', () =>
     withOpenCodeTextGeneration(
       DEFAULT_OPENCODE_SETTINGS,
       (textGeneration) =>
@@ -459,19 +459,19 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
           yield* textGeneration.generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT);
 
           expect(runtimeMock.state.authHeaders).toEqual([
-            `Basic ${btoa("opencode:environment-password")}`,
+            `Basic ${btoa('opencode:environment-password')}`,
           ]);
         }),
-      { OPENCODE_SERVER_PASSWORD: "environment-password" },
+      { OPENCODE_SERVER_PASSWORD: 'environment-password' },
     ),
   );
 
-  it.effect("returns a typed empty-output error for malformed and blank response parts", () =>
+  it.effect('returns a typed empty-output error for malformed and blank response parts', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         runtimeMock.state.promptResult = {
           data: {
-            parts: [null, { type: "tool" }, { type: "text", text: "   " }],
+            parts: [null, { type: 'tool' }, { type: 'text', text: '   ' }],
           },
         };
 
@@ -479,57 +479,57 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
           .generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT)
           .pipe(Effect.flip);
 
-        expect(error.message).toContain("OpenCode returned empty output.");
+        expect(error.message).toContain('OpenCode returned empty output.');
         expect(error.cause).toMatchObject({
-          _tag: "OpenCodeTextGenerationEmptyOutputError",
-          operation: "generateCommitMessage",
+          _tag: 'OpenCodeTextGenerationEmptyOutputError',
+          operation: 'generateCommitMessage',
           cwd: process.cwd(),
-          sessionId: "http://127.0.0.1:4301/session",
-          providerId: "openai",
-          modelId: "gpt-5",
+          sessionId: 'http://127.0.0.1:4301/session',
+          providerId: 'openai',
+          modelId: 'gpt-5',
           responsePartCount: 3,
           textPartCount: 1,
         });
-        expect(error.cause).not.toHaveProperty("cause");
-        expect(runtimeMock.state.sessionCalls).toEqual(["delete http://127.0.0.1:4301/session"]);
+        expect(error.cause).not.toHaveProperty('cause');
+        expect(runtimeMock.state.sessionCalls).toEqual(['delete http://127.0.0.1:4301/session']);
       }),
     ),
   );
 
   it.effect(
-    "maps OpenCode prompt errors to fixed details and keeps provider text in the cause",
+    'maps OpenCode prompt errors to fixed details and keeps provider text in the cause',
     () =>
       Effect.forEach(
         [
           {
             error: {
-              name: "APIError",
+              name: 'APIError',
               data: {
-                message: "Org quota secret-org exceeded",
+                message: 'Org quota secret-org exceeded',
                 statusCode: 429,
                 isRetryable: true,
               },
             },
-            rawText: "secret-org",
+            rawText: 'secret-org',
             detail: "The model provider's usage or rate limit was reached. Try again later.",
           },
           {
             error: {
-              name: "APIError",
+              name: 'APIError',
               data: {
-                message: "<none>",
+                message: '<none>',
                 statusCode: 503,
                 isRetryable: true,
-                responseBody: "<title>Upstream gateway secret-host</title>",
+                responseBody: '<title>Upstream gateway secret-host</title>',
               },
             },
-            rawText: "secret-host",
-            detail: "The model provider failed the request (HTTP 503).",
+            rawText: 'secret-host',
+            detail: 'The model provider failed the request (HTTP 503).',
           },
           {
-            error: { name: "UnknownError", data: { message: "Provider stack trace secret-token" } },
-            rawText: "secret-token",
-            detail: "OpenCode could not generate the text.",
+            error: { name: 'UnknownError', data: { message: 'Provider stack trace secret-token' } },
+            rawText: 'secret-token',
+            detail: 'OpenCode could not generate the text.',
           },
         ],
         (testCase) =>
@@ -546,7 +546,7 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
               expect(error.detail).toBe(testCase.detail);
               expect(error.message).not.toContain(testCase.rawText);
               expect(error.cause).toMatchObject({
-                _tag: "OpenCodeTextGenerationPromptResponseError",
+                _tag: 'OpenCodeTextGenerationPromptResponseError',
                 providerErrorName: testCase.error.name,
                 cause: testCase.error,
               });
@@ -557,17 +557,17 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
       ),
   );
 
-  it.effect("deletes the session when the prompt request rejects", () =>
+  it.effect('deletes the session when the prompt request rejects', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
-        runtimeMock.state.promptRequestError = new Error("prompt transport failed");
+        runtimeMock.state.promptRequestError = new Error('prompt transport failed');
 
         const error = yield* textGeneration
           .generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT)
           .pipe(Effect.flip);
 
-        expect(error.detail).toBe("OpenCode session.prompt request failed.");
-        expect(runtimeMock.state.sessionCalls).toEqual(["delete http://127.0.0.1:4301/session"]);
+        expect(error.detail).toBe('OpenCode session.prompt request failed.');
+        expect(runtimeMock.state.sessionCalls).toEqual(['delete http://127.0.0.1:4301/session']);
       }),
     ),
   );
@@ -577,33 +577,33 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
     () =>
       withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
         Effect.gen(function* () {
-          for (const value of [DEFAULT_VARIANT_CHOICE_ID, "default"]) {
+          for (const value of [DEFAULT_VARIANT_CHOICE_ID, 'default']) {
             yield* textGeneration.generateCommitMessage({
               ...DEFAULT_COMMIT_MESSAGE_INPUT,
               modelSelection: {
                 ...DEFAULT_TEST_MODEL_SELECTION,
-                model: "acme/custom-chat",
-                options: [{ id: "variant", value }],
+                model: 'acme/custom-chat',
+                options: [{ id: 'variant', value }],
               },
             });
           }
 
           expect(runtimeMock.state.promptInputs.map((input) => input.variant)).toEqual([
             undefined,
-            "default",
+            'default',
           ]);
         }),
       ),
   );
 
-  it.effect("parses JSON returned as plain text output", () =>
+  it.effect('parses JSON returned as plain text output', () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
         runtimeMock.state.promptResult = {
           data: {
             parts: [
               {
-                type: "text",
+                type: 'text',
                 text: 'Here is the result:\n{"subject":"Tighten OpenCode parsing","body":"Handle JSON text output locally."}',
               },
             ],
@@ -612,15 +612,15 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
 
         const result = yield* textGeneration.generateCommitMessage({
           cwd: process.cwd(),
-          branch: "feature/opencode-reuse",
-          stagedSummary: "M README.md",
-          stagedPatch: "diff --git a/README.md b/README.md",
+          branch: 'feature/opencode-reuse',
+          stagedSummary: 'M README.md',
+          stagedPatch: 'diff --git a/README.md b/README.md',
           modelSelection: DEFAULT_TEST_MODEL_SELECTION,
         });
 
         expect(result).toEqual({
-          subject: "Tighten OpenCode parsing",
-          body: "Handle JSON text output locally.",
+          subject: 'Tighten OpenCode parsing',
+          body: 'Handle JSON text output locally.',
         });
       }),
     ),
@@ -628,9 +628,9 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
 });
 
 it.layer(layerOpenCodeTextGenerationExistingServerTest)(
-  "OpenCodeTextGeneration with configured server URL",
+  'OpenCodeTextGeneration with configured server URL',
   (it) => {
-    it.effect("does not send a local environment password to a configured server", () =>
+    it.effect('does not send a local environment password to a configured server', () =>
       withOpenCodeTextGeneration(
         EXTERNAL_SERVER_WITHOUT_AUTH_OPENCODE_SETTINGS,
         (textGeneration) =>
@@ -638,11 +638,11 @@ it.layer(layerOpenCodeTextGenerationExistingServerTest)(
             yield* textGeneration.generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT);
             expect(runtimeMock.state.authHeaders).toEqual([null]);
           }),
-        { OPENCODE_SERVER_PASSWORD: "local-secret" },
+        { OPENCODE_SERVER_PASSWORD: 'local-secret' },
       ),
     );
 
-    it.effect("does not create a session on a server version the policy rates broken", () =>
+    it.effect('does not create a session on a server version the policy rates broken', () =>
       withOpenCodeTextGeneration(EXISTING_SERVER_OPENCODE_SETTINGS, (textGeneration) =>
         Effect.gen(function* () {
           const error = yield* textGeneration
@@ -650,7 +650,7 @@ it.layer(layerOpenCodeTextGenerationExistingServerTest)(
             .pipe(Effect.flip);
 
           expect(error).toBeInstanceOf(TextGenerationError);
-          expect(error.message).toContain("OpenCode 1.14.19 does not work");
+          expect(error.message).toContain('OpenCode 1.14.19 does not work');
           expect(runtimeMock.state.sessionCreateCalls).toBe(0);
         }),
       ).pipe(
@@ -658,45 +658,45 @@ it.layer(layerOpenCodeTextGenerationExistingServerTest)(
           ...host,
           compatibility: () =>
             Effect.succeed({
-              status: "broken" as const,
+              status: 'broken' as const,
               message: null,
               recommendedVersion: null,
-              recommendedRange: ">=2.0.18",
+              recommendedRange: '>=2.0.18',
             }),
         })),
       ),
     );
 
-    it.effect("reuses a configured OpenCode server URL without spawning or applying idle TTL", () =>
+    it.effect('reuses a configured OpenCode server URL without spawning or applying idle TTL', () =>
       withOpenCodeTextGeneration(EXISTING_SERVER_OPENCODE_SETTINGS, (textGeneration) =>
         Effect.gen(function* () {
           yield* textGeneration.generateCommitMessage({
             cwd: process.cwd(),
-            branch: "feature/opencode-reuse",
-            stagedSummary: "M README.md",
-            stagedPatch: "diff --git a/README.md b/README.md",
+            branch: 'feature/opencode-reuse',
+            stagedSummary: 'M README.md',
+            stagedPatch: 'diff --git a/README.md b/README.md',
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           yield* textGeneration.generateCommitMessage({
             cwd: process.cwd(),
-            branch: "feature/opencode-reuse",
-            stagedSummary: "M README.md",
-            stagedPatch: "diff --git a/README.md b/README.md",
+            branch: 'feature/opencode-reuse',
+            stagedSummary: 'M README.md',
+            stagedPatch: 'diff --git a/README.md b/README.md',
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
 
           expect(runtimeMock.state.startCalls).toEqual([]);
           expect(runtimeMock.state.sessionCalls).toEqual([
-            "delete http://127.0.0.1:9999/session",
-            "delete http://127.0.0.1:9999/session",
+            'delete http://127.0.0.1:9999/session',
+            'delete http://127.0.0.1:9999/session',
           ]);
           expect(runtimeMock.state.promptUrls).toEqual([
-            "http://127.0.0.1:9999",
-            "http://127.0.0.1:9999",
+            'http://127.0.0.1:9999',
+            'http://127.0.0.1:9999',
           ]);
           expect(runtimeMock.state.authHeaders).toEqual([
-            `Basic ${btoa("opencode:secret-password")}`,
-            `Basic ${btoa("opencode:secret-password")}`,
+            `Basic ${btoa('opencode:secret-password')}`,
+            `Basic ${btoa('opencode:secret-password')}`,
           ]);
 
           yield* advanceIdleClock;

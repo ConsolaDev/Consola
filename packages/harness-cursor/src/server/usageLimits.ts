@@ -1,19 +1,19 @@
-import type { ServerProviderUsageWindow } from "@consola/harness-core";
-import type { CursorSettings } from "../settings.ts";
-import { CURSOR_USAGE_WINDOWS } from "../usageWindows.ts";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import type { ServerProviderUsageWindow } from '@consola/harness-core';
+import type { CursorSettings } from '../settings.ts';
+import { CURSOR_USAGE_WINDOWS } from '../usageWindows.ts';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import {
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
-} from "@consola/harness-core/server/usageLimits";
-import { DEFAULT_CURSOR_API_ENDPOINT, exchangeCursorApiKey } from "./apiKey.ts";
+} from '@consola/harness-core/server/usageLimits';
+import { DEFAULT_CURSOR_API_ENDPOINT, exchangeCursorApiKey } from './apiKey.ts';
 
 const CursorUsageResponse = Schema.Struct({
   billingCycleStart: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
@@ -49,7 +49,7 @@ export function cursorUsageResponseToLimits(
       if (usedPercent === undefined || !Number.isFinite(usedPercent)) continue;
       windows.push({
         id,
-        kind: "monthly",
+        kind: 'monthly',
         label,
         usedPercent: clampPercent(usedPercent),
         ...(resetsAt ? { resetsAt } : {}),
@@ -59,11 +59,11 @@ export function cursorUsageResponseToLimits(
   }
   return windows.length > 0
     ? makeUsageLimits({ checkedAt, windows })
-    : makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+    : makeUnavailableUsageLimits({ checkedAt, reason: 'unsupported' });
 }
 
-export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function* (
-  settings: Pick<CursorSettings, "apiEndpoint">,
+export const readCursorUsageLimits = Effect.fn('readCursorUsageLimits')(function* (
+  settings: Pick<CursorSettings, 'apiEndpoint'>,
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -72,27 +72,27 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
       settings.apiEndpoint?.trim() ||
       environment.CURSOR_API_ENDPOINT?.trim() ||
       DEFAULT_CURSOR_API_ENDPOINT
-    ).replace(/\/$/, "");
+    ).replace(/\/$/, '');
     let token = environment.CURSOR_AUTH_TOKEN?.trim();
     const apiKey = environment.CURSOR_API_KEY?.trim();
     if (!token && apiKey) {
       if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
         return makeUnavailableUsageLimits({
           checkedAt,
-          reason: "unsupported",
-          message: "Cursor usage for an API key requires the default Cursor endpoint.",
+          reason: 'unsupported',
+          message: 'Cursor usage for an API key requires the default Cursor endpoint.',
         });
       }
       token = yield* exchangeCursorApiKey(apiKey);
     }
-    if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+    if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: 'unsupported' });
     const client = yield* HttpClient.HttpClient;
     const response = yield* client.execute(
       HttpClientRequest.post(`${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`).pipe(
         HttpClientRequest.bearerToken(token),
         HttpClientRequest.setHeaders({
-          "connect-protocol-version": "1",
-          "x-cursor-client-type": "cli",
+          'connect-protocol-version': '1',
+          'x-cursor-client-type': 'cli',
         }),
         HttpClientRequest.bodyJsonUnsafe({}),
       ),
@@ -102,12 +102,12 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
     );
     return cursorUsageResponseToLimits(body, checkedAt);
   }).pipe(
-    Effect.timeout("10 seconds"),
+    Effect.timeout('10 seconds'),
     Effect.orElseSucceed(() =>
       makeUnavailableUsageLimits({
         checkedAt,
-        reason: "probeFailed",
-        message: "Cursor could not read usage limits.",
+        reason: 'probeFailed',
+        message: 'Cursor could not read usage limits.',
       }),
     ),
   );

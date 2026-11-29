@@ -1,8 +1,8 @@
-import * as DateTime from "effect/DateTime";
-import { clampPercent } from "@consola/harness-core/server/usageLimits";
-import type { ProviderUsageLimitsReport } from "@consola/harness-core/server/snapshot";
+import * as DateTime from 'effect/DateTime';
+import { clampPercent } from '@consola/harness-core/server/usageLimits';
+import type { ProviderUsageLimitsReport } from '@consola/harness-core/server/snapshot';
 
-import { LATEST_DATE_MS, type MuseSubscriptionUsage } from "./protocol.ts";
+import { LATEST_DATE_MS, type MuseSubscriptionUsage } from './protocol.ts';
 
 const isoMillis = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -13,17 +13,17 @@ export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLi
     checkedAt: isoMillis(usage.observedAtMs),
     windows: [
       {
-        id: "session",
-        kind: "session",
-        label: "Session",
+        id: 'session',
+        kind: 'session',
+        label: 'Session',
         usedPercent: clampPercent(usage.window.usedPercent),
         resetsAt: isoMillis(usage.window.resetsAtMs),
         windowDurationMins: usage.window.windowDurationMins,
       },
       {
-        id: "weekly",
-        kind: "weekly",
-        label: "Weekly",
+        id: 'weekly',
+        kind: 'weekly',
+        label: 'Weekly',
         usedPercent: clampPercent(usage.weekly.usedPercent),
         resetsAt: isoMillis(usage.weekly.resetsAtMs),
         windowDurationMins: 7 * 24 * 60,

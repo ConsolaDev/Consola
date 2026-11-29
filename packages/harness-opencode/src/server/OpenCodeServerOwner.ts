@@ -1,14 +1,14 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 
-const OPENCODE_SERVER_IDLE_TTL = "30 seconds";
+const OPENCODE_SERVER_IDLE_TTL = '30 seconds';
 
 interface OpenCodeServerOwnerState {
   server: OpenCodeRuntime.OpenCodeServerProcess | null;
@@ -24,9 +24,9 @@ export class OpenCodeServerOwner extends Context.Service<
       use: (server: OpenCodeRuntime.OpenCodeServerProcess) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | OpenCodeRuntime.OpenCodeRuntimeError, R>;
   }
->()("@consola/harness-opencode/server/OpenCodeServerOwner") {}
+>()('@consola/harness-opencode/server/OpenCodeServerOwner') {}
 
-export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
+export const make = Effect.fn('OpenCodeServerOwner.make')(function* (input: {
   readonly binaryPath: string;
   readonly directory: string;
   readonly serverPassword?: string;
@@ -45,7 +45,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
     idleCloseFiber: null,
   };
 
-  const cancelIdleClose = Effect.fn("OpenCodeServerOwner.cancelIdleClose")(function* () {
+  const cancelIdleClose = Effect.fn('OpenCodeServerOwner.cancelIdleClose')(function* () {
     const fiber = state.idleCloseFiber;
     state.idleCloseFiber = null;
     if (fiber !== null) {
@@ -53,7 +53,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
     }
   });
 
-  const closeServer = Effect.fn("OpenCodeServerOwner.closeServer")(function* (
+  const closeServer = Effect.fn('OpenCodeServerOwner.closeServer')(function* (
     expected?: OpenCodeRuntime.OpenCodeServerProcess,
   ) {
     if (expected !== undefined && state.server !== expected) {
@@ -67,7 +67,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
     }
   });
 
-  const watchServerExit = Effect.fn("OpenCodeServerOwner.watchServerExit")(function* (
+  const watchServerExit = Effect.fn('OpenCodeServerOwner.watchServerExit')(function* (
     server: OpenCodeRuntime.OpenCodeServerProcess,
   ) {
     yield* server.exitCode;
@@ -166,7 +166,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
   );
 
   return OpenCodeServerOwner.of({
-    withServer: Effect.fn("OpenCodeServerOwner.withServer")(function (use) {
+    withServer: Effect.fn('OpenCodeServerOwner.withServer')(function (use) {
       return Effect.uninterruptibleMask((restore) =>
         restore(acquireServer).pipe(
           Effect.flatMap((server) =>

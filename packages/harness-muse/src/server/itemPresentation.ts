@@ -1,8 +1,8 @@
-import type { OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus } from "@consola/conversation";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import type { OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus } from '@consola/conversation';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import type { MuseItem } from "./protocol.ts";
+import type { MuseItem } from './protocol.ts';
 
 const decodeToolArgs = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -22,28 +22,28 @@ const decodeWebSearchOutput = Schema.decodeUnknownOption(
 );
 
 type Fields<
-  T extends OrchestrationV2TurnItem["type"],
+  T extends OrchestrationV2TurnItem['type'],
   K extends keyof Extract<OrchestrationV2TurnItem, { type: T }>,
 > = Pick<Extract<OrchestrationV2TurnItem, { type: T }>, K>;
 type MuseToolPresentation = {
   readonly status: OrchestrationV2TurnItemStatus;
   readonly title: string | null;
 } & (
-  | Fields<"command_execution", "type" | "input" | "output" | "exitCode">
-  | Fields<"file_change", "type" | "fileName" | "oldStr" | "newStr" | "diffStr">
-  | Fields<"web_search", "type" | "patterns" | "results">
-  | Fields<"dynamic_tool", "type" | "toolName" | "input" | "output">
+  | Fields<'command_execution', 'type' | 'input' | 'output' | 'exitCode'>
+  | Fields<'file_change', 'type' | 'fileName' | 'oldStr' | 'newStr' | 'diffStr'>
+  | Fields<'web_search', 'type' | 'patterns' | 'results'>
+  | Fields<'dynamic_tool', 'type' | 'toolName' | 'input' | 'output'>
 );
 
 export function museItemStatus(item: MuseItem): OrchestrationV2TurnItemStatus {
-  if (item.status === "inProgress") return "running";
-  if (item.status === "cancelled") return "cancelled";
+  if (item.status === 'inProgress') return 'running';
+  if (item.status === 'cancelled') return 'cancelled';
   if (
-    item.status === "completed" &&
-    !(item.kind === "compaction" && item.outcome && item.outcome !== "compacted")
+    item.status === 'completed' &&
+    !(item.kind === 'compaction' && item.outcome && item.outcome !== 'compacted')
   )
-    return "completed";
-  return "failed";
+    return 'completed';
+  return 'failed';
 }
 
 export function museToolPresentation(
@@ -61,49 +61,49 @@ export function museToolPresentation(
   const stringArg = (...keys: string[]) => {
     for (const key of keys) {
       const value = args?.[key];
-      if (typeof value === "string") return value;
+      if (typeof value === 'string') return value;
     }
     return undefined;
   };
   const toolName = item.tool ?? item.kind;
   const title =
-    item.kind === "subagent"
-      ? item.objective || item.role || "Muse agent"
-      : item.kind === "workflow"
-        ? item.entryId || "Workflow"
+    item.kind === 'subagent'
+      ? item.objective || item.role || 'Muse agent'
+      : item.kind === 'workflow'
+        ? item.entryId || 'Workflow'
         : toolName;
   const detail =
-    status === "failed" ? item.failureReason || `Muse reported ${item.status}.` : undefined;
+    status === 'failed' ? item.failureReason || `Muse reported ${item.status}.` : undefined;
   const shared = { status, title: detail ? `${title}: ${detail}` : title };
   const text =
     item.visibleOutput ??
     item.result?.summary ??
     item.text ??
-    item.summary?.join("\n") ??
+    item.summary?.join('\n') ??
     item.finalSummary ??
     item.fallbackText ??
     item.objective ??
-    "";
-  const output = detail ? [detail, text].filter(Boolean).join("\n") : text;
+    '';
+  const output = detail ? [detail, text].filter(Boolean).join('\n') : text;
 
-  if (item.kind === "userShell" || /shell|bash|exec_command/i.test(item.tool ?? "")) {
+  if (item.kind === 'userShell' || /shell|bash|exec_command/i.test(item.tool ?? '')) {
     return {
       ...shared,
-      type: "command_execution",
-      input: item.commandText ?? stringArg("command", "cmd") ?? item.args ?? "",
+      type: 'command_execution',
+      input: item.commandText ?? stringArg('command', 'cmd') ?? item.args ?? '',
       output,
       ...(item.exitCode === undefined ? {} : { exitCode: item.exitCode }),
     };
   }
-  if (item.kind === "toolCall" && /write|edit|patch/i.test(toolName)) {
-    const fileName = stringArg("file_path", "path", "filePath")?.trim();
+  if (item.kind === 'toolCall' && /write|edit|patch/i.test(toolName)) {
+    const fileName = stringArg('file_path', 'path', 'filePath')?.trim();
     if (fileName) {
-      const oldStr = stringArg("old_string", "old_str", "oldStr", "oldText");
-      const newStr = stringArg("new_string", "new_str", "newStr", "newText", "content");
-      const diffStr = stringArg("diff", "patch", "diffStr");
+      const oldStr = stringArg('old_string', 'old_str', 'oldStr', 'oldText');
+      const newStr = stringArg('new_string', 'new_str', 'newStr', 'newText', 'content');
+      const diffStr = stringArg('diff', 'patch', 'diffStr');
       return {
         ...shared,
-        type: "file_change",
+        type: 'file_change',
         fileName,
         ...(oldStr === undefined ? {} : { oldStr }),
         ...(newStr === undefined ? {} : { newStr }),
@@ -111,11 +111,11 @@ export function museToolPresentation(
       };
     }
   }
-  if (item.kind === "toolCall" && /web|browse|fetch/i.test(toolName)) {
-    const query = stringArg("query", "url", "pattern")?.trim();
-    const pageUrl = stringArg("url")?.trim();
+  if (item.kind === 'toolCall' && /web|browse|fetch/i.test(toolName)) {
+    const query = stringArg('query', 'url', 'pattern')?.trim();
+    const pageUrl = stringArg('url')?.trim();
     const hits =
-      item.tool === "web_search" && !detail
+      item.tool === 'web_search' && !detail
         ? Option.getOrUndefined(decodeWebSearchOutput(text))?.results.map(
             ({ url, title, snippet }) => ({
               ...(url?.trim() ? { url: url.trim() } : {}),
@@ -128,16 +128,16 @@ export function museToolPresentation(
       hits ?? (output ? [{ ...(pageUrl ? { url: pageUrl } : {}), snippet: output }] : []);
     return {
       ...shared,
-      type: "web_search",
+      type: 'web_search',
       ...(query ? { patterns: [query] } : {}),
       ...(results.length ? { results } : {}),
     };
   }
   return {
     ...shared,
-    type: "dynamic_tool",
+    type: 'dynamic_tool',
     toolName,
-    input: args ?? item.args ?? "",
+    input: args ?? item.args ?? '',
     output,
   };
 }

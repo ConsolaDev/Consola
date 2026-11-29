@@ -1,11 +1,11 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from "@consola/harness-core";
-import * as Predicate from "effect/Predicate";
+import { type ServerProviderSkill, type ServerProviderSlashCommand } from '@consola/harness-core';
+import * as Predicate from 'effect/Predicate';
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so Consola can map it to RPC compact.
 const PI_COMPACT_SLASH_COMMAND: ServerProviderSlashCommand = {
-  name: "compact",
-  description: "Summarize the conversation and reduce context usage",
-  input: { hint: "Optional instructions" },
+  name: 'compact',
+  description: 'Summarize the conversation and reduce context usage',
+  input: { hint: 'Optional instructions' },
 };
 
 export interface PiCompactCommand {
@@ -14,9 +14,9 @@ export interface PiCompactCommand {
 
 export function parsePiCompactCommand(text: string): PiCompactCommand | null {
   const trimmed = text.trim();
-  if (trimmed === "/compact") return {};
-  if (!trimmed.startsWith("/compact")) return null;
-  const rest = trimmed.slice("/compact".length);
+  if (trimmed === '/compact') return {};
+  if (!trimmed.startsWith('/compact')) return null;
+  const rest = trimmed.slice('/compact'.length);
   if (rest.length === 0) return {};
   if (!/^\s/.test(rest)) return null;
   const customInstructions = rest.trim();
@@ -26,7 +26,7 @@ export function parsePiCompactCommand(text: string): PiCompactCommand | null {
 export function withPiBuiltinSlashCommands(
   commands: ReadonlyArray<ServerProviderSlashCommand>,
 ): ReadonlyArray<ServerProviderSlashCommand> {
-  return [PI_COMPACT_SLASH_COMMAND, ...commands.filter((command) => command.name !== "compact")];
+  return [PI_COMPACT_SLASH_COMMAND, ...commands.filter((command) => command.name !== 'compact')];
 }
 
 export interface PiDiscoveredCommands {
@@ -37,40 +37,40 @@ export interface PiDiscoveredCommands {
 function normalizePiSkillScope(scope: string | undefined): string | undefined {
   if (scope === undefined) return undefined;
   const normalized = scope.trim().toLowerCase();
-  if (normalized === "global" || normalized === "personal") return "user";
-  if (normalized === "workspace" || normalized === "local") return "project";
+  if (normalized === 'global' || normalized === 'personal') return 'user';
+  if (normalized === 'workspace' || normalized === 'local') return 'project';
   return scope;
 }
 
 export function parsePiDiscoveredCommands(data: unknown): PiDiscoveredCommands {
-  const commands = recordField(data, "commands");
+  const commands = recordField(data, 'commands');
   if (!Array.isArray(commands)) return { slashCommands: [], skills: [] };
   const slashCommands: Array<ServerProviderSlashCommand> = [];
   const skills: Array<ServerProviderSkill> = [];
   for (const command of commands) {
-    const commandName = recordString(command, "name");
+    const commandName = recordString(command, 'name');
     if (commandName === undefined || commandName.length === 0) continue;
-    const description = recordString(command, "description");
-    if (recordString(command, "source") === "skill") {
-      const name = commandName.startsWith("skill:")
-        ? commandName.slice("skill:".length)
+    const description = recordString(command, 'description');
+    if (recordString(command, 'source') === 'skill') {
+      const name = commandName.startsWith('skill:')
+        ? commandName.slice('skill:'.length)
         : commandName;
       if (name.length === 0) continue;
-      const sourceInfo = recordField(command, "sourceInfo");
-      const commandInterface = recordField(command, "interface");
+      const sourceInfo = recordField(command, 'sourceInfo');
+      const commandInterface = recordField(command, 'interface');
       const path =
-        recordString(sourceInfo, "path") ?? recordString(command, "path") ?? `pi:skill:${name}`;
+        recordString(sourceInfo, 'path') ?? recordString(command, 'path') ?? `pi:skill:${name}`;
       const scope = normalizePiSkillScope(
-        recordString(sourceInfo, "scope") ?? recordString(command, "location"),
+        recordString(sourceInfo, 'scope') ?? recordString(command, 'location'),
       );
       const displayName =
-        recordString(command, "displayName") ??
-        recordString(sourceInfo, "displayName") ??
-        recordString(commandInterface, "displayName");
+        recordString(command, 'displayName') ??
+        recordString(sourceInfo, 'displayName') ??
+        recordString(commandInterface, 'displayName');
       const shortDescription =
-        recordString(command, "shortDescription") ??
-        recordString(sourceInfo, "shortDescription") ??
-        recordString(commandInterface, "shortDescription");
+        recordString(command, 'shortDescription') ??
+        recordString(sourceInfo, 'shortDescription') ??
+        recordString(commandInterface, 'shortDescription');
       skills.push({
         name,
         path,
@@ -96,5 +96,5 @@ function recordField(input: unknown, key: string): unknown {
 
 function recordString(input: unknown, key: string): string | undefined {
   const value = recordField(input, key);
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }

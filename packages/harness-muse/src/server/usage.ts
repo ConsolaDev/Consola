@@ -1,36 +1,36 @@
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { providerProbeEnvironment } from "@consola/harness-core/server/snapshotProbe";
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { providerProbeEnvironment } from '@consola/harness-core/server/snapshotProbe';
 import {
   tokenCount,
   totalTokens,
   type ProviderUsageReader,
   type TranscriptUsageFormat,
   type UsageRecord,
-} from "@consola/harness-core/server/usage";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import type { MuseSettings } from "../settings.ts";
-import { makeMuseEnvironment } from "./sdk.ts";
-import * as MuseUsageHome from "./MuseUsageHome.ts";
+} from '@consola/harness-core/server/usage';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import type { MuseSettings } from '../settings.ts';
+import { makeMuseEnvironment } from './sdk.ts';
+import * as MuseUsageHome from './MuseUsageHome.ts';
 
 const Entry = Schema.Struct({
   schema_version: Schema.Literal(1),
-  record_type: Schema.Literal("event"),
-  payload_type: Schema.Literal("runtime.session"),
+  record_type: Schema.Literal('event'),
+  payload_type: Schema.Literal('runtime.session'),
   // Native automated review completions use session payload version 3.
   payload_schema_version: Schema.Literals([1, 3]),
   id: Schema.NonEmptyString,
   recorded_at: Schema.Number,
-  stream: Schema.Struct({ kind: Schema.Literal("session"), id: Schema.NonEmptyString }),
+  stream: Schema.Struct({ kind: Schema.Literal('session'), id: Schema.NonEmptyString }),
   payload: Schema.Struct({
     source_run_record_id: Schema.optional(Schema.NonEmptyString),
     event: Schema.Struct({
-      kind: Schema.Literals(["model_completed", "automated_review_completed"]),
+      kind: Schema.Literals(['model_completed', 'automated_review_completed']),
       model: Schema.Union([
         Schema.NonEmptyString,
         Schema.Struct({ model_id: Schema.NonEmptyString }),
@@ -77,16 +77,16 @@ function parseRecord(parsed: unknown): readonly UsageRecord[] {
   if (totalTokens(totals) === 0) return [];
   return [
     {
-      provider: "muse",
+      provider: 'muse',
       timestampMs: Math.trunc(entry.recorded_at / 1_000),
-      model: typeof event.model === "string" ? event.model : event.model.model_id,
+      model: typeof event.model === 'string' ? event.model : event.model.model_id,
       sessionId: entry.stream.id,
       totals,
       reportedCostUsd: null,
-      speed: "standard",
+      speed: 'standard',
       // Runtime envelopes can be copied into another session. The source record
       // identifies the inference even when the enclosing envelope has a new ID.
-      dedupeKey: JSON.stringify(["muse", entry.payload.source_run_record_id ?? entry.id]),
+      dedupeKey: JSON.stringify(['muse', entry.payload.source_run_record_id ?? entry.id]),
     },
   ];
 }
@@ -119,10 +119,10 @@ export const museUsageReader: ProviderUsageReader<
   MuseSettings,
   Path.Path | MuseUsageHome.MuseUsageHome
 > = {
-  kind: "transcripts",
-  provider: "muse",
+  kind: 'transcripts',
+  provider: 'muse',
   format: museUsageFormat,
-  directories: Effect.fn("museUsageReader.directories")(function* (
+  directories: Effect.fn('museUsageReader.directories')(function* (
     { config, environment },
     { awaitRefresh },
   ) {
@@ -135,7 +135,7 @@ export const museUsageReader: ProviderUsageReader<
       ),
       yield* HostProcess.Environment,
     );
-    const binaryPath = expandHomePath(config?.binaryPath ?? "muse", home);
+    const binaryPath = expandHomePath(config?.binaryPath ?? 'muse', home);
     const museHome = yield* usageHome.resolve({
       binaryPath,
       environment: providerProbeEnvironment(makeMuseEnvironment(processEnvironment)),
@@ -143,7 +143,7 @@ export const museUsageReader: ProviderUsageReader<
     });
     if (Option.isNone(museHome)) return [{ dir: binaryPath, refreshing: true }];
     return museHome.value
-      ? [{ dir: path.join(museHome.value, "sessions"), fileName: "session.jsonl" }]
+      ? [{ dir: path.join(museHome.value, 'sessions'), fileName: 'session.jsonl' }]
       : [];
   }),
 };

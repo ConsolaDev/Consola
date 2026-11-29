@@ -1,19 +1,19 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import { parseSemver } from "@consola/harness-core/shared/semver";
-import * as Cache from "effect/Cache";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
+import { parseSemver } from '@consola/harness-core/shared/semver';
+import * as Cache from 'effect/Cache';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import { parseGenericCliVersion } from "@consola/harness-core/server/snapshotProbe";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import { parseGenericCliVersion } from '@consola/harness-core/server/snapshotProbe';
 
 export interface ProbedOpenCode {
-  readonly generation: "v1" | "v2";
+  readonly generation: 'v1' | 'v2';
   readonly version: string;
 }
 
@@ -29,9 +29,9 @@ const decodeGlobalHealth = Schema.decodeUnknownOption(
 );
 
 function probed(version: string | null | undefined): ProbedOpenCode | undefined {
-  const major = parseSemver(version ?? "")?.major;
+  const major = parseSemver(version ?? '')?.major;
   if (!version || major === undefined) return undefined;
-  return { generation: major >= 2 ? "v2" : "v1", version };
+  return { generation: major >= 2 ? 'v2' : 'v1', version };
 }
 
 export const classifyOpenCodeCliVersion = (output: string) =>
@@ -39,37 +39,37 @@ export const classifyOpenCodeCliVersion = (output: string) =>
 
 // Cross-version paths return HTML 200s, so require JSON; either version returns 401 for bad passwords.
 function classifyOpenCodeProbeResponse(
-  path: "/api/info" | "/global/health",
+  path: '/api/info' | '/global/health',
   response: {
     readonly status: number;
     readonly contentType: string | undefined;
     readonly body: string;
   },
-): ProbedOpenCode | "unauthorized" | undefined {
-  if (response.status === 401) return "unauthorized";
-  const mediaType = response.contentType?.split(";")[0]?.trim().toLowerCase();
-  if (response.status !== 200 || mediaType !== "application/json") return undefined;
+): ProbedOpenCode | 'unauthorized' | undefined {
+  if (response.status === 401) return 'unauthorized';
+  const mediaType = response.contentType?.split(';')[0]?.trim().toLowerCase();
+  if (response.status !== 200 || mediaType !== 'application/json') return undefined;
   const version: Option.Option<string> =
-    path === "/api/info"
+    path === '/api/info'
       ? Option.map(decodeApiInfo(response.body), (info) => info.version)
       : Option.map(decodeGlobalHealth(response.body), (health) => health.version);
   return probed(Option.getOrUndefined(version));
 }
 
-export const probeOpenCodeBinary = Effect.fn("probeOpenCodeBinary")(function* (
+export const probeOpenCodeBinary = Effect.fn('probeOpenCodeBinary')(function* (
   binaryPath: string,
   environment: NodeJS.ProcessEnv | undefined,
 ) {
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const timeoutMs = resolveProviderProbeTimeoutMs(
-    "opencode",
+    'opencode',
     OPENCODE_VERSION_PROBE_TIMEOUT_MS,
     environment,
   );
   const { stdout } = yield* runtime
     .runOpenCodeCommand({
       binaryPath,
-      args: ["--version"],
+      args: ['--version'],
       ...(environment === undefined ? {} : { environment }),
     })
     .pipe(
@@ -78,7 +78,7 @@ export const probeOpenCodeBinary = Effect.fn("probeOpenCodeBinary")(function* (
         orElse: () =>
           Effect.fail(
             new OpenCodeRuntime.OpenCodeRuntimeError({
-              operation: "probeOpenCodeBinary",
+              operation: 'probeOpenCodeBinary',
               detail: `OpenCode CLI version probe timed out after ${timeoutMs / 1_000} seconds.`,
             }),
           ),
@@ -87,37 +87,37 @@ export const probeOpenCodeBinary = Effect.fn("probeOpenCodeBinary")(function* (
   const result = classifyOpenCodeCliVersion(stdout);
   if (result) return result;
   return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-    operation: "probeOpenCodeBinary",
-    detail: "Unable to determine OpenCode version from `opencode --version` output.",
+    operation: 'probeOpenCodeBinary',
+    detail: 'Unable to determine OpenCode version from `opencode --version` output.',
   });
 });
 
 // Use fixed status text; underlying errors may expose URLs, credentials, or password headers.
-const probeOpenCodeServer = Effect.fn("probeOpenCodeServer")(function* (
+const probeOpenCodeServer = Effect.fn('probeOpenCodeServer')(function* (
   serverUrl: string,
   serverPassword: string,
   environment?: NodeJS.ProcessEnv,
 ) {
   const client = yield* HttpClient.HttpClient;
   const baseUrl = URL.parse(serverUrl.trim());
-  if (baseUrl?.protocol !== "http:" && baseUrl?.protocol !== "https:") {
+  if (baseUrl?.protocol !== 'http:' && baseUrl?.protocol !== 'https:') {
     return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-      operation: "probeOpenCodeServer",
-      detail: "The OpenCode server URL is not a valid http:// or https:// URL.",
+      operation: 'probeOpenCodeServer',
+      detail: 'The OpenCode server URL is not a valid http:// or https:// URL.',
     });
   }
   // UTF-8, as the 1.x SDK client sends it; `HttpClientRequest.basicAuth` uses Latin-1 `btoa`.
   const authorization = serverPassword
-    ? `Basic ${Buffer.from(`opencode:${serverPassword}`, "utf8").toString("base64")}`
+    ? `Basic ${Buffer.from(`opencode:${serverPassword}`, 'utf8').toString('base64')}`
     : undefined;
-  for (const path of ["/api/info", "/global/health"] as const) {
+  for (const path of ['/api/info', '/global/health'] as const) {
     const url = new URL(baseUrl);
-    url.pathname = `${url.pathname.replace(/\/+$/, "")}${path}`;
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}${path}`;
     const request = HttpClientRequest.get(url.href);
     const result = yield* client
       .execute(
         authorization
-          ? HttpClientRequest.setHeader(request, "authorization", authorization)
+          ? HttpClientRequest.setHeader(request, 'authorization', authorization)
           : request,
       )
       .pipe(
@@ -125,7 +125,7 @@ const probeOpenCodeServer = Effect.fn("probeOpenCodeServer")(function* (
           Effect.map(response.text, (body) =>
             classifyOpenCodeProbeResponse(path, {
               status: response.status,
-              contentType: response.headers["content-type"],
+              contentType: response.headers['content-type'],
               body,
             }),
           ),
@@ -133,37 +133,37 @@ const probeOpenCodeServer = Effect.fn("probeOpenCodeServer")(function* (
         Effect.mapError(
           (cause) =>
             new OpenCodeRuntime.OpenCodeRuntimeError({
-              operation: "probeOpenCodeServer",
+              operation: 'probeOpenCodeServer',
               detail: "Couldn't reach the OpenCode server.",
               cause,
             }),
         ),
         Effect.timeoutOrElse({
           duration: resolveProviderProbeTimeoutMs(
-            "opencode",
+            'opencode',
             OPENCODE_SERVER_PROBE_TIMEOUT_MS,
             environment,
           ),
           orElse: () =>
             Effect.fail(
               new OpenCodeRuntime.OpenCodeRuntimeError({
-                operation: "probeOpenCodeServer",
-                detail: "Timed out while checking the OpenCode server version.",
+                operation: 'probeOpenCodeServer',
+                detail: 'Timed out while checking the OpenCode server version.',
               }),
             ),
         }),
       );
-    if (result === "unauthorized") {
+    if (result === 'unauthorized') {
       return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-        operation: "probeOpenCodeServer",
-        detail: "401 Unauthorized: the OpenCode server rejected the password.",
+        operation: 'probeOpenCodeServer',
+        detail: '401 Unauthorized: the OpenCode server rejected the password.',
       });
     }
     if (result !== undefined) return result;
   }
   return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-    operation: "probeOpenCodeServer",
-    detail: "The server did not identify itself as OpenCode.",
+    operation: 'probeOpenCodeServer',
+    detail: 'The server did not identify itself as OpenCode.',
   });
 });
 
@@ -190,7 +190,7 @@ export const makeOpenCodeRuntimeProbe = <E>(probe: Effect.Effect<ProbedOpenCode,
     Cache.makeWith(() => probe, {
       capacity: 1,
       timeToLive: (exit) =>
-        Exit.isSuccess(exit) && exit.value.generation === "v2" ? Duration.infinity : Duration.zero,
+        Exit.isSuccess(exit) && exit.value.generation === 'v2' ? Duration.infinity : Duration.zero,
     }),
     (cache) => ({
       get: Cache.get(cache, undefined),

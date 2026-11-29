@@ -1,52 +1,52 @@
-import * as Path from "effect/Path";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@consola/conversation";
-import { OpenCode, type OpenCodeClient } from "@opencode/client/effect";
-import { OpenCodeEvent } from "@opencode/protocol/groups/event";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as Sse from "effect/encoding/Sse";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientError from "effect/http/HttpClientError";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Path from 'effect/Path';
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from '@consola/conversation';
+import { OpenCode, type OpenCodeClient } from '@opencode/client/effect';
+import { OpenCodeEvent } from '@opencode/protocol/groups/event';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as Sse from 'effect/encoding/Sse';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientError from 'effect/http/HttpClientError';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 
-import { readServerUsageLimits } from "./usageLimits.ts";
+import { readServerUsageLimits } from './usageLimits.ts';
 
 /** OpenCode 2 accepts only HTTP Basic auth, always with this user name. */
-const OPENCODE_USERNAME = "opencode";
+const OPENCODE_USERNAME = 'opencode';
 
 export interface OpenCode2UnreadableTerminal {
-  readonly type: "unreadable.execution.ended";
+  readonly type: 'unreadable.execution.ended';
   readonly executionType: (typeof EXECUTION_ENDS)[number];
   readonly sessionID: string;
 }
 
 export interface OpenCode2UnreadableStart {
-  readonly type: "unreadable.execution.started";
+  readonly type: 'unreadable.execution.started';
   readonly sessionID: string;
 }
 
 const EXECUTION_ENDS = [
-  "session.execution.succeeded",
-  "session.execution.failed",
-  "session.execution.interrupted",
+  'session.execution.succeeded',
+  'session.execution.failed',
+  'session.execution.interrupted',
 ] as const;
 const isExecutionEnd = (type: string): type is (typeof EXECUTION_ENDS)[number] =>
   (EXECUTION_ENDS as ReadonlyArray<string>).includes(type);
 
 export class OpenCode2SilentStreamError extends Schema.TaggedError<OpenCode2SilentStreamError>()(
-  "OpenCode2SilentStreamError",
+  'OpenCode2SilentStreamError',
   {},
 ) {
   override get message(): string {
-    return "The OpenCode server stopped sending events.";
+    return 'The OpenCode server stopped sending events.';
   }
 }
 
@@ -58,33 +58,33 @@ export type OpenCode2StreamEvent =
 const ShellJobs = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({
-      kind: Schema.Literal("shell"),
+      kind: Schema.Literal('shell'),
       shellID: Schema.String,
       sessionID: Schema.String,
       command: Schema.String,
-      status: Schema.Literals(["running", "completed", "error", "cancelled"]),
+      status: Schema.Literals(['running', 'completed', 'error', 'cancelled']),
     }),
   ),
 });
 export class OpenCode2ImageError extends Schema.TaggedError<OpenCode2ImageError>()(
-  "OpenCode2ImageError",
+  'OpenCode2ImageError',
   { cause: Schema.Defect() },
 ) {}
 
 const IMAGE_MIME: Readonly<Record<string, string>> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
 };
 export const imagePreviewMime = (extension: string) => IMAGE_MIME[extension.toLowerCase()];
 
 const NativeImageJob = Schema.Struct({
-  kind: Schema.Literal("image"),
+  kind: Schema.Literal('image'),
   id: Schema.String,
   sessionID: Schema.String,
-  status: Schema.Literals(["running", "completed", "error", "cancelled"]),
+  status: Schema.Literals(['running', 'completed', 'error', 'cancelled']),
   path: Schema.String,
   model: Schema.String,
 });
@@ -98,7 +98,7 @@ export interface OpenCode2Api {
   readonly client: OpenCodeClient;
   readonly usageLimits: (
     directory: string | undefined,
-  ) => Effect.Effect<import("@consola/harness-core").ServerProviderUsageLimits | undefined>;
+  ) => Effect.Effect<import('@consola/harness-core').ServerProviderUsageLimits | undefined>;
   readonly shellJobs?: (
     sessionID: string,
   ) => Effect.Effect<typeof ShellJobs.Type, HttpClientError.HttpClientError | Schema.SchemaError>;
@@ -127,11 +127,11 @@ export class OpenCode2Client extends Context.Service<
       readonly password: string | Redacted.Redacted;
     }) => Effect.Effect<OpenCode2Api>;
   }
->()("@consola/harness-opencode/server/v2/OpenCode2Client") {}
+>()('@consola/harness-opencode/server/v2/OpenCode2Client') {}
 
 // Heartbeats arrive every 10-15 seconds; longer silence means stuck, not idle.
-const SILENT_STREAM_TIMEOUT = "45 seconds";
-const SUBSCRIPTION_TIMEOUT = "10 seconds";
+const SILENT_STREAM_TIMEOUT = '45 seconds';
+const SUBSCRIPTION_TIMEOUT = '10 seconds';
 
 const decodeEvent = Schema.decodeUnknownResult(Schema.fromJsonString(OpenCodeEvent));
 const decodeEnvelope = Schema.decodeUnknownOption(
@@ -146,37 +146,37 @@ const decodeEnvelope = Schema.decodeUnknownOption(
 // Rejected stream frames can be frequent when the server introduces new event types.
 const undecodable = Effect.fnUntraced(function* (data: string) {
   const envelope = decodeEnvelope(data);
-  const type = envelope._tag === "Some" ? envelope.value.type.slice(0, 80) : "<unreadable>";
-  const sessionID = envelope._tag === "Some" ? envelope.value.data?.sessionID : undefined;
+  const type = envelope._tag === 'Some' ? envelope.value.type.slice(0, 80) : '<unreadable>';
+  const sessionID = envelope._tag === 'Some' ? envelope.value.data?.sessionID : undefined;
   if (isExecutionEnd(type) && sessionID !== undefined) {
     yield* Effect.logWarning(
-      "Ended an OpenCode execution from an event this build cannot decode.",
+      'Ended an OpenCode execution from an event this build cannot decode.',
       {
         type,
       },
     );
     return Result.succeed<OpenCode2StreamEvent>({
-      type: "unreadable.execution.ended",
+      type: 'unreadable.execution.ended',
       executionType: type,
       sessionID,
     });
   }
-  if (type === "session.execution.started" && sessionID !== undefined) {
-    yield* Effect.logDebug("Read an OpenCode execution start this build cannot decode.");
+  if (type === 'session.execution.started' && sessionID !== undefined) {
+    yield* Effect.logDebug('Read an OpenCode execution start this build cannot decode.');
     return Result.succeed<OpenCode2StreamEvent>({
-      type: "unreadable.execution.started",
+      type: 'unreadable.execution.started',
       sessionID,
     });
   }
-  yield* Effect.logDebug("Skipped an OpenCode event this build cannot decode.", { type });
+  yield* Effect.logDebug('Skipped an OpenCode event this build cannot decode.', { type });
   return Result.failVoid;
 });
 
 const readEvents = HttpClient.HttpClient.pipe(
   // Recovery subscribes before reading history, so its stream may never be consumed.
   Effect.flatMap((client) =>
-    HttpClient.withScope(client).get("/api/event", {
-      headers: { accept: "text/event-stream" },
+    HttpClient.withScope(client).get('/api/event', {
+      headers: { accept: 'text/event-stream' },
     }),
   ),
   Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -201,7 +201,7 @@ const readEvents = HttpClient.HttpClient.pipe(
 // OpenCode requires UTF-8 Basic credentials; HttpClientRequest.basicAuth uses Latin-1.
 const basicAuthorization = (password: string | Redacted.Redacted) => {
   const plain = Redacted.isRedacted(password) ? Redacted.value(password) : password;
-  return `Basic ${Buffer.from(`${OPENCODE_USERNAME}:${plain}`, "utf8").toString("base64")}`;
+  return `Basic ${Buffer.from(`${OPENCODE_USERNAME}:${plain}`, 'utf8').toString('base64')}`;
 };
 
 const MESSAGE_LIST_URL = /\/api\/session\/[^/?#]+\/message(?:[?#]|$)/;
@@ -216,16 +216,16 @@ const decodePage = Schema.decodeUnknownOption(MessagePage);
 const encodePage = Schema.encodeSync(MessagePage);
 
 const CompactionWithRecent = Schema.Struct({
-  type: Schema.Literal("compaction"),
-  status: Schema.Literals(["running", "completed"]),
+  type: Schema.Literal('compaction'),
+  status: Schema.Literals(['running', 'completed']),
   metadata: Schema.optionalKey(Schema.Unknown),
 });
 const isCompactionWithRecent = Schema.is(CompactionWithRecent);
 const isLegacyMetadata = Schema.is(Schema.Struct({ recent: Schema.String }));
 
 const fillCompactionRecent = (message: unknown) =>
-  isCompactionWithRecent(message) && !("recent" in message)
-    ? { ...message, recent: isLegacyMetadata(message.metadata) ? message.metadata.recent : "" }
+  isCompactionWithRecent(message) && !('recent' in message)
+    ? { ...message, recent: isLegacyMetadata(message.metadata) ? message.metadata.recent : '' }
     : message;
 
 /**
@@ -240,7 +240,7 @@ const fillCompactionRecents = HttpClient.transformResponse(
     const response = yield* pending;
     const { request } = response;
     if (
-      request.method !== "GET" ||
+      request.method !== 'GET' ||
       response.status !== 200 ||
       !MESSAGE_LIST_URL.test(request.url)
     ) {
@@ -252,7 +252,7 @@ const fillCompactionRecents = HttpClient.transformResponse(
     if (Option.isNone(page)) return response;
     const filled = encodePage({ ...page.value, data: page.value.data.map(fillCompactionRecent) });
     // The filled body is longer than the one the server measured.
-    const { "content-length": _, ...headers } = response.headers;
+    const { 'content-length': _, ...headers } = response.headers;
     return HttpClientResponse.fromWeb(
       request,
       new Response(filled, { status: response.status, headers }),
@@ -265,10 +265,10 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const paths = yield* Path.Path.pipe(Effect.provide(Path.layer));
   return OpenCode2Client.of({
-    connect: Effect.fn("OpenCode2Client.connect")(function ({ baseUrl, password }) {
+    connect: Effect.fn('OpenCode2Client.connect')(function ({ baseUrl, password }) {
       const authenticated = HttpClient.mapRequest(
         httpClient,
-        HttpClientRequest.setHeader("Authorization", basicAuthorization(password)),
+        HttpClientRequest.setHeader('Authorization', basicAuthorization(password)),
       );
       return OpenCode.make({ baseUrl }).pipe(
         Effect.provideService(HttpClient.HttpClient, fillCompactionRecents(authenticated)),
@@ -281,10 +281,10 @@ export const make = Effect.gen(function* () {
                 HttpClient.mapRequest(authenticated, HttpClientRequest.prependUrl(baseUrl)),
               ),
             ),
-          shellJobs: Effect.fn("OpenCode2Client.shellJobs")(function (sessionID: string) {
+          shellJobs: Effect.fn('OpenCode2Client.shellJobs')(function (sessionID: string) {
             return authenticated
               .get(`${baseUrl}/api/experimental/job`, {
-                urlParams: { sessionID, kind: "shell", descendants: "true" },
+                urlParams: { sessionID, kind: 'shell', descendants: 'true' },
               })
               .pipe(
                 Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -294,7 +294,7 @@ export const make = Effect.gen(function* () {
           imageJobs: (sessionID: string) =>
             authenticated
               .get(`${baseUrl}/api/experimental/job`, {
-                urlParams: { sessionID, kind: "image" },
+                urlParams: { sessionID, kind: 'image' },
               })
               .pipe(
                 Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -310,30 +310,30 @@ export const make = Effect.gen(function* () {
                 ),
                 Effect.mapError((cause) => new OpenCode2ImageError({ cause })),
               ),
-          readImage: Effect.fn("OpenCode2Client.readImage")(
+          readImage: Effect.fn('OpenCode2Client.readImage')(
             function* (path: string, directory: string) {
               const mime = imagePreviewMime(paths.extname(path));
               if (mime === undefined)
-                return yield* new OpenCode2ImageError({ cause: "Unsupported image format" });
+                return yield* new OpenCode2ImageError({ cause: 'Unsupported image format' });
               const relative = paths.relative(directory, path);
               // OpenCode confines reads to the requested location, including its own temp images.
               const outside =
-                relative === ".." ||
+                relative === '..' ||
                 relative.startsWith(`..${paths.sep}`) ||
                 paths.isAbsolute(relative);
               const location = outside ? paths.dirname(path) : directory;
               const file = outside ? paths.basename(path) : relative;
               const response = yield* authenticated
                 .get(`${baseUrl}/api/fs/read/${encodeURIComponent(file)}`, {
-                  urlParams: { "location[directory]": location },
+                  urlParams: { 'location[directory]': location },
                 })
                 .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
               const bytes = yield* response.arrayBuffer;
               if (bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
-                return yield* new OpenCode2ImageError({ cause: "Image exceeds preview limit" });
-              return { uri: `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`, mime };
+                return yield* new OpenCode2ImageError({ cause: 'Image exceeds preview limit' });
+              return { uri: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, mime };
             },
-            Effect.timeout("10 seconds"),
+            Effect.timeout('10 seconds'),
             Effect.mapError((cause) => new OpenCode2ImageError({ cause })),
           ),
           events: readEvents.pipe(
@@ -358,7 +358,7 @@ export const paginate = <Input extends { readonly cursor?: unknown }, Item, E, R
   list: (
     input: Input,
   ) => Effect.Effect<
-    { readonly data: ReadonlyArray<Item>; readonly cursor: { readonly next?: Input["cursor"] } },
+    { readonly data: ReadonlyArray<Item>; readonly cursor: { readonly next?: Input['cursor'] } },
     E,
     R
   >,

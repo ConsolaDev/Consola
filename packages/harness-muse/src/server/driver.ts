@@ -1,52 +1,52 @@
-import { type ServerProvider } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { MuseSettings } from "../settings.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { type ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { MuseSettings } from '../settings.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Ref from 'effect/Ref';
+import * as Semaphore from 'effect/Semaphore';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { makeMuseTextGeneration } from "./textGeneration.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import { makeMuseAdapterV2 } from "./adapter.ts";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import { checkMuseProviderStatus, makePendingMuseProvider } from "./status.ts";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import type { ProviderUsageLimitsReport } from "@consola/harness-core/server/snapshot";
-import { makeUsageLimits } from "@consola/harness-core/server/usageLimits";
-import { enrichMuseSnapshot, latestMuseVersion, museMaintenance } from "./maintenance.ts";
-import { makeMuseEnvironment } from "./sdk.ts";
-import { museUsageReader } from "./usage.ts";
-import type * as MuseUsageHome from "./MuseUsageHome.ts";
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { makeMuseTextGeneration } from './textGeneration.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { makeMuseAdapterV2 } from './adapter.ts';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import { checkMuseProviderStatus, makePendingMuseProvider } from './status.ts';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import type { ProviderUsageLimitsReport } from '@consola/harness-core/server/snapshot';
+import { makeUsageLimits } from '@consola/harness-core/server/usageLimits';
+import { enrichMuseSnapshot, latestMuseVersion, museMaintenance } from './maintenance.ts';
+import { makeMuseEnvironment } from './sdk.ts';
+import { museUsageReader } from './usage.ts';
+import type * as MuseUsageHome from './MuseUsageHome.ts';
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+} from '@consola/harness-core/server/driver';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
   makeCachedProviderMaintenanceResolution,
   resolveProviderMaintenanceCapabilitiesEffect,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
+} from '@consola/harness-core/server/snapshotSettings';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
 
-const DRIVER_KIND = ProviderDriverKind.make("muse");
+const DRIVER_KIND = ProviderDriverKind.make('muse');
 const decodeMuseSettings = Schema.decodeSync(MuseSettings);
 
 export type MuseDriverEnv =
@@ -66,11 +66,11 @@ export const MuseDriver: ProviderDriver<
   Path.Path | MuseUsageHome.MuseUsageHome
 > = {
   driverKind: DRIVER_KIND,
-  metadata: { displayName: "Muse Code", supportsMultipleInstances: true },
+  metadata: { displayName: 'Muse Code', supportsMultipleInstances: true },
   usage: museUsageReader,
   configSchema: MuseSettings,
   defaultConfig: () => decodeMuseSettings({}),
-  create: Effect.fn("MuseDriver.create")(function* ({
+  create: Effect.fn('MuseDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -114,19 +114,20 @@ export const MuseDriver: ProviderDriver<
     const usagePermit = yield* Semaphore.make(1);
     const withLatestUsage = (provider: ServerProvider) =>
       Ref.get(latestUsage).pipe(
-        Effect.map((report): ServerProvider =>
-          report
-            ? {
-                ...provider,
-                ...(report.authLabel
-                  ? { auth: { ...provider.auth, label: report.authLabel } }
-                  : {}),
-                usageLimits: makeUsageLimits({
-                  checkedAt: report.checkedAt,
-                  windows: report.windows,
-                }),
-              }
-            : provider,
+        Effect.map(
+          (report): ServerProvider =>
+            report
+              ? {
+                  ...provider,
+                  ...(report.authLabel
+                    ? { auth: { ...provider.auth, label: report.authLabel } }
+                    : {}),
+                  usageLimits: makeUsageLimits({
+                    checkedAt: report.checkedAt,
+                    windows: report.windows,
+                  }),
+                }
+              : provider,
         ),
       );
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
@@ -134,14 +135,14 @@ export const MuseDriver: ProviderDriver<
       resolveProviderMaintenanceCapabilitiesEffect(museMaintenance, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnvironment,
-        npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
+        npmCacheDir: path.join(host.paths.providerStatusCacheDir, 'npm'),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
       ),
     );
-    const resolveMaintenance = Effect.fn("MuseDriver.resolveMaintenance")(function* (options?: {
+    const resolveMaintenance = Effect.fn('MuseDriver.resolveMaintenance')(function* (options?: {
       readonly fresh?: boolean;
     }) {
       const capabilities = yield* resolveInstallation(options);
@@ -199,7 +200,7 @@ export const MuseDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Muse Code snapshot.",
+            detail: 'Failed to build Muse Code snapshot.',
             cause,
           }),
       ),

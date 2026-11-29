@@ -1,50 +1,47 @@
-import {
-  ProviderSetupError,
-  type ServerProviderModel,
-} from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { CursorSettings } from "../settings.ts";
-import type { SDKModel } from "@cursor/sdk";
-import * as Effect from "effect/Effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import { cursorRateModel } from "./accountUsage.ts";
-import { readCursorUsageLimits } from "./usageLimits.ts";
+import { ProviderSetupError, type ServerProviderModel } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { CursorSettings } from '../settings.ts';
+import type { SDKModel } from '@cursor/sdk';
+import * as Effect from 'effect/Effect';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import { cursorRateModel } from './accountUsage.ts';
+import { readCursorUsageLimits } from './usageLimits.ts';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeCursorTextGeneration } from "./textGeneration.ts";
-import { makeCursorAdapterV2, type CursorAdapterV2DriverEnv } from "./adapter.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import { buildInitialCursorProviderSnapshot, checkCursorProviderStatus } from "./status.ts";
-import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { makeCursorTextGeneration } from './textGeneration.ts';
+import { makeCursorAdapterV2, type CursorAdapterV2DriverEnv } from './adapter.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { buildInitialCursorProviderSnapshot, checkCursorProviderStatus } from './status.ts';
+import * as CursorSdkCatalog from './CursorSdkCatalog.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/driver';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
-import { probeCursorSkills } from "./skills.ts";
-import { makeCursorAuth } from "./auth.ts";
-import * as CursorCredentialStore from "./credentialStore.ts";
-import * as CursorAgentSdk from "./CursorAgentSdk.ts";
-import * as CursorSdk from "./CursorSdk.ts";
-import * as CursorUsageAccounts from "./CursorUsageAccounts.ts";
+} from '@consola/harness-core/server/snapshotSettings';
+import { probeCursorSkills } from './skills.ts';
+import { makeCursorAuth } from './auth.ts';
+import * as CursorCredentialStore from './credentialStore.ts';
+import * as CursorAgentSdk from './CursorAgentSdk.ts';
+import * as CursorSdk from './CursorSdk.ts';
+import * as CursorUsageAccounts from './CursorUsageAccounts.ts';
 
 const decodeCursorSettings = Schema.decodeSync(CursorSettings);
 const isSdkRunnerError = Schema.is(CursorAgentSdk.CursorAgentSdkRunnerError);
 
-const DRIVER_KIND = ProviderDriverKind.make("cursor");
+const DRIVER_KIND = ProviderDriverKind.make('cursor');
 const MAINTENANCE_CAPABILITIES = makeManualOnlyProviderMaintenanceCapabilities({
   provider: DRIVER_KIND,
   packageName: null,
@@ -66,14 +63,14 @@ export const CursorDriver: ProviderDriver<
 > = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Cursor",
+    displayName: 'Cursor',
     supportsMultipleInstances: true,
   },
   configSchema: CursorSettings,
   defaultConfig: (): CursorSettings => decodeCursorSettings({}),
   usage: {
-    kind: "scan",
-    provider: "cursor",
+    kind: 'scan',
+    provider: 'cursor',
     rateModel: cursorRateModel,
     scan: ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh }) =>
       CursorUsageAccounts.CursorUsageAccounts.pipe(
@@ -87,7 +84,7 @@ export const CursorDriver: ProviderDriver<
         ),
       ),
   },
-  create: Effect.fn("CursorDriver.create")(function* ({
+  create: Effect.fn('CursorDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -108,7 +105,7 @@ export const CursorDriver: ProviderDriver<
     const stampIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
-      displayName: displayName ?? "Cursor",
+      displayName: displayName ?? 'Cursor',
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
@@ -117,9 +114,9 @@ export const CursorDriver: ProviderDriver<
       instanceId,
       path.join(
         host.paths.stateDir,
-        "provider-auth",
+        'provider-auth',
         encodeURIComponent(instanceId),
-        "cursor.json",
+        'cursor.json',
       ),
     ).pipe(
       Effect.mapError(
@@ -127,14 +124,14 @@ export const CursorDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Could not open the Cursor credential store.",
+            detail: 'Could not open the Cursor credential store.',
             cause,
           }),
       ),
     );
     const auth = yield* makeCursorAuth({
       instanceId,
-      displayName: displayName ?? "Cursor",
+      displayName: displayName ?? 'Cursor',
       enabled,
       ...(processEnv.CURSOR_API_KEY ? { apiKey: processEnv.CURSOR_API_KEY } : {}),
       store: credentials.store,
@@ -142,13 +139,13 @@ export const CursorDriver: ProviderDriver<
       onChanged: (signedIn): Effect.Effect<void, ProviderSetupError> =>
         snapshot.refresh.pipe(
           Effect.flatMap((provider) =>
-            !signedIn || provider.auth.status === "authenticated"
+            !signedIn || provider.auth.status === 'authenticated'
               ? Effect.void
               : Effect.fail(
                   new ProviderSetupError({
                     instanceId,
-                    operation: "start",
-                    detail: provider.message ?? "Could not verify the Cursor sign-in. Try again.",
+                    operation: 'start',
+                    detail: provider.message ?? 'Could not verify the Cursor sign-in. Try again.',
                   }),
                 ),
           ),
@@ -194,7 +191,7 @@ export const CursorDriver: ProviderDriver<
             Effect.mapError((cause) =>
               isSdkRunnerError(cause)
                 ? cause
-                : new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "open", cause }),
+                : new CursorAgentSdk.CursorAgentSdkRunnerError({ method: 'open', cause }),
             ),
           ),
       }),
@@ -203,7 +200,7 @@ export const CursorDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Cursor orchestration adapter.",
+            detail: 'Failed to build Cursor orchestration adapter.',
             cause,
           }),
       ),
@@ -227,14 +224,14 @@ export const CursorDriver: ProviderDriver<
             ...processEnv,
             CURSOR_API_KEY: apiKey,
           },
-          auth.usesApiKey ? "api-key" : "browser",
+          auth.usesApiKey ? 'api-key' : 'browser',
         ).pipe(
           Effect.filterOrElse(
             (snapshot) =>
               !(
                 effectiveConfig.enabled &&
                 snapshot.installed &&
-                snapshot.auth.status === "authenticated"
+                snapshot.auth.status === 'authenticated'
               ),
             (snapshot) =>
               readCursorUsageLimits(effectiveConfig, {
@@ -299,7 +296,7 @@ export const CursorDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Cursor snapshot.",
+            detail: 'Failed to build Cursor snapshot.',
             cause,
           }),
       ),

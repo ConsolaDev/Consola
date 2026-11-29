@@ -1,24 +1,24 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeChildProcess from "node:child_process";
-import * as NodeReadline from "node:readline";
+import * as NodeChildProcess from 'node:child_process';
+import * as NodeReadline from 'node:readline';
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Scope from "effect/Scope";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { describe, expect, it } from '@effect/vitest';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Scope from 'effect/Scope';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import * as OpenCodeServerLedger from './OpenCodeServerLedger.ts';
 
-const SERVE_ARGS = ["serve", "--hostname=127.0.0.1", "--port=4096"];
+const SERVE_ARGS = ['serve', '--hostname=127.0.0.1', '--port=4096'];
 
 const groupExists = (pgid: number) => {
   try {
@@ -33,9 +33,9 @@ const groupExists = (pgid: number) => {
 const killGroup = (pgid: number) =>
   Effect.sync(() => {
     try {
-      process.kill(-pgid, "SIGKILL");
+      process.kill(-pgid, 'SIGKILL');
     } catch (cause) {
-      if (!(cause instanceof Error && "code" in cause && cause.code === "ESRCH")) throw cause;
+      if (!(cause instanceof Error && 'code' in cause && cause.code === 'ESRCH')) throw cause;
     }
   });
 
@@ -48,18 +48,18 @@ const groupLeaderGuard = `pgid="$(ps -o pgid= -p $$ 2>&1 | tr -d ' ')"; [ "$pgid
 // Yields the group, or a description of why this shell cannot be used as one.
 const spawnGroupLeader = (args: ReadonlyArray<string>, script: string) =>
   Effect.gen(function* () {
-    const child = NodeChildProcess.spawn("/bin/sh", ["-c", groupLeaderGuard + script, ...args], {
+    const child = NodeChildProcess.spawn('/bin/sh', ['-c', groupLeaderGuard + script, ...args], {
       detached: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
     const pid = child.pid;
-    if (pid === undefined) return yield* Effect.die("spawn failed");
+    if (pid === undefined) return yield* Effect.die('spawn failed');
     const grouped = yield* Deferred.make<true | string>();
     const exited = yield* Deferred.make<NodeJS.Signals | null>();
-    child.once("exit", (_code, signal) => Deferred.doneUnsafe(exited, Effect.succeed(signal)));
+    child.once('exit', (_code, signal) => Deferred.doneUnsafe(exited, Effect.succeed(signal)));
     // "close" fires after stdout drains, so a guard line always lands first. It only fires before
     // "grouped" when the shell died without starting the script, such as from a signal.
-    child.once("close", (code, signal) =>
+    child.once('close', (code, signal) =>
       Deferred.doneUnsafe(
         grouped,
         Effect.succeed(
@@ -67,10 +67,10 @@ const spawnGroupLeader = (args: ReadonlyArray<string>, script: string) =>
         ),
       ),
     );
-    NodeReadline.createInterface({ input: child.stdout }).on("line", (line) => {
-      if (line === "grouped") Deferred.doneUnsafe(grouped, Effect.succeed(true));
-      if (line.startsWith("ungrouped:")) {
-        const output = line.slice("ungrouped:".length);
+    NodeReadline.createInterface({ input: child.stdout }).on('line', (line) => {
+      if (line === 'grouped') Deferred.doneUnsafe(grouped, Effect.succeed(true));
+      if (line.startsWith('ungrouped:')) {
+        const output = line.slice('ungrouped:'.length);
         Deferred.doneUnsafe(
           grouped,
           Effect.succeed(`\`ps -o pgid= -p ${pid}\` printed ${JSON.stringify(output)}`),
@@ -85,13 +85,13 @@ const spawnGroupLeader = (args: ReadonlyArray<string>, script: string) =>
 // mean the guard itself is broken (for example a missing or BusyBox `ps`).
 const GROUP_LEADER_ATTEMPTS = 5;
 
-const spawnGroup = (args: ReadonlyArray<string>, script = "sleep 600 & wait") =>
+const spawnGroup = (args: ReadonlyArray<string>, script = 'sleep 600 & wait') =>
   Effect.acquireRelease(
     Effect.gen(function* () {
-      let failure = "";
+      let failure = '';
       for (let attempt = 0; attempt < GROUP_LEADER_ATTEMPTS; attempt++) {
         const group = yield* spawnGroupLeader(args, script);
-        if (typeof group !== "string") return group;
+        if (typeof group !== 'string') return group;
         failure = group;
       }
       return yield* Effect.die(
@@ -116,41 +116,41 @@ const recordFromDeadServer = (stateDir: string, server: { readonly pid: number }
 const hostPlatform = HostProcess.Platform.defaultValue();
 // procps accepts the same `ps` flags as macOS, so Linux also covers the macOS path.
 const observedPlatforms: ReadonlyArray<NodeJS.Platform> =
-  hostPlatform === "linux" ? ["linux", "darwin"] : hostPlatform === "darwin" ? ["darwin"] : [];
+  hostPlatform === 'linux' ? ['linux', 'darwin'] : hostPlatform === 'darwin' ? ['darwin'] : [];
 
-describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platform) => {
+describe.each(observedPlatforms)('OpenCodeServerLedger observing as %s', (platform) => {
   const provideHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(HostProcess.Platform, platform),
       Effect.provide(NodeServices.layer),
     );
 
-  it.live("stops an OpenCode server group left by a server that died", () =>
+  it.live('stops an OpenCode server group left by a server that died', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
       const orphan = yield* spawnGroup(SERVE_ARGS);
       yield* recordFromDeadServer(stateDir, orphan);
-      expect(yield* fs.readDirectory(path.join(stateDir, "opencode-servers"))).toHaveLength(1);
+      expect(yield* fs.readDirectory(path.join(stateDir, 'opencode-servers'))).toHaveLength(1);
 
       const restarted = yield* OpenCodeServerLedger.make({ stateDir });
       yield* restarted.reapOrphans;
 
-      expect(yield* orphan.exited).toBe("SIGTERM");
+      expect(yield* orphan.exited).toBe('SIGTERM');
       expect(groupExists(orphan.pid)).toBe(false);
-      expect(yield* fs.readDirectory(path.join(stateDir, "opencode-servers"))).toEqual([]);
+      expect(yield* fs.readDirectory(path.join(stateDir, 'opencode-servers'))).toEqual([]);
     }).pipe(provideHost),
   );
 
-  it.live("records a group whose spawned wrapper already exited", () =>
+  it.live('records a group whose spawned wrapper already exited', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
-      const gate = path.join(stateDir, "gate");
-      const ready = path.join(stateDir, "ready");
-      NodeChildProcess.execFileSync("mkfifo", [gate, ready]);
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
+      const gate = path.join(stateDir, 'gate');
+      const ready = path.join(stateDir, 'ready');
+      NodeChildProcess.execFileSync('mkfifo', [gate, ready]);
       // The wrapper's child is recorded before it execs and stopped after.
       const wrapper = yield* spawnGroup(
         SERVE_ARGS,
@@ -160,26 +160,26 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
       expect(groupExists(wrapper.pid)).toBe(true);
 
       yield* recordFromDeadServer(stateDir, wrapper);
-      expect(yield* fs.readDirectory(path.join(stateDir, "opencode-servers"))).toHaveLength(1);
-      yield* fs.writeFileString(gate, "\n");
+      expect(yield* fs.readDirectory(path.join(stateDir, 'opencode-servers'))).toHaveLength(1);
+      yield* fs.writeFileString(gate, '\n');
       yield* fs.readFileString(ready);
 
       const restarted = yield* OpenCodeServerLedger.make({ stateDir });
       yield* restarted.reapOrphans;
 
       expect(groupExists(wrapper.pid)).toBe(false);
-      expect(yield* fs.readDirectory(path.join(stateDir, "opencode-servers"))).toEqual([]);
+      expect(yield* fs.readDirectory(path.join(stateDir, 'opencode-servers'))).toEqual([]);
     }).pipe(provideHost),
   );
 
-  it.live("stops a group recorded by an older server without serve arguments", () =>
+  it.live('stops a group recorded by an older server without serve arguments', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
       const orphan = yield* spawnGroup(SERVE_ARGS);
       yield* recordFromDeadServer(stateDir, orphan);
-      const entryPath = path.join(stateDir, "opencode-servers", `${orphan.pid}.json`);
+      const entryPath = path.join(stateDir, 'opencode-servers', `${orphan.pid}.json`);
       const { args: _args, ...legacy } = JSON.parse(yield* fs.readFileString(entryPath));
       yield* fs.writeFileString(entryPath, JSON.stringify(legacy));
 
@@ -190,11 +190,11 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
     }).pipe(provideHost),
   );
 
-  it.live("stops a group whose wrapper appends its own options", () =>
+  it.live('stops a group whose wrapper appends its own options', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
-      const orphan = yield* spawnGroup([...SERVE_ARGS, "--log-level=ERROR"]);
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
+      const orphan = yield* spawnGroup([...SERVE_ARGS, '--log-level=ERROR']);
       yield* recordFromDeadServer(stateDir, orphan);
 
       const restarted = yield* OpenCodeServerLedger.make({ stateDir });
@@ -204,14 +204,14 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
     }).pipe(provideHost),
   );
 
-  it.live("leaves a recycled pid alone when its start time does not match", () =>
+  it.live('leaves a recycled pid alone when its start time does not match', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
       const unrelated = yield* spawnGroup(SERVE_ARGS);
       yield* recordFromDeadServer(stateDir, unrelated);
-      const entryPath = path.join(stateDir, "opencode-servers", `${unrelated.pid}.json`);
+      const entryPath = path.join(stateDir, 'opencode-servers', `${unrelated.pid}.json`);
       const entry = yield* fs.readFileString(entryPath);
       yield* fs.writeFileString(entryPath, entry.replace(/"startTime":"[^"]+"/, '"startTime":"1"'));
 
@@ -223,16 +223,16 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
     }).pipe(provideHost),
   );
 
-  it.live("leaves a serve process on another port alone", () =>
+  it.live('leaves a serve process on another port alone', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
       const unrelated = yield* spawnGroup(SERVE_ARGS);
       yield* recordFromDeadServer(stateDir, unrelated);
-      const entryPath = path.join(stateDir, "opencode-servers", `${unrelated.pid}.json`);
+      const entryPath = path.join(stateDir, 'opencode-servers', `${unrelated.pid}.json`);
       const entry = yield* fs.readFileString(entryPath);
-      yield* fs.writeFileString(entryPath, entry.replaceAll("--port=4096", "--port=4097"));
+      yield* fs.writeFileString(entryPath, entry.replaceAll('--port=4096', '--port=4097'));
 
       const restarted = yield* OpenCodeServerLedger.make({ stateDir });
       yield* restarted.reapOrphans;
@@ -242,11 +242,11 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
     }).pipe(provideHost),
   );
 
-  it.live("leaves the servers of a running Consola server alone", () =>
+  it.live('leaves the servers of a running Consola server alone', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-ledger-" });
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-ledger-' });
       const running = yield* OpenCodeServerLedger.make({ stateDir });
       const server = yield* spawnGroup(SERVE_ARGS);
       const forget = yield* running.track({ pid: server.pid, port: 4096, args: SERVE_ARGS });
@@ -256,19 +256,19 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
       expect(groupExists(server.pid)).toBe(true);
 
       yield* forget;
-      expect(yield* fs.readDirectory(path.join(stateDir, "opencode-servers"))).toEqual([]);
+      expect(yield* fs.readDirectory(path.join(stateDir, 'opencode-servers'))).toEqual([]);
     }).pipe(provideHost),
   );
 });
 
-describe.skipIf(observedPlatforms.length === 0)("OpenCode server startup", () => {
-  it.live("stops the group when interrupted while the server is being recorded", () =>
+describe.skipIf(observedPlatforms.length === 0)('OpenCode server startup', () => {
+  it.live('stops the group when interrupted while the server is being recorded', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-startup-" });
-      const binaryPath = path.join(tempDir, "opencode");
-      yield* fs.writeFileString(binaryPath, "#!/bin/sh\nsleep 600 &\nexit 0\n");
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-startup-' });
+      const binaryPath = path.join(tempDir, 'opencode');
+      yield* fs.writeFileString(binaryPath, '#!/bin/sh\nsleep 600 &\nexit 0\n');
       yield* fs.chmod(binaryPath, 0o755);
 
       const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
@@ -322,25 +322,25 @@ describe.skipIf(observedPlatforms.length === 0)("OpenCode server startup", () =>
 
   // Runs on the test clock, which never advances here: a teardown that sleeps
   // out its grace instead of watching the group would never finish.
-  it.effect("stops a running server as soon as its group exits", () =>
+  it.effect('stops a running server as soon as its group exits', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-stop-" });
-      const binaryPath = path.join(tempDir, "opencode");
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-stop-' });
+      const binaryPath = path.join(tempDir, 'opencode');
       // The background child shares the leader's group. The leader reaps it before exiting, so no
       // zombie keeps the group alive under an init that does not reap. The trap is set after the
       // fork: a child forked with the trap already set can swallow the signal before it execs.
       yield* fs.writeFileString(
         binaryPath,
         [
-          "#!/bin/sh",
-          "sleep 600 &",
+          '#!/bin/sh',
+          'sleep 600 &',
           "trap 'wait; exit 0' TERM",
           'echo "opencode server listening on http://127.0.0.1:4096"',
-          "wait",
-          "",
-        ].join("\n"),
+          'wait',
+          '',
+        ].join('\n'),
       );
       yield* fs.chmod(binaryPath, 0o755);
 
@@ -363,7 +363,7 @@ describe.skipIf(observedPlatforms.length === 0)("OpenCode server startup", () =>
             binaryPath,
             directory: tempDir,
             port: 4096,
-            verify: () => Effect.succeed("1.0.0"),
+            verify: () => Effect.succeed('1.0.0'),
           }),
         ),
         Effect.provideService(Scope.Scope, serverScope),

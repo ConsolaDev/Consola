@@ -1,7 +1,7 @@
-import { CustomModelSetting, makeProviderSettingsSchema } from "@consola/harness-core";
-import { TrimmedString } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import { CustomModelSetting, makeProviderSettingsSchema } from '@consola/harness-core';
+import { TrimmedString } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const CursorSettings = makeProviderSettingsSchema(
   {

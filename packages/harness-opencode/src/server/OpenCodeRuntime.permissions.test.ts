@@ -1,15 +1,15 @@
-import * as NodeAssert from "node:assert/strict";
+import * as NodeAssert from 'node:assert/strict';
 
-import { describe, it } from "vite-plus/test";
+import { describe, it } from 'vite-plus/test';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 
-describe("toOpenCodePermissionReply", () => {
+describe('toOpenCodePermissionReply', () => {
   it.each([
-    ["accept", "once"],
-    ["acceptForSession", "always"],
-    ["decline", "reject"],
-  ] as const)("maps %s to %s", (decision, reply) => {
+    ['accept', 'once'],
+    ['acceptForSession', 'always'],
+    ['decline', 'reject'],
+  ] as const)('maps %s to %s', (decision, reply) => {
     NodeAssert.equal(OpenCodeRuntime.toOpenCodePermissionReply(decision), reply);
   });
 });

@@ -1,53 +1,53 @@
 // User-wide ~/.pi/agent state makes continuation identity use default instance grouping.
-import { type ServerProvider } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { PiSettings } from "../settings.ts";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { type ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { PiSettings } from '../settings.ts';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { piUsageReader } from "./usage.ts";
-import { makePiTextGeneration } from "./textGeneration.ts";
-import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { piUsageReader } from './usage.ts';
+import { makePiTextGeneration } from './textGeneration.ts';
+import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from './adapter.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialPiProviderSnapshot,
   checkPiProviderStatus,
   discoverPiCommandsForCwd,
   enrichPiSnapshot,
-} from "./status.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
+} from './status.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import type { ServerProviderDraft } from "@consola/harness-core/server/snapshotProbe";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
+} from '@consola/harness-core/server/driver';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
+} from '@consola/harness-core/server/snapshotSettings';
 
 const decodePiSettings = Schema.decodeSync(PiSettings);
 
-const DRIVER_KIND = ProviderDriverKind.make("pi");
+const DRIVER_KIND = ProviderDriverKind.make('pi');
 const UPDATE = makePackageManagedProviderMaintenanceResolver({
   provider: DRIVER_KIND,
-  npmPackageName: "@earendil-works/pi-coding-agent",
-  mise: { tool: "pi" },
-  nativeUpdate: { args: ["update", "--self"] },
+  npmPackageName: '@earendil-works/pi-coding-agent',
+  mise: { tool: 'pi' },
+  nativeUpdate: { args: ['update', '--self'] },
 });
 
 export type PiDriverEnv =
@@ -61,7 +61,7 @@ export type PiDriverEnv =
 
 const withInstanceIdentity =
   (input: {
-    readonly instanceId: ProviderInstance["instanceId"];
+    readonly instanceId: ProviderInstance['instanceId'];
     readonly displayName: string | undefined;
     readonly accentColor: string | undefined;
     readonly continuationGroupKey: string;
@@ -78,13 +78,13 @@ const withInstanceIdentity =
 export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Pi",
+    displayName: 'Pi',
     supportsMultipleInstances: true,
   },
   usage: piUsageReader,
   configSchema: PiSettings,
   defaultConfig: (): PiSettings => decodePiSettings({}),
-  create: Effect.fn("PiDriver.create")(function* ({
+  create: Effect.fn('PiDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -99,7 +99,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const host = yield* ProviderHost.ProviderHost;
     // Pi runs extensions' session_start in its cwd; the server's cwd is $HOME on packaged desktop.
-    const probeCwd = pathService.join(host.paths.providerStatusCacheDir, "pi-status-probe");
+    const probeCwd = pathService.join(host.paths.providerStatusCacheDir, 'pi-status-probe');
     const processEnv = yield* mergeProviderInstanceEnvironment(environment);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
@@ -116,7 +116,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
-        npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, "npm"),
+        npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, 'npm'),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -137,7 +137,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Pi orchestration adapter.",
+            detail: 'Failed to build Pi orchestration adapter.',
             cause,
           }),
       ),
@@ -187,7 +187,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Pi snapshot.",
+            detail: 'Failed to build Pi snapshot.',
             cause,
           }),
       ),
@@ -213,7 +213,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
                     new ProviderDriverError({
                       driver: DRIVER_KIND,
                       instanceId,
-                      detail: "Failed to discover Pi workspace commands.",
+                      detail: 'Failed to discover Pi workspace commands.',
                       cause,
                     }),
                 ),

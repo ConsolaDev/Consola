@@ -1,13 +1,13 @@
-import type { SDKModel } from "@cursor/sdk";
-import { describe, expect, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Schema from "effect/Schema";
-import * as TestClock from "effect/testing/TestClock";
-import type { CursorSettings } from "../settings.ts";
-import { CursorSettings as CursorSettingsSchema } from "../settings.ts";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import { COMPACT_SLASH_COMMAND } from "@consola/harness-core/server/snapshotProbe";
+import type { SDKModel } from '@cursor/sdk';
+import { describe, expect, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Schema from 'effect/Schema';
+import * as TestClock from 'effect/testing/TestClock';
+import type { CursorSettings } from '../settings.ts';
+import { CursorSettings as CursorSettingsSchema } from '../settings.ts';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import { COMPACT_SLASH_COMMAND } from '@consola/harness-core/server/snapshotProbe';
 
 import {
   buildCursorCapabilitiesFromSdkModel,
@@ -15,9 +15,9 @@ import {
   buildCursorProviderSnapshot,
   buildInitialCursorProviderSnapshot,
   checkCursorProviderStatus,
-} from "./status.ts";
-import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
-import { loadCursorSdk } from "./sdk.ts";
+} from './status.ts';
+import * as CursorSdkCatalog from './CursorSdkCatalog.ts';
+import { loadCursorSdk } from './sdk.ts';
 
 const { CursorSdkError } = loadCursorSdk();
 
@@ -31,7 +31,7 @@ function selectDescriptor(
   return {
     id,
     label,
-    type: "select" as const,
+    type: 'select' as const,
     options: [...options],
     ...(options.find((option) => option.isDefault)?.id
       ? { currentValue: options.find((option) => option.isDefault)?.id }
@@ -43,8 +43,8 @@ function booleanDescriptor(id: string, label: string, currentValue?: boolean) {
   return {
     id,
     label,
-    type: "boolean" as const,
-    ...(typeof currentValue === "boolean" ? { currentValue } : {}),
+    type: 'boolean' as const,
+    ...(typeof currentValue === 'boolean' ? { currentValue } : {}),
   };
 }
 
@@ -54,52 +54,52 @@ const baseCursorSettings: CursorSettings = decodeCursorSettings({
 });
 
 const sdkParameterizedModel = {
-  id: "claude-opus-4-8",
-  displayName: "Opus 4.8",
+  id: 'claude-opus-4-8',
+  displayName: 'Opus 4.8',
   parameters: [
     {
-      id: "thinking",
-      displayName: "Thinking",
-      values: [{ value: "false" }, { value: "true" }],
+      id: 'thinking',
+      displayName: 'Thinking',
+      values: [{ value: 'false' }, { value: 'true' }],
     },
     {
-      id: "context",
-      displayName: "Context",
+      id: 'context',
+      displayName: 'Context',
       values: [
-        { value: "300k", displayName: "300K" },
-        { value: "1m", displayName: "1M" },
+        { value: '300k', displayName: '300K' },
+        { value: '1m', displayName: '1M' },
       ],
     },
     {
-      id: "effort",
-      displayName: "Effort",
+      id: 'effort',
+      displayName: 'Effort',
       values: [
-        { value: "low", displayName: "Low" },
-        { value: "high", displayName: "High" },
+        { value: 'low', displayName: 'Low' },
+        { value: 'high', displayName: 'High' },
       ],
     },
     {
-      id: "fast",
-      displayName: "Fast",
-      values: [{ value: "false" }, { value: "true", displayName: "Fast" }],
+      id: 'fast',
+      displayName: 'Fast',
+      values: [{ value: 'false' }, { value: 'true', displayName: 'Fast' }],
     },
   ],
   variants: [
     {
-      displayName: "Opus 4.8",
+      displayName: 'Opus 4.8',
       isDefault: true,
       params: [
-        { id: "thinking", value: "true" },
-        { id: "context", value: "1m" },
-        { id: "effort", value: "high" },
-        { id: "fast", value: "false" },
+        { id: 'thinking', value: 'true' },
+        { id: 'context', value: '1m' },
+        { id: 'effort', value: 'high' },
+        { id: 'fast', value: 'false' },
       ],
     },
   ],
 } satisfies SDKModel;
 
-describe("buildInitialCursorProviderSnapshot", () => {
-  it.effect.each([true, false])("advertises manual compaction only when enabled (%s)", (enabled) =>
+describe('buildInitialCursorProviderSnapshot', () => {
+  it.effect.each([true, false])('advertises manual compaction only when enabled (%s)', (enabled) =>
     Effect.gen(function* () {
       const provider = yield* buildInitialCursorProviderSnapshot({
         ...baseCursorSettings,
@@ -111,22 +111,22 @@ describe("buildInitialCursorProviderSnapshot", () => {
   );
 });
 
-describe("buildCursorProviderSnapshot", () => {
-  it("downgrades ready status to warning when SDK model discovery returns no models", () => {
+describe('buildCursorProviderSnapshot', () => {
+  it('downgrades ready status to warning when SDK model discovery returns no models', () => {
     expect(
       buildCursorProviderSnapshot({
-        checkedAt: "2026-01-01T00:00:00.000Z",
+        checkedAt: '2026-01-01T00:00:00.000Z',
         cursorSettings: baseCursorSettings,
         parsed: {
           version: null,
-          status: "ready",
-          auth: { status: "authenticated", type: "api-key", label: "Cursor API key" },
+          status: 'ready',
+          auth: { status: 'authenticated', type: 'api-key', label: 'Cursor API key' },
         },
-        discoveryWarning: "Cursor SDK model discovery returned no built-in models.",
+        discoveryWarning: 'Cursor SDK model discovery returned no built-in models.',
       }),
     ).toMatchObject({
-      status: "warning",
-      message: "Cursor SDK model discovery returned no built-in models.",
+      status: 'warning',
+      message: 'Cursor SDK model discovery returned no built-in models.',
       models: [],
       slashCommands: [COMPACT_SLASH_COMMAND],
       supportsConversationRollback: true,
@@ -134,50 +134,50 @@ describe("buildCursorProviderSnapshot", () => {
   });
 });
 
-describe("Cursor SDK model discovery", () => {
-  it("maps native SDK parameter ids and default variant values to model capabilities", () => {
+describe('Cursor SDK model discovery', () => {
+  it('maps native SDK parameter ids and default variant values to model capabilities', () => {
     expect(buildCursorCapabilitiesFromSdkModel(sdkParameterizedModel)).toEqual(
       createModelCapabilities({
         optionDescriptors: [
-          selectDescriptor("effort", "Effort", [
-            { id: "low", label: "Low" },
-            { id: "high", label: "High", isDefault: true },
+          selectDescriptor('effort', 'Effort', [
+            { id: 'low', label: 'Low' },
+            { id: 'high', label: 'High', isDefault: true },
           ]),
-          selectDescriptor("contextWindow", "Context", [
-            { id: "300k", label: "300K" },
-            { id: "1m", label: "1M", isDefault: true },
+          selectDescriptor('contextWindow', 'Context', [
+            { id: '300k', label: '300K' },
+            { id: '1m', label: '1M', isDefault: true },
           ]),
-          booleanDescriptor("fastMode", "Fast", false),
-          booleanDescriptor("thinking", "Thinking", true),
+          booleanDescriptor('fastMode', 'Fast', false),
+          booleanDescriptor('thinking', 'Thinking', true),
         ],
       }),
     );
   });
 
-  it("keeps catalog aliases and filters invalid and duplicate SDK model entries", () => {
+  it('keeps catalog aliases and filters invalid and duplicate SDK model entries', () => {
     const composer = {
-      id: "composer-2",
-      displayName: "Composer 2",
-      aliases: [" composer-latest ", "", "composer"],
+      id: 'composer-2',
+      displayName: 'Composer 2',
+      aliases: [' composer-latest ', '', 'composer'],
     } satisfies SDKModel;
     expect(
       buildCursorDiscoveredModelsFromSdk([
         sdkParameterizedModel,
-        { ...sdkParameterizedModel, displayName: "Duplicate" },
-        { id: "", displayName: "Invalid" },
+        { ...sdkParameterizedModel, displayName: 'Duplicate' },
+        { id: '', displayName: 'Invalid' },
         composer,
       ]),
     ).toStrictEqual([
       {
-        slug: "claude-opus-4-8",
-        name: "Opus 4.8",
+        slug: 'claude-opus-4-8',
+        name: 'Opus 4.8',
         isCustom: false,
         capabilities: buildCursorCapabilitiesFromSdkModel(sdkParameterizedModel),
       },
       {
-        slug: "composer-2",
-        name: "Composer 2",
-        aliases: ["composer-latest", "composer"],
+        slug: 'composer-2',
+        name: 'Composer 2',
+        aliases: ['composer-latest', 'composer'],
         isCustom: false,
         capabilities: buildCursorCapabilitiesFromSdkModel(composer),
       },
@@ -185,24 +185,24 @@ describe("Cursor SDK model discovery", () => {
   });
 });
 
-describe("checkCursorProviderStatus", () => {
-  it.effect("uses the SDK catalog when CURSOR_API_KEY is configured", () =>
+describe('checkCursorProviderStatus', () => {
+  it.effect('uses the SDK catalog when CURSOR_API_KEY is configured', () =>
     Effect.gen(function* () {
       const provider = yield* checkCursorProviderStatus(
         {
           ...baseCursorSettings,
-          customModels: ["internal/cursor-model"],
+          customModels: ['internal/cursor-model'],
         },
-        { CURSOR_API_KEY: "test-cursor-key" },
+        { CURSOR_API_KEY: 'test-cursor-key' },
       ).pipe(
         Effect.provide(
           CursorSdkCatalog.layerTest((apiKey) => {
-            expect(apiKey).toBe("test-cursor-key");
+            expect(apiKey).toBe('test-cursor-key');
             return Effect.succeed({
               user: {
-                apiKeyName: "test-key",
-                userEmail: "cursor@example.com",
-                createdAt: "2026-01-01T00:00:00.000Z",
+                apiKeyName: 'test-key',
+                userEmail: 'cursor@example.com',
+                createdAt: '2026-01-01T00:00:00.000Z',
               },
               models: [sdkParameterizedModel],
             });
@@ -211,36 +211,36 @@ describe("checkCursorProviderStatus", () => {
       );
 
       expect(provider).toMatchObject({
-        status: "ready",
+        status: 'ready',
         slashCommands: [COMPACT_SLASH_COMMAND],
         auth: {
-          status: "authenticated",
-          type: "api-key",
-          label: "Cursor API key (test-key)",
-          email: "cursor@example.com",
+          status: 'authenticated',
+          type: 'api-key',
+          label: 'Cursor API key (test-key)',
+          email: 'cursor@example.com',
         },
         models: [
-          { slug: "claude-opus-4-8", isCustom: false },
-          { slug: "internal/cursor-model", isCustom: true },
+          { slug: 'claude-opus-4-8', isCustom: false },
+          { slug: 'internal/cursor-model', isCustom: true },
         ],
       });
     }),
   );
 
-  it.effect("allows slow SDK discovery with a configured readiness timeout", () =>
+  it.effect('allows slow SDK discovery with a configured readiness timeout', () =>
     Effect.gen(function* () {
       const fiber = yield* checkCursorProviderStatus(baseCursorSettings, {
-        CURSOR_API_KEY: "test-key",
-        CONSOLA_CURSOR_PROBE_TIMEOUT_MS: "30000",
+        CURSOR_API_KEY: 'test-key',
+        CONSOLA_CURSOR_PROBE_TIMEOUT_MS: '30000',
       }).pipe(
         Effect.provide(
           CursorSdkCatalog.layerTest(() =>
-            Effect.sleep("20 seconds").pipe(
+            Effect.sleep('20 seconds').pipe(
               Effect.as({
                 user: {
-                  apiKeyName: "test",
-                  userEmail: "cursor@example.com",
-                  createdAt: "2026-01-01",
+                  apiKeyName: 'test',
+                  userEmail: 'cursor@example.com',
+                  createdAt: '2026-01-01',
                 },
                 models: [sdkParameterizedModel],
               }),
@@ -249,22 +249,22 @@ describe("checkCursorProviderStatus", () => {
         ),
         Effect.forkChild,
       );
-      yield* TestClock.adjust("20 seconds");
-      expect((yield* Fiber.join(fiber)).status).toBe("ready");
+      yield* TestClock.adjust('20 seconds');
+      expect((yield* Fiber.join(fiber)).status).toBe('ready');
     }),
   );
 
-  it.effect("surfaces SDK authentication failures", () =>
+  it.effect('surfaces SDK authentication failures', () =>
     Effect.gen(function* () {
       const provider = yield* checkCursorProviderStatus(baseCursorSettings, {
-        CURSOR_API_KEY: "invalid-test-key",
+        CURSOR_API_KEY: 'invalid-test-key',
       }).pipe(
         Effect.provide(
           CursorSdkCatalog.layerTest(() =>
             Effect.fail(
               new CursorSdkCatalog.CursorSdkCatalogError({
                 authenticationFailure: true,
-                cause: new Error("unauthorized"),
+                cause: new Error('unauthorized'),
               }),
             ),
           ),
@@ -272,31 +272,31 @@ describe("checkCursorProviderStatus", () => {
       );
 
       expect(provider).toMatchObject({
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "Cursor SDK authentication failed. Check CURSOR_API_KEY.",
+        status: 'error',
+        auth: { status: 'unauthenticated' },
+        message: 'Cursor SDK authentication failed. Check CURSOR_API_KEY.',
       });
     }),
   );
 
   it.effect.each([
     {
-      authenticationType: "browser" as const,
+      authenticationType: 'browser' as const,
       message:
-        "Cursor needs a paid plan to run in Consola. Upgrade this account or sign in with a different one.",
+        'Cursor needs a paid plan to run in Consola. Upgrade this account or sign in with a different one.',
     },
     {
-      authenticationType: "api-key" as const,
+      authenticationType: 'api-key' as const,
       message:
-        "Cursor needs a paid plan to run in Consola. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.",
+        'Cursor needs a paid plan to run in Consola. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.',
     },
   ])(
-    "explains a rejected plan for $authenticationType authentication",
+    'explains a rejected plan for $authenticationType authentication',
     ({ authenticationType, message }) =>
       Effect.gen(function* () {
         const provider = yield* checkCursorProviderStatus(
           baseCursorSettings,
-          { CURSOR_API_KEY: "free-plan-key" },
+          { CURSOR_API_KEY: 'free-plan-key' },
           authenticationType,
         ).pipe(
           Effect.provide(
@@ -304,10 +304,10 @@ describe("checkCursorProviderStatus", () => {
               Effect.fail(
                 new CursorSdkCatalog.CursorSdkCatalogError({
                   authenticationFailure: false,
-                  code: "plan_required",
+                  code: 'plan_required',
                   cause: new CursorSdkError(
-                    "[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.",
-                    { code: "plan_required", status: 403 },
+                    '[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.',
+                    { code: 'plan_required', status: 403 },
                   ),
                 }),
               ),
@@ -316,8 +316,8 @@ describe("checkCursorProviderStatus", () => {
         );
 
         expect(provider).toMatchObject({
-          status: "error",
-          auth: { status: "unknown" },
+          status: 'error',
+          auth: { status: 'unknown' },
           message,
         });
       }),
@@ -325,73 +325,73 @@ describe("checkCursorProviderStatus", () => {
 
   it.effect.each([
     {
-      name: "keeps models when /v1/me is blocked",
-      meFailure: new CursorSdkError("[feature_unavailable] Not available for this team.", {
-        code: "feature_unavailable",
+      name: 'keeps models when /v1/me is blocked',
+      meFailure: new CursorSdkError('[feature_unavailable] Not available for this team.', {
+        code: 'feature_unavailable',
         status: 403,
       }),
       expected: {
-        status: "ready",
-        auth: { status: "authenticated", type: "api-key", label: "Cursor API key" },
-        models: [{ slug: "claude-opus-4-8", isCustom: false }],
+        status: 'ready',
+        auth: { status: 'authenticated', type: 'api-key', label: 'Cursor API key' },
+        models: [{ slug: 'claude-opus-4-8', isCustom: false }],
       },
     },
     {
-      name: "keeps models when /v1/me returns a 403 without a code",
-      meFailure: new CursorSdkError("[unknown] Forbidden", { code: "unknown", status: 403 }),
+      name: 'keeps models when /v1/me returns a 403 without a code',
+      meFailure: new CursorSdkError('[unknown] Forbidden', { code: 'unknown', status: 403 }),
       expected: {
-        status: "ready",
-        auth: { status: "authenticated", type: "api-key", label: "Cursor API key" },
-        models: [{ slug: "claude-opus-4-8", isCustom: false }],
+        status: 'ready',
+        auth: { status: 'authenticated', type: 'api-key', label: 'Cursor API key' },
+        models: [{ slug: 'claude-opus-4-8', isCustom: false }],
       },
     },
     {
-      name: "keeps the paid-plan message when /v1/me returns plan_required",
-      meFailure: new CursorSdkError("[plan_required] Not available for free users.", {
-        code: "plan_required",
+      name: 'keeps the paid-plan message when /v1/me returns plan_required',
+      meFailure: new CursorSdkError('[plan_required] Not available for free users.', {
+        code: 'plan_required',
         status: 403,
       }),
       expected: {
-        status: "error",
-        auth: { status: "unknown" },
+        status: 'error',
+        auth: { status: 'unknown' },
         message:
-          "Cursor needs a paid plan to run in Consola. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.",
+          'Cursor needs a paid plan to run in Consola. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.',
       },
     },
     {
-      name: "fails when /v1/me has a server error",
-      meFailure: new CursorSdkError("[unknown] Service unavailable", {
-        code: "unknown",
+      name: 'fails when /v1/me has a server error',
+      meFailure: new CursorSdkError('[unknown] Service unavailable', {
+        code: 'unknown',
         status: 503,
       }),
       expected: {
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Cursor SDK catalog request failed. Check server logs for details.",
+        status: 'error',
+        auth: { status: 'unknown' },
+        message: 'Cursor SDK catalog request failed. Check server logs for details.',
       },
     },
     {
-      name: "rejects a 401 even when its code is feature_unavailable",
-      meFailure: new CursorSdkError("Unauthorized", {
-        code: "feature_unavailable",
+      name: 'rejects a 401 even when its code is feature_unavailable',
+      meFailure: new CursorSdkError('Unauthorized', {
+        code: 'feature_unavailable',
         status: 401,
       }),
       expected: {
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "Cursor SDK authentication failed. Check CURSOR_API_KEY.",
+        status: 'error',
+        auth: { status: 'unauthenticated' },
+        message: 'Cursor SDK authentication failed. Check CURSOR_API_KEY.',
       },
     },
     {
-      name: "fails a key that /v1/me rejects",
-      meFailure: new CursorSdkError("Unauthorized", { status: 401 }),
+      name: 'fails a key that /v1/me rejects',
+      meFailure: new CursorSdkError('Unauthorized', { status: 401 }),
       expected: {
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "Cursor SDK authentication failed. Check CURSOR_API_KEY.",
+        status: 'error',
+        auth: { status: 'unauthenticated' },
+        message: 'Cursor SDK authentication failed. Check CURSOR_API_KEY.',
       },
     },
-  ])("$name", ({ meFailure, expected }) =>
+  ])('$name', ({ meFailure, expected }) =>
     Effect.gen(function* () {
       const catalog = yield* CursorSdkCatalog.makeCursorSdkCatalog({
         readUser: () =>
@@ -406,18 +406,18 @@ describe("checkCursorProviderStatus", () => {
         readModels: () => Effect.succeed([sdkParameterizedModel]),
       });
       const provider = yield* checkCursorProviderStatus(baseCursorSettings, {
-        CURSOR_API_KEY: "enterprise-key",
+        CURSOR_API_KEY: 'enterprise-key',
       }).pipe(Effect.provideService(CursorSdkCatalog.CursorSdkCatalog, catalog));
 
       expect(provider).toMatchObject(expected);
     }),
   );
 
-  it.effect("does not report a single slow catalog read as a provider error", () =>
+  it.effect('does not report a single slow catalog read as a provider error', () =>
     Effect.gen(function* () {
       let reads = 0;
       const fiber = yield* checkCursorProviderStatus(baseCursorSettings, {
-        CURSOR_API_KEY: "test-cursor-key",
+        CURSOR_API_KEY: 'test-cursor-key',
       }).pipe(
         Effect.provide(
           CursorSdkCatalog.layerTest(() => {
@@ -426,9 +426,9 @@ describe("checkCursorProviderStatus", () => {
               ? Effect.never
               : Effect.succeed({
                   user: {
-                    apiKeyName: "test-key",
-                    userEmail: "cursor@example.com",
-                    createdAt: "2026-01-01T00:00:00.000Z",
+                    apiKeyName: 'test-key',
+                    userEmail: 'cursor@example.com',
+                    createdAt: '2026-01-01T00:00:00.000Z',
                   },
                   models: [sdkParameterizedModel],
                 });
@@ -436,28 +436,28 @@ describe("checkCursorProviderStatus", () => {
         ),
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust('1 minute');
       const provider = yield* Fiber.join(fiber);
 
-      expect(provider.status).not.toBe("error");
+      expect(provider.status).not.toBe('error');
     }),
   );
 
-  it.effect("requires a Cursor API key without probing any external Cursor binary", () =>
+  it.effect('requires a Cursor API key without probing any external Cursor binary', () =>
     Effect.gen(function* () {
       const provider = yield* checkCursorProviderStatus(baseCursorSettings).pipe(
         Effect.provide(
           CursorSdkCatalog.layerTest(() =>
-            Effect.die("SDK catalog must not be used without CURSOR_API_KEY"),
+            Effect.die('SDK catalog must not be used without CURSOR_API_KEY'),
           ),
         ),
       );
 
       expect(provider).toMatchObject({
         installed: true,
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "Sign in with Cursor or add CURSOR_API_KEY in provider settings.",
+        status: 'error',
+        auth: { status: 'unauthenticated' },
+        message: 'Sign in with Cursor or add CURSOR_API_KEY in provider settings.',
       });
     }),
   );

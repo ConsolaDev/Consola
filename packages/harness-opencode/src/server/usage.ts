@@ -1,38 +1,38 @@
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import {
   totalTokens,
   type ProviderUsageReader,
   type UsageRecord,
-} from "@consola/harness-core/server/usage";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import type * as PlatformError from "effect/PlatformError";
-import * as Semaphore from "effect/Semaphore";
-import * as SqlClient from "effect/sql/SqlClient";
+} from '@consola/harness-core/server/usage';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import type * as PlatformError from 'effect/PlatformError';
+import * as Semaphore from 'effect/Semaphore';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import type { OpenCodeSettings } from "../settings.ts";
+import type { OpenCodeSettings } from '../settings.ts';
 
 function object(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
 function tokens(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
 }
 
 function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
+  return typeof value === 'string' ? value : '';
 }
 
 // OpenCode provider IDs whose bare model IDs LiteLLM prices under its own prefix.
-const LITELLM_PREFIXES = new Map([["opencode-go", "opencode_go"]]);
-const OPENCODE_GATEWAYS = new Set(["opencode", "opencode-go"]);
+const LITELLM_PREFIXES = new Map([['opencode-go', 'opencode_go']]);
+const OPENCODE_GATEWAYS = new Set(['opencode', 'opencode-go']);
 
 function parseOpenCodeMessage(
   source: string,
@@ -49,14 +49,14 @@ function parseOpenCodeMessage(
     return null;
   }
   const message = object(parsed);
-  if (message.role !== undefined && message.role !== "assistant") return null;
+  if (message.role !== undefined && message.role !== 'assistant') return null;
   const usage = object(message.tokens);
   const cache = object(usage.cache);
   const modelReference = object(message.model);
   const model = text(modelReference.id) || text(modelReference.modelID) || text(message.modelID);
   const providerId = text(modelReference.providerID) || text(message.providerID);
   const timestampMs = object(message.time).created ?? fallback.timestampMs;
-  if (!model || typeof timestampMs !== "number" || !Number.isFinite(timestampMs)) return null;
+  if (!model || typeof timestampMs !== 'number' || !Number.isFinite(timestampMs)) return null;
   const reasoningTokens = tokens(usage.reasoning);
   const totals = {
     uncachedInputTokens: tokens(usage.input),
@@ -69,21 +69,21 @@ function parseOpenCodeMessage(
   const id = fallback.id || text(message.id);
   const cost = message.cost;
   const prefix = LITELLM_PREFIXES.get(providerId);
-  const free = OPENCODE_GATEWAYS.has(providerId) && model.endsWith("-free");
+  const free = OPENCODE_GATEWAYS.has(providerId) && model.endsWith('-free');
   return {
-    provider: "opencode",
+    provider: 'opencode',
     timestampMs,
     model,
-    ...(prefix !== undefined && !model.includes("/") ? { rateModel: `${prefix}/${model}` } : {}),
+    ...(prefix !== undefined && !model.includes('/') ? { rateModel: `${prefix}/${model}` } : {}),
     sessionId: fallback.sessionId || text(message.sessionID),
     totals,
     // OpenCode records zero for unknown rates and paid subscriptions alike, so only its own
     // gateways' free models report zero; shared pricing estimates every other zero.
     reportedCostUsd:
-      typeof cost === "number" && Number.isFinite(cost) && (cost > 0 || (free && cost === 0))
+      typeof cost === 'number' && Number.isFinite(cost) && (cost > 0 || (free && cost === 0))
         ? cost
         : null,
-    speed: "standard",
+    speed: 'standard',
     dedupeKey: id ? `opencode:${id}` : null,
   };
 }
@@ -106,7 +106,7 @@ const rowCache = new Map<string, { version: string; rows: Map<number, CachedRow>
 // Concurrent scans of the same database would each read every uncached row.
 const scanLock = Semaphore.makeUnsafe(1);
 
-const isNotFound = (cause: PlatformError.PlatformError) => cause.reason._tag === "NotFound";
+const isNotFound = (cause: PlatformError.PlatformError) => cause.reason._tag === 'NotFound';
 const MESSAGE_PAGE_SIZE = 64;
 
 const isSymbolicLink = Effect.fnUntraced(function* (path: string) {
@@ -114,10 +114,10 @@ const isSymbolicLink = Effect.fnUntraced(function* (path: string) {
   return yield* Effect.isSuccess(fileSystem.readLink(path));
 });
 
-const entryInfo = Effect.fn("entryInfo")(function* (path: string) {
+const entryInfo = Effect.fn('entryInfo')(function* (path: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   if (yield* isSymbolicLink(path))
-    return { type: "SymbolicLink" as const, mtime: Option.none<Date>() };
+    return { type: 'SymbolicLink' as const, mtime: Option.none<Date>() };
   return yield* fileSystem.stat(path);
 });
 
@@ -126,7 +126,7 @@ const LEGACY_STAT_CONCURRENCY = 4;
 // Batch stats so huge directories do not stay in memory.
 const LEGACY_STAT_BATCH = 256;
 
-export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
+export const readOpenCodeUsage = Effect.fn('readOpenCodeUsage')(function* (
   root: string,
   sinceMs: number,
   retentionCutoffMs = sinceMs,
@@ -154,7 +154,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         names.filter((name) => /^opencode(?:-[a-zA-Z0-9_-]+)?\.db$/.test(name)),
         (name) =>
           entryInfo(path.join(root, name)).pipe(
-            Effect.map((info) => info.type === "File"),
+            Effect.map((info) => info.type === 'File'),
             Effect.catchTags({
               PlatformError: (cause) =>
                 isNotFound(cause) ? Effect.succeed(false) : Effect.fail(cause),
@@ -164,7 +164,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
     ),
     Effect.map((names) =>
       names.sort((a, b) =>
-        a === "opencode.db" ? -1 : b === "opencode.db" ? 1 : a.localeCompare(b),
+        a === 'opencode.db' ? -1 : b === 'opencode.db' ? 1 : a.localeCompare(b),
       ),
     ),
     Effect.catchTags({
@@ -184,26 +184,26 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
     );
     const stamp = (info: Option.Option<FileSystem.File.Info>) =>
       Option.match(info, {
-        onNone: () => "none",
+        onNone: () => 'none',
         onSome: (stat) => `${stat.size}:${Option.getOrNull(stat.mtime)?.getTime()}`,
       });
     // A replaced or restored database can repeat rowids and change markers, so every key includes
     // the main file; WAL commits leave it alone until a checkpoint.
     const identity = Option.match(main!, {
-      onNone: () => "none",
+      onNone: () => 'none',
       onSome: (stat) =>
         `${stat.dev}:${Option.getOrNull(stat.ino)}:${Option.getOrNull(stat.birthtime)?.getTime()}/${stamp(main!)}`,
     });
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       // Fail promptly on live-writer locks instead of stalling the server.
-      yield* sql.unsafe("PRAGMA busy_timeout = 100");
+      yield* sql.unsafe('PRAGMA busy_timeout = 100');
       const tables = new Set(
         (yield* sql.unsafe<{ readonly name: unknown }>(
           "SELECT name FROM sqlite_master WHERE type = 'table'",
         )).map((row) => row.name),
       );
-      if (!tables.has("message") && !tables.has("session_message")) error = true;
+      if (!tables.has('message') && !tables.has('session_message')) error = true;
       const columnsOf = (table: string) =>
         sql
           .unsafe<{ readonly name: unknown }>(`PRAGMA table_info(${table})`)
@@ -216,10 +216,10 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         { readonly parent: string; readonly lastCopiedSeq: number; readonly created: number }
       >();
       if (
-        tables.has("session_v2") &&
-        tables.has("session_message") &&
-        (yield* columnsOf("session_message")).has("seq") &&
-        (yield* columnsOf("session_v2")).has("fork_boundary")
+        tables.has('session_v2') &&
+        tables.has('session_message') &&
+        (yield* columnsOf('session_message')).has('seq') &&
+        (yield* columnsOf('session_v2')).has('fork_boundary')
       ) {
         const resolved = yield* sql.unsafe<{
           readonly id: unknown;
@@ -241,7 +241,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
            WHERE fork.fork_session_id IS NOT NULL AND json_valid(fork.fork_boundary)`,
         );
         for (const row of resolved) {
-          if (typeof row.last_copied_seq !== "number" || typeof row.created !== "number") continue;
+          if (typeof row.last_copied_seq !== 'number' || typeof row.created !== 'number') continue;
           forks.set(text(row.id), {
             parent: text(row.parent),
             lastCopiedSeq: row.last_copied_seq,
@@ -266,19 +266,19 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         return `${session}:${seq}`;
       };
       const originals = new Set<string>();
-      for (const table of ["message", "session_message"] as const) {
+      for (const table of ['message', 'session_message'] as const) {
         if (!tables.has(table)) continue;
         const columns = yield* columnsOf(table);
-        const timestamp = columns.has("time_created") ? "time_created" : "NULL";
-        const updated = columns.has("time_updated") ? "time_updated" : "NULL";
+        const timestamp = columns.has('time_created') ? 'time_created' : 'NULL';
+        const updated = columns.has('time_updated') ? 'time_updated' : 'NULL';
         const lineage =
-          table === "session_message" && forks.size > 0 && columns.has("seq") ? "seq" : "NULL";
+          table === 'session_message' && forks.size > 0 && columns.has('seq') ? 'seq' : 'NULL';
         // Without time_updated an in-place edit can keep the length, so any database write counts.
-        const version = updated === "NULL" ? `${identity}/${stamp(wal!)}` : identity;
+        const version = updated === 'NULL' ? `${identity}/${stamp(wal!)}` : identity;
         // OpenCode 2 records a compaction request's spend on its compaction message.
         const predicates =
-          table === "session_message" ? ["type IN ('assistant', 'compaction')"] : [];
-        if (timestamp !== "NULL") predicates.push("time_created >= ?");
+          table === 'session_message' ? ["type IN ('assistant', 'compaction')"] : [];
+        if (timestamp !== 'NULL') predicates.push('time_created >= ?');
         // List rowids and change markers so SQLite can use time indexes without reading message
         // bodies; octet_length comes from the record header.
         const listed = (yield* sql.unsafe<{
@@ -291,8 +291,8 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
           `SELECT rowid AS row_id, ${updated} AS updated, octet_length(data) AS size,
              ${timestamp} AS created, ${lineage} AS seq
            FROM ${table}
-           ${predicates.length ? `WHERE ${predicates.join(" AND ")}` : ""}`,
-          timestamp === "NULL" ? [] : [sinceMs],
+           ${predicates.length ? `WHERE ${predicates.join(' AND ')}` : ''}`,
+          timestamp === 'NULL' ? [] : [sinceMs],
         )).toSorted((a, b) => a.row_id - b.row_id);
         databaseRows += listed.length;
         const key = `${file.path}\0${table}`;
@@ -328,7 +328,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
                  'time', data -> '$.time', 'id', data -> '$.id', 'sessionID', data -> '$.sessionID'
                ) AS data
                FROM ${table}
-               WHERE rowid IN (${page.map(() => "?").join(", ")}) AND ${validAssistant}
+               WHERE rowid IN (${page.map(() => '?').join(', ')}) AND ${validAssistant}
                ORDER BY rowid`,
               page.map((row) => row.row_id),
             )
@@ -340,7 +340,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
               parseOpenCodeMessage(text(row.data), {
                 id: text(row.id),
                 sessionId: text(row.session_id),
-                ...(typeof row.created === "number" ? { timestampMs: row.created } : {}),
+                ...(typeof row.created === 'number' ? { timestampMs: row.created } : {}),
               }),
             );
           }
@@ -357,7 +357,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         }
         for (const row of listed) {
           const record = cached.get(row.row_id)!.record;
-          if (record !== null && typeof row.seq === "number") {
+          if (record !== null && typeof row.seq === 'number') {
             const copyOf = original(record.sessionId, row.seq, record.timestampMs);
             if (originals.has(copyOf)) continue;
             originals.add(copyOf);
@@ -367,7 +367,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         // Rows before this window were not listed; keep them for a wider window until retention.
         for (const [rowId, entry] of reusable ?? []) {
           const created = entry.created;
-          if (typeof created === "number" && created < sinceMs && created >= retentionCutoffMs)
+          if (typeof created === 'number' && created < sinceMs && created >= retentionCutoffMs)
             cached.set(rowId, entry);
         }
         rowCache.set(key, { version, rows: cached });
@@ -388,7 +388,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
     );
   }
 
-  const directories = [path.join(root, "storage", "message")];
+  const directories = [path.join(root, 'storage', 'message')];
   while (directories.length > 0) {
     const directory = directories.pop()!;
     yield* Effect.gen(function* () {
@@ -418,9 +418,9 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         for (const [index, name] of batch.entries()) {
           const entry = entries[index]!;
           const info = yield* infos[index]!;
-          if (info?.type === "Directory") {
+          if (info?.type === 'Directory') {
             if (!(yield* isSymbolicLink(entry))) directories.push(entry);
-          } else if (info?.type === "File" && name.endsWith(".json")) {
+          } else if (info?.type === 'File' && name.endsWith('.json')) {
             const id = name.slice(0, -5);
             // Messages cannot postdate file mtime; older files hold no in-window usage.
             const skip =
@@ -454,29 +454,29 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
     );
   }
   yield* Effect.annotateCurrentSpan({
-    "usage.database_rows": databaseRows,
-    "usage.database_pages": databasePages,
+    'usage.database_rows': databaseRows,
+    'usage.database_pages': databasePages,
   });
   return { files, missing: !found && !error, error };
 }, scanLock.withPermit);
 
-const resolveOpenCodeDataDirs = Effect.fn("resolveOpenCodeDataDirs")(function* (
+const resolveOpenCodeDataDirs = Effect.fn('resolveOpenCodeDataDirs')(function* (
   environment: NodeJS.ProcessEnv,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const roots = environment["OPENCODE_DATA_DIR"]
-    ?.split(",")
+  const roots = environment['OPENCODE_DATA_DIR']
+    ?.split(',')
     .map((value) => value.trim())
     .filter(Boolean);
-  const dataHome = environment["XDG_DATA_HOME"]?.trim();
+  const dataHome = environment['XDG_DATA_HOME']?.trim();
   const defaults = [
     path.join(
       dataHome && path.isAbsolute(dataHome)
         ? dataHome
-        : path.join(homeDirectory, ".local", "share"),
-      "opencode",
+        : path.join(homeDirectory, '.local', 'share'),
+      'opencode',
     ),
   ];
   const canonical = new Set<string>();
@@ -490,9 +490,9 @@ const resolveOpenCodeDataDirs = Effect.fn("resolveOpenCodeDataDirs")(function* (
 export type OpenCodeUsageReaderEnv = FileSystem.FileSystem | Path.Path;
 
 export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCodeUsageReaderEnv> = {
-  kind: "scan",
-  provider: "opencode",
-  scan: Effect.fn("openCodeUsageReader.scan")(function* ({
+  kind: 'scan',
+  provider: 'opencode',
+  scan: Effect.fn('openCodeUsageReader.scan')(function* ({
     instances,
     windowStartMs,
     retentionCutoffMs,
@@ -508,11 +508,11 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
           Effect.map((result) => ({
             dir,
             files: result.missing && !result.error ? null : result.files,
-            status: result.error ? ("partial" as const) : ("ok" as const),
-            ...(result.error ? { message: "Some OpenCode history could not be read." } : {}),
+            status: result.error ? ('partial' as const) : ('ok' as const),
+            ...(result.error ? { message: 'Some OpenCode history could not be read.' } : {}),
           })),
         ),
-      { concurrency: "unbounded" },
+      { concurrency: 'unbounded' },
     );
   }),
 };

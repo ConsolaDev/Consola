@@ -1,16 +1,16 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import { signalProcessGroup } from '@consola/harness-core/server/processGroup';
 
 const ProcessIdentity = Schema.Struct({ pid: Schema.Int, startTime: Schema.String });
 type ProcessIdentity = typeof ProcessIdentity.Type;
@@ -40,11 +40,11 @@ export class OpenCodeServerLedger extends Context.Service<
       readonly args: ReadonlyArray<string>;
     }) => Effect.Effect<Effect.Effect<void>>;
   }
->()("@consola/harness-opencode/server/OpenCodeServerLedger") {}
+>()('@consola/harness-opencode/server/OpenCodeServerLedger') {}
 
-const ENTRY_DIRECTORY = "opencode-servers";
+const ENTRY_DIRECTORY = 'opencode-servers';
 const ENTRY_FILE = /^\d+\.json$/;
-const STOP_POLL_INTERVAL = "50 millis";
+const STOP_POLL_INTERVAL = '50 millis';
 const STOP_POLL_ATTEMPTS = 40;
 
 interface ObservedProcess {
@@ -60,14 +60,14 @@ const DARWIN_PS_LINE =
   /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s+(.*)$/;
 
 const parseDarwinPs = (output: string): ReadonlyArray<ObservedProcess> =>
-  output.split("\n").flatMap((line) => {
+  output.split('\n').flatMap((line) => {
     const match = DARWIN_PS_LINE.exec(line);
     if (match === null) return [];
     return [
       {
         pid: Number(match[1]),
         pgid: Number(match[2]),
-        zombie: match[3]!.startsWith("Z"),
+        zombie: match[3]!.startsWith('Z'),
         startTime: match[4]!,
         command: match[5]!.trimEnd(),
       },
@@ -77,7 +77,7 @@ const parseDarwinPs = (output: string): ReadonlyArray<ObservedProcess> =>
 // A wrapper's forked child keeps the wrapper's command line until it execs; the
 // serve arguments survive the exec, so they identify the server either way.
 const runsServe = (observed: ObservedProcess, args: ReadonlyArray<string>) =>
-  observed.command.endsWith(` ${args.join(" ")}`);
+  observed.command.endsWith(` ${args.join(' ')}`);
 
 const signalGroup = (pgid: number, signal: NodeJS.Signals) => {
   try {
@@ -90,11 +90,11 @@ const groupExists = (pgid: number) => {
     signalProcessGroup(pgid, 0);
     return true;
   } catch (cause) {
-    return (cause as NodeJS.ErrnoException | undefined)?.code !== "ESRCH";
+    return (cause as NodeJS.ErrnoException | undefined)?.code !== 'ESRCH';
   }
 };
 
-export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
+export const make = Effect.fn('OpenCodeServerLedger.make')(function* (input: {
   readonly stateDir: string;
   readonly ownerPid?: number;
 }) {
@@ -103,13 +103,13 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
   const directory = path.join(input.stateDir, ENTRY_DIRECTORY);
-  const recordable = platform === "linux" || platform === "darwin";
+  const recordable = platform === 'linux' || platform === 'darwin';
 
   // A process-group scan calls this for every /proc entry; avoid a span per process.
   const observeLinux = Effect.fnUntraced(function* (pid: number, group?: number) {
     const stat = yield* fs.readFileString(`/proc/${pid}/stat`);
     const fields = stat
-      .slice(stat.lastIndexOf(")") + 2)
+      .slice(stat.lastIndexOf(')') + 2)
       .trim()
       .split(/\s+/);
     const pgid = Number(fields[2]);
@@ -121,8 +121,8 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
       pid,
       pgid,
       startTime,
-      command: cmdline.replace(/\0$/, "").replaceAll("\0", " "),
-      zombie: fields[0] === "Z",
+      command: cmdline.replace(/\0$/, '').replaceAll('\0', ' '),
+      zombie: fields[0] === 'Z',
     } satisfies ObservedProcess;
   });
 
@@ -130,22 +130,22 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
     spawner
       .string(
         ChildProcess.make(
-          "/bin/ps",
-          ["-ww", "-o", "pid=,pgid=,stat=,lstart=,args=", ...selection],
+          '/bin/ps',
+          ['-ww', '-o', 'pid=,pgid=,stat=,lstart=,args=', ...selection],
           {
-            env: { LC_ALL: "C", TZ: "UTC" },
+            env: { LC_ALL: 'C', TZ: 'UTC' },
             extendEnv: true,
-            stdin: "ignore",
-            stderr: "ignore",
+            stdin: 'ignore',
+            stderr: 'ignore',
           },
         ),
       )
-      .pipe(Effect.timeout("5 seconds"), Effect.map(parseDarwinPs));
+      .pipe(Effect.timeout('5 seconds'), Effect.map(parseDarwinPs));
 
   const observe = (pid: number): Effect.Effect<ObservedProcess | undefined> => {
-    if (platform === "linux") return observeLinux(pid).pipe(Effect.orElseSucceed(() => undefined));
-    if (platform === "darwin") {
-      return psDarwin(["-p", String(pid)]).pipe(
+    if (platform === 'linux') return observeLinux(pid).pipe(Effect.orElseSucceed(() => undefined));
+    if (platform === 'darwin') {
+      return psDarwin(['-p', String(pid)]).pipe(
         Effect.map((found) => found.find((candidate) => candidate.pid === pid)),
         Effect.orElseSucceed(() => undefined),
       );
@@ -154,8 +154,8 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
   };
 
   const observeGroup = (pgid: number): Effect.Effect<ReadonlyArray<ObservedProcess>> => {
-    if (platform === "linux") {
-      return fs.readDirectory("/proc").pipe(
+    if (platform === 'linux') {
+      return fs.readDirectory('/proc').pipe(
         Effect.flatMap((names) =>
           Effect.forEach(
             names.filter((name) => /^\d+$/.test(name)),
@@ -167,8 +167,8 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
         Effect.orElseSucceed(() => []),
       );
     }
-    if (platform === "darwin") {
-      return psDarwin(["-A"]).pipe(
+    if (platform === 'darwin') {
+      return psDarwin(['-A']).pipe(
         Effect.map((found) => found.filter((candidate) => candidate.pgid === pgid)),
         Effect.orElseSucceed(() => []),
       );
@@ -189,7 +189,7 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
   const owner =
     ownerProcess === undefined ? undefined : { pid: ownerPid, startTime: ownerProcess.startTime };
 
-  const track: OpenCodeServerLedger["Service"]["track"] = Effect.fn("OpenCodeServerLedger.track")(
+  const track: OpenCodeServerLedger['Service']['track'] = Effect.fn('OpenCodeServerLedger.track')(
     function* (server) {
       if (!recordable) return Effect.void;
       const pgid = server.pid;
@@ -203,7 +203,7 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
       if (owner === undefined || member === undefined) {
         if (groupExists(pgid)) {
           yield* Effect.logWarning(
-            "Could not record an OpenCode server; it will keep running if this server crashes",
+            'Could not record an OpenCode server; it will keep running if this server crashes',
             { pid: pgid, port: server.port },
           );
         }
@@ -232,12 +232,12 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
         .remove(entryPath, { force: true })
         .pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("Could not forget a stopped OpenCode server", { cause }),
+            Effect.logWarning('Could not forget a stopped OpenCode server', { cause }),
           ),
         );
     },
     Effect.catchCause((cause) =>
-      Effect.logWarning("Could not record an OpenCode server process", { cause }).pipe(
+      Effect.logWarning('Could not record an OpenCode server process', { cause }).pipe(
         Effect.as(Effect.void),
       ),
     ),
@@ -246,7 +246,7 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
   // Signals only a group whose recorded member still has the same pid, start
   // time, and group and still has the same command line or serve arguments, so
   // a recycled pid is never touched.
-  const stopOrphan = Effect.fn("OpenCodeServerLedger.stopOrphan")(function* (
+  const stopOrphan = Effect.fn('OpenCodeServerLedger.stopOrphan')(function* (
     entry: OpenCodeServerEntry,
   ) {
     const observed = yield* observe(entry.pid);
@@ -260,19 +260,19 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
     ) {
       return;
     }
-    yield* Effect.logInfo("Stopping an OpenCode server left by a previous Consola server", {
+    yield* Effect.logInfo('Stopping an OpenCode server left by a previous Consola server', {
       pid: entry.pgid,
       port: entry.port,
     });
-    signalGroup(entry.pgid, "SIGTERM");
+    signalGroup(entry.pgid, 'SIGTERM');
     for (let attempt = 0; attempt < STOP_POLL_ATTEMPTS && groupExists(entry.pgid); attempt++) {
       yield* Effect.sleep(STOP_POLL_INTERVAL);
     }
     // The group never emptied, so its pgid cannot have been reused.
-    if (groupExists(entry.pgid)) signalGroup(entry.pgid, "SIGKILL");
+    if (groupExists(entry.pgid)) signalGroup(entry.pgid, 'SIGKILL');
   });
 
-  const reapEntry = Effect.fn("OpenCodeServerLedger.reapEntry")(
+  const reapEntry = Effect.fn('OpenCodeServerLedger.reapEntry')(
     function* (entryPath: string) {
       const entry = decodeEntry(yield* fs.readFileString(entryPath));
       if (Option.isSome(entry) && entry.value.stateDir === input.stateDir) {
@@ -284,7 +284,7 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
     (effect, entryPath) =>
       effect.pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Could not clean up a recorded OpenCode server", { entryPath, cause }),
+          Effect.logWarning('Could not clean up a recorded OpenCode server', { entryPath, cause }),
         ),
       ),
   );
@@ -294,7 +294,7 @@ export const make = Effect.fn("OpenCodeServerLedger.make")(function* (input: {
     yield* Effect.forEach(
       names.filter((name) => ENTRY_FILE.test(name)),
       (name) => reapEntry(path.join(directory, name)),
-      { concurrency: "unbounded", discard: true },
+      { concurrency: 'unbounded', discard: true },
     );
   });
 
@@ -314,7 +314,7 @@ export const layer = (input: { readonly stateDir: string }) =>
 export const layerTest = Layer.succeed(
   OpenCodeServerLedger,
   OpenCodeServerLedger.of({
-    track: Effect.fn("OpenCodeServerLedger.track")(function () {
+    track: Effect.fn('OpenCodeServerLedger.track')(function () {
       return Effect.succeed(Effect.void);
     }),
   }),

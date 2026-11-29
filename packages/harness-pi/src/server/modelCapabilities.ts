@@ -2,12 +2,12 @@ import {
   type ModelCapabilities,
   type ProviderOptionChoice,
   type ProviderOptionDescriptor,
-} from "@consola/harness-core";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import * as Predicate from "effect/Predicate";
+} from '@consola/harness-core';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import * as Predicate from 'effect/Predicate';
 
 // xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.
-const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number];
 
@@ -16,13 +16,13 @@ export function isPiThinkingLevel(value: string): value is PiThinkingLevel {
 }
 
 const PI_THINKING_LEVEL_LABELS: Record<PiThinkingLevel, string> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
+  off: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra High',
+  max: 'Max',
 };
 
 export const EMPTY_PI_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
@@ -30,7 +30,7 @@ export const EMPTY_PI_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabil
 });
 
 /** Selecting Standard sends no `service_tier`, leaving the endpoint's default. */
-export const PI_STANDARD_SERVICE_TIER = "default";
+export const PI_STANDARD_SERVICE_TIER = 'default';
 
 export function piModelCapabilities(
   model: unknown,
@@ -53,42 +53,44 @@ function thinkingDescriptor(
   if (levels.length === 0) return undefined;
   const defaultLevel = clampPiThinkingLevel(defaultThinkingLevel, levels);
   return {
-    id: "thinking",
-    label: "Thinking",
-    type: "select",
-    options: levels.map((level): ProviderOptionChoice => ({
-      id: level,
-      label: PI_THINKING_LEVEL_LABELS[level],
-      ...(level === defaultLevel ? { isDefault: true } : {}),
-    })),
+    id: 'thinking',
+    label: 'Thinking',
+    type: 'select',
+    options: levels.map(
+      (level): ProviderOptionChoice => ({
+        id: level,
+        label: PI_THINKING_LEVEL_LABELS[level],
+        ...(level === defaultLevel ? { isDefault: true } : {}),
+      }),
+    ),
   };
 }
 
 // Pi has no service tier concept; provider extensions advertise `serviceTiers` on a model,
 // and T3's injected extension sends the chosen id as the request's `service_tier`.
 function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undefined {
-  const tiers = recordField(model, "serviceTiers");
+  const tiers = recordField(model, 'serviceTiers');
   if (!Array.isArray(tiers)) return undefined;
   const seen = new Set<string>([PI_STANDARD_SERVICE_TIER]);
   const options: Array<ProviderOptionChoice> = [];
   for (const tier of tiers) {
-    const id = recordField(tier, "id");
-    if (typeof id !== "string" || id.trim() === "" || seen.has(id)) continue;
+    const id = recordField(tier, 'id');
+    if (typeof id !== 'string' || id.trim() === '' || seen.has(id)) continue;
     seen.add(id);
-    const name = recordField(tier, "name");
-    const description = recordField(tier, "description");
+    const name = recordField(tier, 'name');
+    const description = recordField(tier, 'description');
     options.push({
       id,
-      label: typeof name === "string" && name.trim() !== "" ? name : id,
-      ...(typeof description === "string" && description.trim() !== "" ? { description } : {}),
+      label: typeof name === 'string' && name.trim() !== '' ? name : id,
+      ...(typeof description === 'string' && description.trim() !== '' ? { description } : {}),
     });
   }
   if (options.length === 0) return undefined;
   return {
-    id: "serviceTier",
-    label: "Service Tier",
-    type: "select",
-    options: [{ id: PI_STANDARD_SERVICE_TIER, label: "Standard", isDefault: true }, ...options],
+    id: 'serviceTier',
+    label: 'Service Tier',
+    type: 'select',
+    options: [{ id: PI_STANDARD_SERVICE_TIER, label: 'Standard', isDefault: true }, ...options],
     currentValue: PI_STANDARD_SERVICE_TIER,
   };
 }
@@ -97,7 +99,7 @@ function clampPiThinkingLevel(
   input: unknown,
   availableLevels: ReadonlyArray<PiThinkingLevel>,
 ): PiThinkingLevel | undefined {
-  if (typeof input !== "string") return undefined;
+  if (typeof input !== 'string') return undefined;
   const requestedIndex = PI_THINKING_LEVELS.findIndex((level) => level === input);
   if (requestedIndex === -1) return undefined;
   const exact = availableLevels.find((level) => level === input);
@@ -114,19 +116,19 @@ function clampPiThinkingLevel(
 }
 
 function supportedPiThinkingLevelsFromModel(model: unknown): ReadonlyArray<PiThinkingLevel> {
-  if (recordField(model, "reasoning") !== true) return [];
+  if (recordField(model, 'reasoning') !== true) return [];
   const thinkingLevelMap = thinkingLevelMapFromModel(model);
   return PI_THINKING_LEVELS.filter((level) => {
     const mapped = thinkingLevelMap?.[level];
     if (mapped === null) return false;
-    if (level === "xhigh" || level === "max") return mapped !== undefined;
+    if (level === 'xhigh' || level === 'max') return mapped !== undefined;
     return true;
   });
 }
 
 function thinkingLevelMapFromModel(model: unknown): Record<string, unknown> | undefined {
-  const value = recordField(model, "thinkingLevelMap");
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const value = recordField(model, 'thinkingLevelMap');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
 }
 

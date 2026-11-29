@@ -1,29 +1,29 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- The guard runs in Node's unhandled-rejection callback, outside an Effect runtime. stderr must match Node's default unhandled-rejection print.
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { loadCursorSdk, loadCursorSqlite } from "./sdk.ts";
+import { loadCursorSdk, loadCursorSqlite } from './sdk.ts';
 
 // The SDK leaves a shell-error promise unhandled, which would exit the server.
 const CURSOR_SHELL_SPAWN_MARKERS = [
-  "dump_zsh_state",
-  "dump_bash_state",
-  "__CURSOR_SANDBOX_ENV_RESTORE",
+  'dump_zsh_state',
+  'dump_bash_state',
+  '__CURSOR_SANDBOX_ENV_RESTORE',
 ] as const;
 
 function isCursorShellSpawnFailure(reason: unknown): boolean {
-  if (typeof reason !== "object" || reason === null) {
+  if (typeof reason !== 'object' || reason === null) {
     return false;
   }
-  const syscall = Reflect.get(reason, "syscall");
-  const code = Reflect.get(reason, "code");
-  const spawnargs = Reflect.get(reason, "spawnargs");
-  if (typeof syscall !== "string" || !syscall.startsWith("spawn") || typeof code !== "string") {
+  const syscall = Reflect.get(reason, 'syscall');
+  const code = Reflect.get(reason, 'code');
+  const spawnargs = Reflect.get(reason, 'spawnargs');
+  if (typeof syscall !== 'string' || !syscall.startsWith('spawn') || typeof code !== 'string') {
     return false;
   }
   if (!Array.isArray(spawnargs)) {
@@ -31,7 +31,7 @@ function isCursorShellSpawnFailure(reason: unknown): boolean {
   }
   return spawnargs.some(
     (arg) =>
-      typeof arg === "string" && CURSOR_SHELL_SPAWN_MARKERS.some((marker) => arg.includes(marker)),
+      typeof arg === 'string' && CURSOR_SHELL_SPAWN_MARKERS.some((marker) => arg.includes(marker)),
   );
 }
 
@@ -45,13 +45,13 @@ function isCursorClosedStreamWrite(reason: unknown): boolean {
   if (!(reason instanceof Error)) {
     return false;
   }
-  if (reason.name === "WriteIterableClosedError") {
+  if (reason.name === 'WriteIterableClosedError') {
     return true;
   }
   return (
-    reason.name === "ConnectError" &&
+    reason.name === 'ConnectError' &&
     reason.cause instanceof Error &&
-    Reflect.get(reason.cause, "code") === "ERR_STREAM_WRITE_AFTER_END"
+    Reflect.get(reason.cause, 'code') === 'ERR_STREAM_WRITE_AFTER_END'
   );
 }
 
@@ -63,26 +63,26 @@ function isCursorClosedStreamWrite(reason: unknown): boolean {
 function isCursorStallAbort(reason: unknown): boolean {
   return (
     reason instanceof Error &&
-    reason.name === "AbortError" &&
-    typeof reason.stack === "string" &&
+    reason.name === 'AbortError' &&
+    typeof reason.stack === 'string' &&
     /^\s+at (?:\S+\.)?onStall\b/m.test(reason.stack)
   );
 }
 
 function onUnhandledRejection(reason: unknown): void {
   if (isCursorShellSpawnFailure(reason)) {
-    console.error("Cursor shell spawn failed. The server will keep running.", reason);
+    console.error('Cursor shell spawn failed. The server will keep running.', reason);
     return;
   }
   if (isCursorClosedStreamWrite(reason)) {
-    console.error("Cursor SDK wrote to a closed stream. The server will keep running.");
+    console.error('Cursor SDK wrote to a closed stream. The server will keep running.');
     return;
   }
   if (isCursorStallAbort(reason)) {
-    console.error("Cursor SDK aborted a stalled request. The server will keep running.");
+    console.error('Cursor SDK aborted a stalled request. The server will keep running.');
     return;
   }
-  if (process.listenerCount("unhandledRejection") > 1) {
+  if (process.listenerCount('unhandledRejection') > 1) {
     return;
   }
   console.error(reason);
@@ -107,20 +107,20 @@ const readCursorCliUseHttp1ForAgent = Effect.gen(function* () {
   const configDirectory = CURSOR_CONFIG_DIR?.trim()
     ? CURSOR_CONFIG_DIR
     : XDG_CONFIG_HOME?.trim()
-      ? path.join(XDG_CONFIG_HOME, "cursor")
-      : path.join(yield* HostProcess.HomeDirectory, ".cursor");
-  const configPath = path.join(configDirectory, "cli-config.json");
+      ? path.join(XDG_CONFIG_HOME, 'cursor')
+      : path.join(yield* HostProcess.HomeDirectory, '.cursor');
+  const configPath = path.join(configDirectory, 'cli-config.json');
   const config = yield* fileSystem.readFileString(configPath).pipe(
     Effect.flatMap(decodeCursorCliConfig),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+    Effect.catchReason('PlatformError', 'NotFound', () => Effect.undefined),
     Effect.catch(() =>
-      Effect.logWarning("Cursor CLI config could not be read; using the default agent transport", {
+      Effect.logWarning('Cursor CLI config could not be read; using the default agent transport', {
         path: configPath,
       }).pipe(Effect.as(undefined)),
     ),
   );
   return config?.network?.useHttp1ForAgent === true;
-}).pipe(Effect.withSpan("CursorSdk.readCliUseHttp1ForAgent"));
+}).pipe(Effect.withSpan('CursorSdk.readCliUseHttp1ForAgent'));
 
 /** Keeps the shell spawn guard armed while in-process agents run. */
 export class CursorSdk extends Context.Service<
@@ -129,7 +129,7 @@ export class CursorSdk extends Context.Service<
     readonly load: typeof loadCursorSdk;
     readonly loadSqlite: typeof loadCursorSqlite;
   }
->()("@consola/harness-cursor/server/CursorSdk") {}
+>()('@consola/harness-cursor/server/CursorSdk') {}
 
 /** Provide once per process: a second guard would defer to the first and swallow real rejections. */
 export const layer = Layer.effect(
@@ -137,11 +137,11 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        process.on("unhandledRejection", onUnhandledRejection);
+        process.on('unhandledRejection', onUnhandledRejection);
       }),
       () =>
         Effect.sync(() => {
-          process.off("unhandledRejection", onUnhandledRejection);
+          process.off('unhandledRejection', onUnhandledRejection);
         }),
     );
     // The SDK picks the agent transport per process, so no provider instance can own this.
