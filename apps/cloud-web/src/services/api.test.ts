@@ -247,10 +247,7 @@ describe('setWorkspaceIcon', () => {
   });
 
   it('is unavailable on any other answer', async () => {
-    for (const api of [
-      reply(400, { error: 'icon_unknown' }),
-      reply(500, '<html>boom</html>'),
-    ]) {
+    for (const api of [reply(400, { error: 'icon_unknown' }), reply(500, '<html>boom</html>')]) {
       expect(await setWorkspaceIcon('leaf', acme, api)).toEqual({ kind: 'unavailable' });
     }
   });

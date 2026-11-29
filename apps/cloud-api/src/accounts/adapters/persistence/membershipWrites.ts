@@ -131,10 +131,7 @@ const ofThePerson = (workspaceId: string, personId: string) =>
  * owners who demote or remove each other at once leave one owner. A removal calls `onLeft` inside
  * the same transaction, and cancels the pending invitations to the person's address there.
  */
-export function createMembershipWrites(
-  db: Database,
-  hooks: RemovalHooks = {},
-): MembershipWrites {
+export function createMembershipWrites(db: Database, hooks: RemovalHooks = {}): MembershipWrites {
   return {
     changeRole({ workspaceId, personId, role, by }) {
       return db.transaction(async (tx) => {

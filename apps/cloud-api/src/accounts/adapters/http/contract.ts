@@ -194,10 +194,10 @@ export const ListedMember = z
     }),
   })
   .openapi('ListedMember', {
-  description:
-    'A member, with what the person asking may do with them: the roles they may set them to, ' +
-    'whether they may remove them, and whether it is their own row to leave.',
-});
+    description:
+      'A member, with what the person asking may do with them: the roles they may set them to, ' +
+      'whether they may remove them, and whether it is their own row to leave.',
+  });
 
 export const MembersList = z
   .strictObject({
