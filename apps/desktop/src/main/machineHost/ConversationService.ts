@@ -140,8 +140,28 @@ interface Pending {
   question: FolderQuestion;
 }
 
+/** What an open was built for: the session's conversation on the host, and its harness. */
+interface Asked {
+  hostSessionId: string;
+  harnessId: string;
+}
+
+/** Why a check failed, in words, and whether it is the session's own or only the window's. */
+interface Problem {
+  reason: string;
+  ofSession: boolean;
+}
+
+/** A session whose conversation or harness changed while its open was under way. */
+export const CONVERSATION_CHANGED =
+  "This session's conversation changed while it opened: ask again.";
+
 const refused = (reason: string) => ({ status: 'refused', reason }) as const;
 const unavailable = (reason: string) => ({ status: 'unavailable', reason }) as const;
+
+/** A failed check as the window's answer: a changed conversation is "ask again", the rest final. */
+const gaveUp = (problem: Problem): ConversationPortAnswer =>
+  problem.reason === CONVERSATION_CHANGED ? unavailable(problem.reason) : refused(problem.reason);
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -160,27 +180,21 @@ export class ConversationService {
     sessionId: string,
     requestId: string,
   ): Promise<ConversationPortAnswer> {
-    const held = this.heldBy(window, sessionId);
-    if ('reason' in held) return refused(held.reason);
-    let { workspace, session } = held;
-    const harness = this.deps.harness(session.harnessId);
-    const refusal = conversationRefusal(
-      session,
-      harness,
-      this.deps.terminalRunning?.(session.instanceId) ?? false,
-    );
-    if (refusal !== null || !harness) return refused(refusal ?? "This session's harness is gone.");
-
-    if (session.removedWorktree) {
+    let found = this.check(window, sessionId);
+    if ('reason' in found) return refused(found.reason);
+    if (found.session.removedWorktree) {
       try {
-        await this.deps.prepareFolder(workspace, session);
+        await this.deps.prepareFolder(found.workspace, found.session);
       } catch (error) {
         return refused(words(error));
       }
-      const again = this.heldBy(window, sessionId);
-      if ('reason' in again) return refused(again.reason);
-      ({ workspace, session } = again);
+      found = this.check(window, sessionId);
+      if ('reason' in found) return refused(found.reason);
     }
+    const { workspace, session, harness } = found;
+    // What the open is built for: every check after an await holds the record to it.
+    const asked: Asked = { hostSessionId: hostSessionIdOf(session), harnessId: harness.id };
+    const { hostSessionId } = asked;
     const cwd = sessionFolder(workspace, session);
     if (!cwd) return refused("This session's folder is gone.");
     let folder: string;
@@ -196,7 +210,10 @@ export class ConversationService {
     } catch (error) {
       return unavailable(words(error));
     }
-    const hostSessionId = hostSessionIdOf(session);
+    // The awaits above are a window: the session deleted, a terminal started in it, its
+    // conversation replaced, or the window gone elsewhere, opens nothing.
+    const before = this.check(window, sessionId, asked);
+    if ('reason' in before) return gaveUp(before);
     const answer = this.deps.answers.get(folder);
     const open: MachineOpenRequest = {
       sessionId: hostSessionId,
@@ -216,20 +233,25 @@ export class ConversationService {
         this.log(`The host asked for ${opened.question.cwd}; main keeps the answer for ${folder}.`);
       }
       this.pending.set(sessionId, { folder, question: opened.question });
-      const { cwd: asked, harnessId, loads } = opened.question;
-      return { status: 'question', question: { cwd: asked, harnessId, loads: [...loads] } };
+      const { cwd: questioned, harnessId, loads } = opened.question;
+      return { status: 'question', question: { cwd: questioned, harnessId, loads: [...loads] } };
     }
     if (opened.status === 'refused') return refused(opened.reason);
     if (opened.session.sessionId !== hostSessionId || opened.session.harnessId !== harness.id) {
       await this.closeOnHost(socketPath, opened.session.sessionId);
       return refused('The machine host opened another session than the one asked for.');
     }
+    // The open took a while too. A session that is no longer this conversation closes on the host
+    // at once: a terminal now runs in it (CON-204), or a newer conversation replaced it.
+    const after = this.check(window, sessionId, asked);
+    if ('reason' in after && after.ofSession) {
+      await this.closeOnHost(socketPath, hostSessionId);
+      return gaveUp(after);
+    }
     this.pending.delete(sessionId);
     this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
+    if ('reason' in after) return gaveUp(after);
 
-    // The awaits above are a window: a session deleted, or a window gone elsewhere, gets no port.
-    const still = this.heldBy(window, sessionId);
-    if ('reason' in still) return refused(still.reason);
     const { local, remote } = this.deps.channel();
     let relay: Relay;
     try {
@@ -237,10 +259,14 @@ export class ConversationService {
     } catch (error) {
       return unavailable(words(error));
     }
-    const last = this.heldBy(window, sessionId);
+    const last = this.check(window, sessionId, asked);
     if ('reason' in last) {
       relay.close();
-      return refused(last.reason);
+      if (last.ofSession) {
+        this.opened.delete(hostSessionId);
+        await this.closeOnHost(socketPath, hostSessionId);
+      }
+      return gaveUp(last);
     }
     this.track(window.id, sessionId, relay);
     window.deliver(requestId, remote);
@@ -332,6 +358,42 @@ export class ConversationService {
     } catch (error) {
       this.log(`Could not close session ${hostSessionId} on the machine host: ${words(error)}`);
     }
+  }
+
+  /**
+   * The session as main's records hold it now, with its harness, when `window` holds its
+   * workspace and it may be a conversation on the host (`conversationRefusal`, run again on every
+   * check); with `asked`, also only while it still names the conversation and harness an open was
+   * built for. Else why not, in words, and whether that is the session's own (so that what was
+   * opened for it goes) or only the window's.
+   */
+  private check(
+    window: ConversationWindow,
+    sessionId: string,
+    asked?: Asked,
+  ): { workspace: Workspace; session: Session; harness: Harness } | Problem {
+    const located = this.deps.locate(sessionId);
+    if (!located) return { reason: 'There is no such session.', ofSession: true };
+    const { workspace, session } = located;
+    const harness = this.deps.harness(session.harnessId);
+    const refusal = conversationRefusal(
+      session,
+      harness,
+      this.deps.terminalRunning?.(session.instanceId) ?? false,
+    );
+    const changed =
+      asked !== undefined &&
+      (hostSessionIdOf(session) !== asked.hostSessionId || session.harnessId !== asked.harnessId);
+    const sessionProblem = refusal ?? (changed ? CONVERSATION_CHANGED : null);
+    if (window.workspaceId() !== workspace.id) {
+      return {
+        reason: "That session is not in this window's workspace.",
+        ofSession: sessionProblem !== null,
+      };
+    }
+    if (sessionProblem !== null) return { reason: sessionProblem, ofSession: true };
+    if (!harness) return { reason: "This session's harness is gone.", ofSession: true };
+    return { workspace, session, harness };
   }
 
   /** The session, when `window` holds the workspace it is in; else why not, in words. */
