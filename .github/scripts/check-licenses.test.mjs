@@ -44,7 +44,7 @@ test('refusals lists each refused package with its licence', () => {
   ]);
 });
 
-test('a package that is never shipped is not refused, and says why', () => {
+test('a closed-source agent SDK is not refused, and says where it goes', () => {
   const report = {
     Unknown: [
       { name: '@cursor/sdk', versions: ['1.4.2'] },
