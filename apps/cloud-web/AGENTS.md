@@ -840,7 +840,7 @@ under a topbar of their own.
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
-  `ui/TeamsPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
+  `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/Sessions.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
