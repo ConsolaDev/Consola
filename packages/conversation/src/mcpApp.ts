@@ -268,6 +268,61 @@ export function injectMcpAppDocumentBootstrap(html: string): string {
   return `${prefix}${bootstrap}${html.slice(prefix.length)}`;
 }
 
+/**
+ * An app's frame's sandbox: its scripts and forms run, at an opaque origin of their own. Never
+ * `allow-same-origin` (the app would read the page's cookies, storage and DOM), and never top
+ * navigation, popups, modals or downloads: a link or a file is asked of the host, which asks the
+ * person.
+ */
+export const MCP_APP_FRAME_SANDBOX = "allow-scripts allow-forms";
+
+/** The most origins a document may name as the pages allowed to frame it. */
+const MAX_FRAME_ANCESTORS = 8;
+
+export interface McpAppDocumentResponse {
+  readonly body: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/**
+ * What a server of saved app documents answers for one: desktop main's protocol (42.43, CON-211),
+ * the session gateway's app origin (42.45, CON-213) and the tests' server. `html` is the document
+ * as the orchestration saved it (`McpAppSnapshot`: the tool's policy already written in, first),
+ * and `csp` the policy the tool declared (the app's reference, or the record's descriptor of it).
+ *
+ * The body puts the frame's bootstraps in front of the app's own code, after the saved policy: the
+ * document's port to its host first (`injectMcpAppDocumentBootstrap`, which the frame's bridge
+ * needs to answer anything), then the cookie stand-in and the colour scheme. The headers keep it a
+ * sandboxed document of an opaque origin even opened on its own: the frame's sandbox, the tool's
+ * policy (the header's and the saved `<meta>`'s both apply, so neither widens the other), only
+ * `frameAncestors` may frame it when they are given (origins as `readMcpAppCsp` reads them; none
+ * valid frames nowhere), no sniffing, no referrer and no caching.
+ */
+export function mcpAppDocumentResponse(input: {
+  readonly html: string;
+  readonly csp: McpAppCsp | undefined;
+  readonly frameAncestors?: ReadonlyArray<string>;
+}): McpAppDocumentResponse {
+  const body = injectMcpAppDocumentBootstrap(
+    injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(input.html)),
+  );
+  const policy = [`sandbox ${MCP_APP_FRAME_SANDBOX}`, mcpAppContentSecurityPolicy(input.csp)];
+  if (input.frameAncestors !== undefined) {
+    const ancestors = (readDomains(input.frameAncestors) ?? []).slice(0, MAX_FRAME_ANCESTORS);
+    policy.push(`frame-ancestors ${ancestors.length === 0 ? "'none'" : ancestors.join(" ")}`);
+  }
+  return {
+    body,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": policy.join("; "),
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+    },
+  };
+}
+
 export function mcpAppAllowAttribute(permissions: McpAppPermissions | undefined): string {
   const features: Array<string> = [];
   if (permissions?.camera) features.push("camera");

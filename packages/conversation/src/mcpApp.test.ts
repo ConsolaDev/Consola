@@ -6,7 +6,10 @@ import {
   injectMcpAppThemeBootstrap,
   injectMcpAppCookieBootstrap,
   MCP_APP_COLOR_SCHEME_PARAM,
+  MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_FRAME_SANDBOX,
   mcpAppContentSecurityPolicy,
+  mcpAppDocumentResponse,
   mcpAppToolCallableByApp,
   mcpAppToolResourceUri,
   readMcpAppCsp,
@@ -229,5 +232,52 @@ describe("MCP App cookie bootstrap", () => {
     });
     expect(() => execute(injectMcpAppCookieBootstrap(vendor), document)).toThrow(failure);
     expect(() => Reflect.get(document, "cookie")).toThrow(failure);
+  });
+});
+
+describe("mcpAppDocumentResponse", () => {
+  const csp = { connectDomains: ["https://api.sprocket.test"] };
+  const saved = injectMcpAppCsp(
+    "<!doctype html><html><body><script>app()</script></body></html>",
+    csp,
+  );
+
+  it("puts the bootstraps after the saved policy and before the app's own code", () => {
+    const { body } = mcpAppDocumentResponse({ html: saved, csp });
+    const policy = body.indexOf('http-equiv="Content-Security-Policy"');
+    const port = body.indexOf(MCP_APP_DOCUMENT_MESSAGE);
+    const cookie = body.indexOf("document.cookie");
+    const app = body.indexOf("app()");
+    expect(body.startsWith("<!doctype html>")).toBe(true);
+    expect(policy).toBeGreaterThan(0);
+    expect(port).toBeGreaterThan(policy);
+    expect(cookie).toBeGreaterThan(port);
+    expect(app).toBeGreaterThan(cookie);
+  });
+
+  it("serves it sandboxed, under the tool's policy, framed only where it is told", () => {
+    const { headers } = mcpAppDocumentResponse({
+      html: saved,
+      csp,
+      frameAncestors: ["http://localhost:5173", "javascript:alert(1)"],
+    });
+    expect(headers["Content-Security-Policy"]).toBe(
+      `sandbox ${MCP_APP_FRAME_SANDBOX}; ${mcpAppContentSecurityPolicy(csp)}; frame-ancestors http://localhost:5173`,
+    );
+    expect(MCP_APP_FRAME_SANDBOX).not.toContain("allow-same-origin");
+    expect(headers).toMatchObject({
+      "Content-Type": "text/html; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+    });
+    const framedNowhere = mcpAppDocumentResponse({
+      html: saved,
+      csp: undefined,
+      frameAncestors: ["nope"],
+    });
+    expect(framedNowhere.headers["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+    const anywhere = mcpAppDocumentResponse({ html: saved, csp: undefined });
+    expect(anywhere.headers["Content-Security-Policy"]).not.toContain("frame-ancestors");
   });
 });

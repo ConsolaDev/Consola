@@ -10,6 +10,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnItemId,
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
@@ -26,6 +27,7 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
+  messageStartsWithCommand,
   withMessageSenderNote,
 } from "./orchestrationV2.ts";
 
@@ -752,5 +754,33 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "agent", creationSource: "server" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+
+  // An app's words are sent as the app's: never as the person's, and never as their command.
+  const appMessage = {
+    createdBy: "user",
+    creationSource: "web",
+    context: {
+      app: { server: "sprocket weather", tool: "show_weather", itemId: TurnItemId.make("i") },
+    },
+  } as const;
+  const appNote =
+    '[Consola: the "sprocket weather" MCP app, drawn by its "show_weather" tool, sent this message from its own interface. The person let it through, but did not write it.]';
+  it.each([
+    ["Refresh Oslo", `${appNote}\n\nRefresh Oslo`],
+    ["/clear", `${appNote}\n\n/clear`],
+    ["$deploy now", `${appNote}\n\n$deploy now`],
+  ])("labels an MCP app's message %j as the app's", (text, expected) => {
+    expect(withMessageSenderNote(appMessage, text)).toBe(expected);
+  });
+
+  it.each([
+    ["/compact", true],
+    ["  /goal ship", true],
+    ["$deploy", true],
+    ["$25 left", false],
+    ["Refresh Oslo", false],
+  ])("reads %j as a command: %s", (text, expected) => {
+    expect(messageStartsWithCommand(text)).toBe(expected);
   });
 });

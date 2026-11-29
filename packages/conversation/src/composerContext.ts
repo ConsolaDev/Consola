@@ -311,10 +311,27 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+const MCP_APP_ATTRIBUTION_NAME_MAX_LENGTH = 256;
+
+/**
+ * Marks a user message as an MCP app's: the text an app's frame asked to send (`ui/message`),
+ * which the person let through. The person sent it, so the message is the person's command, but
+ * the words are the app's, and an app can show text someone else wrote: the model reads a line
+ * naming the app before the text (`withMessageSenderNote`), and a view draws it as the app's.
+ * `itemId` is the tool row that drew the app.
+ */
+export const McpAppMessageAttribution = Schema.Struct({
+  server: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_ATTRIBUTION_NAME_MAX_LENGTH)),
+  tool: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_ATTRIBUTION_NAME_MAX_LENGTH)),
+  itemId: TurnItemId,
+});
+export type McpAppMessageAttribution = typeof McpAppMessageAttribution.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  app: Schema.optional(McpAppMessageAttribution),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

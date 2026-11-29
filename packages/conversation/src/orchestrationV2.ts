@@ -1,4 +1,4 @@
-import { OrchestrationMessageContext } from "./composerContext.ts";
+import { OrchestrationMessageContext, type McpAppMessageAttribution } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -644,9 +644,19 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
 /**
+ * Whether a message's text starts as a command a provider or the orchestration reads (a slash
+ * command, `/compact`, `/goal`, a skill mention such as `$deploy`). An MCP app may not send one:
+ * its words are sent as the app's, never run as the person's command.
+ */
+export function messageStartsWithCommand(text: string): boolean {
+  return LEADING_COMMAND.test(text);
+}
+
+/**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent.
+ * start of a prompt, so those stay as sent, except an MCP app's (`context.app`), which always
+ * carries its line: an app must not run a slash command as if the person had typed it.
  */
 export function withMessageSenderNote(
   message: {
@@ -655,12 +665,16 @@ export function withMessageSenderNote(
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+    readonly context?: { readonly app?: McpAppMessageAttribution | undefined } | undefined;
   },
   text: string,
 ): string {
   const agent = message.createdBy === "agent";
+  const app = message.context?.app;
   const note =
-    agent && message.linkedSender !== undefined
+    app !== undefined
+      ? `[Consola: the ${JSON.stringify(app.server)} MCP app, drawn by its ${JSON.stringify(app.tool)} tool, sent this message from its own interface. The person let it through, but did not write it.]`
+      : agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
@@ -669,7 +683,7 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
+  if (note === undefined || (app === undefined && LEADING_COMMAND.test(text))) return text;
   return text === "" ? note : `${note}\n\n${text}`;
 }
 
