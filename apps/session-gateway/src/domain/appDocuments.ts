@@ -12,8 +12,9 @@ export function appDocumentMismatch(
   bytes: number,
   digest: string,
 ): string | null {
-  if (bytes !== entry.bytes)
+  if (bytes !== entry.bytes) {
     return `its bytes are ${bytes} long, not the ${entry.bytes} its entry says`;
+  }
   if (digest !== entry.sha256) return "its bytes are not the ones its entry's SHA-256 names";
   return null;
 }

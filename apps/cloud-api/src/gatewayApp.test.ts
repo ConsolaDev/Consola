@@ -272,7 +272,7 @@ describe("the session gateway's saved app documents", () => {
         },
       }),
     );
-    const documentOf = (id: string, headers = asGateway()) =>
+    const documentOf = (id: string, headers: Record<string, string> = asGateway()) =>
       app.request(`/api/gateway/sessions/${sessionId}/app-documents/${id}`, { headers });
     // Not before the record is sealed: what is kept is what the app checked as it sealed it.
     await waitFor(() => expect(received.some((m) => m.type === 'record.ack')).toBe(true));

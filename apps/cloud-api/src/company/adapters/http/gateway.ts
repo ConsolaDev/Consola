@@ -104,8 +104,9 @@ export function registerGatewayRoutes(
     const { sessionId, attachmentId } = c.req.valid('param');
     try {
       const answer = await gatewayAppDocument(deps.ports, sessionId, attachmentId);
-      if (answer.kind === 'not_found')
+      if (answer.kind === 'not_found') {
         return c.json({ error: 'not_found' } as const, 404, NO_STORE);
+      }
       const { csp, ...document } = answer.document;
       return c.json(
         {

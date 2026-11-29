@@ -17,7 +17,6 @@ import {
   cutOffForHostCopy,
   gatherAppDocumentTexts,
   readHostLine,
-  sealConversationRecord,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type {

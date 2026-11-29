@@ -167,7 +167,7 @@ describe("gathering a record's documents", () => {
       [first, third, second],
       [first, { ...second, index: 'one' }, third],
     ]) {
-      const texts = gatherAppDocumentTexts(parts(broken as unknown[]));
+      const texts = gatherAppDocumentTexts(parts(broken));
       expect(texts.get(SHA)?.ok).toBe(false);
       expect(appDocumentBytesProblem(document, texts, sha256Of)).toContain(
         'has no whole bytes beside the record',
