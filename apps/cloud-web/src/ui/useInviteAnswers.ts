@@ -21,9 +21,11 @@ export function useInviteAnswers(reload: () => Promise<void>) {
     if (result.kind === 'unavailable') {
       setFailure(inviteListFailure('other'));
     } else {
-      if (result.kind === 'closed' || result.kind === 'not-found') {
-        setFailure(inviteListFailure('closed'));
-      } else if (result.kind === 'for-another-email') {
+      if (
+        result.kind === 'closed' ||
+        result.kind === 'not-found' ||
+        result.kind === 'for-another-email'
+      ) {
         setFailure(inviteListFailure('closed'));
       }
       // Joined or declined, closed, gone or signed out: what the page shows has changed.

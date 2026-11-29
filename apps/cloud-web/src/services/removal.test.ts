@@ -30,4 +30,19 @@ describe('removal reports', () => {
       }),
     ).toEqual({ kind: 'switched' });
   });
+
+  it('is not told by a switched session', async () => {
+    const seen: string[] = [];
+    const stop = onRemoved((id) => seen.push(id));
+    const onWorkspace = workspaceCalls();
+    for (const code of ['workspace_switched', 'no_active_workspace']) {
+      const answer = await onWorkspace('w9', async () => ({
+        error: { error: code },
+        response: new Response(null, { status: 409 }),
+      }));
+      expect(answer).toEqual({ kind: 'switched' });
+    }
+    stop();
+    expect(seen).toEqual([]);
+  });
 });

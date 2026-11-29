@@ -61,7 +61,7 @@ export function inviteRowWords(senderName: string | null, role: InvitationPrevie
 }
 
 /** The sentence when an invite from the person's list could not be answered. */
-export function inviteListFailure(kind: 'closed' | 'not-found' | 'other'): string {
+export function inviteListFailure(kind: 'closed' | 'other'): string {
   return kind === 'other'
     ? 'Consola Cloud isn’t answering. Try again.'
     : 'This invite isn’t open any more.';

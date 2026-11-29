@@ -45,10 +45,18 @@ export function App() {
     if (asked === latest.current) setPage({ me, workspaces, invites });
   }, []);
 
+  /** Loads again and leaves the create page: what a new, joined or switched-to workspace needs. */
+  const afterCreate = useCallback(async () => {
+    await load();
+    setCreating(false);
+  }, [load]);
+
   // A workspace that answers "not a member" is one the person was removed from: say so, and
   // move to another workspace they are in, or to the create page.
   const pageRef = useRef(page);
   pageRef.current = page;
+  // Several calls can be refused at once; one removal is handled at a time.
+  const removing = useRef(false);
   const [removedNotice, setRemovedNotice] = useState<string | null>(null);
   useEffect(
     () =>
@@ -60,13 +68,14 @@ export function App() {
           active: current.me.me.workspace,
           workspaces: current.workspaces.kind === 'listed' ? current.workspaces.workspaces : null,
         });
-        if (removal === null) return;
+        if (removal === null || removing.current) return;
+        removing.current = true;
         setRemovedNotice(removal.notice);
         void (async () => {
           if (removal.moveTo !== null) await switchWorkspace(removal.moveTo);
           // The workspace list no longer holds the removed one: read it all again.
           await load();
-          if (removal.moveTo === null) setCreating(true);
+          removing.current = false;
         })();
       }),
     [load],
@@ -82,11 +91,6 @@ export function App() {
   useEffect(() => onSlackLinkChange(setSlackLink), []);
   useEffect(() => onInviteChange(setInvite), []);
 
-  const afterCreate = useCallback(async () => {
-    await load();
-    setCreating(false);
-  }, [load]);
-
   const notice = removedNotice && (
     <p className="removed-notice" role="status">
       {removedNotice}
@@ -99,13 +103,16 @@ export function App() {
   // An invite's page stays narrow and signs in back to itself.
   if (invite !== null) {
     return (
-      <InvitePage
-        key={invite}
-        token={invite}
-        me={page?.me ?? null}
-        signInError={error}
-        onJoined={load}
-      />
+      <>
+        {notice}
+        <InvitePage
+          key={invite}
+          token={invite}
+          me={page?.me ?? null}
+          signInError={error}
+          onJoined={afterCreate}
+        />
+      </>
     );
   }
 
@@ -113,6 +120,7 @@ export function App() {
   if (slackLink !== null && !creating) {
     return (
       <div className="page">
+        {notice}
         <main className="main">
           <SlackLinkPage
             key={slackLink}
@@ -120,7 +128,7 @@ export function App() {
             me={page?.me ?? null}
             workspaces={page?.workspaces.kind === 'listed' ? page.workspaces.workspaces : null}
             signInError={error}
-            onSwitched={load}
+            onSwitched={afterCreate}
             onCreate={() => setCreating(true)}
             invites={page?.invites ?? null}
           />
@@ -139,7 +147,7 @@ export function App() {
           me={page.me.me}
           workspace={page.me.me.workspace}
           workspaces={page.workspaces.kind === 'listed' ? page.workspaces.workspaces : null}
-          onSwitched={load}
+          onSwitched={afterCreate}
           onCreate={() => setCreating(true)}
           invites={page.invites}
         />
@@ -159,7 +167,7 @@ export function App() {
               onCreate={() => setCreating(true)}
               onCancel={() => setCreating(false)}
               onCreated={afterCreate}
-              onSwitched={load}
+              onSwitched={afterCreate}
               invites={page.invites}
             />
           ) : page.me.kind === 'signed-out' ? (
