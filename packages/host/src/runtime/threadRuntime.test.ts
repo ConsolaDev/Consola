@@ -5,7 +5,6 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  RunId,
   RuntimeMode,
 } from '@consola/conversation';
 import type { OrchestratorV2ScenarioResult } from '@consola/orchestration/testing';
@@ -176,7 +175,7 @@ const stopHoldingQueue = Effect.fn('stopHoldingQueue')(function* (
     if (queued === undefined) throw new Error(`no run for ${messageId}`);
     return queued.id;
   });
-  return { threadId, messageIds, queuedRunIds: queuedRunIds as readonly RunId[] };
+  return { threadId, messageIds, queuedRunIds };
 });
 
 /**
