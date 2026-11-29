@@ -39,7 +39,8 @@ const SessionChat = lazy(() =>
  * warning that unpushed changes are lost when it stops. Once it has ended, its words in a line,
  * and the same chat, which reads the conversation from the session's record: the chat the page
  * held while it ran stays mounted in the same place across the end, so the conversation on screen
- * does not change, and an ended session the page opens is read from its record alone. While it
+ * does not change, and an ended session the page opens is read from its record alone. One that
+ * never ran (its start failed: no host ever came up) has no conversation: its words alone. While it
  * starts, its words alone. An agent run adds the runner's last report of it (`AgentRunReport`:
  * the foreman's result and the agents it dispatched), above its conversation.
  *
@@ -66,7 +67,7 @@ export function SessionConversation({
   const chat = access.kind === 'live' || access.kind === 'stored' ? access : null;
 
   if (screen.kind === 'starting' || (screen.kind !== 'running' && chat === null)) {
-    // Starting, or ended with no conversation to read (the page's read was refused): the words,
+    // Starting, or ended with no conversation to read (it never ran, or its pass was refused): the words,
     // then what the run reported, which stays.
     const words = (
       <p className="session-words" data-kind={screen.kind} role="status">

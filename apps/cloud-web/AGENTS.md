@@ -68,8 +68,8 @@ The app is built in layers, and imports point inward only.
   sentences (`runMessages.ts`; see "Runs"); cloud sessions
   (`cloudSession.ts`: the contract's session types, `sessionLabel`,
   `repositoryWords`, `repositoryTitle`, `showsRepository`,
-  `pollIntervalMs`, `listPollIntervalMs`, `ChatHeld`, `chatOnRead`,
-  `shouldRenewPass`,
+  `pollIntervalMs`, `listPollIntervalMs`, `ChatHeld`, `hadConversation`,
+  `chatOnRead`, `shouldRenewPass`,
   `keepsShownOn`, `sessionScreen`, an agent run's reading, `isAgentRun`,
   `agentRunPhase`, `pullRequestLabel`, `pullRequestUrl`, `shortSha`, and the
   answers), where the section is
@@ -616,8 +616,9 @@ the factory's orchestrator; the automations it starts are its children.
   ended and is read from its record), the chat holding the request as its
   first message, and the runner's report of the agents it dispatched above
   it, under the session's words once it has ended. Until the chat has a
-  conversation to show (its record not read yet, or never kept), and while
-  the session starts, the request as it was sent stands above it. A request
+  conversation to show (its record not read yet, or never kept), while the
+  session starts, and for a session that never ran (its start failed), the
+  request as it was sent stands above it, with no chat's frame. A request
   no person started
   says who handed it over by its trigger ("Event"). Any other request
   (`conversation === null`) shows the request as the person gave it and says
@@ -717,7 +718,8 @@ id, and every status is the API's.
   pushed to a branch are lost, read again every 10 s. Stopped or failed: the
   words in a line where the warning was (`.session-ended`), above the
   conversation read from the session's record, with no composer (the
-  composer's own ended line), and no more reads of the session. A failure says
+  composer's own ended line), and no more reads of the session; for a session
+  that never ran, the words alone (below). A failure says
   the runner's message as it came, or the sentence for the API's code
   (`runner_restarted`, `runner_unreachable`, `runner_failed`, and an agent
   run's four: see "Agent runs"), never a code.
@@ -797,6 +799,14 @@ id, and every status is the API's.
   API gives none), with no host, no pass and no connection: the same
   timeline, with no composer. The client's grace counts from the end on the
   page's clock, so a session that ended long ago is read once.
+- **A session that never ran has no conversation** (`hadConversation`): one
+  whose host never came up ended with no `hostUrl`, which the runner reports
+  only as the session starts running and the API never clears. Its start
+  failed (no runner took an agent run, a repository or harness not offered,
+  connections that did not resolve, a start Consola could not compose, a
+  sandbox or clone that never came up), or it was stopped while it started.
+  Its page shows the failure's words alone, as before the record: no chat is
+  loaded, and no record is read.
 - **Where the record stands is said in words** (`recordNoticeOf`, from the
   conversation's `record` and where what shows came from, in a line above the
   timeline, `.session-record`): its first read (`RECORD_READING_WORDS`), a
@@ -839,8 +849,8 @@ in the Slack thread). Every member opens and may stop one.
   its report. That sits above its conversation (at most two fifths of its
   frame, `.agent-run-pane[data-with-chat]`), live or read from its record,
   and while it runs it is read every 5 s (`sessionPollIntervalMs`); with no
-  conversation to read (starting, or the session refused), it stays alone
-  under the session's words. Opened by its own address (`#/sessions/<id>`),
+  conversation to read (starting, never ran, or its pass refused), it stays
+  alone under the session's words. Opened by its own address (`#/sessions/<id>`),
   its session
   page also says what it is (the automation in its factory, linking the
   factory's definition; the pull request; the head commit's first seven
@@ -1416,7 +1426,9 @@ stand-in API whose record route answers a sealed record spelled out in the
 wire's JSON (a short thread's stored events, as the runner's stand-in record
 holds them), or `none`, `copying`, `unreadable` or a refusal: a live chat
 told the session ended lets its host go, asks no pass again and switches to
-the record, and one opened from the record alone asks no pass at all; a chat
+the record, and tries the host no more past the backoff it would have retried
+after (a stand-in host on loopback that answers 503 counts each attempt's
+descriptor read), and one opened from the record alone asks no pass at all; a chat
 against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`

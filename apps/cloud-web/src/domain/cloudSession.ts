@@ -302,25 +302,40 @@ export function listPollIntervalMs(
 export type ChatHeld = 'none' | 'live' | 'stored';
 
 /**
+ * Whether a session ever had a conversation to show: only one whose host came up. The runner
+ * reports the host's address as the session starts running (`hostUrl`, which the API never
+ * clears), so an ended session with none never ran: its start failed (no runner took it, its
+ * repository or harness was not offered, its connections did not resolve, an agent run that
+ * could not be composed, a sandbox that never came up) or it was stopped while it started. Its
+ * page shows why, and has no conversation to read.
+ */
+export function hadConversation(session: Pick<CloudSession, 'hostUrl'>): boolean {
+  return session.hostUrl !== null;
+}
+
+/**
  * What a read of the session does to its chat, given how the page holds it (`refused`: the API
  * refused its pass). A session starting has no chat. A running one needs a live chat, so with
  * none the page asks for a pass (`ask-pass`). An ended one keeps the chat the page holds, which
  * it tells the session ended so it reads the record and switches to it, and the conversation on
- * screen stays; with none, the page opens one from the record alone (`stored`). So the end never
- * unmounts a chat: only a read the page can no longer vouch for does (`keepsShownOn`).
+ * screen stays; with none, the page opens one from the record alone (`stored`), but only for a
+ * session that ran (`hadConversation`): one that never did has no chat, and its page says why it
+ * ended. So the end never unmounts a chat: only a read the page can no longer vouch for does
+ * (`keepsShownOn`).
  */
 export function chatOnRead(
-  status: CloudSessionStatus,
+  session: Pick<CloudSession, 'status' | 'hostUrl'>,
   held: ChatHeld | 'refused',
 ): 'none' | 'keep' | 'ask-pass' | 'stored' {
-  switch (status) {
+  switch (session.status) {
     case 'starting':
       return 'none';
     case 'running':
       return held === 'live' ? 'keep' : 'ask-pass';
     case 'stopped':
     case 'failed':
-      return held === 'live' || held === 'stored' ? 'keep' : 'stored';
+      if (held === 'live' || held === 'stored') return 'keep';
+      return hadConversation(session) ? 'stored' : 'none';
   }
 }
 
@@ -350,7 +365,10 @@ export type SessionScreen =
   | { kind: 'starting'; words: string }
   /** The chat, with the warning above it and Stop. */
   | { kind: 'running'; warning: string }
-  /** The words, with no chat and so no composer. */
+  /**
+   * The words: in a line above the conversation read from the session's record, which takes no
+   * message, for a session that ran; alone for one that never did (`hadConversation`).
+   */
   | { kind: 'stopped'; words: string }
   | { kind: 'failed'; words: string };
 

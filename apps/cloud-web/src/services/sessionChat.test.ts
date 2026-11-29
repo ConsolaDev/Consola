@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import { describe, expect, it } from 'vitest';
@@ -517,12 +520,7 @@ describe('a session that ends while its chat is open', () => {
       expect(view.record).toBeNull();
       expect(view.connection).toEqual({ kind: 'none' });
       expect(reads()).toBe(1);
-
-      // Nothing tries the host again: no pass asked, and Try again on the connection does nothing.
-      chat.retry();
-      await new Promise((resolve) => setTimeout(resolve, 300));
       expect(passes()).toBe(passesAtTheEnd);
-      expect(chat.view().connection).toEqual({ kind: 'none' });
 
       // And it takes no message, in the conversation's own words.
       await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
@@ -530,6 +528,45 @@ describe('a session that ends while its chat is open', () => {
       chat.close();
     }
   });
+
+  it('tries the host no more once ended, past the backoff it would have retried after', async () => {
+    // A host that answers every attempt with a 503, so the client backs off and tries again:
+    // each attempt reads its descriptor first, which is what is counted.
+    const attempts: number[] = [];
+    const host = createServer((request, response) => {
+      if (request.url?.startsWith('/.well-known/')) attempts.push(Date.now());
+      response.writeHead(503).end();
+    });
+    await new Promise<void>((resolve) => host.listen(0, '127.0.0.1', resolve));
+    const { port } = host.address() as AddressInfo;
+    const { api, passes } = sessionApi(() => json(200, { state: 'copying' }));
+    const chat = openSessionChat(ACME, SESSION_ID, {
+      first: { pass: 'pass-first', hostUrl: `http://127.0.0.1:${port}`, expiresAt: 1_795_000_300 },
+      mayRenew: () => true,
+      onNoPass: () => {},
+      api,
+    });
+    try {
+      // The first attempt failed, and the next waits out its backoff (1 to 2 s after the first
+      // failure, `RETRY_BASE_DELAY_MS`): the session ends meanwhile.
+      await viewWhere(chat, (next) => next.connection.kind === 'retrying');
+      expect(attempts).toHaveLength(1);
+      chat.ended();
+      const passesAtTheEnd = passes();
+
+      // Well past that backoff (and the next one's start), nothing has tried the host again, nor
+      // asked for a pass, and Try again on the connection does nothing.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      chat.retry();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(attempts).toHaveLength(1);
+      expect(passes()).toBe(passesAtTheEnd);
+      expect(chat.view().connection).toEqual({ kind: 'none' });
+    } finally {
+      chat.close();
+      await new Promise((resolve) => host.close(resolve));
+    }
+  }, 30_000);
 });
 
 describe("an ended session's chat, from its record alone", () => {

@@ -56,7 +56,8 @@ export type ChatConnect = {
  * (`ChatConnect`), only while the session runs. The read that finds it ended keeps the chat
  * (`chatOnRead`): the chat is told the session ended, lets its host go, asks no pass again and
  * reads the record, so the conversation on screen stays. A session already ended when first read
- * opens its chat from its record alone. A read that fails while the API is out keeps the session
+ * opens its chat from its record alone, if it ever ran: one that never did (its start failed) has
+ * no conversation, and its page shows why it ended. A read that fails while the API is out keeps the session
  * as it was read, saying when (`keepsShownOn`); any other refusal (gone, signed out, another
  * workspace) shows instead, and the chat goes with it.
  */
@@ -87,7 +88,7 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
 
     const { session } = answer;
     setView({ kind: 'shown', session, failedAt: null });
-    const next = chatOnRead(session.status, heldOf(latest.current.access));
+    const next = chatOnRead(session, heldOf(latest.current.access));
     if (next === 'none') {
       setAccess({ kind: 'none' });
     } else if (next === 'stored') {
@@ -122,14 +123,14 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
 
   /**
    * A session the page learned of itself, a stop's answer: shown at once, its chat kept (and so
-   * told the session ended) or read from its record, then read again, since a read already under
-   * way may predate it and must never be shown.
+   * told the session ended), read from its record, or none for one stopped before it ran, then
+   * read again, since a read already under way may predate it and must never be shown.
    */
   const showStopped = (session: CloudSession) => {
     setView({ kind: 'shown', session, failedAt: null });
-    if (chatOnRead(session.status, heldOf(latest.current.access)) === 'stored') {
-      setAccess({ kind: 'stored', endedAt: session.endedAt });
-    }
+    const next = chatOnRead(session, heldOf(latest.current.access));
+    if (next === 'stored') setAccess({ kind: 'stored', endedAt: session.endedAt });
+    else if (next === 'none') setAccess({ kind: 'none' });
     readNow();
   };
 
