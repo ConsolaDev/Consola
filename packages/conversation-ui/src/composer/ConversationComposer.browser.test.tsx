@@ -6,7 +6,10 @@
  * answered in place, those the provider no longer waits on included; a message over the length
  * limit is refused before it is sent; a draft the app holds outlives the view, a send that settles
  * meanwhile included; an ended conversation shows only a line; the keyboard is never taken on
- * mount unless asked, and comes back to the message box when what held it goes away.
+ * mount unless asked, and comes back to the message box when what held it goes away. Files are
+ * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
+ * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
+ * read a chunk at a time.
  */
 import {
   CommandId,
@@ -192,6 +195,166 @@ describe('sending a message', () => {
     await expect.poll(() => runner.commands.length).toBe(1);
     expect(sent(runner.commands[0]).modelSelection).toEqual(modelSelection);
     expect(sent(runner.commands[0])).not.toHaveProperty('titleSeed');
+  });
+});
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+const pngFile = (name: string, size = 64) => {
+  const bytes = new Uint8Array(size);
+  bytes.set(PNG_SIGNATURE);
+  return new File([bytes], name, { type: 'image/png' });
+};
+
+const textFile = (name: string, text: string) => new File([text], name, { type: 'text/plain' });
+
+const pickerIn = (container: HTMLElement) =>
+  container.querySelector<HTMLInputElement>('input[type="file"]');
+
+const attachedNames = (container: HTMLElement) =>
+  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment-name')].map(
+    (name) => name.textContent,
+  );
+
+/** Files as a page hands them over in a paste or a drop. */
+const transferOf = (...files: File[]) => {
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  return transfer;
+};
+
+describe('attachments', () => {
+  it('attaches picked files, previews an image from a blob: URL, and sends them to upload', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('catalog-portal.png'), textFile('notes.txt', 'Sprocket')]);
+
+    await expect.poll(() => attachedNames(container)).toEqual(['catalog-portal.png', 'notes.txt']);
+    const previews = [...container.querySelectorAll<HTMLImageElement>('.cui-composer img')];
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.src.startsWith('blob:')).toBe(true);
+    expect(container.textContent).toContain('64 bytes');
+
+    await userEvent.fill(boxIn(container), 'What do these say?');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const [image, notes] = sent(runner.commands[0]).message.attachments;
+    expect(image).toMatchObject({
+      type: 'image',
+      name: 'catalog-portal.png',
+      mimeType: 'image/png',
+      sizeBytes: 64,
+    });
+    expect(notes).toMatchObject({ type: 'file', name: 'notes.txt', mimeType: 'text/plain' });
+    if (image === undefined || !('read' in image) || notes === undefined || !('read' in notes)) {
+      throw new Error('Not attachments to upload');
+    }
+    expect(image.uploadId).toMatch(UUID);
+    expect(Array.from(await image.read(0, 8))).toEqual(PNG_SIGNATURE);
+    expect(new TextDecoder().decode(await notes.read(2, 4))).toBe('rock');
+    // Confirmed, the message's attachments go with its text.
+    await expect.poll(() => attachedNames(container)).toEqual([]);
+  });
+
+  it('refuses a file too large as it is attached, says so, and sends nothing', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('scan.png', 11 * 1024 * 1024)]);
+
+    await expect
+      .poll(() => container.querySelector('[role="alert"]')?.textContent)
+      .toBe('"scan.png" is too large to attach: it is 11 MiB, and an image can be at most 10 MiB.');
+    expect(attachedNames(container)).toEqual([]);
+    expect(buttonNamed(container, 'Send')?.getAttribute('aria-disabled')).toBe('true');
+    expect(runner.commands).toEqual([]);
+  });
+
+  it('takes a pasted image and a dropped file, and sends a message of attachments alone', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const box = boxIn(container);
+    box.dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData: transferOf(pngFile('')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const form = container.querySelector('form');
+    form?.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer: transferOf(textFile('build.log', 'ok')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.poll(() => attachedNames(container)).toEqual(['pasted image.png', 'build.log']);
+    expect(box.value).toBe('');
+
+    await userEvent.click(buttonNamed(container, 'Send') as HTMLButtonElement);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const input = sent(runner.commands[0]);
+    expect(input.message.text).toBe('');
+    expect(input.message.attachments.map((attachment) => attachment.name)).toEqual([
+      'pasted image.png',
+      'build.log',
+    ]);
+  });
+
+  it('sends the same uploads again with an unchanged message; a removed one makes a new message', async () => {
+    let refuse = true;
+    const runner = recordingRunner(async () => {
+      if (refuse) throw refusal('Sprocket\'s host did not confirm the message within 60 seconds.');
+      return { sequence: 3 };
+    });
+    const { container } = await render(composer({ runCommand: runner.run, allowAttachments: true }));
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('a.png'), pngFile('b.png')]);
+    await expect.poll(() => attachedNames(container)).toEqual(['a.png', 'b.png']);
+    await userEvent.fill(boxIn(container), 'Compare these');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [first, again] = runner.commands.map(sent);
+    expect(again?.commandId).toBe(first?.commandId);
+    const ids = (input: typeof first) =>
+      input?.message.attachments.map((attachment) =>
+        'uploadId' in attachment ? attachment.uploadId : attachment.id,
+      );
+    expect(ids(again)).toEqual(ids(first));
+
+    // Removing one keeps the keyboard in the composer, and the message is a new one.
+    await userEvent.click(container.querySelector('[aria-label="Remove a.png"]') as HTMLElement);
+    await expect.poll(() => attachedNames(container)).toEqual(['b.png']);
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+    refuse = false;
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(3);
+    const third = sent(runner.commands[2]);
+    expect(third.commandId).not.toBe(first?.commandId);
+    expect(ids(third)).toEqual([ids(first)?.[1]]);
+  });
+
+  it('offers nothing to attach unless the app says the host stores uploads', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run }));
+    expect(pickerIn(container)).toBeNull();
+    expect(buttonNamed(container, 'Attach')).toBeUndefined();
+    boxIn(container).dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData: transferOf(pngFile('catalog-portal.png')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await frames();
+    expect(container.querySelector('.cui-composer-attachments')).toBeNull();
   });
 });
 
