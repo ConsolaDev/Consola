@@ -6,7 +6,11 @@
  */
 import { EnvironmentId, MessageId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@consola/conversation";
 import { loadReplay } from "@consola/host/src/testing/replay.ts";
-import { SOCKET_FRAME_MAX_BYTES, splitSocketFrame } from "@consola/conversation/socketFrameParts";
+import {
+  SOCKET_FRAME_MAX_BYTES,
+  SOCKET_JOINED_FRAME_MAX_BYTES,
+  splitSocketFrame,
+} from "@consola/conversation/socketFrameParts";
 import { SOCKET_FRAME_MAX_BYTES as GATEWAY_FRAME_MAX_BYTES } from "@consola/session-gateway/src/domain/limits.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
@@ -64,6 +68,8 @@ type PortEnd = InstanceType<typeof MessageChannel>["port2"];
  */
 class FakeHost {
   readonly received: Array<unknown> = [];
+  /** Answers no ping: a host that sends a frame's parts sends nothing between them. */
+  quiet = false;
   readonly sentParts: Array<string> = [];
   readonly closed: Promise<void>;
   readonly port: PortEnd;
@@ -86,7 +92,9 @@ class FakeHost {
     } catch {
       return; // a frame the test posts only to count it
     }
-    if (message._tag === "Ping") this.port.postMessage(JSON.stringify({ _tag: "Pong" }));
+    if (message._tag === "Ping" && !this.quiet) {
+      this.port.postMessage(JSON.stringify({ _tag: "Pong" }));
+    }
     if (message._tag === "Request" && message.tag === HOST_WS_METHODS.subscribeServerConfig) {
       const frame = JSON.stringify({
         _tag: "Chunk",
@@ -147,9 +155,12 @@ const nextSession = Effect.fn("nextSession")(function* (previous?: RpcSession.Rp
   return session;
 });
 
-const closedWithin = (host: FakeHost) =>
+const closedWithin = (host: FakeHost, within: Duration.Input = WAIT) =>
   Effect.promise(() => host.closed).pipe(
-    Effect.timeoutOrElse({ duration: WAIT, orElse: () => Effect.die(new Error("The port stayed open.")) }),
+    Effect.timeoutOrElse({
+      duration: within,
+      orElse: () => Effect.die(new Error("The port stayed open.")),
+    }),
   );
 
 describe("the MessagePort driver", () => {
@@ -256,6 +267,30 @@ describe("the MessagePort driver", () => {
       Effect.timeout(WAIT),
     );
   });
+
+  it.live("ends the session and closes the port when the host's parts join past the limit", () => {
+    const channels = makeChannels();
+    return Effect.gen(function* () {
+      const first = yield* nextSession();
+      // Five parts of 15 MiB, each under one frame's cap, none of them a frame's end.
+      const part = "\u001e" + "x".repeat(15 * 1024 * 1024);
+      expect(5 * (part.length - 1)).toBeGreaterThan(SOCKET_JOINED_FRAME_MAX_BYTES);
+      const host = channels.hosts[0]!;
+      host.quiet = true;
+      for (let index = 0; index < 5; index += 1) host.port.postMessage(part);
+
+      // At once, well inside the session's 15-second ping timeout.
+      yield* closedWithin(host, Duration.seconds(5));
+      const closed = yield* Effect.flip(first.closed);
+      expect(closed).toMatchObject({ reason: "transport", detail: "Sprocket's host disconnected." });
+      yield* nextSession(first);
+      expect(channels.hosts).toHaveLength(2);
+    }).pipe(
+      Effect.provide(supervisorLayer(channels.port)),
+      Effect.ensuring(channels.closeAll),
+      Effect.timeout(Duration.seconds(60)),
+    );
+  }, 90_000);
 
   it.live("refuses a message over the limit before it is posted, and resends it twice at most", () => {
     const channels = makeChannels();

@@ -198,8 +198,8 @@ Main decides who may connect, so there is no pass, no ticket and no address:
   (never the frame). A refused message is resent at most twice
   (`MAX_LOST_TRANSPORT_RESENDS`), as through the gateway. A host's long frame
   comes as parts, each its own message far under the cap, which the session
-  joins as over a WebSocket; main relays them as they come and caps what it
-  relays with the same constant.
+  joins as over a WebSocket, up to the joined frame's bound (below); main
+  relays them as they come and caps what it relays with the same constant.
 - The client names no `MessagePort` and makes no channel: the port is read
   through `HostPort`, the part of one the driver uses, which a page's port,
   Electron's renderer's and Node's all are.
@@ -211,7 +211,12 @@ answers is replaced). It joins the parts a host sends a long frame in
 (`frameParts=1`: a frame over 48 KiB comes as `\u001e`-marked parts,
 `@consola/conversation/socketFrameParts`) before RpcClient reads it, each
 held-back part counted as a frame, so a large snapshot arriving slowly keeps
-the socket alive. It speaks `ConversationRpcGroup`:
+the socket alive. A joined frame is bounded, whatever the transport, at
+`SOCKET_JOINED_FRAME_MAX_BYTES` (64 MiB, above one frame's 16 MiB, since a long
+thread's snapshot can join larger): parts that would join past it are dropped
+as they come and the socket fails (close `1009`), so a host that keeps sending
+parts cannot fill the page's memory; the session ends and the supervisor
+connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup` and two of t3's session methods
 (`subscribeServerConfig`, `server.probe`), declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
@@ -484,11 +489,15 @@ port is dropped mid-turn (the host took the message, the client saw none of
 the turn), and on the next port the message is resent by the same `commandId`,
 the thread's subscription resumes after the last sequence, and the turn ends,
 run once. `connection/messagePort.test.ts` plays the host on each channel's
-far end: no pass, a long frame's parts joined, a new port when one closes or
-reports `messageerror`, a frame over the cap (or a message that is no frame)
-refused from the host and one refused before it is posted, each closing the
-port, a message over the cap never reaching a host and resent twice at most, a
-port carrying one session, and the wire's cap equal to the gateway's.
+far end: no pass, a long frame's parts joined, a provider that never answers
+(the setup timeout, Retry and the scope's close each end the ask, on the test
+clock), a new port when one closes or reports `messageerror`, a frame over the
+cap (or a message that is no frame) refused from the host and one refused
+before it is posted, each closing the port, parts that join past the joined
+frame's bound ending the session within seconds, a message over the cap never
+reaching a host and resent twice at most, a port carrying one session, and the
+wire's cap equal to the gateway's. `rpc/session.test.ts` holds the joined
+frame's bound over the WebSocket driver's socket too.
 `connection/host.test.ts` runs the driver under
 the supervisor against a fake host on the test clock: renewal timing, a
 session replaced no more than every five seconds with one-second passes, a
