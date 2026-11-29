@@ -749,7 +749,11 @@ whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
 `window.*API` the app declares, less the few in `Unprovided` that the renderer
 checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
-`pnpm --filter @consola/website typecheck` is what notices.
+`pnpm --filter @consola/website typecheck` is what notices. Vercel builds
+the site from the files `.vercelignore` uploads alone, so a workspace package
+the renderer starts to bundle (or a file such a package's build reads) is
+uploaded there too; CI's Website job builds the site from that upload
+(`tools/vercel-upload.mjs`), so it fails until it is.
 
 ### Labs Hide What Has Not Shipped
 

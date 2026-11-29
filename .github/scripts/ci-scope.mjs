@@ -39,9 +39,10 @@ const RELAY = '@consola/relay';
 const VENDORED = 'vendor/';
 
 /**
- * Files only the website's deploy reads, which belong to no package.
+ * Files only the website's deploy reads, and the Website job's copy of what it
+ * uploads, which belong to no package.
  */
-const WEBSITE_DEPLOY = new Set(['vercel.json', '.vercelignore']);
+const WEBSITE_DEPLOY = new Set(['vercel.json', '.vercelignore', 'tools/vercel-upload.mjs']);
 
 /**
  * Files of other apps the chat view's page tests read at test time

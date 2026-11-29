@@ -48,7 +48,7 @@ Not every push deploys. `vercel.json`'s `ignoreCommand` runs `tools/vercel-ignor
 - **Production (`main`)** deploys when any file `.vercelignore` uploads changed, the desktop renderer and the lockfile included, so the demo never shows an older app.
 - **A preview** deploys only when the website's own uploaded files (`apps/website`) or the deployment's configuration changed, so a pull request that touches only the desktop gets no preview.
 
-A deployment from the CLI, or one the script cannot judge, always builds. A new file the site needs goes in `.vercelignore`, and then counts.
+A deployment from the CLI, or one the script cannot judge, always builds. A new file the site needs goes in `.vercelignore`, and then counts. CI's Website job builds the site as Vercel does, from the files `.vercelignore` uploads alone (`tools/vercel-upload.mjs` copies them into a folder of their own), so a file the site needs that is not uploaded fails the pull request, even one that gets no preview.
 
 ```sh
 vercel link --project consola --scope javier-tarazaga-gomezs-projects
