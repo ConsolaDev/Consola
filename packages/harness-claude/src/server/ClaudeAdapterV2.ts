@@ -2955,8 +2955,9 @@ export const CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
   "mcp__t3-code__t3_submit_output",
 ];
 
-// The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
-const CLAUDE_CONSOLA_MCP_SERVER = "t3-code";
+// The name this adapter registers t3's MCP server (`t3-code`) under, and so the one Claude
+// gives for it.
+const CLAUDE_T3_CODE_MCP_SERVER = "t3-code";
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -2982,7 +2983,7 @@ export function claudeMcpQueryOverrides(input: {
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      [CLAUDE_CONSOLA_MCP_SERVER]: {
+      [CLAUDE_T3_CODE_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
         headers: {
@@ -13840,7 +13841,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // T3's own tools leave what they ask with the thread's MCP session while they wait.
           // A request is T3's when it is one of those, whatever a server calls itself.
           const ownRequest =
-            request.serverName === CLAUDE_CONSOLA_MCP_SERVER
+            request.serverName === CLAUDE_T3_CODE_MCP_SERVER
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, request.message)
               : undefined;
           const grantKey = `${request.serverName}\u0000${request.message}`;

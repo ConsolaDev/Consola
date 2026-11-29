@@ -145,6 +145,14 @@ const CODEX_CONFIG_PROBE_TIMEOUT_MS = 3_000;
 const CODEX_CATALOG_REFRESH_POLL = "100 millis" as const;
 const CODEX_CLIENT_NAME = "Consola";
 /**
+ * The originator Codex's backend is told, set at spawn (`CODEX_INTERNAL_ORIGINATOR_OVERRIDE`) so
+ * the catalog refresh before `initialize` reads it too: t3's, which 42.51 (CON-219) kept while
+ * `clientInfo` says Consola. The backend tailors the model catalog it lists to the originator
+ * (below), and every catalog Consola has read so far was read under this one; renaming it waits
+ * for a live `model/list` under "Consola" (it needs a ChatGPT sign-in) showing the same catalog.
+ */
+const CODEX_ORIGINATOR = "T3 Code";
+/**
  * The client version Codex is told at `initialize`, beside Consola's name: t3's server version at
  * the last copy (`vendor/t3code/apps/server/package.json`), which it read from its own manifest,
  * the release of t3's code Consola runs.
@@ -616,7 +624,7 @@ const requestCodexChatGptModels = Effect.fn("requestCodexChatGptModels")(functio
 export const codexAppServerEnvironment = (
   environment: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv => ({
-  CODEX_INTERNAL_ORIGINATOR_OVERRIDE: CODEX_CLIENT_NAME,
+  CODEX_INTERNAL_ORIGINATOR_OVERRIDE: CODEX_ORIGINATOR,
   ...environment,
 });
 

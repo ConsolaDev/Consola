@@ -107,7 +107,7 @@ function tool(
 }
 
 // Codex registers "t3-code-direct" for Consola tools kept out of Code Mode.
-const CONSOLA_MCP_SERVER_ALIASES = new Set([
+const T3_CODE_MCP_SERVER_ALIASES = new Set([
   "t3-code",
   "t3_code",
   "t3code",
@@ -473,7 +473,7 @@ function parseConsolaMcpToolName(value: string): string | null {
     const { server, tool } = mcpMatch.groups;
     return server !== undefined &&
       tool !== undefined &&
-      CONSOLA_MCP_SERVER_ALIASES.has(server.toLowerCase())
+      T3_CODE_MCP_SERVER_ALIASES.has(server.toLowerCase())
       ? tool
       : null;
   }

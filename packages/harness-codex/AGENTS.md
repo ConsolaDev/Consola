@@ -201,10 +201,12 @@ orchestration (`packages/orchestration/src/`, at the same paths).
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
 temporary folders' prefixes (`consola-…`) and Codex's client name (`Consola`, at
 t3's version, `CODEX_CLIENT_VERSION`), which the orchestration's Codex
-recordings now hold too. What keeps t3's name keeps it for a reason (root
-`AGENTS.md`, "Vendored t3code"): above all the MCP server t3's adapters give an
-agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught
-and records hold.
+recordings now hold too. Its originator (`CODEX_ORIGINATOR`) stays t3's,
+"T3 Code": Codex's backend tailors the model catalog to the originator, and no
+catalog read under "Consola" has been checked yet. What keeps t3's name keeps it
+for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
+t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
+which models are taught and records hold.
 
 ## Toolchain and checks
 

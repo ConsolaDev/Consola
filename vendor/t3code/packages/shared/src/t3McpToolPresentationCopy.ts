@@ -124,7 +124,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** @public */
-export function resolveConsolaMcpToolPresentation(
+export function resolveT3McpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
   resolve: MFunctionType = mFallback,

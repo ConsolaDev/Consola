@@ -215,7 +215,7 @@ export function cursorRuntimeAgentPolicy(
   };
 }
 
-const CONSOLA_MCP_SERVER = "t3-code";
+const T3_CODE_MCP_SERVER = "t3-code";
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -224,7 +224,7 @@ export function cursorMcpServers(
     return undefined;
   }
   return {
-    [CONSOLA_MCP_SERVER]: {
+    [T3_CODE_MCP_SERVER]: {
       type: "http",
       url: session.endpoint,
       headers: {
@@ -369,9 +369,9 @@ class CursorModelUnavailableError extends Schema.TaggedError<CursorModelUnavaila
 }
 
 function cursorBlockedMcpServersNotice(servers: ReadonlyArray<string>): string {
-  const others = servers.filter((server) => server !== CONSOLA_MCP_SERVER);
+  const others = servers.filter((server) => server !== T3_CODE_MCP_SERVER);
   return [
-    ...(servers.includes(CONSOLA_MCP_SERVER)
+    ...(servers.includes(T3_CODE_MCP_SERVER)
       ? [
           "Your Cursor team's MCP policy blocks Consola's MCP server, so Cursor runs in this thread without Consola tools such as delegation, thread tools, and device control. A Cursor team admin can allow the t3-code server.",
         ]
@@ -3102,7 +3102,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             let starting = true;
             // The message depends on which servers run, so a retry without blocked servers rebuilds it.
             const sendWithout = Effect.fnUntraced(function* (blocked: ReadonlySet<string>) {
-              const mcpServers = blocked.has(CONSOLA_MCP_SERVER)
+              const mcpServers = blocked.has(T3_CODE_MCP_SERVER)
                 ? undefined
                 : cursorMcpServers(mcpSession);
               const hasDeviceTools =

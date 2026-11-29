@@ -1692,14 +1692,15 @@ export const CODEX_THREAD_CONFIG = {
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_CONSOLA_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_CONSOLA_MCP_SERVER = "t3-code";
+const CODEX_T3_CODE_MCP_SERVER = "t3-code";
 // Holds Consola tools Codex must call directly, never from Code Mode. Calls arrive as
 // `t3-code-direct.<tool>`; consolaMcpToolPresentation.ts must keep resolving that form.
-const CODEX_CONSOLA_DIRECT_MCP_SERVER = "t3-code-direct";
-// The names this adapter registers T3's MCP server under, and so the ones Codex gives for it.
-const CODEX_CONSOLA_MCP_SERVERS: ReadonlySet<string> = new Set([
-  CODEX_CONSOLA_MCP_SERVER,
-  CODEX_CONSOLA_DIRECT_MCP_SERVER,
+const CODEX_T3_CODE_DIRECT_MCP_SERVER = "t3-code-direct";
+// The names this adapter registers t3's MCP server (`t3-code`) under, and so the ones Codex
+// gives for it.
+const CODEX_T3_CODE_MCP_SERVERS: ReadonlySet<string> = new Set([
+  CODEX_T3_CODE_MCP_SERVER,
+  CODEX_T3_CODE_DIRECT_MCP_SERVER,
 ]);
 const CODEX_DIRECT_ONLY_CONSOLA_TOOLS = ["t3_thread_wait", "delegate_task"];
 
@@ -1760,13 +1761,13 @@ function codexThreadRuntimeParams(input: {
         ? {}
         : {
             // Override only T3's servers so launch-argument MCP servers survive.
-            [`mcp_servers.${CODEX_CONSOLA_MCP_SERVER}`]: {
+            [`mcp_servers.${CODEX_T3_CODE_MCP_SERVER}`]: {
               ...consolaServer,
               disabled_tools: CODEX_DIRECT_ONLY_CONSOLA_TOOLS,
             },
             // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
-            [`mcp_servers.${CODEX_CONSOLA_DIRECT_MCP_SERVER}`]: {
+            [`mcp_servers.${CODEX_T3_CODE_DIRECT_MCP_SERVER}`]: {
               ...consolaServer,
               enabled_tools: CODEX_DIRECT_ONLY_CONSOLA_TOOLS,
               omit_tools_from: ["code_mode", "deferred"],
@@ -6627,7 +6628,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
             // T3's own tools leave what they ask with the thread's MCP session while they wait.
             // A request is T3's when it is one of those, whatever a server calls itself.
-            const ownRequest = CODEX_CONSOLA_MCP_SERVERS.has(payload.serverName)
+            const ownRequest = CODEX_T3_CODE_MCP_SERVERS.has(payload.serverName)
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, payload.message)
               : undefined;
             // Consola asks only when a person has to answer, so its own request is never

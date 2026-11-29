@@ -184,7 +184,7 @@ function t3ToolStatusKey(status: string | undefined) {
     : "other";
 }
 
-function resolveConsolaMcpToolPresentation(
+function resolveT3McpToolPresentation(
   definition: ConsolaMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
@@ -310,7 +310,7 @@ export function resolveWorkEntryToolPresentation(
   const output = workEntryToolOutput(entry);
   const failed = definition !== null && t3ToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  const presentation = resolveConsolaMcpToolPresentation(
+  const presentation = resolveT3McpToolPresentation(
     definition,
     failed ? "failed" : status,
     entry.toolData,

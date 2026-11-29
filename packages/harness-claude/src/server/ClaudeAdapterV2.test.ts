@@ -761,7 +761,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
 });
 
 describe("ClaudeAdapterV2 MCP query overrides", () => {
-  const CONSOLA_MCP_SERVERS = {
+  const T3_CODE_MCP_SERVERS = {
     "t3-code": {
       type: "http",
       url: "http://127.0.0.1:43123/mcp",
@@ -799,7 +799,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS,
       ],
-      mcpServers: CONSOLA_MCP_SERVERS,
+      mcpServers: T3_CODE_MCP_SERVERS,
     });
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_CONSOLA_MCP_TOOL_WILDCARD));
   });
