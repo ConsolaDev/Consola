@@ -1,0 +1,114 @@
+/**
+ * What the composer reads from the thread's projection (`ConversationThreadState.stream.projection`):
+ * whether a turn runs (so a message queues and Stop is offered), the messages waiting in the queue
+ * (which the timeline leaves out until their turn starts, `timeline/rows.ts`), and what a turn
+ * waits on the person for: an approval, or an agent's questions. The timeline draws those as read
+ * only; answering them is the composer's.
+ */
+import type {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ThreadProjection,
+} from '@consola/conversation';
+import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/orchestrationV2Timeline';
+
+import type { ItemOf } from '../items/messages.tsx';
+import { isQueuedMessage } from '../timeline/rows.ts';
+
+/** How a pending request can be answered from here. */
+export type Answerable =
+  /** Through the host, now. */
+  | { readonly by: 'composer' }
+  /** By the next message the person sends (the provider takes the answer as a message). */
+  | { readonly by: 'message' }
+  /** Not at all: the provider cannot take an answer any more, for `reason`. */
+  | { readonly by: 'nobody'; readonly reason: string };
+
+export type PendingRequest =
+  | {
+      readonly kind: 'approval';
+      readonly item: ItemOf<'approval_request'>;
+      readonly answerable: Answerable;
+    }
+  | {
+      readonly kind: 'questions';
+      readonly item: ItemOf<'user_input_request'>;
+      readonly answerable: Answerable;
+    };
+
+export interface ComposerFacts {
+  /** A turn is under way (preparing, starting, running, or waiting on the person). */
+  readonly running: boolean;
+  /** The person's messages waiting for the running turn to end, in the order they will run. */
+  readonly queued: ReadonlyArray<ItemOf<'user_message'>>;
+  /** What the thread waits on the person for, oldest first, one entry per request. */
+  readonly requests: readonly PendingRequest[];
+  /** The thread has no turn yet: its first message seeds its title, as t3's chat sends it. */
+  readonly firstMessage: boolean;
+}
+
+const NO_FACTS: ComposerFacts = { running: false, queued: [], requests: [], firstMessage: false };
+
+const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
+const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
+
+const answerableBy = (request: OrchestrationV2RuntimeRequest | undefined): Answerable => {
+  // A request the projection does not list yet is the provider's live one.
+  if (request === undefined) return { by: 'composer' };
+  const capability = request.responseCapability;
+  if (capability.type === 'live') return { by: 'composer' };
+  if (capability.type === 'message') return { by: 'message' };
+  return { by: 'nobody', reason: capability.reason };
+};
+
+export function composerFacts(projection: OrchestrationV2ThreadProjection | null): ComposerFacts {
+  if (projection === null) return NO_FACTS;
+  const items = projection.visibleTurnItems.map((row) => row.item);
+  const visible = createOrchestrationV2TurnItemVisibility({
+    runs: projection.runs,
+    attempts: projection.attempts,
+    items,
+  });
+  const requestsById = new Map(projection.runtimeRequests.map((request) => [request.id, request]));
+  const queued: Array<ItemOf<'user_message'>> = [];
+  const requests: PendingRequest[] = [];
+  const seen = new Set<string>();
+  /** Whether a request item still waits for its answer, counted once per request. */
+  const stillAsked = (item: ItemOf<'approval_request'> | ItemOf<'user_input_request'>) => {
+    if (!WAITING_ITEM.has(item.status) || seen.has(item.requestId)) return false;
+    const request = requestsById.get(item.requestId);
+    if (request !== undefined && request.status !== 'pending') return false;
+    seen.add(item.requestId);
+    return true;
+  };
+  for (const item of items) {
+    if (!visible(item)) continue;
+    if (item.type === 'user_message' && isQueuedMessage(item)) queued.push(item);
+    if (item.type === 'approval_request' && stillAsked(item)) {
+      requests.push({
+        kind: 'approval',
+        item,
+        answerable: answerableBy(requestsById.get(item.requestId)),
+      });
+    }
+    if (
+      item.type === 'user_input_request' &&
+      item.questionAnswer === undefined &&
+      stillAsked(item)
+    ) {
+      requests.push({
+        kind: 'questions',
+        item,
+        answerable:
+          item.responseMode === 'message'
+            ? { by: 'message' }
+            : answerableBy(requestsById.get(item.requestId)),
+      });
+    }
+  }
+  return {
+    running: projection.runs.some((run) => ACTIVE_RUN.has(run.status)),
+    queued,
+    requests,
+    firstMessage: projection.runs.length === 0,
+  };
+}

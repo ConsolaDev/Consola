@@ -538,3 +538,158 @@
   color: var(--gray-11);
   font-size: var(--font-size-1);
 }
+
+/* The composer: below the timeline, as tall as what it holds. */
+
+.consola-conversation.cui-composer {
+  flex: 0 0 auto;
+  height: auto;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--gray-a5);
+  background: var(--color-panel-solid);
+}
+
+.consola-conversation .cui-composer-ended {
+  margin: 0;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-composer-request {
+  min-width: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-composer-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.consola-conversation .cui-composer-option {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-composer-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.consola-conversation .cui-composer-question > legend {
+  padding: 0;
+}
+
+.consola-conversation .cui-composer-choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-composer-choice > input {
+  accent-color: var(--accent-9);
+}
+
+.consola-conversation .cui-composer-custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-composer-custom > input,
+.consola-conversation .cui-composer-input {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--gray-a7);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+  color: var(--gray-12);
+  font: inherit;
+}
+
+.consola-conversation .cui-composer-custom > input {
+  padding: var(--space-1) var(--space-2);
+}
+
+/* As tall as its text, from two lines to a part of the view. */
+.consola-conversation .cui-composer-input {
+  display: block;
+  min-height: calc(2 * var(--line-height-2) + 2 * var(--space-2));
+  max-height: 40vh;
+  padding: var(--space-2) var(--space-3);
+  resize: none;
+  field-sizing: content;
+}
+
+.consola-conversation .cui-composer-input::placeholder {
+  color: var(--gray-a10);
+}
+
+.consola-conversation :is(.cui-composer-input, .cui-composer-custom > input):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+.consola-conversation .cui-composer-input[readonly] {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-composer-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-composer-queued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The person's own text, as they typed it: at most three lines of each. */
+.consola-conversation .cui-composer-queued-message {
+  display: -webkit-box;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-2);
+  background: var(--gray-a3);
+  color: var(--gray-11);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.consola-conversation .cui-composer-error {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.consola-conversation .cui-composer-hint {
+  margin-right: auto;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+/* Stop sits among the actions as if it had no box of its own. */
+.consola-conversation .cui-composer-stop {
+  display: contents;
+}
