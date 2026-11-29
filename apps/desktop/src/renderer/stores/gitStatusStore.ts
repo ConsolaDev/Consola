@@ -154,12 +154,23 @@ export function uncommittedFor(
 /**
  * Keep git status on `rootPath`: read it whenever the root changes — the
  * header is often the only thing showing it, with no explorer or review panel
- * open to load it — and again when the window regains focus.
+ * open to load it — again when the window regains focus, and as the session
+ * it belongs to stops working (`working` going false: main's derived
+ * attention), since a turn that ended may have changed the checkout.
  */
-export function useGitStatusAutoRefresh(rootPath: string | null) {
+export function useGitStatusAutoRefresh(rootPath: string | null, working = false) {
   const refresh = useGitStatusStore((state) => state.refresh);
   const isLoading = useGitStatusStore((state) => state.isLoading);
   const lastRefreshTime = useRef<number>(0);
+  const wasWorking = useRef(working);
+
+  useEffect(() => {
+    const ended = wasWorking.current && !working;
+    wasWorking.current = working;
+    if (!ended || !rootPath) return;
+    lastRefreshTime.current = Date.now();
+    void refresh(rootPath);
+  }, [working, rootPath, refresh]);
 
   const handleFocus = useCallback(() => {
     if (!rootPath || isLoading) return;
