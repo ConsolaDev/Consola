@@ -162,6 +162,15 @@ describe("a conversation over a MessagePort", () => {
             Effect.map(Option.getOrThrow),
             Effect.forkChild,
           );
+          // The state as the next port subscribes (`synchronizing`): by then every item the first
+          // port delivered is applied, a frame that arrived as it dropped included, so its sequence
+          // is the last one applied, which the subscription must resume after.
+          const resuming = yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.filter((state) => state.status === "synchronizing"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.forkChild,
+          );
           yield* startThreadTurn({
             threadId,
             message: { messageId: MessageId.make(`message:${sessionId}:1`), role: "user", text, attachments: [] },
@@ -196,11 +205,15 @@ describe("a conversation over a MessagePort", () => {
           );
           expect(relay.portsOpened()).toBe(2);
           // The command was answered before the drop, so nothing was resent; the second port's
-          // subscription resumed after the last sequence the first one applied, every item once.
+          // subscription resumed after the last sequence the first one applied (no earlier than
+          // where the drop found it: a frame already received may be applied after the drop is
+          // seen), and every item arrived once.
+          const resumedAt = (yield* Fiber.join(resuming)).stream.sequence;
+          expect(resumedAt).toBeGreaterThanOrEqual(midStream.stream.sequence);
           expect(relay.dispatched.map((sent) => sent.port)).toEqual([1]);
           expect(relay.subscriptions).toEqual([
             { port: 1, afterSequence: undefined },
-            { port: 2, afterSequence: midStream.stream.sequence },
+            { port: 2, afterSequence: resumedAt },
           ]);
           expect(ended.runs.map((run) => run.status)).toEqual(["completed"]);
           expect(ended.turnItems.filter((item) => item.type === "user_message")).toHaveLength(1);

@@ -1570,8 +1570,9 @@ in `company/domain/agentRun.ts`, the use cases in
   `runner_unreachable`, as a person's is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
-  hands a running agent run's orchestrator a person's message, such as a reply
-  in the Slack thread it answers in (CON-144's E2 calls it; no route does).
+  hands a running agent run's orchestrator a person's message: a reply in the
+  Slack thread a request from Slack answers in is its one caller
+  (`followUpInThread`, below, "Requests from Slack"); no route calls it.
   `followUpBody` checks it with the protocol's `readFollowUp` first (`invalid`,
   naming the field), and `followUpReach` the session: an agent run of that
   workspace, `running`, with a host address. A row still `starting`, or
@@ -1642,7 +1643,9 @@ https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b
 sends its events to the factory's own address. A mention of its bot, or a
 direct message to it, from someone who may talk to the factory, starts a
 request for the factory's orchestrator: an agent run (above), which Consola
-answers in the same Slack thread. Slack is on only with
+answers in the same Slack thread. In the thread of a request still open, the
+message goes to that orchestrator as a follow-up instead (below, "Follow-ups
+in the thread"). Slack is on only with
 `CONNECTION_SECRETS_KEY`; without it, the route answers 503
 `slack_not_configured`.
 
@@ -1704,15 +1707,48 @@ answers in the same Slack thread. Slack is on only with
   still open (`SlackLinkStore.openRequestOf`), which they are pointed to,
   since only its hash is kept; a linked person no longer a member, read live through
   the `MembershipReader`, is refused; and so is a member who cannot see the
-  factory (`factoriesSeenBy`). A message with no text is asked for one.
-- **The start** (`startSlackRequest`). First the checks, each refusal said in
-  the thread, with nothing recorded or sent: the factory's latest files hold
-  a team with no issues and an orchestrator; the runner offers the first
-  repository `factory.yml`'s `repos:` lists (in any case), when it lists one,
-  and the orchestrator's harness (`claude` when it names none), in the words an
-  automation's run gets (`FAILURE_WORDS`); no request is open in the thread
-  already (release 1 answers with that run's link and starts nothing); and
-  Slack gives the message's permalink (`chat.getPermalink`). The plan is
+  factory (`factoriesSeenBy`). A message with no text is asked for one. A
+  message in a request's thread is checked the same way, first, before
+  anything else is read.
+- **Follow-ups in the thread** (`followUpInThread`). Once the author is
+  admitted, the factory's own requests in the message's thread are read
+  (`SlackRequestStore.inThread`, by factory, channel and thread), so another
+  factory's run in a shared thread is never reached. In a channel only a
+  mention of the bot counts, as ever; in a direct message, any message in the
+  request's thread. The message that started a request there, sent again
+  under another event id, is dropped: a request is never its own follow-up.
+  When one of those requests is open (`isOpenRequest`: queued, working or
+  waiting on a person), the message goes to its orchestrator as a follow-up
+  (`sendFollowUp`, above, "Agent runs"), and nothing starts: its key is the
+  message's (`slackFollowUpKey`, `slack:<channel>:<ts>`, so the same message
+  sent again is delivered once; the Slack workspace is left out to stay
+  within the protocol's 128 characters, which a session's one thread never
+  needs), its author the linked person, labelled `a teammate in Slack`
+  (`SLACK_FOLLOW_UP_AUTHOR`), never a name. This comes before the start's
+  checks: the run is going already and its host is reached directly, so the
+  factory's files, its servers and its runner as they are now do not matter.
+  What the author sees (`FOLLOW_UP_WORDS`), each reply for them alone, in
+  their thread, as a refusal is: `delivered`, 👀 on their message and nothing
+  more;
+  `already_delivered`, nothing; `starting`, "The run in this thread is still
+  starting, so I couldn't pass your message on. Send it again in a moment.";
+  `not_running`, "The run in this thread has ended, so I couldn't pass your
+  message on. Start a new thread for a new request."; `host_unreachable`,
+  `host_not_allowed`, `invalid`, or a throw (the sessions unread, no pass
+  signed), "I couldn't reach the run in this thread, so your message didn't
+  get to it. Try again in a moment." The log hears ids and the answer's code
+  alone. A thread whose requests have all ended starts a new request there,
+  as before.
+- **The start** (`startSlackRequest`), when the thread holds no open request
+  of the factory. First the checks, each refusal said in the thread, with
+  nothing recorded or sent: the factory's latest files hold a team with no
+  issues and an orchestrator; the runner offers the first repository
+  `factory.yml`'s `repos:` lists (in any case), when it lists one, and the
+  orchestrator's harness (`claude` when it names none), in the words an
+  automation's run gets (`FAILURE_WORDS`); and Slack gives the message's
+  permalink (`chat.getPermalink`). The check for an open request is not
+  atomic, so two messages in a thread with none, handled at the same moment,
+  can both start a run (`isOpenRequest`). The plan is
   factory-spec's `planSlackRequest`, read back with `readAgentRun` and no
   `checkout`, so the default branch is used (`slackRequestStart`). A factory
   that lists no repository (CON-166) starts its request with none: the
@@ -1743,8 +1779,9 @@ answers in the same Slack thread. Slack is on only with
   ("The run stopped: <why, in words>"). No Slack token or tool goes into the
   sandbox.
 - **Slack is never trusted, nor allowed to change a run.** Slack's text
-  reaches only the plan (factory-spec fences it) and Slack replies, never a
-  command line, an environment variable or a log line, and a summary never
+  reaches only the plan (factory-spec fences it), a follow-up's `text` (the
+  host fences it) and Slack replies, never a command line, an environment
+  variable or a log line, and a summary never
   broadcasts (`withoutBroadcasts`). The bot speaks through `botOf`, which
   logs every failed call with ids and Slack's code; a dead token
   (`isDeadTokenError`) marks the factory's app `needs_reinstall`; and no

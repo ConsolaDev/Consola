@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from '@consola/conversation';
+import { CommandId, ProviderInstanceId, ThreadId } from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
@@ -211,6 +211,39 @@ describe('ThreadRuntime', () => {
             ),
           );
           expect(logged.filter((line) => /event stream/i.test(line))).toEqual([]);
+        }).pipe(Effect.provide(ThreadRuntime.layer({ stateDir }))),
+      ).pipe(Effect.runPromise),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses every command once its session is closed, and says so on `closed`',
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const spec = sessionSpec('closed', stateDir);
+          const handle = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const opened = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+              const early = yield* opened.closed.pipe(Effect.timeoutOption(Duration.millis(200)));
+              expect(Option.isNone(early)).toBe(true);
+              return opened;
+            }),
+          );
+          // The scope closed: `closed` has completed, and no command reaches t3 any more.
+          yield* handle.closed.pipe(Effect.timeout(Duration.seconds(1)));
+          const refused = yield* Effect.flip(
+            handle.dispatch(
+              sendMessage(spec, 'Say hello to Acme.', {
+                instanceId: ProviderInstanceId.make('claudeAgent'),
+                model: 'claude-sonnet-4-6',
+              }),
+            ),
+          );
+          expect(refused).toBeInstanceOf(ThreadRuntime.SessionClosed);
+          expect(refused.message).toBe(
+            `Session ${spec.sessionId} is closed: it takes no more commands.`,
+          );
         }).pipe(Effect.provide(ThreadRuntime.layer({ stateDir }))),
       ).pipe(Effect.runPromise),
     REPLAY_TIMEOUT_MS,
