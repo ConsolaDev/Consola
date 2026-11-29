@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from '@consola/harness-core';
-import * as AcpRegistrySupport from '@t3tools/provider-acp-registry/server/AcpRegistrySupport';
+import * as AcpRegistrySupport from '@consola/harness-acp-registry/server/AcpRegistrySupport';
 import { ClaudeAdapterV2 } from '@t3tools/provider-claude/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';

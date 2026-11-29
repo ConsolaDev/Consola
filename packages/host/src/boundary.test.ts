@@ -126,7 +126,11 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
  * harness-core's Node side, never `core`; an entry named `testing` stays a test kit
  * (`TEST_KITS`), refused outside `testing` and the tests.
  */
-const HARNESSES = ['@consola/harness-opencode', '@consola/harness-pi'];
+const HARNESSES = [
+  '@consola/harness-acp-registry',
+  '@consola/harness-opencode',
+  '@consola/harness-pi',
+];
 const HARNESS_ENTRIES = HARNESSES.flatMap((name) =>
   Object.keys(
     (
@@ -662,6 +666,26 @@ describe('the dependency rule', () => {
     ['runtime/x.ts', '@consola/harness-opencode', false],
     ['runtime/x.ts', '@consola/harness-pi/src/server.ts', false],
     ['runtime/x.ts', '@consola/harness-opencode/server/usage', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/AcpRegistrySupport', true],
+    ['adapters/x.ts', '@consola/harness-acp-registry/client', true],
+    ['testing/x.ts', '@consola/harness-acp-registry/testing', true],
+    ['bin.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/server', true],
+    ['runtime/x.test.ts', '@consola/harness-acp-registry/testing', true],
+    ['core/x.ts', '@consola/harness-acp-registry/server', false],
+    ['core/x.ts', '@consola/harness-acp-registry/client', false],
+    ['main.ts', '@consola/harness-acp-registry/server', false],
+    ['x.test.ts', '@consola/harness-acp-registry/server', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/testing', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-acp-registry/server/probe', false],
+    // Grok, Kiro and FX left the copy too, but the host registers none of them.
+    ['runtime/x.ts', '@consola/harness-grok/server', false],
+    ['runtime/x.ts', '@consola/harness-kiro/server', false],
+    ['runtime/x.ts', '@consola/harness-fx/server', false],
+    ['runtime/x.ts', '@consola/harness-acp/server/adapter', false],
     // The test kit harness tests run against: in `testing` and the tests, never anywhere else,
     // each entry point by its own name (it has no root).
     ['testing/x.ts', '@consola/harness-testing/replayWorkspace', true],
