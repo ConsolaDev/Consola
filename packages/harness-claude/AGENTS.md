@@ -31,9 +31,24 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   prompt t3's turn start named itself, which the host hands the orchestration),
   `hasValidClaudeManifestAdapters` (the model manifest's check of Claude's
   adapter metadata), `claudeUsageResponseToLimits` and `windowLimitsModel`
-  (the usage limit sources'). Node code, and the SDK with it.
+  (the usage limit sources'), and what the machine host's folder-trust rule
+  reads of Claude (`server/ClaudeFolderTrust.ts`, CON-234):
+  `readClaudeFolderTrust` (whether Claude Code's own record, the config
+  folder's `.claude.json`, trusts a folder, walked as Claude Code walks it and
+  "untrusted" wherever it is not sure) and `readClaudeFolderFiles` with
+  `CLAUDE_FOLDER_FILES` (what of a folder Claude Code would load). Node code,
+  and the SDK with it.
 - `./settings` (`src/settings.ts`): `ClaudeSettings`, which harness-core
-  defines with the other built-in harnesses' settings.
+  defines with the other built-in harnesses' settings. Its hidden
+  `settingSources` names the Claude Code setting sources an instance loads
+  (absent, all three): the adapter hands them to the SDK for every turn
+  (`makeClaudeQueryOptions`, where a `--setting-sources` launch argument then
+  never reaches the CLI), title generation passes `--setting-sources`, and
+  the adapter's and driver's own reads of settings
+  (`claudeResolvedSettingSources`: mode availability, the subagent cache TTL,
+  model routes) read those alone. The machine host sets `["user"]` on an
+  instance for folders the person said no to, which then loads nothing from
+  the folder (`packages/host/AGENTS.md`, "Folder trust").
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no
   Node module, no SDK, nothing of `server/` or `testing`): `claudeClient`, its
   label, model families and settings form (`defineProviderClient`; t3's entry

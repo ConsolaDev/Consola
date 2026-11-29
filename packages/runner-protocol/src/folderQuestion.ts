@@ -60,6 +60,8 @@ const isPath = (value: unknown): value is string =>
   value.length <= PATH_MAX &&
   !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
 
+const isRelativePath = (value: unknown): value is string => isPath(value) && !value.startsWith('/');
+
 /**
  * Reads a question: `type` `folder-settings`, an absolute `cwd`, a `harnessId`, and `loads`, at
  * most `FOLDER_QUESTION_LOADS_MAX` relative paths. Every path is on one line.
@@ -77,13 +79,13 @@ export function readFolderQuestion(value: unknown): ReadResult<FolderQuestion> {
   if (
     !Array.isArray(loads) ||
     loads.length > FOLDER_QUESTION_LOADS_MAX ||
-    !loads.every((entry) => isPath(entry) && !entry.startsWith('/'))
+    !loads.every(isRelativePath)
   ) {
     return refused(
       `\`loads\` is not a list of at most ${FOLDER_QUESTION_LOADS_MAX} relative paths`,
     );
   }
-  return read({ type, cwd, harnessId, loads: [...(loads as string[])] });
+  return read({ type, cwd, harnessId, loads: [...loads] });
 }
 
 /** Reads the body of a refused open: an `error` in words and, optionally, a `question`. */

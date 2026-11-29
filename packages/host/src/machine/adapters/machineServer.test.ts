@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,6 +16,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import { readMachineRefusal } from '@consola/runner-protocol';
 import type { ModelSelection, OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -252,7 +254,14 @@ describe('the machine host', () => {
       });
       const sessions = harnesses.map((harness) => ({
         spec: { sessionId: `session-sprocket-${harness.id}`, harness: 'claude', cwd: replay.cwd },
-        open: { sessionId: `session-sprocket-${harness.id}`, cwd: replay.cwd, harness, model },
+        // The fixture's folder is one no CLI trusts: the person said yes to it.
+        open: {
+          sessionId: `session-sprocket-${harness.id}`,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        },
         modelSelection: { instanceId: `harness-${harness.id}`, model } as ModelSelection,
       })) satisfies ReadonlyArray<{ spec: SessionSpec }>;
 
@@ -384,7 +393,7 @@ describe('the machine host', () => {
       };
       const sessionId = 'session-sprocket-resume';
       const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
-      const open = { sessionId, cwd: replay.cwd, harness, model };
+      const open = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'yes' };
       const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
 
       // The first CLI process: the first turn. Exit 0 says the replay played all of its part.
@@ -438,6 +447,125 @@ describe('the machine host', () => {
         reason: `No session ${sessionId} is open.`,
       });
       expect(await stopMachine(after)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the folder-trust rule: a no runs on an instance that loads nothing from the folder; no answer where the CLI does not trust the folder is a question; the CLI's trust needs none",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-no';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const no = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'no' };
+      const modelSelection = { instanceId: 'nofolder-personal', model } as ModelSelection;
+
+      // The person said no: the session runs on the record's instance that loads Claude Code's
+      // user settings alone, and a turn there runs (the turn's options are harness-claude's to
+      // test: `settingSources: ["user"]` reaches the SDK).
+      const first = await startMachine(stateDir, socketPath);
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, no)).status).toBe(201);
+      const settings = JSON.parse(
+        readFileSync(join(stateDir, 'userdata', 'settings.json'), 'utf8'),
+      ) as { providerInstances: Record<string, { config: Record<string, unknown> }> };
+      expect(settings.providerInstances['nofolder-personal']?.config).toMatchObject({
+        binaryPath: harness.binaryPath,
+        homePath: configDir,
+        settingSources: ['user'],
+      });
+      expect(settings.providerInstances['harness-personal']).toBeUndefined();
+      const projection = await converse(socketPath, spec, replay.text, modelSelection);
+      expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
+      expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
+      // A yes now changes nothing for it: it is answered as it is.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      expect(await stopMachine(first)).toBe(0);
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const second = await startMachine(stateDir, socketPath, 'none');
+      // Recorded without its folder's settings, it goes on without them, whatever is answered.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: undefined }))
+          .status,
+      ).toBe(201);
+      const reopened = await withSession(socketPath, sessionId, (client) =>
+        projectionOf(client, sessionId),
+      );
+      expect(reopened.thread.modelSelection.instanceId).toBe('nofolder-personal');
+
+      // No answer, in a folder the CLI does not trust: refused, with the question for the person.
+      const untrusted = folder('mh-untrusted-');
+      mkdirSync(join(untrusted, '.claude'));
+      writeFileSync(join(untrusted, '.claude', 'settings.json'), '{"hooks":{}}');
+      writeFileSync(join(untrusted, '.mcp.json'), '{"mcpServers":{}}');
+      const ask = { sessionId: 'session-sprocket-ask', cwd: untrusted, harness, model };
+      const asked = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask);
+      expect(asked.status).toBe(409);
+      const refusal = readMachineRefusal(asked.json);
+      if (!refusal.ok) throw new Error(refusal.reason);
+      expect(refusal.value.question).toEqual({
+        type: 'folder-settings',
+        cwd: untrusted,
+        harnessId: 'personal',
+        loads: ['.claude/settings.json', '.mcp.json'],
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
+        sessions: [{ sessionId, harnessId: 'personal', cwd: replay.cwd }],
+      });
+
+      // Once Claude Code's own record trusts the folder (the person answered its prompt in a
+      // terminal), the same open needs no answer, and loads what the CLI loads.
+      writeFileSync(
+        join(configDir, '.claude.json'),
+        JSON.stringify({
+          projects: { [realpathSync(untrusted)]: { hasTrustDialogAccepted: true } },
+        }),
+      );
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask)).status).toBe(201);
+      const trusted = await withSession(socketPath, ask.sessionId, (client) =>
+        projectionOf(client, ask.sessionId),
+      );
+      expect(trusted.thread.modelSelection.instanceId).toBe('harness-personal');
+
+      // A conversation that loads its folder's settings is refused once the answer is no.
+      const yes = { sessionId: 'session-sprocket-yes', cwd: folder('mh-yes-'), harness, model };
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...yes, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      const changed = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        ...yes,
+        folderAnswer: 'no',
+      });
+      expect(changed.status).toBe(409);
+      expect(changed.json).toEqual({
+        error:
+          "Session session-sprocket-yes's conversation loads its folder's own settings, which the answer for its folder now refuses: start a new session there.",
+      });
+      expect(await stopMachine(second)).toBe(0);
+      // The host's start no longer warns that the rule is not kept.
+      expect(second.stderr()).not.toMatch(/CON-203 is not enforced/);
     },
     TEST_TIMEOUT_MS,
   );

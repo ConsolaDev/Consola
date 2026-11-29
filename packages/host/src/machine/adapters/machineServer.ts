@@ -4,7 +4,8 @@
  * so desktop main, its one client, needs no port and no credential. Its access (`HostAccess`):
  *
  * - its own routes (`MACHINE_SESSIONS_PATH`): `GET` lists the open sessions, `POST` opens one on
- *   the harness record it names, `DELETE …/<id>` closes one;
+ *   the harness record it names (refused `409` with the folder-trust rule's question where it
+ *   waits for the person's answer for the folder), `DELETE …/<id>` closes one;
  * - `GET /ws?session=<id>` opens a socket served that open session, with no credential's end
  *   (`until: null`) but the session's (`sessionEnd`): it is closed with `4401` once the session
  *   closes (main's `DELETE`, or its thread's event stream ending), and the session's thread
@@ -14,6 +15,7 @@
  * - every frame a client sends is held to `SOCKET_FRAME_MAX_BYTES`, the cap main's relay keeps.
  */
 import { SOCKET_FRAME_MAX_BYTES } from '@consola/conversation/socketFrameParts';
+import type { FolderQuestion, MachineRefusal } from '@consola/runner-protocol';
 import * as ByteSize from 'effect/ByteSize';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
@@ -71,8 +73,12 @@ const served = (session: MachineSession): ServedSession => ({
 export const sessionClosedReason = (sessionId: string): string =>
   `Session ${sessionId} was closed.`;
 
-const refused = (status: number, reason: string) =>
-  HttpServerResponse.jsonUnsafe({ error: reason }, { status });
+/** A refusal's body: `@consola/runner-protocol`'s `MachineRefusal`. */
+const refused = (status: number, reason: string, question?: FolderQuestion) =>
+  HttpServerResponse.jsonUnsafe(
+    { error: reason, ...(question === undefined ? {} : { question }) } satisfies MachineRefusal,
+    { status },
+  );
 
 /**
  * A request body, as JSON, read up to the machine host's cap: the cap holds while it is read
@@ -116,7 +122,18 @@ const machineRoute = (sessions: MachineSessions) => (url: URL) => {
     if ('problem' in asked) return refused(400, asked.problem);
     return yield* sessions.open(asked).pipe(
       Effect.map((session) => HttpServerResponse.jsonUnsafe(view(session), { status: 201 })),
-      Effect.catchTag('MachineRefused', (refusal) => Effect.succeed(refused(409, refusal.reason))),
+      // A refusal that waits for the person's answer for the folder carries the question.
+      Effect.catchTag('MachineRefused', (refusal) =>
+        Effect.succeed(
+          refused(
+            409,
+            refusal.reason,
+            refusal.question === undefined
+              ? undefined
+              : { ...refusal.question, loads: [...refusal.question.loads] },
+          ),
+        ),
+      ),
     );
   }).pipe(
     // A failure of the host's own: logged, answered `500`.
