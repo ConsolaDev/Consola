@@ -28,10 +28,12 @@ function keyBytes(key: string, name: string): Buffer {
  * Seals the secrets Consola keeps with AES-256-GCM under one key: `v1.<iv>.<ciphertext>.<tag>`,
  * each part base64url, a new random IV every time. Opening checks the tag, so a text sealed under
  * another key, or changed, opens to nothing (null). This is the only code that seals or opens
- * one (`src/boundary.test.ts`), and it logs nothing. There are two sealers, each on a key of its
- * own: the connections' (Slack's client and signing secrets and bot tokens) under
- * `CONNECTION_SECRETS_KEY`, and the sessions' (what a session's host needs to be reached, a locked
- * sandbox's credential) under `SESSION_SECRETS_KEY`. So neither opens what the other sealed.
+ * one (`src/boundary.test.ts`), and it logs nothing. There are two keys: the connections'
+ * `CONNECTION_SECRETS_KEY` seals Slack's client and signing secrets and bot tokens with this
+ * sealer, and MCP connections' API keys with the row-bound v2 one (`createBoundSealer`, which names
+ * the key's id; rotating the key leaves each unreadable until its key is entered again), and the
+ * sessions' `SESSION_SECRETS_KEY` seals what a session's host needs to be reached (a locked
+ * sandbox's credential). So neither key opens what the other sealed.
  *
  * `key` is the variable's value, 32 bytes in base64, which `config.ts` checks the shape of, and
  * `name` the variable's name, for the one message it can throw.

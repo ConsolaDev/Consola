@@ -247,8 +247,10 @@ Each part is built in rings, and imports point inward only.
     links' tokens (`linkTokens.ts`), with `node:crypto`;
   - `sealing/` seals and opens what the app keeps secret with AES-256-GCM
     (`secretSealer.ts`), as two sealers on keys of their own: the
-    connections' (Slack's client and signing secrets and bot tokens) under
-    `CONNECTION_SECRETS_KEY`, and the sessions' (what a session's host needs
+    connections' (Slack's client and signing secrets and bot tokens, as v1,
+    and MCP connections' API keys, as the row-bound v2 that names its key id)
+    under `CONNECTION_SECRETS_KEY`, so rotating it makes every MCP connection
+    read `needs_reconnect` until its key is entered again, and the sessions' (what a session's host needs
     to be reached, below, "The session gateway") under `SESSION_SECRETS_KEY`.
     It is the only code that names a cipher (`src/boundary.test.ts`,
     `SEALING`);
@@ -1545,8 +1547,10 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   a workspace one and its owner's for a factory's own, its `name`, unique among
   the workspace's and among a factory's, and its `settings` as JSON text: the
   address, the header and its scheme), `connection_secret` (the sealed API key),
-  `connection_grant` (a workspace connection granted to a factory, `read` or
-  `write`), `connection_tools` (the checked tool list) and `mcp_call` (one
+  `connection_grant` (a connection granted to a factory, `read` or `write`: a
+  workspace connection's grants name the factories it reaches, and a factory's
+  own connection has one for its own factory too, so every lookup reads grants
+  alone), `connection_tools` (the checked tool list) and `mcp_call` (one
   call an agent made: which, when, how long and how it ended, never its
   arguments or result).
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):
@@ -1555,7 +1559,7 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   (`<workspaceId>|<connectionId>|api_token`) as associated data. A text copied
   to another row, or sealed under another key, opens to `null`. Slack's v1
   sealer does not open it. Without the key nothing is added, edited or checked
-  (`not_configured`). The key is opened only to hand it to the relay's probe;
+  (`connections_not_configured`). The key is opened only to hand it to the relay's probe;
   no view, answer or report line holds it.
 - **Who may manage.** Only owners and admins add, edit, grant, check and remove
   (`mayManageConnections`); a member is refused before anything is read. Every
