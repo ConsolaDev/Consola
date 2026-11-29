@@ -1850,7 +1850,7 @@ is therefore also tested directly, on the store.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts` and `slackTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started
