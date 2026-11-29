@@ -7,8 +7,14 @@ Paths below are relative to `packages/cloud-session-e2e`.
 
 ## What it is
 
-One test, `src/cloudSession.test.ts`: a Consola cloud session end to end, with
-no Google, no credential and no sandbox provider. Each case starts:
+Two tests. `src/standInRecord.test.ts` is quick and starts nothing: it seals
+the runner's stand-in record (`@consola/runner`'s `src/testing/standInRecord.ts`)
+as the cell does, reads it back through JSON with `@consola/conversation`'s
+`readConversationRecord` and folds it with `conversation-client`'s
+`foldConversationRecord`, so a drift between those events and the wire shows
+there before the slow record case below meets it. `src/cloudSession.test.ts` is
+a Consola cloud session end to end, with no Google, no credential and no
+sandbox provider. Each of its cases starts:
 
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
   PGlite folder of the test's own, with every variable it reads set by the
@@ -126,9 +132,11 @@ so on stderr.
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
   and none may show in what the app (each of its three runs), the gateway or
-  the runner printed, nor in what the conversation client logged: the
-  runner's secret, the auth secret, the pass key, the session secrets key, the
-  session's token and every pass, the client's included. The processes it
+  the runner printed, nor in any entry logged where the conversation client
+  runs (the client's fibers and the test's, each entry kept whole as JSON:
+  its message parts, its cause and its annotations): the runner's secret, the
+  auth secret, the pass key, the session secrets key, the session's token and
+  every pass, the client's included. The processes it
   starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
   which the runner's `localProvider.ts` hands on: an E2B key, a git token, an
   API key) and
