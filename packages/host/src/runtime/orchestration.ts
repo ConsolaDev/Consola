@@ -82,9 +82,10 @@ export interface OrchestrationOptions {
   /** The session's harness: the one provider the composition hydrates (`hostDriverFor`). */
   readonly harness: SessionSpec['harness'];
   /**
-   * t3's MCP credentials and provider MCP sessions: an agent run's (`agentRunMcp.ts`), which give
-   * each provider session the host's `/mcp` server; absent, the stand-in that gives none
-   * (`standIns.ts` `layerMcp`).
+   * t3's MCP credentials and provider MCP sessions: a program's addition's
+   * (`threadRuntime.ts` `SessionAddition.mcp`: the session host's agent run gives each provider
+   * session the host's `/mcp` server); absent, the stand-in that gives none (`standIns.ts`
+   * `layerMcp`).
    */
   readonly mcp?: typeof HostStandIns.layerMcp;
 }

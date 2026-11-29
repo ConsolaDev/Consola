@@ -182,7 +182,7 @@ export interface HostAccess {
    * The query parameters a credential may travel in, which the server redacts wherever it shows a
    * URL (`hostRedactedUrlParams`).
    */
-  readonly redactedUrlParams: ReadonlyArray<string>;
+  readonly redactedUrlParams: readonly string[];
   /**
    * The program's own routes, answered before the core's, before anything else is looked at;
    * `null` for a path that is none of them.
@@ -218,7 +218,7 @@ const WS_PATH = '/ws';
  * the ones a credential may travel in (`HostAccess.redactedUrlParams`).
  */
 export const hostRedactedUrlParams = (
-  credentialParams: ReadonlyArray<string>,
+  credentialParams: readonly string[],
 ): ReadonlyArray<string | RegExp> => [
   ...UrlParams.CurrentRedactedNames.defaultValue(),
   ...credentialParams,
@@ -303,10 +303,11 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends: what it does not serve, t3's UI does not offer.
  *
- * Anyone who reaches the port reads it, before any pass (`/.well-known/t3/environment`), so a host
- * bound past loopback (a sandbox's, its port public) names no operating system, architecture or
- * version to scan for: `unknown`, `other` and `GENERIC_SERVER_VERSION`. On loopback, or as a
- * `--dev` host, it names its own. The config a pass holder reads carries the same environment.
+ * Anyone who reaches the port reads it, before any credential (`/.well-known/t3/environment`), so
+ * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
+ * port public) names no operating system, architecture or version to scan for: `unknown`, `other`
+ * and `GENERIC_SERVER_VERSION`. One that does names its own. The config a client it let in reads
+ * carries the same environment.
  */
 export const hostEnvironment = (options: {
   readonly sessionId: string;
@@ -701,7 +702,7 @@ const layerHandlers = (options: HostServerOptions, settingsClient: SettingsClien
     }),
   );
 
-/** The pass already let the connection in: every method's scope check passes. */
+/** The program's access already let the connection in: every method's scope check passes. */
 const layerAuthorization = Layer.succeed(RpcScopeAuthorization)((effect) => effect);
 
 /**
