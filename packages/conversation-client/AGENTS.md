@@ -492,7 +492,10 @@ ticket for the host's own pass, which the machine host will not need); the
 port is dropped mid-turn (the host took the message, the client saw none of
 the turn), and on the next port the message is resent by the same `commandId`,
 the thread's subscription resumes after the last sequence, and the turn ends,
-run once. `connection/messagePort.test.ts` plays the host on each channel's
+run once; a second case paces the turn (`paceMs`) and drops the port
+mid-stream, once part of the turn has reached the client, and the next port's
+subscription resumes after the last sequence applied, every item once and no
+message resent. `connection/messagePort.test.ts` plays the host on each channel's
 far end: no pass, a long frame's parts joined, a provider that never answers
 (the setup timeout, Retry and the scope's close each end the ask, on the test
 clock), a new port when one closes or reports `messageerror`, a frame over the

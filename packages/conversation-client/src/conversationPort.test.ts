@@ -4,7 +4,9 @@
  * for desktop main relays to the host's socket (`testing/portRelay.ts`), with no pass of the
  * client's. It sends the fixture's message, loses the port mid-turn (after the host took the
  * command, before the client saw anything of the turn), and on the next port resends the message by
- * its `commandId` and follows the thread on from its last sequence to the turn's end, run once.
+ * its `commandId` and follows the thread on from its last sequence to the turn's end, run once. A
+ * second case loses the port mid-stream, once part of a paced turn has reached the client, and
+ * follows the thread on from there, every item once.
  */
 import { EnvironmentId, MessageId, ThreadId } from "@consola/conversation";
 import { loadReplay } from "@consola/host/src/testing/replay.ts";
@@ -128,6 +130,82 @@ describe("a conversation over a MessagePort", () => {
             Effect.map(Option.getOrThrow),
           );
           expect(resumed.stream.sequence).toBeGreaterThan(before.stream.sequence);
+        }).pipe(Effect.provide(clientLayer(sessionId, relay)), Effect.timeout(WAIT));
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+
+  it.live(
+    "loses its port mid-stream, and follows the thread on from the last sequence it applied",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-port-mid-stream";
+        // The fixture's frames 400 ms apart, so the turn streams for a few seconds.
+        const host = yield* startReplayHost(sessionId, { paceMs: 400 });
+        const { text, variant } = yield* loadReplay("simple");
+        const relay = makePortRelay(host);
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const threadId = ThreadId.make(sessionId);
+          const thread = yield* followThread(threadId);
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter((state) => state.phase === "connected"),
+            Stream.runHead,
+          );
+          yield* thread.live;
+          const before = yield* SubscriptionRef.get(thread.state);
+
+          const reconnecting = yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.filter((state) => state.status === "reconnecting"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.forkChild,
+          );
+          yield* startThreadTurn({
+            threadId,
+            message: { messageId: MessageId.make(`message:${sessionId}:1`), role: "user", text, attachments: [] },
+            modelSelection: variant.modelSelection,
+            titleSeed: text,
+          });
+          // Part of the turn has streamed: its run is there, not yet completed. Main drops the port.
+          yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.filter(
+              (state) =>
+                state.stream.sequence > before.stream.sequence &&
+                (state.stream.projection?.runs.length ?? 0) > 0 &&
+                state.stream.projection?.runs.every((run) => run.status !== "completed") === true,
+            ),
+            Stream.runHead,
+          );
+          relay.dropLatestPort();
+          const midStream = yield* Fiber.join(reconnecting);
+          expect(midStream.stream.sequence).toBeGreaterThan(before.stream.sequence);
+          expect(midStream.stream.projection?.runs.map((run) => run.status)).not.toContain("completed");
+
+          const ended = yield* thread.projections.pipe(
+            Stream.filter(
+              (projection) =>
+                projection.runs.some((run) => run.status === "completed") &&
+                projection.turnItems.some(
+                  (item) => item.type === "assistant_message" && answered(item.text),
+                ),
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          expect(relay.portsOpened()).toBe(2);
+          // The command was answered before the drop, so nothing was resent; the second port's
+          // subscription resumed after the last sequence the first one applied, every item once.
+          expect(relay.dispatched.map((sent) => sent.port)).toEqual([1]);
+          expect(relay.subscriptions).toEqual([
+            { port: 1, afterSequence: undefined },
+            { port: 2, afterSequence: midStream.stream.sequence },
+          ]);
+          expect(ended.runs.map((run) => run.status)).toEqual(["completed"]);
+          expect(ended.turnItems.filter((item) => item.type === "user_message")).toHaveLength(1);
+          const ids = ended.turnItems.map((item) => item.id);
+          expect(new Set(ids).size).toBe(ids.length);
         }).pipe(Effect.provide(clientLayer(sessionId, relay)), Effect.timeout(WAIT));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
     120_000,

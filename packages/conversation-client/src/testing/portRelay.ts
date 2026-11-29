@@ -8,7 +8,8 @@
  * host's socket closes, and the socket when the port closes.
  *
  * It writes down the commands dispatched and the thread subscriptions, by port, and it can drop a
- * port mid-turn (`dropAtDispatchAnswer`).
+ * port mid-turn: once the host took a command (`dropAtDispatchAnswer`), or whenever the test says
+ * (`dropLatestPort`, after part of a turn has streamed).
  */
 import { ORCHESTRATION_V2_WS_METHODS } from "@consola/conversation";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@consola/conversation/socketFrameParts";
@@ -62,11 +63,14 @@ export interface PortRelay {
    * Resolves once the port is dropped.
    */
   readonly dropAtDispatchAnswer: () => Promise<void>;
+  /** Closes the latest port and its host socket now, as main does when the host's socket drops. */
+  readonly dropLatestPort: () => void;
 }
 
 export const makePortRelay = (host: ReplayHost): PortRelay => {
   let opened = 0;
   let armed: (() => void) | undefined;
+  const closers: Array<() => void> = [];
   const dispatched: Array<{ port: number; commandId: string | undefined }> = [];
   const subscriptions: Array<{ port: number; afterSequence: number | undefined }> = [];
 
@@ -114,6 +118,7 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
       relayed.close();
       socket.close();
     };
+    closers.push(close);
 
     relayed.addEventListener("message", (event) => {
       const data = (event as MessageEvent).data as string;
@@ -156,5 +161,6 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
       new Promise<void>((resolve) => {
         armed = resolve;
       }),
+    dropLatestPort: () => closers.at(-1)?.(),
   };
 };
