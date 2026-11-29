@@ -192,7 +192,12 @@
   color: var(--red-11);
 }
 
-.consola-conversation .cui-unknown,
+.consola-conversation .cui-unknown {
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--gray-a6);
+  border-radius: var(--radius-3);
+}
+
 .consola-conversation .cui-app {
   display: flex;
   flex-direction: column;
