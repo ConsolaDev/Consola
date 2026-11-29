@@ -93,6 +93,8 @@ const EFFECT_MODULES: Readonly<Record<string, typeof ALL | readonly string[]>> =
   'effect/SubscriptionRef': ALL,
   'effect/crypto/SecureRandom': ['SecureRandom'],
   'effect/encoding/Base64': ALL,
+  'effect/encoding/Base64Url': ALL,
+  'effect/http/Headers': ['CurrentRedactedNames'],
   'effect/http/HttpClient': ['HttpClient'],
   'effect/http/HttpClientRequest': ALL,
   'effect/http/HttpClientResponse': ALL,

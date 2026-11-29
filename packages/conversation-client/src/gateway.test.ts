@@ -1,0 +1,235 @@
+// @effect-diagnostics nodeBuiltinImport:off - The test's host and gateway run on this machine, and it signs its passes with node:crypto keys.
+/**
+ * The client through the session gateway, as a page reaches a cloud session: the gateway's own
+ * code (`apps/session-gateway`'s `startGateway`, its test API standing in for cloud-api's gateway
+ * routes) in front of a replay host that takes passes signed by a key the test makes, as a cloud
+ * session's host takes the cell's (`testing/replayHost.ts`). The client is handed the gateway's
+ * address for the session, `http://<id>-<tag>.sessions.localhost:<port>` (browsers, and this
+ * machine's resolver, send `*.localhost` to loopback), and a provider that signs a pass of a few
+ * seconds each time it is asked, as cloud-web's asks cloud-api. Both the gateway and the host
+ * check every pass. The client renews them, and one conversation stays open across the renewals.
+ */
+import { createHmac, generateKeyPairSync, hkdfSync, type KeyObject } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { EnvironmentId, MessageId, ThreadId } from "@consola/conversation";
+import { signCellPass } from "@consola/host/src/testing/cellPass.ts";
+import { loadReplay } from "@consola/host/src/testing/replay.ts";
+import { startGateway } from "@consola/session-gateway/src/compose.ts";
+import { loadConfig } from "@consola/session-gateway/src/config.ts";
+import { GATEWAY_SECRET, startFakeApi } from "@consola/session-gateway/src/testing/fakeApi.ts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Socket from "effect/socket/Socket";
+
+import * as Connectivity from "./connection/connectivity.ts";
+import * as HostConnection from "./connection/host.ts";
+import { HostConnectionTarget, type SupervisorConnectionState } from "./connection/model.ts";
+import * as EnvironmentSupervisor from "./connection/supervisor.ts";
+import * as Wakeups from "./connection/wakeups.ts";
+import { startThreadTurn } from "./operations/commands.ts";
+import { followThread, type ConversationThreadState } from "./state/thread.ts";
+import { ASSISTANT_TEXT, startReplayHost } from "./testing/replayHost.ts";
+
+const WAIT = Duration.seconds(90);
+/** A pass's life here: renewed two seconds before it runs out (a quarter of it). */
+const PASS_LIFETIME_SECONDS = 8;
+/** How many renewals the conversation is followed across. */
+const RENEWALS = 3;
+
+/** A session's address tag as the API makes it (`apps/cloud-api`'s `gatewayAddresses`). */
+const addressTag = (sessionId: string) => {
+  const key = Buffer.from(
+    hkdfSync("sha256", GATEWAY_SECRET, Buffer.alloc(0), "consola session gateway address v1", 32),
+  );
+  return createHmac("sha256", key).update(sessionId).digest("hex").slice(0, 20);
+};
+
+/** Whether `*.localhost` reaches this machine; where it does not, the case cannot run. */
+const LOCALHOST_RESOLVES = await lookup("probe.sessions.localhost").then(
+  ({ address }) => address === "127.0.0.1" || address === "::1",
+  () => false,
+);
+if (!LOCALHOST_RESOLVES) {
+  process.stderr.write(
+    "Skipped the conversation through the session gateway: *.localhost does not resolve to loopback here.\n",
+  );
+}
+
+/** The gateway's settings, as its `.env` names them, for the test API and the cell's public key. */
+const gatewayEnvironment = (apiUrl: string, publicKey: KeyObject) => ({
+  GATEWAY_SECRET,
+  API_URL: apiUrl,
+  SESSION_GATEWAY_URL: "http://{session}.sessions.localhost:3200",
+  PASS_PUBLIC_KEY: JSON.stringify(publicKey.export({ format: "jwk" })),
+  PORT: "0",
+});
+
+/** The gateway and the host for `sessionId`, in the caller's scope, with the cell's key. */
+const startCloudSession = Effect.fn("startCloudSession")(function* (sessionId: string) {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const keys = mkdtempSync(join(tmpdir(), "consola-conversation-client-keys-"));
+  yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(keys, { recursive: true, force: true })));
+  const passPublicKeyFile = join(keys, "pass-public-key.pem");
+  writeFileSync(passPublicKeyFile, publicKey.export({ type: "spki", format: "pem" }));
+
+  const host = yield* startReplayHost(sessionId, { passPublicKeyFile });
+  const api = yield* Effect.acquireRelease(
+    Effect.promise(() => startFakeApi()),
+    (started) => Effect.promise(() => started.stop()),
+  );
+  api.routes.set(sessionId, { hostUrl: host.httpBaseUrl, headers: {} });
+  const logged: Array<string> = [];
+  const gateway = yield* Effect.acquireRelease(
+    Effect.promise(() =>
+      startGateway(loadConfig(gatewayEnvironment(api.apiUrl, publicKey)), {
+        log: (line) => logged.push(line),
+      }),
+    ),
+    (started) => Effect.promise(() => started.close()),
+  );
+  return {
+    host,
+    api,
+    logged,
+    address: `http://${sessionId}-${addressTag(sessionId)}.sessions.localhost:${gateway.port}`,
+    signPass: signCellPass(privateKey, sessionId, PASS_LIFETIME_SECONDS),
+  };
+});
+
+const answered = (text: string | null) => text !== null && text.includes(ASSISTANT_TEXT);
+
+describe.runIf(LOCALHOST_RESOLVES)("a conversation through the session gateway", () => {
+  it.live(
+    "keeps one conversation open across its pass's renewals, nothing lost or repeated",
+    () =>
+      Effect.gen(function* () {
+        const sessionId = "session-sprocket-gateway";
+        const cloud = yield* startCloudSession(sessionId);
+        const { text, variant } = yield* loadReplay("simple");
+        const issued = yield* Ref.make<Array<string>>([]);
+        const pass = cloud.signPass.pipe(
+          Effect.tap((signed) => Ref.update(issued, (passes) => [...passes, signed])),
+        );
+        const logs: Array<string> = [];
+        const states: Array<SupervisorConnectionState> = [];
+        const threadStates: Array<ConversationThreadState> = [];
+
+        const client = EnvironmentSupervisor.layer(
+          new HostConnectionTarget({
+            environmentId: EnvironmentId.make(sessionId),
+            label: "Sprocket's cloud session",
+          }),
+        ).pipe(
+          Layer.provide(
+            HostConnection.layerWebSocket({ httpBaseUrl: cloud.address, gateway: true, pass }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Connectivity.layerUnknown,
+              Wakeups.layerNone,
+              Socket.layerWebSocketConstructorGlobal,
+              FetchHttpClient.layer,
+              Logger.layer(
+                [Logger.make(({ message }) => logs.push(String(message)))],
+                { mergeWithExisting: false },
+              ),
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const threadId = ThreadId.make(sessionId);
+          const thread = yield* followThread(threadId);
+          yield* SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.runForEach((state) => Effect.sync(() => states.push(state))),
+            Effect.forkScoped,
+          );
+          yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.runForEach((state) => Effect.sync(() => threadStates.push(state))),
+            Effect.forkScoped,
+          );
+          const generation = (at: number) =>
+            SubscriptionRef.changes(supervisor.state).pipe(
+              Stream.filter((state) => state.phase === "connected" && state.generation >= at),
+              Stream.runHead,
+            );
+
+          // The first renewal, then the message, whose run streams over the renewed socket.
+          yield* generation(2);
+          yield* thread.live;
+          yield* startThreadTurn({
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${sessionId}:1`),
+              role: "user",
+              text,
+              attachments: [],
+            },
+            modelSelection: variant.modelSelection,
+            titleSeed: text,
+          });
+          const ended = yield* thread.projections.pipe(
+            Stream.filter(
+              (projection) =>
+                projection.runs.some((run) => run.status === "completed") &&
+                projection.turnItems.some(
+                  (item) => item.type === "assistant_message" && answered(item.text),
+                ),
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+
+          // More renewals: each one a new socket, and the thread picks up where it was.
+          yield* generation(RENEWALS + 1);
+          const resumed = yield* SubscriptionRef.changes(thread.state).pipe(
+            Stream.filter(
+              (state) => state.status === "live" && state.synchronizations >= RENEWALS + 1,
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          // Every item the run had when it ended is still there, in order, and none twice (the
+          // run's checkpoint can come after its end).
+          const items = resumed.stream.projection?.turnItems.map((item) => item.id) ?? [];
+          const endedItems = ended.turnItems.map((item) => item.id);
+          expect(items.slice(0, endedItems.length)).toEqual(endedItems);
+          expect(new Set(items).size).toBe(items.length);
+          expect(resumed.stream.projection?.runs.map((run) => run.status)).toEqual(["completed"]);
+          expect(
+            resumed.stream.projection?.turnItems.filter((item) => item.type === "user_message"),
+          ).toHaveLength(1);
+        }).pipe(Effect.provide(client), Effect.timeout(WAIT));
+
+        // Each socket was replaced before its pass ran out: no failure, no backoff, no refusal.
+        expect(states.filter((state) => state.phase === "blocked" || state.phase === "backoff")).toEqual([]);
+        expect(states.every((state) => state.lastFailure === null)).toBe(true);
+        // One pass per socket, each asked for once.
+        const passes = yield* Ref.get(issued);
+        expect(passes.length).toBeGreaterThanOrEqual(RENEWALS + 1);
+        expect(new Set(passes).size).toBe(passes.length);
+        // The thread's sequence never went back.
+        const sequences = threadStates.map((state) => state.stream.sequence);
+        expect(sequences).toEqual([...sequences].sort((a, b) => a - b));
+        // The gateway carried it all, and neither side wrote a pass down.
+        expect(cloud.api.asked.routes).toContain(sessionId);
+        const written = [...logs, ...cloud.logged].join("\n");
+        for (const signed of passes) expect(written).not.toContain(signed.split(".")[2]);
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.scoped),
+    120_000,
+  );
+});

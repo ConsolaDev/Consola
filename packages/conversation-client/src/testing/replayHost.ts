@@ -37,16 +37,25 @@ export const ASSISTANT_TEXT = 'fixture simple ok';
 export interface ReplayHost {
   readonly sessionId: string;
   readonly port: number;
-  /** The host's own pass, good for twelve hours (`--dev`). */
+  /**
+   * The host's own pass, good for twelve hours (`--dev`); empty for a host that takes the passes
+   * a cell signs (`passPublicKeyFile`), which prints none.
+   */
   readonly pass: string;
   readonly httpBaseUrl: string;
 }
 
 /**
  * Starts a replay host for `sessionId` in the caller's scope, which stops it (SIGTERM) and checks
- * the machine's CLI calls as it closes.
+ * the machine's CLI calls as it closes. With `passPublicKeyFile` (an Ed25519 public key, SPKI PEM)
+ * it is no `--dev` host: it takes the passes that key's private half signs, as a cloud session's
+ * host takes the cell's, and prints no pass of its own.
  */
-export const startReplayHost = Effect.fn('startReplayHost')(function* (sessionId: string) {
+export const startReplayHost = Effect.fn('startReplayHost')(function* (
+  sessionId: string,
+  options: { readonly passPublicKeyFile?: string } = {},
+) {
+  const keyed = options.passPublicKeyFile !== undefined;
   const root = mkdtempSync(join(tmpdir(), 'consola-conversation-client-host-'));
   const home = join(root, 'home');
   const bin = join(root, 'bin');
@@ -65,7 +74,9 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (sessionId
       'simple',
       'full-access',
       'session',
-      '--dev',
+      ...(options.passPublicKeyFile === undefined
+        ? ['--dev']
+        : ['--pass-public-key', options.passPublicKeyFile]),
       '--session-id',
       sessionId,
       '--harness',
@@ -106,6 +117,7 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (sessionId
         buffered = buffered.slice(newline + 1);
         const printed = JSON.parse(line) as { type?: string; port?: number; pass?: string };
         if (printed.type === 'ready') port = printed.port;
+        if (keyed && port !== undefined) resolve({ port, pass: '' });
         if (printed.type === 'dev-pass' && port !== undefined && printed.pass !== undefined) {
           resolve({ port, pass: printed.pass });
         }

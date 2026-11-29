@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@consola/conversation";
 
 import { msg } from "../i18n.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
+import type { HostAddressRefusal } from "./address.ts";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import {
   type ConnectionAttemptError,
@@ -32,6 +33,32 @@ export function environmentMismatchError(input: {
         expected: input.expected,
       }),
     ),
+  });
+}
+
+/** Why the address is refused, in a sentence that names the host by its label, never the address. */
+const ADDRESS_REFUSALS = {
+  "not-a-url": "The address of {host} is not a URL.",
+  "not-http": "The address of {host} is not an http or https address.",
+  "plain-http-off-loopback":
+    "The address of {host} is plain http off this machine, which would send its pass in clear.",
+  "not-an-origin":
+    "The address of {host} carries more than an origin (a path, a query, a fragment or user info).",
+  "not-the-session-gateway-address":
+    "The address of {host} is not the session gateway's address for its session.",
+} as const satisfies Record<HostAddressRefusal, string>;
+
+/**
+ * A host address the client will not send a pass to (`./address.ts`): a blocked connection,
+ * since no retry changes the address.
+ */
+export function hostAddressRefusedError(
+  host: string,
+  refusal: HostAddressRefusal,
+): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(msg(ADDRESS_REFUSALS[refusal], { host })),
   });
 }
 
