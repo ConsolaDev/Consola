@@ -9,7 +9,10 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
-import { ClaudeReplayHarness, makeClaudeRestartReplayHarness } from '@consola/harness-claude/testing';
+import {
+  ClaudeReplayHarness,
+  makeClaudeRestartReplayHarness,
+} from '@consola/harness-claude/testing';
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
