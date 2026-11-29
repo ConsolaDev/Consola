@@ -17,6 +17,29 @@ export const RELAY_CALLS_MAX_BYTES = 1024 * 1024;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
+/** A Postgres SQLSTATE: five characters of digits and capitals. */
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/**
+ * What a failure may be said by in a report line: its class's name and, when it or a cause carries
+ * one, its SQLSTATE (`code`, which both PGlite's and pg's errors have). Neither holds a query's
+ * parameters, which is where a token or a credential would be; never `message`.
+ */
+export function describeFailure(error: unknown): string {
+  let name = 'a thrown value that is no Error';
+  let code: string | null = null;
+  if (error instanceof Error) {
+    name = error.name;
+    let current: unknown = error;
+    for (let depth = 0; current instanceof Error && depth < 5 && code === null; depth++) {
+      const found = (current as { code?: unknown }).code;
+      if (typeof found === 'string' && SQLSTATE.test(found)) code = found;
+      current = current.cause;
+    }
+  }
+  return code === null ? name : `${name}, SQLSTATE ${code}`;
+}
+
 /**
  * Whether `authorization` carries the relay's secret (`Bearer <RELAY_SECRET>`), compared as SHA-256
  * hashes in constant time, as the gateway's is (`secretAdmission`).
@@ -77,8 +100,10 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
           case 'unavailable':
             return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
         }
-      } catch {
-        deps.report("The relay's resolve could not be answered: the database did not answer.");
+      } catch (error) {
+        deps.report(
+          `The relay's resolve could not be answered (${describeFailure(error)}): the database did not answer.`,
+        );
         return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
       }
     },
@@ -93,8 +118,10 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
       try {
         await deps.runs.recordCalls(calls.value);
         return c.body(null, 204, NO_STORE);
-      } catch {
-        deps.report("The relay's calls could not be recorded: the database did not answer.");
+      } catch (error) {
+        deps.report(
+          `The relay's calls could not be recorded (${describeFailure(error)}): the database did not answer.`,
+        );
         return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
       }
     },
