@@ -25,7 +25,7 @@ import {
   readMcpMessage,
   unknownMethod,
 } from '../core/mcpProtocol.ts';
-import type { AgentRunSession } from '../runtime/threadRuntime.ts';
+import type { AgentRunSession } from '../runtime/agentRunSession.ts';
 
 export { MCP_PATH } from '../runtime/agentRunMcp.ts';
 

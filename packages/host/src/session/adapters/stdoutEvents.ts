@@ -4,7 +4,7 @@ import * as Stream from 'effect/Stream';
 import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
 import type { AgentRunReport, HostLine, HostSessionStatus } from '@consola/runner-protocol';
 import { sameReport } from '../core/agentRun.ts';
-import type { AgentRunSession, ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
 
 /**
  * A `HostLine` as printed: one JSON object on one line. The runner reads it with
@@ -39,7 +39,7 @@ export function sessionStatusOf(
  * (`AgentRunHandle.view`): a child that runs, or a report not yet delivered, keeps it `working`.
  */
 export function currentStatus(
-  handle: Pick<ThreadHandle, 'snapshot' | 'agentRun'>,
+  handle: Pick<SessionHandle, 'snapshot' | 'agentRun'>,
 ): HostSessionStatus {
   const agentRun = handle.agentRun ?? null;
   return agentRun === null ? sessionStatusOf(handle.snapshot()) : agentRun.view().status;
@@ -56,7 +56,7 @@ export type SaidOfSession = { readonly status: HostSessionStatus; readonly title
  * status is every thread's, followed from the run's views (`AgentRunHandle.views`).
  */
 export const reportSession = (
-  handle: ThreadHandle,
+  handle: SessionHandle,
   write: (line: HostLine) => Effect.Effect<void>,
   said: SaidOfSession,
 ): Effect.Effect<void> =>

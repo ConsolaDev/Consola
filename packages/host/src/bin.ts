@@ -8,12 +8,14 @@
  *     [--idle-minutes <n, default 10>] [--state-dir <dir>]
  *     [--agent-run <JSON file>]
  *
- * It prints JSON lines on stdout and nothing else (`HostLine`, `adapters/stdoutEvents.ts`): the
- * runner (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go
- * to stderr. It exits 0 after `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the
- * session has stopped; 1, with a message on stderr and nothing on stdout, when it cannot start.
+ * It prints JSON lines on stdout and nothing else (`HostLine`,
+ * `session/adapters/stdoutEvents.ts`): the runner (`@consola/runner`) starts it in a sandbox and
+ * reads them. t3's logs and every error go to stderr. It exits 0 after
+ * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
+ * a message on stderr and nothing on stdout, when it cannot start.
  *
- * This is the host's only wiring: `runSession` takes the runtime as a parameter, and `main`
+ * This is the session host's wiring, where the shared core and the session program (`session/`)
+ * meet: `runSession` takes the runtime as a parameter, and `main`
  * (which the bin, `main.ts`, calls) passes the production one. A test entry (`testing/replaySession.ts`) runs the same
  * command over a replaying runtime; nothing here can reach a test seam.
  */
@@ -34,20 +36,23 @@ import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
 import { readAgentRun } from '@consola/runner-protocol';
 import type { AgentRun } from '@consola/runner-protocol';
-import { makeDevAccess } from './adapters/devPass.ts';
-import type { DevAccess } from './adapters/devPass.ts';
-import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
-import { listenHost } from './adapters/rpcServer.ts';
+import { makeDevAccess } from './session/adapters/devPass.ts';
+import type { DevAccess } from './session/adapters/devPass.ts';
+import { PassKeyInvalid, parsePassKey } from './session/adapters/passVerifier.ts';
+import { listenSessionHost } from './session/adapters/sessionServer.ts';
 import type { HostListening } from './adapters/rpcServer.ts';
 import {
   currentStatus,
   reportAgentRun,
   reportSession,
   writeHostLine,
-} from './adapters/stdoutEvents.ts';
-import { isLoopback } from './core/bind.ts';
-import { isIdle } from './core/idle.ts';
+} from './session/adapters/stdoutEvents.ts';
+import { isLoopback } from './session/core/bind.ts';
+import { isIdle } from './session/core/idle.ts';
+import type { SessionHostSpec } from './session/core/sessionHostSpec.ts';
 import type { SessionSpec } from './core/sessionSpec.ts';
+import { openSession } from './session/runtime/agentRunSession.ts';
+import type { SessionHandle } from './session/runtime/agentRunSession.ts';
 import * as ThreadRuntime from './runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
@@ -208,7 +213,7 @@ type Access = { readonly publicKeyPem: string; readonly devPass: DevAccess | nul
 
 /**
  * The cell's pass key, read and checked before the session starts, so a missing or misconfigured
- * key costs no CLI start. `listenHost` parses it again as it binds.
+ * key costs no CLI start. `listenSessionHost` parses it again as it binds.
  */
 const readPassKey = (file: string): Effect.Effect<Access, StartFailed | PassKeyInvalid> =>
   Effect.try({
@@ -307,7 +312,7 @@ const IDLE_CHECK_INTERVAL = Duration.seconds(1);
  * from the last moment one was; the host counts as active when it becomes ready.
  */
 const untilIdle = (
-  handle: ThreadRuntime.ThreadHandle,
+  handle: SessionHandle,
   listening: HostListening,
   idleMinutes: number,
 ): Effect.Effect<void> =>
@@ -367,19 +372,16 @@ export const runSession = (
   Effect.gen(function* () {
     const cellKey =
       args.access.type === 'key' ? yield* readPassKey(args.access.publicKeyFile) : null;
-    const spec: SessionSpec =
+    const spec: SessionHostSpec =
       args.agentRunFile === undefined
         ? args.spec
         : { ...args.spec, agentRun: yield* readAgentRunFile(args.agentRunFile) };
     yield* folderMustExist(spec.cwd);
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
-    const handle = yield* Effect.gen(function* () {
-      const runtime = yield* ThreadRuntime.ThreadRuntime;
-      return yield* runtime.open(spec);
-    }).pipe(Effect.provide(runtimeFor({ stateDir })));
+    const handle = yield* openSession(spec).pipe(Effect.provide(runtimeFor({ stateDir })));
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
-    const listening = yield* listenHost({
+    const listening = yield* listenSessionHost({
       port: args.port,
       host: args.bind,
       sessionId: args.spec.sessionId,

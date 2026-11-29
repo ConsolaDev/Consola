@@ -23,8 +23,10 @@
 import { writeFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
 import * as Layer from 'effect/Layer';
 import { runHostProcess, sessionCommand } from '../bin.ts';
+import type { SessionSpec } from '../core/sessionSpec.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { keptRecord } from './conversationRecord.ts';
 import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
@@ -50,6 +52,37 @@ const paced = (
 const recordFile = process.env.CONSOLA_TEST_RECORD_FILE;
 
 /**
+ * `runtime`, with `after` run in each session's scope once it opens, whether it was opened with an
+ * addition or without one.
+ */
+const afterEachOpen = (
+  runtime: Layer.Layer<ThreadRuntime.ThreadRuntime>,
+  after: (
+    handle: ThreadRuntime.ThreadHandle,
+    spec: SessionSpec,
+  ) => Effect.Effect<void, never, Scope.Scope>,
+): Layer.Layer<ThreadRuntime.ThreadRuntime> =>
+  Layer.effect(
+    ThreadRuntime.ThreadRuntime,
+    Effect.map(Effect.service(ThreadRuntime.ThreadRuntime), (opened) =>
+      ThreadRuntime.ThreadRuntime.of({
+        open: Effect.fn('ThreadRuntime.openForTests')(function* (spec) {
+          const handle = yield* opened.open(spec);
+          yield* after(handle, spec);
+          return handle;
+        }),
+        openWith: Effect.fn('ThreadRuntime.openWithForTests')(function* <
+          A extends ThreadRuntime.ChildThreads,
+        >(spec: SessionSpec, addition: ThreadRuntime.SessionAddition<A>) {
+          const session = yield* opened.openWith(spec, addition);
+          yield* after(session.handle, spec);
+          return session;
+        }),
+      }),
+    ),
+  ).pipe(Layer.provide(runtime));
+
+/**
  * `runtime`, each thread it opens kept as a record in `file` as the thread closes: its finalizer
  * runs before the thread's own, so every event the thread stored is there.
  */
@@ -57,40 +90,20 @@ const withRecordKept = (
   runtime: Layer.Layer<ThreadRuntime.ThreadRuntime>,
   file: string,
 ): Layer.Layer<ThreadRuntime.ThreadRuntime> =>
-  Layer.effect(
-    ThreadRuntime.ThreadRuntime,
-    Effect.map(Effect.service(ThreadRuntime.ThreadRuntime), (opened) =>
-      ThreadRuntime.ThreadRuntime.of({
-        open: Effect.fn('ThreadRuntime.openWithRecordKept')(function* (spec) {
-          const handle = yield* opened.open(spec);
-          yield* Effect.addFinalizer(() =>
-            keptRecord(handle, spec.sessionId, handle.snapshotSequence()).pipe(
-              Effect.flatMap((text) => Effect.sync(() => writeFileSync(file, text))),
-              Effect.catchCause((cause) => Effect.logError('The record was not kept.', cause)),
-            ),
-          );
-          return handle;
-        }),
-      }),
+  afterEachOpen(runtime, (handle, spec) =>
+    Effect.addFinalizer(() =>
+      keptRecord(handle, spec.sessionId, handle.snapshotSequence()).pipe(
+        Effect.flatMap((text) => Effect.sync(() => writeFileSync(file, text))),
+        Effect.catchCause((cause) => Effect.logError('The record was not kept.', cause)),
+      ),
     ),
-  ).pipe(Layer.provide(runtime));
+  );
 
 /** `runtime`, its threads' close hanging: each `open` leaves a finalizer that never returns. */
 const withHangingStop = (
   runtime: Layer.Layer<ThreadRuntime.ThreadRuntime>,
 ): Layer.Layer<ThreadRuntime.ThreadRuntime> =>
-  Layer.effect(
-    ThreadRuntime.ThreadRuntime,
-    Effect.map(Effect.service(ThreadRuntime.ThreadRuntime), (opened) =>
-      ThreadRuntime.ThreadRuntime.of({
-        open: Effect.fn('ThreadRuntime.openWithHangingStop')(function* (spec) {
-          const handle = yield* opened.open(spec);
-          yield* Effect.addFinalizer(() => Effect.never);
-          return handle;
-        }),
-      }),
-    ),
-  ).pipe(Layer.provide(runtime));
+  afterEachOpen(runtime, () => Effect.addFinalizer(() => Effect.never));
 
 runHostProcess(
   Effect.gen(function* () {

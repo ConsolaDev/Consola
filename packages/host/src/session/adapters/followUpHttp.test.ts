@@ -10,11 +10,11 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'vite-plus/test';
 import { followUpMessage } from '../core/followUp.ts';
 import type { FollowUpDelivery, PersonFollowUp } from '../runtime/agentRun.ts';
-import type { AgentRunSession, ThreadHandle } from '../runtime/threadRuntime.ts';
-import { signCellPass } from '../testing/cellPass.ts';
+import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
+import { signCellPass } from '../../testing/cellPass.ts';
 import { serveFollowUp } from './followUpHttp.ts';
 import { PassRejected } from './passVerifier.ts';
-import { listenHost } from './rpcServer.ts';
+import { listenSessionHost } from './sessionServer.ts';
 
 const SESSION = 'session-sprocket-run';
 const PASS = 'a-pass-for-session-sprocket-run';
@@ -221,8 +221,8 @@ describe('the host’s follow-up route', () => {
   const keys = generateKeyPairSync('ed25519');
   const publicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
-  const serving = (runtime: ThreadHandle) =>
-    listenHost({ port: 0, host: '127.0.0.1', sessionId: SESSION, publicKeyPem, runtime });
+  const serving = (runtime: SessionHandle) =>
+    listenSessionHost({ port: 0, host: '127.0.0.1', sessionId: SESSION, publicKeyPem, runtime });
 
   const send = (port: number, pass: string | null) =>
     // @effect-diagnostics-next-line globalFetch:off - a request over the network to the host's port.
@@ -238,8 +238,8 @@ describe('the host’s follow-up route', () => {
   it('takes a cell’s pass for the session, and is a 404 for a session that is no agent run', () =>
     Effect.gen(function* () {
       const { agentRun, calls } = fakeRun();
-      const run = yield* serving({ agentRun } as unknown as ThreadHandle);
-      const plain = yield* serving({ agentRun: null } as unknown as ThreadHandle);
+      const run = yield* serving({ agentRun } as unknown as SessionHandle);
+      const plain = yield* serving({ agentRun: null } as unknown as SessionHandle);
       const pass = yield* signCellPass(keys.privateKey, SESSION, 60);
 
       const sent = yield* Effect.promise(() => send(run.port, pass));

@@ -5,7 +5,7 @@ export type { PassClaims } from '@consola/runner-protocol';
 
 /**
  * The session pass, as the gateway checks it before anything reaches a session's host: the same
- * pass the host checks (`packages/host/src/core/pass.ts`), by the same rules, read by the
+ * pass the host checks (`packages/host/src/session/core/pass.ts`), by the same rules, read by the
  * protocol's reader (`@consola/runner-protocol`). The API signed it for one person in one
  * session, at most five minutes before it expires, once it had checked that the person sees the
  * session. The signature is an adapter's to check (`adapters/pass`); these are the rules after.

@@ -1,0 +1,169 @@
+/**
+ * The session host's server: the core's (`rpcServer.ts`) behind a session pass. A client is let in
+ * by a pass the cell signed for this session (`passVerifier.ts`), sent as the bearer token of t3's
+ * calls before the socket, and opens the socket with a one-time ticket issued for it
+ * (`socketTickets.ts`), never with the pass; the socket closes at the pass's `exp`. An agent run
+ * adds its two routes: its tools for its threads' CLIs (`/mcp`, `mcpHttp.ts`) and a person's
+ * follow-ups from the cell (`followUpHttp.ts`).
+ */
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import { isLoopback } from '../core/bind.ts';
+import type { PassLifetime } from '../core/pass.ts';
+import type { AgentRunSession } from '../runtime/agentRunSession.ts';
+import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
+import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
+import { MCP_PATH, serveMcp } from './mcpHttp.ts';
+import { parsePassKey, verifyPassWith } from './passVerifier.ts';
+import type { PassKeyInvalid } from './passVerifier.ts';
+import { hostEnvironment, hostRedactedUrlParams, listenHost } from '../../adapters/rpcServer.ts';
+import type { HostAccess, HostListenError, HostListening } from '../../adapters/rpcServer.ts';
+import { makeSocketTickets } from './socketTickets.ts';
+
+export interface SessionServerOptions {
+  /** `0` asks for an ephemeral port; `listenSessionHost` answers the one it got. */
+  readonly port: number;
+  /** The address to bind. The caller chooses it; this server adds no default. */
+  readonly host: string;
+  /** The one session this host serves: a pass must name it, and it is the thread's id. */
+  readonly sessionId: string;
+  /** The cell's Ed25519 public key, as an SPKI PEM, that every pass is signed by. */
+  readonly publicKeyPem: string;
+  /**
+   * A `--dev` host (`bin.ts`): its key pair is its own, and it takes the long pass it signed with
+   * it (`PassLifetime` `dev`). Only on loopback: `listenSessionHost` refuses one bound anywhere
+   * else.
+   */
+  readonly dev?: boolean;
+  /** The session, and its agent run if it is one (`agentRunSession.ts`). */
+  readonly runtime: ThreadHandle & { readonly agentRun?: AgentRunSession | null };
+}
+
+/**
+ * Where a client might put a pass. The socket takes none (a ticket alone opens it), but the name
+ * is redacted wherever the server shows a URL, so a client that sends one leaves it in no log.
+ */
+const PASS_QUERY_PARAM = 'pass';
+/**
+ * Where t3's client puts the ticket it was issued (`authorization/remote.ts`
+ * `resolveRemoteWebSocketConnectionUrl`): one of the host's own (`socketTickets.ts`).
+ */
+const WS_TICKET_QUERY_PARAM = 'wsTicket';
+/** The query parameters a pass or a ticket may travel in. */
+const CREDENTIAL_URL_PARAMS = [PASS_QUERY_PARAM, WS_TICKET_QUERY_PARAM] as const;
+/**
+ * The query parameters Effect redacts wherever it shows a URL the server is handling (a request's
+ * inspection, a logger's or a tracer's URL): Effect's own list, which a custom list replaces, a
+ * pass and the ticket.
+ */
+export const HOST_REDACTED_URL_PARAMS: ReadonlyArray<string | RegExp> =
+  hostRedactedUrlParams(CREDENTIAL_URL_PARAMS);
+
+/** Why a socket is refused: no ticket, or one the host did not issue, used, or expired. */
+const TICKET_REFUSED_REASON = 'A valid socket ticket is required.';
+/** Why a connection the pass let in is closed (`4401`) at the pass's `exp`. */
+const PASS_EXPIRED_REASON = 'The session pass has expired.';
+
+/**
+ * The session host is no t3 auth server: a connection is let in by its pass, and that is the only
+ * session it holds. t3's client needs a descriptor; `sessionCookieName` is t3's name, and the host
+ * sets no cookie.
+ */
+const SESSION_HOST_AUTH: HostAccess['auth'] = {
+  policy: 'remote-reachable',
+  bootstrapMethods: [],
+  sessionMethods: ['bearer-access-token'],
+  sessionCookieName: 't3_session',
+};
+
+/**
+ * Whether the host names its machine to anyone who reaches its port: on loopback, or as a `--dev`
+ * host. Bound past loopback (a sandbox's public port), its descriptor names no operating system,
+ * architecture or version to scan for (`hostEnvironment`).
+ */
+const namesMachine = (options: Pick<SessionServerOptions, 'host' | 'dev'>): boolean =>
+  options.dev === true || isLoopback(options.host);
+
+/** The session host as a t3 environment (`hostEnvironment`), for where it is bound. */
+export const sessionHostEnvironment = (
+  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev'>,
+) => hostEnvironment({ sessionId: options.sessionId, namesMachine: namesMachine(options) });
+
+/**
+ * Serves one session's thread behind its pass, in the caller's scope, as `listenHost` does. Fails
+ * with `PassKeyInvalid` when `publicKeyPem` is not an Ed25519 public key, before the port is
+ * bound, and with `HostListenError` when it cannot listen.
+ */
+export const listenSessionHost = (
+  options: SessionServerOptions,
+): Effect.Effect<HostListening, HostListenError | PassKeyInvalid, Scope.Scope> =>
+  Effect.gen(function* () {
+    // A dev host's long pass never reaches a public address (`bin.ts` refuses the flags first).
+    if (options.dev === true && !isLoopback(options.host)) {
+      return yield* Effect.die(
+        new Error(`A --dev host listens only on loopback, not on ${options.host}.`),
+      );
+    }
+    // The key is parsed once, before the port is bound: a key that does not parse fails the
+    // start, rather than refusing every pass as it arrives.
+    const key = yield* parsePassKey(options.publicKeyPem);
+    const lifetime: PassLifetime = options.dev === true ? 'dev' : 'cell';
+    const verify = (pass: string) =>
+      Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+        verifyPassWith(pass, key, options.sessionId, Math.floor(nowMs / 1000), lifetime),
+      );
+    const tickets = makeSocketTickets();
+    const agentRun = options.runtime.agentRun ?? null;
+    const access: HostAccess = {
+      auth: SESSION_HOST_AUTH,
+      verify: (pass) =>
+        verify(pass).pipe(
+          Effect.map((claims) => ({ expiresAtSeconds: claims.exp })),
+          Effect.mapError((rejected) => ({ missing: rejected.reason === 'missing' })),
+        ),
+      issueTicket: (admission) =>
+        Effect.map(Clock.currentTimeMillis, (nowMs) =>
+          tickets.issue(admission.expiresAtSeconds, nowMs),
+        ),
+      // The socket opens with a ticket alone, used once (`socketTickets.ts`); never with a pass.
+      // The pass bounds the connection: it is closed at the `exp` of the pass the ticket was for.
+      admitSocket: (url) =>
+        Effect.map(Clock.currentTimeMillis, (nowMs) => {
+          const redeemed = tickets.redeem(url.searchParams.get(WS_TICKET_QUERY_PARAM) ?? '', nowMs);
+          return redeemed === null
+            ? { admitted: false, reason: TICKET_REFUSED_REASON }
+            : {
+                admitted: true,
+                until: { atSeconds: redeemed.passExpiresAtSeconds, reason: PASS_EXPIRED_REASON },
+              };
+        }),
+      redactedUrlParams: CREDENTIAL_URL_PARAMS,
+      // An agent run's tools, for its threads' CLIs alone: a thread's token, never a pass, and no
+      // CORS (`mcpHttp.ts`); and a person's follow-up for its orchestrator, from the cell: a pass,
+      // and no CORS (`followUpHttp.ts`). Every other session has neither: they are the `404` of an
+      // unknown path.
+      route: (url) => {
+        if (agentRun === null) return null;
+        if (url.pathname === MCP_PATH) return serveMcp(agentRun);
+        if (url.pathname === FOLLOW_UP_PATH) {
+          return serveFollowUp(agentRun, verify, options.sessionId);
+        }
+        return null;
+      },
+    };
+    return yield* listenHost({
+      port: options.port,
+      host: options.host,
+      sessionId: options.sessionId,
+      environment: sessionHostEnvironment(options),
+      access,
+      runtime: options.runtime,
+    });
+  });
+
+/** `listenSessionHost`, serving until the scope closes. */
+export const serveSessionHost = (
+  options: SessionServerOptions,
+): Effect.Effect<never, HostListenError | PassKeyInvalid, Scope.Scope> =>
+  listenSessionHost(options).pipe(Effect.andThen(Effect.never));

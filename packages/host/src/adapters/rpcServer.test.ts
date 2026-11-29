@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { serverProviderDeltas, WS_METHODS } from '@t3tools/contracts';
+import { serverProviderDeltas, WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import {
   CommandId,
   MessageId,
@@ -84,15 +84,17 @@ import type { T3Client } from '../testing/t3Client.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import { HOST_SCOPES } from './hostHttp.ts';
-import { PassKeyInvalid } from './passVerifier.ts';
-import { TICKET_LIFETIME_MS } from './socketTickets.ts';
+import { PassKeyInvalid } from '../session/adapters/passVerifier.ts';
+import { TICKET_LIFETIME_MS } from '../session/adapters/socketTickets.ts';
 import {
   HOST_REDACTED_URL_PARAMS,
-  listenHost,
+  listenSessionHost,
+  sessionHostEnvironment,
+} from '../session/adapters/sessionServer.ts';
+import {
   NOT_OFFERED_BY_HOST,
   SERVED_METHODS,
   GENERIC_SERVER_VERSION,
-  hostEnvironment,
   T3_SERVER_VERSION,
   withProviderStatusDeltas,
 } from './rpcServer.ts';
@@ -251,7 +253,7 @@ const withServedReplay = <A, E>(
         const spec = sessionSpec(name, cwd, variant.modelSelection);
         const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
         const keys = makeKeys();
-        const listening = listenHost({
+        const listening = listenSessionHost({
           port: 0,
           host: '127.0.0.1',
           sessionId: spec.sessionId,
@@ -392,7 +394,7 @@ describe('serveHost', () => {
       .publicKey.export({ type: 'spki', format: 'pem' })
       .toString();
     for (const publicKeyPem of ['not a pem', ed448]) {
-      const error = await listenHost({
+      const error = await listenSessionHost({
         port: 0,
         host: '127.0.0.1',
         sessionId: 'session-sprocket-key',
@@ -412,7 +414,7 @@ describe('serveHost', () => {
   it.each(['0.0.0.0', '::', '10.0.0.5', 'sandbox.sprocket.test'])(
     'names no platform or version in its unauthenticated descriptor when bound to %s',
     (host) => {
-      const environment = hostEnvironment({ sessionId: 'session-sprocket-env', host });
+      const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', host });
       expect(environment.platform).toEqual({ os: 'unknown', arch: 'other' });
       expect(environment.serverVersion).toBe(GENERIC_SERVER_VERSION);
       expect(environment.serverVersion).not.toBe(T3_SERVER_VERSION);
@@ -430,7 +432,7 @@ describe('serveHost', () => {
     ['localhost', { host: 'localhost' }],
     ['a dev host', { host: '127.0.0.1', dev: true }],
   ])('names its platform and t3 version on %s', (_name, bind) => {
-    const environment = hostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
+    const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
     expect(environment.serverVersion).toBe(T3_SERVER_VERSION);
     expect(environment.platform.os).toBe(
       process.platform === 'darwin'
@@ -445,7 +447,7 @@ describe('serveHost', () => {
   });
 
   it('refuses to listen as a dev host anywhere but loopback, so its long pass stays on this machine', async () => {
-    const exit = await listenHost({
+    const exit = await listenSessionHost({
       port: 0,
       host: '0.0.0.0',
       sessionId: 'session-sprocket-dev',
@@ -559,7 +561,7 @@ describe('serveHost', () => {
       withServedReplay('simple', ({ spec, handle, keys, prompt }) =>
         Effect.gen(function* () {
           const scope = yield* Scope.make();
-          const { port, connectedClients } = yield* listenHost({
+          const { port, connectedClients } = yield* listenSessionHost({
             port: 0,
             host: '127.0.0.1',
             sessionId: spec.sessionId,

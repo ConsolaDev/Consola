@@ -279,6 +279,52 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
 export const layerTest = (cwd: string, baseDirOrPrefix: string | { readonly prefix: string }) =>
   Layer.effect(ServerConfig, makeTest(cwd, baseDirOrPrefix));
 
+/**
+ * t3's config for a program that runs the orchestration inside itself, as Consola's hosts do,
+ * with no HTTP server, browser or telemetry of t3's: t3's own paths under `baseDir` (`userdata/`,
+ * `caches/`, `worktrees/`), created as t3's server creates them, `cwd` the same folder, logs at
+ * `Info`, and no OTLP export. The program serves its clients itself.
+ */
+export const layerEmbedded = (baseDir: string) =>
+  Layer.effect(
+    ServerConfig,
+    Effect.gen(function* () {
+      const paths = yield* deriveServerPaths(baseDir, undefined, { baseDirIsExplicit: true });
+      yield* ensureServerDirectories(paths);
+      return ServerConfig.of({
+        logLevel: "Info",
+        traceMinLevel: "Info",
+        traceTimingEnabled: false,
+        traceBatchWindowMs: 200,
+        traceMaxBytes: 10 * 1024 * 1024,
+        traceMaxFiles: 10,
+        otlpTracesUrl: undefined,
+        otlpMetricsUrl: undefined,
+        otlpLogsUrl: undefined,
+        otlpTracesExport: DEFAULT_SIGNAL_EXPORT,
+        otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
+        otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
+        otelEnvironment: OtelEnvironment.none,
+        mode: "web",
+        port: 0,
+        host: undefined,
+        cwd: baseDir,
+        baseDir,
+        ...paths,
+        staticDir: undefined,
+        devUrl: undefined,
+        devAllowedOrigins: [],
+        noBrowser: true,
+        startupPresentation: "browser",
+        desktopBootstrapToken: undefined,
+        autoBootstrapProjectFromCwd: false,
+        logWebSocketEvents: false,
+        tailscaleServeEnabled: false,
+        tailscaleServePort: 443,
+      });
+    }),
+  );
+
 export const resolveStaticDir = Effect.fn(function* () {
   const { join, resolve } = yield* Path.Path;
   const { exists } = yield* FileSystem.FileSystem;

@@ -588,14 +588,17 @@ itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler buil
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
-copy:
-`packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
-serves t3's RPC behind a session pass, the Consola packages it imports being
+forks:
+`packages/host` (`@consola/host`, AGPL), one package with two programs over a shared core (the
+thread runtime, the harnesses it registers, the guards, the RPC server; 42.17, CON-185): the
+session host, which runs one session and serves t3's RPC behind a session pass, and the machine
+host, many sessions on a Mac (42.19, to come). The Consola packages it imports are
 `@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core`,
 `@consola/orchestration` and the harnesses it registers that have left the copy
 (`@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`,
-`@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits, and
+`@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits; it
+imports nothing of the copy itself but t3's client in its tests, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which no app mounts any more: `cloud-web` draws a cloud
 session with `conversation-ui` since 42.31 (CON-199), and `agent-ui` goes in 42.55 (CON-223).

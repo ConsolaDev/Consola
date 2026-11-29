@@ -18,8 +18,8 @@ import type { ToolAnswer } from '../core/agentRunTools.ts';
 import { followUpMessage } from '../core/followUp.ts';
 import { FOLLOW_UP_START_WAIT, openAgentRun } from './agentRun.ts';
 import type { AgentRunInput } from './agentRun.ts';
-import { readableThread } from './threadRuntime.ts';
-import type { AgentRunSession, ThreadHandle } from './threadRuntime.ts';
+import { readableThread } from '../../runtime/threadRuntime.ts';
+import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 
 /**
  * A stand-in for t3's orchestrator with just what an agent run reads and dispatches: threads made
@@ -511,12 +511,12 @@ describe('openAgentRun', () => {
         task: 'Look at #12.',
       });
       const childId = String(answered(answer).taskId);
-      const session = { agentRun: handle as unknown as AgentRunSession } as unknown as ThreadHandle;
+      const session = { children: handle } as unknown as ThreadHandle;
       expect(readableThread(session, ORCHESTRATOR, ORCHESTRATOR)).toBe(session);
       const child = readableThread(session, ORCHESTRATOR, childId);
       expect(child?.snapshot().thread.id).toBe(childId);
       expect(child?.snapshot().messages[0]?.text).toContain('Look at #12.');
       expect(readableThread(session, ORCHESTRATOR, 'session-sprocket-other')).toBeUndefined();
-      expect(readableThread({ ...session, agentRun: null }, ORCHESTRATOR, childId)).toBeUndefined();
+      expect(readableThread({ ...session, children: null }, ORCHESTRATOR, childId)).toBeUndefined();
     }).pipe(Effect.scoped, Effect.runPromise));
 });
