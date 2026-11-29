@@ -66,19 +66,28 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
   dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`), and an agent
   run's `/mcp` (`mcpHttp.ts`) and its follow-ups (`followUpHttp.ts`).
-- `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
-  `bin.ts` and calls its `main` ("Signals", below). It imports no package and
-  nothing else (its `LAYERS` row reaches `bin` alone), so its listeners are
+- `session/main.ts` is the session host's entry: the package's `consola-host`
+  bin and the entry its bundle is built from ("The bundle and the session
+  template"). It listens for SIGTERM and SIGINT, then imports `bin.ts` beside it
+  and calls its `main` ("Signals", below). It imports no package and nothing
+  else (its `LAYERS` row reaches `session/bin` alone), so its listeners are
   there before anything loads.
-- `src/bin.ts` is the session host's wiring, where the core and the session
+- `session/bin.ts` is the session host's wiring, where the core and the session
   program meet: it parses the command line, builds the adapters and hands them
-  the runtime (`consola-host session`, below). 42.18 (CON-186) gives the session
-  program an entry point and a bundle of its own.
+  the runtime (`consola-host session`, below). It reaches the core's three rings
+  and the session's three; only the entry and `testing` reach it, and no ring
+  of the core or of the session reaches the entry or the wiring.
+
+The session program is the session host's code and nothing else of the
+package's: its bundle holds the core and `session/`, never `machine/`,
+`testing/` or a test (`scripts/bundle.ts` fails on one, and
+`session/bundle.test.ts` reads esbuild's metafile for it).
 
 **The machine host**, 42.19 (CON-187), will be `src/machine/` the same way, over
-the core: a Unix socket in place of a port and a pass (a `HostAccess` of its
-own), many sessions in one process, its record on disk. Nothing in the core
-needs it yet, and no core ring may reach it.
+the core, with an entry, a wiring and a bundle of its own: a Unix socket in
+place of a port and a pass (a `HostAccess` of its own), many sessions in one
+process, its record on disk. Nothing in the core needs it yet, and no core ring
+may reach it.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
@@ -86,7 +95,8 @@ needs it yet, and no core ring may reach it.
   connected as `@t3tools/client-runtime` connects it, which the host's own
   tests and `@consola/agent-ui`'s use; the end-to-end test connects with
   `@consola/conversation-client` instead), `replaySession.ts`
-  (the session command over a replay, which `bin.test.ts` starts with node),
+  (the session command over a replay, which `session/bin.test.ts` starts with
+  node),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
@@ -94,7 +104,7 @@ needs it yet, and no core ring may reach it.
   watching the session folded). No other
   ring reaches it, so only `*.test.ts` files, `vite.config.ts` and a
   test's `node` use it; it may use the test runner, t3's test kits and test
-  seams, and reach `bin.ts` to run its command.
+  seams, and reach `session/bin.ts` to run its command.
 
   `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
   break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)
@@ -157,7 +167,7 @@ as `@consola/conversation/socketFrameParts`, read from its `package.json`
 selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run the runtime may (`runtime` and
-`adapters`, the session's two, `testing`, `bin.ts`), never a `core` ring; the
+`adapters`, the session's two, `testing`, `session/bin.ts`), never a `core` ring; the
 harnesses the host
 registers that have left the copy, `@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
@@ -188,8 +198,9 @@ tests), a test kit, which only `testing` and the tests may name, each entry
 point by its own name (`@consola/harness-testing/replayWorkspace`; it has no
 root), and which the host lists in `devDependencies` alone. A test file takes
 the list of the module it sits beside (`adapters/x.test.ts` `adapters`'s,
-`session/adapters/x.test.ts` `session/adapters`'s, `bin.test.ts` `bin`'s), or of
-the one it tests (`bundle.test.ts` `bin`'s, `TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
+`session/adapters/x.test.ts` `session/adapters`'s, `session/bin.test.ts`
+`session/bin`'s), or of the one it tests (`session/bundle.test.ts` `session/bin`'s,
+`TESTED_MODULE`), and the test kits. Each is its layer's `consola` list in
 `LAYERS`, with a case in the table for every ring. No file names the runner
 (`@consola/runner`) or the sandboxes (`@consola/sandbox`): starting sandboxes
 is the runner's. `scripts/`, outside `src/` and the rings, holds the two build
@@ -465,10 +476,12 @@ port does not close an idle chat.
   makes no HTTP request span (`HttpMiddleware.TracerDisabledWhen`), which
   would record a request's URL, and the RPC server traces nothing
   (`disableTracing`). Every request also runs with `pass` and `wsTicket` among
-  effect's redacted query parameters (`HOST_REDACTED_URL_PARAMS`, effect's own
-  `UrlParams.CurrentRedactedNames` plus those two, the session access's
-  `redactedUrlParams` added by the core's `hostRedactedUrlParams`), so whatever shows a URL
-  the server handles redacts them. Then, as t3, a client must speak
+  effect's redacted query parameters (effect's own
+  `UrlParams.CurrentRedactedNames` plus those two: the session's access,
+  `sessionHostAccess`, names them in its `redactedUrlParams`, which the core's
+  `hostRedactedUrlParams` adds to effect's list), so whatever shows a URL the
+  server handles redacts them (`rpcServer.test.ts` reads a served request's
+  inspection with a real pass and ticket in its URL). Then, as t3, a client must speak
   orchestration protocol 2 (`426` otherwise).
 - **The pass bounds the connection.** A socket a ticket let in is closed with
   `4401` (`The session pass has expired.`) at the `exp` of the pass the ticket
@@ -662,7 +675,7 @@ adapter, use `layerForTests(options, { drivers, runtimeMode })`, which builds on
 every use of a name ending in `ForTests` outside `*.test.ts` and `src/testing/`
 (a call, a namespace member, an import under another name), except in the body
 of another seam that is a function (code that runs only when a test calls it,
-never as a module loads), so no host code can reach a seam (`bin.ts` included);
+never as a module loads), so no host code can reach a seam (`session/bin.ts` included);
 `layer(options)` takes neither, and `layerOrchestration(options)` always
 hydrates the session's guarded driver alone (`hostDriverFor`).
 
@@ -859,7 +872,7 @@ A turn runs the person's CLI, as the person, in the session's folder. From t3's 
   allowed root, not a sandbox).
 
 So `consola-host session` writes one human warning line on stderr as it starts, before any CLI
-runs (`folderWarning`, `bin.ts`): the folder's project settings and hooks will load with no
+runs (`folderWarning`, `session/bin.ts`): the folder's project settings and hooks will load with no
 trust prompt, and t3 writes checkpoint refs and objects into its git repository. The host does
 not check that the folder is trusted: giving it only trusted folders is Track A's check (spec
 §7.4, folder trust), made before a host is started.
@@ -977,9 +990,10 @@ file here imports it, tests included.
 
 ## The `session` command
 
-`src/main.ts` is the package's `consola-host` bin (it loads `src/bin.ts`), run by
-Node 26 straight from source (type stripping; no build step), or from its bundle
-in the session template ("The bundle and the session template"):
+`src/session/main.ts`, the session host's entry, is the package's `consola-host`
+bin (it loads `src/session/bin.ts`), run by Node 26 straight from source (type
+stripping; no build step), or from its bundle in the session template ("The
+bundle and the session template"):
 
 ```
 consola-host session --session-id <id> --harness <claude|codex|opencode|pi|acp> --cwd <dir>
@@ -1030,7 +1044,7 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   exit 1 and `consola-host: the session did not stop in time.` 15 seconds
   later, within the runner's `EXIT_LINE_GRACE` (30 s from the `exit` line,
   `@consola/runner`;
-  `bin.test.ts`, with `CONSOLA_TEST_SESSION_STOP=hangs`, which
+  `session/bin.test.ts`, with `CONSOLA_TEST_SESSION_STOP=hangs`, which
   `testing/replaySession.ts` reads). A pending approval or
   question (`waiting`) does not hold it: with no page connected and no turn
   running, the host exits once the idle minutes pass, and the request, the
@@ -1039,22 +1053,22 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   server, the thread, the provider session and the CLI it runs), then the
   process exits 0 (1, with a message, if that takes over 15 seconds). That
   holds from the first moment: loading the program takes seconds, and the bin
-  (`main.ts`) listens for both before it loads anything, so a signal that
+  (`session/main.ts`) listens for both before it loads anything, so a signal that
   comes meanwhile never ends the process by the signal. Node hands it over
   when its event loop next turns: while loading, nothing has started and the
   process exits 0; after, the program's handlers have it, as above
-  (`bin.test.ts` signals a host 400 ms after spawning it, before `ready`, and
-  sees exit 0). `main.ts` puts the program's handlers on before it takes its
+  (`session/bin.test.ts` signals a host 400 ms after spawning it, before `ready`,
+  and sees exit 0). `session/main.ts` puts the program's handlers on before it takes its
   own off, so a signal always has a listener: Node drops one still waiting for
   the event loop when the last listener of it goes. The bundle keeps this entry, its program loaded lazily behind
   it: its listeners are there once Node has parsed the file (a few hundred
-  milliseconds for its 23 MB), not once the program has loaded.
+  milliseconds for its 21 MB), not once the program has loaded.
 - **A stale thread ends the session.** Should the thread's event stream end
   (`ThreadHandle.ended`), the host stops as from a failure: its scope closes
   under the grace, and it exits 1 with `consola-host: Session <id> stopped:
   its thread's event stream ended, so what it shows would go stale.` as the
   last line on stderr, which the runner reports as the session's `failed`
-  error (`bin.test.ts`, with `CONSOLA_TEST_EVENT_STREAM=ends`).
+  error (`session/bin.test.ts`, with `CONSOLA_TEST_EVENT_STREAM=ends`).
 - **Start failures** (a bad flag, a key file that cannot be read or is not an
   Ed25519 public key, `--cwd` not a folder, a port taken): a message on stderr
   (`consola-host: …`, with the usage for a bad flag), exit 1, nothing on
@@ -1087,10 +1101,10 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   start asks no one online.
 
 `runSession(args, runtimeFor)` takes the runtime as a parameter; `main`
-(which `main.ts` calls) passes `ThreadRuntime.layer`. `testing/replaySession.ts`
+(which `session/main.ts` calls) passes `ThreadRuntime.layer`. `testing/replaySession.ts`
 runs the same `sessionCommand` and `runHostProcess` over `layerForTests` with
 the Claude replay driver, checking out the fixture's workspace as `--cwd`.
-`bin.test.ts` starts both with node under the test's machine (fake CLIs on the
+`session/bin.test.ts` starts both with node under the test's machine (fake CLIs on the
 PATH, the test's home): the replay through a whole turn (`ready`, `dev-pass`, a
 message sent through a ticket for the pass, `status` and `title` lines, exit 0 on SIGTERM), and
 the real bin for `ready`, `dev-pass`, a socket opened with a ticket for the pass, SIGTERM
@@ -1225,20 +1239,33 @@ line becomes and how an end is said are all in its `AGENTS.md`.
 
 A cloud session's host runs in a sandbox made from the `consola-session`
 template (`sandbox-template/`, whose `README.md` lists what it holds, how to
-build it and its id), from a bundle rather than from source.
+build it and its id), from the session host's bundle rather than from source.
+The session program has a bundle of its own, built from its own entry, so it
+carries nothing only another program uses; the machine host (42.19) gets its
+own the same way.
 
 - **The bundle.** `pnpm --filter @consola/host bundle` (`scripts/bundle.ts`,
-  esbuild: platform `node`, format `esm`, target `node26`) writes
-  `dist/consola-host.mjs`, one ESM file from the bin (`src/main.ts`), and
-  `dist/claude-history-worker.mjs` from Claude's `claude-history-worker.ts`
+  esbuild: platform `node`, format `esm`, target `node26`) writes the session
+  host's bundle, `dist/session/`: `consola-host.mjs`, one ESM file from the
+  session host's entry (`src/session/main.ts`), and
+  `claude-history-worker.mjs` from Claude's `claude-history-worker.ts`
   (`@consola/harness-claude`'s `src/server/`, beside the adapter): Claude's
   adapter runs that worker as a process of its own, from beside the file it runs
   in (`./claude-history-worker.mjs`, as t3's own build lays it out), to read a
   Claude conversation it resumes. It also writes esbuild's metafile,
-  `dist/consola-host.meta.json`. Each file holds everything it runs but Node's
+  `dist/session/consola-host.meta.json`. Of the host's own code the bundle holds
+  the shared core (`src/core/`, `src/runtime/`, `src/adapters/`) and the
+  session program (`src/session/`), and nothing else: no machine program
+  (`src/machine/`), no test kit (`src/testing/`), no test. The build fails on
+  any other file of `src/` among the metafile's inputs, naming it
+  (`SESSION_HOST_CODE`), and `session/bundle.test.ts` checks the metafile for
+  the same, and that the bundle's entry is `src/session/main.ts`. The build
+  writes nothing until its checks pass, and clears `dist/session/` first, so a
+  refused build leaves no bundle for `template:build` to stage. Each file
+  holds everything it runs but Node's
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`
-  or `@consola/sandbox`, and no E2B SDK (`bundle.test.ts`). Nor does it hold
+  or `@consola/sandbox`, and no E2B SDK (`session/bundle.test.ts`). Nor does it hold
   a harness the host does not register (no Antigravity, so no reader of its
   usage either) or `@napi-rs/keyring`, which t3 dropped before the last copy.
   Its exceptions:
@@ -1252,7 +1279,7 @@ build it and its id), from a bundle rather than from source.
     fff-node (`patches/@ff-labs__fff-node@0.11.0.patch`, which points its
     CommonJS entry at the async search methods t3 calls).
   - **Left out:** `ws`'s optional `bufferutil` and `utf-8-validate`, which it
-    requires inside a `try`. `bundle.test.ts` lists every package the bundle
+    requires inside a `try`. `session/bundle.test.ts` lists every package the bundle
     requires as it runs (its `createRequire` calls, which the metafile does
     not show, and its `__require`s) and fails on any it does not name.
   - **Refused:** `@consola/harness-cursor` (`refuseCursor`): an import of it
@@ -1265,24 +1292,25 @@ build it and its id), from a bundle rather than from source.
     and with the peers the lockfile resolves (0.3.321, `@anthropic-ai/sdk`
     0.93.0), with no native CLI of its own (the workspace's overrides drop
     those, the host always passes `pathToClaudeCodeExecutable`, and
-    `bundle.test.ts` finds none of `@anthropic-ai/claude-agent-sdk-<platform>`
+    `session/bundle.test.ts` finds none of `@anthropic-ai/claude-agent-sdk-<platform>`
     among the bundle's inputs), where an install in the
     template would resolve its peers again and fetch a native CLI nothing runs.
     So the bundle, like the template, is never published or released
-    ("Licensing"); `bundle.test.ts` asserts the SDK is in it, so undoing this is
+    ("Licensing"); `session/bundle.test.ts` asserts the SDK is in it, so undoing this is
     a decision, not an accident.
   - A banner gives the CommonJS modules in it `require`, `__filename` and
     `__dirname` for the bundle's own file, and names are kept (`keepNames`).
 - **The template**, `sandbox-template/`: a `Dockerfile` in the format
   `@consola/sandbox/e2b` builds (one stage; `packages/sandbox/AGENTS.md`,
   "Templates") holding Node 26.13.1, git, `gh`, the Claude Code and Codex CLIs at
-  pinned versions, the two bundled files in `/opt/consola`, and
+  pinned versions, the session host's bundle (`dist/session/`'s two files) in
+  `/opt/consola`, and
   `consola-session-start`. No version goes in an `ARG`, which E2B keeps as a
   variable of every command the sandbox runs, and it writes no t3 settings: a
   `launchArgs` there would override the host's approval mode ("The host never
   starts a CLI in full access"). `pnpm --filter @consola/host template:build`
-  (`scripts/build-template.ts`) bundles, stages the folder with the bundled
-  files and the fff-node patch in `dist/sandbox-template/`, and builds it on
+  (`scripts/build-template.ts`) bundles, stages the folder with the session
+  host's two files and the fff-node patch in `dist/sandbox-template/`, and builds it on
   E2B with `buildE2BTemplate` under `SESSION_TEMPLATE` (or the name
   `CONSOLA_SESSION_TEMPLATE` gives), with `E2B_API_KEY` from
   the environment or `packages/sandbox/.env`.
@@ -1309,10 +1337,11 @@ build it and its id), from a bundle rather than from source.
   "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there). Bound past loopback,
   the host's descriptor names no platform or version ("Before the socket").
   Stdout is the runner's: nothing else is printed there.
-- **Tests** (`src/bundle.test.ts`) build the bundle, read its metafile (only
+- **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,
-  none of the runner's code, the sandbox interface or E2B's SDK),
+  none of the runner's code, the sandbox interface or E2B's SDK, and of the
+  host's own code the core and the session program alone, from its entry),
   and run it from a temporary folder holding the two files and the run-time
   packages (the workspace's own), with `NODE_PATH` taken out of its
   environment: pnpm sets it for the test runner, and with it a bundle finds
@@ -1335,8 +1364,8 @@ build it and its id), from a bundle rather than from source.
 ```bash
 pnpm --filter @consola/host test        # vp test run (Vite+), config in vite.config.ts
 pnpm --filter @consola/host typecheck   # effect-tsgo, hoisted by publicHoistPattern
-node packages/host/src/main.ts session --dev --harness claude --cwd <folder>   # from the repo root
-pnpm --filter @consola/host bundle      # dist/consola-host.mjs ("The bundle and the session template")
+node packages/host/src/session/main.ts session --dev --harness claude --cwd <folder>   # from the repo root
+pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 ```
 
 The host loads its Consola dependency, `@consola/runner-protocol`, from its built `dist/`, and
@@ -1350,7 +1379,7 @@ package's own `test` and `typecheck` through Turborepo do it for you, as `pnpm t
 the person's own signed-in `claude`. Two commands, from the repository root, in two terminals:
 
 ```bash
-node packages/host/src/main.ts session --dev --session-id demo-1 --harness claude --cwd <folder>
+node packages/host/src/session/main.ts session --dev --session-id demo-1 --harness claude --cwd <folder>
 pnpm --filter @consola/agent-ui dev      # http://localhost:5176
 ```
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * `consola-host`'s entry (`package.json` `bin`): it listens for SIGTERM and SIGINT, then loads the
- * program (`bin.ts`). Loading t3's module graph takes seconds, and with no listener Node ends the
+ * The session host's entry: `consola-host` (`package.json` `bin`) and the bundle's
+ * (`scripts/bundle.ts`, `dist/session/consola-host.mjs`). It listens for SIGTERM and SIGINT, then
+ * loads the program (`bin.ts`, the session host's wiring). Loading t3's module graph takes seconds, and with no listener Node ends the
  * process by the signal at once, which a runner reads as a crash. With one, Node hands a signal to
  * the listeners when its event loop next turns: should that be while the program loads, nothing
  * has started and the process exits 0; once it has loaded, the program's own handlers have it

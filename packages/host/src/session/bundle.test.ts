@@ -24,7 +24,7 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { REDACTED, readSessionLine } from '@consola/runner-protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { isolateMachine } from './testing/machine.ts';
+import { isolateMachine } from '../testing/machine.ts';
 
 /**
  * The host as the `consola-session` sandbox template runs it: the ESM files `scripts/bundle.ts`
@@ -35,10 +35,10 @@ import { isolateMachine } from './testing/machine.ts';
  */
 const machine = isolateMachine();
 
-const PACKAGE = join(import.meta.dirname, '..');
+const PACKAGE = join(import.meta.dirname, '..', '..');
 const BUNDLE_SCRIPT = join(PACKAGE, 'scripts', 'bundle.ts');
-const DIST = join(PACKAGE, 'dist');
-/** The files `scripts/bundle.ts` writes, as the template holds them in `/opt/consola`. */
+/** The session host's bundle: the files `scripts/bundle.ts` writes, as the template holds them. */
+const DIST = join(PACKAGE, 'dist', 'session');
 const BUNDLE = join(DIST, 'consola-host.mjs');
 const HISTORY_WORKER = join(DIST, 'claude-history-worker.mjs');
 const METAFILE = join(DIST, 'consola-host.meta.json');
@@ -162,6 +162,8 @@ type Metafile = {
           readonly kind: string;
           readonly external?: boolean;
         }>;
+        /** The entry it was built from, for an entry's own file. */
+        readonly entryPoint?: string;
       }
     >
   >;
@@ -256,8 +258,8 @@ describe('the host bundle', () => {
   it("is the host and t3's history worker, each one ESM file that imports nothing but Node, with no Cursor SDK, no keyring and none of the runner's code", () => {
     const meta = JSON.parse(readFileSync(METAFILE, 'utf8')) as Metafile;
     expect(Object.keys(meta.outputs).sort()).toEqual([
-      'dist/claude-history-worker.mjs',
-      'dist/consola-host.mjs',
+      'dist/session/claude-history-worker.mjs',
+      'dist/session/consola-host.mjs',
     ]);
     for (const [output, { imports }] of Object.entries(meta.outputs)) {
       expect(readFileSync(join(PACKAGE, output), 'utf8')).not.toContain('@cursor/sdk');
@@ -295,6 +297,44 @@ describe('the host bundle', () => {
       ),
     ).toEqual([]);
     expect(inputs.some((input) => /(^|\/)runner-protocol\/dist\//.test(input))).toBe(true);
+  });
+
+  it("is the session host, from its own entry: of the host's code, the shared core and the session program, and no other program's", () => {
+    const meta = JSON.parse(readFileSync(METAFILE, 'utf8')) as Metafile;
+    expect(meta.outputs['dist/session/consola-host.mjs']?.entryPoint).toBe('src/session/main.ts');
+    // The host's own files, as the metafile names them (from the package's folder).
+    const own = Object.keys(meta.inputs).filter((input) => input.startsWith('src/'));
+    // The session program: its entry, its wiring and its rings (the pass, the lines on stdout,
+    // the idle exit, agent runs with their `/mcp` and follow-ups)...
+    expect(own).toEqual(
+      expect.arrayContaining([
+        'src/session/main.ts',
+        'src/session/bin.ts',
+        'src/session/core/pass.ts',
+        'src/session/core/idle.ts',
+        'src/session/adapters/sessionServer.ts',
+        'src/session/adapters/stdoutEvents.ts',
+        'src/session/adapters/mcpHttp.ts',
+        'src/session/adapters/followUpHttp.ts',
+        'src/session/runtime/agentRun.ts',
+      ]),
+    );
+    // ...over the shared core...
+    expect(own).toEqual(
+      expect.arrayContaining([
+        'src/core/commandPolicy.ts',
+        'src/runtime/threadRuntime.ts',
+        'src/adapters/rpcServer.ts',
+      ]),
+    );
+    // ...and nothing else: no machine program (`src/machine/`, which has its own entry and
+    // bundle), no test kit (`src/testing/`) and no test. The build refuses one too.
+    expect(
+      own.filter(
+        (input) =>
+          !/^src\/(core|runtime|adapters|session)\//.test(input) || /\.test\.ts$/.test(input),
+      ),
+    ).toEqual([]);
   });
 
   it("requires as it runs only Node's modules, the packages the template installs beside it and ws's optional helpers", () => {
