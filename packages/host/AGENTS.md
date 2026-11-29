@@ -506,8 +506,9 @@ port does not close an idle chat.
   carries the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
   `server.refreshProviders` (the composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`). Each follows its
-  `ws.ts` handler; what the host leaves out is named at the handler
+  snapshot, or the usage limits alone for `limitsOnly`), and, Consola's own
+  beside t3's group, `attachments.upload` ("Attachments", below). Each of t3's
+  follows its `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread
   and folder are served (and, read-only, an agent run's dispatched agents'
@@ -647,6 +648,60 @@ orchestration's `boundary.test.ts` checks along every chain ("No harness the
 host does not register is in its graph", below), and the settings it redacts
 for a client take their secret fields from the forms the host registers
 (`HOST_SETTINGS_FORMS`, through `providerSecretFieldsOf`).
+
+### Attachments
+
+A message names its attachments by the ids the host stored them under, and
+the bytes come first, in chunks over the same socket
+(`@consola/conversation/attachmentUpload`, `attachments.upload`, CON-232),
+never inside the message's frame. The server merges the upload's group into
+t3's (`HostRpcGroup`), serves it for the session's own thread alone, and hands
+each chunk to the session's store (`ThreadHandle.attachments`,
+`runtime/attachmentUploads.ts`) whose decisions are `core/attachmentUpload.ts`'s.
+The bytes are the person's and untrusted:
+
+- **Where they go.** Into the orchestration's attachments folder
+  (`ServerConfig.attachmentsDir`, under the host's state, never the session's
+  folder), where every harness reads an attachment from
+  (`resolveAttachmentPath`). An upload is written to
+  `upload-<uploadId>.part`, opened once with `wx`, so nothing already there,
+  a link included, is written through, in order and never past the size its
+  description gave (a chunk the host has, or one past a gap, writes nothing
+  and is answered with what the host holds). Once whole it is renamed into
+  place under a new id of the thread's (`createAttachmentId`), its path made
+  by the orchestration's own rules, so a name never becomes a path.
+- **What is stored.** An image only when its first bytes are the type it was
+  sent as (`sniffImageType`: PNG, JPEG, GIF or WebP; an SVG, HTML or a script
+  under an image's name is refused, `not-an-image`, and its bytes deleted); a
+  file as it came, which the agent is told the path of and reads as a file.
+- **How much.** At most `MAX_RECEIVING_UPLOADS` (8) under way at once, and
+  `UNSENT_UPLOADS_MAX_BYTES` (256 MiB) of uploads no message has named yet;
+  past either a new upload is `busy`. An upload with no chunk for
+  `UPLOAD_IDLE_MS` (10 minutes), and a stored one no message names within
+  `UNSENT_KEEP_MS` (an hour), are dropped and their bytes deleted. Partial
+  files a stopped host left are the orchestration's start-up sweep's
+  (`sweepStalePendingAttachments`: every `.part` an hour old).
+- **What a message may name.** `ThreadHandle.dispatch` checks every
+  attachment a `message.dispatch` names, and every one a
+  `runtime-request.respond` carries (`attachmentsByQuestionId`), against what
+  it stored for the thread, with the same type, name, type of content and
+  size (`decideNamedAttachments`), and hands the orchestration its own copy of
+  each, so nothing a client added to one goes with it. Anything else (an id
+  never uploaded here, another thread's, an MCP app's saved page under a
+  file's name, one dropped as unsent) is `AttachmentRefused`, answered in the
+  dispatch's refusal, before the orchestrator sees the command. Once a
+  message is taken its attachments are kept for as long as the host runs.
+- **In memory.** The store's state lives in the process: a host that restarts
+  forgets its uploads, and a message naming one is refused, to be attached
+  again. The machine host's (42.19) store is per session the same way.
+
+`core/attachmentUpload.test.ts` holds the decisions,
+`runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
+resend answered, an SVG refused with nothing left, a link at the part's place
+never written through, the sweeps on the test clock, no part file once the
+host stops), and `threadRuntime.test.ts` a message naming an uploaded image,
+which reaches the thread as the host stored it and is kept so by the ended
+session's record, and one naming an id the host never stored, refused.
 
 ### The host never starts a CLI in full access
 

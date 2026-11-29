@@ -72,10 +72,11 @@ There is no root export; import the narrowest subpath, as in t3.
   `ConversationEndedError`), `foldConversationRecord` and the switch's rule
   (`withSealedRecord`).
 - `./operations`: the thread's commands (`startThreadTurn`,
-  `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
-  `resendAfterSocketLoss`; and a composer's commands as data
-  (`ComposerCommand`: a message, a stop, an approval's answer, a question's
-  answers), which `@consola/conversation-ui`'s composer names by type alone
+  `interruptThreadTurn`, approvals and user input, the queue, checkpoints),
+  `resendAfterSocketLoss`, an attachment's upload (`uploadAttachment`,
+  `uploadMessageAttachments`, "Attachments" below); and a composer's commands
+  as data (`ComposerCommand`: a message, a stop, an approval's answer, a
+  question's answers), which `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
   `commandId` itself, so its retry sends the same command again.
@@ -247,6 +248,32 @@ its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
 
+## Attachments
+
+A message's attachments go up before the message, never inside its frame
+(`@consola/conversation`'s `AGENTS.md`, "An attachment's upload"; CON-232).
+`StartThreadTurnInput.message.attachments` takes what the host already stores
+(`ChatAttachment`) and files to upload (`AttachmentToUpload`: what the file
+is, the `uploadId` the caller made, and `read(offset, length)`, so a large
+file is read a chunk at a time, never held whole: a page's
+`file.slice(...).arrayBuffer()`).
+
+- **Refused before anything is sent.** `startThreadTurn` checks every
+  attachment first (`attachmentsRefusal`): a file too large, images too large
+  together, an empty one. The refusal is `AttachmentRefusedError` in words
+  ("… is too large to attach: it is 11 MiB, and an image can be at most
+  10 MiB."), and nothing is read or sent.
+- **Then each upload, in turn** (`uploadAttachment`): a first request with no
+  bytes asks how much the host holds, then a chunk at a time from there, each
+  through `resendAfterSocketLoss` and within 60 seconds, so a pass renewal's
+  socket swap mid-upload goes on from where the host got to. A file whose
+  bytes changed size meanwhile is refused; a host that does not offer uploads
+  (an older bundle) is said in words, never as its defect. The message then
+  names what the host stored, and a message sent again with the same
+  `uploadId`s uploads nothing twice.
+- The same path runs over every transport the client has: through the
+  session gateway with the session's pass, and over a relayed port.
+
 ## A live session, then its record
 
 A cloud session is live while its sandbox runs, and readable afterwards from
@@ -350,8 +377,9 @@ fork drops or what a browser bundle may not hold:
   conversation's methods; no client-side scope guard or activity observers),
   `authorization/remote.ts` (a bearer ticket over `HttpClient`, no DPoP,
   relay or pairing), `operations/commands.ts` (the thread's commands; the
-  sidebar's and projects' left behind, and attachment uploads, which the host
-  does not store) and `state/mcpApps.ts` (effects, not atoms).
+  sidebar's and projects' left behind, and t3's attachment uploads, whose
+  place Consola's own upload takes) and `state/mcpApps.ts` (effects, not
+  atoms).
 - **New:** `connection/driver.ts` (the seam, from t3's driver's interface),
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
   path), `connection/address.ts` and `connection/pass.ts` (42.25, Consola's:
@@ -405,8 +433,8 @@ fork drops or what a browser bundle may not hold:
   `composerThreadItems.ts` (it ranks other threads from the sidebar's shells),
   `state/contextWindow.ts` (the context meter and compaction offers: it reads
   `@t3tools/contracts`' server settings, which the client does not import),
-  `textPaste.ts` (a big paste becomes a text attachment, and the host stores
-  no attachments), `modelTraits.ts` (the model picker's reasoning controls,
+  `textPaste.ts` (a big paste becomes a text attachment, which no composer of
+  Consola's offers), `modelTraits.ts` (the model picker's reasoning controls,
   written in t3's translated strings, which the client leaves out),
   `work-log/embeddedScripts.ts` (a bash parser and a diff library), the
   viewed-image asset (the host serves no asset route), `clock.ts` (a React
@@ -515,6 +543,12 @@ frame's bound ending the session within seconds, a message over the cap never
 reaching a host and resent twice at most, a port carrying one session, and the
 wire's cap equal to the gateway's. `rpc/session.test.ts` holds the joined
 frame's bound over the WebSocket driver's socket too.
+The upload is tested over each: `conversation.test.ts` uploads an image of
+three chunks to a replay host, finds it answered again for the same id with
+nothing read, and sees one too large refused with nothing read and no message
+in the thread; `gateway.test.ts` uploads five chunks through the session
+gateway with a pass, more than an HTTP request through the gateway may carry;
+`conversationPort.test.ts` uploads over a relayed port.
 `connection/host.test.ts` runs the driver under
 the supervisor against a fake host on the test clock: renewal timing, a
 session replaced no more than every five seconds with one-second passes, a

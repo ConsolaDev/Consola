@@ -746,7 +746,10 @@ id, and every status is the API's.
   or an address refused). Each failure is logged once, in the client's
   words, which name the host as `This session` (`CHAT_HOST_LABEL`) and never
   hold a pass or an address.
-- **The composer** sends the person's messages and answers; its draft (the
+- **The composer** sends the person's messages and answers, and takes
+  attachments (`allowAttachments`: the session host stores uploads, CON-232),
+  previewing an image from a `blob:` URL of the person's own file, which the
+  page's `img-src` allows beside `data:`; its draft (the
   text, and a message the host has not confirmed, with its ids) is held per
   session in the page's memory (`ui/composerDrafts.ts`), so leaving the page
   and coming back finds it, and a resend keeps its ids. The model picker is

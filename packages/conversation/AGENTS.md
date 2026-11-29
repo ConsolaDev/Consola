@@ -67,8 +67,9 @@ t3's names stay until 42.51 (CON-219).
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
-  has no counterpart of, and the frame cap in `socketFrameParts.ts` (42.26,
-  CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
+  has no counterpart of; `attachmentUpload.ts` and its test (CON-232, "An
+  attachment's upload", below); and the frame cap in `socketFrameParts.ts`
+  (42.26, CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
   `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
   `splitSocketFrame` counts it. A transport with no cap of its own (the
@@ -101,6 +102,8 @@ port is 42.54's (CON-222).
   its own, as `@t3tools/shared/<helper>` was (`package.json` `exports`).
 - `@consola/conversation/conversationRecord`: the record's envelope, an entry
   point of its own, so the barrel stays what `contracts` exported.
+- `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
+  point of its own for the same reason.
 
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
@@ -202,6 +205,38 @@ policy list full) is under `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`.
 
 Keeping a record is not resuming it: a conversation that outlives its sandbox
 is project 27's (and, for an orchestrator, CON-39's).
+
+## An attachment's upload
+
+A message names its attachments by the ids its host stored them under
+(`ChatAttachment`); the bytes go up first, never inside the message's frame,
+since a message with several 10 MiB images would pass the 16 MiB a frame may
+carry (`SOCKET_FRAME_MAX_BYTES`) and the socket would close. t3 persists a
+message's images inside one request (`assets.persistChatAttachments`) and a
+file over HTTP to a signed URL; neither reaches a session's host through a
+port the desktop relays, so Consola's upload is its own
+(`src/attachmentUpload.ts`, CON-232), over the conversation's own connection:
+
+- **One method**, `attachments.upload` (`AttachmentUploadRpcGroup`, which a
+  host merges beside t3's group and `conversation-client` beside the
+  thread's): one chunk per request, at most
+  `ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES` (512 KiB, about 700 KB of base64 in its
+  frame), with the upload's description on every chunk. The client names the
+  upload (`uploadId`, a v4 UUID, never a path) and sends a first chunk with
+  no bytes to ask how much the host holds; the host answers `receiving` with
+  its count, or `stored` with the attachment, which it answers again for the
+  same id, so a message sent again uploads nothing twice and a chunk lost with
+  its socket goes again from where the host got to.
+- **What may be attached** is the wire's limits: an image of the four raster
+  types every provider reads (PNG, JPEG, GIF, WebP; never SVG) up to 10 MiB, a
+  file of any type up to 50 MiB, a name of at most 255 characters on one line,
+  at most 100 per message and 80 MiB of images together.
+  `attachmentRefusal` and `attachmentsRefusal` say why in words, before any
+  byte is sent; `attachmentTypeOf` says which a file is sent as.
+- **A refusal** is `AttachmentUploadError` with its `reason` (`too-large`,
+  `not-an-image`, `not-this-thread`, `conflict`, `busy`, `failed`). What the
+  host checks besides is the host's (`packages/host/AGENTS.md`,
+  "Attachments").
 
 ## The rule
 
