@@ -1911,10 +1911,13 @@ describe('a runner and its passes', () => {
     const body = (await answerOf(postCloudSessionPass, response)) as {
       pass: string;
       hostUrl: string;
+      via: string;
       expiresAt: number;
     };
-    expect(Object.keys(body).sort()).toEqual(['expiresAt', 'hostUrl', 'pass']);
+    expect(Object.keys(body).sort()).toEqual(['expiresAt', 'hostUrl', 'pass', 'via']);
+    // No gateway here: the address is the host's own, and the answer says so.
     expect(body.hostUrl).toBe('https://3000-sandbox.e2b.example');
+    expect(body.via).toBe('host');
     expect(Number.isInteger(body.expiresAt)).toBe(true);
 
     // EdDSA only, against the public half of PASS_PRIVATE_KEY, as the session's host checks it.
