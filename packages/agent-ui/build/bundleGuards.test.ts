@@ -214,7 +214,7 @@ describe('serverSdkGuard, in the package build', () => {
     });
   }
 
-  it("refuses the orchestration by every entry and every file, and nothing beside it", () => {
+  it('refuses the orchestration by every entry and every file, and nothing beside it', () => {
     for (const source of [
       '@consola/orchestration',
       '@consola/orchestration/testing',

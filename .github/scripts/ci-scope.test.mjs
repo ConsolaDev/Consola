@@ -133,7 +133,7 @@ test('a change to the chat view alone runs its job and nothing vendored', () => 
   assert.deepEqual(jobs(result), { agentUi: true, vendor: false, packages: [] });
 });
 
-test("a change to the orchestration runs the vendor job, whose ssh launcher test runs its ssh helper by path", () => {
+test('a change to the orchestration runs the vendor job, whose ssh launcher test runs its ssh helper by path', () => {
   const withSsh = [...withOwnJobs, '@consola/orchestration', '@t3tools/ssh'];
   const result = scope({
     event: 'pull_request',

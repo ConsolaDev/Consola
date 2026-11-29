@@ -68,7 +68,9 @@ describe('layerOrchestration', () => {
         // silence: no Codex request read as unanswered (and so retried, maybe repeating a
         // write), no secret field moved to the store, every managed policy's driver unknown,
         // any fetched manifest taken. Each is the host's own value, the very one.
-        expect(Context.get(context, ProviderTurnFailures.ProviderTurnFailures)).toBe(HOST_TURN_FAILURES);
+        expect(Context.get(context, ProviderTurnFailures.ProviderTurnFailures)).toBe(
+          HOST_TURN_FAILURES,
+        );
         expect(Context.get(context, ProviderSettingsCatalog.ProviderSettingsCatalog)).toBe(
           HOST_SETTINGS_FORMS,
         );
