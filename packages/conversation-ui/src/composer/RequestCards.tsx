@@ -53,6 +53,9 @@ function notHere(answerable: Answerable): string | null {
   return `It can no longer be answered: ${answerable.reason}`;
 }
 
+// A press while an answer is on its way sends nothing (`useCommand`): its button says so with
+// `aria-disabled` rather than `disabled`, which would drop the keyboard off the button to the page.
+
 /**
  * The id a retry of the same answer keeps: the host runs a command id once, so pressing the same
  * answer again after a lost confirmation never answers twice. Another answer gets a new id.
@@ -100,7 +103,7 @@ export function ApprovalCard({ request, threadId, runCommand }: CardProps<'appro
                   option.warning === undefined ? undefined : `${warningId}-${index}`
                 }
                 {...(option.decision === 'accept' ? {} : { color: 'gray' as const })}
-                disabled={busy}
+                aria-disabled={busy}
                 onClick={() => answer(option.decision)}
                 size="1"
                 type="button"
@@ -230,7 +233,7 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
       })}
       {why === null ? (
         <div className="cui-composer-request-actions">
-          <Button disabled={answers === null || busy} size="1" type="submit">
+          <Button aria-disabled={busy} disabled={answers === null} size="1" type="submit">
             Send the answer
           </Button>
         </div>

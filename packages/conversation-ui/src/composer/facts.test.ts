@@ -1,3 +1,4 @@
+import { RunId } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -16,6 +17,7 @@ describe('composerFacts', () => {
     expect(composerFacts(null)).toEqual({
       running: false,
       queued: [],
+      queueHeld: false,
       requests: [],
       firstMessage: false,
     });
@@ -48,6 +50,17 @@ describe('composerFacts', () => {
       'Then run the whole suite',
       'And open a pull request',
     ]);
+    expect(facts.queueHeld).toBe(false);
+  });
+
+  it('says when a stop held the queue', () => {
+    const held = threadWith([queuedMessage('queued-1', 1, 'Then run the whole suite')], {
+      runs: [
+        runOf('interrupted'),
+        { ...runOf('queued', RunId.make('run-sprocket-2')), queueHeld: true },
+      ],
+    });
+    expect(composerFacts(held)).toMatchObject({ running: false, queueHeld: true });
   });
 
   it('lists what a turn waits on, once each, answerable here while the provider is live', () => {

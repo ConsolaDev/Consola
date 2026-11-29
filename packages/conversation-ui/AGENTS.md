@@ -223,10 +223,11 @@ still waits and whose runtime request is still pending).
   the line, and Enter while an input method composes is the method's, as the
   desktop's prompt composer reads keys. While a turn runs, a message queues
   (`dispatchMode: 'queue'`) and Stop interrupts the turn (`interruptThreadTurn`
-  with the projection). A thread's first message seeds its title (`titleSeed`),
-  as t3's chat sends it. Nothing is sent before the thread's first projection,
-  or once the host refused the thread. The text is a `<textarea>`'s, sent as
-  typed and never drawn as HTML.
+  with the projection). A stop holds the queue, as t3's does, and a session's
+  host offers no resume yet, so the queue then says it is held. A thread's
+  first message seeds its title (`titleSeed`), as t3's chat sends it. Nothing
+  is sent before the thread's first projection, or once the host refused the
+  thread. The text is a `<textarea>`'s, sent as typed and never drawn as HTML.
 - **Requests are answered in place,** above the message box: an approval with
   the provider's own answers (each warning said beside its button) or t3's four
   (`DEFAULT_APPROVAL_OPTIONS`); questions as a form (a radio or a checkbox per
@@ -238,7 +239,9 @@ still waits and whose runtime request is still pending).
   says the person asked (`autoFocus`, read once). When what holds it goes away
   (Stop once the turn ends, a request once it is answered) it moves to the
   message box, from the going element's layout cleanup, before React removes
-  it. Pressing Send leaves it in the box.
+  it. Pressing Send leaves it in the box. A button whose command is on its way
+  says so with `aria-disabled` (a press then sends nothing), never `disabled`,
+  which would drop the keyboard to the page.
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
 - **Not offered:** attachments (the host stores none, `startThreadTurn` sends

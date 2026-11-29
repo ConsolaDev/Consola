@@ -345,12 +345,26 @@ describe('what a turn waits on', () => {
     expect(card.querySelector('button')).toBeNull();
   });
 
-  it('gives the keyboard to the message box once an answered request goes', async () => {
-    const runner = recordingRunner();
+  it('keeps the keyboard on a pressed answer, and gives it to the message box once it goes', async () => {
+    let taken: (() => void) | undefined;
+    const runner = recordingRunner(
+      () =>
+        new Promise((resolve) => {
+          taken = () => resolve({ sequence: 5 });
+        }),
+    );
     const { container, rerender } = await render(
       composer({ projection: asking(), runCommand: runner.run }),
     );
-    (buttonNamed(container, 'Approve') as HTMLButtonElement).focus();
+    const approve = buttonNamed(container, 'Approve') as HTMLButtonElement;
+    await userEvent.click(approve);
+    await expect.poll(() => approve.getAttribute('aria-disabled')).toBe('true');
+    // On its way: a second press sends nothing (Playwright would wait for the button to be
+    // enabled, so the page presses it), and the keyboard stays where it was.
+    approve.click();
+    expect(runner.commands).toHaveLength(1);
+    expect(container.ownerDocument.activeElement).toBe(approve);
+    taken?.();
     await rerender(
       composer({
         projection: asking([runtimeRequestOf(APPROVAL.requestId, 'resolved')]),

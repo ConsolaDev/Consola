@@ -226,9 +226,11 @@ export function ConversationComposer({
       {facts.queued.length === 0 ? null : (
         <section aria-label="Queued messages" className="cui-composer-queue">
           <div className="cui-item-detail">
-            {facts.queued.length === 1
-              ? 'Queued for after this turn'
-              : `${facts.queued.length} queued for after this turn`}
+            {facts.queueHeld
+              ? 'Held since the turn was stopped'
+              : facts.queued.length === 1
+                ? 'Queued for after this turn'
+                : `${facts.queued.length} queued for after this turn`}
           </div>
           <ol className="cui-composer-queued">
             {facts.queued.map((item) => (
@@ -272,8 +274,8 @@ export function ConversationComposer({
           {facts.running ? (
             <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
               <Button
+                aria-disabled={stop.busy}
                 color="gray"
-                disabled={stop.busy}
                 onClick={interrupt}
                 size="2"
                 type="button"

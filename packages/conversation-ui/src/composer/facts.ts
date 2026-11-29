@@ -40,13 +40,24 @@ export interface ComposerFacts {
   readonly running: boolean;
   /** The person's messages waiting for the running turn to end, in the order they will run. */
   readonly queued: ReadonlyArray<ItemOf<'user_message'>>;
+  /**
+   * The queue is held: a stop holds it (`interruptThreadTurn`), and only a resume, which a
+   * session's host does not offer yet, lets it run.
+   */
+  readonly queueHeld: boolean;
   /** What the thread waits on the person for, oldest first, one entry per request. */
   readonly requests: readonly PendingRequest[];
   /** The thread has no turn yet: its first message seeds its title, as t3's chat sends it. */
   readonly firstMessage: boolean;
 }
 
-const NO_FACTS: ComposerFacts = { running: false, queued: [], requests: [], firstMessage: false };
+const NO_FACTS: ComposerFacts = {
+  running: false,
+  queued: [],
+  queueHeld: false,
+  requests: [],
+  firstMessage: false,
+};
 
 const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
 const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
@@ -108,6 +119,7 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
   return {
     running: projection.runs.some((run) => ACTIVE_RUN.has(run.status)),
     queued,
+    queueHeld: projection.runs.some((run) => run.status === 'queued' && run.queueHeld === true),
     requests,
     firstMessage: projection.runs.length === 0,
   };
