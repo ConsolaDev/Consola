@@ -1,8 +1,14 @@
 import { readAgentRun, readAgentRunReport } from './agentRun.js';
 import type { AgentRun, AgentRunReport } from './agentRun.js';
+import {
+  CONVERSATION_RECORD_ID_MAX,
+  readConversationRecordEnd,
+  readConversationRecordHead,
+} from './conversationRecord.js';
+import type { ConversationRecordEnd, ConversationRecordHead } from './conversationRecord.js';
 import { readHostHeaders } from './hostHeaders.js';
 import type { HostHeaders } from './hostHeaders.js';
-import { fieldProblem, isId, isRecord, read, refused } from './read.js';
+import { fieldProblem, isId, isRecord, isWholeNumber, read, refused, utf8Length } from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -79,6 +85,14 @@ export type RunnerHello = {
   runningSessionIds: string[];
   /** The sessions that ended since the runner last spoke to the cell. */
   endedSessions: EndedSession[];
+  /**
+   * The sessions whose record the runner is still copying out (`RecordBatch`): from the record's
+   * first batch until the cell acknowledges its seal, or refuses the copy. A record of a session
+   * this lists is the runner's to seal; one the cell holds unsealed that it does not list, for a
+   * session it does not list as running either, no runner will seal, and the cell seals it
+   * itself (`unfinished`). Absent from a runner that copies no records.
+   */
+  copyingSessionIds?: string[];
 };
 
 /** A session's change, as the runner learned of it. */
@@ -98,7 +112,49 @@ export type SessionUpdate = {
   agentRun?: AgentRunReport;
 };
 
-export type RunnerMessage = RunnerHello | SessionUpdate;
+/**
+ * A part of an ended session's record, as one batch carries it: what the record gained since the
+ * batch before. The record's head comes in the first batch alone (`sequence` 0), and its events and
+ * MCP app documents in every batch, in the order the host printed them. The record is these parts
+ * put together in order, then the seal's end (`sealConversationRecordParts`).
+ *
+ * The events are JSON values the socket never opens, and so, until the record is put together,
+ * are the documents: the record's reader reads each document then, leaving out one it cannot keep
+ * and naming it (`droppedAppDocuments`), so no batch is ever refused for a document. A field a part
+ * does not name is left out, as the record's reader leaves one out.
+ */
+export type ConversationRecordPart = {
+  readonly head?: ConversationRecordHead;
+  readonly events: readonly unknown[];
+  readonly appDocuments: readonly unknown[];
+};
+
+/**
+ * One numbered batch of a session's record, from its runner to the cell. A record's messages are
+ * numbered from 0, every batch and then the seal, one after the other: the cell keeps each in
+ * order, acknowledges it (`RecordAck`), and drops a repeat of one it holds (the same content under
+ * the same number), so a runner resends what was not acknowledged without a batch landing twice.
+ */
+export type RecordBatch = {
+  readonly type: 'record.batch';
+  readonly sessionId: string;
+  readonly sequence: number;
+  readonly part: ConversationRecordPart;
+};
+
+/**
+ * A record's last numbered message: its end, which says the record is whole or why it is not. Its
+ * `sequence` is the number of batches before it, so a seal that comes before the batches it
+ * follows is refused. The runner writes the end when the session ends, never the host.
+ */
+export type RecordSeal = {
+  readonly type: 'record.seal';
+  readonly sessionId: string;
+  readonly sequence: number;
+  readonly end: ConversationRecordEnd;
+};
+
+export type RunnerMessage = RunnerHello | SessionUpdate | RecordBatch | RecordSeal;
 
 export type SessionStart = {
   type: 'session.start';
@@ -119,7 +175,30 @@ export type SessionStart = {
 
 export type SessionStop = { type: 'session.stop'; sessionId: string };
 
-export type CellMessage = SessionStart | SessionStop;
+/**
+ * The cell holds every numbered message of the session's record up to and including `sequence`,
+ * kept where it keeps records: an ack is sent only once the message is kept, never once it is
+ * read, so a runner that counts a message kept on its ack never loses one the cell dropped.
+ */
+export type RecordAck = {
+  readonly type: 'record.ack';
+  readonly sessionId: string;
+  readonly sequence: number;
+};
+
+/**
+ * The cell refuses the session's record from `sequence` on, and keeps nothing more of it: the
+ * runner drops what it holds of it and sends no more. `reason` is the reader's, which names a field
+ * and never its contents, at most `RECORD_REFUSAL_REASON_MAX` characters.
+ */
+export type RecordRefusal = {
+  readonly type: 'record.refused';
+  readonly sessionId: string;
+  readonly sequence: number;
+  readonly reason: string;
+};
+
+export type CellMessage = SessionStart | SessionStop | RecordAck | RecordRefusal;
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
@@ -161,7 +240,12 @@ const HELLO = [
 ] as const;
 
 function readHello(message: Record<string, unknown>): ReadResult<RunnerHello> {
-  const fields = fieldProblem(message, HELLO, 'the hello');
+  const copying = Object.hasOwn(message, 'copyingSessionIds');
+  const fields = fieldProblem(
+    message,
+    [...HELLO, ...(copying ? ['copyingSessionIds'] : [])],
+    'the hello',
+  );
   if (fields !== null) return refused(fields);
   const { runnerId } = message;
   if (!isId(runnerId)) return refused("`runnerId` is not a runner's id");
@@ -173,14 +257,18 @@ function readHello(message: Record<string, unknown>): ReadResult<RunnerHello> {
   if (!running.ok) return running;
   const ended = readList(message.endedSessions, 'endedSessions', isEndedSession);
   if (!ended.ok) return ended;
-  return read({
+  const hello: RunnerHello = {
     type: 'hello',
     runnerId,
     repositories: repositories.value,
     harnesses: harnesses.value,
     runningSessionIds: running.value,
     endedSessions: ended.value,
-  });
+  };
+  if (!copying) return read(hello);
+  const copyingIds = readList(message.copyingSessionIds, 'copyingSessionIds', isId);
+  if (!copyingIds.ok) return copyingIds;
+  return read({ ...hello, copyingSessionIds: copyingIds.value });
 }
 
 const UPDATE_FIELDS = [
@@ -236,13 +324,125 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
 }
 
 /**
+ * The most a record's batch may take, in bytes: the whole message as `JSON.stringify` writes it,
+ * in UTF-8 (`conversationRecordBatchBytes`). It is the socket's frame limit, so a batch always
+ * fits in one frame.
+ */
+export const CONVERSATION_RECORD_BATCH_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+
+/** The longest reason a refusal of a record carries, in characters. */
+export const RECORD_REFUSAL_REASON_MAX = 1000;
+
+/**
+ * What a batch takes on the socket, in bytes, as `CONVERSATION_RECORD_BATCH_MAX_BYTES` and the
+ * record's size cap count it: the message as `JSON.stringify` writes it, in UTF-8. A value JSON
+ * cannot write (one an engine cannot walk) counts as larger than any cap. Never throws.
+ */
+export function conversationRecordBatchBytes(batch: RecordBatch): number {
+  let text: string;
+  try {
+    text = JSON.stringify(batch);
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+  return utf8Length(text);
+}
+
+/** A record's session, which is also its thread: an id a record can name. */
+const isRecordSessionId = (value: unknown): value is string =>
+  isId(value) && value.length <= CONVERSATION_RECORD_ID_MAX && value.trim() === value;
+
+/** A record's message number: a whole number from `from`. */
+const isSequenceFrom = (value: unknown, from: number): value is number =>
+  isWholeNumber(value) && value >= from;
+
+/**
+ * Reads a batch's part. The head comes in the first batch alone, and names the session's own
+ * thread (a session host's thread is its session's id), so a batch can only ever start the
+ * record of the session it is for. The head is read as the record's reader reads one, leaving
+ * out a field it does not name, never refusing it; so is the part's own. A later part must hold
+ * something.
+ */
+function readPart(
+  value: unknown,
+  sequence: number,
+  sessionId: string,
+): ReadResult<ConversationRecordPart> {
+  if (!isRecord(value)) return refused('`part` is not an object');
+  if (!Object.hasOwn(value, 'events')) return refused('`part` has no `events`');
+  const { events } = value;
+  if (!Array.isArray(events)) return refused('`part.events` is not a list');
+  if (!Object.hasOwn(value, 'appDocuments')) return refused('`part` has no `appDocuments`');
+  const { appDocuments } = value;
+  if (!Array.isArray(appDocuments)) return refused('`part.appDocuments` is not a list');
+  const withHead = Object.hasOwn(value, 'head');
+  if (sequence > 0) {
+    if (withHead) return refused('`part.head` comes in the first batch alone (`sequence` 0)');
+    if (events.length === 0 && appDocuments.length === 0) {
+      return refused('`part` holds no event and no document');
+    }
+    return read({
+      events: [...(events as unknown[])],
+      appDocuments: [...(appDocuments as unknown[])],
+    });
+  }
+  if (!withHead) return refused("`part` has no `head`: the first batch carries the record's head");
+  const head = readConversationRecordHead(value.head);
+  if (!head.ok) return refused(`\`part.head\` is not a record's head: ${head.reason}`);
+  if (head.value.threadId !== sessionId) {
+    return refused("`part.head.threadId` is not the session's: its thread is named by its id");
+  }
+  return read({
+    head: head.value,
+    events: [...(events as unknown[])],
+    appDocuments: [...(appDocuments as unknown[])],
+  });
+}
+
+function readBatch(message: Record<string, unknown>): ReadResult<RecordBatch> {
+  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence', 'part'], 'the batch');
+  if (fields !== null) return refused(fields);
+  const { sessionId, sequence } = message;
+  if (!isRecordSessionId(sessionId)) return refused("`sessionId` is not a session's id");
+  if (!isSequenceFrom(sequence, 0)) return refused('`sequence` is not a whole number from 0');
+  const part = readPart(message.part, sequence, sessionId);
+  if (!part.ok) return part;
+  const batch: RecordBatch = { type: 'record.batch', sessionId, sequence, part: part.value };
+  if (conversationRecordBatchBytes(batch) > CONVERSATION_RECORD_BATCH_MAX_BYTES) {
+    return refused(
+      `the batch is larger than a batch may be (${CONVERSATION_RECORD_BATCH_MAX_BYTES} bytes)`,
+    );
+  }
+  return read(batch);
+}
+
+function readSeal(message: Record<string, unknown>): ReadResult<RecordSeal> {
+  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence', 'end'], 'the seal');
+  if (fields !== null) return refused(fields);
+  const { sessionId, sequence } = message;
+  if (!isRecordSessionId(sessionId)) return refused("`sessionId` is not a session's id");
+  // The head comes in batch 0, so a seal follows one batch at least.
+  if (!isSequenceFrom(sequence, 1)) {
+    return refused(
+      "`sequence` is not a whole number from 1: a seal follows the record's first batch",
+    );
+  }
+  const end = readConversationRecordEnd(message.end);
+  if (!end.ok) return refused(`\`end\` is not a record's end: ${end.reason}`);
+  return read({ type: 'record.seal', sessionId, sequence, end: end.value });
+}
+
+/**
  * Reads what a runner sent the cell. It refuses a `type` it does not know and any field the
- * protocol does not name, and a reason names the field, never what it held.
+ * protocol does not name, and a reason names the field, never what it held. A record's parts are
+ * the exception: they are read as the record's reader reads them (`ConversationRecordPart`).
  */
 export function readRunnerMessage(json: unknown): ReadResult<RunnerMessage> {
   if (!isRecord(json)) return refused('the message is not an object');
   if (json.type === 'hello') return readHello(json);
   if (json.type === 'session.update') return readUpdate(json);
+  if (json.type === 'record.batch') return readBatch(json);
+  if (json.type === 'record.seal') return readSeal(json);
   return refused('`type` is not a runner message');
 }
 
@@ -294,10 +494,37 @@ function readStop(message: Record<string, unknown>): ReadResult<SessionStop> {
   return read({ type: 'session.stop', sessionId });
 }
 
+function readAck(message: Record<string, unknown>): ReadResult<RecordAck> {
+  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence'], 'the ack');
+  if (fields !== null) return refused(fields);
+  const { sessionId, sequence } = message;
+  if (!isRecordSessionId(sessionId)) return refused("`sessionId` is not a session's id");
+  if (!isSequenceFrom(sequence, 0)) return refused('`sequence` is not a whole number from 0');
+  return read({ type: 'record.ack', sessionId, sequence });
+}
+
+function readRefusal(message: Record<string, unknown>): ReadResult<RecordRefusal> {
+  const fields = fieldProblem(message, ['type', 'sessionId', 'sequence', 'reason'], 'the refusal');
+  if (fields !== null) return refused(fields);
+  const { sessionId, sequence, reason } = message;
+  if (!isRecordSessionId(sessionId)) return refused("`sessionId` is not a session's id");
+  if (!isSequenceFrom(sequence, 0)) return refused('`sequence` is not a whole number from 0');
+  if (
+    typeof reason !== 'string' ||
+    reason.trim() === '' ||
+    reason.length > RECORD_REFUSAL_REASON_MAX
+  ) {
+    return refused(`\`reason\` is not text of 1 to ${RECORD_REFUSAL_REASON_MAX} characters`);
+  }
+  return read({ type: 'record.refused', sessionId, sequence, reason });
+}
+
 /** Reads what the cell sent a runner, as strictly as `readRunnerMessage`. */
 export function readCellMessage(json: unknown): ReadResult<CellMessage> {
   if (!isRecord(json)) return refused('the message is not an object');
   if (json.type === 'session.start') return readStart(json);
   if (json.type === 'session.stop') return readStop(json);
+  if (json.type === 'record.ack') return readAck(json);
+  if (json.type === 'record.refused') return readRefusal(json);
   return refused('`type` is not a cell message');
 }

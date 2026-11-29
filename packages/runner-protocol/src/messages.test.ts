@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONVERSATION_RECORD_ID_MAX,
+  conversationRecordEnd,
+  conversationRecordHead,
+} from './conversationRecord.js';
+import {
+  CONVERSATION_RECORD_BATCH_MAX_BYTES,
+  conversationRecordBatchBytes,
   isHarness,
   isHostUrl,
   isRepository,
+  RECORD_REFUSAL_REASON_MAX,
+  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   readCellMessage,
   readRunnerMessage,
 } from './messages.js';
+import type { RecordBatch } from './messages.js';
 
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -103,6 +113,23 @@ describe('readRunnerMessage', () => {
   it('reads an ended session without an error', () => {
     const value = { ...hello, endedSessions: [{ sessionId: 's-2', status: 'stopped' }] };
     expect(readRunnerMessage(wire(value)).ok).toBe(true);
+  });
+  it('reads a hello that names the records it is still copying, and one that names none', () => {
+    const value = { ...hello, copyingSessionIds: ['s-1', 's-2'] };
+    expect(readRunnerMessage(wire(value))).toEqual({ ok: true, value });
+    const none = { ...hello, copyingSessionIds: [] };
+    expect(readRunnerMessage(wire(none))).toEqual({ ok: true, value: none });
+    // A runner that copies no records leaves it out, and reads as one that left it out.
+    expect(readRunnerMessage(wire(hello))).toEqual({ ok: true, value: hello });
+  });
+  it.each([
+    ['not a list', 's-1'],
+    ['an empty id', ['']],
+    ['an id that is not text', [7]],
+    ['null', null],
+  ])('refuses a hello whose copyingSessionIds is %s, naming the field', (_name, ids) => {
+    const read = readRunnerMessage(wire({ ...hello, copyingSessionIds: ids }));
+    expect(read).toEqual({ ok: false, reason: expect.stringContaining('copyingSessionIds') });
   });
   it('reads session.update, with each optional field', () => {
     expect(readRunnerMessage(wire(update)).ok).toBe(true);
@@ -273,5 +300,216 @@ describe('readCellMessage', () => {
     ['not an object', 4],
   ])('refuses %s', (_name, value) => {
     expect(readCellMessage(wire(value)).ok).toBe(false);
+  });
+});
+
+describe("a record's batches, its seal and their answers", () => {
+  // A session host's thread is its session's id, so the record's head names the session.
+  const SESSION = 'session-sprocket-catalog-portal';
+  const head = conversationRecordHead({ threadId: SESSION, startedAt: '2026-11-28T10:00:00.000Z' });
+  const end = conversationRecordEnd({ endedAt: '2026-11-28T10:15:00.000Z', cutOff: null });
+  /** Events as the socket sees them: JSON values it never opens. */
+  const events = [
+    { sequence: 2, commandId: 'command:create', event: { type: 'thread.created' } },
+    { sequence: 5, commandId: null, event: { type: 'a-kind-no-reader-here-names', deep: [[1]] } },
+  ];
+  const document = { attachmentId: `${SESSION}-html-1`, sha256: 'a'.repeat(64), bytes: 2048 };
+  const first = {
+    type: 'record.batch',
+    sessionId: SESSION,
+    sequence: 0,
+    part: { head, events, appDocuments: [] },
+  };
+  const later = {
+    type: 'record.batch',
+    sessionId: SESSION,
+    sequence: 1,
+    part: { events: [{ sequence: 9, commandId: null, event: {} }], appDocuments: [document] },
+  };
+  const seal = { type: 'record.seal', sessionId: SESSION, sequence: 2, end };
+  const ack = { type: 'record.ack', sessionId: SESSION, sequence: 1 };
+  const refusal = {
+    type: 'record.refused',
+    sessionId: SESSION,
+    sequence: 3,
+    reason: '`sequence` leaves a gap: a batch before it is missing',
+  };
+
+  it('reads the first batch, with the head, and a later one, without', () => {
+    expect(readRunnerMessage(wire(first))).toEqual({ ok: true, value: first });
+    expect(readRunnerMessage(wire(later))).toEqual({ ok: true, value: later });
+  });
+
+  it('reads a first batch with nothing but the head, and a later one with only a document', () => {
+    const headOnly = { ...first, part: { head, events: [], appDocuments: [] } };
+    expect(readRunnerMessage(wire(headOnly))).toEqual({ ok: true, value: headOnly });
+    const documentOnly = { ...later, part: { events: [], appDocuments: [document] } };
+    expect(readRunnerMessage(wire(documentOnly))).toEqual({ ok: true, value: documentOnly });
+  });
+
+  it('never opens an event, nor a document, which the record is read with later', () => {
+    const odd = {
+      ...later,
+      part: { events: [null, 3, 'text', [[[]]], { any: { thing: true } }], appDocuments: [7, {}] },
+    };
+    expect(readRunnerMessage(wire(odd))).toEqual({ ok: true, value: odd });
+  });
+
+  it("leaves out what a newer host or runner added to the record's parts, never refusing it", () => {
+    const newer = {
+      ...first,
+      part: {
+        head: { ...head, title: 'A newer head field' },
+        events,
+        appDocuments: [],
+        digest: 'x',
+      },
+    };
+    expect(readRunnerMessage(wire(newer))).toEqual({ ok: true, value: first });
+    const newerSeal = { ...seal, end: { ...end, endedBy: 'a newer end field' } };
+    expect(readRunnerMessage(wire(newerSeal))).toEqual({ ok: true, value: seal });
+  });
+
+  it('reads the seal, whole or cut off', () => {
+    expect(readRunnerMessage(wire(seal))).toEqual({ ok: true, value: seal });
+    const cut = { ...seal, end: { ...end, cutOff: 'unfinished' } };
+    expect(readRunnerMessage(wire(cut))).toEqual({ ok: true, value: cut });
+  });
+
+  it("reads the cell's ack and its refusal", () => {
+    expect(readCellMessage(wire(ack))).toEqual({ ok: true, value: ack });
+    expect(readCellMessage(wire({ ...ack, sequence: 0 }))).toEqual({
+      ok: true,
+      value: { ...ack, sequence: 0 },
+    });
+    expect(readCellMessage(wire(refusal))).toEqual({ ok: true, value: refusal });
+  });
+
+  it.each<[string, unknown, string]>([
+    ['a first batch with no head', { ...first, part: { events, appDocuments: [] } }, 'part'],
+    ['a head in a later batch', { ...later, part: { ...later.part, head } }, 'part.head'],
+    [
+      "a head that is no record's",
+      { ...first, part: { ...first.part, head: { ...head, format: 'other' } } },
+      'format',
+    ],
+    [
+      "a head of another session's thread",
+      {
+        ...first,
+        part: { ...first.part, head: { ...head, threadId: 'session-sprocket-another' } },
+      },
+      'part.head.threadId',
+    ],
+    [
+      'a later batch that holds nothing',
+      { ...later, part: { events: [], appDocuments: [] } },
+      'part',
+    ],
+    ['no part', { ...first, part: undefined }, 'part'],
+    ['a part that is no object', { ...first, part: [head] }, 'part'],
+    ['a part with no events', { ...later, part: { appDocuments: [] } }, 'events'],
+    [
+      'events that are no list',
+      { ...later, part: { events: {}, appDocuments: [] } },
+      'part.events',
+    ],
+    ['a part with no documents', { ...later, part: { events } }, 'appDocuments'],
+    [
+      'documents that are no list',
+      { ...later, part: { events, appDocuments: document } },
+      'part.appDocuments',
+    ],
+    ['a negative number', { ...later, sequence: -1 }, 'sequence'],
+    ['a number that is not whole', { ...later, sequence: 1.5 }, 'sequence'],
+    ['a number as text', { ...later, sequence: '1' }, 'sequence'],
+    ['an empty session', { ...later, sessionId: '' }, 'sessionId'],
+    [
+      'a session id longer than a record names',
+      { ...later, sessionId: 's'.repeat(CONVERSATION_RECORD_ID_MAX + 1) },
+      'sessionId',
+    ],
+    ['a session id with spaces around it', { ...later, sessionId: ` ${SESSION}` }, 'sessionId'],
+    ['an extra field', { ...later, runnerId: 'runner-1' }, 'runnerId'],
+    ['a seal numbered 0', { ...seal, sequence: 0 }, 'sequence'],
+    ['a seal with no end', { ...seal, end: undefined }, 'end'],
+    ['a seal whose end has no time', { ...seal, end: { cutOff: null } }, 'endedAt'],
+    [
+      'a seal with a reason no reader knows',
+      { ...seal, end: { ...end, cutOff: 'lost' } },
+      'cutOff',
+    ],
+    ['a seal with an extra field', { ...seal, part: later.part }, 'part'],
+  ])('refuses %s, naming the field', (_name, value, field) => {
+    const read = readRunnerMessage(wire(value));
+    expect(read).toEqual({ ok: false, reason: expect.stringContaining(field) });
+  });
+
+  it.each<[string, unknown, string]>([
+    ['an ack with no number', { ...ack, sequence: undefined }, 'sequence'],
+    ['an ack with a negative number', { ...ack, sequence: -1 }, 'sequence'],
+    ['an ack for no session', { ...ack, sessionId: '' }, 'sessionId'],
+    ['an ack with an extra field', { ...ack, batches: 2 }, 'batches'],
+    ['a refusal with no reason', { ...refusal, reason: undefined }, 'reason'],
+    ['a refusal with an empty reason', { ...refusal, reason: ' ' }, 'reason'],
+    [
+      'a refusal with a reason too long',
+      { ...refusal, reason: 'x'.repeat(RECORD_REFUSAL_REASON_MAX + 1) },
+      'reason',
+    ],
+    ['a refusal with a number as text', { ...refusal, sequence: '3' }, 'sequence'],
+  ])('refuses %s, naming the field', (_name, value, field) => {
+    const read = readCellMessage(wire(value));
+    expect(read).toEqual({ ok: false, reason: expect.stringContaining(field) });
+  });
+
+  it('keeps each side to its own messages', () => {
+    expect(readCellMessage(wire(first)).ok).toBe(false);
+    expect(readCellMessage(wire(seal)).ok).toBe(false);
+    expect(readRunnerMessage(wire(ack)).ok).toBe(false);
+    expect(readRunnerMessage(wire(refusal)).ok).toBe(false);
+  });
+
+  it('never quotes what a field held', () => {
+    const reads = [
+      readRunnerMessage(wire({ ...later, sequence: 'hunter2' })),
+      readRunnerMessage(
+        wire({ ...first, part: { ...first.part, head: { ...head, threadId: 'hunter2' } } }),
+      ),
+      readRunnerMessage(wire({ ...seal, end: { ...end, cutOff: 'hunter2' } })),
+      readCellMessage(wire({ ...refusal, sessionId: ' hunter2' })),
+    ];
+    for (const read of reads) {
+      expect(read.ok).toBe(false);
+      expect(JSON.stringify(read)).not.toContain('hunter2');
+    }
+  });
+
+  it('counts a batch as the socket carries it: its JSON, in UTF-8', () => {
+    const batch = {
+      ...later,
+      part: { events: [{ text: 'café, 東京 and 🚀' }], appDocuments: [] },
+    } as RecordBatch;
+    expect(conversationRecordBatchBytes(batch)).toBe(Buffer.byteLength(JSON.stringify(batch)));
+    expect(CONVERSATION_RECORD_BATCH_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+  });
+
+  it('refuses a batch that would not fit in one frame of the socket', () => {
+    const room =
+      CONVERSATION_RECORD_BATCH_MAX_BYTES -
+      conversationRecordBatchBytes({
+        ...later,
+        part: { events: [''], appDocuments: [] },
+      } as RecordBatch);
+    const fits = { ...later, part: { events: ['x'.repeat(room)], appDocuments: [] } };
+    expect(conversationRecordBatchBytes(fits as RecordBatch)).toBe(
+      CONVERSATION_RECORD_BATCH_MAX_BYTES,
+    );
+    expect(readRunnerMessage(wire(fits)).ok).toBe(true);
+    const over = { ...later, part: { events: ['x'.repeat(room + 1)], appDocuments: [] } };
+    expect(readRunnerMessage(wire(over))).toEqual({
+      ok: false,
+      reason: expect.stringContaining(String(CONVERSATION_RECORD_BATCH_MAX_BYTES)),
+    });
   });
 });

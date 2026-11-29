@@ -1,5 +1,13 @@
 import { readAgentRunReport } from './agentRun.js';
 import type { AgentRunReport } from './agentRun.js';
+import {
+  readConversationRecordAppDocument,
+  readConversationRecordHead,
+} from './conversationRecord.js';
+import type {
+  ConversationRecordAppDocument,
+  ConversationRecordHead,
+} from './conversationRecord.js';
 import { fieldProblem, isRecord, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
@@ -10,6 +18,16 @@ import type { ReadResult } from './read.js';
  */
 export const HOST_SESSION_STATUSES = ['working', 'waiting', 'idle'] as const;
 export type HostSessionStatus = (typeof HOST_SESSION_STATUSES)[number];
+
+/**
+ * What a host says of its copy of the record in its `record-done` line: `whole` (every event the
+ * session stored, printed), `fell-behind` (it could not print the events as fast as the session
+ * stored them, and stopped rather than hold up a turn) or `too-large` (the next event would not fit
+ * in a line, or the record would pass its size cap, so it stopped there). It is not the record's
+ * `cutOff`, which the runner writes from it (`cutOffForHostCopy`).
+ */
+export const HOST_RECORD_COPY_OUTCOMES = ['whole', 'fell-behind', 'too-large'] as const;
+export type HostRecordCopyOutcome = (typeof HOST_RECORD_COPY_OUTCOMES)[number];
 
 /**
  * One line of a session host's stdout, one JSON object on one line. The host prints these and
@@ -23,6 +41,15 @@ export type HostSessionStatus = (typeof HOST_SESSION_STATUSES)[number];
  * - `exit`: the host is stopping by itself (`idle`). The process exits 0 once it has stopped.
  * - `agent-run`: for a session started as an agent run, the run's report as it changes
  *   (`AgentRunReport`, its fields beside `type`).
+ * - The session's record, which the runner copies out to the cell (`RecordBatch`), in this order:
+ *   `record-head` once (`conversationRecordHead`), then `record-event` for each event the session's
+ *   own thread stores, what is stored when it starts and each new one after, in order, with none
+ *   left out, and `record-app-document` for each MCP app document the session saves; then
+ *   `record-done` once, saying whether the copy is whole (`HostRecordCopyOutcome`), when the
+ *   session stops or when the copy stops early, with nothing of the record after it. So a record's
+ *   events are always the first of its thread's: once the host leaves one out, it prints no more.
+ *   A record line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES`. The host never writes the
+ *   record's end: the runner seals it.
  *
  * Anything that runs in the sandbox can print the same lines, the agent included, so a line is
  * what the sandbox said, never proof that the host said it.
@@ -33,7 +60,12 @@ export type HostLine =
   | { type: 'title'; title: string }
   | { type: 'status'; status: HostSessionStatus }
   | { type: 'exit'; reason: 'idle' }
-  | ({ type: 'agent-run' } & AgentRunReport);
+  | ({ type: 'agent-run' } & AgentRunReport)
+  | { type: 'record-head'; head: ConversationRecordHead }
+  /** One stored event, a JSON value the line never opens. */
+  | { type: 'record-event'; event: unknown }
+  | { type: 'record-app-document'; document: ConversationRecordAppDocument }
+  | { type: 'record-done'; copy: HostRecordCopyOutcome };
 
 /** Every `type` a `HostLine` has. A reader refuses any other. */
 export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
@@ -43,6 +75,10 @@ export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
   'status',
   'exit',
   'agent-run',
+  'record-head',
+  'record-event',
+  'record-app-document',
+  'record-done',
 ];
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
@@ -104,11 +140,51 @@ function readAgentRunLine(line: Line): ReadResult<HostLine> {
   return read({ type: 'agent-run', ...report.value });
 }
 
+// A record line's own fields are the protocol's, read strictly; what it carries of the record is
+// read as the record's reader reads it, leaving out a field it does not name, so a newer host's
+// head or document is never refused at the first hop.
+
+function readRecordHead(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'head'], 'the `record-head` line');
+  if (fields !== null) return refused(fields);
+  const head = readConversationRecordHead(line.head);
+  if (!head.ok) return refused(`\`head\` is not a record's head: ${head.reason}`);
+  return read({ type: 'record-head', head: head.value });
+}
+
+function readRecordEvent(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'event'], 'the `record-event` line');
+  if (fields !== null) return refused(fields);
+  return read({ type: 'record-event', event: line.event });
+}
+
+function readRecordAppDocument(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'document'], 'the `record-app-document` line');
+  if (fields !== null) return refused(fields);
+  const document = readConversationRecordAppDocument(line.document);
+  if (!document.ok) {
+    return refused(`\`document\` is not an MCP app document's entry: ${document.reason}`);
+  }
+  return read({ type: 'record-app-document', document: document.value });
+}
+
+function readRecordDone(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'copy'], 'the `record-done` line');
+  if (fields !== null) return refused(fields);
+  const { copy } = line;
+  if (!isOneOf(HOST_RECORD_COPY_OUTCOMES, copy)) {
+    return refused("`copy` is not what a host says of its record's copy");
+  }
+  return read({ type: 'record-done', copy });
+}
+
 /**
  * Reads one line a session's host printed, parsed from JSON, as strictly as the host writes it: a
  * `type` it does not know, a field it does not name and a value out of its range are refused, and
- * a reason names the field, never what it held. A runner reads a sandbox's stdout with it, where
- * anything else may be printed too.
+ * a reason names the field, never what it held. What a record line carries of the record (a head,
+ * a document) is the exception: it is read as the record's reader reads it, and a `record-event`'s
+ * event is never opened. A runner reads a sandbox's stdout with it, where anything else may be
+ * printed too.
  */
 export function readHostLine(json: unknown): ReadResult<HostLine> {
   if (!isRecord(json)) return refused('the line is not an object');
@@ -125,6 +201,14 @@ export function readHostLine(json: unknown): ReadResult<HostLine> {
       return readExit(json);
     case 'agent-run':
       return readAgentRunLine(json);
+    case 'record-head':
+      return readRecordHead(json);
+    case 'record-event':
+      return readRecordEvent(json);
+    case 'record-app-document':
+      return readRecordAppDocument(json);
+    case 'record-done':
+      return readRecordDone(json);
     default:
       return refused('`type` is not a host line');
   }

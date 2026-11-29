@@ -39,3 +39,57 @@ export function fieldProblem(
   if (extra !== undefined) return `${what} has \`${extra}\`, which the contract does not name`;
   return null;
 }
+
+/**
+ * How many bytes `text` takes in UTF-8, as a socket or a pipe carries it. A lone surrogate counts
+ * as the three bytes of U+FFFD, which is what an encoder writes in its place.
+ */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Whether two JSON values say the same thing: the same lists in the same order, and objects with
+ * the same keys holding the same values, whatever order the keys come in (a database may keep them
+ * in another). It walks the values with a list of its own, never the call stack, so a value nested
+ * deeper than a function can recurse is compared too, and it never throws.
+ */
+export function sameJson(left: unknown, right: unknown): boolean {
+  const pending: Array<readonly [unknown, unknown]> = [[left, right]];
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [a, b] = pair;
+    if (a === b) continue;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let index = 0; index < a.length; index += 1) pending.push([a[index], b[index]]);
+      continue;
+    }
+    if (!isRecord(a) || !isRecord(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) {
+      if (!Object.hasOwn(b, key)) return false;
+      pending.push([a[key], b[key]]);
+    }
+  }
+  return true;
+}
