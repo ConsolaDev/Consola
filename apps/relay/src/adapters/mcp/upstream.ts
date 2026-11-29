@@ -6,11 +6,13 @@ import {
 import {
   CallToolResultSchema,
   ErrorCode,
+  JSONRPCMessageSchema,
   ListToolsResultSchema,
   McpError,
+  ToolListChangedNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
-import type { CallResult, Upstream, UpstreamOpener } from '../../application/ports.js';
+import type { CallResult, Progress, Upstream, UpstreamOpener } from '../../application/ports.js';
 import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
 import { tallyTools } from '../../domain/tools.js';
@@ -59,7 +61,15 @@ import { UPSTREAM_WORDS, UpstreamFailed, serverWords, tooLargeWords } from '../.
  * `watched` knows which request each answer is for (its JSON-RPC id), and hands the SDK that
  * request's error, carrying the failure (`BrokeOff`): at once when the answer fails, one task
  * after it ends (once the SDK has read its last event), so a request fails with what happened as
- * soon as it does.
+ * soon as it does. An event stream's events are read as the SDK will read them
+ * (`eventChecker`), so an event it could not read fails the one request whose answer carried it,
+ * never the others open in the session (the SDK's own report of it says no more than that it
+ * happened).
+ *
+ * **For the run door**, a call's progress is passed on (`onProgress`), and the opener hears the
+ * server say its tools changed (`toolsChanged`, on a request's answer, best-effort) and the
+ * session end by itself (`ended`): a 404 to a request under the session's id is the server
+ * having ended it, and the session is then over, never asked again.
  */
 
 /** A request's answer that broke off, with why: the error the SDK is handed for that request. */
@@ -121,7 +131,7 @@ const isServerRequest = (message: JSONRPCMessage): boolean =>
   'method' in message && 'id' in message && isRequestId(message.id);
 
 /** How a watched answer is heard: its bytes as they pass, its clean end, its failure. */
-type Hearing = { read(bytes: number): void; ended(): void; failed(error: unknown): void };
+type Hearing = { read(chunk: Uint8Array): void; ended(): void; failed(error: unknown): void };
 
 /** An answer's body as the SDK reads it, and a way to stop it from outside. */
 type Watched = { stream: ReadableStream<Uint8Array>; stop(reason: unknown): void };
@@ -161,7 +171,9 @@ function watch(body: ReadableStream<Uint8Array>, hearing: Hearing): Watched {
           });
           return;
         }
-        hearing.read(step.value.byteLength);
+        hearing.read(step.value);
+        // Hearing it may have stopped the answer: what it stopped on is never read.
+        if (finished) return;
         controller.enqueue(step.value);
       },
       async cancel(reason) {
@@ -180,6 +192,66 @@ function watch(body: ReadableStream<Uint8Array>, hearing: Hearing): Watched {
   };
 }
 
+/**
+ * Reads an event stream's events as the SDK's parser will (lines ended by CR, LF or both; `data`
+ * lines joined; comments, other fields and events of another name passed over; an event with no
+ * data skipped), and calls `onMalformed` for one whose data the SDK could not read as a JSON-RPC
+ * message. It only looks: the SDK still reads the stream itself.
+ */
+function eventChecker(onMalformed: () => void): (chunk: Uint8Array) => void {
+  // As the SDK's `TextDecoderStream`: UTF-8, a byte order mark dropped, bad bytes replaced.
+  const decoder = new TextDecoder();
+  let pending = '';
+  let data: string[] = [];
+  let name = '';
+  const dispatch = (): void => {
+    const text = data.join('\n');
+    const event = name;
+    data = [];
+    name = '';
+    if (text === '' || (event !== '' && event !== 'message')) return;
+    let message: unknown;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      onMalformed();
+      return;
+    }
+    if (!JSONRPCMessageSchema.safeParse(message).success) onMalformed();
+  };
+  const line = (text: string): void => {
+    if (text === '') {
+      dispatch();
+      return;
+    }
+    if (text.startsWith(':')) return;
+    const colon = text.indexOf(':');
+    const field = colon === -1 ? text : text.slice(0, colon);
+    const value = colon === -1 ? '' : text.slice(colon + 1).replace(/^ /, '');
+    if (field === 'data') data.push(value);
+    else if (field === 'event') name = value;
+  };
+  return (chunk) => {
+    pending += decoder.decode(chunk, { stream: true });
+    let start = 0;
+    for (let at = 0; at < pending.length; at += 1) {
+      const character = pending[at];
+      if (character !== '\n' && character !== '\r') continue;
+      // A CR at the end may be the first half of a CRLF still to come.
+      if (character === '\r' && at + 1 === pending.length) break;
+      line(pending.slice(start, at));
+      if (character === '\r' && pending[at + 1] === '\n') at += 1;
+      start = at + 1;
+    }
+    pending = pending.slice(start);
+  };
+}
+
+/** Whether an answer's content type is an event stream's. */
+const isEventStream = (answer: Response): boolean =>
+  (answer.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ===
+  'text/event-stream';
+
 /** `signal`, ending too after `ms`. */
 const bounded = (signal: AbortSignal | null | undefined, ms: number): AbortSignal =>
   signal == null ? AbortSignal.timeout(ms) : AbortSignal.any([signal, AbortSignal.timeout(ms)]);
@@ -194,6 +266,8 @@ type Session = {
   replies: number;
   /** Hands the SDK a request's error, carrying `failure`. */
   fail(id: RequestId, failure: unknown): void;
+  /** The server answered 404 to a request under the session's id: it ended the session. */
+  serverEnded(): void;
 };
 
 /** What a request's answer that ends, or is let go, without answering fails with. */
@@ -219,6 +293,9 @@ function watched(guarded: typeof fetch, session: Session): typeof fetch {
       return guarded(input, init);
     }
     const answer = await guarded(input, init);
+    if (answer.status === 404 && new Headers(init?.headers).has('mcp-session-id')) {
+      session.serverEnded();
+    }
     // An error status's body is read by the SDK only for its words, which it never passes on.
     if (outgoing.kind !== 'request' || !answer.ok) return answer;
     const { id } = outgoing;
@@ -227,9 +304,15 @@ function watched(guarded: typeof fetch, session: Session): typeof fetch {
       return answer;
     }
     const page = outgoing.page === null ? undefined : session.pages.get(outgoing.page.cursor);
+    const check = isEventStream(answer)
+      ? eventChecker(() =>
+          session.open.get(id)?.stop(new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp)),
+        )
+      : undefined;
     const watching = watch(answer.body, {
-      read: (bytes) => {
-        if (page !== undefined) page.bytes += bytes;
+      read: (chunk) => {
+        if (page !== undefined) page.bytes += chunk.byteLength;
+        check?.(chunk);
       },
       ended: () => {
         session.open.delete(id);
@@ -304,12 +387,21 @@ const serverSaid = (error: McpError): string => error.message.replace(/^MCP erro
 function failureOf(
   error: unknown,
   stage: Stage,
-  closedByRelay: boolean,
+  how: { closedByRelay: boolean; endedByServer: boolean },
   credentials: readonly string[],
 ): UpstreamFailed {
+  const { closedByRelay, endedByServer } = how;
   const failure =
     error instanceof McpError && error.data instanceof BrokeOff ? error.data.failure : error;
   if (failure instanceof UpstreamFailed) return failure;
+  // The server ended the session: its 404, and every request the ending cut off, say so.
+  if (
+    endedByServer &&
+    ((failure instanceof StreamableHTTPError && failure.code === 404) ||
+      (failure instanceof McpError && failure.code === ErrorCode.ConnectionClosed))
+  ) {
+    return new UpstreamFailed('unreachable', UPSTREAM_WORDS.sessionEnded);
+  }
   if (failure instanceof Refused) return fromRefusal(failure);
   if (failure instanceof StreamableHTTPError) return fromStatus(failure.code ?? 0);
   if (failure instanceof McpError) {
@@ -346,13 +438,21 @@ const callersOwn = (signal: AbortSignal): Error => {
     : new DOMException('The request was aborted.', 'AbortError');
 };
 
+/** A server's progress, as MCP defines it: what else it sent is not passed on. */
+function progressOf(progress: Progress): Progress {
+  const heard: Progress = { progress: progress.progress };
+  if (progress.total !== undefined) heard.total = progress.total;
+  if (typeof progress.message === 'string') heard.message = progress.message;
+  return heard;
+}
+
 /**
  * Opens MCP sessions with servers through `guarded`, the guard's `fetch` (named for what it is: a
  * value named `fetch` reads as the global one to the boundary test). A process makes one guard
  * and one opener.
  */
 export function openUpstream(guarded: typeof fetch): UpstreamOpener {
-  return async (target, signal) => {
+  return async (target, signal, events) => {
     let url: URL;
     try {
       url = new URL(target.url);
@@ -364,6 +464,18 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
     let over = false;
     /** The relay ended the session itself. */
     let closedByRelay = false;
+    /** The server ended the session (a 404 under its id). */
+    let endedByServer = false;
+    /** The handshake is done: from now on the opener hears the session end. */
+    let connected = false;
+    let endHeard = false;
+    /** Tells the opener, once, that the session is over, unless the relay ended it. */
+    const ended = (): void => {
+      if (!connected || closedByRelay || endHeard) return;
+      endHeard = true;
+      // A task on, once the SDK has settled the request that found it out.
+      setTimeout(() => events?.ended?.(), 0);
+    };
     const session: Session = {
       open: new Map(),
       pages: new Map(),
@@ -381,6 +493,10 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
             data: new BrokeOff(failure),
           },
         });
+      },
+      serverEnded: () => {
+        endedByServer = true;
+        ended();
       },
     };
     const client = new Client(CLIENT, { capabilities: {} });
@@ -400,16 +516,17 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
         }
       }
     };
-    // Nothing is logged here: the SDK's errors can quote what a server sent. An event stream that
-    // carries what is not JSON-RPC fails the requests whose answer is open.
-    client.onerror = (error) => {
-      if (!isMalformed(error)) return;
-      const notMcp = new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcp);
-      for (const answer of [...session.open.values()]) answer.stop(notMcp);
-    };
+    // Nothing is logged here: the SDK's errors can quote what a server sent. What it could not
+    // read has failed its own request already: an event by `eventChecker`, a JSON answer by its
+    // send.
+    client.onerror = () => undefined;
     client.onclose = () => {
       over = true;
+      ended();
     };
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+      if (!closedByRelay) events?.toolsChanged?.();
+    });
 
     /** `work`, held to `ms` and the caller's `signal`, its failure in the relay's words. */
     const within = async <T>(
@@ -425,7 +542,7 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
       } catch (error) {
         if (callers?.aborted === true) throw callersOwn(callers);
         if (deadline.aborted) throw new UpstreamFailed('timeout', UPSTREAM_WORDS.timeout);
-        throw failureOf(error, stage, closedByRelay, credentials);
+        throw failureOf(error, stage, { closedByRelay, endedByServer }, credentials);
       }
     };
 
@@ -471,6 +588,7 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
       await endIssuedSession();
       throw error;
     }
+    connected = true;
 
     let closing: Promise<void> | undefined;
     const upstream: Upstream = {
@@ -509,10 +627,15 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
         });
       },
 
-      async call(name, args, callers): Promise<CallResult> {
+      async call(name, args, callers, onProgress): Promise<CallResult> {
         if (args !== undefined && !isObject(args)) {
           throw new TypeError('A tool’s arguments are an object, or none.');
         }
+        // Asked for only when the caller hears it: the SDK then puts its own token on the call.
+        const onprogress =
+          onProgress === undefined
+            ? undefined
+            : (progress: Progress) => onProgress(progressOf(progress));
         return within(LIMITS.callMs, callers, 'call', (options) =>
           client.request(
             {
@@ -520,16 +643,18 @@ export function openUpstream(guarded: typeof fetch): UpstreamOpener {
               params: args === undefined ? { name } : { name, arguments: { ...args } },
             },
             CallToolResultSchema,
-            options,
+            onprogress === undefined ? options : { ...options, onprogress },
           ),
         );
       },
 
       close() {
         closing ??= (async () => {
-          // A server that issued a session hears it end (`DELETE`, within `LIMITS.closeMs`);
-          // then every request and stream still open is stopped.
-          if (!over) await transport.terminateSession().catch(() => undefined);
+          // A server that issued a session hears it end (`DELETE`, within `LIMITS.closeMs`),
+          // unless it ended it itself; then every request and stream still open is stopped.
+          if (!over && !endedByServer) {
+            await transport.terminateSession().catch(() => undefined);
+          }
           closedByRelay = true;
           await client.close().catch(() => undefined);
         })();

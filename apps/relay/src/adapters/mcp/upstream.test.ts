@@ -5,6 +5,7 @@ import { createServer as createTcpServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { probe } from '../../application/probe.js';
+import type { Progress } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
 import { LIMITS } from '../../domain/limits.js';
 import { Refused } from '../../domain/refused.js';
@@ -616,5 +617,133 @@ describe('the upstream', () => {
     const call = upstream.call('list_issues', {}, stop.signal);
     stop.abort(new Error('The agent stopped the call.'));
     await expect(call).rejects.toThrow('The agent stopped the call.');
+  });
+});
+
+describe('the upstream, for the run door', () => {
+  it('passes a call’s progress on, and hears the server say its tools changed', async () => {
+    const server = await stub({
+      onCall: async (_call, tell) => {
+        await tell.progress(1, 3, 'Reading `catalog-portal`.');
+        await tell.progress(2, 3);
+        await tell.toolsChanged();
+        return undefined;
+      },
+    });
+    const changed: string[] = [];
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} }, undefined, {
+      toolsChanged: () => changed.push('tools'),
+    });
+    closers.push(() => upstream.close());
+    const heard: Progress[] = [];
+    const result = await upstream.call('list_issues', {}, new AbortController().signal, (each) =>
+      heard.push(each),
+    );
+    expect(result).toEqual({ content: [{ type: 'text', text: 'list_issues done' }] });
+    expect(heard).toEqual([
+      { progress: 1, total: 3, message: 'Reading `catalog-portal`.' },
+      { progress: 2, total: 3 },
+    ]);
+    expect(changed).toEqual(['tools']);
+  });
+
+  it('says a session the server ended is over, and its opener hears it once', async () => {
+    const server = await stub();
+    const ended: string[] = [];
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} }, undefined, {
+      ended: () => ended.push('ended'),
+    });
+    closers.push(() => upstream.close());
+    expect(
+      (await upstream.call('get_issue', {}, new AbortController().signal)).content,
+    ).toHaveLength(1);
+    server.forget();
+    const failure = await failureOf(upstream.call('get_issue', {}, new AbortController().signal));
+    expect([failure.kind, failure.message]).toEqual(['unreachable', UPSTREAM_WORDS.sessionEnded]);
+    await new Promise((settled) => setTimeout(settled, 20));
+    expect(ended).toEqual(['ended']);
+    // Closing it sends the server no DELETE for a session it no longer has.
+    await upstream.close();
+    expect(server.requests.filter((request) => request.method === 'DELETE')).toEqual([]);
+    expect(ended).toEqual(['ended']);
+  });
+
+  it('says nothing ended when the relay closes the session itself', async () => {
+    const server = await stub();
+    const ended: string[] = [];
+    const upstream = await openUpstream(guard())({ url: server.url, headers: {} }, undefined, {
+      ended: () => ended.push('ended'),
+    });
+    await upstream.close();
+    await new Promise((settled) => setTimeout(settled, 20));
+    expect(ended).toEqual([]);
+  });
+
+  it('fails only the request a malformed event answers, at once', async () => {
+    const fine: Array<() => void> = [];
+    const url = await startHandshaking((message, response) => {
+      const name = (message.params as { name?: string } | undefined)?.name;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.flushHeaders();
+      if (name === 'broken') {
+        // An event that is not JSON-RPC, on a stream left open.
+        response.write('event: message\ndata: {"jsonrpc":"2.0","id":\n\n');
+        return;
+      }
+      fine.push(() =>
+        response.end(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: '2.0',
+            id: message.id,
+            result: { content: [{ type: 'text', text: 'fine' }] },
+          })}\n\n`,
+        ),
+      );
+    });
+    const upstream = await openUpstream(guard())({ url, headers: {} });
+    closers.push(() => upstream.close());
+    const never = new AbortController().signal;
+    const answered = upstream.call('fine', {}, never);
+    // Both answers are open as the broken one arrives.
+    while (fine.length === 0) await new Promise((settled) => setTimeout(settled, 5));
+    const started = Date.now();
+    const failure = await failureOf(upstream.call('broken', {}, never));
+    expect([failure.kind, failure.message]).toEqual(['not_mcp', UPSTREAM_WORDS.notMcp]);
+    expect(Date.now() - started).toBeLessThan(LIMITS.connectMs / 2);
+    for (const answer of fine) answer();
+    expect(await answered).toEqual({ content: [{ type: 'text', text: 'fine' }] });
+  });
+
+  it('reads events split anywhere, with CR, LF or both, as the SDK does', async () => {
+    const url = await startHandshaking((message, response) => {
+      const name = (message.params as { name?: string } | undefined)?.name ?? '';
+      const size = Number(name.replace('split_', ''));
+      response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      const event = `: a comment\r\nevent: message\r\nid: 1\rdata: ${JSON.stringify({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: { content: [{ type: 'text', text: 'split ✓' }] },
+      })}\r\n\r\n`;
+      // In pieces of `size` bytes: a line, a CRLF and a character of several bytes fall across them.
+      const bytes = Buffer.from(event, 'utf8');
+      let at = 0;
+      const next = () => {
+        if (at >= bytes.length) {
+          response.end();
+          return;
+        }
+        const piece = bytes.subarray(at, at + size);
+        at += size;
+        response.write(piece, next);
+      };
+      next();
+    });
+    const upstream = await openUpstream(guard())({ url, headers: {} });
+    closers.push(() => upstream.close());
+    for (const size of [1, 3, 7]) {
+      expect(await upstream.call(`split_${size}`, {}, new AbortController().signal)).toEqual({
+        content: [{ type: 'text', text: 'split ✓' }],
+      });
+    }
   });
 });

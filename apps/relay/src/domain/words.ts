@@ -58,6 +58,7 @@ export const UPSTREAM_WORDS = {
   nameNotFound: 'The server’s name was not found. Check its address.',
   unreachable: 'The server could not be reached.',
   closed: 'The connection to the server closed before it answered.',
+  sessionEnded: 'The server ended the session. Call the tool again.',
   timeout: 'The server did not answer in time.',
   notMcp: 'The address answered what is not MCP. Check that it is the server’s MCP address.',
   notMcpContent:

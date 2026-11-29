@@ -69,6 +69,14 @@ export const STUB_TOOL_NAMES: readonly StubToolName[] = [
 
 export type StubCall = { name: string; arguments: object };
 
+/** What a call's handler may tell its caller on the call's own answer, before the result. */
+export type StubTell = {
+  /** Sends `notifications/progress` for the call, when its caller asked for progress. */
+  progress(progress: number, total?: number, message?: string): Promise<void>;
+  /** Sends `notifications/tools/list_changed` on the call's answer. */
+  toolsChanged(): Promise<void>;
+};
+
 export type StubOptions = {
   /** Which of the fixed tools it lists, in this order: all four when left out. */
   tools?: readonly StubToolName[];
@@ -78,7 +86,10 @@ export type StubOptions = {
    */
   listed?: readonly object[];
   /** Hears each call; what it returns is the call's result (a line naming the tool, if nothing). */
-  onCall?: (call: StubCall) => CallToolResult | undefined | Promise<CallToolResult | undefined>;
+  onCall?: (
+    call: StubCall,
+    tell: StubTell,
+  ) => CallToolResult | undefined | Promise<CallToolResult | undefined>;
   /**
    * Answers every request to any other path with a 307 to this one (a path on the stub, so the
    * redirect stays within its origin, or an address). It serves MCP at that path too, so a client
@@ -112,6 +123,8 @@ export type StubMcpServer = {
   calls: StubCall[];
   /** The sessions it ended because a client asked (`DELETE`). */
   ended: string[];
+  /** Forgets every session, as a server that restarted: a request under one's id is a 404. */
+  forget(): void;
   close(): Promise<void>;
 };
 
@@ -159,6 +172,8 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
   const calls: StubCall[] = [];
   const ended: string[] = [];
   const sessions = new Map<string, StreamableHTTPServerTransport>();
+  /** Every session's transport, forgotten or not, for `close`. */
+  const transports = new Set<StreamableHTTPServerTransport>();
   const listed = definitions(options);
 
   const serverFor = (): McpServer => {
@@ -174,10 +189,23 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
       const next = start + size < listed.length ? String(start + size) : undefined;
       return next === undefined ? { tools: page } : { tools: page, nextCursor: next };
     });
-    mcp.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const call = { name: request.params.name, arguments: request.params.arguments ?? {} };
       calls.push(call);
-      const answer = await options.onCall?.(call);
+      const progressToken = request.params._meta?.progressToken;
+      const tell: StubTell = {
+        async progress(progress, total, message) {
+          if (progressToken === undefined) return;
+          await extra.sendNotification({
+            method: 'notifications/progress',
+            params: { progressToken, progress, total, message },
+          });
+        },
+        async toolsChanged() {
+          await extra.sendNotification({ method: 'notifications/tools/list_changed' });
+        },
+      };
+      const answer = await options.onCall?.(call, tell);
       return answer ?? { content: [{ type: 'text', text: `${call.name} done` }] };
     });
     return mcp;
@@ -224,6 +252,7 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
         },
       });
       await serverFor().connect(opened);
+      transports.add(opened);
       transport = opened;
     }
     await transport.handleRequest(request, response, body);
@@ -245,8 +274,11 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
     requests,
     calls,
     ended,
+    forget() {
+      sessions.clear();
+    },
     async close() {
-      await Promise.all([...sessions.values()].map((transport) => transport.close()));
+      await Promise.all([...transports].map((transport) => transport.close()));
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
