@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import { quoteAttachmentName } from "./attachmentPrompt.ts";
 import { limitTitleMessage } from "./threadTitleContext.ts";
 import type { ChatAttachment } from "@consola/conversation";
 import { limitSection } from "./textGenerationUtils.ts";
@@ -314,8 +315,10 @@ interface PromptFromMessageInput {
 }
 
 function buildPromptFromMessage(input: PromptFromMessageInput): string {
+  // A name and a type are whoever sent them: quoted, so neither leaves its line or its quote.
   const attachmentLines = (input.attachments ?? []).map(
-    (attachment) => `- ${attachment.name} (${attachment.mimeType}, ${attachment.sizeBytes} bytes)`,
+    (attachment) =>
+      `- ${quoteAttachmentName(attachment.name)} (${quoteAttachmentName(attachment.mimeType)}, ${attachment.sizeBytes} bytes)`,
   );
 
   const promptSections = [
@@ -508,7 +511,8 @@ function threadTitlePromptSuffix(input: ThreadTitlePromptInput): string {
     "Title instructions from the user:",
   );
   const attachmentLines = (input.attachments ?? []).map(
-    (attachment) => `- ${attachment.name} (${attachment.mimeType}, ${attachment.sizeBytes} bytes)`,
+    (attachment) =>
+      `- ${quoteAttachmentName(attachment.name)} (${quoteAttachmentName(attachment.mimeType)}, ${attachment.sizeBytes} bytes)`,
   );
 
   let suffix = input.linkedContext

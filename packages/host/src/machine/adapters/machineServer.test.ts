@@ -15,7 +15,12 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
-import type { ModelSelection, OrchestrationV2ThreadProjection } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2Command,
+  OrchestrationV2ThreadProjection,
+} from '@consola/conversation';
+import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -27,7 +32,11 @@ import NodeWebSocket from 'ws';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.ts';
 import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
-import { connectMachineSession, machineSocketUrl } from '../../testing/t3Client.ts';
+import {
+  connectMachineSession,
+  connectMachineUploads,
+  machineSocketUrl,
+} from '../../testing/t3Client.ts';
 import type { T3Client } from '../../testing/t3Client.ts';
 import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
 import { sessionClosedReason } from './machineServer.ts';
@@ -68,12 +77,17 @@ const offlineState = (): string => {
 type Started = { readonly child: ChildProcess; readonly stderr: () => string };
 
 /** Starts the machine host and waits for its ready line, which names the socket. */
-const startMachine = (stateDir: string, socketPath: string, fixture = 'simple') =>
+const startMachine = (
+  stateDir: string,
+  socketPath: string,
+  fixture = 'simple',
+  env: Record<string, string> = {},
+) =>
   new Promise<Started>((resolve, reject) => {
     const child = spawn(
       process.execPath,
       [REPLAY_MACHINE, fixture, 'full-access', '--state-dir', stateDir, '--socket', socketPath],
-      { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+      { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let stdout = '';
     let stderr = '';
@@ -439,6 +453,167 @@ describe('the machine host', () => {
         reason: `No session ${sessionId} is open.`,
       });
       expect(await stopMachine(after)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const model = replay.variant.modelSelection.model;
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const specs = ['uploads', 'other'].map(
+        (name): SessionSpec => ({
+          sessionId: `session-sprocket-${name}`,
+          harness: 'claude',
+          cwd: replay.cwd,
+        }),
+      );
+      const [spec, other] = specs;
+      if (spec === undefined || other === undefined) throw new Error('two sessions expected');
+
+      // Every frame the replay's adapter sends the SDK, so the test reads the prompt it built.
+      const outbound = join(folder('mh-frames-'), 'outbound.jsonl');
+      writeFileSync(outbound, '');
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_OUTBOUND_FILE: outbound,
+      });
+      for (const { sessionId } of specs) {
+        const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: replay.cwd,
+          harness,
+          model,
+        });
+        expect(opened.status).toBe(201);
+      }
+
+      // A PNG in two chunks, sent by a raw client of the upload: none of the client's checks.
+      const bytes = new Uint8Array(1000);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const upload = {
+        threadId: ThreadId.make(spec.sessionId),
+        uploadId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+        type: 'image',
+        name: 'catalog-portal.png',
+        mimeType: 'image/png',
+        sizeBytes: bytes.length,
+      } as const;
+      const uploaded = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const uploads = yield* connectMachineUploads(socketPath, spec.sessionId);
+            const first = yield* uploads[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 0,
+              data: bytes.subarray(0, 600),
+            });
+            expect(first).toEqual({ status: 'receiving', receivedBytes: 600 });
+            const stored = yield* uploads[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 600,
+              data: bytes.subarray(600),
+            });
+            if (stored.status !== 'stored') throw new Error('not stored');
+            // Another session's socket takes no chunk of this session's thread.
+            const elsewhere = yield* connectMachineUploads(socketPath, other.sessionId);
+            const refused = yield* elsewhere[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 0,
+              data: bytes.subarray(0, 600),
+            }).pipe(Effect.flip);
+            expect(refused).toMatchObject({ reason: 'not-this-thread' });
+            return stored.attachment;
+          }),
+        ).pipe(Effect.timeout(Duration.seconds(60))),
+      );
+      // Into the composition's attachments folder, which every session of the host shares.
+      expect(existsSync(join(stateDir, 'userdata', 'attachments', `${uploaded.id}.png`))).toBe(
+        true,
+      );
+
+      const dispatchError = (client: T3Client, command: OrchestrationV2Command) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](command).pipe(
+          Effect.flip,
+          Effect.map((error) => String((error as { message?: unknown }).message)),
+        );
+      // The other session's store holds none of this session's uploads.
+      await withSession(socketPath, other.sessionId, (client) =>
+        Effect.gen(function* () {
+          const message = yield* dispatchError(client, {
+            ...sendMessage(other, 'Look at this.', modelSelection),
+            attachments: [uploaded],
+          } as OrchestrationV2Command);
+          expect(message).toMatch(/does not hold/);
+        }),
+      );
+      const projection = await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          // Named twice, it is refused before the orchestrator sees it.
+          const twice = yield* dispatchError(client, {
+            ...sendMessage(spec, 'Look at this.', modelSelection),
+            attachments: [uploaded, uploaded],
+          } as OrchestrationV2Command);
+          expect(twice).toMatch(/twice/);
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            ...sendMessage(spec, 'Look at this.', modelSelection),
+            attachments: [uploaded],
+          } as OrchestrationV2Command);
+          for (;;) {
+            const current = yield* projectionOf(client, spec.sessionId);
+            if (current.turnItems.some((item) => item.type === 'user_message')) return current;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      const sent = projection.turnItems.find((item) => item.type === 'user_message');
+      expect(sent?.type === 'user_message' && sent.attachments).toEqual([uploaded]);
+      // Claude's harness read the stored file into its prompt: an image block of its bytes.
+      const imageData = Buffer.from(bytes).toString('base64');
+      const promptWithImage = () =>
+        readFileSync(outbound, 'utf8')
+          .split('\n')
+          .some((line) => line.includes('"type":"image"') && line.includes(imageData));
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          for (let waited = 0; !promptWithImage() && waited < 30_000; waited += 100) {
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      expect(promptWithImage()).toBe(true);
+      // The replay's script is the fixture's own message, without an image, so the turn stops at
+      // that prompt frame (cursor 1, the one read above), and the host exits 1 saying so as it
+      // stops. That is the only failure the host reports: a harness that could not read the
+      // stored file would fail before any prompt frame, and say so.
+      expect(await stopMachine(started)).toBe(1);
+      const failures = started
+        .stderr()
+        .split('\n')
+        .filter(
+          (line) =>
+            line.startsWith('consola-machine-host:') &&
+            !line.startsWith('consola-machine-host: warning:'),
+        );
+      expect(failures).toEqual([
+        'consola-machine-host: Outbound Claude Agent SDK frame did not match replay cursor 1 in scenario simple.',
+      ]);
     },
     TEST_TIMEOUT_MS,
   );

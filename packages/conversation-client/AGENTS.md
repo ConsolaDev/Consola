@@ -72,12 +72,13 @@ There is no root export; import the narrowest subpath, as in t3.
   `ConversationEndedError`), `foldConversationRecord` and the switch's rule
   (`withSealedRecord`).
 - `./operations`: the thread's commands (`startThreadTurn`,
-  `interruptThreadTurn`, approvals and user input, the queue, checkpoints) and
-  `resendAfterSocketLoss`; and a composer's commands as data
-  (`ComposerCommand`: a message, a stop, an approval's answer, a question's
-  answers, letting the queue a stop held go, `resume-queue` (`queue.resume`,
-  or `queued-run.start` with a `runId`), and removing a queued message,
-  `remove-queued-message` (`queued-run.cancel`)), which
+  `interruptThreadTurn`, approvals and user input, the queue, checkpoints),
+  `resendAfterSocketLoss`, an attachment's upload (`uploadAttachment`,
+  `uploadMessageAttachments`, "Attachments" below); and a composer's commands
+  as data (`ComposerCommand`: a message, a stop, an approval's answer, a
+  question's answers, letting the queue a stop held go, `resume-queue`
+  (`queue.resume`, or `queued-run.start` with a `runId`), and removing a
+  queued message, `remove-queued-message` (`queued-run.cancel`)), which
   `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
@@ -267,6 +268,34 @@ its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
 
+## Attachments
+
+A message's attachments go up before the message, never inside its frame
+(`@consola/conversation`'s `AGENTS.md`, "An attachment's upload"; CON-232).
+`StartThreadTurnInput.message.attachments` takes what the host already stores
+(`ChatAttachment`) and files to upload (`AttachmentToUpload`: what the file
+is, the `uploadId` the caller made, and `read(offset, length)`, so a large
+file is read a chunk at a time, never held whole: a page's
+`file.slice(...).arrayBuffer()`).
+
+- **Refused before anything is sent.** `startThreadTurn` checks every
+  attachment first (`attachmentsRefusal`): a file too large, images too large
+  together, more than a message carries in all (128 MiB), an empty one. The
+  host judges the same of what a message names, so a client that skips this
+  is refused there instead. The refusal is `AttachmentRefusedError` in words
+  ("… is too large to attach: it is 11 MiB, and an image can be at most
+  10 MiB."), and nothing is read or sent.
+- **Then each upload, in turn** (`uploadAttachment`): a first request with no
+  bytes asks how much the host holds, then a chunk at a time from there, each
+  through `resendAfterSocketLoss` and within 60 seconds, so a pass renewal's
+  socket swap mid-upload goes on from where the host got to. A file whose
+  bytes changed size meanwhile is refused; a host that does not offer uploads
+  (an older bundle) is said in words, never as its defect. The message then
+  names what the host stored, and a message sent again with the same
+  `uploadId`s uploads nothing twice.
+- The same path runs over every transport the client has: through the
+  session gateway with the session's pass, and over a relayed port.
+
 ## A live session, then its record
 
 A cloud session is live while its sandbox runs, and readable afterwards from
@@ -274,7 +303,8 @@ the record cloud-api keeps (`packages/conversation/AGENTS.md` and
 `apps/cloud-api/AGENTS.md`, "An ended session's record"). A view should not
 care which, so `state/conversation.ts` (42.27, CON-195) gives it one
 `Conversation` either way: a `state` (`ConversationState`) whose `stream` is
-the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
+the projection to draw, `projections`, `command`, `ended`, `readRecordNow`
+and `followAgain`.
 
 - **Two ways in.** `openLiveConversation(threadId, { source })` follows the
   session on the supervisor's sessions (`followThread`), and the projection is
@@ -318,7 +348,9 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   (`withSealedRecord`) once it holds at least as much (its last sequence is at
   least the live one's), which a whole record of a session followed to its end
   always does. The projection is then the same when the live view held the
-  whole thread (`conversation.test.ts`); a page that joined a long thread
+  whole thread (`conversation.test.ts`), plus what the thread stored after the
+  page let its host go (a session host's stop: its provider session stopped,
+  and a turn it cut off cancelled); a page that joined a long thread
   mid-way holds a window of it (`partial`, a `historyCursor` to older turns),
   and the record holds all of it, so at the switch the older turns appear and
   there is no older history left to load. A record's events are always its
@@ -334,7 +366,15 @@ the projection to draw, `projections`, `command`, `ended` and `readRecordNow`.
   `refusal`, its times, the app documents it names, and the ones left out
   (`droppedAppDocuments`, each `by` the `sealer`, at its place among the
   documents the copy named, or this client's `reader`, at its place in the
-  record). The words a page shows for each are the app's (CON-200).
+  record). The words a page shows for each are the app's (cloud-web's
+  `domain/sessionChat.ts`, `recordNoticeOf`, 42.32, CON-200).
+- **A thread the host refuses says why.** While live, `error` is the host's
+  words for a thread it refused (`thread` is `failed`, the follower's
+  `ConversationThreadState.error`), null otherwise and once ended; a view
+  hands it to `conversation-ui`'s timeline. The follower cannot retry that by
+  itself, so `followAgain` (a person's Try again) subscribes again on the
+  session there is (`ConversationThread.resubscribe`), and does nothing once
+  the session has ended.
 - **No command once ended.** `command(effect)` runs one of `./operations`'
   commands on the session's host while the conversation is `live`, and
   otherwise fails with `ConversationEndedError` ("This session has ended: its
@@ -372,8 +412,9 @@ fork drops or what a browser bundle may not hold:
   conversation's methods; no client-side scope guard or activity observers),
   `authorization/remote.ts` (a bearer ticket over `HttpClient`, no DPoP,
   relay or pairing), `operations/commands.ts` (the thread's commands; the
-  sidebar's and projects' left behind, and attachment uploads, which the host
-  does not store) and `state/mcpApps.ts` (effects, not atoms).
+  sidebar's and projects' left behind, and t3's attachment uploads, whose
+  place Consola's own upload takes) and `state/mcpApps.ts` (effects, not
+  atoms).
 - **New:** `connection/driver.ts` (the seam, from t3's driver's interface),
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
   path), `connection/address.ts` and `connection/pass.ts` (42.25, Consola's:
@@ -429,8 +470,8 @@ fork drops or what a browser bundle may not hold:
   `composerThreadItems.ts` (it ranks other threads from the sidebar's shells),
   `state/contextWindow.ts` (the context meter and compaction offers: it reads
   `@t3tools/contracts`' server settings, which the client does not import),
-  `textPaste.ts` (a big paste becomes a text attachment, and the host stores
-  no attachments), `modelTraits.ts` (the model picker's reasoning controls,
+  `textPaste.ts` (a big paste becomes a text attachment, which no composer of
+  Consola's offers), `modelTraits.ts` (the model picker's reasoning controls,
   written in t3's translated strings, which the client leaves out),
   `work-log/embeddedScripts.ts` (a bash parser and a diff library), the
   viewed-image asset (the host serves no asset route), `clock.ts` (a React
@@ -508,7 +549,10 @@ it keeps the record), and a conversation opened from the record alone is the
 same. With no runner here to copy what the session
 host prints (42.23, CON-191), that record is the host's stored events sealed by
 the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
-reads the one the host printed, through a runner and the app. `gateway.test.ts` is a
+reads the one the host printed, through a runner and the app. A fifth follows a
+thread the session does not serve: the host refuses it, in words the state
+carries (`error`), and `followAgain` has it loaded and refused once more.
+`gateway.test.ts` is a
 cloud session's path: the session gateway's own code (`startGateway`, its test
 API standing in for cloud-api's gateway routes) in front of a replay host
 that takes passes signed by a key the test makes (`startReplayHost`'s
@@ -542,6 +586,12 @@ frame's bound ending the session within seconds, a message over the cap never
 reaching a host and resent twice at most, a port carrying one session, and the
 wire's cap equal to the gateway's. `rpc/session.test.ts` holds the joined
 frame's bound over the WebSocket driver's socket too.
+The upload is tested over each: `conversation.test.ts` uploads an image of
+three chunks to a replay host, finds it answered again for the same id with
+nothing read, and sees one too large, and six 50 MiB files together, refused
+with nothing read and no message in the thread; `gateway.test.ts` uploads five chunks through the session
+gateway with a pass, more than an HTTP request through the gateway may carry;
+`conversationPort.test.ts` uploads over a relayed port.
 `connection/host.test.ts` runs the driver under
 the supervisor against a fake host on the test clock: renewal timing, a
 session replaced no more than every five seconds with one-second passes, a

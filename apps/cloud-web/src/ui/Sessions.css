@@ -409,6 +409,19 @@
   font-size: var(--font-size-sm);
 }
 
+/* An ended session's words above its conversation, in a line, as the warning sits while it runs. */
+.session-ended {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.session-ended[data-kind="failed"] {
+  color: var(--text);
+}
+
 .session-body {
   display: flex;
   flex: 1;
@@ -480,6 +493,18 @@
   border-bottom: 1px solid var(--line);
   color: var(--text-2);
   font-size: var(--font-size-sm);
+}
+
+/* Where an ended session's record stands: a problem reads as one; a note and a read stay quiet. */
+.session-record[data-tone="problem"] {
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--text);
+}
+
+.session-record-detail {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
 }
 
 .session-words {
@@ -558,7 +583,8 @@
   overflow-y: auto;
 }
 
-.agent-run-pane[data-live] {
+/* Above a conversation (live, or read from the record), the report takes at most two fifths. */
+.agent-run-pane[data-with-chat] {
   flex: none;
   max-height: 40%;
   border-bottom: 1px solid var(--line);

@@ -48,6 +48,8 @@ import {
   HOST_ID_PREFIX,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
+import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
+import type { AttachmentUploads } from './attachmentUploads.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
 import {
@@ -119,8 +121,19 @@ export type ThreadHandle = {
     command: OrchestrationV2Command,
   ): Effect.Effect<
     { readonly sequence: number },
-    NotOfferedError | HostIdRefused | QueuedRunRefused | SessionClosed | ThreadRuntimeError
+    | NotOfferedError
+    | HostIdRefused
+    | QueuedRunRefused
+    | SessionClosed
+    | AttachmentRefused
+    | ThreadRuntimeError
   >;
+  /**
+   * The session's uploaded attachments (`attachments.upload`, CON-232): a message or an answer
+   * names only the ones stored here for its thread, and `dispatch` carries the host's own copy of
+   * each.
+   */
+  readonly attachments: AttachmentUploads;
   /**
    * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
    * its provider sessions write to), as t3's `subscribeCommandOutput` serves it.
@@ -400,6 +413,20 @@ export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('Qu
   }
 }
 
+/**
+ * A client's command named an attachment this host did not store for its thread
+ * (`AttachmentUploads.resolve`): one never uploaded here, one another thread's, or one that went
+ * unsent long enough to be dropped.
+ */
+export class AttachmentRefused extends Schema.TaggedError<AttachmentRefused>()(
+  'AttachmentRefused',
+  { commandType: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 /** A client's command took an id the host keeps for its own commands (`claimsHostId`). */
 export class HostIdRefused extends Schema.TaggedError<HostIdRefused>()('HostIdRefused', {
   commandType: Schema.String,
@@ -537,6 +564,10 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
   const settings = Context.get(context, ServerSettings.ServerSettingsService);
   const config = Context.get(context, ServerConfig.ServerConfig);
+  // The session's uploads, in its own scope: closing the session drops its partial files. On the
+  // machine host every session shares the composition's attachments folder, and each has a store
+  // of its own, so its limits hold per session.
+  const attachments = yield* makeAttachmentUploads(config.attachmentsDir);
 
   const modelSelection = spec.modelSelection ?? defaultModelSelection(spec.harness);
   // A record on disk may hold the thread already (the session opened before a restart): it is
@@ -774,14 +805,24 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               return yield* new QueuedRunRefused({ commandType: command.type });
             }
           }
-          const result = yield* orchestrator
-            .dispatch(command)
-            .pipe(Effect.tap(refresh), Effect.mapError(failed('dispatch')), toStderr);
-          return { sequence: result.sequence };
+          // The attachments it names are held from the moment they are resolved, and kept once
+          // the orchestration has (or may have) taken the command (`dispatchWithStoredAttachments`).
+          const dispatched = yield* dispatchWithStoredAttachments(attachments, command, (stored) =>
+            orchestrator.dispatch(stored).pipe(Effect.mapError(failed('dispatch')), toStderr),
+          );
+          if (!dispatched.ok) {
+            return yield* new AttachmentRefused({
+              commandType: command.type,
+              reason: dispatched.message,
+            });
+          }
+          yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+          return { sequence: dispatched.result.sequence };
         }),
       );
     }),
     commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+    attachments,
     mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
     turnItem: (itemId) =>
       orchestrator.getTurnItem({ threadId, itemId }).pipe(
