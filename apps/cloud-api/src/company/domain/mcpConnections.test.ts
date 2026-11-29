@@ -104,6 +104,10 @@ describe('mcpDraftProblems', () => {
       'mcp-protocol-version',
       'proxy-authorization',
       'bad header',
+      // The relay sets these on the requests it sends: a credential named so never reaches it.
+      'content-type',
+      'Accept',
+      'last-event-id',
     ]) {
       expect(mcpDraftProblems({ ...draft, header }, strict).map((p) => p.field)).toContain(
         'header',
@@ -117,6 +121,28 @@ describe('mcpDraftProblems', () => {
       expect(mcpDraftProblems({ ...draft, apiKey }, strict).map((p) => p.field)).toContain(
         'apiKey',
       );
+    }
+  });
+
+  it('refuses a key the relay could not send: anything but visible ASCII, space and tab', () => {
+    for (const apiKey of [
+      'lin_api_\u00a0sprocket',
+      'lin_api_\u200bsprocket',
+      'lin_api_sprocket\u00e9',
+      'lin_api_\u0000sprocket',
+      'lin_api_\u001bsprocket',
+      'lin_api_\u007fsprocket',
+    ]) {
+      expect(mcpDraftProblems({ ...draft, apiKey }, strict)).toEqual([
+        {
+          field: 'apiKey',
+          message:
+            'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.',
+        },
+      ]);
+    }
+    for (const apiKey of ['lin_api_sprocket~!@#$%^&*()', 'sprocket key\twith tab and space']) {
+      expect(mcpDraftProblems({ ...draft, apiKey }, strict)).toEqual([]);
     }
   });
 

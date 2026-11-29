@@ -70,8 +70,9 @@ const HEADERS_MAX = 8;
 /**
  * Whether `value` is the headers that carry a connection's credential, as the API sends them: at
  * most `HEADERS_MAX`, each a name of letters, digits and dashes that is none of the relay's own
- * (`OWN_HEADERS`) or a proxy's, with a value of visible ASCII. The API refuses the same names; the
- * relay checks again, since a header that is not a credential would change the request it sends.
+ * (`OWN_HEADERS`) or a proxy's, with a value of visible ASCII. The API refuses the same names, and
+ * a key of other characters, as a connection is saved (`mcpDraftProblems`); the relay checks
+ * again, since a header that is not a credential would change the request it sends.
  */
 export function isCredentialHeaders(value: unknown): value is Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
