@@ -79,7 +79,10 @@ MIT), `packages/automation-engine` (`@consola/automation-engine`),
 (`@consola/runner-protocol`, MIT), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
 copy), `packages/harness-core` (`@consola/harness-core`, MIT, what every
-harness builds on, forked out of t3's copy), `packages/harness-testing`
+harness builds on, forked out of t3's copy), `packages/harness-opencode` and
+`packages/harness-pi` (`@consola/harness-opencode` and `@consola/harness-pi`,
+MIT, OpenCode's and Pi's harnesses, forked out of t3's copy),
+`packages/harness-testing`
 (`@consola/harness-testing`, MIT, what harness tests run against, forked out of
 t3's copy, for tests only), `packages/harness-acp` (`@consola/harness-acp`, MIT,
 the shared adapter the ACP harnesses are built on, forked out of t3's copy),
@@ -460,7 +463,14 @@ only: no package lists it outside `devDependencies`, by name, alias or path
 harnesses are built on (42.7): t3's `provider-acp` (the ACP session runtime, the adapter over
 harness-core's contract, the client's file, terminal and permission policy, the MCP-over-ACP
 bridge), which Grok, Kiro, FX, the ACP registry and Antigravity build on, importing no workspace
-package but `harness-core`, `conversation` and `acp-protocol` (its `boundary.test.ts`). And
+package but `harness-core`, `conversation` and `acp-protocol` (its `boundary.test.ts`). And two harnesses,
+`packages/harness-opencode` (`@consola/harness-opencode`) and `packages/harness-pi`
+(`@consola/harness-pi`), both MIT with t3's `LICENSE` (42.9): t3's `provider-opencode` (over
+OpenCode's SDKs; its OpenCode Go read stays behind t3's usage access, which the host refuses
+every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK). Each imports no
+workspace package but `harness-core` and `conversation`, and its client side (`client`,
+`settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
+entry of a harness package, and no path to its other files. And
 `packages/harness-codex` (`@consola/harness-codex`, MIT, t3's `LICENSE`), the Codex harness
 (42.12): Codex's driver and adapter, which drive `codex app-server` over `codex-protocol`, with
 what only Codex uses (its home layouts, managed ChatGPT sign-in and token listener,
@@ -468,16 +478,17 @@ installation service, usage, text generation), out of t3's lifted server, where 
 where it reached the server it reads harness-core's ports (`ProviderHost`, the secret store, the
 environment identity), which t3's `ProviderHostLive` fills, importing no workspace package but
 `harness-core`, `conversation` and `codex-protocol` (its `boundary.test.ts`), with a browser-safe
-`./client` (Codex's label and settings form) and a replay test kit (`./testing`) that the
-orchestration's replays of Codex build on. A fork keeps
+client side (`client`: Codex's label and settings form; `settings`) and a replay test kit
+(`./testing`) that the orchestration's replays of Codex build on. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on the
 copy:
 `packages/host` (`@consola/host`, AGPL), which runs t3's orchestration for one session and
 serves t3's RPC behind a session pass, the Consola packages it imports being
-`@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core` and
-`@consola/harness-codex`, and, in its tests, `@consola/harness-testing`, and
+`@consola/runner-protocol`, `@consola/conversation`, `@consola/harness-core` and the harnesses
+it registers that have left the copy (`@consola/harness-codex`, `@consola/harness-opencode`,
+`@consola/harness-pi`), and, in its tests, `@consola/harness-testing`, and
 `packages/agent-ui` (`@consola/agent-ui`, MIT),
 t3's chat view behind `AgentChat`, which `cloud-web` mounts for a cloud session. Beside them,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
@@ -502,8 +513,9 @@ service keys to start with its package name (effect-tsgo's `deterministicKeys`).
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
-`conversation`, `harness-core`, `harness-testing`, `harness-acp` and `harness-codex` (above), the forks so far are the two
-generated protocol clients, `packages/acp-protocol` (the Agent Client Protocol) and
+`conversation`, `harness-core`, `harness-testing`, `harness-acp`, `harness-opencode`,
+`harness-pi` and `harness-codex` (above), the forks so far are the two generated protocol
+clients, `packages/acp-protocol` (the Agent Client Protocol) and
 `packages/codex-protocol` (Codex's app-server). Each is regenerated from a named release of its
 protocol by its own `generate` script, never copied from t3, and `generate:check`, which CI's
 `package` job runs for any package that has it, fails unless the committed code is what that

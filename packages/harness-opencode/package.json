@@ -1,6 +1,8 @@
 {
-  "name": "@t3tools/provider-opencode",
+  "name": "@consola/harness-opencode",
+  "version": "0.0.0",
   "private": true,
+  "description": "The OpenCode harness: its driver and run adapters (OpenCode's server through its SDK, and OpenCode 2's client), its status probe, text generation and usage scan, and a client subpath for its label, icon and settings form. A fork of t3code's provider-opencode.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -47,7 +49,7 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "test": "vp test run"
   },
   "dependencies": {
     "@consola/conversation": "workspace:*",
@@ -56,8 +58,6 @@
     "@opencode/client": "2.0.28",
     "@opencode/protocol": "2.0.28",
     "@opencode/schema": "2.0.28",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -65,6 +65,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   }
 }

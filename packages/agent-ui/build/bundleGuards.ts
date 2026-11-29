@@ -5,11 +5,15 @@
  * - `serverSdkGuard` fails the build, naming the importing file, on any import of the Cursor SDK
  *   or the Claude Agent SDK, subpaths included. Both are closed-source SDKs that
  *   Consola never hands out, and both are server code, so a browser bundle holding one is a
- *   mistake. It refuses `@consola/harness-core/server/…` the same way, and every harness's
- *   `server` and `testing` entries (`@consola/harness-codex/server`): a harness's Node side,
- *   which may import Node's builtins, while a browser reads only harness-core's contract side
- *   (its root, `client` and `shared/` entry points, which its boundary test holds to doing no
- *   I/O) and each harness's `client` entry, which its own boundary test holds to that side.
+ *   mistake. It holds the harness packages (`@consola/harness-<name>`) to an allow-list the same
+ *   way: a browser reads only harness-core's contract side (its root, `client`, `modelShortName`
+ *   and `shared/` entry points) and each other harness's client entry points
+ *   (`HARNESS_CLIENT_ENTRIES`: `client` and `settings`), which their boundary tests hold to doing
+ *   no I/O. Any other entry is a harness's Node side (`server…`, OpenCode's `testing`, and every
+ *   entry of `@consola/harness-testing`, the test kit), which may import Node's builtins and its
+ *   SDK, and is refused by name. It also refuses a
+ *   module the build resolved to a harness's file that is none of those (`refusedHarnessFile`),
+ *   however it was reached: a relative or absolute path, or an alias.
  *   It must be asked before Vite's
  *   resolver, which answers an installed package first: a top-level plugin with
  *   `enforce: 'pre'` (and in `worker.plugins`), never in `build.rolldownOptions.plugins`. CI's
@@ -17,7 +21,9 @@
  *   dependency, say).
  * - `thirdPartyNotices` writes `dist/THIRD-PARTY-NOTICES` from the modules the build actually
  *   bundled: one entry per package (t3code's copied `@t3tools/*` packages and the forks out of
- *   them, `@consola/conversation` and `@consola/harness-core`, included), t3code's
+ *   them, `@consola/conversation`, `@consola/harness-core` and the harnesses' client sides,
+ *   `@consola/harness-codex`, `@consola/harness-opencode` and `@consola/harness-pi`, included),
+ *   t3code's
  *   own for its copied code, and one for each third-party file bundled from t3's copy
  *   (`COPIED_MATERIAL`), each with its licence and its licence text. MIT, ISC and BSD require
  *   the copyright and permission notice to go with every copy, Apache-2.0 a copy of the licence,
@@ -28,38 +34,11 @@
  *   a file from t3's copy it cannot name. `build/checkNotices.ts` reads the file back, for CI.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite-plus';
 import { SPDX_TEXTS } from './spdxTexts.ts';
 import { T3_APP_VERSION } from './t3Version.ts';
-
-const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
-/**
- * A harness's Node side: harness-core's `server/` entry points, and each harness package's
- * `server` and `testing` entries (`@consola/harness-codex/server`).
- */
-const HARNESS_NODE_SIDE = /^@consola\/harness-[a-z0-9-]+\/(server|testing)(\/|$)/;
-
-/** The message of a refused import. */
-export const refusedImport = (source: string, importer: string | undefined): string =>
-  HARNESS_NODE_SIDE.test(source)
-    ? `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
-      `browser bundle, only harness-core's contract side and a harness's client entry ` +
-      `(@consola/agent-ui AGENTS.md, "Build").`
-    : `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
-      `bundle (@consola/agent-ui AGENTS.md, "Build").`;
-
-export const serverSdkGuard = (): Plugin => ({
-  name: 'consola-agent-ui:server-sdk-guard',
-  enforce: 'pre',
-  resolveId(source, importer) {
-    if (SERVER_SDK.test(source) || HARNESS_NODE_SIDE.test(source)) {
-      throw new Error(refusedImport(source, importer));
-    }
-    return null;
-  },
-});
 
 /** This package's sources (`src/`), where t3's web app is copied (`src/t3/`, `src/t3-root/`). */
 const OWN_SOURCES = fileURLToPath(new URL('../src/', import.meta.url));
@@ -69,11 +48,141 @@ const T3_TREE = fileURLToPath(new URL('../../../vendor/t3code/', import.meta.url
 const VENDORED_PACKAGE = /^(.*[\\/]vendor[\\/]t3code[\\/]packages[\\/][^\\/]+)[\\/]/;
 /**
  * The repository's own packages (`packages/<name>`), the forks out of t3code's copy among them
- * (`@consola/conversation`, `@consola/harness-core`), which a build reaches by their real path,
- * not through a `node_modules`.
+ * (`@consola/conversation`, `@consola/harness-core`, `@consola/harness-codex`,
+ * `@consola/harness-opencode`, `@consola/harness-pi`), which a build reaches by their real path, not through a
+ * `node_modules`: so a harness's files are found there (`refusedHarnessFile`).
  */
 const WORKSPACE_PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const OWN_PACKAGE = fileURLToPath(new URL('../', import.meta.url));
+
+const SERVER_SDK = /^(@cursor\/sdk|@anthropic-ai\/claude-agent-sdk)(\/|$)/;
+
+/** A harness package by name, `@consola/harness-<name>`, and the entry point after it. */
+const HARNESS_PACKAGE = /^@consola\/(harness-[a-z0-9-]+)(?:\/(.*))?$/;
+const HARNESS_CORE = 'harness-core';
+/** harness-core's contract side: its root, `client` and `modelShortName`, and `shared/…`. */
+const HARNESS_CORE_CONTRACT_ENTRIES = new Set(['', 'client', 'modelShortName']);
+const HARNESS_CORE_CONTRACT_PREFIX = 'shared/';
+/**
+ * The entry points of a harness package (any but harness-core and the test kit) that a browser may
+ * import: its client side, a label, an icon and a settings form, which the harness's boundary test
+ * holds to doing no I/O. Every other entry of a harness is Node code.
+ */
+export const HARNESS_CLIENT_ENTRIES = ['client', 'settings'];
+/**
+ * What harness tests run against (`@consola/harness-testing`: fake CLIs, a provider host, replays,
+ * fixture helpers), Node code for tests whatever an entry's name: no entry of it reaches a browser.
+ */
+const HARNESS_TESTING = 'harness-testing';
+
+/**
+ * Whether a browser bundle may import `source`: true for anything but a harness package, and for
+ * a harness package only what the allow-list names (harness-core's contract side, any other
+ * harness's `HARNESS_CLIENT_ENTRIES`, and nothing of the test kit's).
+ */
+export const harnessImportAllowed = (source: string): boolean => {
+  const match = HARNESS_PACKAGE.exec(source);
+  if (match === null) return true;
+  const [, name, entry = ''] = match;
+  if (name === HARNESS_TESTING) return false;
+  if (name === HARNESS_CORE) {
+    return (
+      HARNESS_CORE_CONTRACT_ENTRIES.has(entry) ||
+      (entry.startsWith(HARNESS_CORE_CONTRACT_PREFIX) && entry !== HARNESS_CORE_CONTRACT_PREFIX)
+    );
+  }
+  return HARNESS_CLIENT_ENTRIES.includes(entry);
+};
+
+/** The message of a refused import. */
+export const refusedImport = (source: string, importer: string | undefined): string =>
+  SERVER_SDK.test(source)
+    ? `${importer ?? '(an entry)'} imports ${source}. A server SDK must not reach the browser ` +
+      `bundle (@consola/agent-ui AGENTS.md, "Build").`
+    : `${importer ?? '(an entry)'} imports ${source}. A harness's Node side must not reach the ` +
+      `browser bundle, only harness-core's contract side and a harness's client entry points ` +
+      `(@consola/agent-ui AGENTS.md, "Build").`;
+
+/** A source file's path without its extension, so `./client` and `./client.ts` are one file. */
+const withoutExtension = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/, '');
+
+/** A harness's client files: the targets of its client entry points, from its `exports`. */
+const clientFiles = new Map<string, ReadonlySet<string>>();
+const clientFilesOf = (name: string): ReadonlySet<string> => {
+  const known = clientFiles.get(name);
+  if (known !== undefined) return known;
+  const manifest = JSON.parse(
+    readFileSync(join(WORKSPACE_PACKAGES, name, 'package.json'), 'utf8'),
+  ) as { exports?: Record<string, { import?: string } | string> };
+  const files = new Set<string>();
+  for (const entry of HARNESS_CLIENT_ENTRIES) {
+    const target = manifest.exports?.[`./${entry}`];
+    const file = typeof target === 'string' ? target : target?.import;
+    if (file?.startsWith('./src/')) files.add(withoutExtension(file.slice('./src/'.length)));
+  }
+  clientFiles.set(name, files);
+  return files;
+};
+
+/**
+ * Whether a path (an absolute module id, or where a relative or absolute import leads) is a
+ * harness's file a browser may not hold: under `packages/harness-<name>/src/`, for harness-core a
+ * file of its Node side or its tests (`server/`, `testing/`, `*.test.*`), for the test kit every
+ * file, for any other harness a file that is not one of its client entry points'
+ * (`clientFilesOf`). A file outside the harness packages is never one.
+ */
+export const refusedHarnessFile = (id: string): boolean => {
+  const clean = id.split('?')[0] ?? id;
+  if (!clean.startsWith(WORKSPACE_PACKAGES)) return false;
+  const [name, folder, ...rest] = clean.slice(WORKSPACE_PACKAGES.length).split(sep);
+  if (name === undefined || !name.startsWith('harness-') || folder !== 'src') return false;
+  const file = rest.join('/');
+  if (name === HARNESS_TESTING) return true;
+  if (name === HARNESS_CORE) {
+    return (
+      file.startsWith('server/') ||
+      file.startsWith('testing/') ||
+      /\.test\.[cm]?[jt]sx?$/.test(file)
+    );
+  }
+  return !clientFilesOf(name).has(withoutExtension(file));
+};
+
+/** Where a relative or absolute import leads, before any resolver; undefined for a bare name. */
+const pathTarget = (source: string, importer: string | undefined): string | undefined => {
+  if (isAbsolute(source)) return source;
+  if (!source.startsWith('./') && !source.startsWith('../')) return undefined;
+  if (importer === undefined || !isAbsolute(importer)) return undefined;
+  return resolve(dirname(importer.split('?')[0] ?? importer), source);
+};
+
+/** The message of a module the build loaded from a harness's Node side, whoever named it. */
+export const refusedLoad = (id: string): string =>
+  `The bundle loads ${id}. A harness's Node side must not reach the browser bundle, only ` +
+  `harness-core's contract side and a harness's client entry points (@consola/agent-ui ` +
+  `AGENTS.md, "Build").`;
+
+export const serverSdkGuard = (): Plugin => ({
+  name: 'consola-agent-ui:server-sdk-guard',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (SERVER_SDK.test(source) || !harnessImportAllowed(source)) {
+      throw new Error(refusedImport(source, importer));
+    }
+    // A path into a harness's Node side, named by the file that imports it.
+    const target = pathTarget(source, importer);
+    if (target !== undefined && refusedHarnessFile(target)) {
+      throw new Error(refusedImport(target, importer));
+    }
+    return null;
+  },
+  // What a module resolved to, however it was reached (an alias, a resolver's own path): a file of
+  // a harness's Node side is refused as the build loads it, which knows no importer.
+  load(id) {
+    if (refusedHarnessFile(id)) throw new Error(refusedLoad(id));
+    return null;
+  },
+});
 
 /**
  * The package an absolute module id lives in: a folder in a `node_modules`, one of t3code's
