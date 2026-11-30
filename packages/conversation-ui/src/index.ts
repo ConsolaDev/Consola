@@ -38,7 +38,9 @@ export {
   type DraftUpdate,
   EMPTY_DRAFT,
   isEmptyDraft,
+  messageOnItsWay,
   tooLong,
+  typed,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
 export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';

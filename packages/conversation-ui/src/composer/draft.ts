@@ -48,6 +48,8 @@ export interface UnconfirmedMessage {
   readonly command: StartThreadTurnInput;
   /** What refused it, or null while it is on its way (or once the person typed since). */
   readonly reason: string | null;
+  /** True from its send until the host took or refused it: the box is read-only meanwhile. */
+  readonly onItsWay?: boolean;
 }
 
 export interface ComposerDraft {
@@ -106,7 +108,15 @@ export const carriesAttachments = (
 /** `sending` is on its way. */
 export const sent =
   (sending: UnconfirmedMessage): DraftUpdate =>
-  (current) => ({ ...current, unconfirmed: { ...sending, reason: null } });
+  (current) => ({ ...current, unconfirmed: { ...sending, reason: null, onItsWay: true } });
+
+/**
+ * Whether a message sent from `draft` is on its way: the host has neither taken nor refused it.
+ * Its confirmation empties the box only of the very text sent, so an app that puts text into a
+ * draft it holds keeps that text apart meanwhile, and adds it once this is false again.
+ */
+export const messageOnItsWay = (draft: ComposerDraft): boolean =>
+  draft.unconfirmed?.onItsWay === true;
 
 const isFor = (current: ComposerDraft, sending: UnconfirmedMessage) =>
   current.unconfirmed?.command.commandId === sending.command.commandId;
@@ -132,7 +142,7 @@ export const refused =
   (sending: UnconfirmedMessage, reason: string): DraftUpdate =>
   (current) =>
     isFor(current, sending) && current.unconfirmed !== null
-      ? { ...current, unconfirmed: { ...current.unconfirmed, reason } }
+      ? { ...current, unconfirmed: { ...current.unconfirmed, reason, onItsWay: false } }
       : current;
 
 /**

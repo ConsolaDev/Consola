@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { EMPTY_DRAFT, isEmptyDraft } from '@consola/conversation-ui';
+import { EMPTY_DRAFT, isEmptyDraft, messageOnItsWay, typed } from '@consola/conversation-ui';
 import type { ComposerDraft, DraftUpdate } from '@consola/conversation-ui';
 import { onSessionsExisting } from '../../services/conversationRegistry';
 
@@ -14,6 +14,8 @@ import { onSessionsExisting } from '../../services/conversationRegistry';
  */
 
 const drafts = new Map<string, ComposerDraft>();
+/** Text pasted while a message was on its way, kept apart until the host answers it. */
+const heldPastes = new Map<string, string[]>();
 const listeners = new Set<() => void>();
 
 function subscribe(onChange: () => void): () => void {
@@ -30,12 +32,45 @@ export function composerDraftOf(sessionId: string): ComposerDraft {
   return drafts.get(sessionId) ?? EMPTY_DRAFT;
 }
 
-/** Applies an update to the draft held for the session now; an empty draft is let go. */
+/** `text` at the end of `draft`, after a space when the draft does not end in whitespace. */
+function withPasted(draft: ComposerDraft, text: string): ComposerDraft {
+  const joint = draft.text === '' || /\s$/.test(draft.text) ? '' : ' ';
+  return typed(`${draft.text}${joint}${text}`)(draft);
+}
+
+/**
+ * Applies an update to the draft held for the session now; an empty draft is let go. Once no
+ * message is on its way, text pasted meanwhile joins the draft's end.
+ */
 export function updateComposerDraft(sessionId: string, update: DraftUpdate): void {
-  const next = update(composerDraftOf(sessionId));
+  let next = update(composerDraftOf(sessionId));
+  const held = heldPastes.get(sessionId);
+  if (held !== undefined && !messageOnItsWay(next)) {
+    heldPastes.delete(sessionId);
+    next = held.reduce(withPasted, next);
+  }
   if (isEmptyDraft(next)) drafts.delete(sessionId);
   else drafts.set(sessionId, next);
   changed();
+}
+
+/**
+ * Text handed to a conversation from outside its composer (a Fix, a code selection, a page's
+ * screenshot), as a paste into a terminal session's CLI types it: at the end of the draft, after a
+ * space when the draft does not end in whitespace, and never sent. The person finishes and sends
+ * it; the composer shows it whether its pane is on screen now or later.
+ *
+ * While a message sent from the box is on its way, the paste waits apart: the host's confirmation
+ * empties the box only of the very text it sent, so text added to it would keep the sent message
+ * there, to be sent twice. It joins the box once the host takes the message (the box then empty)
+ * or refuses it.
+ */
+export function pasteIntoComposerDraft(sessionId: string, text: string): void {
+  if (messageOnItsWay(composerDraftOf(sessionId))) {
+    heldPastes.set(sessionId, [...(heldPastes.get(sessionId) ?? []), text]);
+    return;
+  }
+  updateComposerDraft(sessionId, (current) => withPasted(current, text));
 }
 
 /** The session's draft and the way to change it, for the composer's `draft` and `onDraftChange`. */
@@ -57,6 +92,9 @@ onSessionsExisting((sessionIds) => {
       drafts.delete(sessionId);
       dropped = true;
     }
+  }
+  for (const sessionId of [...heldPastes.keys()]) {
+    if (!sessionIds.has(sessionId)) heldPastes.delete(sessionId);
   }
   if (dropped) changed();
 });

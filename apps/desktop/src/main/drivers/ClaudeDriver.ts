@@ -772,11 +772,11 @@ export class ClaudeDriver implements HarnessDriver {
   }
 
   /**
-   * Ask this harness's CLI what it can offer a composer.
+   * Ask this harness's CLI which models it offers, and who it is signed in as.
    *
    * Run from the home directory rather than any workspace. What comes back
    * is scoped to the config directory, not the working directory — a repo's
-   * own `.claude/commands` never appears here — so a per-workspace probe
+   * own `.claude/commands` never appears in it — so a per-workspace probe
    * would buy nothing and would run that repo's SessionStart hooks for the
    * privilege.
    */

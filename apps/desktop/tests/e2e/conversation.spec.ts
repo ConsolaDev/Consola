@@ -18,8 +18,9 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  *
  * Main follows the conversation itself (42.38, CON-206): while its turn runs the session reads as
  * working, and once it is over as finished, never exited; and the session, still called New
- * Session, takes the title the host generated for its thread. Settled by hand, the conversation is
- * shelved, never deleted as empty.
+ * Session, takes the title the host generated for its thread. Its row's menu offers no harness
+ * switch and no regenerated title, which need a terminal and the CLI's transcript (42.40). Settled
+ * by hand, the conversation is shelved, never deleted as empty.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -201,6 +202,15 @@ test('a new session is a conversation on the machine host, which runs on while i
     for (const session of records) {
       expect(session).toMatchObject({ onMachineHost: true, hasStarted: false });
     }
+
+    // Its menu offers what applies to a conversation, and nothing that needs a terminal or the
+    // CLI's transcript (42.40): no harness switch, no title regenerated from a transcript.
+    await sessionRow(page, TITLE).click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Switch harness…' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: /Regenerate title/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveCount(0);
 
     // Settled by hand, on screen, the conversation is shelved, not deleted as empty.
     const settle = await page.evaluate(

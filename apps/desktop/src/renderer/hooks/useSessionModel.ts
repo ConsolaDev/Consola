@@ -3,7 +3,13 @@ import type { Session } from '../../shared/workspace';
 import { harnessBridge } from '../services/harnessBridge';
 import { useHarnessStore } from '../stores/harnessStore';
 
-/** Read runtime metadata without changing the model pinned for future launches. */
+/**
+ * Read runtime metadata without changing the model pinned for future launches.
+ *
+ * Only a terminal session's: the driver reads the model from the CLI's transcript, which the CLI
+ * keeps under the session's `claudeSessionId`. A conversation on the machine host has none there
+ * (its id is the host's thread), so it shows the model it was opened on and asks nothing.
+ */
 export function useSessionModel(session: Session, enabled: boolean): string | undefined {
   const harnesses = useHarnessStore((state) => state.harnesses);
   const getLaunchFields = useHarnessStore((state) => state.getLaunchFields);
@@ -13,9 +19,10 @@ export function useSessionModel(session: Session, enabled: boolean): string | un
   );
   const [runtime, setRuntime] = useState<{ key: string; model: string }>();
   const key = JSON.stringify([session.claudeSessionId, fields]);
+  const readsTranscript = enabled && session.onMachineHost !== true;
 
   useEffect(() => {
-    if (!enabled || !session.claudeSessionId) return;
+    if (!readsTranscript || !session.claudeSessionId) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
@@ -33,7 +40,7 @@ export function useSessionModel(session: Session, enabled: boolean): string | un
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, session.claudeSessionId, fields, key]);
+  }, [readsTranscript, session.claudeSessionId, fields, key]);
 
   return runtime?.key === key ? runtime.model : session.model;
 }

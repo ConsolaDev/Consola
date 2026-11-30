@@ -696,9 +696,6 @@ describe('cachedModels', () => {
       cachedModels(
         settled({
           supported: true,
-          commands: [],
-          agents: [],
-          outputStyles: [],
           models: [
             {
               value: 'opus',

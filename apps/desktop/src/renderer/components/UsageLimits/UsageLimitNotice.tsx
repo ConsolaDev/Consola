@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlarmClock, ArrowLeftRight, Gauge } from 'lucide-react';
+import { offersHarnessSwitch } from '../../../shared/harnessSwitch';
 import { describeWake } from '../../../shared/snooze';
 import { sessionLabel } from '../../../shared/sessionLabel';
 import { useMinuteTick } from '../../hooks/useMinuteTick';
@@ -63,7 +64,7 @@ export function UsageLimitNotice({
           <span>Snooze until reset</span>
         </button>
       )}
-      {session.kind === 'interactive' && (
+      {offersHarnessSwitch(session) && (
         <button
           type="button"
           className="usage-limit-notice-button"

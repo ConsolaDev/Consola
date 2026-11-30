@@ -11,10 +11,7 @@ const { launchSignature, useHarnessCapabilitiesStore } = await import('./harness
 
 const READY: HarnessCapabilitiesResult = {
   supported: true,
-  commands: [],
-  agents: [],
   models: [],
-  outputStyles: [],
 };
 
 const CLAUDE = { driverId: 'claude' as const, extraArgs: [] };

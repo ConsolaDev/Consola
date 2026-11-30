@@ -29,7 +29,7 @@ const NOT_ASKED: CapabilitiesEntry = { state: 'idle' };
  * Pass `enabled: false` for a surface that should display an answer someone
  * else asked for but must not trigger a probe itself. That matters because the
  * probe starts a process and runs the user's session hooks: worth it when a
- * composer is about to need the list, not worth it for a settings row that
+ * picker is about to need the models, not worth it for a settings row that
  * merely came into view.
  */
 export function useHarnessCapabilities(
@@ -47,7 +47,7 @@ export function useHarnessCapabilities(
   // Launch fields are a fresh object every render, so the effect depends on
   // a string describing them instead. Depending on the object would re-probe
   // forever; depending on the id alone would miss an edit to the harness,
-  // leaving another install's commands on screen.
+  // leaving another install's models on screen.
   const signature = harness ? launchSignature(toLaunchFields(harness)) : null;
 
   useEffect(() => {
