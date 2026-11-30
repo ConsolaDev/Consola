@@ -924,7 +924,8 @@ host refuses the change, on a person's session and on an agent run's
 `full-access` thread) and `machine/adapters/machineServer.test.ts` (a new
 thread opens in the mode main asks for, `approval-required` without one; the
 change runs on the session's own thread and no other; a recorded thread keeps
-its mode after a restart).
+its mode after a restart; over a paced `simple` replay, Claude's change refused
+in words while its turn runs, and taken once the turn ended).
 
 That holds for a state folder with t3's default settings. t3 lets a provider
 instance's settings carry launch arguments, and for Claude a `launchArgs` in

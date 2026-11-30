@@ -706,6 +706,87 @@ describe('the machine host', () => {
   );
 
   it(
+    "refuses a change of Claude's mode while its turn runs, since its session restarts for it, and takes it once the turn ended",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-turn';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const setMode = (runtimeMode: 'approval-required', key: string) => ({
+        type: 'thread.runtime-mode.set' as const,
+        commandId: CommandId.make(`command-sprocket-${key}`),
+        threadId: ThreadId.make(sessionId),
+        runtimeMode,
+      });
+
+      // Each recorded frame waits, so the turn runs for a while (the fixture's recorded in full access).
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_REPLAY_PACE_MS: '250',
+      });
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId,
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      });
+      expect(opened.status).toBe(201);
+      const outcome = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          yield* dispatch(sendMessage(spec, replay.text, modelSelection));
+          // While the turn runs on Claude's live session: refused, in words, and nothing stored.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (
+              projection.runs.some((run) => run.status === 'running') &&
+              projection.providerSessions.some((session) => session.status !== 'stopped')
+            ) {
+              break;
+            }
+            yield* Effect.sleep(Duration.millis(50));
+          }
+          const refused = yield* dispatch(setMode('approval-required', 'during')).pipe(Effect.flip);
+          const during = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          // Once the turn ended, the change is taken: the next turn starts Claude in it.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (statuses(projection).includes('completed')) break;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+          yield* dispatch(setMode('approval-required', 'after'));
+          const after = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          return { refused: refused.message, during, after };
+        }),
+      );
+      expect(outcome).toEqual({
+        refused:
+          'This harness restarts its session to change the access mode, which would end the turn under way. Change it once the turn ends, or stop the turn first.',
+        during: 'full-access',
+        after: 'approval-required',
+      });
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     "opens a new thread in the access mode main asks for, keeps a recorded thread's own, and changes a running thread's mode on the person's command",
     async () => {
       const stateDir = offlineState();
