@@ -114,6 +114,7 @@ export function SessionConversation({
                 source={chat}
                 ended={isEnded(session.status)}
                 connect={connect}
+                readsLinks={run === null}
                 onShowsConversation={onShowsConversation}
               />
             </Suspense>

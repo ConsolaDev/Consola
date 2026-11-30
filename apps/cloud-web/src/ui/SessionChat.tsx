@@ -19,6 +19,7 @@ import { cloudSessionsService } from '../services/cloudSessions';
 import { openSessionChat, openStoredSessionChat } from '../services/sessionChat';
 import type { SessionChat as Chat } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
+import { useSandboxLinks } from './useSandboxLinks';
 import type { ChatAccess, ChatConnect } from './useCloudSession';
 
 /** The ways into a chat this module opens: live with its host, or read from its record alone. */
@@ -40,6 +41,7 @@ export function SessionChat({
   source,
   ended,
   connect,
+  readsLinks,
   onShowsConversation,
 }: {
   sessionId: string;
@@ -48,6 +50,11 @@ export function SessionChat({
   /** Whether the page read the session ended: a live chat is told so, once. */
   ended: boolean;
   connect: ChatConnect;
+  /**
+   * Whether its sandbox links are read for the cards of the agent's link tool (42.49, CON-217): a
+   * person's own session. An agent run keeps none.
+   */
+  readsLinks: boolean;
   /** Told whether the chat has a conversation to show (a projection), as that changes. */
   onShowsConversation?: (shows: boolean) => void;
 }) {
@@ -86,6 +93,8 @@ export function SessionChat({
           chat={chat}
           sessionId={sessionId}
           workspaceId={workspaceId}
+          ended={ended}
+          readsLinks={readsLinks}
           onShowsConversation={onShowsConversation}
         />
       )}
@@ -122,11 +131,15 @@ function ChatView({
   chat,
   sessionId,
   workspaceId,
+  ended,
+  readsLinks,
   onShowsConversation,
 }: {
   chat: Chat;
   sessionId: string;
   workspaceId: string;
+  ended: boolean;
+  readsLinks: boolean;
   onShowsConversation: ((shows: boolean) => void) | undefined;
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
@@ -136,6 +149,7 @@ function ChatView({
     () => appHostOf(chat, workspaceId, sessionId, keptAppDocumentIds(kept)),
     [chat, workspaceId, sessionId, kept],
   );
+  const sandboxLinks = useSandboxLinks(workspaceId, sessionId, ended, readsLinks);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<string | null>(null);
   const { conversation, models } = view;
@@ -163,6 +177,7 @@ function ChatView({
           error={conversation?.error ?? null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
           appHost={appHost}
+          sandboxLinks={sandboxLinks}
         />
       </div>
       {conversation && (

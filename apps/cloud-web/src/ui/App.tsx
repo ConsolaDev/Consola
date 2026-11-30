@@ -10,6 +10,8 @@ import { onRemoved } from '../services/removal';
 import { takeSignInErrorCode } from '../services/signInRedirect';
 import { currentInviteToken, onInviteChange } from '../services/inviteAddress';
 import { currentSlackLinkToken, onSlackLinkChange } from '../services/slackAddress';
+import { currentLinkRoute, onLinkRouteChange } from '../services/linkAddress';
+import { hashOfLink } from '../domain/sandboxLinks';
 import { InvitesCard } from './InvitesCard';
 import { CreateWorkspaceCard } from './CreateWorkspaceCard';
 import { Dashboard } from './Dashboard';
@@ -19,6 +21,7 @@ import { SignInScreen } from './SignInScreen';
 import { SignOutButton } from './SignOutButton';
 import { InvitePage } from './InvitePage';
 import { SlackLinkPage } from './SlackLinkPage';
+import { SandboxLinkPage } from './SandboxLinkPage';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /** What the page shows: who is signed in, and the workspaces they are in. */
@@ -32,6 +35,8 @@ export function App() {
   const [invite, setInvite] = useState(() => currentInviteToken());
   // A one-time link from Slack (`#/slack/link/<token>`) is its own page, whoever is signed in.
   const [slackLink, setSlackLink] = useState(() => currentSlackLinkToken());
+  // The page that opens a sandbox link (`#/links/<session id>/<port>`) is its own page too.
+  const [linkRoute, setLinkRoute] = useState(() => currentLinkRoute());
   // Each load is numbered, so only the latest one's answer is shown.
   const latest = useRef(0);
 
@@ -90,6 +95,7 @@ export function App() {
 
   useEffect(() => onSlackLinkChange(setSlackLink), []);
   useEffect(() => onInviteChange(setInvite), []);
+  useEffect(() => onLinkRouteChange(setLinkRoute), []);
 
   const notice = removedNotice && (
     <p className="removed-notice" role="status">
@@ -131,6 +137,25 @@ export function App() {
             onSwitched={afterCreate}
             onCreate={() => setCreating(true)}
             invites={page?.invites ?? null}
+          />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  // A sandbox link's page stays narrow, signs in back to itself, then goes to the link.
+  if (linkRoute !== null) {
+    return (
+      <div className="page">
+        {notice}
+        <main className="main">
+          <SandboxLinkPage
+            key={hashOfLink(linkRoute)}
+            route={linkRoute}
+            me={page?.me ?? null}
+            signInError={error}
+            onReload={load}
           />
         </main>
         <Footer />
