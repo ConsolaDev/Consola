@@ -22,7 +22,7 @@ export const harnessBridge = {
   },
 
   /**
-   * The slash commands, agents and models this harness offers.
+   * The models this harness offers, and the account its CLI is signed in as.
    *
    * Answered from a cache in main, so repeat calls are cheap even though the
    * first one starts a process. Never rejects: a harness whose CLI is

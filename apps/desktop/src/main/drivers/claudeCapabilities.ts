@@ -1,10 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type {
-  HarnessAgent,
   HarnessCapabilities,
   HarnessCapabilityAccount,
-  HarnessCommand,
   HarnessModel,
 } from '../../shared/types';
 
@@ -14,14 +12,15 @@ import type {
  * The CLI speaks a line-delimited JSON protocol on stdio. Given an
  * `initialize` control request it answers with everything its `/` menu is
  * built from — commands, agents, models, output styles and the signed-in
- * account — before running any turn at all. That makes this a free, fast
+ * account — before running any turn at all. Consola reads its models and
+ * account; no view lists the rest. That makes this a free, fast
  * question rather than a conversation: no tokens, no API call, and no
  * transcript written anywhere Consola later reads back. Asked `get_usage`
  * once initialised, the same process answers with the account's usage limits.
  *
  * The wire format is the CLI's own, not a documented contract, so parsing is
  * strict: an unrecognised shape throws rather than yielding a plausible-looking
- * empty menu that would read as "this harness has no commands".
+ * empty answer that would read as "this harness has no models".
  */
 
 const HANDSHAKE_ARGS = [
@@ -273,25 +272,6 @@ export async function requestInitializeHandshake(
   return answer;
 }
 
-function toCommand(raw: unknown): HarnessCommand | null {
-  if (!isRecord(raw)) return null;
-  const name = asString(raw.name);
-  if (!name) return null;
-  return {
-    name,
-    description: asString(raw.description) ?? '',
-    argumentHint: asString(raw.argumentHint),
-    aliases: asStringArray(raw.aliases),
-  };
-}
-
-function toAgent(raw: unknown): HarnessAgent | null {
-  if (!isRecord(raw)) return null;
-  const name = asString(raw.name);
-  if (!name) return null;
-  return { name, description: asString(raw.description) ?? '' };
-}
-
 function toModel(raw: unknown): HarnessModel | null {
   if (!isRecord(raw)) return null;
   const value = asString(raw.value);
@@ -335,7 +315,9 @@ function toAccount(raw: unknown): HarnessCapabilityAccount | undefined {
  * Exported for its own tests: this is where a future change to the CLI's wire
  * format would first show up, and a fast failing test beats an empty menu in
  * production. A payload that is not an object at all, or that carries no
- * command list, is treated as unrecognised rather than as an empty harness.
+ * command list, is treated as unrecognised rather than as an empty harness:
+ * every `initialize` answer carries one, so its absence says this is not the
+ * answer this reads, though the commands themselves are not kept.
  */
 export function mapInitializeResponse(raw: unknown): HarnessCapabilities {
   if (!isRecord(raw)) {
@@ -345,16 +327,9 @@ export function mapInitializeResponse(raw: unknown): HarnessCapabilities {
     throw new Error('The CLI answered without a command list.');
   }
   return {
-    commands: raw.commands
-      .map(toCommand)
-      .filter((command): command is HarnessCommand => command !== null),
-    agents: Array.isArray(raw.agents)
-      ? raw.agents.map(toAgent).filter((agent): agent is HarnessAgent => agent !== null)
-      : [],
     models: Array.isArray(raw.models)
       ? raw.models.map(toModel).filter((model): model is HarnessModel => model !== null)
       : [],
-    outputStyles: asStringArray(raw.available_output_styles) ?? [],
     account: toAccount(raw.account),
   };
 }

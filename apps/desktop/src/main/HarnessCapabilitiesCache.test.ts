@@ -4,10 +4,7 @@ import type { HarnessCapabilities } from '../shared/types';
 import type { HarnessConfig, HarnessDriver } from './drivers';
 
 const EMPTY: HarnessCapabilities = {
-  commands: [],
-  agents: [],
   models: [],
-  outputStyles: [],
 };
 
 function config(overrides: Partial<HarnessConfig> = {}): HarnessConfig {

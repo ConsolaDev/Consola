@@ -2233,11 +2233,13 @@ never pauses, so without that it read as waiting on the person to its end.
 
 ### Ask the CLI What It Can Do
 
-Slash commands, subagents and models are not Consola's to enumerate. The CLI
-answers an `initialize` control request over stream-json stdio with its own
-`/` menu — commands, agents, models, output styles and the signed-in account —
-before running any turn, so the question costs no tokens and starts no
-conversation (`drivers/claudeCapabilities.ts`).
+A harness's models are not Consola's to enumerate. The CLI answers an
+`initialize` control request over stream-json stdio with its own `/` menu —
+commands, agents, models, output styles and the signed-in account — before
+running any turn, so the question costs no tokens and starts no conversation
+(`drivers/claudeCapabilities.ts`). Consola keeps its models and account
+(`HarnessCapabilities`); no view lists the commands, agents or output styles,
+so none is kept (Codex lists its models, Antigravity runs only `agy models`).
 
 The answer is scoped to the harness's config directory, not the working
 directory: a repo's own `.claude/commands` never appears, so the probe runs
@@ -2249,7 +2251,8 @@ edited harness re-probes with nothing to invalidate.
 
 Parse the response strictly. It is the CLI's own wire format rather than a
 promised contract, so an unrecognised shape must throw: a plausible-looking
-empty result would read as "this harness has no commands".
+empty result would read as "this harness has no models". An answer with no
+command list is such a shape, though its commands are not kept.
 
 The probe is the harness's, not a terminal's, so it serves conversations on
 the machine host too: the New session dialog lists its models for a session
