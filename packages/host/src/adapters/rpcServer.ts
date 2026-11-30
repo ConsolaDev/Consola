@@ -4,6 +4,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  ProjectSearchEntriesError,
   serverProviderDeltas,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   WS_METHODS,
@@ -27,6 +28,7 @@ import type {
   ServerConfig,
   ServerConfigStreamEvent,
 } from '@consola/orchestration/serverWire.ts';
+import { ProviderSetupError } from '@consola/harness-core';
 import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,
@@ -85,6 +87,7 @@ import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
+import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
@@ -113,13 +116,21 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
+ * - `server.refreshProviders`: the session folder's slash commands and skills, which the
+ *   composer's `/` and `$` menus list (CON-262; conversation-client `state/composerCatalog.ts`).
+ *   The host refused it from CON-222 until then. It refreshes the thread's own instance alone
+ *   and scans the session's own folder alone: a folder's probe loads the instance's setting
+ *   sources, so another instance's (on the machine host `harness-<id>` beside a no's
+ *   `nofolder-<id>`) would load what the person's no kept out.
+ * - `projects.searchEntries`: the files and folders of the session's own folder, which the
+ *   composer's `@` menu lists (CON-262; conversation-client `state/composerCatalog.ts`), over t3's
+ *   workspace index (`ThreadServerView.searchEntries`). Any other folder is refused.
  *
- * t3's client called three more, which the host served until no client called them (42.55,
+ * t3's client called two more, which the host served until no client called them (42.55,
  * CON-223, removed it) and refuses like any other since (CON-222):
  * `orchestration.subscribeCommandOutput` (a command row's live output; conversation-client keeps
- * the fold of its frames, `state/commandOutput.ts`, but subscribes to none),
- * `orchestration.subscribeShell` (the thread list's shell) and `server.refreshProviders` (the
- * provider list again, with the session folder's slash commands and skills).
+ * the fold of its frames, `state/commandOutput.ts`, but subscribes to none) and
+ * `orchestration.subscribeShell` (the thread list's shell).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -132,6 +143,8 @@ export const SERVED_METHODS = [
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
   MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
   ATTACHMENT_UPLOAD_WS_METHODS.upload,
+  WS_METHODS.serverRefreshProviders,
+  WS_METHODS.projectsSearchEntries,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -356,7 +369,9 @@ export const GENERIC_SERVER_VERSION = 'unknown';
 /**
  * The host as a t3 environment: one per session, so the session id is its environment id (the
  * id a client checks the config against). It advertises no optional capability but the one every
- * protocol-2 server sends: what it does not serve, t3's UI does not offer.
+ * protocol-2 server sends and `freshContext` (a message sent with `freshContext: true` starts a
+ * new provider session in the same thread, which the composer's `/clear` arms: CON-262): what it
+ * does not serve, a client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
@@ -376,15 +391,14 @@ export const hostEnvironment = (options: {
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
     serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-    capabilities: { repositoryIdentity: false, inlineMessageContext: true },
+    capabilities: { repositoryIdentity: false, inlineMessageContext: true, freshContext: true },
   };
 };
 
 /**
  * Providers without their workspace snapshots, for a client that asks for them on demand (t3's
- * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches). t3's client
- * asked with `server.refreshProviders`, which the host no longer serves (CON-222), so such a client
- * gets none.
+ * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches): such a
+ * client asks for the session folder's with `server.refreshProviders`.
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
@@ -421,6 +435,24 @@ export const withProviderStatusDeltas =
     );
 
 type StreamItem = OrchestrationV2ThreadStreamItem;
+
+/** t3's failure kinds for a workspace search that could not run, by the orchestration's error. */
+const SEARCH_FAILURES = {
+  WorkspaceEntriesReadDirectoryError: 'directory_list_failed',
+  WorkspaceRootNotExistsError: 'workspace_root_not_found',
+  WorkspaceRootCreateFailedError: 'workspace_root_create_failed',
+  WorkspaceRootStatFailedError: 'workspace_root_stat_failed',
+  WorkspaceRootNotDirectoryError: 'workspace_root_not_directory',
+  WorkspaceSearchIndexCreateFailed: 'search_index_create_failed',
+  WorkspaceSearchIndexScanTimedOut: 'search_index_scan_timed_out',
+  WorkspaceSearchIndexSearchFailed: 'search_index_search_failed',
+} as const satisfies Record<WorkspaceEntriesError['_tag'], ProjectSearchEntriesError['failure']>;
+
+/** What `projects.searchEntries` says of a folder that is not the session's. */
+export const SEARCHES_ONLY_ITS_FOLDER = 'This host searches only its session’s folder.';
+
+/** What `server.refreshProviders` says of a folder that is not the session's. */
+export const SCANS_ONLY_ITS_FOLDER = 'This host scans only its session’s folder.';
 
 /** One connection's handlers: the served methods for its session's thread, and the refusals. */
 const layerHandlers = (
@@ -674,6 +706,94 @@ const layerHandlers = (
           ownApp(input, () => runtime.mcpApps.updateModelContext(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: subscribeThread,
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: dispatchCommand,
+        // t3's `ws.ts` handler, for the session's own folder alone: the composer's `@` menu.
+        [WS_METHODS.projectsSearchEntries]: (input) => {
+          const asked = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          if (input.cwd !== server.cwd) {
+            // t3's error has no kind for a folder a host does not serve; its message says so.
+            const refusal = {
+              ...asked,
+              failure: 'workspace_root_not_found' as const,
+              message: SEARCHES_ONLY_ITS_FOLDER,
+            };
+            return Effect.fail(new ProjectSearchEntriesError(refusal));
+          }
+          return server.searchEntries(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectSearchEntriesError({
+                  ...asked,
+                  failure: SEARCH_FAILURES[cause._tag],
+                  cause,
+                }),
+            ),
+          );
+        },
+        // t3's `ws.ts` handler over t3's provider registry, less usage-limit sources, a model
+        // refresh per instance and on-demand machine catalogs. It names no instance but the
+        // thread's own, and a folder snapshot is only ever the session's own folder's: a folder's
+        // probe loads the instance's setting sources, so another instance's (on the machine host,
+        // `harness-<id>` beside a no's `nofolder-<id>`) would load the folder's settings, and run
+        // the commands they name.
+        [WS_METHODS.serverRefreshProviders]: (input) =>
+          Effect.gen(function* () {
+            const registry = server.providers;
+            if (input.instanceId !== undefined && input.instanceId !== server.instanceId) {
+              return yield* new ProviderSetupError({
+                instanceId: input.instanceId,
+                operation: 'refresh',
+                detail: `This session runs on ${server.instanceId}; it refreshes no other instance.`,
+              });
+            }
+            if (input.modelCatalogOnly === true) {
+              yield* registry.refreshModelCatalog;
+              return { providers: [] };
+            }
+            // Usage limits alone, as t3 refreshes them (the host composes no usage-limit sources).
+            if (input.limitsOnly === true) {
+              yield* registry.refreshUsageLimits(input.instanceId);
+              return { providers: [] };
+            }
+            const { instanceId, cwd } = input;
+            if (cwd !== undefined && cwd !== server.cwd) {
+              return yield* new ProviderSetupError({
+                instanceId: instanceId ?? server.instanceId,
+                operation: 'refresh',
+                detail: SCANS_ONLY_ITS_FOLDER,
+              });
+            }
+            if (input.refreshModels === true) {
+              yield* registry.invalidateModelCaches({ instanceId, cwd, fresh: input.fresh });
+            }
+            const providers = yield* instanceId !== undefined && cwd !== undefined
+              ? registry.refreshWorkspaceSnapshot({ instanceId, cwd, fresh: input.fresh === true })
+              : input.reloadSecrets === true
+                ? registry.reloadSecretsAndRefresh(instanceId)
+                : instanceId !== undefined
+                  ? registry.refreshInstance(instanceId)
+                  : registry.refresh();
+            if (input.omitProviders === true && (instanceId === undefined || cwd === undefined)) {
+              return { providers: [] };
+            }
+            if (input.workspaceSnapshotsOnDemand !== true) return { providers };
+            if (instanceId === undefined || cwd === undefined) {
+              return { providers: withoutWorkspaceSnapshots(providers) };
+            }
+            // Callers read only the folder's snapshot; the config stream carries the rest.
+            return {
+              providers: providers
+                .filter((provider) => provider.instanceId === instanceId)
+                .map((provider) => ({
+                  ...provider,
+                  models: [],
+                  slashCommands: [],
+                  skills: [],
+                  workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
+                    (snapshot) => snapshot.cwd === cwd,
+                  ),
+                })),
+            };
+          }),
         // An attachment's chunks, for the session's own thread alone.
         [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
           chunk.threadId === threadId

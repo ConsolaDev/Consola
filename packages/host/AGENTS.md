@@ -640,10 +640,11 @@ port does not close an idle chat.
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there and who calls it: what `@consola/conversation-client` calls, and
-  nothing else. t3's client also called `orchestration.subscribeCommandOutput`,
-  `orchestration.subscribeShell` and `server.refreshProviders`, which the host
-  served until no client called them (42.55, CON-223, removed it) and refuses
-  like any other method since (CON-222). The list:
+  nothing else. t3's client also called `orchestration.subscribeCommandOutput`
+  and `orchestration.subscribeShell`, which the host served until no client
+  called them (42.55, CON-223, removed it) and refuses like any other method
+  since (CON-222). It refused `server.refreshProviders` from CON-222 too, until
+  the composer's menus came back (CON-262, below). The list:
   `orchestration.subscribeThread` and `orchestration.dispatchCommand` (the
   thread), `subscribeServerConfig`
   (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
@@ -657,7 +658,22 @@ port does not close an idle chat.
   orchestration is asked), and `orchestration.getTurnItem` (one of the
   session's thread's items read whole, `ThreadHandle.turnItem`: the frame
   reads the result an app's tool returned, which the projection leaves out;
-  another thread is t3's typed not-found error). Whether a tool that writes may run is the person's,
+  another thread is t3's typed not-found error), and the two the composer's
+  menus read (CON-262): `server.refreshProviders` (the slash commands and
+  skills of the session's folder, which the `/` and `$` menus list: for the
+  thread's own instance alone, `ThreadServerView.instanceId`, and the session's
+  own folder alone, with or without an instance named, `ProviderSetupError`
+  otherwise; a folder's probe loads the instance's setting sources, which can
+  run what the folder's settings name, such as Claude's `apiKeyHelper`, so
+  another instance's probe of it, on the machine host `harness-<id>` beside a
+  no's `nofolder-<id>`, would load what the no kept out, and the no's own
+  instance lists no project command or skill) and `projects.searchEntries`
+  (the files and folders of the session's own folder, which the `@` menu
+  lists, over t3's workspace index, `WorkspaceEntries`, which the composition
+  composes, `ThreadServerView.searchEntries`; any other folder is t3's
+  `ProjectSearchEntriesError`, saying `This host searches only its session’s
+  folder.`). Nothing else of t3's `projects.*` is served: no content search,
+  listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
   what an app may reach. Consola's own, beside t3's group, is
   `attachments.upload` ("Attachments", below). Each of t3's follows its
@@ -684,9 +700,12 @@ port does not close an idle chat.
   is its own subscription, and a command runs once whoever sends it (Review
   Focus 4).
 - **The environment is the session.** The config's environment id is the
-  session id, it advertises no optional capability (what the host does not
-  serve, a client does not offer), and its auth descriptor is its access's (the
-  session host's says a bearer pass lets a client in).
+  session id, it advertises no optional capability but `freshContext` (a
+  message sent with `freshContext: true` starts a new provider session in the
+  same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
+  carries it to the orchestration as it is): what the host does not serve, a
+  client does not offer. Its auth descriptor is its access's (the session
+  host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
   backend (t3's `connection/resolver.ts` → `authorizeBearer`): it reads the

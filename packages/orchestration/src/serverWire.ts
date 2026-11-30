@@ -1,7 +1,8 @@
 /**
  * t3's server wire beyond the thread, which a host serves its clients with: the RPC group t3's
  * client speaks to a server (`WsRpcGroup`, every method of t3's server, the thread's among them)
- * and its method names, the server config and its stream events, the environment and auth
+ * and its method names, the server config and its stream events, a workspace search's refusal
+ * (`ProjectSearchEntriesError`, which `projects.searchEntries` fails with), the environment and auth
  * descriptors, the HTTP routes' contract (`EnvironmentHttpApi`, which a host's tests call its
  * routes through) and the socket ticket's answer, the client capabilities a socket's URL carries,
  * and the terminal's refusal a host without terminals answers with. The thread's own wire is
@@ -18,6 +19,7 @@ export {
   EnvironmentHttpApi,
   ExecutionEnvironmentDescriptor,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  ProjectSearchEntriesError,
   ServerAuthDescriptor,
   ServerConfig,
   ServerConfigStreamEvent,

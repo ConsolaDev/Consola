@@ -8,6 +8,7 @@ import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+  ProviderInstanceId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -36,6 +37,7 @@ import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestra
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
+import * as WorkspaceEntries from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import {
   claimsHostId,
   decideCommand,
@@ -308,6 +310,17 @@ export type ThreadServerView = {
   readonly settingsChanges: ServerSettings.ServerSettingsService['Service']['subscribeChanges'];
   /** The session's folder: the thread's project, where its turns run. */
   readonly cwd: string;
+  /**
+   * The thread's own provider instance, the one it opened on: no command moves the thread off it
+   * (`InstanceRefused`), and `server.refreshProviders` refreshes no other. On the machine host a
+   * folder answered no runs on `nofolder-<id>`, whose probe of the folder loads nothing of it.
+   */
+  readonly instanceId: ProviderInstanceId;
+  /**
+   * t3's workspace file search (`WorkspaceEntries.search`, over the fff index), which
+   * `projects.searchEntries` answers for the session's own folder alone.
+   */
+  readonly searchEntries: WorkspaceEntries.WorkspaceEntries['Service']['search'];
   /** t3's config paths a server config names: keybindings (not served) and logs. */
   readonly keybindingsConfigPath: string;
   readonly logsDir: string;
@@ -813,6 +826,8 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       settings: settings.getSettings,
       settingsChanges: settings.subscribeChanges,
       cwd: spec.cwd,
+      instanceId: modelSelection.instanceId,
+      searchEntries: Context.get(context, WorkspaceEntries.WorkspaceEntries).search,
       keybindingsConfigPath: config.keybindingsConfigPath,
       logsDir: config.logsDir,
     },

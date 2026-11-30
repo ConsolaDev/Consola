@@ -15,7 +15,13 @@ import {
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import {
+  CommandId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
+  ThreadId,
+} from '@consola/conversation';
+import { WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import { readMachineRefusal } from '@consola/runner-protocol';
 import type {
   ModelSelection,
@@ -594,6 +600,20 @@ describe('the machine host', () => {
         'This session runs on nofolder-personal and stays there: message.dispatch may not move it to harness-personal. Start a new session to use another harness.',
         'This session runs on nofolder-personal and stays there: thread.model-selection.set may not move it to harness-personal. Start a new session to use another harness.',
       ]);
+      // Nor may it have the folder scanned for the composer's `/` and `$` menus on that instance
+      // (`server.refreshProviders`): the probe loads its instance's setting sources, so the
+      // folder's commands and skills, and what its settings run, would reach the no's session.
+      const scanned = await withSession(socketPath, sessionId, (client) =>
+        client.client[WS_METHODS.serverRefreshProviders]({
+          instanceId: ProviderInstanceId.make('harness-personal'),
+          cwd: replay.cwd,
+          workspaceSnapshotsOnDemand: true,
+        }).pipe(Effect.flip),
+      );
+      expect(scanned).toMatchObject({
+        _tag: 'ProviderSetupError',
+        detail: 'This session runs on nofolder-personal; it refreshes no other instance.',
+      });
       const projection = await converse(socketPath, spec, replay.text, modelSelection);
       expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
       expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
