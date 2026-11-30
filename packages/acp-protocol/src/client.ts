@@ -1,33 +1,33 @@
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as ErrorReporter from "effect/ErrorReporter";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as Predicate from "effect/Predicate";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as RpcClient from "effect/rpc/RpcClient";
-import * as RpcMessage from "effect/rpc/RpcMessage";
-import * as RpcServer from "effect/rpc/RpcServer";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as ErrorReporter from 'effect/ErrorReporter';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as Predicate from 'effect/Predicate';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
+import * as RpcClient from 'effect/rpc/RpcClient';
+import * as RpcMessage from 'effect/rpc/RpcMessage';
+import * as RpcServer from 'effect/rpc/RpcServer';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as AcpError from "./errors.ts";
-import * as AcpProtocol from "./protocol.ts";
-import * as AcpRpcs from "./rpc.ts";
-import * as AcpSchema from "./compat.ts";
-import * as AcpSchemaV1 from "./_generated/schema-v1.gen.ts";
-import * as AcpSchemaV2 from "./_generated/schema.gen.ts";
-import { AGENT_METHODS, CLIENT_METHODS } from "./_generated/meta.gen.ts";
+import * as AcpError from './errors.ts';
+import * as AcpProtocol from './protocol.ts';
+import * as AcpRpcs from './rpc.ts';
+import type * as AcpSchema from './compat.ts';
+import * as AcpSchemaV1 from './_generated/schema-v1.gen.ts';
+import * as AcpSchemaV2 from './_generated/schema.gen.ts';
+import { AGENT_METHODS, CLIENT_METHODS } from './_generated/meta.gen.ts';
 import {
   callRpc,
   decodeExtNotificationRegistration,
   decodeExtRequestRegistration,
   isolateNotificationHandler,
   runHandler,
-} from "./_internal/shared.ts";
-import { makeChildStdio, makeTerminationError } from "./_internal/stdio.ts";
+} from './_internal/shared.ts';
+import { makeChildStdio, makeTerminationError } from './_internal/stdio.ts';
 
 const decodeElicitationRequest = Schema.decodeUnknownEffect(
   Schema.Union([AcpSchemaV2.CreateElicitationRequest, AcpSchemaV1.CreateElicitationRequest]),
@@ -35,7 +35,7 @@ const decodeElicitationRequest = Schema.decodeUnknownEffect(
 // ACP session notices postdate the pinned v1.21 and v2 alpha.3 schemas, so they arrive as unknown updates.
 const decodeNoticeUpdate = Schema.decodeUnknownOption(
   Schema.Struct({
-    sessionUpdate: Schema.Literal("notice"),
+    sessionUpdate: Schema.Literal('notice'),
     severity: Schema.String,
     title: Schema.NonEmptyString,
     description: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -47,14 +47,14 @@ export interface AcpClientOptions {
   readonly logIncoming?: boolean;
   readonly logOutgoing?: boolean;
   readonly logger?: (event: AcpProtocol.AcpProtocolLogEvent) => Effect.Effect<void, never>;
-  readonly onIncomingRequest?: AcpProtocol.AcpPatchedProtocolOptions["onIncomingRequest"];
-  readonly onTermination?: AcpProtocol.AcpPatchedProtocolOptions["onTermination"];
-  readonly onOutgoingResponseFailure?: AcpProtocol.AcpPatchedProtocolOptions["onOutgoingResponseFailure"];
-  readonly onOutgoingResponse?: AcpProtocol.AcpPatchedProtocolOptions["onOutgoingResponse"];
-  readonly onUndecodableNotification?: AcpProtocol.AcpPatchedProtocolOptions["onUndecodableNotification"];
+  readonly onIncomingRequest?: AcpProtocol.AcpPatchedProtocolOptions['onIncomingRequest'];
+  readonly onTermination?: AcpProtocol.AcpPatchedProtocolOptions['onTermination'];
+  readonly onOutgoingResponseFailure?: AcpProtocol.AcpPatchedProtocolOptions['onOutgoingResponseFailure'];
+  readonly onOutgoingResponse?: AcpProtocol.AcpPatchedProtocolOptions['onOutgoingResponse'];
+  readonly onUndecodableNotification?: AcpProtocol.AcpPatchedProtocolOptions['onUndecodableNotification'];
   readonly transformStdout?: (
-    stdout: ChildProcessSpawner.ChildProcessHandle["stdout"],
-  ) => AcpProtocol.AcpStdio["stdin"];
+    stdout: ChildProcessSpawner.ChildProcessHandle['stdout'],
+  ) => AcpProtocol.AcpStdio['stdin'];
   readonly transformSessionUpdate?: (
     notification: AcpSchema.SessionNotification,
   ) => AcpSchema.SessionNotification;
@@ -231,7 +231,7 @@ export class AcpClient extends Context.Service<
       handler: (payload: A) => Effect.Effect<void, AcpError.AcpError>,
     ) => Effect.Effect<void>;
   }
->()("@consola/acp-protocol/client/AcpClient") {}
+>()('@consola/acp-protocol/client/AcpClient') {}
 
 interface AcpCoreRequestHandlers {
   requestPermission?: AcpRequestHandler<
@@ -282,35 +282,35 @@ interface AcpNotificationHandlers {
 
 interface BufferedNotificationHandler<A> {
   readonly handlers: Array<(notification: A) => Effect.Effect<void, AcpError.AcpError>>;
-  readonly pending: Array<A>;
+  readonly pending: A[];
 }
 
 function normalizeContentBlock(content: AcpSchemaV2.ContentBlock): AcpSchema.ContentBlock {
   switch (content.type) {
-    case "text":
-    case "image":
-    case "audio":
-    case "resource_link":
-    case "resource":
+    case 'text':
+    case 'image':
+    case 'audio':
+    case 'resource_link':
+    case 'resource':
       return content as AcpSchema.ContentBlock;
     default:
-      return { type: "_t3_unknown", originalType: content.type, raw: content };
+      return { type: '_t3_unknown', originalType: content.type, raw: content };
   }
 }
 
 function normalizeToolCallContent(content: AcpSchemaV2.ToolCallContent): AcpSchema.ToolCallContent {
-  if (content.type === "content") {
-    const known = content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: "content" }>;
+  if (content.type === 'content') {
+    const known = content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: 'content' }>;
     return { ...known, content: normalizeContentBlock(known.content) };
   }
-  if (content.type === "terminal") {
-    return content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: "terminal" }>;
+  if (content.type === 'terminal') {
+    return content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: 'terminal' }>;
   }
-  if (content.type !== "diff") {
-    return { type: "_t3_unknown", originalType: content.type, raw: content };
+  if (content.type !== 'diff') {
+    return { type: '_t3_unknown', originalType: content.type, raw: content };
   }
 
-  return content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: "diff" }>;
+  return content as Extract<AcpSchemaV2.ToolCallContent, { readonly type: 'diff' }>;
 }
 
 function normalizeToolCallUpdate(update: AcpSchemaV2.ToolCallUpdate): AcpSchema.ToolCallUpdate {
@@ -335,10 +335,10 @@ function normalizeToolCallUpdate(update: AcpSchemaV2.ToolCallUpdate): AcpSchema.
 function normalizeConfigOption(
   option: AcpSchemaV2.SessionConfigOption,
 ): AcpSchema.SessionConfigOption | undefined {
-  if (option.type === "boolean") {
-    const known = option as Extract<AcpSchemaV2.SessionConfigOption, { readonly type: "boolean" }>;
+  if (option.type === 'boolean') {
+    const known = option as Extract<AcpSchemaV2.SessionConfigOption, { readonly type: 'boolean' }>;
     return {
-      type: "boolean",
+      type: 'boolean',
       id: known.configId,
       name: known.name,
       currentValue: known.currentValue,
@@ -347,10 +347,10 @@ function normalizeConfigOption(
       ...(known._meta === undefined ? {} : { _meta: known._meta }),
     };
   }
-  if (option.type === "select") {
-    const known = option as Extract<AcpSchemaV2.SessionConfigOption, { readonly type: "select" }>;
+  if (option.type === 'select') {
+    const known = option as Extract<AcpSchemaV2.SessionConfigOption, { readonly type: 'select' }>;
     return {
-      type: "select",
+      type: 'select',
       id: known.configId,
       name: known.name,
       currentValue: known.currentValue,
@@ -364,8 +364,8 @@ function normalizeConfigOption(
 }
 
 function normalizeConfigOptions(
-  options: ReadonlyArray<AcpSchemaV2.SessionConfigOption> | undefined,
-): ReadonlyArray<AcpSchema.SessionConfigOption> | undefined {
+  options: readonly AcpSchemaV2.SessionConfigOption[] | undefined,
+): readonly AcpSchema.SessionConfigOption[] | undefined {
   return options?.flatMap((option) => {
     const normalized = normalizeConfigOption(option);
     return normalized === undefined ? [] : [normalized];
@@ -382,27 +382,27 @@ function normalizeSessionUpdate(
   };
 
   switch (update.sessionUpdate) {
-    case "user_message_chunk":
-    case "agent_message_chunk":
-    case "agent_thought_chunk": {
+    case 'user_message_chunk':
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
         {
           readonly sessionUpdate:
-            | "user_message_chunk"
-            | "agent_message_chunk"
-            | "agent_thought_chunk";
+            | 'user_message_chunk'
+            | 'agent_message_chunk'
+            | 'agent_thought_chunk';
         }
       >;
       const content = normalizeContentBlock(known.content);
       return { ...base, update: { ...known, content } };
     }
-    case "user_message":
-    case "agent_message":
-    case "agent_thought": {
+    case 'user_message':
+    case 'agent_message':
+    case 'agent_thought': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
-        { readonly sessionUpdate: "user_message" | "agent_message" | "agent_thought" }
+        { readonly sessionUpdate: 'user_message' | 'agent_message' | 'agent_thought' }
       >;
       const content = known.content;
       return {
@@ -412,50 +412,45 @@ function normalizeSessionUpdate(
           ...(content === undefined
             ? {}
             : {
-                content:
-                  content === null
-                    ? null
-                    : (content as ReadonlyArray<AcpSchemaV2.ContentBlock>).map(
-                        normalizeContentBlock,
-                      ),
+                content: content === null ? null : content.map(normalizeContentBlock),
               }),
         },
       } as AcpSchema.SessionNotification;
     }
-    case "tool_call_update": {
+    case 'tool_call_update': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
-        { readonly sessionUpdate: "tool_call_update" }
+        { readonly sessionUpdate: 'tool_call_update' }
       >;
       return {
         ...base,
-        update: { sessionUpdate: "tool_call_update", ...normalizeToolCallUpdate(known) },
+        update: { sessionUpdate: 'tool_call_update', ...normalizeToolCallUpdate(known) },
       };
     }
-    case "tool_call_content_chunk": {
+    case 'tool_call_content_chunk': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
-        { readonly sessionUpdate: "tool_call_content_chunk" }
+        { readonly sessionUpdate: 'tool_call_content_chunk' }
       >;
       return {
         ...base,
         update: {
-          sessionUpdate: "tool_call_content_chunk",
+          sessionUpdate: 'tool_call_content_chunk',
           toolCallId: known.toolCallId,
           content: normalizeToolCallContent(known.content),
           ...(known._meta === undefined ? {} : { _meta: known._meta }),
         },
       };
     }
-    case "config_option_update": {
+    case 'config_option_update': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
-        { readonly sessionUpdate: "config_option_update" }
+        { readonly sessionUpdate: 'config_option_update' }
       >;
       return {
         ...base,
         update: {
-          sessionUpdate: "config_option_update",
+          sessionUpdate: 'config_option_update',
           configOptions: known.configOptions.flatMap((option) => {
             const normalized = normalizeConfigOption(option);
             return normalized === undefined ? [] : [normalized];
@@ -464,20 +459,20 @@ function normalizeSessionUpdate(
         },
       };
     }
-    case "state_update":
-    case "terminal_update":
-    case "terminal_output_chunk":
-    case "plan_update":
-    case "plan_removed":
-    case "session_info_update":
-    case "usage_update":
-    case "compaction_update":
-    case "compaction_summary_chunk":
+    case 'state_update':
+    case 'terminal_update':
+    case 'terminal_output_chunk':
+    case 'plan_update':
+    case 'plan_removed':
+    case 'session_info_update':
+    case 'usage_update':
+    case 'compaction_update':
+    case 'compaction_summary_chunk':
       return { ...base, update } as AcpSchema.SessionNotification;
-    case "available_commands_update": {
+    case 'available_commands_update': {
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
-        { readonly sessionUpdate: "available_commands_update" }
+        { readonly sessionUpdate: 'available_commands_update' }
       >;
       return {
         ...base,
@@ -485,11 +480,11 @@ function normalizeSessionUpdate(
           ...known,
           availableCommands: known.availableCommands.map((command) => ({
             ...command,
-            ...(command.input?.type === "text"
+            ...(command.input?.type === 'text'
               ? {
                   input: command.input as Extract<
                     AcpSchemaV2.AvailableCommandInput,
-                    { readonly type: "text" }
+                    { readonly type: 'text' }
                   >,
                 }
               : { input: null }),
@@ -503,7 +498,7 @@ function normalizeSessionUpdate(
       return {
         ...base,
         update: {
-          sessionUpdate: "_t3_unknown",
+          sessionUpdate: '_t3_unknown',
           originalSessionUpdate: update.sessionUpdate,
           raw: update,
         },
@@ -516,15 +511,15 @@ function normalizeV1SessionUpdate(
   notification: AcpSchemaV1.SessionNotification,
 ): AcpSchema.SessionNotification {
   // v1 passes unknown updates through raw, so a malformed notice must not reach consumers as one.
-  if ((notification.update.sessionUpdate as string) === "notice") {
+  if ((notification.update.sessionUpdate as string) === 'notice') {
     const notice = decodeNoticeUpdate(notification.update);
     return {
       ...notification,
       update: Option.isSome(notice)
         ? notice.value
         : {
-            sessionUpdate: "_t3_unknown",
-            originalSessionUpdate: "notice",
+            sessionUpdate: '_t3_unknown',
+            originalSessionUpdate: 'notice',
             raw: notification.update,
           },
     };
@@ -532,13 +527,13 @@ function normalizeV1SessionUpdate(
   const update = notification.update;
   // v1 defines a null tool name as unchanged; v2 consumers read null as a clear.
   if (
-    (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
+    (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') &&
     update.name === null
   ) {
     const { name: _name, ...rest } = update;
-    return { ...notification, update: rest } as unknown as AcpSchema.SessionNotification;
+    return { ...notification, update: rest };
   }
-  if (notification.update.sessionUpdate !== "available_commands_update") {
+  if (notification.update.sessionUpdate !== 'available_commands_update') {
     return notification as unknown as AcpSchema.SessionNotification;
   }
   return {
@@ -549,7 +544,7 @@ function normalizeV1SessionUpdate(
         const { input, ...rest } = command;
         return {
           ...rest,
-          ...(input == null ? {} : { input: { type: "text" as const, hint: input.hint } }),
+          ...(input == null ? {} : { input: { type: 'text' as const, hint: input.hint } }),
         };
       }),
     },
@@ -557,9 +552,9 @@ function normalizeV1SessionUpdate(
 }
 
 function toV2McpServer(server: AcpSchema.McpServer): AcpSchemaV2.McpServer {
-  if ("type" in server) return server;
+  if ('type' in server) return server;
   return {
-    type: "stdio",
+    type: 'stdio',
     name: server.name,
     command: server.command,
     ...(server.args === undefined ? {} : { args: server.args }),
@@ -631,7 +626,7 @@ function normalizeInitializeResponse(
       : {
           authMethods: response.authMethods
             .map((method) => {
-              const record = method as AcpSchemaV2.AuthMethod;
+              const record = method;
               const base = {
                 id: record.methodId,
                 name: record.name,
@@ -639,44 +634,44 @@ function normalizeInitializeResponse(
                 ...(record._meta === undefined ? {} : { _meta: record._meta }),
               };
               if (
-                record.type === "env_var" &&
+                record.type === 'env_var' &&
                 Array.isArray(record.vars) &&
                 record.vars.every(
                   (variable) =>
-                    typeof variable === "object" &&
+                    typeof variable === 'object' &&
                     variable !== null &&
-                    typeof (variable as { readonly name?: unknown }).name === "string",
+                    typeof (variable as { readonly name?: unknown }).name === 'string',
                 )
               ) {
                 return {
                   ...base,
-                  type: "env_var" as const,
+                  type: 'env_var' as const,
                   vars: record.vars.map((variable) => {
                     const value = variable as { readonly name: string; readonly label?: unknown };
                     return {
                       name: value.name,
-                      ...(typeof value.label === "string" ? { label: value.label } : {}),
+                      ...(typeof value.label === 'string' ? { label: value.label } : {}),
                     };
                   }),
-                  ...(typeof record.link === "string" ? { link: record.link } : {}),
+                  ...(typeof record.link === 'string' ? { link: record.link } : {}),
                 };
               }
-              if (record.type === "agent") return { ...base, type: "agent" as const };
-              if (record.type !== "terminal") return undefined;
+              if (record.type === 'agent') return { ...base, type: 'agent' as const };
+              if (record.type !== 'terminal') return undefined;
               return {
                 ...base,
-                type: "terminal" as const,
+                type: 'terminal' as const,
                 ...(Array.isArray(record.args)
                   ? {
                       args: record.args.filter(
-                        (argument): argument is string => typeof argument === "string",
+                        (argument): argument is string => typeof argument === 'string',
                       ),
                     }
                   : {}),
                 ...(Array.isArray(record.env)
                   ? {
                       env: Object.fromEntries(
-                        (record.env as ReadonlyArray<AcpSchemaV2.EnvVariable>).map((variable) => [
+                        (record.env as readonly AcpSchemaV2.EnvVariable[]).map((variable) => [
                           variable.name,
                           variable.value,
                         ]),
@@ -697,7 +692,7 @@ function toV2InitializeRequest(
   const capabilities = request.clientCapabilities;
   return {
     protocolVersion: 2,
-    info: request.clientInfo ?? { name: "consola", version: "unknown" },
+    info: request.clientInfo ?? { name: 'consola', version: 'unknown' },
     capabilities: {
       ...(capabilities?.auth?.terminal === true ? { auth: { terminal: {} } } : {}),
       ...(capabilities?.elicitation == null ? {} : { elicitation: capabilities.elicitation }),
@@ -714,13 +709,13 @@ function toNegotiatingInitializeRequest(
     ...toV2InitializeRequest(request),
     clientCapabilities: request.clientCapabilities ?? {},
     ...(request.clientInfo === undefined ? {} : { clientInfo: request.clientInfo }),
-  } as unknown as AcpSchemaV1.InitializeRequest | AcpSchemaV2.InitializeRequest;
+  };
 }
 
 function isV2InitializeResponse(
   response: AcpSchemaV1.InitializeResponse | AcpSchemaV2.InitializeResponse,
 ): response is AcpSchemaV2.InitializeResponse {
-  return "info" in response;
+  return 'info' in response;
 }
 
 function normalizeV2SessionSetupResponse(
@@ -731,7 +726,7 @@ function normalizeV2SessionSetupResponse(
 ) {
   const configOptions = normalizeConfigOptions(response.configOptions);
   return {
-    ...("sessionId" in response ? { sessionId: response.sessionId } : {}),
+    ...('sessionId' in response ? { sessionId: response.sessionId } : {}),
     ...(configOptions === undefined ? {} : { configOptions }),
     ...(response._meta === undefined ? {} : { _meta: response._meta }),
   };
@@ -743,17 +738,17 @@ function normalizePermissionRequest(
 ): AcpSchema.RequestPermissionRequest {
   const subject = request.subject;
   const toolCall =
-    subject?.type === "tool_call" && "toolCall" in subject
+    subject?.type === 'tool_call' && 'toolCall' in subject
       ? normalizeToolCallUpdate(subject.toolCall as AcpSchemaV2.ToolCallUpdate)
       : {
           toolCallId:
-            subject?.type === "command" &&
-            "toolCallId" in subject &&
-            typeof subject.toolCallId === "string"
+            subject?.type === 'command' &&
+            'toolCallId' in subject &&
+            typeof subject.toolCallId === 'string'
               ? subject.toolCallId
               : context.requestId,
           title: request.title,
-          kind: subject?.type === "command" ? ("execute" as const) : ("other" as const),
+          kind: subject?.type === 'command' ? ('execute' as const) : ('other' as const),
         };
   return {
     sessionId: request.sessionId,
@@ -767,11 +762,11 @@ function normalizePermissionRequest(
 }
 const decodeMessageMcpNotification = Schema.decodeUnknownEffect(AcpSchemaV2.MessageMcpNotification);
 
-export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* (
+export const make = Effect.fn('@consola/acp-protocol/AcpClient.make')(function* (
   stdio: AcpProtocol.AcpStdio,
   options: AcpClientOptions = {},
   terminationError?: Effect.Effect<AcpError.AcpError>,
-): Effect.fn.Return<AcpClient["Service"], never, Scope.Scope> {
+): Effect.fn.Return<AcpClient['Service'], never, Scope.Scope> {
   const coreHandlers: AcpCoreRequestHandlers = {};
   const notificationHandlers: AcpNotificationHandlers = {
     sessionUpdate: { handlers: [], pending: [] },
@@ -798,7 +793,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
     | undefined;
   let negotiatedProtocolGeneration: 1 | 2 | undefined;
   let sessionDeleteSupported = false;
-  let advertisedClientCapabilities: AcpSchema.InitializeRequest["clientCapabilities"] | undefined;
+  let advertisedClientCapabilities: AcpSchema.InitializeRequest['clientCapabilities'] | undefined;
 
   const runNotificationHandlers = <A>(
     registration: BufferedNotificationHandler<A>,
@@ -827,21 +822,18 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
 
   const dispatchNotification = (notification: AcpProtocol.AcpIncomingNotification) => {
     switch (notification._tag) {
-      case "SessionUpdate": {
+      case 'SessionUpdate': {
         const normalized = notification.params as AcpSchema.SessionNotification;
         const state = normalized.update;
         const completePrompt =
-          state.sessionUpdate === "state_update" && state.state === "idle"
+          state.sessionUpdate === 'state_update' && state.state === 'idle'
             ? Effect.suspend(() => {
-                const idle = state as Extract<
-                  AcpSchema.SessionUpdate,
-                  { readonly sessionUpdate: "state_update"; readonly state: "idle" }
-                >;
+                const idle = state;
                 const completion = promptCompletions.get(normalized.sessionId);
                 if (completion === undefined) return Effect.void;
                 promptCompletions.delete(normalized.sessionId);
                 return Deferred.succeed(completion, {
-                  stopReason: idle.stopReason ?? "end_turn",
+                  stopReason: idle.stopReason ?? 'end_turn',
                   ...(idle.usage === undefined ? {} : { usage: idle.usage }),
                   ...(idle.error === undefined ? {} : { error: idle.error }),
                   ...(idle._meta === undefined ? {} : { _meta: idle._meta }),
@@ -857,7 +849,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
           { discard: true },
         );
       }
-      case "ElicitationComplete": {
+      case 'ElicitationComplete': {
         if (notificationHandlers.elicitationComplete.handlers.length === 0) {
           notificationHandlers.elicitationComplete.pending.push(notification.params);
           return Effect.void;
@@ -867,7 +859,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
           notification.params,
         );
       }
-      case "ExtNotification": {
+      case 'ExtNotification': {
         const handler = extNotificationHandlers.get(notification.method);
         if (handler) {
           return handler(notification.params);
@@ -894,7 +886,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
   };
 
   const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
-    stdio: stdio,
+    stdio,
     ...(terminationError ? { terminationError } : {}),
     serverRequestMethods: new Set(AcpRpcs.CompatClientRpcs.requests.keys()),
     ...(options.logIncoming !== undefined ? { logIncoming: options.logIncoming } : {}),
@@ -948,7 +940,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
       [CLIENT_METHODS.session_request_permission]: (payload, { requestId }) =>
         runHandler(
           coreHandlers.requestPermission,
-          "toolCall" in payload
+          'toolCall' in payload
             ? (payload as AcpSchema.RequestPermissionRequest)
             : normalizePermissionRequest(
                 payload,
@@ -992,7 +984,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
           Effect.filterOrFail(
             (request) =>
               advertisedClientCapabilities === undefined ||
-              (request.mode !== "form" && request.mode !== "url") ||
+              (request.mode !== 'form' && request.mode !== 'url') ||
               advertisedClientCapabilities.elicitation?.[request.mode] != null,
             (request) =>
               AcpError.AcpRequestError.invalidParams(
@@ -1115,9 +1107,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
               // with the v1 agentInfo/agentCapabilities response shape.
               const isV2 = isV2InitializeResponse(response);
               negotiatedProtocolGeneration = isV2 ? 2 : 1;
-              const normalized = isV2
-                ? normalizeInitializeResponse(response)
-                : (response as AcpSchema.InitializeResponse);
+              const normalized = isV2 ? normalizeInitializeResponse(response) : response;
               sessionDeleteSupported =
                 normalized.agentCapabilities?.sessionCapabilities?.delete != null;
               return normalized;
@@ -1163,7 +1153,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
             ).pipe(Effect.map((response) => response as AcpSchema.LoadSessionResponse))
           : callRpc(
               AGENT_METHODS.session_resume,
-              rpc[AGENT_METHODS.session_resume](toV2ResumeRequest(payload, { type: "start" })),
+              rpc[AGENT_METHODS.session_resume](toV2ResumeRequest(payload, { type: 'start' })),
             ).pipe(
               Effect.map(
                 (response) =>
@@ -1174,7 +1164,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
             ),
       listSessions: (payload) =>
         callRpc(AGENT_METHODS.session_list, rpc[AGENT_METHODS.session_list](payload)).pipe(
-          Effect.map((response) => response as AcpSchema.ListSessionsResponse),
+          Effect.map((response) => response),
         ),
       forkSession: (payload) =>
         negotiatedProtocolGeneration === 1
@@ -1214,7 +1204,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
             ),
       closeSession: (payload) =>
         callRpc(AGENT_METHODS.session_close, rpc[AGENT_METHODS.session_close](payload)).pipe(
-          Effect.map((response) => response as AcpSchema.CloseSessionResponse),
+          Effect.map((response) => response),
         ),
       deleteSession: (payload) =>
         Effect.suspend(() =>
@@ -1256,15 +1246,13 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
         negotiatedProtocolGeneration === 1
           ? callRpc(
               AGENT_METHODS.session_set_config_option,
-              rpc[AGENT_METHODS.session_set_config_option](
-                payload as AcpSchemaV1.SetSessionConfigOptionRequest,
-              ),
+              rpc[AGENT_METHODS.session_set_config_option](payload),
             ).pipe(Effect.map((response) => response as AcpSchema.SetSessionConfigOptionResponse))
           : callRpc(
               AGENT_METHODS.session_set_config_option,
               rpc[AGENT_METHODS.session_set_config_option]({
                 ...payload,
-                type: "type" in payload && payload.type === "boolean" ? "boolean" : "id",
+                type: 'type' in payload && payload.type === 'boolean' ? 'boolean' : 'id',
               }),
             ).pipe(
               Effect.map((response) => ({
@@ -1308,34 +1296,34 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
             }),
       cancel: (payload) => transport.notify(AGENT_METHODS.session_cancel, payload),
     },
-    handleRequestPermission: Effect.fn("AcpClient.handleRequestPermission")(function (handler) {
+    handleRequestPermission: Effect.fn('AcpClient.handleRequestPermission')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.requestPermission = handler;
         return Effect.void;
       });
     }),
-    handleElicitation: Effect.fn("AcpClient.handleElicitation")(function (handler) {
+    handleElicitation: Effect.fn('AcpClient.handleElicitation')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.elicitation = handler;
         return Effect.void;
       });
     }),
-    handleMcpConnect: Effect.fn("AcpClient.handleMcpConnect")(function (handler) {
+    handleMcpConnect: Effect.fn('AcpClient.handleMcpConnect')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpConnect = handler;
       });
     }),
-    handleMcpMessage: Effect.fn("AcpClient.handleMcpMessage")(function (handler) {
+    handleMcpMessage: Effect.fn('AcpClient.handleMcpMessage')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpMessage = handler;
       });
     }),
-    handleMcpDisconnect: Effect.fn("AcpClient.handleMcpDisconnect")(function (handler) {
+    handleMcpDisconnect: Effect.fn('AcpClient.handleMcpDisconnect')((handler) => {
       return Effect.sync(() => {
         coreHandlers.mcpDisconnect = handler;
       });
     }),
-    handleMcpNotification: Effect.fn("AcpClient.handleMcpNotification")(function (handler) {
+    handleMcpNotification: Effect.fn('AcpClient.handleMcpNotification')((handler) => {
       return Effect.sync(() => {
         extNotificationHandlers.set(CLIENT_METHODS.mcp_message, (params) =>
           decodeMessageMcpNotification(params).pipe(
@@ -1345,75 +1333,73 @@ export const make = Effect.fn("@consola/acp-protocol/AcpClient.make")(function* 
         );
       });
     }),
-    handleReadTextFile: Effect.fn("AcpClient.handleReadTextFile")(function (handler) {
+    handleReadTextFile: Effect.fn('AcpClient.handleReadTextFile')((handler) => {
       return Effect.sync(() => {
         coreHandlers.readTextFile = handler;
       });
     }),
-    handleWriteTextFile: Effect.fn("AcpClient.handleWriteTextFile")(function (handler) {
+    handleWriteTextFile: Effect.fn('AcpClient.handleWriteTextFile')((handler) => {
       return Effect.sync(() => {
         coreHandlers.writeTextFile = handler;
       });
     }),
-    handleCreateTerminal: Effect.fn("AcpClient.handleCreateTerminal")(function (handler) {
+    handleCreateTerminal: Effect.fn('AcpClient.handleCreateTerminal')((handler) => {
       return Effect.sync(() => {
         coreHandlers.createTerminal = handler;
       });
     }),
-    handleTerminalOutput: Effect.fn("AcpClient.handleTerminalOutput")(function (handler) {
+    handleTerminalOutput: Effect.fn('AcpClient.handleTerminalOutput')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalOutput = handler;
       });
     }),
-    handleTerminalWaitForExit: Effect.fn("AcpClient.handleTerminalWaitForExit")(function (handler) {
+    handleTerminalWaitForExit: Effect.fn('AcpClient.handleTerminalWaitForExit')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalWaitForExit = handler;
       });
     }),
-    handleTerminalKill: Effect.fn("AcpClient.handleTerminalKill")(function (handler) {
+    handleTerminalKill: Effect.fn('AcpClient.handleTerminalKill')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalKill = handler;
       });
     }),
-    handleTerminalRelease: Effect.fn("AcpClient.handleTerminalRelease")(function (handler) {
+    handleTerminalRelease: Effect.fn('AcpClient.handleTerminalRelease')((handler) => {
       return Effect.sync(() => {
         coreHandlers.terminalRelease = handler;
       });
     }),
-    handleSessionUpdate: Effect.fn("AcpClient.handleSessionUpdate")(function (handler) {
+    handleSessionUpdate: Effect.fn('AcpClient.handleSessionUpdate')((handler) => {
       return Effect.suspend(() => {
         notificationHandlers.sessionUpdate.handlers.push(handler);
         return flushBufferedNotifications(notificationHandlers.sessionUpdate);
       });
     }),
-    handleElicitationComplete: Effect.fn("AcpClient.handleElicitationComplete")(function (handler) {
+    handleElicitationComplete: Effect.fn('AcpClient.handleElicitationComplete')((handler) => {
       return Effect.suspend(() => {
         notificationHandlers.elicitationComplete.handlers.push(handler);
         return flushBufferedNotifications(notificationHandlers.elicitationComplete);
       });
     }),
-    handleUnknownExtRequest: Effect.fn("AcpClient.handleUnknownExtRequest")(function (handler) {
+    handleUnknownExtRequest: Effect.fn('AcpClient.handleUnknownExtRequest')((handler) => {
       return Effect.suspend(() => {
         unknownExtRequestHandler = handler;
         return Effect.void;
       });
     }),
-    handleUnknownExtNotification: Effect.fn("AcpClient.handleUnknownExtNotification")(
-      function (handler) {
-        return Effect.suspend(() => {
-          unknownExtNotificationHandler = handler;
-          return Effect.void;
-        });
-      },
-    ),
-    handleExtRequest: Effect.fn("AcpClient.handleExtRequest")(function (method, payload, handler) {
+    handleUnknownExtNotification: Effect.fn('AcpClient.handleUnknownExtNotification')((handler) => {
+      return Effect.suspend(() => {
+        unknownExtNotificationHandler = handler;
+        return Effect.void;
+      });
+    }),
+    handleExtRequest: Effect.fn('AcpClient.handleExtRequest')((method, payload, handler) => {
       return Effect.suspend(() => {
         extRequestHandlers.set(method, decodeExtRequestRegistration(method, payload, handler));
         return Effect.void;
       });
     }),
-    handleExtNotification: Effect.fn("AcpClient.handleExtNotification")(
-      function (method, payload, handler) {
+    handleExtNotification: Effect.fn('AcpClient.handleExtNotification')(
+      (method, payload, handler) => {
         return Effect.suspend(() => {
           extNotificationHandlers.set(
             method,

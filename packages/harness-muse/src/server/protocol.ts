@@ -1,5 +1,5 @@
-import type { ProviderApprovalDecision } from "@consola/conversation";
-import * as Schema from "effect/Schema";
+import type { ProviderApprovalDecision } from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
 const NonEmptyString = Schema.String.check(Schema.isMinLength(1));
 
@@ -128,7 +128,7 @@ export const MuseUserInput = Schema.Struct({
         Schema.Struct({ label: Schema.String, description: Schema.optional(Schema.String) }),
       ),
       selection: Schema.Struct({
-        mode: Schema.Literals(["single", "multiple"]),
+        mode: Schema.Literals(['single', 'multiple']),
         minSelections: Schema.optional(Schema.Int),
         maxSelections: Schema.optional(Schema.Int),
       }),
@@ -207,50 +207,50 @@ export const MuseDelta = Schema.Struct({
 });
 
 export function museApprovalDecision(
-  choice: Pick<MuseApproval["availableChoices"][number], "decision" | "scope">,
+  choice: Pick<MuseApproval['availableChoices'][number], 'decision' | 'scope'>,
 ): ProviderApprovalDecision | undefined {
   switch (choice.decision) {
-    case "approved":
-      return "accept";
-    case "approvedForSession":
-      return "acceptForSession";
-    case "approvedPolicyAmendment":
-      return choice.scope === "session"
-        ? "acceptForSession"
-        : choice.scope === "localPersistent"
-          ? "acceptAlways"
+    case 'approved':
+      return 'accept';
+    case 'approvedForSession':
+      return 'acceptForSession';
+    case 'approvedPolicyAmendment':
+      return choice.scope === 'session'
+        ? 'acceptForSession'
+        : choice.scope === 'localPersistent'
+          ? 'acceptAlways'
           : undefined;
-    case "denied":
-    case "deniedPolicyAmendment":
-      return "decline";
-    case "abort":
-      return "cancel";
+    case 'denied':
+    case 'deniedPolicyAmendment':
+      return 'decline';
+    case 'abort':
+      return 'cancel';
     default:
       return undefined;
   }
 }
 
 /** Shell approvals offer abort instead of denied; decline falls back to abort. */
-export function museApprovalChoices(approval: Pick<MuseApproval, "availableChoices">) {
-  const choices = new Map<ProviderApprovalDecision, MuseApproval["availableChoices"][number]>();
-  const rank = (choice: MuseApproval["availableChoices"][number]) =>
-    (choice.scope === "once" ? 0 : choice.scope === "session" ? 2 : 4) +
-    (choice.decision.endsWith("PolicyAmendment") ? 1 : 0);
+export function museApprovalChoices(approval: Pick<MuseApproval, 'availableChoices'>) {
+  const choices = new Map<ProviderApprovalDecision, MuseApproval['availableChoices'][number]>();
+  const rank = (choice: MuseApproval['availableChoices'][number]) =>
+    (choice.scope === 'once' ? 0 : choice.scope === 'session' ? 2 : 4) +
+    (choice.decision.endsWith('PolicyAmendment') ? 1 : 0);
   for (const choice of approval.availableChoices) {
     const decision = museApprovalDecision(choice);
     if (!decision) continue;
     const previous = choices.get(decision);
     if (!previous || rank(choice) < rank(previous)) choices.set(decision, choice);
   }
-  const abort = choices.get("cancel");
-  if (!choices.has("decline") && abort) choices.set("decline", abort);
+  const abort = choices.get('cancel');
+  if (!choices.has('decline') && abort) choices.set('decline', abort);
   return choices;
 }
 
-export function museApprovalOptions(approval: Pick<MuseApproval, "availableChoices">) {
+export function museApprovalOptions(approval: Pick<MuseApproval, 'availableChoices'>) {
   const choices = museApprovalChoices(approval);
-  const declineChoiceId = choices.get("decline")?.choiceId;
+  const declineChoiceId = choices.get('decline')?.choiceId;
   return [...choices]
-    .filter(([decision, choice]) => decision !== "cancel" || choice.choiceId !== declineChoiceId)
+    .filter(([decision, choice]) => decision !== 'cancel' || choice.choiceId !== declineChoiceId)
     .map(([decision, choice]) => ({ decision, label: choice.label }));
 }

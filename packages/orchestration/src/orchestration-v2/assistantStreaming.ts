@@ -1,5 +1,5 @@
-import type { ResponseStreamingMode } from "@t3tools/contracts";
-import type * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
+import type { ResponseStreamingMode } from '@t3tools/contracts';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.
 // A backtick fence's info string cannot contain a backtick, so "```npm test``` runs" is inline code.
@@ -31,7 +31,7 @@ interface AssistantTextScan {
 }
 
 const EMPTY_SCAN: AssistantTextScan = {
-  text: "",
+  text: '',
   lineStart: 0,
   openFence: null,
   boundary: -1,
@@ -87,8 +87,8 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
     if (boundary === lineStart) boundary++;
     lineStart = ++searchFrom;
   }
-  let nextLf = text.indexOf("\n", searchFrom);
-  let nextCr = text.indexOf("\r", searchFrom);
+  let nextLf = text.indexOf('\n', searchFrom);
+  let nextCr = text.indexOf('\r', searchFrom);
   for (;;) {
     let newline = nextLf === -1 ? nextCr : nextCr === -1 || nextLf < nextCr ? nextLf : nextCr;
     if (newline === -1) break;
@@ -148,8 +148,8 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
     }
     lineStart = newline + 1;
     searchFrom = lineStart;
-    if (nextLf !== -1 && nextLf < searchFrom) nextLf = text.indexOf("\n", searchFrom);
-    if (nextCr !== -1 && nextCr < searchFrom) nextCr = text.indexOf("\r", searchFrom);
+    if (nextLf !== -1 && nextLf < searchFrom) nextLf = text.indexOf('\n', searchFrom);
+    if (nextCr !== -1 && nextCr < searchFrom) nextCr = text.indexOf('\r', searchFrom);
   }
   return { text, lineStart, openFence, boundary, titleAwaitingContent };
 }
@@ -167,7 +167,7 @@ function readyBoundary(scan: AssistantTextScan): number {
 export function splitBufferedAssistantText(text: string): { ready: string; rest: string } {
   const boundary = readyBoundary(advanceScan(EMPTY_SCAN, text));
   if (boundary === -1) {
-    return { ready: "", rest: text };
+    return { ready: '', rest: text };
   }
   return { ready: text.slice(0, boundary), rest: text.slice(boundary) };
 }
@@ -192,12 +192,13 @@ interface StreamTrack {
 }
 
 function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): StreamedMessage | null {
-  if (event.type === "message.updated" && event.message.role === "assistant") return event.message;
+  if (event.type === 'message.updated' && event.message.role === 'assistant') return event.message;
   if (
-    event.type === "turn_item.updated" &&
-    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning")
-  )
+    event.type === 'turn_item.updated' &&
+    (event.turnItem.type === 'assistant_message' || event.turnItem.type === 'reasoning')
+  ) {
     return event.turnItem;
+  }
   return null;
 }
 
@@ -205,12 +206,13 @@ function withText(
   event: ProviderAdapter.ProviderAdapterV2Event,
   text: string,
 ): ProviderAdapter.ProviderAdapterV2Event {
-  if (event.type === "message.updated") return { ...event, message: { ...event.message, text } };
+  if (event.type === 'message.updated') return { ...event, message: { ...event.message, text } };
   if (
-    event.type === "turn_item.updated" &&
-    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning")
-  )
+    event.type === 'turn_item.updated' &&
+    (event.turnItem.type === 'assistant_message' || event.turnItem.type === 'reasoning')
+  ) {
     return { ...event, turnItem: { ...event.turnItem, text } };
+  }
   return event;
 }
 
@@ -229,8 +231,9 @@ export function makeAssistantStreamingFilter(
   let nextDueAt: number | null = null;
   const track = (key: string, value: StreamTrack) => {
     tracks.set(key, value);
-    if (value.held !== null && (nextDueAt === null || value.dueAt < nextDueAt))
+    if (value.held !== null && (nextDueAt === null || value.dueAt < nextDueAt)) {
       nextDueAt = value.dueAt;
+    }
   };
   return {
     filter(
@@ -238,11 +241,12 @@ export function makeAssistantStreamingFilter(
       now: number,
     ): ProviderAdapter.ProviderAdapterV2Event | null {
       if (
-        event.type === "node.updated" &&
-        event.node.kind === "assistant_message" &&
-        event.node.status === "running"
-      )
+        event.type === 'node.updated' &&
+        event.node.kind === 'assistant_message' &&
+        event.node.status === 'running'
+      ) {
         return null;
+      }
       const message = streamedMessage(event);
       if (!message) return event;
       const key = `${event.type}:${message.id}`;
@@ -250,9 +254,9 @@ export function makeAssistantStreamingFilter(
         tracks.delete(key);
         return event;
       }
-      if (mode === "turn") return null;
+      if (mode === 'turn') return null;
       const previous = tracks.get(key);
-      const delivered = previous?.text ?? "";
+      const delivered = previous?.text ?? '';
       const hold = (scan = previous?.scan ?? EMPTY_SCAN) => {
         track(key, {
           text: delivered,
@@ -266,7 +270,7 @@ export function makeAssistantStreamingFilter(
       if (previous && now - previous.at < 400) return hold();
       const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
       const boundary = readyBoundary(scan);
-      const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
+      const ready = boundary === -1 ? '' : message.text.slice(0, boundary);
       // An idle delivery may already show more than the next boundary; never shrink it. A
       // provider rewrite or truncation is not a prefix and replaces it.
       if (delivered.startsWith(ready)) return hold(scan);
@@ -281,8 +285,8 @@ export function makeAssistantStreamingFilter(
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> {
-      const due: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+    takeIdleFlushes(now: number): readonly ProviderAdapter.ProviderAdapterV2Event[] {
+      const due: ProviderAdapter.ProviderAdapterV2Event[] = [];
       nextDueAt = null;
       for (const [key, current] of tracks) {
         const event = current.held;

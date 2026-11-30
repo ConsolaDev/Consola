@@ -200,7 +200,8 @@ pnpm --filter @consola/harness-acp typecheck   # effect-tsgo tsrs --noEmit
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
 affects every vendored package that depends on it, so CI's `vendor` job runs
-too. Biome, Oxlint and CodeQL skip the package, as they skip `vendor/`, until
-42.52 (CON-220) brings the forks under them (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`). CodeQL's ReDoS alerts in
-`provider-acp` (Linear CON-97) come back then.
+too. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like Consola's
+own code (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`);
+the rules t3's code has a backlog of warn in the forks alone, each with its
+Linear issue beside it (`oxlint.config.mts`, `FORKS`). CodeQL's ReDoS alerts
+in `provider-acp` (Linear CON-97) come back then.

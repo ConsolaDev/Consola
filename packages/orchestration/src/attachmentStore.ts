@@ -1,32 +1,32 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+import * as NodeCrypto from 'node:crypto';
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
 
-import type { ChatAttachment } from "@consola/conversation";
+import type { ChatAttachment } from '@consola/conversation';
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   previewRecordingIdFromToolItem,
-} from "@consola/harness-core/shared/toolOutput";
+} from '@consola/harness-core/shared/toolOutput';
 
 import {
   normalizeAttachmentRelativePath,
   resolveAttachmentRelativePath,
-} from "./attachmentPaths.ts";
-import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from "./imageMime.ts";
+} from './attachmentPaths.ts';
+import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from './imageMime.ts';
 
-const ATTACHMENT_FILENAME_EXTENSIONS = [...SAFE_IMAGE_FILE_EXTENSIONS, ".bin"];
+const ATTACHMENT_FILENAME_EXTENSIONS = [...SAFE_IMAGE_FILE_EXTENSIONS, '.bin'];
 export const ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS = 80;
-const ATTACHMENT_ID_THREAD_SEGMENT_PATTERN = "[a-z0-9_]+(?:-[a-z0-9_]+)*";
-const ATTACHMENT_ID_UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ATTACHMENT_ID_FILE_EXTENSION_PATTERN = "[a-z0-9]{1,10}";
+const ATTACHMENT_ID_THREAD_SEGMENT_PATTERN = '[a-z0-9_]+(?:-[a-z0-9_]+)*';
+const ATTACHMENT_ID_UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const ATTACHMENT_ID_FILE_EXTENSION_PATTERN = '[a-z0-9]{1,10}';
 const ATTACHMENT_ID_PATTERN = new RegExp(
   `^(${ATTACHMENT_ID_THREAD_SEGMENT_PATTERN})-(${ATTACHMENT_ID_UUID_PATTERN})(?:-(${ATTACHMENT_ID_FILE_EXTENSION_PATTERN}))?$`,
-  "i",
+  'i',
 );
 
-export const PENDING_ATTACHMENT_THREAD_SEGMENT = "pending";
+export const PENDING_ATTACHMENT_THREAD_SEGMENT = 'pending';
 const PENDING_ATTACHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PARTIAL_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
 
@@ -34,34 +34,34 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   const segment = threadId
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/gi, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
+    .replaceAll(/[^a-z0-9_-]+/gi, '-')
+    .replaceAll(/-+/g, '-')
+    .replaceAll(/^[-_]+|[-_]+$/g, '')
     .slice(0, ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS)
-    .replace(/[-_]+$/g, "");
+    .replaceAll(/[-_]+$/g, '');
   if (segment.length === 0) {
     return null;
   }
-  return segment === PENDING_ATTACHMENT_THREAD_SEGMENT ? "_pending" : segment;
+  return segment === PENDING_ATTACHMENT_THREAD_SEGMENT ? '_pending' : segment;
 }
 
 export function attachmentFileExtension(fileName: string): string {
   const extension = NodePath.extname(fileName).toLowerCase();
   // .part is reserved for pending uploads; the stale-upload sweep would delete stored files.
-  if (extension === ".part" || !/^\.[a-z0-9]{1,10}$/.test(extension)) {
-    return ".bin";
+  if (extension === '.part' || !/^\.[a-z0-9]{1,10}$/.test(extension)) {
+    return '.bin';
   }
   return extension;
 }
 
 function attachmentIdExtensionSuffix(extension: string | undefined): string {
   if (!extension) {
-    return "";
+    return '';
   }
-  const normalized = extension.replace(/^\./, "").toLowerCase();
+  const normalized = extension.replace(/^\./, '').toLowerCase();
   return new RegExp(`^${ATTACHMENT_ID_FILE_EXTENSION_PATTERN}$`).test(normalized)
     ? `-${normalized}`
-    : "-bin";
+    : '-bin';
 }
 
 export function createPendingAttachmentId(extension?: string): string {
@@ -70,7 +70,7 @@ export function createPendingAttachmentId(extension?: string): string {
 
 export function parseAttachmentUuid(attachmentId: string): string | null {
   const normalizedId = normalizeAttachmentRelativePath(attachmentId);
-  if (!normalizedId || normalizedId.includes("/") || normalizedId.includes(".")) {
+  if (!normalizedId || normalizedId.includes('/') || normalizedId.includes('.')) {
     return null;
   }
   return normalizedId.match(ATTACHMENT_ID_PATTERN)?.[2]?.toLowerCase() ?? null;
@@ -78,7 +78,7 @@ export function parseAttachmentUuid(attachmentId: string): string | null {
 
 export function parseAttachmentFileExtension(attachmentId: string): string | null {
   const normalizedId = normalizeAttachmentRelativePath(attachmentId);
-  if (!normalizedId || normalizedId.includes("/") || normalizedId.includes(".")) {
+  if (!normalizedId || normalizedId.includes('/') || normalizedId.includes('.')) {
     return null;
   }
   return normalizedId.match(ATTACHMENT_ID_PATTERN)?.[3]?.toLowerCase() ?? null;
@@ -98,9 +98,9 @@ export function createDeterministicAttachmentId(
 ): string | null {
   const threadSegment = toSafeThreadAttachmentSegment(threadId);
   if (!threadSegment) return null;
-  const hash = NodeCrypto.createHash("sha256")
+  const hash = NodeCrypto.createHash('sha256')
     .update(JSON.stringify([threadId, stableKey]))
-    .digest("hex")
+    .digest('hex')
     .slice(0, 32);
   const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20)}`;
   return `${threadSegment}-${uuid}`;
@@ -112,13 +112,13 @@ export function chatAttachmentStableKey(
   index: number,
   bytes: Uint8Array,
 ): string {
-  const digest = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const digest = NodeCrypto.createHash('sha256').update(bytes).digest('hex');
   return `${messageId}:${index}:${digest}`;
 }
 
 export function parseThreadSegmentFromAttachmentId(attachmentId: string): string | null {
   const normalizedId = normalizeAttachmentRelativePath(attachmentId);
-  if (!normalizedId || normalizedId.includes("/") || normalizedId.includes(".")) {
+  if (!normalizedId || normalizedId.includes('/') || normalizedId.includes('.')) {
     return null;
   }
   const match = normalizedId.match(ATTACHMENT_ID_PATTERN);
@@ -149,14 +149,14 @@ export function threadHtmlRenderAttachmentIds(
 
 export function attachmentRelativePath(attachment: ChatAttachment): string | null {
   switch (attachment.type) {
-    case "image": {
+    case 'image': {
       const extension = inferImageExtension({
         mimeType: attachment.mimeType,
         fileName: attachment.name,
       });
       return `${attachment.id}${extension}`;
     }
-    case "file":
+    case 'file':
       return `${attachment.id}${attachmentFileExtension(attachment.name)}`;
     default:
       return null;
@@ -182,7 +182,7 @@ export function resolveAttachmentPathById(input: {
   readonly attachmentId: string;
 }): string | null {
   const normalizedId = normalizeAttachmentRelativePath(input.attachmentId);
-  if (!normalizedId || normalizedId.includes("/") || normalizedId.includes(".")) {
+  if (!normalizedId || normalizedId.includes('/') || normalizedId.includes('.')) {
     return null;
   }
   const fileExtension = parseAttachmentFileExtension(normalizedId);
@@ -222,14 +222,14 @@ export function planAttachmentClaim(input: {
   const uuid = parseAttachmentUuid(input.attachmentId);
   const requestedSegment = parseThreadSegmentFromAttachmentId(input.attachmentId);
   if (!uuid || !requestedSegment) {
-    return { ok: false, reason: "invalid attachment id" };
+    return { ok: false, reason: 'invalid attachment id' };
   }
 
   if (!toSafeThreadAttachmentSegment(input.threadId)) {
-    return { ok: false, reason: "invalid thread id" };
+    return { ok: false, reason: 'invalid thread id' };
   }
   if (requestedSegment !== PENDING_ATTACHMENT_THREAD_SEGMENT) {
-    return { ok: false, reason: "attachment must be a pending upload" };
+    return { ok: false, reason: 'attachment must be a pending upload' };
   }
 
   const currentPath = resolveAttachmentPathById({
@@ -237,12 +237,12 @@ export function planAttachmentClaim(input: {
     attachmentId: input.attachmentId,
   });
   if (!currentPath) {
-    return { ok: false, reason: "attachment not found (removed or expired)" };
+    return { ok: false, reason: 'attachment not found (removed or expired)' };
   }
   const fileExtension = parseAttachmentFileExtension(input.attachmentId) ?? undefined;
   const finalId = createAttachmentId(input.threadId, fileExtension);
   if (!finalId) {
-    return { ok: false, reason: "failed to create attachment id" };
+    return { ok: false, reason: 'failed to create attachment id' };
   }
 
   const expectedFinalPath = resolveAttachmentRelativePath({
@@ -250,7 +250,7 @@ export function planAttachmentClaim(input: {
     relativePath: `${finalId}${NodePath.extname(currentPath)}`,
   });
   if (!expectedFinalPath) {
-    return { ok: false, reason: "failed to resolve attachment path" };
+    return { ok: false, reason: 'failed to resolve attachment path' };
   }
   return {
     ok: true,
@@ -273,10 +273,10 @@ export function sweepStalePendingAttachments(input: {
 
   let deleted = 0;
   for (const entry of entries) {
-    const isPartial = entry.endsWith(".part");
+    const isPartial = entry.endsWith('.part');
     if (!isPartial) {
       const attachmentId = parseAttachmentIdFromRelativePath(
-        entry.endsWith(".txt") && entry.slice(0, -4).includes(".") ? entry.slice(0, -4) : entry,
+        entry.endsWith('.txt') && entry.slice(0, -4).includes('.') ? entry.slice(0, -4) : entry,
       );
       if (
         !attachmentId ||
@@ -309,13 +309,13 @@ export function sweepStalePendingAttachments(input: {
 
 function parseAttachmentIdFromRelativePath(relativePath: string): string | null {
   const normalized = normalizeAttachmentRelativePath(relativePath);
-  if (!normalized || normalized.includes("/")) {
+  if (!normalized || normalized.includes('/')) {
     return null;
   }
-  const extensionIndex = normalized.lastIndexOf(".");
+  const extensionIndex = normalized.lastIndexOf('.');
   if (extensionIndex <= 0) {
     return null;
   }
   const id = normalized.slice(0, extensionIndex);
-  return id.length > 0 && !id.includes(".") ? id : null;
+  return id.length > 0 && !id.includes('.') ? id : null;
 }

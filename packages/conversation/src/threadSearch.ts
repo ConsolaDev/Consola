@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 import {
   IsoDateTime,
@@ -7,9 +7,9 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "./baseSchemas.ts";
+} from './baseSchemas.ts';
 
-export const OrchestrationThreadSearchSource = Schema.Literals(["user", "assistant"]);
+export const OrchestrationThreadSearchSource = Schema.Literals(['user', 'assistant']);
 export type OrchestrationThreadSearchSource = typeof OrchestrationThreadSearchSource.Type;
 
 /** Longer queries are cut to this before they are sent. */
@@ -52,7 +52,7 @@ export const OrchestrationSearchThreadsResult = Schema.Struct({
 export type OrchestrationSearchThreadsResult = typeof OrchestrationSearchThreadsResult.Type;
 
 export class OrchestrationSearchThreadsError extends Schema.TaggedError<OrchestrationSearchThreadsError>()(
-  "OrchestrationSearchThreadsError",
+  'OrchestrationSearchThreadsError',
   {
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),

@@ -46,7 +46,7 @@ const EFFECT = 'effect';
 /** The workspace packages any file may import, by their names or their entry points. */
 const WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION, ACP_PROTOCOL, HARNESS_ACP];
 /** Of those, the ones the client side may import too. */
-const CLIENT_WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION];
+const CLIENT_WORKSPACE_ALLOWED = new Set([HARNESS_CORE, CONVERSATION]);
 /** The other packages the server side may import, by their names or any module of theirs. */
 const SERVER_PACKAGES: string[] = [];
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\//;
@@ -65,7 +65,7 @@ const CLIENT_EFFECT_MODULES = ['effect/Effect', 'effect/Schema'];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -106,7 +106,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -230,7 +230,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -302,7 +303,7 @@ function violationsOf(file: string, source: string): string[] {
       if (!isEntryPoint(specifier)) return true;
       if (name === HARNESS_TESTING) return !test;
       if (client) {
-        if (!CLIENT_WORKSPACE_ALLOWED.includes(name)) return true;
+        if (!CLIENT_WORKSPACE_ALLOWED.has(name)) return true;
         return name === HARNESS_CORE && !isHarnessCoreContract(specifier);
       }
       return !WORKSPACE_ALLOWED.includes(name);
@@ -318,7 +319,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))
@@ -380,7 +381,10 @@ describe("the package is Kiro's harness, over the shared ACP adapter, harness-co
   it('the client entry points load only the client side, effect, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -531,7 +535,9 @@ describe("the package is Kiro's harness, over the shared ACP adapter, harness-co
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/driver.ts', 'const at = Date.now();')).toEqual([]);
   });
 

@@ -12,20 +12,17 @@
  * file cards alone. A reader that rewrites text by its references, and must leave code alone,
  * needs the fence check back first.
  */
-import {
-  COMPOSER_CONTEXT_LABEL_MAX_CHARS,
-  type ComposerContextId,
-  type ComposerContextKind,
-} from "@consola/conversation";
+import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from '@consola/conversation';
+import type { ComposerContextId, ComposerContextKind } from '@consola/conversation';
 
-const CONTEXT_PROTOCOL = "t3-context:";
+const CONTEXT_PROTOCOL = 't3-context:';
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
 const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const CONTEXT_ID_PATTERN = /^[a-z0-9_-]{1,128}$/i;
 const MAX_LINK_LABEL_LENGTH = 512;
 const CONTEXT_LINK = new RegExp(
   String.raw`(!?)\[([^[\]\n]{0,${MAX_LINK_LABEL_LENGTH}})\]\((${COMPOSER_CONTEXT_HREF_PREFIX}[^\s)]{1,200})\)`,
-  "g",
+  'g',
 );
 
 export function parseComposerContextHref(
@@ -33,7 +30,7 @@ export function parseComposerContextHref(
 ): { kind: ComposerContextKind; contextId: ComposerContextId } | null {
   if (!href.startsWith(COMPOSER_CONTEXT_HREF_PREFIX)) return null;
   const rest = href.slice(COMPOSER_CONTEXT_HREF_PREFIX.length);
-  const parts = rest.split("/");
+  const parts = rest.split('/');
   if (parts.length !== 2) return null;
   const [kind, contextId] = parts as [string, string];
   if (!CONTEXT_KIND_PATTERN.test(kind) || !CONTEXT_ID_PATTERN.test(contextId)) return null;
@@ -42,13 +39,13 @@ export function parseComposerContextHref(
 
 export function sanitizeComposerContextLabel(label: string, kind: ComposerContextKind): string {
   const normalized = label
-    .replace(/[[\]\\\r\n]/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[[\]\\\r\n]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
   const before = normalized.charCodeAt(end - 1);
   const after = normalized.charCodeAt(end);
-  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
+  if (before >= 0xd8_00 && before <= 0xdb_ff && after >= 0xdc_00 && after <= 0xdf_ff) end--;
   const cleaned = normalized.slice(0, end);
   return cleaned.length > 0 ? cleaned : kind;
 }
@@ -67,7 +64,7 @@ export function collectComposerContextReferences(
   text: string,
 ): ComposerContextReferenceOccurrence[] {
   const occurrences: ComposerContextReferenceOccurrence[] = [];
-  if (!text.includes("](t3-context:")) return occurrences;
+  if (!text.includes('](t3-context:')) return occurrences;
   for (const match of text.matchAll(CONTEXT_LINK)) {
     const start = match.index;
     const end = start + match[0].length;
@@ -76,7 +73,7 @@ export function collectComposerContextReferences(
     occurrences.push({
       ...parsed,
       label: sanitizeComposerContextLabel(match[2]!, parsed.kind),
-      image: match[1] === "!",
+      image: match[1] === '!',
       source: match[0],
       start,
       end,
@@ -89,7 +86,7 @@ export function replaceComposerContextReferences(
   text: string,
   replace: (occurrence: ComposerContextReferenceOccurrence) => string,
 ): string {
-  let result = "";
+  let result = '';
   let cursor = 0;
   for (const occurrence of collectComposerContextReferences(text)) {
     result += text.slice(cursor, occurrence.start) + replace(occurrence);
@@ -97,4 +94,3 @@ export function replaceComposerContextReferences(
   }
   return result + text.slice(cursor);
 }
-

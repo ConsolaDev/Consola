@@ -1,7 +1,7 @@
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 const timestamp = (value: string | null) =>
   value === null ? undefined : Option.getOrUndefined(DateTime.make(value));
@@ -97,7 +97,7 @@ export default Effect.gen(function* () {
     // idle session stopping cannot masquerade as a turn finishing.
     const turns = new Map<
       string,
-      { state: "running" | "completed" | "interrupted" | "error"; checkpoint: number | null }
+      { state: 'running' | 'completed' | 'interrupted' | 'error'; checkpoint: number | null }
     >();
     const runningTurnIds = new Set<string>();
     let activeTurnId: string | null = null;
@@ -145,101 +145,101 @@ export default Effect.gen(function* () {
       for (const event of events) {
         const turn = event.turn_id === null ? undefined : turns.get(event.turn_id);
         switch (event.event_type) {
-          case "thread.created":
+          case 'thread.created':
             turns.clear();
             runningTurnIds.clear();
             activeTurnId = null;
             break;
-          case "thread.turn-start-requested":
+          case 'thread.turn-start-requested':
             recordActivity(event.created_at);
             break;
-          case "thread.session-set": {
-            activeTurnId = event.status === "running" ? event.session_turn_id : null;
+          case 'thread.session-set': {
+            activeTurnId = event.status === 'running' ? event.session_turn_id : null;
             const endedAt = timestamp(event.session_updated_at)
               ? event.session_updated_at
               : event.occurred_at;
             if (activeTurnId !== null) {
               for (const id of runningTurnIds) {
                 if (id !== activeTurnId) {
-                  turns.get(id)!.state = "completed";
+                  turns.get(id)!.state = 'completed';
                   runningTurnIds.delete(id);
                   recordActivity(endedAt);
                 }
               }
               const active = turns.get(activeTurnId);
               if (active === undefined) {
-                turns.set(activeTurnId, { state: "running", checkpoint: null });
+                turns.set(activeTurnId, { state: 'running', checkpoint: null });
                 runningTurnIds.add(activeTurnId);
                 recordActivity(event.occurred_at);
-              } else if (active.state === "interrupted") {
-                active.state = "running";
+              } else if (active.state === 'interrupted') {
+                active.state = 'running';
                 runningTurnIds.add(activeTurnId);
               }
             } else if (
-              event.status === "idle" ||
-              event.status === "ready" ||
-              event.status === "error" ||
-              event.status === "interrupted" ||
-              event.status === "stopped"
+              event.status === 'idle' ||
+              event.status === 'ready' ||
+              event.status === 'error' ||
+              event.status === 'interrupted' ||
+              event.status === 'stopped'
             ) {
               for (const id of runningTurnIds) {
                 const running = turns.get(id)!;
                 running.state =
-                  event.status === "error"
-                    ? "error"
-                    : event.status === "interrupted" || event.status === "stopped"
-                      ? "interrupted"
-                      : "completed";
+                  event.status === 'error'
+                    ? 'error'
+                    : event.status === 'interrupted' || event.status === 'stopped'
+                      ? 'interrupted'
+                      : 'completed';
                 recordActivity(endedAt);
               }
               runningTurnIds.clear();
             }
             break;
           }
-          case "thread.message-sent":
-            if (event.role !== "assistant" || event.turn_id === null) break;
+          case 'thread.message-sent':
+            if (event.role !== 'assistant' || event.turn_id === null) break;
             recordActivity(event.created_at);
             if (event.streaming === 0 && activeTurnId !== event.turn_id) {
-              if (turn === undefined || turn.state === "running") recordActivity(event.updated_at);
+              if (turn === undefined || turn.state === 'running') recordActivity(event.updated_at);
               if (turn === undefined) {
-                turns.set(event.turn_id, { state: "completed", checkpoint: null });
-              } else if (turn.state === "running") {
-                turn.state = "completed";
+                turns.set(event.turn_id, { state: 'completed', checkpoint: null });
+              } else if (turn.state === 'running') {
+                turn.state = 'completed';
               }
               runningTurnIds.delete(event.turn_id);
             } else if (turn === undefined) {
-              turns.set(event.turn_id, { state: "running", checkpoint: null });
+              turns.set(event.turn_id, { state: 'running', checkpoint: null });
               runningTurnIds.add(event.turn_id);
             }
             break;
-          case "thread.turn-interrupt-requested":
+          case 'thread.turn-interrupt-requested':
             if (event.turn_id === null) break;
             recordActivity(event.created_at);
             turns.set(event.turn_id, {
-              state: "interrupted",
+              state: 'interrupted',
               checkpoint: turn?.checkpoint ?? null,
             });
             runningTurnIds.delete(event.turn_id);
             break;
-          case "thread.turn-diff-completed":
+          case 'thread.turn-diff-completed':
             if (event.turn_id === null) break;
             recordActivity(event.completed_at);
             turns.set(event.turn_id, {
               state:
                 activeTurnId === event.turn_id
-                  ? (turn?.state ?? "running")
-                  : turn?.state === "interrupted"
-                    ? "interrupted"
-                    : "completed",
+                  ? (turn?.state ?? 'running')
+                  : turn?.state === 'interrupted'
+                    ? 'interrupted'
+                    : 'completed',
               checkpoint: event.checkpoint,
             });
-            if (turns.get(event.turn_id)!.state === "running") {
+            if (turns.get(event.turn_id)!.state === 'running') {
               runningTurnIds.add(event.turn_id);
             } else {
               runningTurnIds.delete(event.turn_id);
             }
             break;
-          case "thread.reverted":
+          case 'thread.reverted':
             for (const [id, previous] of turns) {
               if (previous.checkpoint === null || previous.checkpoint > (event.turn_count ?? 0)) {
                 turns.delete(id);

@@ -1,52 +1,51 @@
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import {
-  type CodexSettings,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  type ServerProviderModel,
   TextGenerationError,
-} from "@consola/harness-core";
-import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
+} from '@consola/harness-core';
+import type { CodexSettings, ServerProviderModel } from '@consola/harness-core';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import {
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
-} from "./codexLaunchArgs.ts";
-import { codexAppServerEnvironment } from "./CodexProvider.ts";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
+} from './codexLaunchArgs.ts';
+import { codexAppServerEnvironment } from './CodexProvider.ts';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
 import {
   normalizeCliError,
   toJsonSchemaObject,
-} from "@consola/harness-core/server/textGenerationUtils";
+} from '@consola/harness-core/server/textGenerationUtils';
 import {
   codexModelFamily,
   getModelSelectionStringOptionValue,
-} from "@consola/harness-core/shared/model";
-import { readCustomModelEntries } from "@consola/harness-core/shared/model";
-import { getCodexServiceTierOptionValue } from "./codexModelOptions.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+} from '@consola/harness-core/shared/model';
+import { readCustomModelEntries } from '@consola/harness-core/shared/model';
+import { getCodexServiceTierOptionValue } from './codexModelOptions.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 const CODEX_TIMEOUT_MS = 180_000;
 const CODEX_MCP_LIST_TIMEOUT_MS = 10_000;
 // Plugins/apps add MCP servers; use trailing config overrides because --disable loses to user -c flags.
 // Codex also reads the legacy connectors key for apps.
 const CODEX_NO_PLUGIN_ARGS = [
-  "--config",
-  "features.connectors=false",
-  "--config",
-  "features.plugins=false",
-  "--config",
-  "features.apps=false",
+  '--config',
+  'features.connectors=false',
+  '--config',
+  'features.plugins=false',
+  '--config',
+  'features.apps=false',
 ] as const;
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
@@ -54,23 +53,25 @@ const CodexMcpServers = Schema.fromJsonString(
 const decodeCodexMcpServers = Schema.decodeEffect(CodexMcpServers);
 
 // mcp_servers={} merges instead of replacing; disable named entries and quote dotted names.
-const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
+const codexMcpServersOff = (names: readonly string[]): string | null =>
   names.length === 0
     ? null
-    : `mcp_servers={${names.map((name) => `${JSON.stringify(name)}={enabled=false}`).join(",")}}`;
+    : `mcp_servers={${names.map((name) => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`;
 // Codex splits -c keys at the first "=" and on every dot, so only those names take a dotted flag.
-const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
-  names
-    .filter((name) => !name.includes(".") && !name.includes("="))
-    .flatMap((name) => ["--config", `mcp_servers.${name}.enabled=false`]);
+const codexMcpServerOffFlags = (names: readonly string[]) =>
+  names.flatMap((name) =>
+    name.includes('.') || name.includes('=')
+      ? []
+      : ['--config', `mcp_servers.${name}.enabled=false`],
+  );
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
+export const makeCodexTextGeneration = Effect.fn('makeCodexTextGeneration')(function* (
   codexConfig: CodexSettings,
   environment?: NodeJS.ProcessEnv,
-  getModels: Effect.Effect<ReadonlyArray<ServerProviderModel>> = Effect.succeed([]),
+  getModels: Effect.Effect<readonly ServerProviderModel[]> = Effect.succeed([]),
   resolveRuntime?: Effect.Effect<
-    import("./CodexManagedRuntime.ts").CodexEffectiveRuntime,
-    import("@consola/harness-core").ProviderSetupError,
+    import('./CodexManagedRuntime.ts').CodexEffectiveRuntime,
+    import('@consola/harness-core').ProviderSetupError,
     Scope.Scope
   >,
 ) {
@@ -87,11 +88,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     stream.pipe(
       Stream.decodeText(),
       Stream.runFold(
-        () => "",
+        () => '',
         (acc, chunk) => acc + chunk,
       ),
       Effect.mapError((cause) =>
-        normalizeCliError("codex", operation, cause, "Failed to collect process output"),
+        normalizeCliError('codex', operation, cause, 'Failed to collect process output'),
       ),
     );
 
@@ -133,14 +134,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         (cause) =>
           new TextGenerationError({
             operation,
-            detail: "Failed to encode structured output schema.",
+            detail: 'Failed to encode structured output schema.',
             cause,
           }),
       ),
     );
 
-  const materializeImageAttachments = Effect.fn("materializeImageAttachments")(function* (
-    attachments: TextGenerationOperations.Request<Schema.Top>["attachments"],
+  const materializeImageAttachments = Effect.fn('materializeImageAttachments')(function* (
+    attachments: TextGenerationOperations.Request<Schema.Top>['attachments'],
   ) {
     if (!attachments || attachments.length === 0) {
       return [];
@@ -148,7 +149,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
     const imagePaths: string[] = [];
     for (const attachment of attachments) {
-      if (attachment.type !== "image") {
+      if (attachment.type !== 'image') {
         continue;
       }
 
@@ -157,7 +158,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         continue;
       }
       const fileInfo = yield* fileSystem.stat(resolvedPath).pipe(Effect.orElseSucceed(() => null));
-      if (!fileInfo || fileInfo.type !== "File") {
+      if (!fileInfo || fileInfo.type !== 'File') {
         continue;
       }
       imagePaths.push(resolvedPath);
@@ -165,16 +166,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
-  const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(
+  const listEnabledMcpServers = Effect.fn('listEnabledMcpServers')(
     function* (input: {
       readonly binary: string;
       readonly cwd: string;
       readonly env: NodeJS.ProcessEnv;
-      readonly launchArgs: ReadonlyArray<string>;
+      readonly launchArgs: readonly string[];
     }) {
       const spawnCommand = yield* resolveSpawnCommand(
         input.binary,
-        [...input.launchArgs, ...CODEX_NO_PLUGIN_ARGS, "mcp", "list", "--json"],
+        [...input.launchArgs, ...CODEX_NO_PLUGIN_ARGS, 'mcp', 'list', '--json'],
         { env: input.env },
       );
       const child = yield* commandSpawner.spawn(
@@ -182,7 +183,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           env: input.env,
           cwd: input.cwd,
           shell: spawnCommand.shell,
-          forceKillAfter: "1 second",
+          forceKillAfter: '1 second',
         }),
       );
       const [stdout, , exitCode] = yield* Effect.all(
@@ -191,19 +192,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           child.stderr.pipe(Stream.runDrain),
           child.exitCode,
         ],
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
       if (exitCode !== 0) {
-        yield* Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-          reason: "exit",
+        yield* Effect.logWarning('codex mcp list failed; text generation keeps its MCP servers', {
+          reason: 'exit',
           exitCode,
         });
         return [];
       }
       const servers = yield* decodeCodexMcpServers(stdout).pipe(
         Effect.tapError(() =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "decode",
+          Effect.logWarning('codex mcp list failed; text generation keeps its MCP servers', {
+            reason: 'decode',
           }),
         ),
       );
@@ -214,16 +215,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     Effect.flatMap(
       Option.match({
         onNone: () =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "timeout",
-          }).pipe(Effect.as<ReadonlyArray<string>>([])),
+          Effect.logWarning('codex mcp list failed; text generation keeps its MCP servers', {
+            reason: 'timeout',
+          }).pipe(Effect.as<readonly string[]>([])),
         onSome: (names) => Effect.succeed(names),
       }),
     ),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    Effect.orElseSucceed((): readonly string[] => []),
   );
 
-  const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
+  const runCodexJson = Effect.fn('runCodexJson')(function* <S extends Schema.Top>({
     operation,
     cwd,
     prompt,
@@ -232,21 +233,21 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     attachments,
     investigate,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
-    S["Type"],
+    S['Type'],
     TextGenerationError,
-    S["DecodingServices"]
+    S['DecodingServices']
   > {
     const imagePaths = yield* materializeImageAttachments(attachments);
     const schemaJson = yield* encodeJsonForOperation(
       operation,
       toJsonSchemaObject(outputSchemaJson),
     );
-    const schemaPath = yield* writeTempFile(operation, "codex-schema", schemaJson);
-    const outputPath = yield* writeTempFile(operation, "codex-output", "").pipe(
+    const schemaPath = yield* writeTempFile(operation, 'codex-schema', schemaJson);
+    const outputPath = yield* writeTempFile(operation, 'codex-output', '').pipe(
       Effect.onError(() => removeTempFileDir(schemaPath)),
     );
 
-    const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
+    const runCodexCommand = Effect.fn('runCodexJson.runCodexCommand')(function* () {
       const resolved = resolveRuntime
         ? yield* resolveRuntime.pipe(
             Effect.mapError(
@@ -280,11 +281,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const reasoningEffort =
         (fellBack
           ? undefined
-          : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
+          : getModelSelectionStringOptionValue(modelSelection, 'reasoningEffort')) ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
-      const binary = effectiveConfig.binaryPath || "codex";
+      const binary = effectiveConfig.binaryPath || 'codex';
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),
         ...(effectiveConfig.homePath
@@ -309,35 +310,35 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const spawnCommand = yield* resolveSpawnCommand(
         binary,
         [
-          "exec",
+          'exec',
           // Before launch args: a later table would replace servers their -c flags define.
-          ...(mcpServersOff ? ["--config", mcpServersOff] : []),
+          ...(mcpServersOff ? ['--config', mcpServersOff] : []),
           ...execLaunchArgs,
           // A user's MCP server could act on the text-generation prompt.
           ...CODEX_NO_PLUGIN_ARGS,
-          ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),
+          ...(mcpServersOff && launchArgsSetMcpTable ? ['--config', mcpServersOff] : []),
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
-          "--ephemeral",
-          "--skip-git-repo-check",
-          "-s",
-          "read-only",
-          "--model",
+          '--ephemeral',
+          '--skip-git-repo-check',
+          '-s',
+          'read-only',
+          '--model',
           model,
-          "--config",
+          '--config',
           `model_reasoning_effort="${reasoningEffort}"`,
           // Current Codex gives hooks precedence over the historical codex_hooks alias.
-          "--config",
-          "features.codex_hooks=false",
-          "--config",
-          "features.hooks=false",
-          ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
-          "--output-schema",
+          '--config',
+          'features.codex_hooks=false',
+          '--config',
+          'features.hooks=false',
+          ...(serviceTier ? ['--config', `service_tier="${serviceTier}"`] : []),
+          '--output-schema',
           schemaPath,
-          "--output-last-message",
+          '--output-last-message',
           outputPath,
-          ...imagePaths.flatMap((imagePath) => ["--image", imagePath]),
-          "-",
+          ...imagePaths.flatMap((imagePath) => ['--image', imagePath]),
+          '-',
         ],
         { env: effectiveEnvironment },
       );
@@ -348,14 +349,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         stdin: {
           stream: Stream.encodeText(Stream.make(prompt)),
         },
-        forceKillAfter: "1 second",
+        forceKillAfter: '1 second',
       });
 
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(
           Effect.mapError((cause) =>
-            normalizeCliError("codex", operation, cause, "Failed to spawn Codex CLI process"),
+            normalizeCliError('codex', operation, cause, 'Failed to spawn Codex CLI process'),
           ),
         );
 
@@ -365,11 +366,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           readStreamAsString(operation, child.stderr),
           child.exitCode.pipe(
             Effect.mapError((cause) =>
-              normalizeCliError("codex", operation, cause, "Failed to read Codex CLI exit code"),
+              normalizeCliError('codex', operation, cause, 'Failed to read Codex CLI exit code'),
             ),
           ),
         ],
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
 
       if (exitCode !== 0) {
@@ -387,7 +388,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     });
 
     const cleanup = Effect.all([removeTempFileDir(schemaPath), removeTempFileDir(outputPath)], {
-      concurrency: "unbounded",
+      concurrency: 'unbounded',
     }).pipe(Effect.asVoid);
 
     return yield* Effect.gen(function* () {
@@ -398,7 +399,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           Option.match({
             onNone: () =>
               Effect.fail(
-                new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
+                new TextGenerationError({ operation, detail: 'Codex CLI request timed out.' }),
               ),
             onSome: () => Effect.void,
           }),
@@ -412,7 +413,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           (cause) =>
             new TextGenerationError({
               operation,
-              detail: "Failed to read Codex output file.",
+              detail: 'Failed to read Codex output file.',
               cause,
             }),
         ),
@@ -422,7 +423,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             Effect.fail(
               new TextGenerationError({
                 operation,
-                detail: "Codex returned invalid structured output.",
+                detail: 'Codex returned invalid structured output.',
                 cause,
               }),
             ),
@@ -431,5 +432,5 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson);
+  return TextGenerationOperations.fromRunner('CodexTextGeneration', runCodexJson);
 });

@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
@@ -10,10 +10,10 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   TURN_INTERRUPT_MID_TOOL_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
-function acpFrame(entry: ProviderReplayTranscript["entries"][number]) {
-  return entry.type === "runtime_exit"
+function acpFrame(entry: ProviderReplayTranscript['entries'][number]) {
+  return entry.type === 'runtime_exit'
     ? undefined
     : (entry.frame as {
         readonly method?: string;
@@ -27,38 +27,38 @@ export function assertTurnInterruptMidToolFxOutput(
   transcript: ProviderReplayTranscript,
 ) {
   const cancelIndex = transcript.entries.findIndex(
-    (entry) => entry.type === "expect_outbound" && acpFrame(entry)?.method === "session/cancel",
+    (entry) => entry.type === 'expect_outbound' && acpFrame(entry)?.method === 'session/cancel',
   );
   const failedAfterCancel = transcript.entries.findIndex(
     (entry, index) =>
       index > cancelIndex &&
-      entry.type === "emit_inbound" &&
-      acpFrame(entry)?.params?.update?.sessionUpdate === "tool_call_update" &&
-      acpFrame(entry)?.params?.update?.status === "failed",
+      entry.type === 'emit_inbound' &&
+      acpFrame(entry)?.params?.update?.sessionUpdate === 'tool_call_update' &&
+      acpFrame(entry)?.params?.update?.status === 'failed',
   );
   assert.isAtLeast(cancelIndex, 0);
-  assert.isAbove(failedAfterCancel, cancelIndex, "fx fails the cut-off command after Stop");
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["interrupted"] });
+  assert.isAbove(failedAfterCancel, cancelIndex, 'fx fails the cut-off command after Stop');
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['interrupted'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertTurnItemTypes(projection, [
-    "user_message",
-    "command_execution",
-    "run_interrupt_request",
-    "run_interrupt_result",
+    'user_message',
+    'command_execution',
+    'run_interrupt_request',
+    'run_interrupt_result',
   ]);
   assertUserMessagesInclude(projection, [TURN_INTERRUPT_MID_TOOL_PROMPT]);
 
-  const commandItem = projection.turnItems.find((item) => item.type === "command_execution");
+  const commandItem = projection.turnItems.find((item) => item.type === 'command_execution');
   assert.isDefined(commandItem);
-  assert.include(commandItem.input, "node -e");
-  assert.equal(commandItem.status, "interrupted");
+  assert.include(commandItem.input, 'node -e');
+  assert.equal(commandItem.status, 'interrupted');
   assert.equal(
-    projection.turnItems.find((item) => item.type === "run_interrupt_result")?.status,
-    "interrupted",
+    projection.turnItems.find((item) => item.type === 'run_interrupt_result')?.status,
+    'interrupted',
   );
-  assert.equal(projection.providerTurns[0]?.status, "interrupted");
-  assert.equal(projection.providerThreads[0]?.status, "idle");
+  assert.equal(projection.providerTurns[0]?.status, 'interrupted');
+  assert.equal(projection.providerThreads[0]?.status, 'idle');
 }

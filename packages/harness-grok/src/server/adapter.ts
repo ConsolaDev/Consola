@@ -1,36 +1,36 @@
-import { makeProviderFailure } from "@consola/harness-core/server/failure";
+import { makeProviderFailure } from '@consola/harness-core/server/failure';
 import {
   XAiPromptFailureText,
   isXAiTaskCompletedWakeNotification,
   xAiRateLimitedErrorCode,
-} from "./xaiAcpExtension.ts";
-import { discoverGrokSkills, leadingGrokSkillMention } from "./skills.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
-import { defaultInstanceIdForDriver } from "@consola/harness-core";
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-  type RuntimeMode,
-  type ThreadTokenUsageSnapshot,
-} from "@consola/conversation";
-import { GrokSettings } from "../settings.ts";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
+} from './xaiAcpExtension.ts';
+import { discoverGrokSkills, leadingGrokSkillMention } from './skills.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import { defaultInstanceIdForDriver } from '@consola/harness-core';
+import { NonNegativeInt, ProviderDriverKind } from '@consola/conversation';
+import type {
+  OrchestrationV2ProviderCapabilities,
+  RuntimeMode,
+  ThreadTokenUsageSnapshot,
+} from '@consola/conversation';
+import { GrokSettings } from '../settings.ts';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import type * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
 
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
 import {
   applyGrokAcpModelSelection,
   currentGrokModelIdFromSessionSetup,
@@ -38,8 +38,8 @@ import {
   grokApprovalOptions,
   makeGrokAcpRuntime,
   resolveGrokAcpBaseModelId,
-} from "./acpSupport.ts";
-import { grokReasoningOptionsFromModel } from "./status.ts";
+} from './acpSupport.ts';
+import { grokReasoningOptionsFromModel } from './status.ts';
 import {
   extractGrokPlanMarkdownFromToolCallData,
   extractXAiAcpBackgroundToolMutation,
@@ -61,34 +61,33 @@ import {
   registerXAiBackgroundTaskTracking,
   XAiAskUserQuestionRequest,
   XAiExitPlanModeRequest,
-} from "./xaiAcpExtension.ts";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { acpPermissionDisposition } from "@consola/harness-acp/server/clientPolicy";
+} from './xaiAcpExtension.ts';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { acpPermissionDisposition } from '@consola/harness-acp/server/clientPolicy';
 import {
   findModelConfigOption,
   sessionModelStateFromInitialize,
-} from "@consola/harness-acp/server/runtimeModel";
-import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
-} from "@consola/harness-core/server/adapterDriver";
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2ExtensionContext,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
-} from "@consola/harness-acp/server/adapter";
+} from '@consola/harness-acp/server/runtimeModel';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
+} from '@consola/harness-core/server/adapterDriver';
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2ExtensionContext,
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
+} from '@consola/harness-acp/server/adapter';
 
 const isXAiPromptFailureText = Schema.is(XAiPromptFailureText);
 
-export const GROK_PROVIDER = ProviderDriverKind.make("grok");
+export const GROK_PROVIDER = ProviderDriverKind.make('grok');
 const GROK_DRIVER_KIND = GROK_PROVIDER;
 export const GROK_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(GROK_DRIVER_KIND);
 const DEFAULT_GROK_SETTINGS = Schema.decodeSync(GrokSettings)({});
@@ -131,13 +130,13 @@ const GrokProviderCapabilitiesV2 = {
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
-const XAI_INTERJECT_METHOD = "_x.ai/interject";
+const XAI_INTERJECT_METHOD = '_x.ai/interject';
 const isXAiInterjectQueued = Schema.is(
-  Schema.Struct({ result: Schema.Struct({ status: Schema.Literal("queued") }) }),
+  Schema.Struct({ result: Schema.Struct({ status: Schema.Literal('queued') }) }),
 );
 
 /** A queued interjection joins the running prompt, so its acceptance is the delivery. */
-const grokSteering: NonNullable<AcpAdapterV2Flavor["steering"]> = {
+const grokSteering: NonNullable<AcpAdapterV2Flavor['steering']> = {
   send: (runtime, sessionId, text, images) =>
     runtime
       .request(XAI_INTERJECT_METHOD, {
@@ -151,8 +150,8 @@ const grokSteering: NonNullable<AcpAdapterV2Flavor["steering"]> = {
             ? Effect.undefined
             : Effect.fail(
                 new EffectAcpErrors.AcpRequestError({
-                  code: -32603,
-                  errorMessage: "Grok did not queue the interjection.",
+                  code: -32_603,
+                  errorMessage: 'Grok did not queue the interjection.',
                   method: XAI_INTERJECT_METHOD,
                   data: result,
                 }),
@@ -162,25 +161,25 @@ const grokSteering: NonNullable<AcpAdapterV2Flavor["steering"]> = {
 };
 
 export interface GrokAdapterV2Options {
-  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
+  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]['instanceId'];
   readonly settings: GrokSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly hostPlatform: NodeJS.Platform;
   readonly selfInvocation: SelfInvocation;
-  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
-  readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
-  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]["testHooks"];
+  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]['nativeLogging'];
+  readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]['continuationRequests'];
+  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]['testHooks'];
   readonly makeRuntime?: (
     input: AcpAdapterV2RuntimeInput,
   ) => Effect.Effect<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    AcpSessionRuntime.AcpSessionRuntime['Service'],
     EffectAcpErrors.AcpError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   >;
   readonly assertComplete?: Effect.Effect<void, EffectAcpErrors.AcpError>;
 }
 
-const registerGrokAcpExtensions: NonNullable<AcpAdapterV2Flavor["registerExtensions"]> = ({
+const registerGrokAcpExtensions: NonNullable<AcpAdapterV2Flavor['registerExtensions']> = ({
   runtime,
   requestUserInput,
   applyBackgroundTaskMutation,
@@ -207,10 +206,10 @@ const registerGrokExitPlanModeExtensions = ({
   lastProposedPlanMarkdown,
 }: Pick<
   AcpAdapterV2ExtensionContext,
-  "runtime" | "captureProposedPlan" | "lastProposedPlanMarkdown"
+  'runtime' | 'captureProposedPlan' | 'lastProposedPlanMarkdown'
 >) =>
   Effect.forEach(
-    ["x.ai/exit_plan_mode", "_x.ai/exit_plan_mode"] as const,
+    ['x.ai/exit_plan_mode', '_x.ai/exit_plan_mode'] as const,
     (method) =>
       runtime.handleExtRequest(method, XAiExitPlanModeRequest, (params) =>
         Effect.gen(function* () {
@@ -227,9 +226,9 @@ const registerGrokExitPlanModeExtensions = ({
 const registerGrokAskUserQuestionExtensions = ({
   runtime,
   requestUserInput,
-}: Pick<AcpAdapterV2ExtensionContext, "runtime" | "requestUserInput">) =>
+}: Pick<AcpAdapterV2ExtensionContext, 'runtime' | 'requestUserInput'>) =>
   Effect.forEach(
-    ["x.ai/ask_user_question", "_x.ai/ask_user_question"] as const,
+    ['x.ai/ask_user_question', '_x.ai/ask_user_question'] as const,
     (method) =>
       runtime.handleExtRequest(method, XAiAskUserQuestionRequest, (params, requestContext) => {
         const identity = extractXAiAskUserQuestionIdentity(params);
@@ -263,11 +262,11 @@ export function grokLaunchRuntimeMode(
 ): RuntimeMode {
   return runtimePolicy.approvalPolicy === undefined && runtimePolicy.sandboxPolicy === undefined
     ? runtimePolicy.runtimeMode
-    : "approval-required";
+    : 'approval-required';
 }
 
 /** The capability id the composer stores Grok's reasoning effort under. */
-const GROK_REASONING_EFFORT_OPTION_ID = "reasoningEffort";
+const GROK_REASONING_EFFORT_OPTION_ID = 'reasoningEffort';
 const decodeGrokContextMetadata = Schema.decodeUnknownOption(
   Schema.Struct({ totalTokens: NonNegativeInt }),
 );
@@ -283,8 +282,8 @@ function extractGrokContextUsage(
 // carries no config options, so there is no live effort to compare against. Newer protocols
 // write the `thought_level` config option after the model switch. An effort the model does
 // not offer, or that Grok refuses, is skipped with a warning and Grok's default applies.
-const applyGrokSessionModelSelection: NonNullable<AcpAdapterV2Flavor["applyModelSelection"]> =
-  Effect.fn("GrokAdapter.applyModelSelection")(function* ({
+const applyGrokSessionModelSelection: NonNullable<AcpAdapterV2Flavor['applyModelSelection']> =
+  Effect.fn('GrokAdapter.applyModelSelection')(function* ({
     runtime,
     startResult,
     modelSelection,
@@ -295,7 +294,7 @@ const applyGrokSessionModelSelection: NonNullable<AcpAdapterV2Flavor["applyModel
       GROK_REASONING_EFFORT_OPTION_ID,
     );
     const skipEffort = (detail: string) =>
-      Effect.logWarning("Grok session skipped the requested reasoning effort", {
+      Effect.logWarning('Grok session skipped the requested reasoning effort', {
         sessionId: startResult.sessionId,
         reasoningEffort: requestedEffort,
         detail,
@@ -350,10 +349,10 @@ const applyGrokSessionModelSelection: NonNullable<AcpAdapterV2Flavor["applyModel
     }
     // Read after the model switch: the effort choices belong to the new model.
     const effortOption = (yield* runtime.getConfigOptions).find(
-      (option) => option.type === "select" && option.category === "thought_level",
+      (option) => option.type === 'select' && option.category === 'thought_level',
     );
     if (effortOption === undefined) {
-      yield* skipEffort("the session has no reasoning effort option");
+      yield* skipEffort('the session has no reasoning effort option');
       return appliedModelId;
     }
     // setConfigOption rejects a value the option does not offer and skips the current one.
@@ -369,7 +368,7 @@ export function makeGrokAcpAdapterFlavor(
 ): AcpAdapterV2Flavor {
   return {
     driver: GROK_PROVIDER,
-    runtimeHarness: "Grok",
+    runtimeHarness: 'Grok',
     capabilities: GrokProviderCapabilitiesV2,
     interruptPromptOnCancel: false,
     // User Stop restarts the process group; steering cancels softly to preserve background work.
@@ -410,7 +409,7 @@ export function makeGrokAcpAdapterFlavor(
       const window = models?.availableModels.find((model) => model.modelId === modelId)?._meta
         ?.totalContextTokens;
       // contextWindows includes selectable larger windows; totalContextTokens is the default.
-      return typeof window === "number" && Number.isSafeInteger(window) && window > 0
+      return typeof window === 'number' && Number.isSafeInteger(window) && window > 0
         ? window
         : undefined;
     },
@@ -428,7 +427,7 @@ export function makeGrokAcpAdapterFlavor(
         })),
     // Auto prompts represent classifier refusals and must reach the user.
     permissionDisposition: (policy, request) =>
-      grokLaunchRuntimeMode(policy) === "auto" ? "ask" : acpPermissionDisposition(policy, request),
+      grokLaunchRuntimeMode(policy) === 'auto' ? 'ask' : acpPermissionDisposition(policy, request),
     approvalOptions: grokApprovalOptions,
     promptFailure: (cause) =>
       makeProviderFailure({
@@ -439,9 +438,9 @@ export function makeGrokAcpAdapterFlavor(
                 ? cause.cause.message
                 : cause.errorMessage,
               code: String(cause.code),
-              class: cause.code === xAiRateLimitedErrorCode ? "usage_limit" : "provider_error",
+              class: cause.code === xAiRateLimitedErrorCode ? 'usage_limit' : 'provider_error',
             }
-          : { class: "provider_error" }),
+          : { class: 'provider_error' }),
       }),
     registerExtensions: registerGrokAcpExtensions,
     extractSubagentUpdate: extractXAiAcpSubagentUpdate,
@@ -468,7 +467,7 @@ export function makeGrokAcpAdapterFlavor(
   };
 }
 
-export const makeGrokAdapterV2 = Effect.fn("makeGrokAdapterV2")(function* (
+export const makeGrokAdapterV2 = Effect.fn('makeGrokAdapterV2')(function* (
   options: GrokAdapterV2Options,
 ) {
   return yield* makeAcpAdapterV2({
@@ -497,7 +496,7 @@ export const GrokAdapterV2Driver: ProviderAdapterDriver<GrokSettings, GrokAdapte
   driverKind: GROK_DRIVER_KIND,
   configSchema: GrokSettings,
   defaultConfig: (): GrokSettings => DEFAULT_GROK_SETTINGS,
-  create: Effect.fn("GrokAdapterV2Driver.create")(
+  create: Effect.fn('GrokAdapterV2Driver.create')(
     function* (input: ProviderAdapterDriverCreateInput<GrokSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;
       const hostPlatform = yield* HostProcess.Platform;
@@ -527,7 +526,7 @@ export const GrokAdapterV2Driver: ProviderAdapterDriver<GrokSettings, GrokAdapte
             new ProviderAdapterDriverCreateError({
               driver: GROK_DRIVER_KIND,
               instanceId: input.instanceId,
-              detail: "Failed to create Grok ACP adapter.",
+              detail: 'Failed to create Grok ACP adapter.',
               cause,
             }),
         ),

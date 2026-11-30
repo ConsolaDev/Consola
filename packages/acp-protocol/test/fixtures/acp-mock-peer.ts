@@ -1,30 +1,30 @@
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 
-import * as AcpAgent from "../../src/agent.ts";
+import * as AcpAgent from '../../src/agent.ts';
 
 if (process.env.ACP_MOCK_STDOUT_PREFIX !== undefined) {
   process.stdout.write(process.env.ACP_MOCK_STDOUT_PREFIX);
 }
 
-if (process.env.ACP_MOCK_MALFORMED_OUTPUT === "1") {
-  process.stdout.write("{not-json}\n");
-  process.exit(Number(process.env.ACP_MOCK_MALFORMED_OUTPUT_EXIT_CODE ?? "0"));
+if (process.env.ACP_MOCK_MALFORMED_OUTPUT === '1') {
+  process.stdout.write('{not-json}\n');
+  process.exit(Number(process.env.ACP_MOCK_MALFORMED_OUTPUT_EXIT_CODE ?? '0'));
 }
 
 if (process.env.ACP_MOCK_EXIT_IMMEDIATELY_CODE !== undefined) {
   process.exit(Number(process.env.ACP_MOCK_EXIT_IMMEDIATELY_CODE));
 }
 
-const sessionId = "mock-session-1";
-const v2Management = process.env.ACP_MOCK_V2_MANAGEMENT === "1";
-const unknownVariants = process.env.ACP_MOCK_UNKNOWN_VARIANTS === "1";
-const mcpOverAcp = process.env.ACP_MOCK_MCP_OVER_ACP === "1";
-const v2Diff = process.env.ACP_MOCK_V2_DIFF === "1";
-const badTypedRequest = process.env.ACP_MOCK_BAD_TYPED_REQUEST === "1";
+const sessionId = 'mock-session-1';
+const v2Management = process.env.ACP_MOCK_V2_MANAGEMENT === '1';
+const unknownVariants = process.env.ACP_MOCK_UNKNOWN_VARIANTS === '1';
+const mcpOverAcp = process.env.ACP_MOCK_MCP_OVER_ACP === '1';
+const v2Diff = process.env.ACP_MOCK_V2_DIFF === '1';
+const badTypedRequest = process.env.ACP_MOCK_BAD_TYPED_REQUEST === '1';
 
 const program = Effect.gen(function* () {
   const agent = yield* AcpAgent.AcpAgent;
@@ -40,21 +40,21 @@ const program = Effect.gen(function* () {
         ...(v2Management ? { providers: {} } : {}),
       },
       info: {
-        name: "mock-agent",
-        version: "0.0.0",
+        name: 'mock-agent',
+        version: '0.0.0',
       },
-      ...(process.env.ACP_MOCK_CUSTOM_AUTH === "1"
-        ? { authMethods: [{ type: "custom_future", methodId: "custom", name: "Future auth" }] }
+      ...(process.env.ACP_MOCK_CUSTOM_AUTH === '1'
+        ? { authMethods: [{ type: 'custom_future', methodId: 'custom', name: 'Future auth' }] }
         : {}),
-      ...(process.env.ACP_MOCK_ENV_VAR_AUTH === "1"
+      ...(process.env.ACP_MOCK_ENV_VAR_AUTH === '1'
         ? {
             authMethods: [
               {
-                type: "env_var",
-                methodId: "api_key",
-                name: "API key",
-                vars: [{ name: "MOCK_API_KEY", label: "Mock API key" }],
-                link: "https://example.test/keys",
+                type: 'env_var',
+                methodId: 'api_key',
+                name: 'API key',
+                vars: [{ name: 'MOCK_API_KEY', label: 'Mock API key' }],
+                link: 'https://example.test/keys',
               },
             ],
           }
@@ -85,8 +85,8 @@ const program = Effect.gen(function* () {
     Effect.succeed({
       providers: [
         {
-          providerId: "mock-provider",
-          supported: ["openai"],
+          providerId: 'mock-provider',
+          supported: ['openai'],
           required: false,
           current: null,
         },
@@ -99,14 +99,14 @@ const program = Effect.gen(function* () {
   yield* agent.handlePrompt(() =>
     Effect.gen(function* () {
       if (mcpOverAcp) {
-        const connected = yield* agent.client.connectMcp({ serverId: "t3-code" });
+        const connected = yield* agent.client.connectMcp({ serverId: 't3-code' });
         yield* agent.client.messageMcp({
           connectionId: connected.connectionId,
-          method: "tools/list",
+          method: 'tools/list',
         });
         yield* agent.client.notifyMcp({
           connectionId: connected.connectionId,
-          method: "notifications/initialized",
+          method: 'notifications/initialized',
         });
         yield* agent.client.disconnectMcp({ connectionId: connected.connectionId });
       }
@@ -115,65 +115,65 @@ const program = Effect.gen(function* () {
         yield* agent.client.sessionUpdate({
           sessionId,
           update: {
-            sessionUpdate: "agent_message_chunk",
-            messageId: "future-content",
-            content: { type: "chart", points: [] },
+            sessionUpdate: 'agent_message_chunk',
+            messageId: 'future-content',
+            content: { type: 'chart', points: [] },
           },
         });
         yield* agent.client.sessionUpdate({
           sessionId,
-          update: { sessionUpdate: "timeline_update", entries: [] },
+          update: { sessionUpdate: 'timeline_update', entries: [] },
         });
       }
 
       yield* agent.client.requestPermission({
         sessionId,
-        title: "Read project files",
+        title: 'Read project files',
         options: [
           {
-            optionId: "allow",
-            name: "Allow",
-            kind: "allow_once",
+            optionId: 'allow',
+            name: 'Allow',
+            kind: 'allow_once',
           },
         ],
         subject: {
-          type: "tool_call",
+          type: 'tool_call',
           toolCall: {
-            toolCallId: "tool-1",
-            title: "Read project files",
+            toolCallId: 'tool-1',
+            title: 'Read project files',
           },
         },
       });
 
       yield* agent.client.elicit({
         sessionId,
-        message: "Need confirmation before continuing.",
-        mode: "form",
+        message: 'Need confirmation before continuing.',
+        mode: 'form',
         requestedSchema: {
-          type: "object",
-          title: "Need confirmation",
+          type: 'object',
+          title: 'Need confirmation',
           properties: {
             approved: {
-              type: "boolean",
-              title: "Approved",
+              type: 'boolean',
+              title: 'Approved',
             },
           },
-          required: ["approved"],
+          required: ['approved'],
         },
       });
 
       yield* agent.client.sessionUpdate({
         sessionId,
         update: {
-          sessionUpdate: "plan_update",
+          sessionUpdate: 'plan_update',
           plan: {
-            type: "items",
-            planId: "mock-plan",
+            type: 'items',
+            planId: 'mock-plan',
             entries: [
               {
-                content: "Inspect the repository",
-                priority: "high",
-                status: "in_progress",
+                content: 'Inspect the repository',
+                priority: 'high',
+                status: 'in_progress',
               },
             ],
           },
@@ -184,23 +184,23 @@ const program = Effect.gen(function* () {
         yield* agent.client.sessionUpdate({
           sessionId,
           update: {
-            sessionUpdate: "tool_call_update",
-            toolCallId: "tool-diff",
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'tool-diff',
             content: [
               {
-                type: "diff",
+                type: 'diff',
                 changes: [
                   {
-                    operation: "move",
-                    oldPath: "/workspace/old.ts",
-                    path: "/workspace/new.ts",
-                    fileType: "text",
-                    mimeType: "text/typescript",
+                    operation: 'move',
+                    oldPath: '/workspace/old.ts',
+                    path: '/workspace/new.ts',
+                    fileType: 'text',
+                    mimeType: 'text/typescript',
                   },
                 ],
                 patch: {
-                  format: "git_patch",
-                  text: "diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n",
+                  format: 'git_patch',
+                  text: 'diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n',
                 },
               },
             ],
@@ -209,20 +209,20 @@ const program = Effect.gen(function* () {
       }
 
       yield* agent.client.elicitationComplete({
-        elicitationId: "elicitation-1",
+        elicitationId: 'elicitation-1',
       });
 
-      yield* agent.client.extRequest("x/typed_request", {
-        message: badTypedRequest ? 123 : "hello from typed request",
+      yield* agent.client.extRequest('x/typed_request', {
+        message: badTypedRequest ? 123 : 'hello from typed request',
       });
 
-      yield* agent.client.extNotification("x/typed_notification", {
+      yield* agent.client.extNotification('x/typed_notification', {
         count: 2,
       });
 
       yield* agent.client.sessionUpdate({
         sessionId,
-        update: { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
+        update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' },
       });
       return {};
     }),

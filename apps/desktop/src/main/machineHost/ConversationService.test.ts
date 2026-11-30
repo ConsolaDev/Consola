@@ -637,6 +637,27 @@ describe('ConversationService', () => {
     expect(setup.closed).toEqual(['host-two', 'host-one']);
   });
 
+  it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const setup = setUp({ workspaces: [workspace([one])] });
+    const seen: string[][] = [];
+    const stop = setup.service.onOpenedChange(() =>
+      seen.push([...setup.service.openSessions().keys()]),
+    );
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    // A second port to the same session opens nothing new.
+    await setup.service.openPort(setup.window(7), 'one', 'b');
+    setup.service.hostEnded();
+    setup.service.hostEnded();
+    expect(seen).toEqual([['host-one'], []]);
+    await setup.service.openPort(setup.window(7), 'one', 'c');
+    await setup.service.prune(new Map());
+    expect(seen).toEqual([['host-one'], [], ['host-one'], []]);
+    stop();
+    await setup.service.openPort(setup.window(7), 'one', 'd');
+    expect(seen).toHaveLength(4);
+  });
+
   describe('a window with the session open (42.43, CON-211)', () => {
     it('is one that holds its workspace and a port main relays to it', async () => {
       const { service, window, relays } = setUp();

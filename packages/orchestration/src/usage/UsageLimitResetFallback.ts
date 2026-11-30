@@ -1,6 +1,6 @@
-import type { ProviderDriverKind } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
+import type { ProviderDriverKind } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
 
 /**
  * When a turn stopped on a usage limit from an endpoint that pools accounts (a usage hub), when
@@ -14,6 +14,6 @@ export class UsageLimitResetFallback extends Context.Reference<{
     endpoint: string,
     model: string | null,
   ) => Effect.Effect<string | null>;
-}>("@consola/orchestration/usage/UsageLimitResetFallback", {
+}>('@consola/orchestration/usage/UsageLimitResetFallback', {
   defaultValue: () => ({ resetAt: () => Effect.succeed(null) }),
 }) {}

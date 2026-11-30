@@ -249,6 +249,7 @@ import { RunSource } from './automations/RunSource';
 import { AttentionEndpoint } from './attention/AttentionEndpoint';
 import { HookSignals } from './attention/hookSignals';
 import type { AttentionSignal } from './attention/hookSignals';
+import { ConversationAttention } from './attention/ConversationAttention';
 import { isPersonKey } from './attention/personInput';
 import { SteadyStatus } from './attention/steadyStatus';
 import { ViewingTracker } from './attention/ViewingTracker';
@@ -1370,6 +1371,28 @@ export function setupIpcHandlers(): boolean {
       ? "This session's conversation runs on the Mac's machine host, not in a terminal."
       : null;
   app.on('will-quit', () => attentionEndpoint.close());
+  // A conversation on the machine host has no screen and no hooks: main follows its thread, which
+  // says where its turn stands (42.38). The same receivers hear it as hear a terminal's steady
+  // status, and every read of a session's status prefers it (`sessionStatus`).
+  const conversationAttention = new ConversationAttention({
+    getWorkspaces: () => workspaces.getAll(),
+    emit: (instanceId, status) => {
+      turnActivity.statusChanged(instanceId, status);
+      attentionSessions.statusChanged(instanceId, status);
+      usageLimitService?.statusChanged(instanceId, status);
+    },
+    usageLimits: {
+      threadStopped: (instanceId, stop) => usageLimitService?.threadStopped(instanceId, stop),
+      threadCleared: (instanceId) => usageLimitService?.threadCleared(instanceId),
+    },
+    snoozer: {
+      turnFailed: (sessionId, info) => snoozer?.turnFailed(sessionId, info),
+      personActed: (instanceId) => snoozer?.personActed(instanceId),
+    },
+    namer: {
+      conversationChanged: (sessionId, facts) => sessionNamer.conversationChanged(sessionId, facts),
+    },
+  });
   const attentionSessions = new SessionSource({
     hookInputs: (instanceId) => hookSignals.get(instanceId),
     getWorkspaces: () => workspaces.getAll(),
@@ -1380,7 +1403,10 @@ export function setupIpcHandlers(): boolean {
     heldSessionIds: () => new Set(attention.holds().keys()),
     // A new question ends a snooze before anything derives from it.
     hands: {
-      raised: (instanceId) => snoozer?.raisedHand(instanceId),
+      // A conversation's thread says when its question was asked (42.38), so one the person
+      // snoozed at is not taken for new when main follows the thread again after a restart.
+      raised: (instanceId) =>
+        snoozer?.raisedHand(instanceId, conversationAttention.askedAt(instanceId)),
       lowered: (instanceId) => snoozer?.loweredHand(instanceId),
     },
   });
@@ -1742,6 +1768,10 @@ export function setupIpcHandlers(): boolean {
     },
   });
   manager.addStatusListener((instanceId, status) => sessionNamer.statusChanged(instanceId, status));
+  // Every conversation main follows on the machine host, as its follower reads it.
+  conversations?.followers.onFacts((sessionId, facts, since) =>
+    conversationAttention.facts(sessionId, facts, since),
+  );
   // A notice on screen prompts a read of the harness's limits.
   manager.addLimitNoticeListener((instanceId, showing) =>
     usageLimitService?.noticeChanged(instanceId, showing),
@@ -1898,6 +1928,9 @@ export function setupIpcHandlers(): boolean {
   // flags — so what a tool sees and what the fleet UI shows can never
   // disagree. A terminal that is gone (never mounted, or closed) is exited.
   const sessionStatus = (instanceId: string): TerminalStatus => {
+    // A conversation's status is its thread's (42.38); it never has a terminal.
+    const conversation = conversationAttention.status(instanceId);
+    if (conversation !== undefined) return conversation;
     const terminal = manager.get(instanceId);
     if (!terminal) return 'exited';
     return deriveTerminalStatus({
@@ -1912,6 +1945,11 @@ export function setupIpcHandlers(): boolean {
     getWorkspaces: () => workspaces.getAll(),
     launchSession: (workspaceId, fields) => launcher.launchSession(workspaceId, fields),
     queuePrompt: (instanceId, prompt) => {
+      // A conversation takes it through main's follower, queued behind whatever runs (42.38).
+      const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
+      if (located?.session.onMachineHost) {
+        return conversations?.followers.send(located.session.id, prompt) ?? false;
+      }
       const terminal = manager.get(instanceId);
       if (!terminal || terminal.hasClaudeExited()) return false;
       terminal.queuePrompt(prompt);

@@ -20,37 +20,37 @@
  * answer never changes, so it is read once. The grace is measured on the client's own clock, never
  * against a time the server wrote: a browser's clock can be minutes off the server's.
  */
-import type { OrchestrationV2ThreadProjection, ThreadId } from "@consola/conversation";
+import type { OrchestrationV2ThreadProjection, ThreadId } from '@consola/conversation';
 import {
   conversationRecordStream,
   readConversationRecord,
-  type ConversationRecord,
-  type ConversationRecordAppDocument,
-  type ConversationRecordCutOff,
-  type DroppedAppDocument,
-} from "@consola/conversation/conversationRecord";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+} from '@consola/conversation/conversationRecord';
+import type {
+  ConversationRecord,
+  ConversationRecordAppDocument,
+  ConversationRecordCutOff,
+  DroppedAppDocument,
+} from '@consola/conversation/conversationRecord';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 
-import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { errorDisplayMessage, MarkedText, translatableMessage } from "../errors/translatable.ts";
-import { msg } from "../i18n.ts";
-import { type ConversationThread, type ConversationThreadStatus, followThread } from "./thread.ts";
-import {
-  applyThreadStreamItem,
-  initialThreadStreamState,
-  type ThreadStreamState,
-} from "./threadStream.ts";
+import * as EnvironmentSupervisor from '../connection/supervisor.ts';
+import { errorDisplayMessage, MarkedText, translatableMessage } from '../errors/translatable.ts';
+import { msg } from '../i18n.ts';
+import { followThread } from './thread.ts';
+import type { ConversationThread, ConversationThreadStatus } from './thread.ts';
+import { applyThreadStreamItem, initialThreadStreamState } from './threadStream.ts';
+import type { ThreadStreamState } from './threadStream.ts';
 
 /**
  * The record route's answer (cloud-api's `CloudSessionRecord`), as the app's typed client reads
@@ -58,24 +58,24 @@ import {
  * unreadable (Consola could not put its parts together).
  */
 export type ConversationRecordAnswer =
-  | { readonly state: "none" }
-  | { readonly state: "copying" }
+  | { readonly state: 'none' }
+  | { readonly state: 'copying' }
   | {
-      readonly state: "sealed";
+      readonly state: 'sealed';
       /** `runner`: its runner sealed it; `consola`: Consola sealed it itself. */
-      readonly sealedBy: "runner" | "consola";
+      readonly sealedBy: 'runner' | 'consola';
       /** Why Consola refused the copy and sealed it (the size cap, say), or null. */
       readonly refusal: string | null;
       /** The record as its sealer wrote it, parsed from JSON and not read yet: the client reads it. */
       readonly record: unknown;
       /** The MCP app documents the seal left out, by their place among those the copy named. */
-      readonly droppedAppDocuments: ReadonlyArray<DroppedAppDocument>;
+      readonly droppedAppDocuments: readonly DroppedAppDocument[];
     }
-  | { readonly state: "unreadable"; readonly reason: string };
+  | { readonly state: 'unreadable'; readonly reason: string };
 
 /** A read of the record that got no answer: the network, the API out, a refusal. In the app's words. */
 export class ConversationRecordReadError extends Schema.TaggedError<ConversationRecordReadError>()(
-  "ConversationRecordReadError",
+  'ConversationRecordReadError',
   {
     message: Schema.String,
     i18nMessage: Schema.optionalKey(MarkedText),
@@ -93,7 +93,7 @@ export interface ConversationRecordSource {
 
 /** Sent to a conversation whose session has ended: it can be read, and takes no command. */
 export class ConversationEndedError extends Schema.TaggedError<ConversationEndedError>()(
-  "ConversationEndedError",
+  'ConversationEndedError',
   {
     threadId: Schema.String,
     message: Schema.String,
@@ -129,7 +129,7 @@ export interface ConversationDroppedAppDocument extends DroppedAppDocument {
    * `sealer`: left out as the record was sealed (`index` among the documents its copy named);
    * `reader`: left out as this client read the sealed record (`index` in its `appDocuments`).
    */
-  readonly by: "sealer" | "reader";
+  readonly by: 'sealer' | 'reader';
 }
 
 /**
@@ -150,26 +150,26 @@ export interface ConversationDroppedAppDocument extends DroppedAppDocument {
  *   (`copy-fell-behind`, `too-large`, `unfinished`): what it holds is the thread's first events.
  */
 export type ConversationRecordState =
-  | { readonly kind: "not-read" }
+  | { readonly kind: 'not-read' }
   | {
-      readonly kind: "waiting";
-      readonly answer: "none" | "copying" | null;
+      readonly kind: 'waiting';
+      readonly answer: 'none' | 'copying' | null;
       readonly error: string | null;
     }
-  | { readonly kind: "never-kept"; readonly answer: "none" | "copying" }
-  | { readonly kind: "unavailable"; readonly error: string }
-  | { readonly kind: "unreadable"; readonly by: "consola" | "reader"; readonly reason: string }
+  | { readonly kind: 'never-kept'; readonly answer: 'none' | 'copying' }
+  | { readonly kind: 'unavailable'; readonly error: string }
+  | { readonly kind: 'unreadable'; readonly by: 'consola' | 'reader'; readonly reason: string }
   | {
-      readonly kind: "sealed";
-      readonly sealedBy: "runner" | "consola";
+      readonly kind: 'sealed';
+      readonly sealedBy: 'runner' | 'consola';
       readonly refusal: string | null;
       readonly cutOff: ConversationRecordCutOff | null;
       /** When the session started and ended, UTC times in ISO form. */
       readonly startedAt: string;
       readonly endedAt: string;
       /** The MCP app documents the record names, kept beside it by their hash. */
-      readonly appDocuments: ReadonlyArray<ConversationRecordAppDocument>;
-      readonly droppedAppDocuments: ReadonlyArray<ConversationDroppedAppDocument>;
+      readonly appDocuments: readonly ConversationRecordAppDocument[];
+      readonly droppedAppDocuments: readonly ConversationDroppedAppDocument[];
     };
 
 /**
@@ -179,7 +179,7 @@ export type ConversationRecordState =
  *   while its record is read (`record`). It takes no command.
  * - `stored`: its record is sealed and read. It takes no command.
  */
-export type ConversationPhase = "live" | "ended" | "stored";
+export type ConversationPhase = 'live' | 'ended' | 'stored';
 
 export interface ConversationState {
   readonly threadId: ThreadId;
@@ -198,7 +198,7 @@ export interface ConversationState {
    * a whole record always does; a cut-off record that holds less leaves what was seen in place.
    * Null while there is none.
    */
-  readonly projectionFrom: "host" | "record" | null;
+  readonly projectionFrom: 'host' | 'record' | null;
   /** The thread as t3's views read it, its sequence and its history window. */
   readonly stream: ThreadStreamState;
 }
@@ -253,18 +253,18 @@ export function foldConversationRecord(record: ConversationRecord): ThreadStream
 export function withSealedRecord(
   current: ConversationState,
   stored: ThreadStreamState,
-  record: Extract<ConversationRecordState, { readonly kind: "sealed" }>,
+  record: Extract<ConversationRecordState, { readonly kind: 'sealed' }>,
 ): ConversationState {
   const holdsWhatWasSeen =
     stored.projection !== null &&
     (current.stream.projection === null || stored.sequence >= current.stream.sequence);
   return {
     ...current,
-    phase: "stored",
+    phase: 'stored',
     thread: null,
     error: null,
     record,
-    ...(holdsWhatWasSeen ? { stream: stored, projectionFrom: "record" as const } : {}),
+    ...(holdsWhatWasSeen ? { stream: stored, projectionFrom: 'record' as const } : {}),
   };
 }
 
@@ -281,7 +281,7 @@ const endedError = (threadId: ThreadId) =>
   new ConversationEndedError({
     threadId,
     ...translatableMessage(
-      msg("This session has ended: its conversation can be read, but it takes no more messages."),
+      msg('This session has ended: its conversation can be read, but it takes no more messages.'),
     ),
   });
 
@@ -295,10 +295,10 @@ const readErrorText = (cause: Cause.Cause<ConversationRecordReadError>): string 
 };
 
 /** What one read leaves to do: read again after the interval, wait for `readRecordNow`, or stop. */
-type ReadOutcome = "again" | "stopped" | "settled";
+type ReadOutcome = 'again' | 'stopped' | 'settled';
 
 interface LiveSide {
-  readonly supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+  readonly supervisor: EnvironmentSupervisor.EnvironmentSupervisor['Service'];
   readonly thread: ConversationThread;
 }
 
@@ -322,11 +322,11 @@ const make = Effect.fnUntraced(function* (
     );
   const state = yield* SubscriptionRef.make<ConversationState>({
     threadId,
-    phase: endedAt === undefined ? "live" : "ended",
-    thread: endedAt === undefined && live !== undefined ? "loading" : null,
+    phase: endedAt === undefined ? 'live' : 'ended',
+    thread: endedAt === undefined && live !== undefined ? 'loading' : null,
     error: null,
     record:
-      endedAt === undefined ? { kind: "not-read" } : { kind: "waiting", answer: null, error: null },
+      endedAt === undefined ? { kind: 'not-read' } : { kind: 'waiting', answer: null, error: null },
     projectionFrom: null,
     stream: initialThreadStreamState,
   });
@@ -346,29 +346,29 @@ const make = Effect.fnUntraced(function* (
 
   /** A sealed answer: read it, fold it, and take its projection when it holds what was seen. */
   const settleSealed = Effect.fnUntraced(function* (
-    answer: Extract<ConversationRecordAnswer, { readonly state: "sealed" }>,
+    answer: Extract<ConversationRecordAnswer, { readonly state: 'sealed' }>,
   ) {
     const read = readConversationRecord(answer.record);
     if (!read.ok) {
-      return yield* setRecord({ kind: "unreadable", by: "reader", reason: read.reason });
+      return yield* setRecord({ kind: 'unreadable', by: 'reader', reason: read.reason });
     }
     if (read.value.threadId !== threadId) {
       return yield* setRecord({
-        kind: "unreadable",
-        by: "reader",
+        kind: 'unreadable',
+        by: 'reader',
         reason: "`threadId` is not this conversation's thread",
       });
     }
     const stored = foldedOrNull(read.value);
     if (stored === null) {
       return yield* setRecord({
-        kind: "unreadable",
-        by: "reader",
+        kind: 'unreadable',
+        by: 'reader',
         reason: "the record's events could not be folded into a thread",
       });
     }
-    const record: Extract<ConversationRecordState, { readonly kind: "sealed" }> = {
-      kind: "sealed",
+    const record: Extract<ConversationRecordState, { readonly kind: 'sealed' }> = {
+      kind: 'sealed',
       sealedBy: answer.sealedBy,
       refusal: answer.refusal,
       cutOff: read.value.cutOff,
@@ -376,8 +376,8 @@ const make = Effect.fnUntraced(function* (
       endedAt: read.value.endedAt,
       appDocuments: read.value.appDocuments,
       droppedAppDocuments: [
-        ...answer.droppedAppDocuments.map((dropped) => ({ ...dropped, by: "sealer" as const })),
-        ...read.value.droppedAppDocuments.map((dropped) => ({ ...dropped, by: "reader" as const })),
+        ...answer.droppedAppDocuments.map((dropped) => ({ ...dropped, by: 'sealer' as const })),
+        ...read.value.droppedAppDocuments.map((dropped) => ({ ...dropped, by: 'reader' as const })),
       ],
     };
     yield* SubscriptionRef.update(state, (current) => withSealedRecord(current, stored, record));
@@ -395,35 +395,35 @@ const make = Effect.fnUntraced(function* (
     if (Exit.isFailure(exit)) {
       const error = readErrorText(exit.cause);
       const current = yield* SubscriptionRef.get(state);
-      const answer = current.record.kind === "waiting" ? current.record.answer : null;
+      const answer = current.record.kind === 'waiting' ? current.record.answer : null;
       yield* setRecord(
-        pastGrace ? { kind: "unavailable", error } : { kind: "waiting", answer, error },
+        pastGrace ? { kind: 'unavailable', error } : { kind: 'waiting', answer, error },
       );
-      return pastGrace ? "stopped" : "again";
+      return pastGrace ? 'stopped' : 'again';
     }
     const answer = exit.value;
     switch (answer.state) {
-      case "none":
-      case "copying":
+      case 'none':
+      case 'copying':
         yield* setRecord(
           pastGrace
-            ? { kind: "never-kept", answer: answer.state }
-            : { kind: "waiting", answer: answer.state, error: null },
+            ? { kind: 'never-kept', answer: answer.state }
+            : { kind: 'waiting', answer: answer.state, error: null },
         );
-        return pastGrace ? "stopped" : "again";
-      case "unreadable":
-        yield* setRecord({ kind: "unreadable", by: "consola", reason: answer.reason });
-        return "settled";
-      case "sealed":
+        return pastGrace ? 'stopped' : 'again';
+      case 'unreadable':
+        yield* setRecord({ kind: 'unreadable', by: 'consola', reason: answer.reason });
+        return 'settled';
+      case 'sealed':
         yield* settleSealed(answer);
-        return "settled";
+        return 'settled';
       default:
         yield* setRecord({
-          kind: "unreadable",
-          by: "reader",
-          reason: "`state` is not one this client knows",
+          kind: 'unreadable',
+          by: 'reader',
+          reason: '`state` is not one this client knows',
         });
-        return "settled";
+        return 'settled';
     }
   });
 
@@ -432,8 +432,8 @@ const make = Effect.fnUntraced(function* (
     const graceEndsAt = yield* Deferred.await(graceEnds);
     while (true) {
       const outcome = yield* readOnce(graceEndsAt);
-      if (outcome === "settled") return;
-      if (outcome === "stopped") yield* Queue.take(wakeups);
+      if (outcome === 'settled') return;
+      if (outcome === 'stopped') yield* Queue.take(wakeups);
       else {
         yield* Queue.take(wakeups).pipe(
           Effect.timeoutOrElse({ duration: interval, orElse: () => Effect.void }),
@@ -446,17 +446,21 @@ const make = Effect.fnUntraced(function* (
   if (live !== undefined) {
     yield* SubscriptionRef.changes(live.thread.state).pipe(
       Stream.runForEach((followed) =>
-        SubscriptionRef.update(state, (current): ConversationState =>
-          current.projectionFrom === "record"
-            ? current
-            : {
-                ...current,
-                thread: current.phase === "live" ? followed.status : null,
-                error:
-                  current.phase === "live" && followed.status === "failed" ? followed.error : null,
-                stream: followed.stream,
-                projectionFrom: followed.stream.projection === null ? null : "host",
-              },
+        SubscriptionRef.update(
+          state,
+          (current): ConversationState =>
+            current.projectionFrom === 'record'
+              ? current
+              : {
+                  ...current,
+                  thread: current.phase === 'live' ? followed.status : null,
+                  error:
+                    current.phase === 'live' && followed.status === 'failed'
+                      ? followed.error
+                      : null,
+                  stream: followed.stream,
+                  projectionFrom: followed.stream.projection === null ? null : 'host',
+                },
         ),
       ),
       Effect.forkScoped,
@@ -465,16 +469,18 @@ const make = Effect.fnUntraced(function* (
 
   const ended = Effect.gen(function* () {
     if (yield* Deferred.isDone(graceEnds)) return;
-    yield* SubscriptionRef.update(state, (current): ConversationState =>
-      current.phase === "live"
-        ? {
-            ...current,
-            phase: "ended",
-            thread: null,
-            error: null,
-            record: { kind: "waiting", answer: null, error: null },
-          }
-        : current,
+    yield* SubscriptionRef.update(
+      state,
+      (current): ConversationState =>
+        current.phase === 'live'
+          ? {
+              ...current,
+              phase: 'ended',
+              thread: null,
+              error: null,
+              record: { kind: 'waiting', answer: null, error: null },
+            }
+          : current,
     );
     // From now, on the client's clock: the app learned the end just now, whatever time the server
     // wrote for it.
@@ -487,7 +493,7 @@ const make = Effect.fnUntraced(function* (
     if (yield* Deferred.isDone(graceEnds)) yield* Queue.offer(wakeups, undefined);
   });
   const followAgain = Effect.gen(function* () {
-    if (live !== undefined && (yield* SubscriptionRef.get(state)).phase === "live") {
+    if (live !== undefined && (yield* SubscriptionRef.get(state)).phase === 'live') {
       yield* live.thread.resubscribe;
     }
   });
@@ -508,8 +514,12 @@ const make = Effect.fnUntraced(function* (
         E | ConversationEndedError,
         Exclude<R, EnvironmentSupervisor.EnvironmentSupervisor>
       > =>
-        current.phase === "live" && live !== undefined
-          ? Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, live.supervisor)
+        current.phase === 'live' && live !== undefined
+          ? Effect.provideService(
+              effect,
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              live.supervisor,
+            )
           : Effect.fail(endedError(threadId)),
     );
 
@@ -537,7 +547,7 @@ const make = Effect.fnUntraced(function* (
  * scope, until `ended` says the session ended; then read from its record, and switched to it
  * once it is sealed.
  */
-export const openLiveConversation = Effect.fn("Conversation.openLive")(function* (
+export const openLiveConversation = Effect.fn('Conversation.openLive')(function* (
   threadId: ThreadId,
   options: ConversationRecordOptions,
 ): Effect.fn.Return<
@@ -557,7 +567,7 @@ export const openLiveConversation = Effect.fn("Conversation.openLive")(function*
  * ahead of the server's shortens them by the difference, as no time but the server's says how long
  * ago the session ended.
  */
-export const openStoredConversation = Effect.fn("Conversation.openStored")(function* (
+export const openStoredConversation = Effect.fn('Conversation.openStored')(function* (
   threadId: ThreadId,
   options: ConversationRecordOptions & { readonly endedAt: DateTime.Utc },
 ): Effect.fn.Return<Conversation, never, Scope.Scope> {

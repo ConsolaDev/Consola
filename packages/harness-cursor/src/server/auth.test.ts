@@ -1,31 +1,33 @@
-import type { SdkLoginOptions, StoredSdkCredentials } from "@cursor/sdk";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Layer from "effect/Layer";
-import { expect, it } from "@effect/vitest";
-import { ProviderSetupError, type ProviderAuthState } from "@consola/harness-core";
-import { ProviderInstanceId } from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Logger from "effect/Logger";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
+import type { SdkLoginOptions, StoredSdkCredentials } from '@cursor/sdk';
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as Layer from 'effect/Layer';
+import { expect, it } from '@effect/vitest';
+import { ProviderSetupError } from '@consola/harness-core';
+import type { ProviderAuthState } from '@consola/harness-core';
+import { ProviderInstanceId } from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Logger from 'effect/Logger';
+import * as Option from 'effect/Option';
+import * as Stream from 'effect/Stream';
 
-import { makeCursorAuth, type CursorAuthOptions } from "./auth.ts";
-import { loadCursorSdk } from "./sdk.ts";
+import { makeCursorAuth } from './auth.ts';
+import type { CursorAuthOptions } from './auth.ts';
+import { loadCursorSdk } from './sdk.ts';
 
 const { AuthenticationError, InMemoryCredentialStore } = loadCursorSdk();
 
-const instanceId = ProviderInstanceId.make("cursor-personal");
-const owner = "owner-client";
-const otherOwner = "other-client";
-const authorizationUrl = "https://cursor.com/loginDeepControl?challenge=test-challenge";
+const instanceId = ProviderInstanceId.make('cursor-personal');
+const owner = 'owner-client';
+const otherOwner = 'other-client';
+const authorizationUrl = 'https://cursor.com/loginDeepControl?challenge=test-challenge';
 
-const makeHarness = Effect.fn("makeCursorAuthHarness")(function* (
+const makeHarness = Effect.fn('makeCursorAuthHarness')(function* (
   overrides: Partial<CursorAuthOptions> = {},
 ) {
   const store = new InMemoryCredentialStore();
@@ -34,17 +36,17 @@ const makeHarness = Effect.fn("makeCursorAuthHarness")(function* (
   const now = yield* Clock.currentTimeMillis;
   const credentials: StoredSdkCredentials = {
     version: 1,
-    backendUrl: "https://api2.cursor.sh",
-    apiKey: "browser-key",
+    backendUrl: 'https://api2.cursor.sh',
+    apiKey: 'browser-key',
     createdAtMs: now,
     apiKeyExpiresAtMs: now + 86_400_000,
-    email: "cursor@example.com",
+    email: 'cursor@example.com',
   };
   let loginOptions: SdkLoginOptions | undefined;
   const changes: boolean[] = [];
   const auth = yield* makeCursorAuth({
     instanceId,
-    displayName: "Personal Cursor",
+    displayName: 'Personal Cursor',
     enabled: true,
     store,
     onChanged: (signedIn) =>
@@ -79,20 +81,20 @@ const makeHarness = Effect.fn("makeCursorAuthHarness")(function* (
 const captureWarnings = (warnings: string[]) =>
   Logger.layer([
     Logger.make(({ logLevel, cause }) => {
-      if (logLevel === "Warn") warnings.push(Cause.pretty(cause));
+      if (logLevel === 'Warn') warnings.push(Cause.pretty(cause));
     }),
   ]);
 
 type Auth = Effect.Success<ReturnType<typeof makeCursorAuth>>;
-const phase = (auth: Auth, phase: ProviderAuthState["phase"], session = owner) =>
+const phase = (auth: Auth, phase: ProviderAuthState['phase'], session = owner) =>
   auth.controller.subscribe(session).pipe(
     Stream.filter((state) => state.phase === phase),
     Stream.runHead,
     Effect.map(Option.getOrThrow),
   );
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it) => {
-  it.effect("closes SDK sessions and interrupts in-flight credential work before signing out", () =>
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('CursorAuth', (it) => {
+  it.effect('closes SDK sessions and interrupts in-flight credential work before signing out', () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* Effect.promise(() => harness.store.save(harness.credentials));
@@ -100,7 +102,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
       let closedSession = false;
       let closedRequest = false;
       yield* harness.auth.withAccess(
-        Effect.acquireRelease(Effect.succeed("session"), () =>
+        Effect.acquireRelease(Effect.succeed('session'), () =>
           Effect.sync(() => {
             closedSession = true;
           }),
@@ -128,7 +130,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
     }),
   );
 
-  it.effect("completes a remote browser login, saves its key and refreshes provider status", () =>
+  it.effect('completes a remote browser login, saves its key and refreshes provider status', () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       let stopped = false;
@@ -139,7 +141,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
           stopped = true;
         }),
       );
-      const waiting = yield* phase(harness.auth, "waiting");
+      const waiting = yield* phase(harness.auth, 'waiting');
       expect(stopped).toBe(true);
       expect(waiting.authorizationUrl).toBe(authorizationUrl);
       expect(waiting.flowId).toBe(starting.flowId);
@@ -147,11 +149,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
       expect((yield* harness.auth.controller.start(owner)).flowId).toBe(starting.flowId);
       expect(Exit.isFailure(yield* Effect.exit(harness.auth.requireApiKey))).toBe(true);
       yield* Effect.sync(() => harness.complete.resolve());
-      const succeeded = yield* phase(harness.auth, "succeeded");
+      const succeeded = yield* phase(harness.auth, 'succeeded');
       expect(succeeded.authorizationUrl).toBeNull();
-      expect(yield* harness.auth.requireApiKey).toBe("browser-key");
+      expect(yield* harness.auth.requireApiKey).toBe('browser-key');
       expect(harness.changes).toEqual([true]);
-      expect(Object.values(succeeded)).not.toContain("browser-key");
+      expect(Object.values(succeeded)).not.toContain('browser-key');
       expect(yield* Effect.promise(() => harness.store.load())).toEqual(harness.credentials);
     }),
   );
@@ -160,8 +162,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
     Effect.gen(function* () {
       const { auth } = yield* makeHarness();
       yield* auth.controller.start(owner);
-      const waiting = yield* phase(auth, "waiting");
-      const foreign = yield* phase(auth, "waiting", otherOwner);
+      const waiting = yield* phase(auth, 'waiting');
+      const foreign = yield* phase(auth, 'waiting', otherOwner);
       expect(foreign).toMatchObject({ flowId: null, authorizationUrl: null, expiresAt: null });
       expect(Exit.isFailure(yield* Effect.exit(auth.controller.start(otherOwner)))).toBe(true);
       expect(
@@ -172,23 +174,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
           yield* Effect.exit(
             auth.controller.complete(owner, {
               flowId: waiting.flowId!,
-              callbackUrl: "http://localhost/callback",
+              callbackUrl: 'http://localhost/callback',
             }),
           ),
         ),
       ).toBe(true);
-      expect((yield* phase(auth, "waiting")).authorizationUrl).toBe(authorizationUrl);
+      expect((yield* phase(auth, 'waiting')).authorizationUrl).toBe(authorizationUrl);
     }),
   );
 
-  it.effect("aborts cancellation and ignores a late successful SDK login", () => {
+  it.effect('aborts cancellation and ignores a late successful SDK login', () => {
     const warnings: string[] = [];
     return Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* harness.auth.controller.start(owner);
-      const waiting = yield* phase(harness.auth, "waiting");
+      const waiting = yield* phase(harness.auth, 'waiting');
       const cancelled = yield* harness.auth.controller.cancel(owner, waiting.flowId!);
-      expect(cancelled.phase).toBe("cancelled");
+      expect(cancelled.phase).toBe('cancelled');
       expect(cancelled.authorizationUrl).toBeNull();
       expect(harness.loginOptions()?.signal?.aborted).toBe(true);
       yield* Effect.sync(() => harness.complete.resolve());
@@ -199,10 +201,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
     }).pipe(Effect.scoped, Effect.provide(captureWarnings(warnings)));
   });
 
-  it.effect("discards a credential rejected by verification and permits a fresh login", () =>
+  it.effect('discards a credential rejected by verification and permits a fresh login', () =>
     Effect.gen(function* () {
       const rejectionMessage =
-        "Cursor needs a paid plan to run in Consola. Upgrade this account or sign in with a different one.";
+        'Cursor needs a paid plan to run in Consola. Upgrade this account or sign in with a different one.';
       let rejected = true;
       const harness = yield* makeHarness({
         onChanged: (signedIn) =>
@@ -210,28 +212,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
             ? Effect.fail(
                 new ProviderSetupError({
                   instanceId,
-                  operation: "start",
+                  operation: 'start',
                   detail: rejectionMessage,
                 }),
               )
             : Effect.void,
       });
       yield* harness.auth.controller.start(owner);
-      yield* phase(harness.auth, "waiting");
+      yield* phase(harness.auth, 'waiting');
       yield* Effect.sync(() => harness.complete.resolve());
-      const failed = yield* phase(harness.auth, "failed");
+      const failed = yield* phase(harness.auth, 'failed');
       expect(failed.message).toBe(rejectionMessage);
       expect(yield* Effect.promise(() => harness.store.load())).toBeUndefined();
       expect(yield* harness.auth.readApiKey).toBeUndefined();
       expect(Exit.isFailure(yield* Effect.exit(harness.auth.requireApiKey))).toBe(true);
       rejected = false;
       yield* harness.auth.controller.start(owner);
-      yield* phase(harness.auth, "succeeded");
-      expect(yield* harness.auth.requireApiKey).toBe("browser-key");
+      yield* phase(harness.auth, 'succeeded');
+      expect(yield* harness.auth.requireApiKey).toBe('browser-key');
     }),
   );
 
-  it.effect("shows a fixed reason when browser login fails and logs the SDK cause", () => {
+  it.effect('shows a fixed reason when browser login fails and logs the SDK cause', () => {
     const warnings: string[] = [];
     return Effect.gen(function* () {
       const sdkMessage =
@@ -240,9 +242,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
         login: () => Promise.reject(new AuthenticationError(sdkMessage)),
       });
       yield* harness.auth.controller.start(owner);
-      const failed = yield* phase(harness.auth, "failed");
-      expect(failed.message).toContain("could not create an API key");
-      expect(failed.message).not.toContain("permission_denied");
+      const failed = yield* phase(harness.auth, 'failed');
+      expect(failed.message).toContain('could not create an API key');
+      expect(failed.message).not.toContain('permission_denied');
       expect(yield* harness.auth.readApiKey).toBeUndefined();
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain(sdkMessage);
@@ -252,27 +254,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
   it.effect("clears only this instance's credential after its sessions stop", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const other = yield* makeHarness({ instanceId: ProviderInstanceId.make("cursor-work") });
+      const other = yield* makeHarness({ instanceId: ProviderInstanceId.make('cursor-work') });
       yield* Effect.promise(() => harness.store.save(harness.credentials));
-      yield* Effect.promise(() => other.store.save({ ...other.credentials, apiKey: "other-key" }));
+      yield* Effect.promise(() => other.store.save({ ...other.credentials, apiKey: 'other-key' }));
       const state = yield* harness.auth.controller.logout(
         Effect.gen(function* () {
-          expect(yield* harness.auth.readApiKey).toBe("browser-key");
+          expect(yield* harness.auth.readApiKey).toBe('browser-key');
           expect(Exit.isFailure(yield* Effect.exit(harness.auth.requireApiKey))).toBe(true);
         }),
       );
-      expect(state.message).toBe("Signed out of Cursor.");
+      expect(state.message).toBe('Signed out of Cursor.');
       expect(yield* harness.auth.readApiKey).toBeUndefined();
-      expect(yield* other.auth.requireApiKey).toBe("other-key");
+      expect(yield* other.auth.requireApiKey).toBe('other-key');
       expect(harness.changes).toEqual([false]);
     }),
   );
 
-  it.effect("cancels a pending sign-in on logout without saving its eventual key", () =>
+  it.effect('cancels a pending sign-in on logout without saving its eventual key', () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* harness.auth.controller.start(owner);
-      yield* phase(harness.auth, "waiting");
+      yield* phase(harness.auth, 'waiting');
       yield* harness.auth.controller.logout(Effect.void);
       expect(harness.loginOptions()?.signal?.aborted).toBe(true);
       yield* Effect.sync(() => harness.complete.resolve());
@@ -281,7 +283,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
     }),
   );
 
-  it.effect("retains credentials if sessions cannot be stopped for logout", () =>
+  it.effect('retains credentials if sessions cannot be stopped for logout', () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* Effect.promise(() => harness.store.save(harness.credentials));
@@ -290,34 +292,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
           Effect.fail(
             new ProviderSetupError({
               instanceId,
-              operation: "stop",
-              detail: "Unable to stop sessions",
+              operation: 'stop',
+              detail: 'Unable to stop sessions',
             }),
           ),
         ),
       );
       expect(Exit.isFailure(result)).toBe(true);
-      expect(yield* harness.auth.requireApiKey).toBe("browser-key");
+      expect(yield* harness.auth.requireApiKey).toBe('browser-key');
     }),
   );
 
   it.effect(
-    "prefers explicit API keys and prevents browser login from silently overriding them",
+    'prefers explicit API keys and prevents browser login from silently overriding them',
     () =>
       Effect.gen(function* () {
-        const harness = yield* makeHarness({ apiKey: " explicit-key " });
+        const harness = yield* makeHarness({ apiKey: ' explicit-key ' });
         yield* Effect.promise(() => harness.store.save(harness.credentials));
-        expect(yield* harness.auth.requireApiKey).toBe("explicit-key");
+        expect(yield* harness.auth.requireApiKey).toBe('explicit-key');
         expect(Exit.isFailure(yield* Effect.exit(harness.auth.controller.start(owner)))).toBe(true);
         expect(
           Exit.isFailure(yield* Effect.exit(harness.auth.controller.logout(Effect.void))),
         ).toBe(true);
         expect(harness.loginOptions()).toBeUndefined();
-        expect((yield* Effect.promise(() => harness.store.load()))?.apiKey).toBe("browser-key");
+        expect((yield* Effect.promise(() => harness.store.load()))?.apiKey).toBe('browser-key');
       }),
   );
 
-  it.effect("ignores expired browser credentials and rejects disabled sign-in", () =>
+  it.effect('ignores expired browser credentials and rejects disabled sign-in', () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ enabled: false });
       yield* Effect.promise(() =>

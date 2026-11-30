@@ -1,8 +1,8 @@
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
 
 /** The SDK withholds stdout until tool results; tail task_started files for live output.
  * The private Claude layout can change; failures omit live output and retain the final result. */
@@ -27,14 +27,14 @@ export function claudeTaskOutputRoot(
   // from the environment it was launched with. A relative value is relative
   // to Claude's working directory, not this server's.
   const fallback =
-    platform === "darwin"
-      ? "/tmp"
-      : environment?.TMPDIR || environment?.TMP || environment?.TEMP || "/tmp";
+    platform === 'darwin'
+      ? '/tmp'
+      : environment?.TMPDIR || environment?.TMP || environment?.TEMP || '/tmp';
   const base = environment?.CLAUDE_CODE_TMPDIR?.trim() || fallback;
-  return path.resolve(cwd ?? ".", base, `claude-${uid}`);
+  return path.resolve(cwd ?? '.', base, `claude-${uid}`);
 }
 
-const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
+const locate = Effect.fn('ClaudeTaskOutputTail.locate')(function* (input: {
   readonly root: string;
   readonly sessionId: string;
   readonly taskId: string;
@@ -47,7 +47,7 @@ const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
       input.root,
       project,
       input.sessionId,
-      "tasks",
+      'tasks',
       `${input.taskId}.output`,
     );
     if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
@@ -58,7 +58,7 @@ const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
 });
 
 /** Complete stop on tool result or turn end, then await the effect; it performs a final read before returning. */
-export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(function* (input: {
+export const tailClaudeTaskOutput = Effect.fn('ClaudeTaskOutputTail.tail')(function* (input: {
   readonly root: string;
   readonly sessionId: string;
   readonly taskId: string;
@@ -80,7 +80,7 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
     if (attempt + 1 >= MAX_LOCATE_ATTEMPTS || (yield* pause)) return;
   }
   const filePath = file.value;
-  let decoder = new TextDecoder("utf-8", { fatal: false });
+  let decoder = new TextDecoder('utf-8', { fatal: false });
   let offset = 0;
   let last = yield* Deferred.isDone(input.stop);
   while (true) {
@@ -90,14 +90,14 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
     );
     if (size < offset) {
       offset = 0;
-      decoder = new TextDecoder("utf-8", { fatal: false });
+      decoder = new TextDecoder('utf-8', { fatal: false });
     }
     if (size > offset) {
       const start = size - offset > MAX_READ_BYTES ? size - MAX_READ_BYTES : offset;
       const bytes = yield* Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* fileSystem.open(filePath, { flag: "r" });
-          yield* handle.seek(BigInt(start), "start");
+          const handle = yield* fileSystem.open(filePath, { flag: 'r' });
+          yield* handle.seek(BigInt(start), 'start');
           return yield* handle.readAlloc(size - start);
         }),
       ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
@@ -107,12 +107,12 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
         let first = 0;
         if (skipped) {
           // Reset partial UTF-8 bytes, and skip the rest of a code point the cut landed inside.
-          decoder = new TextDecoder("utf-8", { fatal: false });
+          decoder = new TextDecoder('utf-8', { fatal: false });
           while (((bytes.value[first] ?? 0) & 0xc0) === 0x80) first += 1;
         }
         offset = start + bytes.value.byteLength;
         const text =
-          (skipped ? "\n" : "") + decoder.decode(bytes.value.subarray(first), { stream: true });
+          (skipped ? '\n' : '') + decoder.decode(bytes.value.subarray(first), { stream: true });
         if (text.length > 0) yield* input.onChunk(text);
       }
     }

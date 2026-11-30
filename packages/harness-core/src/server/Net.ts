@@ -1,23 +1,23 @@
-import * as NodeNet from "node:net";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Context from "effect/Context";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import * as NodeNet from 'node:net';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Context from 'effect/Context';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import {
   isWildcardHost,
   listensOnLoopback,
   normalizeHostname,
-} from "../shared/hostClassification.ts";
+} from '../shared/hostClassification.ts';
 
 const WILDCARD_PORT_ATTEMPTS = 8;
 
-export class NetError extends Schema.TaggedError<NetError>()("NetError", {
+export class NetError extends Schema.TaggedError<NetError>()('NetError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-export class NetListenError extends Schema.TaggedError<NetListenError>()("NetListenError", {
+export class NetListenError extends Schema.TaggedError<NetListenError>()('NetListenError', {
   host: Schema.String,
   port: Schema.Number,
   code: Schema.String,
@@ -34,12 +34,12 @@ const isErrnoExceptionWithCode = (
   readonly code: string;
 } =>
   Predicate.isObject(cause) &&
-  Predicate.hasProperty(cause, "code") &&
+  Predicate.hasProperty(cause, 'code') &&
   Predicate.isString(cause.code);
 
 const isOptionalIpv6ProbeHost = (host: string): boolean => {
   const normalized = normalizeHostname(host);
-  return normalized === "::1" || normalized === "::";
+  return normalized === '::1' || normalized === '::';
 };
 
 const closeServer = (server: NodeNet.Server) => {
@@ -67,7 +67,7 @@ export interface NetServiceShape {
 }
 
 export class NetService extends Context.Service<NetService, NetServiceShape>()(
-  "@consola/harness-core/server/Net/NetService",
+  '@consola/harness-core/server/Net/NetService',
 ) {}
 
 /** @public */
@@ -85,24 +85,24 @@ export const make = () => {
 
       server.unref();
 
-      server.once("error", (cause) => {
-        const code = isErrnoExceptionWithCode(cause) ? cause.code : "UNKNOWN";
+      server.once('error', (cause) => {
+        const code = isErrnoExceptionWithCode(cause) ? cause.code : 'UNKNOWN';
         // Missing IPv6 addresses or kernel support do not mean the port is occupied.
         if (
-          (code === "EADDRNOTAVAIL" || code === "EAFNOSUPPORT") &&
+          (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT') &&
           isOptionalIpv6ProbeHost(host)
         ) {
           settle(Effect.succeed(true));
           return;
         }
-        if (code === "EADDRINUSE") {
+        if (code === 'EADDRINUSE') {
           settle(Effect.succeed(false));
           return;
         }
         settle(Effect.fail(new NetListenError({ host, port, code, cause })));
       });
 
-      server.once("listening", () => {
+      server.once('listening', () => {
         server.close(() => {
           settle(Effect.succeed(true));
         });
@@ -134,13 +134,13 @@ export const make = () => {
 
       socket.unref();
       socket.setTimeout(250);
-      socket.once("connect", () => {
+      socket.once('connect', () => {
         settle(true);
       });
-      socket.once("error", () => {
+      socket.once('error', () => {
         settle(false);
       });
-      socket.once("timeout", () => {
+      socket.once('timeout', () => {
         settle(false);
       });
 
@@ -149,12 +149,12 @@ export const make = () => {
       });
     });
 
-  const isPortAvailableOnLoopback = Effect.fn("Net.isPortAvailableOnLoopback")(function* (
+  const isPortAvailableOnLoopback = Effect.fn('Net.isPortAvailableOnLoopback')(function* (
     port: number,
   ): Effect.fn.Return<boolean> {
     const hasListener = yield* Effect.zipWith(
-      hasListenerOnHost(port, "127.0.0.1"),
-      hasListenerOnHost(port, "::1"),
+      hasListenerOnHost(port, '127.0.0.1'),
+      hasListenerOnHost(port, '::1'),
       (ipv4, ipv6) => ipv4 || ipv6,
     );
     if (hasListener) {
@@ -162,13 +162,13 @@ export const make = () => {
     }
 
     return yield* Effect.zipWith(
-      canListenOnHost(port, "127.0.0.1"),
-      canListenOnHost(port, "::1"),
+      canListenOnHost(port, '127.0.0.1'),
+      canListenOnHost(port, '::1'),
       (ipv4, ipv6) => ipv4 && ipv6,
     );
   });
 
-  const isPortAvailableForHost = Effect.fn("Net.isPortAvailableForHost")(function* (
+  const isPortAvailableForHost = Effect.fn('Net.isPortAvailableForHost')(function* (
     port: number,
     host: string | undefined,
   ): Effect.fn.Return<boolean> {
@@ -181,7 +181,7 @@ export const make = () => {
     return yield* canListenOnHost(port, host);
   });
 
-  const reserveLoopbackPort = (host = "127.0.0.1"): Effect.Effect<number, NetError> =>
+  const reserveLoopbackPort = (host = '127.0.0.1'): Effect.Effect<number, NetError> =>
     Effect.callback<number, NetError>((resume) => {
       const probe = NodeNet.createServer();
       let settled = false;
@@ -192,19 +192,19 @@ export const make = () => {
         resume(effect);
       };
 
-      probe.once("error", (cause) => {
-        settle(Effect.fail(new NetError({ message: "Failed to reserve loopback port", cause })));
+      probe.once('error', (cause) => {
+        settle(Effect.fail(new NetError({ message: 'Failed to reserve loopback port', cause })));
       });
 
       probe.listen(0, host, () => {
         const address = probe.address();
-        const port = typeof address === "object" && address !== null ? address.port : 0;
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
         probe.close(() => {
           if (port > 0) {
             settle(Effect.succeed(port));
             return;
           }
-          settle(Effect.fail(new NetError({ message: "Failed to reserve loopback port" })));
+          settle(Effect.fail(new NetError({ message: 'Failed to reserve loopback port' })));
         });
       });
 
@@ -219,9 +219,9 @@ export const make = () => {
     isPortAvailableOnLoopback,
     hasListenerOnHost,
     reserveLoopbackPort,
-    findAvailablePort: Effect.fn("Net.findAvailablePort")(function* (preferred, host) {
+    findAvailablePort: Effect.fn('Net.findAvailablePort')(function* (preferred, host) {
       const wildcardHost =
-        host !== undefined && (host === "" || isWildcardHost(host))
+        host !== undefined && (host === '' || isWildcardHost(host))
           ? normalizeHostname(host)
           : undefined;
       if (
@@ -240,7 +240,7 @@ export const make = () => {
         const port = yield* reserveLoopbackPort(wildcardHost);
         if (yield* isPortAvailableOnLoopback(port)) return port;
       }
-      return yield* new NetError({ message: "Failed to find an available wildcard port" });
+      return yield* new NetError({ message: 'Failed to find an available wildcard port' });
     }),
   } satisfies NetServiceShape;
 };

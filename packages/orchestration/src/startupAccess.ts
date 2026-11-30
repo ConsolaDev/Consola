@@ -1,24 +1,24 @@
 // @effect-diagnostics nodeBuiltinImport:off - The private-network gate guards the node:http server.
-import type * as NodeHttp from "node:http";
-import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
+import type * as NodeHttp from 'node:http';
+import * as NodeNet from 'node:net';
+import * as NodeOS from 'node:os';
 
 import {
   formatHostForUrl,
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isWildcardHost,
-} from "@consola/harness-core/shared/hostClassification";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { QrCode } from "@t3tools/shared/qrCode";
-import { buildPairingAppLink } from "@t3tools/shared/remote";
-import * as Clock from "effect/Clock";
-import * as Effect from "effect/Effect";
-import { HttpServer } from "effect/http";
-import * as NetAddress from "effect/net/NetAddress";
+} from '@consola/harness-core/shared/hostClassification';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { QrCode } from '@t3tools/shared/qrCode';
+import { buildPairingAppLink } from '@t3tools/shared/remote';
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
+import { HttpServer } from 'effect/http';
+import * as NetAddress from 'effect/net/NetAddress';
 
-import * as ServerConfig from "./config.ts";
-import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as ServerConfig from './config.ts';
+import * as EnvironmentAuth from './auth/EnvironmentAuth.ts';
 
 export interface HeadlessServeAccessInfo {
   readonly connectionString: string;
@@ -34,11 +34,11 @@ export const isLoopbackHost = (host: string | undefined): boolean => {
   }
 
   return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host === "[::1]" ||
-    host.startsWith("127.")
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.startsWith('127.')
   );
 };
 
@@ -62,15 +62,15 @@ export const WINDOWS_HOST_ADAPTER_MAC = /^(0a:00:27|00:50:56:c0:00):/i;
 const LINUX_CONTAINER_INTERFACE = /^(ve-|vb-|vz-)/;
 
 export const isVirtualInterface = (name: string, platform: NodeJS.Platform): boolean =>
-  VIRTUAL_INTERFACE.test(name) || (platform === "linux" && LINUX_CONTAINER_INTERFACE.test(name));
+  VIRTUAL_INTERFACE.test(name) || (platform === 'linux' && LINUX_CONTAINER_INTERFACE.test(name));
 
 /**
  * Loopback or private-range IPv4 (LAN, tailnet, CGNAT), not link-local, in
  * plain or IPv4-mapped IPv6 form.
  */
 export const isPrivateNetworkAddress = (address: string): boolean => {
-  const ipv4 = address.replace(/^::ffff:/i, "");
-  return NodeNet.isIPv4(ipv4) && !ipv4.startsWith("169.254.") && isPrivateNetworkHost(ipv4);
+  const ipv4 = address.replace(/^::ffff:/i, '');
+  return NodeNet.isIPv4(ipv4) && !ipv4.startsWith('169.254.') && isPrivateNetworkHost(ipv4);
 };
 
 /**
@@ -101,7 +101,7 @@ export const closeNonPrivateNetworkConnections = Effect.fnUntraced(function* (
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   let nextLogAt: bigint | undefined;
   let closedSinceLastLog = 0;
-  server.on("connection", (socket) => {
+  server.on('connection', (socket) => {
     if (acceptsPrivateNetworkConnection(socket)) return;
     // Read before destroy: Node forgets localAddress once the handle closes.
     const addresses = { localAddress: socket.localAddress, remoteAddress: socket.remoteAddress };
@@ -115,7 +115,7 @@ export const closeNonPrivateNetworkConnections = Effect.fnUntraced(function* (
           return;
         }
         nextLogAt = now + CLOSED_CONNECTION_LOG_INTERVAL_NANOS;
-        yield* Effect.logWarning("closed a connection outside the private network", {
+        yield* Effect.logWarning('closed a connection outside the private network', {
           ...addresses,
           ...(closedSinceLastLog > 0 ? { closedSinceLastLog } : {}),
         });
@@ -127,20 +127,20 @@ export const closeNonPrivateNetworkConnections = Effect.fnUntraced(function* (
 
 export const loopbackUrlHostForAddress = (address: NetAddress.InetAddress): string =>
   NetAddress.isUnspecified(address.address)
-    ? "127.0.0.1"
+    ? '127.0.0.1'
     : NetAddress.formatUrlHostString(NetAddress.formatIp(address.address));
 
 const normalizeHost = (host: string): string =>
-  host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
 
-const isIpv4Family = (family: string | number): boolean => family === "IPv4" || family === 4;
+const isIpv4Family = (family: string | number): boolean => family === 'IPv4' || family === 4;
 
-const isIpv6Family = (family: string | number): boolean => family === "IPv6" || family === 6;
+const isIpv6Family = (family: string | number): boolean => family === 'IPv6' || family === 6;
 
 // A startup URL names the address the server bound; `localhost` can resolve to the other
 // address family, where this server is not listening.
 const loopbackAddressFor = (host: string | undefined): string =>
-  host !== undefined && normalizeHost(host) === "::" ? "::1" : "127.0.0.1";
+  host !== undefined && normalizeHost(host) === '::' ? '::1' : '127.0.0.1';
 
 /** The origin a browser on this machine uses to reach a server bound to `host`. */
 export const resolveLocalOrigin = (host: string | undefined, port: number): string =>
@@ -169,7 +169,7 @@ const resolveHeadlessConnectionHost = (
       isIpv4Family(entry.family) &&
       (!privateNetworkOnly ||
         (isPrivateNetworkAddress(entry.address) &&
-          !(platform === "win32" && WINDOWS_HOST_ADAPTER_MAC.test(entry.mac)))),
+          !(platform === 'win32' && WINDOWS_HOST_ADAPTER_MAC.test(entry.mac)))),
   );
   // A tailnet or other CGNAT address reaches fewer devices than the LAN one.
   const externalIpv4 = privateNetworkOnly
@@ -209,10 +209,10 @@ export const resolveHeadlessConnectionString = (
 
 const resolveListeningPort = (address: unknown, fallbackPort: number): number => {
   if (
-    typeof address === "object" &&
+    typeof address === 'object' &&
     address !== null &&
-    "port" in address &&
-    typeof address.port === "number"
+    'port' in address &&
+    typeof address.port === 'number'
   ) {
     return address.port;
   }
@@ -221,37 +221,37 @@ const resolveListeningPort = (address: unknown, fallbackPort: number): number =>
 
 export const buildPairingUrl = (connectionString: string, token: string): string => {
   const url = new URL(connectionString);
-  url.pathname = "/pair";
-  url.searchParams.delete("token");
-  url.hash = new URLSearchParams([["token", token]]).toString();
+  url.pathname = '/pair';
+  url.searchParams.delete('token');
+  url.hash = new URLSearchParams([['token', token]]).toString();
   return url.toString();
 };
 
 export const renderTerminalQrCode = (value: string, margin = 2): string => {
   const qrCode = QrCode.encodeText(value, QrCode.Ecc.MEDIUM);
-  const rows: Array<string> = [];
+  const rows: string[] = [];
   const isDark = (x: number, y: number): boolean =>
     x >= 0 && x < qrCode.size && y >= 0 && y < qrCode.size && qrCode.getModule(x, y);
 
   for (let y = -margin; y < qrCode.size + margin; y += 2) {
-    let row = "";
+    let row = '';
 
     for (let x = -margin; x < qrCode.size + margin; x += 1) {
       const topDark = isDark(x, y);
       const bottomDark = isDark(x, y + 1);
 
-      row += topDark ? (bottomDark ? "█" : "▀") : bottomDark ? "▄" : " ";
+      row += topDark ? (bottomDark ? '█' : '▀') : bottomDark ? '▄' : ' ';
     }
 
     rows.push(row);
   }
 
-  return rows.join("\n");
+  return rows.join('\n');
 };
 
 const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string =>
   [
-    "Consola server is ready.",
+    'Consola server is ready.',
     `Connection string: ${accessInfo.connectionString}`,
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,
@@ -259,14 +259,14 @@ const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string 
     ...(isLoopbackHost(new URL(accessInfo.connectionString).hostname)
       ? []
       : [
-          "",
-          "Warning: this address uses plain HTTP. Anyone on the same network can read the",
-          "token and control this machine. Use it over a VPN or tailnet you trust.",
+          '',
+          'Warning: this address uses plain HTTP. Anyone on the same network can read the',
+          'token and control this machine. Use it over a VPN or tailnet you trust.',
         ]),
-    "",
+    '',
     renderTerminalQrCode(accessInfo.pairingUrl),
-    "",
-  ].join("\n");
+    '',
+  ].join('\n');
 
 const resolveServeConnectionString = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
@@ -279,7 +279,7 @@ const resolveServeConnectionString = Effect.gen(function* () {
   );
 });
 
-const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(function* () {
+const issueHeadlessServeAccessInfo = Effect.fn('issueHeadlessServeAccessInfo')(function* () {
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const connectionString = yield* resolveServeConnectionString;
   const issued = yield* serverAuth.issueStartupPairingCredential();
@@ -295,16 +295,16 @@ const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(f
  * What `t3 serve` prints once it is ready. A terminal gets pairing details. The background
  * service's output is its log file, so it gets the address and the command that pairs a device.
  */
-export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (options: {
+export const headlessServeOutput = Effect.fn('headlessServeOutput')(function* (options: {
   readonly serviceManaged: boolean;
 }) {
   if (!options.serviceManaged) {
     return formatHeadlessServeOutput(yield* issueHeadlessServeAccessInfo());
   }
   return [
-    "Consola server is ready.",
+    'Consola server is ready.',
     `Connection string: ${yield* resolveServeConnectionString}`,
-    "Run `t3 pair` on this machine to connect a device.",
-    "",
-  ].join("\n");
+    'Run `t3 pair` on this machine to connect a device.',
+    '',
+  ].join('\n');
 });

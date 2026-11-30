@@ -1,11 +1,11 @@
 // What Claude's adapter refuses before it reads a turn's prompt. t3's server named these errors in
 // its turn start (`orchestration-v2/ProviderTurnStartService.ts`); the orchestration names no
 // harness (42.14), so the host hands this in as part of its `ProviderTurnFailures`.
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
-import { CLAUDE_PROVIDER, CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL } from "./ClaudeAdapterV2.ts";
+import { CLAUDE_PROVIDER, CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL } from './ClaudeAdapterV2.ts';
 
 /**
  * Claude refuses these before it reads the prompt: replacing a process running background work,
@@ -13,11 +13,11 @@ import { CLAUDE_PROVIDER, CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL } from "./Claude
  * that never answers while the query opens.
  */
 const PROMPT_REFUSAL_TAGS = [
-  "ClaudeBackgroundWorkBlocksQueryReplacementError",
-  "ClaudeAppendSystemPromptFileError",
-  "ClaudeAppendSystemPromptMissingValueError",
-  "ClaudeSettingsLaunchArgError",
-  "ClaudeMcpRegistrationTimeoutError",
+  'ClaudeBackgroundWorkBlocksQueryReplacementError',
+  'ClaudeAppendSystemPromptFileError',
+  'ClaudeAppendSystemPromptMissingValueError',
+  'ClaudeSettingsLaunchArgError',
+  'ClaudeMcpRegistrationTimeoutError',
 ] as const;
 
 const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);

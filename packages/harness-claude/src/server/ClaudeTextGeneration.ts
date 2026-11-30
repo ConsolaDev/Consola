@@ -1,59 +1,57 @@
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import { type ClaudeSettings, TextGenerationError } from "@consola/harness-core";
-import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
-import { deepMerge } from "@consola/harness-core/shared/Struct";
+import { TextGenerationError } from '@consola/harness-core';
+import type { ClaudeSettings } from '@consola/harness-core';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
+import { deepMerge } from '@consola/harness-core/shared/Struct';
 
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
 import {
   normalizeCliError,
   toJsonSchemaObject,
-} from "@consola/harness-core/server/textGenerationUtils";
+} from '@consola/harness-core/server/textGenerationUtils';
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
-} from "@consola/harness-core/shared/model";
+} from '@consola/harness-core/shared/model';
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
-  type ClaudeModelCatalog,
   getClaudeCatalogModelCapabilities,
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
   resolveClaudeCatalogEffort,
   resolveClaudeModelSlug,
   scopeClaudeModelCatalog,
-} from "./ClaudeModelCatalog.ts";
-import {
-  hasClaudeManagedMcpConfig,
-  makeClaudeEnvironment,
-} from "./ClaudeHome.ts";
-import { readClaudeUserSettings } from "./ClaudeSkills.ts";
-import { readClaudeLaunchArgSettings } from "./ClaudeAdapterV2.ts";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+} from './ClaudeModelCatalog.ts';
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
+import { hasClaudeManagedMcpConfig, makeClaudeEnvironment } from './ClaudeHome.ts';
+import { readClaudeUserSettings } from './ClaudeSkills.ts';
+import { readClaudeLaunchArgSettings } from './ClaudeAdapterV2.ts';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
-const CLAUDE_INVESTIGATION_TOOLS = "Read,Grep,Glob,Bash";
+const CLAUDE_INVESTIGATION_TOOLS = 'Read,Grep,Glob,Bash';
 /** In dontAsk mode every call outside this list, Bash included, is refused; investigationSettings keeps settings from adding to it. */
 const CLAUDE_INVESTIGATION_ALLOWED = [
-  "Read",
-  "Grep",
-  "Glob",
-  "Bash(git diff:*)",
-  "Bash(git log:*)",
-  "Bash(git show:*)",
-].join(",");
+  'Read',
+  'Grep',
+  'Glob',
+  'Bash(git diff:*)',
+  'Bash(git log:*)',
+  'Bash(git show:*)',
+].join(',');
 // Denies override allows; block git --output/-o because allowed trailing args can otherwise write anywhere.
-const CLAUDE_INVESTIGATION_DENIED = ["Bash(git * --output*)", "Bash(git * -o *)"].join(",");
+const CLAUDE_INVESTIGATION_DENIED = ['Bash(git * --output*)', 'Bash(git * -o *)'].join(',');
 
 /**
  * Settings for an investigation, which runs with `--setting-sources ""`: the user's settings file
@@ -75,7 +73,7 @@ function investigationSettings(
   return deny.length > 0 ? { ...settings, permissions: { deny: [...new Set(deny)] } } : settings;
 }
 
-const NO_SESSION_PERSISTENCE = "--no-session-persistence";
+const NO_SESSION_PERSISTENCE = '--no-session-persistence';
 // Claude Code before 2.0.63 exits with this on stderr; those runs retry without the flag.
 const NO_SESSION_PERSISTENCE_REJECTED = `error: unknown option '${NO_SESSION_PERSISTENCE}'`;
 // Only a rejection of images as such marks a model text-only, not a size or count limit.
@@ -109,21 +107,21 @@ const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
   const output = Option.getOrUndefined(decodeJsonOption(stdout));
-  const messages: ReadonlyArray<unknown> = Array.isArray(output) ? output : [output];
+  const messages: readonly unknown[] = Array.isArray(output) ? output : [output];
   return messages
     .filter(isClaudeErrorResult)
     .map((message) =>
       (
         message.result ??
         // error_during_execution mixes CLI telemetry into the list.
-        message.errors?.filter((error) => !error.startsWith("[ede_diagnostic]")).join("\n") ??
-        ""
+        message.errors?.filter((error) => !error.startsWith('[ede_diagnostic]')).join('\n') ??
+        ''
       ).trim(),
     )
     .findLast((result) => result.length > 0);
 }
 
-export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
+export const makeClaudeTextGeneration = Effect.fn('makeClaudeTextGeneration')(function* (
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   modelCatalog: Effect.Effect<ClaudeModelCatalog> = Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG),
@@ -150,11 +148,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     stream.pipe(
       Stream.decodeText(),
       Stream.runFold(
-        () => "",
+        () => '',
         (acc, chunk) => acc + chunk,
       ),
       Effect.mapError((cause) =>
-        normalizeCliError("claude", operation, cause, "Failed to collect process output"),
+        normalizeCliError('claude', operation, cause, 'Failed to collect process output'),
       ),
     );
 
@@ -174,15 +172,15 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ),
     );
 
-  const readImageBlocks = Effect.fn("readImageBlocks")(function* (
-    attachments: TextGenerationOperations.Request<Schema.Top>["attachments"],
+  const readImageBlocks = Effect.fn('readImageBlocks')(function* (
+    attachments: TextGenerationOperations.Request<Schema.Top>['attachments'],
   ) {
     const blocks: Array<{
-      type: "image";
-      source: { type: "base64"; media_type: string; data: string };
+      type: 'image';
+      source: { type: 'base64'; media_type: string; data: string };
     }> = [];
     for (const attachment of attachments ?? []) {
-      if (attachment.type !== "image") continue;
+      if (attachment.type !== 'image') continue;
       const attachmentPath = host.resolveAttachmentPath(attachment);
       if (!attachmentPath) continue;
       const bytes = yield* fileSystem
@@ -190,18 +188,18 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         .pipe(Effect.orElseSucceed(() => null));
       if (!bytes) continue;
       blocks.push({
-        type: "image",
+        type: 'image',
         source: {
-          type: "base64",
+          type: 'base64',
           media_type: attachment.mimeType,
-          data: Buffer.from(bytes).toString("base64"),
+          data: Buffer.from(bytes).toString('base64'),
         },
       });
     }
     return blocks;
   });
 
-  const runClaudeJson = Effect.fn("runClaudeJson")(function* <S extends Schema.Top>({
+  const runClaudeJson = Effect.fn('runClaudeJson')(function* <S extends Schema.Top>({
     operation,
     cwd,
     prompt,
@@ -210,18 +208,18 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     investigate,
     attachments,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
-    S["Type"],
+    S['Type'],
     TextGenerationError,
-    S["DecodingServices"] | Scope.Scope
+    S['DecodingServices'] | Scope.Scope
   > {
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    const titleDirectory = path.join(host.paths.providerStatusCacheDir, "claude-title");
+    const titleDirectory = path.join(host.paths.providerStatusCacheDir, 'claude-title');
     const workingDirectory =
-      operation === "generateThreadTitle"
+      operation === 'generateThreadTitle'
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),
             Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to create title directory"),
+              normalizeCliError('claude', operation, cause, 'Failed to create title directory'),
             ),
           )
         : cwd;
@@ -233,7 +231,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const jsonSchemaStr = yield* encodeJsonForOperation(
       operation,
       toJsonSchemaObject(outputSchemaJson),
-      "Failed to encode structured output schema.",
+      'Failed to encode structured output schema.',
     );
     const caps = getClaudeCatalogModelCapabilities(catalog, resolvedModelSelection.model);
     const descriptors = getProviderOptionDescriptors({
@@ -241,7 +239,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       selections: resolvedModelSelection.options,
     });
     const findDescriptor = (id: string) => descriptors.find((descriptor) => descriptor.id === id);
-    const rawEffortSelection = getModelSelectionStringOptionValue(resolvedModelSelection, "effort");
+    const rawEffortSelection = getModelSelectionStringOptionValue(resolvedModelSelection, 'effort');
     const resolvedEffort = resolveClaudeCatalogEffort(
       catalog,
       resolvedModelSelection.model,
@@ -252,16 +250,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       resolvedEffort,
       resolvedModelSelection.model,
     );
-    const ultracode = findDescriptor("ultracode")?.currentValue;
-    const thinkingDescriptor = findDescriptor("thinking");
-    const fastModeDescriptor = findDescriptor("fastMode");
+    const ultracode = findDescriptor('ultracode')?.currentValue;
+    const thinkingDescriptor = findDescriptor('thinking');
+    const fastModeDescriptor = findDescriptor('fastMode');
     // Only a chosen value; otherwise Claude Code's own default applies, as in chat turns.
     const thinking =
-      thinkingDescriptor?.type === "boolean"
-        ? getModelSelectionBooleanOptionValue(resolvedModelSelection, "thinking")
+      thinkingDescriptor?.type === 'boolean'
+        ? getModelSelectionBooleanOptionValue(resolvedModelSelection, 'thinking')
         : undefined;
     const fastMode =
-      fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
+      fastModeDescriptor?.type === 'boolean' ? fastModeDescriptor.currentValue : undefined;
     const launchArgSettings = yield* readClaudeLaunchArgSettings({
       settings: claudeSettings,
       // The investigated checkout holds the change under review, not the user's files.
@@ -284,23 +282,23 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )
         : launchArgSettings),
       disableAllHooks: true,
-      ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
+      ...(typeof thinking === 'boolean' ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
-      ...(typeof ultracode === "boolean" ? { ultracode } : {}),
+      ...(typeof ultracode === 'boolean' ? { ultracode } : {}),
     };
     const settingsJson = yield* encodeJsonForOperation(
       operation,
       settings,
-      "Failed to encode Claude CLI settings.",
+      'Failed to encode Claude CLI settings.',
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.
     const settingsArgument = investigate
       ? yield* fileSystem
-          .makeTempFileScoped({ prefix: "consola-claude-settings-", suffix: ".json" })
+          .makeTempFileScoped({ prefix: 'consola-claude-settings-', suffix: '.json' })
           .pipe(
             Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
             Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to write Claude CLI settings"),
+              normalizeCliError('claude', operation, cause, 'Failed to write Claude CLI settings'),
             ),
           )
       : settingsJson;
@@ -313,14 +311,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         ? `${yield* encodeJsonForOperation(
             operation,
             {
-              type: "user",
-              message: { role: "user", content: [{ type: "text", text: prompt }, ...imageBlocks] },
+              type: 'user',
+              message: { role: 'user', content: [{ type: 'text', text: prompt }, ...imageBlocks] },
             },
-            "Failed to encode Claude CLI input.",
+            'Failed to encode Claude CLI input.',
           )}\n`
         : undefined;
 
-    const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
+    const runClaudeCommand = Effect.fn('runClaudeJson.runClaudeCommand')(function* (
       noSessionPersistence: boolean,
       withImages: boolean,
     ) {
@@ -328,42 +326,42 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
       const spawnCommand = yield* resolveSpawnCommand(
-        claudeSettings.binaryPath || "claude",
+        claudeSettings.binaryPath || 'claude',
         [
-          "-p",
+          '-p',
           ...(streamJson
-            ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-            : ["--output-format", "json"]),
-          "--json-schema",
+            ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
+            : ['--output-format', 'json']),
+          '--json-schema',
           jsonSchemaStr,
-          "--model",
+          '--model',
           apiModelId,
-          ...(cliEffort ? ["--effort", cliEffort] : []),
-          "--settings",
+          ...(cliEffort ? ['--effort', cliEffort] : []),
+          '--settings',
           settingsArgument,
           ...(investigate
             ? [
-                "--tools",
+                '--tools',
                 CLAUDE_INVESTIGATION_TOOLS,
-                "--allowedTools",
+                '--allowedTools',
                 CLAUDE_INVESTIGATION_ALLOWED,
-                "--disallowedTools",
+                '--disallowedTools',
                 CLAUDE_INVESTIGATION_DENIED,
               ]
-            : ["--tools", ""]),
+            : ['--tools', '']),
           // An investigation reads no file settings; an instance that names its sources loads
           // those alone, so a folder the person said no to loads nothing here either.
           ...(investigate
-            ? ["--setting-sources", ""]
+            ? ['--setting-sources', '']
             : claudeSettings.settingSources === undefined
               ? []
-              : ["--setting-sources", claudeSettings.settingSources.join(",")]),
-          "--disable-slash-commands",
+              : ['--setting-sources', claudeSettings.settingSources.join(',')]),
+          '--disable-slash-commands',
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
-          ...(managedMcpConfig ? [] : ["--strict-mcp-config"]),
-          "--permission-mode",
-          "dontAsk",
+          ...(managedMcpConfig ? [] : ['--strict-mcp-config']),
+          '--permission-mode',
+          'dontAsk',
         ],
         { env: claudeEnvironment },
       );
@@ -374,14 +372,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         stdin: {
           stream: Stream.encodeText(Stream.make(stdin)),
         },
-        forceKillAfter: "1 second",
+        forceKillAfter: '1 second',
       });
 
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(
           Effect.mapError((cause) =>
-            normalizeCliError("claude", operation, cause, "Failed to spawn Claude CLI process"),
+            normalizeCliError('claude', operation, cause, 'Failed to spawn Claude CLI process'),
           ),
         );
 
@@ -391,16 +389,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           readStreamAsString(operation, child.stderr),
           child.exitCode.pipe(
             Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to read Claude CLI exit code"),
+              normalizeCliError('claude', operation, cause, 'Failed to read Claude CLI exit code'),
             ),
           ),
         ],
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
 
       // stream-json prints one message per line and ends with the result message.
       return {
-        stdout: streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout,
+        stdout: streamJson ? (stdout.trim().split('\n').at(-1) ?? '') : stdout,
         stderr,
         exitCode,
       };
@@ -454,7 +452,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         Option.match({
           onNone: () =>
             Effect.fail(
-              new TextGenerationError({ operation, detail: "Claude CLI request timed out." }),
+              new TextGenerationError({ operation, detail: 'Claude CLI request timed out.' }),
             ),
           onSome: (value) => Effect.succeed(value),
         }),
@@ -467,7 +465,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           Effect.fail(
             new TextGenerationError({
               operation,
-              detail: "Claude CLI returned unexpected output format.",
+              detail: 'Claude CLI returned unexpected output format.',
               cause,
             }),
           ),
@@ -475,7 +473,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
     const envelope = isClaudeOutputEnvelope(output)
       ? output
-      : output.findLast((message) => message.type === "result");
+      : output.findLast((message) => message.type === 'result');
 
     const decodeOutput = Schema.decodeEffect(outputSchemaJson);
     return yield* decodeOutput(envelope?.structured_output).pipe(
@@ -484,7 +482,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           Effect.fail(
             new TextGenerationError({
               operation,
-              detail: "Claude returned invalid structured output.",
+              detail: 'Claude returned invalid structured output.',
               cause,
             }),
           ),
@@ -493,7 +491,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   });
 
   return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
+    'ClaudeTextGeneration',
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
   );

@@ -1,27 +1,21 @@
-import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts";
-import { isRuntimeModeAbove } from "@consola/harness-core";
-import {
-  ModelSelection,
-  OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { managedRuntimeModeCeilingMessage } from '@t3tools/contracts';
+import { isRuntimeModeAbove } from '@consola/harness-core';
+import type { ModelSelection, OrchestrationV2AppThread } from '@consola/conversation';
+import { ProjectId, ProviderInstanceId, RuntimeMode, ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import * as ServerSettings from "../serverSettings.ts";
-import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
-import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderInstanceRegistry from '../provider/ProviderInstanceRegistry.ts';
+import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import * as ServerSettings from '../serverSettings.ts';
+import * as WorkspaceFolders from '../workspace/WorkspaceFolders.ts';
+import * as ProjectStore from './ProjectStore.ts';
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
-  "RuntimePolicyResolveError",
+  'RuntimePolicyResolveError',
   {
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
@@ -39,7 +33,7 @@ export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyR
  * on a thread whose mode predates the policy.
  */
 export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePolicyAboveCeilingError>()(
-  "RuntimePolicyAboveCeilingError",
+  'RuntimePolicyAboveCeilingError',
   {
     threadId: ThreadId,
     runtimeMode: RuntimeMode,
@@ -76,22 +70,22 @@ export interface RuntimePolicyV2Shape {
 }
 
 export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePolicyV2Shape>()(
-  "@consola/orchestration/orchestration-v2/RuntimePolicy/RuntimePolicyV2",
+  '@consola/orchestration/orchestration-v2/RuntimePolicy/RuntimePolicyV2',
 ) {}
 
 export function providerRuntimeMode(
   runtimeMode: RuntimeMode,
-  supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
+  supportedRuntimeModes: readonly RuntimeMode[] | undefined,
 ): RuntimeMode {
   return supportedRuntimeModes === undefined ||
     supportedRuntimeModes.length === 0 ||
     supportedRuntimeModes.includes(runtimeMode)
     ? runtimeMode
-    : "approval-required";
+    : 'approval-required';
 }
 
 const refuseAboveCeiling = (
-  managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
+  managedPolicy: ServerSettings.ServerSettingsService['Service']['managedPolicy'],
   thread: OrchestrationV2AppThread,
 ) => {
   const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
@@ -120,7 +114,7 @@ export const layerEnforcingCeiling: Layer.Layer<
     const base = yield* RuntimePolicyV2;
     const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
     return RuntimePolicyV2.of({
-      resolve: Effect.fn("RuntimePolicyV2.resolveWithinCeiling")(function* (input) {
+      resolve: Effect.fn('RuntimePolicyV2.resolveWithinCeiling')(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         return yield* base.resolve(input);
       }),
@@ -145,7 +139,7 @@ export const layerFromProjectStore: Layer.Layer<
     const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
-      resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
+      resolve: Effect.fn('RuntimePolicyV2.resolve')(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
@@ -170,7 +164,7 @@ export const layerFromProjectStore: Layer.Layer<
                     new RuntimePolicyResolveError({
                       projectId: input.thread.projectId,
                       providerInstanceId: input.modelSelection.instanceId,
-                      cause: "Project not found.",
+                      cause: 'Project not found.',
                     }),
                   ),
                 onSome: (project) => Effect.succeed(project.workspaceRoot),

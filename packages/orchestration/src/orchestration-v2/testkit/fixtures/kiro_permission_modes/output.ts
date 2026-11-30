@@ -1,14 +1,14 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
-import { KIRO_PERMISSION_PROMPT } from "./input.ts";
+} from '../shared.ts';
+import { KIRO_PERMISSION_PROMPT } from './input.ts';
 
 interface Frame {
   readonly kind?: unknown;
@@ -18,16 +18,16 @@ interface Frame {
 
 function frames(transcript: ProviderReplayTranscript) {
   return transcript.entries.flatMap((entry) =>
-    entry.type === "runtime_exit" ? [] : [{ type: entry.type, frame: entry.frame as Frame }],
+    entry.type === 'runtime_exit' ? [] : [{ type: entry.type, frame: entry.frame as Frame }],
   );
 }
 
 function autopilotWrites(transcript: ProviderReplayTranscript) {
   return frames(transcript).flatMap(({ type, frame }) =>
-    type === "expect_outbound" &&
-    frame.kind === "request" &&
-    frame.method === "session/set_config_option" &&
-    frame.params?.configId === "autopilot"
+    type === 'expect_outbound' &&
+    frame.kind === 'request' &&
+    frame.method === 'session/set_config_option' &&
+    frame.params?.configId === 'autopilot'
       ? [frame.params.value]
       : [],
   );
@@ -42,14 +42,14 @@ interface PermissionParams {
 function permissionRequestKinds(transcript: ProviderReplayTranscript) {
   return frames(transcript).flatMap(({ type, frame }) => {
     if (
-      type !== "emit_inbound" ||
-      frame.kind !== "request" ||
-      frame.method !== "session/request_permission"
+      type !== 'emit_inbound' ||
+      frame.kind !== 'request' ||
+      frame.method !== 'session/request_permission'
     ) {
       return [];
     }
     const params = frame.params as PermissionParams | undefined;
-    return [params?._meta?.kiro?.type === "turn_approval" ? "turn" : "tool"];
+    return [params?._meta?.kiro?.type === 'turn_approval' ? 'turn' : 'tool'];
   });
 }
 
@@ -57,7 +57,7 @@ function assertCompletedWrite(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertUserMessagesInclude(projection, [KIRO_PERMISSION_PROMPT]);
@@ -73,12 +73,12 @@ export function assertKiroSupervisedWriteOutput(
   transcript: ProviderReplayTranscript,
 ) {
   const projection = assertCompletedWrite(result, transcript);
-  assert.deepEqual(autopilotWrites(transcript), ["off"], "Supervised turns Autopilot off");
-  assert.deepEqual(permissionRequestKinds(transcript), ["tool", "turn"]);
+  assert.deepEqual(autopilotWrites(transcript), ['off'], 'Supervised turns Autopilot off');
+  assert.deepEqual(permissionRequestKinds(transcript), ['tool', 'turn']);
   assert.deepEqual(
     projection.runtimeRequests.map((request) => request.status),
-    ["resolved", "resolved"],
-    "the write and the review of changes both reach the user",
+    ['resolved', 'resolved'],
+    'the write and the review of changes both reach the user',
   );
 }
 
@@ -92,7 +92,7 @@ export function assertKiroFullAccessWriteOutput(
   transcript: ProviderReplayTranscript,
 ) {
   const projection = assertCompletedWrite(result, transcript);
-  assert.deepEqual(autopilotWrites(transcript), [], "Kiro already opens on Autopilot");
-  assert.deepEqual(permissionRequestKinds(transcript), ["tool"]);
-  assert.lengthOf(projection.runtimeRequests, 0, "Full access never asks the user");
+  assert.deepEqual(autopilotWrites(transcript), [], 'Kiro already opens on Autopilot');
+  assert.deepEqual(permissionRequestKinds(transcript), ['tool']);
+  assert.lengthOf(projection.runtimeRequests, 0, 'Full access never asks the user');
 }

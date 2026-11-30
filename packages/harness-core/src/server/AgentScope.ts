@@ -1,10 +1,10 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
 
 export interface AgentScopeShape {
   readonly wrap: (input: {
     readonly command: string;
-    readonly args: ReadonlyArray<string>;
+    readonly args: readonly string[];
     readonly name: string;
     readonly threadId?: string | undefined;
     readonly env?: NodeJS.ProcessEnv | undefined;
@@ -55,24 +55,27 @@ export interface AgentControlGroups {
 
 export interface AgentScopeCommand {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   /** The systemd scope the command runs in, for `stop`. */
   readonly unit?: string | undefined;
 }
 
-export const AgentScope = Context.Reference<AgentScopeShape>("@consola/harness-core/server/AgentScope", {
-  defaultValue: () => ({
-    wrap: ({ command, args }) => Effect.succeed({ command, args }),
-    oomKilled: () => Effect.succeed(false),
-    stop: () => Effect.void,
-    kill: () => Effect.succeed(false),
-    controlGroups: Effect.undefined,
-    clear: () => Effect.void,
-  }),
-});
+export const AgentScope = Context.Reference<AgentScopeShape>(
+  '@consola/harness-core/server/AgentScope',
+  {
+    defaultValue: () => ({
+      wrap: ({ command, args }) => Effect.succeed({ command, args }),
+      oomKilled: () => Effect.succeed(false),
+      stop: () => Effect.void,
+      kill: () => Effect.succeed(false),
+      controlGroups: Effect.undefined,
+      clear: () => Effect.void,
+    }),
+  },
+);
 
 export const AgentScopeThreadId = Context.Reference<string | undefined>(
-  "@consola/harness-core/server/AgentScope/ThreadId",
+  '@consola/harness-core/server/AgentScope/ThreadId',
   { defaultValue: () => undefined },
 );
 
@@ -80,59 +83,59 @@ export const AGENT_OOM_SCORE_ADJ = 800;
 
 export const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/oom_score_adj; } 2>/dev/null`;
 
-const LAUNCH_SCRIPT = [RAISE_OOM_SCORE_LINE, 'exec "$@"'].join("\n");
+const LAUNCH_SCRIPT = [RAISE_OOM_SCORE_LINE, 'exec "$@"'].join('\n');
 
 // systemd-run needs XDG_RUNTIME_DIR to reach this user's manager.
 const SCOPED_LAUNCH_SCRIPT = [
   RAISE_OOM_SCORE_LINE,
   ': "${XDG_RUNTIME_DIR:=$1}"',
-  "export XDG_RUNTIME_DIR",
-  "shift",
+  'export XDG_RUNTIME_DIR',
+  'shift',
   'exec "$@"',
-].join("\n");
+].join('\n');
 
 export interface AgentSystemdScope {
   readonly systemdRun: string;
   readonly slice: string;
   readonly unit: string;
   readonly runtimeDir: string;
-  readonly options: ReadonlyArray<string>;
+  readonly options: readonly string[];
 }
 
 const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** An executable file for launchers that take a path, not a command line, such as Playwright. */
 export function agentScopeLauncherScript(launch: AgentScopeCommand): string {
-  const command = [launch.command, ...launch.args].map(quoteShell).join(" ");
+  const command = [launch.command, ...launch.args].map(quoteShell).join(' ');
   return `#!/bin/sh\nexec ${command} "$@"\n`;
 }
 
 /** Exec at every step preserves the agent PID, stdio, and signals; systemd-run places it and descendants in the scope. */
 export function agentScopeCommand(input: {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly scope?: AgentSystemdScope | undefined;
   readonly shell?: string | undefined;
 }): AgentScopeCommand {
-  const { command, args, scope, shell = "/bin/sh" } = input;
+  const { command, args, scope, shell = '/bin/sh' } = input;
   if (scope === undefined) {
-    return { command: shell, args: ["-c", LAUNCH_SCRIPT, "consola-agent", command, ...args] };
+    return { command: shell, args: ['-c', LAUNCH_SCRIPT, 'consola-agent', command, ...args] };
   }
   return {
     command: shell,
     args: [
-      "-c",
+      '-c',
       SCOPED_LAUNCH_SCRIPT,
-      "consola-agent",
+      'consola-agent',
       scope.runtimeDir,
       scope.systemdRun,
-      "--user",
-      "--scope",
-      "--quiet",
+      '--user',
+      '--scope',
+      '--quiet',
       `--slice=${scope.slice}`,
       `--unit=${scope.unit}`,
       ...scope.options,
-      "--",
+      '--',
       command,
       ...args,
     ],

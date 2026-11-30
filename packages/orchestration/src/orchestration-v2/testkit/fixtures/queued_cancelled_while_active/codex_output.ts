@@ -1,9 +1,9 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertBaseProjection, projectionFor } from "../shared.ts";
-import { ACTIVE_RUN_SHELL_SNAPSHOT_KEY } from "./input.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
+import { assertBaseProjection, projectionFor } from '../shared.ts';
+import { ACTIVE_RUN_SHELL_SNAPSHOT_KEY } from './input.ts';
 
 export function assertQueuedCancelledWhileActiveOutput(
   result: OrchestratorV2ScenarioResult,
@@ -13,7 +13,7 @@ export function assertQueuedCancelledWhileActiveOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "cancelled"],
+    runStatuses: ['completed', 'cancelled'],
     providerTurnCountAtLeast: 1,
   });
 
@@ -27,8 +27,8 @@ export function assertQueuedCancelledWhileActiveOutput(
     (message) => message.id === cancelledRun.userMessageId,
   );
   assert.isDefined(cancelledMessage);
-  assert.equal(cancelledMessage.createdBy, "agent");
-  assert.equal(cancelledMessage.creationSource, "server");
+  assert.equal(cancelledMessage.createdBy, 'agent');
+  assert.equal(cancelledMessage.creationSource, 'server');
 
   const capturedShell = result.capturedShellSnapshots
     .get(ACTIVE_RUN_SHELL_SNAPSHOT_KEY)
@@ -36,9 +36,9 @@ export function assertQueuedCancelledWhileActiveOutput(
   assert.isDefined(capturedShell);
   // The cancelled queued run never started, so the active run presents as the latest.
   assert.equal(capturedShell.latestRunId, activeRun.id);
-  assert.equal(capturedShell.status, "running");
+  assert.equal(capturedShell.status, 'running');
   assert.equal(capturedShell.activeRunId, activeRun.id);
-  assert.equal(capturedShell.activityRunStatus, "running");
+  assert.equal(capturedShell.activityRunStatus, 'running');
   assert.deepEqual(
     capturedShell.activityRunStartedAt,
     activeRun.startedAt ?? activeRun.requestedAt,

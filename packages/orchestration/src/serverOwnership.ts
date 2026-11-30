@@ -1,47 +1,47 @@
 // @effect-diagnostics nodeBuiltinImport:off - The ownership lock is a native SQLite handle held for the server's lifetime.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-import * as NodeSqlite from "node:sqlite";
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
+import * as NodeSqlite from 'node:sqlite';
 
-import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@t3tools/contracts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Runtime from "effect/Runtime";
-import * as Schema from "effect/Schema";
+import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from '@t3tools/contracts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Runtime from 'effect/Runtime';
+import * as Schema from 'effect/Schema';
 
 import {
   BOOT_SERVICE_LAUNCHD_LABEL,
   BOOT_SERVICE_PLIST_FILE,
   BOOT_SERVICE_UNIT_FILE,
   bootServiceBaseDirOf,
-} from "./cloud/bootService.ts";
-import { ServiceLauncherHostProcess } from "./cloud/serviceLauncherClient.ts";
+} from './cloud/bootService.ts';
+import { ServiceLauncherHostProcess } from './cloud/serviceLauncherClient.ts';
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
   compareExactServiceVersions,
   serviceStateActiveVersion,
-} from "./cloud/serviceProtocol.ts";
+} from './cloud/serviceProtocol.ts';
 import {
   legacyOwnerStartedBeforeRecord,
   legacyOwnerStartTimeCommand,
-} from "./legacyServerOwner.ts";
-import * as ProcessRunner from "@consola/harness-core/server/processRunner";
+} from './legacyServerOwner.ts';
+import * as ProcessRunner from '@consola/harness-core/server/processRunner';
 import {
   clearPersistedServerRuntimeState,
   isProcessAlive,
   persistServerRuntimeState,
   readPersistedServerRuntimeState,
-  type PersistedServerRuntimeState,
-} from "./serverRuntimeState.ts";
+} from './serverRuntimeState.ts';
+import type { PersistedServerRuntimeState } from './serverRuntimeState.ts';
 
 export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyRunningError>()(
-  "ServerAlreadyRunningError",
+  'ServerAlreadyRunningError',
   { stateDir: Schema.String },
 ) {
   // Distinct exit codes let supervisors stop restarting an already-owned server.
@@ -53,7 +53,7 @@ export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyR
 }
 
 export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceError>()(
-  "OlderBootServiceError",
+  'OlderBootServiceError',
   { baseDir: Schema.String },
 ) {
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_STATE_DIR_OWNED;
@@ -64,7 +64,7 @@ export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceEr
 }
 
 export class ServerOwnershipError extends Schema.TaggedError<ServerOwnershipError>()(
-  "ServerOwnershipError",
+  'ServerOwnershipError',
   { stateDir: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
@@ -74,11 +74,11 @@ export class ServerOwnershipError extends Schema.TaggedError<ServerOwnershipErro
 
 const isSqliteBusy = (cause: unknown) =>
   cause instanceof Error &&
-  (("errcode" in cause && cause.errcode === 5) ||
-    ("code" in cause && cause.code === "SQLITE_BUSY"));
+  (('errcode' in cause && cause.errcode === 5) ||
+    ('code' in cause && cause.code === 'SQLITE_BUSY'));
 
 // Pre-lock servers publish only runtime state; require start-time proof of PID reuse before treating it as stale.
-const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
+const legacyOwnerIsLive = Effect.fn('legacyOwnerIsLive')(function* (
   state: PersistedServerRuntimeState,
 ) {
   if (!isProcessAlive(state.pid)) return false;
@@ -102,7 +102,7 @@ const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
 
 // Pre-lock services become invisible when another server replaces their runtime
 // record. Unreadable configuration or an unavailable manager allows startup.
-const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
+const olderBootServiceHome = Effect.fn('olderBootServiceHome')(
   function* (stateDir: string) {
     if (
       (yield* ServiceLauncherHostProcess).connected &&
@@ -112,50 +112,51 @@ const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
     }
     const platform = yield* HostProcess.Platform;
     const uid = yield* HostProcess.UserId;
-    if (platform !== "linux" && (platform !== "darwin" || uid === undefined)) return undefined;
+    if (platform !== 'linux' && (platform !== 'darwin' || uid === undefined)) return undefined;
 
     const homeDir = yield* HostProcess.HomeDirectory;
     const fs = yield* FileSystem.FileSystem;
     const runner = yield* ProcessRunner.ProcessRunner;
     const unitPath =
-      platform === "darwin"
-        ? NodePath.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE)
-        : NodePath.join(homeDir, ".config", "systemd", "user", BOOT_SERVICE_UNIT_FILE);
+      platform === 'darwin'
+        ? NodePath.join(homeDir, 'Library', 'LaunchAgents', BOOT_SERVICE_PLIST_FILE)
+        : NodePath.join(homeDir, '.config', 'systemd', 'user', BOOT_SERVICE_UNIT_FILE);
     const baseDir = bootServiceBaseDirOf(yield* fs.readFileString(unitPath));
     if (
       baseDir === undefined ||
-      (yield* fs.realPath(NodePath.join(baseDir, "userdata"))) !== (yield* fs.realPath(stateDir))
+      (yield* fs.realPath(NodePath.join(baseDir, 'userdata'))) !== (yield* fs.realPath(stateDir))
     ) {
       return undefined;
     }
-    const runtimeDir = NodePath.join(baseDir, "runtime");
+    const runtimeDir = NodePath.join(baseDir, 'runtime');
     const version = serviceStateActiveVersion(
       yield* fs.readFileString(NodePath.join(runtimeDir, SERVICE_STATE_FILE)),
     );
     if (version === undefined) return undefined;
-    const run = (command: string, args: ReadonlyArray<string>) =>
+    const run = (command: string, args: readonly string[]) =>
       runner.run({ command, args, timeout: Duration.seconds(5), maxOutputBytes: 65_536 });
     let loaded: boolean;
-    if (platform === "darwin") {
+    if (platform === 'darwin') {
       loaded =
-        (yield* run("launchctl", ["print", `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`])).code === 0;
+        (yield* run('launchctl', ['print', `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`])).code === 0;
       if (!loaded) {
-        const disabled = yield* run("launchctl", ["print-disabled", `gui/${uid}`]);
+        const disabled = yield* run('launchctl', ['print-disabled', `gui/${uid}`]);
         // Older macOS versions print `true` instead of `disabled`.
         if (
           disabled.code !== 0 ||
           disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => disabled`) ||
           disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => true`)
-        )
+        ) {
           return undefined;
+        }
       }
     } else {
-      const active = yield* run("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]);
+      const active = yield* run('systemctl', ['--user', 'is-active', BOOT_SERVICE_UNIT_FILE]);
       // A unit waiting out its Restart= delay is activating, with exit code 3.
-      loaded = active.code === 0 || (active.code === 3 && active.stdout.trim() === "activating");
+      loaded = active.code === 0 || (active.code === 3 && active.stdout.trim() === 'activating');
       if (!loaded) {
-        const enabled = yield* run("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]);
-        if (enabled.code !== 0 || enabled.stdout.trim() !== "enabled") return undefined;
+        const enabled = yield* run('systemctl', ['--user', 'is-enabled', BOOT_SERVICE_UNIT_FILE]);
+        if (enabled.code !== 0 || enabled.stdout.trim() !== 'enabled') return undefined;
       }
     }
     // A deferred update names the staged runtime, not the loaded service's runtime.
@@ -164,12 +165,12 @@ const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
     }
     // Stable 0.1.0 shipped the ownership lock. Earlier lock-aware prereleases
     // are conservatively refused because older runtimes expose no capability marker.
-    return compareExactServiceVersions(version, "0.1.0") < 0 ? baseDir : undefined;
+    return compareExactServiceVersions(version, '0.1.0') < 0 ? baseDir : undefined;
   },
   Effect.orElseSucceed(() => undefined),
 );
 
-const ownershipLockPath = (stateDir: string) => NodePath.join(stateDir, "server-owner.sqlite");
+const ownershipLockPath = (stateDir: string) => NodePath.join(stateDir, 'server-owner.sqlite');
 
 /**
  * The lock is an exclusive transaction on `server-owner.sqlite`, which never
@@ -183,13 +184,13 @@ const openOwnershipLock = (stateDir: string) =>
       NodeFS.mkdirSync(stateDir, { recursive: true });
       let before = NodeFS.statSync(lockPath, { bigint: true, throwIfNoEntry: false });
       if (before === undefined) {
-        NodeFS.closeSync(NodeFS.openSync(lockPath, "a", 0o644));
+        NodeFS.closeSync(NodeFS.openSync(lockPath, 'a', 0o644));
         before = NodeFS.statSync(lockPath, { bigint: true });
       }
       const db = new NodeSqlite.DatabaseSync(lockPath);
       try {
         // An idle service launcher probes this lock for a moment; wait out that probe.
-        db.exec("PRAGMA busy_timeout = 250; BEGIN EXCLUSIVE;");
+        db.exec('PRAGMA busy_timeout = 250; BEGIN EXCLUSIVE;');
         const identity = NodeFS.statSync(lockPath, { bigint: true });
         return {
           db,
@@ -215,7 +216,7 @@ export const isServerOwnershipHeld = (statePath: string): boolean => {
       readOnly: true,
       timeout: 0,
     });
-    db.prepare("SELECT 1 FROM sqlite_schema").get();
+    db.prepare('SELECT 1 FROM sqlite_schema').get();
     return false;
   } catch (cause) {
     return isSqliteBusy(cause);
@@ -225,7 +226,7 @@ export const isServerOwnershipHeld = (statePath: string): boolean => {
 };
 
 /** Hold only the ownership lock until the scope closes, without claiming the runtime state. */
-export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(function* (
+export const holdServerOwnershipLock = Effect.fn('holdServerOwnershipLock')(function* (
   statePath: string,
 ) {
   yield* Effect.acquireRelease(openOwnershipLock(NodePath.dirname(statePath)), ({ db }) =>
@@ -234,7 +235,7 @@ export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(func
 });
 
 /** Hold an exclusive lock on the state directory until the scope closes. */
-export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(function* (
+export const acquireServerOwnership = Effect.fn('acquireServerOwnership')(function* (
   statePath: string,
 ) {
   const stateDir = NodePath.dirname(statePath);
@@ -274,16 +275,16 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
     let lost = lock.replacedDuringAcquire;
     let statWarningLogged = false;
     while (!lost) {
-      yield* Effect.sleep("5 seconds");
+      yield* Effect.sleep('5 seconds');
       // Closing another descriptor for this inode releases SQLite's POSIX locks. Stat by path only.
       const current = yield* Effect.sync(() => {
         try {
           return NodeFS.statSync(lockPath, { bigint: true, throwIfNoEntry: false });
         } catch (cause) {
-          return cause instanceof Error && "code" in cause ? String(cause.code) : "unknown";
+          return cause instanceof Error && 'code' in cause ? String(cause.code) : 'unknown';
         }
       });
-      if (typeof current === "string") {
+      if (typeof current === 'string') {
         if (!statWarningLogged) {
           yield* Effect.logWarning(
             `Cannot check server ownership lock at ${lockPath} (${current}).`,

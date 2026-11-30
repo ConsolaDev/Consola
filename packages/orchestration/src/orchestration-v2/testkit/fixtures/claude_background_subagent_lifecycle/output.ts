@@ -1,66 +1,66 @@
-import { assert } from "@effect/vitest";
+import { assert } from '@effect/vitest';
 import type {
   OrchestrationV2ThreadProjection,
   ProviderReplayTranscript,
   ThreadId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   backgroundNotifications,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 import {
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_FINAL_PROMPT,
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_LAUNCH_PROMPT,
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_RESUME_PROMPT,
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_STOP_PROMPT,
-} from "./input.ts";
+} from './input.ts';
 
-const AGENT_A_TASK_ID = "a1a715b7d0bdfefea";
-const AGENT_B_TASK_ID = "af44d5c14aa3ce867";
-const AGENT_A_OBSERVED_MODEL = "claude-haiku-4-5";
+const AGENT_A_TASK_ID = 'a1a715b7d0bdfefea';
+const AGENT_B_TASK_ID = 'af44d5c14aa3ce867';
+const AGENT_A_OBSERVED_MODEL = 'claude-haiku-4-5';
 
 function assistantTexts(
   projection: OrchestrationV2ThreadProjection,
   runId?: string,
-): ReadonlyArray<string> {
+): readonly string[] {
   return projection.turnItems.flatMap((item) =>
-    item.type === "assistant_message" && (runId === undefined || item.runId === runId)
+    item.type === 'assistant_message' && (runId === undefined || item.runId === runId)
       ? [item.text.trim()]
       : [],
   );
 }
 
-function conversation(projection: OrchestrationV2ThreadProjection): ReadonlyArray<string> {
+function conversation(projection: OrchestrationV2ThreadProjection): readonly string[] {
   return projection.turnItems
     .toSorted((left, right) => left.ordinal - right.ordinal)
     .flatMap((item) =>
-      item.type === "user_message"
+      item.type === 'user_message'
         ? [`user:${item.text.trim()}`]
-        : item.type === "assistant_message"
+        : item.type === 'assistant_message'
           ? [`assistant:${item.text.trim()}`]
           : [],
     );
 }
 
 function frameField(frame: unknown, key: string): unknown {
-  return typeof frame === "object" && frame !== null ? Reflect.get(frame, key) : undefined;
+  return typeof frame === 'object' && frame !== null ? Reflect.get(frame, key) : undefined;
 }
 
-function sendMessageToolUseIds(transcript: ProviderReplayTranscript): ReadonlyArray<string> {
+function sendMessageToolUseIds(transcript: ProviderReplayTranscript): readonly string[] {
   return transcript.entries.flatMap((entry) => {
     const content = frameField(
-      frameField(entry.type === "emit_inbound" ? entry.frame : undefined, "message"),
-      "content",
+      frameField(entry.type === 'emit_inbound' ? entry.frame : undefined, 'message'),
+      'content',
     );
     return Array.isArray(content)
       ? content.flatMap((part) =>
-          frameField(part, "type") === "tool_use" && frameField(part, "name") === "SendMessage"
-            ? [String(frameField(part, "id"))]
+          frameField(part, 'type') === 'tool_use' && frameField(part, 'name') === 'SendMessage'
+            ? [String(frameField(part, 'id'))]
             : [],
         )
       : [];
@@ -70,13 +70,13 @@ function sendMessageToolUseIds(transcript: ProviderReplayTranscript): ReadonlyAr
 // SendMessage resumes reusing task ids, with task_started under its own tool_use_id.
 function assertRecordedResumeShape(transcript: ProviderReplayTranscript) {
   const agentAStarts = transcript.entries.flatMap((entry) =>
-    entry.type === "emit_inbound" &&
-    frameField(entry.frame, "subtype") === "task_started" &&
-    frameField(entry.frame, "task_id") === AGENT_A_TASK_ID
-      ? [String(frameField(entry.frame, "tool_use_id"))]
+    entry.type === 'emit_inbound' &&
+    frameField(entry.frame, 'subtype') === 'task_started' &&
+    frameField(entry.frame, 'task_id') === AGENT_A_TASK_ID
+      ? [String(frameField(entry.frame, 'tool_use_id'))]
       : [],
   );
-  assert.lengthOf(agentAStarts, 2, "SendMessage must re-emit task_started for Agent A");
+  assert.lengthOf(agentAStarts, 2, 'SendMessage must re-emit task_started for Agent A');
   assert.deepEqual(agentAStarts.slice(1), sendMessageToolUseIds(transcript));
 }
 
@@ -89,7 +89,7 @@ export function assertClaudeBackgroundSubagentLifecycleOutput(
     result,
     transcript,
     runCount: 7,
-    runStatuses: Array.from({ length: 7 }, () => "completed" as const),
+    runStatuses: Array.from({ length: 7 }, () => 'completed' as const),
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -105,23 +105,23 @@ export function assertClaudeBackgroundSubagentLifecycleOutput(
     return `${message?.createdBy}:${message?.creationSource}`;
   });
   assert.deepEqual(creators, [
-    "user:web",
-    "agent:provider",
-    "user:web",
-    "agent:provider",
-    "user:web",
-    "agent:provider",
-    "user:web",
+    'user:web',
+    'agent:provider',
+    'user:web',
+    'agent:provider',
+    'user:web',
+    'agent:provider',
+    'user:web',
   ]);
   const runTexts = projection.runs.map((run) => assistantTexts(projection, run.id));
-  assert.deepEqual(runTexts[0], ["LAUNCHED"]);
-  assert.deepEqual(runTexts[1], ["A_REPORTED"]);
-  assert.deepEqual(runTexts[2], ["B_STOPPED"]);
-  assert.lengthOf(runTexts[3] ?? [], 1, "the stop notification wakes the root once");
-  assert.deepEqual(runTexts[4], ["RESUMED"]);
-  assert.deepEqual(runTexts[5], ["A_RESUME_REPORTED"]);
-  assert.deepEqual(runTexts[6], ["ALL_DONE"]);
-  for (const text of ["A_FIRST", "A_SECOND"]) {
+  assert.deepEqual(runTexts[0], ['LAUNCHED']);
+  assert.deepEqual(runTexts[1], ['A_REPORTED']);
+  assert.deepEqual(runTexts[2], ['B_STOPPED']);
+  assert.lengthOf(runTexts[3] ?? [], 1, 'the stop notification wakes the root once');
+  assert.deepEqual(runTexts[4], ['RESUMED']);
+  assert.deepEqual(runTexts[5], ['A_RESUME_REPORTED']);
+  assert.deepEqual(runTexts[6], ['ALL_DONE']);
+  for (const text of ['A_FIRST', 'A_SECOND']) {
     assert.notInclude(assistantTexts(projection), text, `${text} leaked into the parent thread`);
   }
 
@@ -132,90 +132,90 @@ export function assertClaudeBackgroundSubagentLifecycleOutput(
   const agentB = projection.subagents.find(
     (subagent) => subagent.nativeTaskRef?.nativeId === AGENT_B_TASK_ID,
   );
-  assert.equal(agentB?.status, "cancelled");
-  assert.equal(agentA?.status, "completed");
+  assert.equal(agentB?.status, 'cancelled');
+  assert.equal(agentA?.status, 'completed');
   const agentWake = (
     name: string,
-    outcome: "completed" | "cancelled",
+    outcome: 'completed' | 'cancelled',
     childThreadId: ThreadId | null | undefined,
   ) => ({
-    summary: `Subagent "${name}" ${outcome === "completed" ? "finished" : "was stopped"}`,
+    summary: `Subagent "${name}" ${outcome === 'completed' ? 'finished' : 'was stopped'}`,
     outcome,
     source:
       childThreadId == null
-        ? { kind: "subagent" as const }
-        : { kind: "subagent" as const, childThreadId },
+        ? { kind: 'subagent' as const }
+        : { kind: 'subagent' as const, childThreadId },
   });
   assert.deepEqual(backgroundNotifications(projection), [
-    agentWake("Agent A", "completed", agentA?.childThreadId),
-    agentWake("Agent B", "cancelled", agentB?.childThreadId),
-    agentWake("Agent A", "completed", agentA?.childThreadId),
+    agentWake('Agent A', 'completed', agentA?.childThreadId),
+    agentWake('Agent B', 'cancelled', agentB?.childThreadId),
+    agentWake('Agent A', 'completed', agentA?.childThreadId),
   ]);
-  assert.equal(agentA?.result, "A_SECOND");
+  assert.equal(agentA?.result, 'A_SECOND');
   assert.equal(agentA?.model, AGENT_A_OBSERVED_MODEL);
   assert.equal(agentA?.runId, projection.runs[4]?.id);
 
   const agentAStatuses = result.domainEvents.flatMap((event) =>
-    event.type === "subagent.updated" && event.payload.nativeTaskRef?.nativeId === AGENT_A_TASK_ID
+    event.type === 'subagent.updated' && event.payload.nativeTaskRef?.nativeId === AGENT_A_TASK_ID
       ? [event.payload.status]
       : [],
   );
-  const firstCompleted = agentAStatuses.indexOf("completed");
+  const firstCompleted = agentAStatuses.indexOf('completed');
   assert.isAtLeast(firstCompleted, 0);
-  assert.isAbove(agentAStatuses.lastIndexOf("running"), firstCompleted);
-  assert.equal(agentAStatuses.at(-1), "completed");
+  assert.isAbove(agentAStatuses.lastIndexOf('running'), firstCompleted);
+  assert.equal(agentAStatuses.at(-1), 'completed');
 
   const agentAChild =
     agentA?.childThreadId == null ? undefined : result.projections.get(agentA.childThreadId);
   assert.isDefined(agentAChild);
   assert.equal(agentAChild.thread.modelSelection.model, AGENT_A_OBSERVED_MODEL);
-  assert.deepEqual(assistantTexts(agentAChild), ["A_FIRST", "A_SECOND"]);
+  assert.deepEqual(assistantTexts(agentAChild), ['A_FIRST', 'A_SECOND']);
   assert.deepEqual(conversation(agentAChild), [
-    "user:Reply with exactly: A_FIRST",
-    "assistant:A_FIRST",
-    "user:Reply with exactly: A_SECOND",
-    "assistant:A_SECOND",
+    'user:Reply with exactly: A_FIRST',
+    'assistant:A_FIRST',
+    'user:Reply with exactly: A_SECOND',
+    'assistant:A_SECOND',
   ]);
 
   const thinkingOf = (child: OrchestrationV2ThreadProjection | undefined) =>
     (child?.turnItems ?? []).flatMap((item) =>
-      item.type === "reasoning" && item.title === "Thinking" ? [item] : [],
+      item.type === 'reasoning' && item.title === 'Thinking' ? [item] : [],
     );
   const agentAThinking = thinkingOf(agentAChild);
   assert.lengthOf(agentAThinking, 2, "both of Agent A's runs thought before replying");
   assert.include(agentAThinking[0]?.text, '"A_FIRST"');
   assert.include(agentAThinking[1]?.text, '"A_SECOND"');
   for (const item of agentAThinking) {
-    assert.equal(item.status, "completed");
+    assert.equal(item.status, 'completed');
     assert.isFalse(item.streaming);
     assert.isNull(item.runId);
   }
   const agentAOrder = agentAChild.turnItems.flatMap((item) =>
-    item.type === "assistant_message"
+    item.type === 'assistant_message'
       ? [item.text.trim()]
-      : item.type === "reasoning" && item.title === "Thinking"
-        ? ["thinking"]
+      : item.type === 'reasoning' && item.title === 'Thinking'
+        ? ['thinking']
         : [],
   );
-  assert.deepEqual(agentAOrder, ["thinking", "A_FIRST", "thinking", "A_SECOND"]);
+  assert.deepEqual(agentAOrder, ['thinking', 'A_FIRST', 'thinking', 'A_SECOND']);
   const agentBChild =
     agentB?.childThreadId == null ? undefined : result.projections.get(agentB.childThreadId);
   assert.lengthOf(thinkingOf(agentBChild), 1);
-  assert.include(thinkingOf(agentBChild)[0]?.text, "B_DONE");
+  assert.include(thinkingOf(agentBChild)[0]?.text, 'B_DONE');
   const subagentThinking = new Set(
     [...agentAThinking, ...thinkingOf(agentBChild)].map((item) => item.text),
   );
   assert.isFalse(
     thinkingOf(projection).some((item) => subagentThinking.has(item.text)),
-    "subagent thinking leaked into the parent thread",
+    'subagent thinking leaked into the parent thread',
   );
 
-  assert.equal(agentB?.progress, "Running Wait 90 seconds then print B_DONE");
+  assert.equal(agentB?.progress, 'Running Wait 90 seconds then print B_DONE');
   for (const child of [agentAChild, agentBChild]) {
     for (const item of child?.turnItems ?? []) {
-      assert.notInclude(["pending", "running", "waiting"], item.status, item.id);
+      assert.notInclude(['pending', 'running', 'waiting'], item.status, item.id);
       assert.isFalse(
-        item.type === "reasoning" && item.title !== "Thinking",
+        item.type === 'reasoning' && item.title !== 'Thinking',
         `${item.id} is not the subagent's own thinking`,
       );
     }
@@ -224,7 +224,7 @@ export function assertClaudeBackgroundSubagentLifecycleOutput(
   assert.isFalse(
     result.domainEvents.some(
       (event) =>
-        event.type === "provider-thread.updated" &&
+        event.type === 'provider-thread.updated' &&
         (event.payload.pendingBackgroundTasks?.length ?? 0) > 0,
     ),
   );

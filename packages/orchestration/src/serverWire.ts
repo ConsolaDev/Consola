@@ -29,4 +29,4 @@ export {
   TerminalNotRunningError,
   WS_METHODS,
   WsRpcGroup,
-} from "@t3tools/contracts";
+} from '@t3tools/contracts';

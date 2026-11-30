@@ -1,27 +1,27 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as ErrorReporter from "effect/ErrorReporter";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as Stdio from "effect/Stdio";
-import * as RpcClient from "effect/rpc/RpcClient";
-import * as RpcMessage from "effect/rpc/RpcMessage";
-import * as RpcServer from "effect/rpc/RpcServer";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as ErrorReporter from 'effect/ErrorReporter';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
+import * as Stdio from 'effect/Stdio';
+import * as RpcClient from 'effect/rpc/RpcClient';
+import * as RpcMessage from 'effect/rpc/RpcMessage';
+import * as RpcServer from 'effect/rpc/RpcServer';
 
-import * as AcpSchema from "./schema.ts";
-import { AGENT_METHODS, CLIENT_METHODS } from "./_generated/meta.gen.ts";
-import * as AcpError from "./errors.ts";
-import * as AcpProtocol from "./protocol.ts";
-import * as AcpRpcs from "./rpc.ts";
+import * as AcpSchema from './schema.ts';
+import { AGENT_METHODS, CLIENT_METHODS } from './_generated/meta.gen.ts';
+import * as AcpError from './errors.ts';
+import * as AcpProtocol from './protocol.ts';
+import * as AcpRpcs from './rpc.ts';
 import {
   callRpc,
   decodeExtNotificationRegistration,
   decodeExtRequestRegistration,
   isolateNotificationHandler,
   runHandler,
-} from "./_internal/shared.ts";
+} from './_internal/shared.ts';
 
 export interface AcpAgentOptions {
   readonly logIncoming?: boolean;
@@ -158,7 +158,7 @@ export class AcpAgent extends Context.Service<
       handler: (payload: A) => Effect.Effect<void, AcpError.AcpError>,
     ) => Effect.Effect<void>;
   }
->()("@consola/acp-protocol/agent/AcpAgent") {}
+>()('@consola/acp-protocol/agent/AcpAgent') {}
 
 interface AcpCoreAgentRequestHandlers {
   initialize?: AcpRequestHandler<AcpSchema.InitializeRequest, AcpSchema.InitializeResponse>;
@@ -196,10 +196,10 @@ interface AcpCoreAgentRequestHandlers {
 const decodeCancelNotification = Schema.decodeUnknownEffect(AcpSchema.CancelNotification);
 
 /** @public */
-export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
+export const make = Effect.fn('@consola/acp-protocol/AcpAgent.make')(function* (
   stdio: Stdio.Stdio,
   options: AcpAgentOptions = {},
-): Effect.fn.Return<AcpAgent["Service"], never, Scope.Scope> {
+): Effect.fn.Return<AcpAgent['Service'], never, Scope.Scope> {
   const coreHandlers: AcpCoreAgentRequestHandlers = {};
   const cancelHandlers: Array<
     (notification: AcpSchema.CancelNotification) => Effect.Effect<void, AcpError.AcpError>
@@ -228,13 +228,13 @@ export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
     ...(options.logger ? { logger: options.logger } : {}),
     onNotification: (notification) => {
       if (
-        notification._tag === "ExtNotification" &&
+        notification._tag === 'ExtNotification' &&
         notification.method === AGENT_METHODS.session_cancel
       ) {
         return decodeCancelNotification(notification.params).pipe(
           Effect.mapError((error) =>
             AcpError.AcpProtocolParseError.fromSchemaError(
-              "decode-notification-payload",
+              'decode-notification-payload',
               AGENT_METHODS.session_cancel,
               error,
             ),
@@ -249,7 +249,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
         );
       }
 
-      if (notification._tag !== "ExtNotification") {
+      if (notification._tag !== 'ExtNotification') {
         return Effect.void;
       }
 
@@ -326,7 +326,7 @@ export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
         ),
       [AGENT_METHODS.session_resume]: (payload, { requestId }) =>
         runHandler(
-          payload.replayFrom?.type === "start"
+          payload.replayFrom?.type === 'start'
             ? (coreHandlers.loadSession ?? coreHandlers.resumeSession)
             : (coreHandlers.resumeSession ?? coreHandlers.loadSession),
           payload,
@@ -424,126 +424,122 @@ export const make = Effect.fn("@consola/acp-protocol/AcpAgent.make")(function* (
       extRequest: transport.request,
       extNotification: transport.notify,
     },
-    handleInitialize: Effect.fn("AcpAgent.handleInitialize")(function (handler) {
+    handleInitialize: Effect.fn('AcpAgent.handleInitialize')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.initialize = handler;
         return Effect.void;
       });
     }),
-    handleAuthenticate: Effect.fn("AcpAgent.handleAuthenticate")(function (handler) {
+    handleAuthenticate: Effect.fn('AcpAgent.handleAuthenticate')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.authenticate = handler;
         return Effect.void;
       });
     }),
-    handleLogout: Effect.fn("AcpAgent.handleLogout")(function (handler) {
+    handleLogout: Effect.fn('AcpAgent.handleLogout')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.logout = handler;
         return Effect.void;
       });
     }),
-    handleCreateSession: Effect.fn("AcpAgent.handleCreateSession")(function (handler) {
+    handleCreateSession: Effect.fn('AcpAgent.handleCreateSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.createSession = handler;
         return Effect.void;
       });
     }),
-    handleLoadSession: Effect.fn("AcpAgent.handleLoadSession")(function (handler) {
+    handleLoadSession: Effect.fn('AcpAgent.handleLoadSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.loadSession = handler;
         return Effect.void;
       });
     }),
-    handleListSessions: Effect.fn("AcpAgent.handleListSessions")(function (handler) {
+    handleListSessions: Effect.fn('AcpAgent.handleListSessions')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.listSessions = handler;
         return Effect.void;
       });
     }),
-    handleForkSession: Effect.fn("AcpAgent.handleForkSession")(function (handler) {
+    handleForkSession: Effect.fn('AcpAgent.handleForkSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.forkSession = handler;
         return Effect.void;
       });
     }),
-    handleResumeSession: Effect.fn("AcpAgent.handleResumeSession")(function (handler) {
+    handleResumeSession: Effect.fn('AcpAgent.handleResumeSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.resumeSession = handler;
         return Effect.void;
       });
     }),
-    handleCloseSession: Effect.fn("AcpAgent.handleCloseSession")(function (handler) {
+    handleCloseSession: Effect.fn('AcpAgent.handleCloseSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.closeSession = handler;
         return Effect.void;
       });
     }),
-    handleDeleteSession: Effect.fn("AcpAgent.handleDeleteSession")(function (handler) {
+    handleDeleteSession: Effect.fn('AcpAgent.handleDeleteSession')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.deleteSession = handler;
         return Effect.void;
       });
     }),
-    handleListProviders: Effect.fn("AcpAgent.handleListProviders")(function (handler) {
+    handleListProviders: Effect.fn('AcpAgent.handleListProviders')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.listProviders = handler;
         return Effect.void;
       });
     }),
-    handleSetProvider: Effect.fn("AcpAgent.handleSetProvider")(function (handler) {
+    handleSetProvider: Effect.fn('AcpAgent.handleSetProvider')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.setProvider = handler;
         return Effect.void;
       });
     }),
-    handleDisableProvider: Effect.fn("AcpAgent.handleDisableProvider")(function (handler) {
+    handleDisableProvider: Effect.fn('AcpAgent.handleDisableProvider')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.disableProvider = handler;
         return Effect.void;
       });
     }),
-    handleSetSessionConfigOption: Effect.fn("AcpAgent.handleSetSessionConfigOption")(
-      function (handler) {
-        return Effect.suspend(() => {
-          coreHandlers.setSessionConfigOption = handler;
-          return Effect.void;
-        });
-      },
-    ),
-    handlePrompt: Effect.fn("AcpAgent.handlePrompt")(function (handler) {
+    handleSetSessionConfigOption: Effect.fn('AcpAgent.handleSetSessionConfigOption')((handler) => {
+      return Effect.suspend(() => {
+        coreHandlers.setSessionConfigOption = handler;
+        return Effect.void;
+      });
+    }),
+    handlePrompt: Effect.fn('AcpAgent.handlePrompt')((handler) => {
       return Effect.suspend(() => {
         coreHandlers.prompt = handler;
         return Effect.void;
       });
     }),
-    handleCancel: Effect.fn("AcpAgent.handleCancel")(function (handler) {
+    handleCancel: Effect.fn('AcpAgent.handleCancel')((handler) => {
       return Effect.suspend(() => {
         cancelHandlers.push(handler);
         return Effect.void;
       });
     }),
-    handleUnknownExtRequest: Effect.fn("AcpAgent.handleUnknownExtRequest")(function (handler) {
+    handleUnknownExtRequest: Effect.fn('AcpAgent.handleUnknownExtRequest')((handler) => {
       return Effect.suspend(() => {
         unknownExtRequestHandler = handler;
         return Effect.void;
       });
     }),
-    handleUnknownExtNotification: Effect.fn("AcpAgent.handleUnknownExtNotification")(
-      function (handler) {
-        return Effect.suspend(() => {
-          unknownExtNotificationHandler = handler;
-          return Effect.void;
-        });
-      },
-    ),
-    handleExtRequest: Effect.fn("AcpAgent.handleExtRequest")(function (method, payload, handler) {
+    handleUnknownExtNotification: Effect.fn('AcpAgent.handleUnknownExtNotification')((handler) => {
+      return Effect.suspend(() => {
+        unknownExtNotificationHandler = handler;
+        return Effect.void;
+      });
+    }),
+    handleExtRequest: Effect.fn('AcpAgent.handleExtRequest')((method, payload, handler) => {
       return Effect.suspend(() => {
         extRequestHandlers.set(method, decodeExtRequestRegistration(method, payload, handler));
         return Effect.void;
       });
     }),
-    handleExtNotification: Effect.fn("AcpAgent.handleExtNotification")(
-      function (method, payload, handler) {
+    handleExtNotification: Effect.fn('AcpAgent.handleExtNotification')(
+      (method, payload, handler) => {
         return Effect.suspend(() => {
           extNotificationHandlers.set(
             method,

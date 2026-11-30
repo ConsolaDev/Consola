@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Private local IPC framing, shared by server and lean CLI.
-import type * as NodeNet from "node:net";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import type * as NodeNet from 'node:net';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const Request = Schema.Struct({
   version: Schema.Literal(1),
@@ -15,12 +15,12 @@ export const Response = Schema.Struct({ token: Schema.NonEmptyString });
 export const REQUEST_BYTES = 1024;
 export const RESPONSE_BYTES = 64 * 1024;
 // Idle/incomplete peers and blocked response consumers must not retain sockets.
-export const SOCKET_IDLE_MS = 5_000;
+export const SOCKET_IDLE_MS = 5000;
 // Existing lock retry (40s), OAuth (20s), plus startup/store headroom (20s).
 export const COMMAND_TIMEOUT_MS = 80_000;
-class ProtocolError extends Schema.TaggedError<ProtocolError>()("ManagedTokenProtocolError", {}) {
+class ProtocolError extends Schema.TaggedError<ProtocolError>()('ManagedTokenProtocolError', {}) {
   override get message(): string {
-    return "The managed token frame was invalid or incomplete.";
+    return 'The managed token frame was invalid or incomplete.';
   }
 }
 
@@ -34,17 +34,17 @@ export const readFrame = (socket: NodeNet.Socket, maxBytes: number, timeoutMs: n
       const end = bytes.indexOf(10);
       if (end < 0) return;
       if (end !== bytes.length - 1) return fail();
-      resume(Effect.succeed(bytes.subarray(0, end).toString("utf8")));
+      resume(Effect.succeed(bytes.subarray(0, end).toString('utf8')));
     };
-    socket.on("data", onData);
-    socket.once("error", fail);
-    socket.once("close", fail);
-    socket.once("end", fail);
+    socket.on('data', onData);
+    socket.once('error', fail);
+    socket.once('close', fail);
+    socket.once('end', fail);
     return Effect.sync(() => {
-      socket.off("data", onData);
-      socket.off("error", fail);
-      socket.off("close", fail);
-      socket.off("end", fail);
+      socket.off('data', onData);
+      socket.off('error', fail);
+      socket.off('close', fail);
+      socket.off('end', fail);
     });
   }).pipe(
     Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.fail(new ProtocolError()) }),
@@ -57,12 +57,12 @@ export const writeFrame = (socket: NodeNet.Socket, frame: string, maxBytes: numb
       return;
     }
     const fail = () => resume(Effect.fail(new ProtocolError()));
-    socket.once("error", fail);
-    socket.once("close", fail);
+    socket.once('error', fail);
+    socket.once('close', fail);
     socket.end(`${frame}\n`, () => resume(Effect.void));
     return Effect.sync(() => {
-      socket.off("error", fail);
-      socket.off("close", fail);
+      socket.off('error', fail);
+      socket.off('close', fail);
     });
   }).pipe(
     Effect.timeoutOrElse({

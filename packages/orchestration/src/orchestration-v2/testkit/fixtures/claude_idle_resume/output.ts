@@ -1,14 +1,14 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
-import { CLAUDE_IDLE_RESUME_PROMPT_1, CLAUDE_IDLE_RESUME_PROMPT_2 } from "./input.ts";
+} from '../shared.ts';
+import { CLAUDE_IDLE_RESUME_PROMPT_1, CLAUDE_IDLE_RESUME_PROMPT_2 } from './input.ts';
 
 export function assertClaudeIdleResumeOutput(
   result: OrchestratorV2ScenarioResult,
@@ -18,7 +18,7 @@ export function assertClaudeIdleResumeOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "completed"],
+    runStatuses: ['completed', 'completed'],
   });
 
   const projection = projectionFor(result, transcript.scenario);
@@ -26,11 +26,11 @@ export function assertClaudeIdleResumeOutput(
   assertUserMessagesInclude(projection, [CLAUDE_IDLE_RESUME_PROMPT_1, CLAUDE_IDLE_RESUME_PROMPT_2]);
 
   const assistantTexts = projection.turnItems.flatMap((item) =>
-    item.type === "assistant_message" ? [item.text] : [],
+    item.type === 'assistant_message' ? [item.text] : [],
   );
   assert.deepEqual(assistantTexts, [
-    "idle resume first turn complete",
-    "idle resume second turn complete",
+    'idle resume first turn complete',
+    'idle resume second turn complete',
   ]);
   // This recording's Claude Code restarts a resumed process's ledger at zero; nothing is counted twice.
   assert.deepEqual(

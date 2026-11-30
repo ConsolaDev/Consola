@@ -5,17 +5,17 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   ThreadId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-type NotificationOutcome = OrchestrationV2Notification["outcome"];
+type NotificationOutcome = OrchestrationV2Notification['outcome'];
 
 export type BackgroundWork = {
   readonly label?: string | undefined;
 } & (
-  | { readonly kind: "subagent"; readonly childThreadId?: ThreadId | undefined }
-  | { readonly kind: "command"; readonly exitCode?: number | undefined }
-  | { readonly kind: "monitor" }
-  | { readonly kind: "background_task" }
+  | { readonly kind: 'subagent'; readonly childThreadId?: ThreadId | undefined }
+  | { readonly kind: 'command'; readonly exitCode?: number | undefined }
+  | { readonly kind: 'monitor' }
+  | { readonly kind: 'background_task' }
 );
 
 export type BackgroundWorkReport = BackgroundWork & { readonly outcome: NotificationOutcome };
@@ -23,93 +23,93 @@ export type BackgroundWorkReport = BackgroundWork & { readonly outcome: Notifica
 const LABEL_MAX_LENGTH = 80;
 
 export function reportLabel(label: string | undefined): string | undefined {
-  const firstLine = label?.trim().split("\n")[0]?.trim();
+  const firstLine = label?.trim().split('\n')[0]?.trim();
   if (firstLine === undefined || firstLine.length === 0) return undefined;
   if (firstLine.length <= LABEL_MAX_LENGTH) return firstLine;
   let end = LABEL_MAX_LENGTH - 1;
   const previous = firstLine.charCodeAt(end - 1);
   const next = firstLine.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+  if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
     end -= 1;
   }
   return `${firstLine.slice(0, end)}…`;
 }
 
-const KIND_NOUN: Record<BackgroundWork["kind"], readonly [string, string]> = {
-  subagent: ["Subagent", "subagents"],
-  command: ["Command", "commands"],
-  monitor: ["Monitor", "monitors"],
-  background_task: ["Background task", "background tasks"],
+const KIND_NOUN: Record<BackgroundWork['kind'], readonly [string, string]> = {
+  subagent: ['Subagent', 'subagents'],
+  command: ['Command', 'commands'],
+  monitor: ['Monitor', 'monitors'],
+  background_task: ['Background task', 'background tasks'],
 };
 
-function outcomeVerb(kind: BackgroundWork["kind"], outcome: NotificationOutcome) {
+function outcomeVerb(kind: BackgroundWork['kind'], outcome: NotificationOutcome) {
   switch (outcome) {
-    case "failed":
-      return "failed";
-    case "cancelled":
-      return "was stopped";
-    case "updated":
-      return kind === "monitor" ? "reported new output" : "updated";
-    case "completed":
-    case "unknown":
-      return "finished";
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'was stopped';
+    case 'updated':
+      return kind === 'monitor' ? 'reported new output' : 'updated';
+    case 'completed':
+    case 'unknown':
+      return 'finished';
   }
 }
 
-function combinedOutcome(outcomes: ReadonlyArray<NotificationOutcome>): NotificationOutcome {
-  if (outcomes.includes("failed")) return "failed";
-  if (outcomes.includes("cancelled")) return "cancelled";
-  if (outcomes.length > 0 && outcomes.every((outcome) => outcome === "completed")) {
-    return "completed";
+function combinedOutcome(outcomes: readonly NotificationOutcome[]): NotificationOutcome {
+  if (outcomes.includes('failed')) return 'failed';
+  if (outcomes.includes('cancelled')) return 'cancelled';
+  if (outcomes.length > 0 && outcomes.every((outcome) => outcome === 'completed')) {
+    return 'completed';
   }
-  return outcomes.includes("updated") ? "updated" : "unknown";
+  return outcomes.includes('updated') ? 'updated' : 'unknown';
 }
 
 function exitSuffix(report: BackgroundWorkReport): string {
-  return report.kind === "command" && report.exitCode !== undefined
+  return report.kind === 'command' && report.exitCode !== undefined
     ? ` (exit ${report.exitCode})`
-    : "";
+    : '';
 }
 
 function namedReport(report: BackgroundWorkReport, capitalize: boolean, verb?: string): string {
   const noun = KIND_NOUN[report.kind][0];
   const label = reportLabel(report.label);
-  const named = `${capitalize ? noun : noun.toLowerCase()}${label === undefined ? "" : ` "${label}"`}`;
-  return `${named}${verb === undefined ? "" : ` ${verb}`}${exitSuffix(report)}`;
+  const named = `${capitalize ? noun : noun.toLowerCase()}${label === undefined ? '' : ` "${label}"`}`;
+  return `${named}${verb === undefined ? '' : ` ${verb}`}${exitSuffix(report)}`;
 }
 
-const OUTCOME_GROUPS = ["failed", "cancelled", "updated", "completed"] as const;
+const OUTCOME_GROUPS = ['failed', 'cancelled', 'updated', 'completed'] as const;
 
 function groupVerb(group: (typeof OUTCOME_GROUPS)[number], count: number): string {
   switch (group) {
-    case "failed":
-      return "failed";
-    case "cancelled":
-      return count === 1 ? "was stopped" : "were stopped";
-    case "updated":
-      return "updated";
-    case "completed":
-      return "finished";
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return count === 1 ? 'was stopped' : 'were stopped';
+    case 'updated':
+      return 'updated';
+    case 'completed':
+      return 'finished';
   }
 }
 
-function joinNames(names: ReadonlyArray<string>): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 function reportsSummary(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): string {
   const [first] = reports;
   if (reports.length === 1) {
     const label = reportLabel(first.label);
     const noun = KIND_NOUN[first.kind][0];
-    return `${noun}${label === undefined ? "" : ` "${label}"`} ${outcomeVerb(first.kind, first.outcome)}${exitSuffix(first)}`;
+    return `${noun}${label === undefined ? '' : ` "${label}"`} ${outcomeVerb(first.kind, first.outcome)}${exitSuffix(first)}`;
   }
   const groups = OUTCOME_GROUPS.flatMap((group) => {
     const count = reports.filter(
-      (report) => (report.outcome === "unknown" ? "completed" : report.outcome) === group,
+      (report) => (report.outcome === 'unknown' ? 'completed' : report.outcome) === group,
     ).length;
     return count === 0 ? [] : [{ group, count }];
   });
@@ -119,7 +119,7 @@ function reportsSummary(
     return joinNames(
       groups.map(
         ({ group, count }, index) =>
-          `${count}${index === 0 ? ` ${count === 1 ? noun.toLowerCase() : nouns}` : ""} ${groupVerb(group, count)}`,
+          `${count}${index === 0 ? ` ${count === 1 ? noun.toLowerCase() : nouns}` : ''} ${groupVerb(group, count)}`,
       ),
     );
   }
@@ -134,30 +134,30 @@ function reportsSummary(
 }
 
 function reportsSource(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): OrchestrationV2NotificationSource {
   const [first, ...rest] = reports;
-  if (rest.some((report) => report.kind !== first.kind)) return { kind: "background_task" };
+  if (rest.some((report) => report.kind !== first.kind)) return { kind: 'background_task' };
   switch (first.kind) {
-    case "subagent":
+    case 'subagent':
       return rest.length === 0 && first.childThreadId !== undefined
-        ? { kind: "subagent", childThreadId: first.childThreadId }
-        : { kind: "subagent" };
-    case "command":
-    case "monitor":
-    case "background_task":
+        ? { kind: 'subagent', childThreadId: first.childThreadId }
+        : { kind: 'subagent' };
+    case 'command':
+    case 'monitor':
+    case 'background_task':
       return { kind: first.kind };
   }
 }
 
 export function backgroundWorkNotification(
-  reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
+  reports: readonly [BackgroundWorkReport, ...(readonly BackgroundWorkReport[])],
 ): OrchestrationV2Notification;
 export function backgroundWorkNotification(
-  reports: ReadonlyArray<BackgroundWorkReport>,
+  reports: readonly BackgroundWorkReport[],
 ): OrchestrationV2Notification | null;
 export function backgroundWorkNotification(
-  reports: ReadonlyArray<BackgroundWorkReport>,
+  reports: readonly BackgroundWorkReport[],
 ): OrchestrationV2Notification | null {
   const [first, ...rest] = reports;
   if (first === undefined) return null;
@@ -171,17 +171,17 @@ export function backgroundWorkNotification(
 
 function delegatedTaskReport(
   task: OrchestrationV2Subagent | undefined,
-): Extract<BackgroundWorkReport, { readonly kind: "subagent" }> {
+): Extract<BackgroundWorkReport, { readonly kind: 'subagent' }> {
   const outcome: NotificationOutcome =
-    task?.status === "failed"
-      ? "failed"
-      : task?.status === "cancelled" || task?.status === "interrupted"
-        ? "cancelled"
-        : task?.status === "completed"
-          ? "completed"
-          : "unknown";
+    task?.status === 'failed'
+      ? 'failed'
+      : task?.status === 'cancelled' || task?.status === 'interrupted'
+        ? 'cancelled'
+        : task?.status === 'completed'
+          ? 'completed'
+          : 'unknown';
   return {
-    kind: "subagent",
+    kind: 'subagent',
     label: task?.title?.trim() || task?.prompt,
     outcome,
     ...(task?.childThreadId == null ? {} : { childThreadId: task.childThreadId }),
@@ -189,29 +189,29 @@ function delegatedTaskReport(
 }
 
 function delegatedCompletionNotification(
-  completion: NonNullable<OrchestrationV2ConversationMessage["delegatedCompletion"]>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  completion: NonNullable<OrchestrationV2ConversationMessage['delegatedCompletion']>,
+  tasks: readonly OrchestrationV2Subagent[],
 ): OrchestrationV2Notification {
   const taskIds = completion.taskIds;
   const reports = taskIds.map((taskId) =>
     delegatedTaskReport(tasks.find((task) => task.id === taskId)),
   );
   const delegatedByRun = tasks.filter(
-    (task) => task.origin === "app_owned" && task.runId === completion.parentRunId,
+    (task) => task.origin === 'app_owned' && task.runId === completion.parentRunId,
   ).length;
   const outcome = combinedOutcome(reports.map((report) => report.outcome));
-  const verb = outcome === "failed" ? "failed" : outcome === "cancelled" ? "stopped" : "finished";
+  const verb = outcome === 'failed' ? 'failed' : outcome === 'cancelled' ? 'stopped' : 'finished';
   const [only] = reports;
   if (reports.length === 1 && only !== undefined) {
     const label = reportLabel(only.label);
     return {
       source: {
-        kind: "delegated_task",
+        kind: 'delegated_task',
         taskIds,
         ...(only.childThreadId === undefined ? {} : { childThreadId: only.childThreadId }),
       },
       outcome,
-      summary: `Delegated task${label === undefined ? "" : ` "${label}"`} ${verb}`,
+      summary: `Delegated task${label === undefined ? '' : ` "${label}"`} ${verb}`,
     };
   }
   const labels = reports.flatMap((report) => reportLabel(report.label) ?? []);
@@ -220,18 +220,18 @@ function delegatedCompletionNotification(
       ? `${taskIds.length} of ${delegatedByRun}`
       : `${taskIds.length}`;
   return {
-    source: { kind: "delegated_task", taskIds },
+    source: { kind: 'delegated_task', taskIds },
     outcome,
-    summary: `${count} delegated tasks ${verb}${labels.length === 0 ? "" : `: ${labels.join(", ")}`}`,
+    summary: `${count} delegated tasks ${verb}${labels.length === 0 ? '' : `: ${labels.join(', ')}`}`,
   };
 }
 
 export function notificationTurnItem(
   item: OrchestrationV2TurnItem,
-  message: Pick<OrchestrationV2ConversationMessage, "notification" | "delegatedCompletion">,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  message: Pick<OrchestrationV2ConversationMessage, 'notification' | 'delegatedCompletion'>,
+  tasks: readonly OrchestrationV2Subagent[],
 ): OrchestrationV2TurnItem {
-  if (item.type !== "user_message") return item;
+  if (item.type !== 'user_message') return item;
   const notification =
     message.delegatedCompletion === undefined
       ? message.notification
@@ -249,5 +249,5 @@ export function notificationTurnItem(
     modelSwitch: _modelSwitch,
     ...base
   } = item;
-  return { ...base, type: "notification", ...notification };
+  return { ...base, type: 'notification', ...notification };
 }

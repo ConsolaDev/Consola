@@ -6,18 +6,18 @@
  */
 export const CURSOR_USAGE_WINDOWS = [
   {
-    id: "totalPercentUsed",
-    label: "Overall",
-    description: "All usage on your plan this billing cycle.",
+    id: 'totalPercentUsed',
+    label: 'Overall',
+    description: 'All usage on your plan this billing cycle.',
   },
   {
-    id: "autoPercentUsed",
-    label: "Cursor Models",
-    description: "Grok, Composer, and Auto use this allowance.",
+    id: 'autoPercentUsed',
+    label: 'Cursor Models',
+    description: 'Grok, Composer, and Auto use this allowance.',
   },
   {
-    id: "apiPercentUsed",
-    label: "Other Models",
-    description: "Usage allowance for third-party models such as Claude, GPT, and Gemini.",
+    id: 'apiPercentUsed',
+    label: 'Other Models',
+    description: 'Usage allowance for third-party models such as Claude, GPT, and Gemini.',
   },
 ] as const;

@@ -6,7 +6,7 @@ vi.mock('../services/gitBridge', () => ({
 }));
 
 import { gitBridge } from '../services/gitBridge';
-import { statsFor, uncommittedFor, useGitStatusStore } from './gitStatusStore';
+import { statsFor, turnEndedOn, uncommittedFor, useGitStatusStore } from './gitStatusStore';
 
 const getStatus = vi.mocked(gitBridge.getStatus);
 
@@ -155,5 +155,28 @@ describe('gitStatusStore', () => {
     await stale;
     expect(useGitStatusStore.getState().refreshedAt).toBe(landed);
     expect(statsFor(useGitStatusStore.getState(), '/b')).toEqual(statusOf(1).stats);
+  });
+});
+
+describe('turnEndedOn', () => {
+  it('reads a checkout again when its session stops working on it, and only then', () => {
+    expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: '/a', working: false })).toBe(
+      true,
+    );
+    expect(
+      turnEndedOn({ rootPath: '/a', working: false }, { rootPath: '/a', working: false }),
+    ).toBe(false);
+    expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: '/a', working: true })).toBe(
+      false,
+    );
+    expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: null, working: false })).toBe(
+      false,
+    );
+  });
+
+  it('leaves a switch away from a working session to the read of the new checkout', () => {
+    expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: '/b', working: false })).toBe(
+      false,
+    );
   });
 });

@@ -1,11 +1,12 @@
-import type { OpenCodeClient } from "@opencode/client/effect";
-import * as Effect from "effect/Effect";
+import type { OpenCodeClient } from '@opencode/client/effect';
+import * as Effect from 'effect/Effect';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import { openCodePrice, type OpenCode2Model } from "./status.ts";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import { openCodePrice } from './status.ts';
+import type { OpenCode2Model } from './status.ts';
 
 // Cold catalogs take seconds; model reads already retry empty catalogs.
-const PROVIDER_NAME_TIMEOUT = "3 seconds";
+const PROVIDER_NAME_TIMEOUT = '3 seconds';
 
 const locationOf = (directory: string | undefined) =>
   directory === undefined ? {} : { location: { directory } };
@@ -20,14 +21,14 @@ const readCatalog = <E>(
   client: OpenCodeClient,
   directory: string | undefined,
   providers: Effect.Effect<ReadonlyArray<{ readonly id: string; readonly name: string }>, E>,
-): Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError> =>
+): Effect.Effect<readonly OpenCode2Model[], OpenCodeRuntime.OpenCodeRuntimeError> =>
   Effect.all(
     {
       // Callers bound the read: a busy host can hold it past OpenCode's own activation wait.
       models: client.model.list(locationOf(directory)).pipe(Effect.map((list) => list.data)),
       providers,
     },
-    { concurrency: "unbounded" },
+    { concurrency: 'unbounded' },
   ).pipe(
     Effect.map(({ models, providers }) => {
       const providerNames = new Map(providers.map((provider) => [provider.id, provider.name]));
@@ -42,7 +43,7 @@ const readCatalog = <E>(
           variants: model.variants.map((variant) => ({ id: variant.id })),
           family: model.family,
           released: model.time.released,
-          deprecated: model.status === "deprecated",
+          deprecated: model.status === 'deprecated',
           ...(baseCost ? { price: openCodePrice(baseCost) } : {}),
         };
       });
@@ -50,8 +51,8 @@ const readCatalog = <E>(
     Effect.mapError(
       (cause) =>
         new OpenCodeRuntime.OpenCodeRuntimeError({
-          operation: "model.list",
-          detail: "The OpenCode server could not list its models.",
+          operation: 'model.list',
+          detail: 'The OpenCode server could not list its models.',
           cause,
         }),
     ),
@@ -67,7 +68,7 @@ export const loadOpenCode2Catalog = (client: OpenCodeClient, directory: string |
 
 /** Missing provider names would relabel every model, so a read nothing settles needs them. */
 export const loadOpenCode2DirectoryCatalog = Effect.fn(
-  "OpenCodeRuntime.loadOpenCode2DirectoryCatalog",
+  'OpenCodeRuntime.loadOpenCode2DirectoryCatalog',
 )((client: OpenCodeClient, directory: string | undefined) =>
   readCatalog(client, directory, listProviders(client, directory)),
 );

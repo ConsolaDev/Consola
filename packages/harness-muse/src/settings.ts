@@ -3,9 +3,9 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-} from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const MuseSettings = makeProviderSettingsSchema(
   {
@@ -13,12 +13,12 @@ export const MuseSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("muse").pipe(
+    binaryPath: makeBinaryPathSetting('muse').pipe(
       Schema.annotateKey({
-        title: "Binary path",
+        title: 'Binary path',
         description:
-          "Path to the Muse Code binary on this environment. Sign in with muse login on that host.",
-        providerSettingsForm: { placeholder: "muse", clearWhenEmpty: "omit" },
+          'Path to the Muse Code binary on this environment. Sign in with muse login on that host.',
+        providerSettingsForm: { placeholder: 'muse', clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -26,6 +26,6 @@ export const MuseSettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["binaryPath"] },
+  { order: ['binaryPath'] },
 );
 export type MuseSettings = typeof MuseSettings.Type;

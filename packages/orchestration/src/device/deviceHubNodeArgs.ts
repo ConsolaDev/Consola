@@ -16,9 +16,9 @@ syncBuiltinESMExports();
 `;
 
 export const deviceHubNodeArgs = (entryPath: string, platform: NodeJS.Platform): string[] =>
-  platform === "win32"
+  platform === 'win32'
     ? [
-        "--import",
+        '--import',
         `data:text/javascript,${encodeURIComponent(WINDOWS_EMULATOR_PRELOAD)}`,
         entryPath,
       ]

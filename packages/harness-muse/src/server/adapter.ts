@@ -1,51 +1,50 @@
-import { MspError, type ProcessExit, type SendUserTurnOptions } from "@muse-code/sdk";
-import {
-  MUSE_DEFAULT_MODEL,
-  type ServerProviderModel,
-} from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItemStatus,
-  type NodeId,
-  type OrchestrationV2TurnItem,
-  type ProviderInstanceId,
-  type PlanId,
-  type OrchestrationV2PlanStep,
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ThreadId,
-} from "@consola/conversation";
-import type { MuseSettings } from "../settings.ts";
-import { AgentScope } from "@consola/harness-core/server/AgentScope";
-import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
-import { formatDuration } from "./formatDuration.ts";
-import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
+import { MspError } from '@muse-code/sdk';
+import type { ProcessExit, SendUserTurnOptions } from '@muse-code/sdk';
+import { MUSE_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ServerProviderModel } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type {
+  ModelSelection,
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItemStatus,
+  NodeId,
+  OrchestrationV2TurnItem,
+  ProviderInstanceId,
+  PlanId,
+  OrchestrationV2PlanStep,
+  ProviderApprovalDecision,
+  RuntimeRequestId,
+  ThreadId,
+} from '@consola/conversation';
+import type { MuseSettings } from '../settings.ts';
+import { AgentScope } from '@consola/harness-core/server/AgentScope';
+import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
+import { formatDuration } from './formatDuration.ts';
+import * as Cause from 'effect/Cause';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as McpProviderSession from "@consola/harness-core/server/mcpSession";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@consola/harness-core/server/runtimeInstructions";
-import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
+import { museModelCapabilities, resolveMuseReasoningEffort } from './modelCatalog.ts';
 import {
   MuseApproval,
   MuseCompactResult,
@@ -63,13 +62,13 @@ import {
   museApprovalChoices,
   museApprovalDecision,
   museApprovalOptions,
-  type MuseItem,
-} from "./protocol.ts";
+} from './protocol.ts';
+import type { MuseItem } from './protocol.ts';
 import {
   isMuseUsageLimitFailure,
   museUsageLimitResetAt,
   museUsageToLimits,
-} from "./usageLimits.ts";
+} from './usageLimits.ts';
 import {
   createMuseSdkHostEffect,
   MuseSdkError,
@@ -77,40 +76,37 @@ import {
   museCanonicalPath,
   musePermissionProfile,
   museWorkspaceRoot,
-  type createMuseSdkHost,
-  type MuseSdkHost,
-} from "./sdk.ts";
-import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import type { ManagedServerProvider } from "@consola/harness-core/server/snapshot";
+} from './sdk.ts';
+import type { createMuseSdkHost, MuseSdkHost } from './sdk.ts';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import type { ManagedServerProvider } from '@consola/harness-core/server/snapshot';
 import {
   providerMessageTextWithAttachmentPaths,
   isProviderNativeImageAttachment,
-} from "@consola/harness-core/server/attachmentPrompt";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import {
-  backgroundWorkNotification,
-  type BackgroundWorkReport,
-} from "@consola/harness-core/server/notification";
-import type * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
+} from '@consola/harness-core/server/attachmentPrompt';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import { backgroundWorkNotification } from '@consola/harness-core/server/notification';
+import type { BackgroundWorkReport } from '@consola/harness-core/server/notification';
+import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@consola/harness-core/server/failure";
+} from '@consola/harness-core/server/failure';
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@consola/harness-core/server/subagentProjection";
-import { turnScopedSelectionTransition } from "@consola/harness-core/server/selectionTransition";
-import { museItemStatus, museToolPresentation } from "./itemPresentation.ts";
+} from '@consola/harness-core/server/subagentProjection';
+import { turnScopedSelectionTransition } from '@consola/harness-core/server/selectionTransition';
+import { museItemStatus, museToolPresentation } from './itemPresentation.ts';
 
-const MUSE_PROVIDER = ProviderDriverKind.make("muse");
+const MUSE_PROVIDER = ProviderDriverKind.make('muse');
 const isOpenSessionError = Schema.is(ProviderAdapter.ProviderAdapterOpenSessionError);
 const isProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
 
 const MuseProviderCapabilitiesV2 = {
-  runtimePolicy: { enforcement: "native" },
+  runtimePolicy: { enforcement: 'native' },
   sessions: {
     supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: true,
@@ -136,7 +132,7 @@ const MuseProviderCapabilitiesV2 = {
     supportsActiveSteering: true,
     supportsSteeringByInterruptRestart: false,
     supportsQueuedMessages: true,
-    terminalStatusQuality: "strong",
+    terminalStatusQuality: 'strong',
   },
   streaming: {
     streamsAssistantText: true,
@@ -195,10 +191,10 @@ const MuseProviderCapabilitiesV2 = {
     providerCanReadConversationSnapshot: true,
   },
   identity: {
-    nativeThreadIds: "strong",
-    nativeTurnIds: "strong",
-    nativeItemIds: "strong",
-    nativeRequestIds: "strong",
+    nativeThreadIds: 'strong',
+    nativeTurnIds: 'strong',
+    nativeItemIds: 'strong',
+    nativeRequestIds: 'strong',
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
@@ -206,12 +202,12 @@ export interface MuseAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
   readonly settings: MuseSettings;
   readonly environment: NodeJS.ProcessEnv;
-  readonly modelCatalog?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
+  readonly modelCatalog?: Effect.Effect<readonly ServerProviderModel[]>;
   readonly createHost?: typeof createMuseSdkHost;
   readonly requestTimeoutMs?: number;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
   /** Receives every account-wide usage report, whichever session's host sent it. */
-  readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  readonly onUsageLimits?: ManagedServerProvider['applyUsageLimits'];
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -229,7 +225,7 @@ interface ActiveTurn {
   readonly started: Map<string, DateTime.Utc>;
   readonly dirty: Set<string>;
   readonly settledRequests: Set<string>;
-  readonly retries: Array<MuseRetryRow>;
+  readonly retries: MuseRetryRow[];
   readonly done: Deferred.Deferred<void>;
   todoPlanId?: PlanId;
   nextOrdinal: number;
@@ -249,12 +245,12 @@ interface MuseRetryRow {
 
 interface PendingRequest {
   readonly native:
-    | { type: "approval"; value: MuseApproval }
-    | { type: "question"; value: MuseUserInput };
+    | { type: 'approval'; value: MuseApproval }
+    | { type: 'question'; value: MuseUserInput };
   request: OrchestrationV2RuntimeRequest;
   node: OrchestrationV2ExecutionNode;
   item: OrchestrationV2TurnItem;
-  response?: Pick<OrchestrationV2RuntimeRequest, "decision" | "answers">;
+  response?: Pick<OrchestrationV2RuntimeRequest, 'decision' | 'answers'>;
   shown: boolean;
 }
 
@@ -272,26 +268,26 @@ interface ChildContext {
 const nativeRef = (nativeId: string) => ({
   driver: MUSE_PROVIDER,
   nativeId,
-  strength: "strong" as const,
+  strength: 'strong' as const,
 });
 /** The roster lists a child under its turn item's native id, so readers can pair the two. */
 const backgroundTaskId = (item: MuseItem) =>
-  item.kind === "subagent" ? item.childSessionId || item.subagentId || item.itemId : item.itemId;
+  item.kind === 'subagent' ? item.childSessionId || item.subagentId || item.itemId : item.itemId;
 const recordSchema = Schema.Record(Schema.String, Schema.Unknown);
 const INFORMATIONAL_NOTIFICATIONS = new Set([
-  "session/contextUsage",
-  "session/tokenUsage",
-  "session/todoListChanged",
-  "turn/retryScheduled",
-  "turn/modelRetryScheduled",
-  "usage/changed",
+  'session/contextUsage',
+  'session/tokenUsage',
+  'session/todoListChanged',
+  'turn/retryScheduled',
+  'turn/modelRetryScheduled',
+  'usage/changed',
 ]);
-const TOOLS_WITH_NATIVE_ROWS = new Set(["write_todos", "request_user_input", "workflow"]);
+const TOOLS_WITH_NATIVE_ROWS = new Set(['write_todos', 'request_user_input', 'workflow']);
 // Reminder children and other runtime items can start while the model is still retrying.
-const MODEL_OUTPUT_KINDS = new Set(["agentMessage", "reasoning", "toolCall"]);
+const MODEL_OUTPUT_KINDS = new Set(['agentMessage', 'reasoning', 'toolCall']);
 const responseAnswerSchema = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 
-export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
+export const makeMuseAdapterV2 = Effect.fn('makeMuseAdapterV2')(function* (
   options: MuseAdapterV2Options,
 ) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -309,18 +305,19 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
     driver: MUSE_PROVIDER,
-    getCapabilities: Effect.fn("MuseAdapter.getCapabilities")(function () {
+    getCapabilities: Effect.fn('MuseAdapter.getCapabilities')(() => {
       return Effect.succeed(MuseProviderCapabilitiesV2);
     }),
-    planSelectionTransition: Effect.fn("MuseAdapter.planSelectionTransition")(function () {
+    planSelectionTransition: Effect.fn('MuseAdapter.planSelectionTransition')(() => {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
-    openSession: Effect.fn("MuseAdapterV2.openSession")(function* (
+    openSession: Effect.fn('MuseAdapterV2.openSession')(function* (
       input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
     ) {
-      if (!options.settings.enabled) return yield* protocolError("Muse Code is disabled");
-      if (input.runtimePolicy.interactionMode === "plan")
-        return yield* protocolError("Muse Code does not support dedicated Plan mode");
+      if (!options.settings.enabled) return yield* protocolError('Muse Code is disabled');
+      if (input.runtimePolicy.interactionMode === 'plan') {
+        return yield* protocolError('Muse Code does not support dedicated Plan mode');
+      }
       const scope = yield* Effect.scope;
       // Native realpath also corrects filesystem case, which Muse validates.
       const requestedCwd = input.runtimePolicy.cwd ?? providerHost.paths.cwd;
@@ -331,7 +328,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         id: input.providerSessionId,
         driver: MUSE_PROVIDER,
         providerInstanceId: options.instanceId,
-        status: "ready",
+        status: 'ready',
         cwd,
         model: input.modelSelection.model,
         capabilities: MuseProviderCapabilitiesV2,
@@ -344,9 +341,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         ProviderAdapter.ProviderAdapterV2Error | Cause.Done
       >();
       type Inbox =
-        | { type: "notification"; method: string; params: unknown; epoch: number }
-        | { type: "failure"; cause: unknown; epoch: number }
-        | { type: "flush"; turn: ActiveTurn };
+        | { type: 'notification'; method: string; params: unknown; epoch: number }
+        | { type: 'failure'; cause: unknown; epoch: number }
+        | { type: 'flush'; turn: ActiveTurn };
       const inbox = yield* Queue.unbounded<Inbox>();
       const commands = yield* Semaphore.make(1);
       const eventPermit = yield* Semaphore.make(1);
@@ -373,7 +370,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const observedChildren = new Map<string, ActiveTurn>();
       const childrenByItemId = new Map<string, ChildContext>();
       const agentTitles = new Map<string, string>();
-      const finishedBackground: Array<BackgroundWorkReport> = [];
+      const finishedBackground: BackgroundWorkReport[] = [];
       let wake:
         | { readonly nativeId: string; readonly events: Array<[string, unknown]> }
         | undefined;
@@ -381,7 +378,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         Queue.offer(events, event).pipe(Effect.asVoid);
       const decode = <A, I>(schema: Schema.Codec<A, I>, data: unknown) =>
         Schema.decodeUnknownEffect(schema)(data).pipe(
-          Effect.mapError((cause) => protocolError("Invalid Muse protocol response", cause)),
+          Effect.mapError((cause) => protocolError('Invalid Muse protocol response', cause)),
         );
       const request = (
         method: string,
@@ -396,7 +393,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   method,
                   { ...(nativeSessionId ? { sessionId: nativeSessionId } : {}), ...params },
                   {
-                    ...(method === "turn/start" ? {} : { maxAttempts: 1 }),
+                    ...(method === 'turn/start' ? {} : { maxAttempts: 1 }),
                     ...(commandId ? { commandId } : {}),
                   },
                 )
@@ -422,7 +419,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           }),
         );
       const updateSession = Effect.fnUntraced(function* (
-        status: OrchestrationV2ProviderSession["status"],
+        status: OrchestrationV2ProviderSession['status'],
         lastError: string | null = null,
       ) {
         session = {
@@ -434,12 +431,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           updatedAt: yield* DateTime.now,
         };
         yield* emit({
-          type: "provider_session.updated",
+          type: 'provider_session.updated',
           driver: MUSE_PROVIDER,
           providerSession: session,
         });
       });
-      const reportStartupPhase = Effect.fn("MuseAdapterV2.reportStartupPhase")(function* (
+      const reportStartupPhase = Effect.fn('MuseAdapterV2.reportStartupPhase')(function* (
         phase: string | undefined,
       ) {
         if (session.startupPhase === phase) return;
@@ -450,7 +447,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           updatedAt: yield* DateTime.now,
         };
         yield* emit({
-          type: "provider_session.updated",
+          type: 'provider_session.updated',
           driver: MUSE_PROVIDER,
           providerSession: session,
         });
@@ -461,7 +458,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         if (!thread) return;
         thread = { ...thread, ...patch, updatedAt: yield* DateTime.now };
         yield* emit({
-          type: "provider_thread.updated",
+          type: 'provider_thread.updated',
           driver: MUSE_PROVIDER,
           providerThread: thread,
         });
@@ -495,12 +492,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const emitRetry = Effect.fnUntraced(function* (
         turn: ActiveTurn,
         row: MuseRetryRow,
-        status: "running" | "completed" | "interrupted",
+        status: 'running' | 'completed' | 'interrupted',
       ) {
         const time = yield* DateTime.now;
         const base = baseItem(turn, row.nativeId, time);
         yield* emit({
-          type: "turn_item.updated",
+          type: 'turn_item.updated',
           driver: MUSE_PROVIDER,
           turnItem: {
             ...makeProviderRetryTurnItem({
@@ -511,11 +508,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               failure: makeProviderFailure({
                 // Clients show only the failure message, so a waiting row carries its delay.
                 message:
-                  status === "running"
+                  status === 'running'
                     ? `${row.cause}. Retrying in ${formatDuration(row.retry.retryDelayMs ?? 0)}.`
                     : row.cause,
                 code: row.code,
-                class: "provider_error",
+                class: 'provider_error',
                 retryable: true,
               }),
               retry: row.retry,
@@ -530,7 +527,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       // Muse sends no recovered event, so model output or the turn's end closes open retry rows.
       const settleRetries = Effect.fnUntraced(function* (
         turn: ActiveTurn,
-        status: "completed" | "interrupted",
+        status: 'completed' | 'interrupted',
       ) {
         for (const row of turn.retries) {
           if (!row.running) continue;
@@ -542,10 +539,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         `${options.instanceId}:child:${context.childSessionId}:${nativeId}`;
       const itemStatus = (item: MuseItem): OrchestrationV2TurnItemStatus => {
         const status = museItemStatus(item);
-        return status === "running" &&
-          item.kind === "subagent" &&
-          item.controlStatus === "resultReady"
-          ? "completed"
+        return status === 'running' &&
+          item.kind === 'subagent' &&
+          item.controlStatus === 'resultReady'
+          ? 'completed'
           : status;
       };
       const publishChildRoot = Effect.fnUntraced(function* (
@@ -555,7 +552,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       ) {
         context.status = status;
         yield* emit({
-          type: "node.updated",
+          type: 'node.updated',
           driver: MUSE_PROVIDER,
           node: {
             id: context.rootNodeId,
@@ -563,7 +560,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             runId: null,
             parentNodeId: null,
             rootNodeId: context.rootNodeId,
-            kind: "root_turn",
+            kind: 'root_turn',
             status,
             countsForRun: false,
             providerThreadId: null,
@@ -572,15 +569,15 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             runtimeRequestId: null,
             checkpointScopeId: null,
             startedAt: context.appThread.createdAt,
-            completedAt: status === "running" || status === "pending" ? null : time,
+            completedAt: status === 'running' || status === 'pending' ? null : time,
           },
         });
       });
       const publishChildMessage = Effect.fnUntraced(function* (
         context: ChildContext,
-        role: "user" | "assistant",
+        role: 'user' | 'assistant',
         text: string,
-        suffix: "prompt" | "result",
+        suffix: 'prompt' | 'result',
         time: DateTime.Utc,
       ) {
         const identity = childItemIdentity(context, suffix);
@@ -589,7 +586,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             driver: MUSE_PROVIDER,
             nativeItemId: identity,
           }),
-          ...(role === "user" ? { senderThreadId: context.parentThreadId } : {}),
+          ...(role === 'user' ? { senderThreadId: context.parentThreadId } : {}),
           turnItemId: idAllocator.derive.turnItemFromProviderItem({
             driver: MUSE_PROVIDER,
             nativeItemId: identity,
@@ -601,12 +598,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           nativeItemRef: nativeRef(context.childSessionId),
           role,
           text,
-          ordinal: suffix === "prompt" ? 1 : 2,
+          ordinal: suffix === 'prompt' ? 1 : 2,
           now: time,
         });
-        yield* emit({ type: "message.updated", driver: MUSE_PROVIDER, message: artifacts.message });
+        yield* emit({ type: 'message.updated', driver: MUSE_PROVIDER, message: artifacts.message });
         yield* emit({
-          type: "turn_item.updated",
+          type: 'turn_item.updated',
           driver: MUSE_PROVIDER,
           turnItem: artifacts.turnItem,
         });
@@ -637,8 +634,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           modelSelection: turn.input.modelSelection,
           title,
           now: time,
-          createdBy: "agent",
-          creationSource: "provider",
+          createdBy: 'agent',
+          creationSource: 'provider',
         });
         const context: ChildContext = {
           childSessionId,
@@ -652,9 +649,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           status,
         };
         childrenByItemId.set(item.itemId, context);
-        yield* emit({ type: "app_thread.created", driver: MUSE_PROVIDER, appThread });
+        yield* emit({ type: 'app_thread.created', driver: MUSE_PROVIDER, appThread });
         yield* publishChildRoot(context, status, time);
-        if (prompt) yield* publishChildMessage(context, "user", prompt, "prompt", time);
+        if (prompt) yield* publishChildMessage(context, 'user', prompt, 'prompt', time);
         return context;
       });
       const publishNativeSubagent = Effect.fnUntraced(function* (
@@ -668,13 +665,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         status: OrchestrationV2TurnItemStatus,
         time: DateTime.Utc,
       ) {
-        const prompt = item.objective ?? item.fallbackText ?? "";
-        const settled = status !== "running" && status !== "pending";
+        const prompt = item.objective ?? item.fallbackText ?? '';
+        const settled = status !== 'running' && status !== 'pending';
         const endKey = `subagent:${item.itemId}`;
         if (settled && !agentEndedAt.has(endKey)) agentEndedAt.set(endKey, time);
         if (!settled) agentEndedAt.delete(endKey);
         const completedAt = settled ? (agentEndedAt.get(endKey) ?? time) : null;
-        if (!agentTitles.has(endKey))
+        if (!agentTitles.has(endKey)) {
           agentTitles.set(
             endKey,
             subagentThreadTitle({
@@ -684,6 +681,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               ordinal: childrenByItemId.size + 1,
             }),
           );
+        }
         const title = agentTitles.get(endKey)!;
         const context = yield* ensureChildContext(
           turn,
@@ -697,7 +695,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const resultText =
           item.result?.text ??
           item.result?.summary ??
-          (status === "failed" ? item.failureReason : undefined);
+          (status === 'failed' ? item.failureReason : undefined);
         const result = resultText ?? null;
         const nativeTaskRef = nativeRef(backgroundTaskId(item));
         const subagent: OrchestrationV2Subagent = {
@@ -705,8 +703,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           threadId: base.threadId,
           runId: base.runId,
           parentNodeId: turn.input.rootNodeId,
-          origin: "provider_native",
-          createdBy: "agent",
+          origin: 'provider_native',
+          createdBy: 'agent',
           driver: MUSE_PROVIDER,
           providerInstanceId: options.instanceId,
           providerThreadId: base.providerThreadId,
@@ -721,9 +719,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           completedAt,
           updatedAt: time,
         };
-        yield* emit({ type: "subagent.updated", driver: MUSE_PROVIDER, subagent });
+        yield* emit({ type: 'subagent.updated', driver: MUSE_PROVIDER, subagent });
         yield* emit({
-          type: "node.updated",
+          type: 'node.updated',
           driver: MUSE_PROVIDER,
           node: {
             id: base.nodeId,
@@ -731,7 +729,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             runId: base.runId,
             parentNodeId: turn.input.rootNodeId,
             rootNodeId: turn.input.rootNodeId,
-            kind: "subagent",
+            kind: 'subagent',
             status,
             countsForRun: false,
             providerThreadId: base.providerThreadId,
@@ -744,17 +742,17 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           },
         });
         yield* emit({
-          type: "turn_item.updated",
+          type: 'turn_item.updated',
           driver: MUSE_PROVIDER,
           turnItem: {
             ...base,
             nativeItemRef: nativeTaskRef,
-            type: "subagent",
+            type: 'subagent',
             status,
             title,
             completedAt,
             subagentId: subagent.id,
-            origin: "provider_native",
+            origin: 'provider_native',
             driver: MUSE_PROVIDER,
             providerInstanceId: options.instanceId,
             childThreadId: subagent.childThreadId,
@@ -766,7 +764,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           if (context.status !== status) yield* publishChildRoot(context, status, time);
           if (settled && result?.trim() && context.result !== result) {
             context.result = result;
-            yield* publishChildMessage(context, "assistant", result, "result", time);
+            yield* publishChildMessage(context, 'assistant', result, 'result', time);
           }
         }
       });
@@ -779,7 +777,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               {
                 taskId: item ? backgroundTaskId(item) : itemId,
                 kind:
-                  item?.kind === "subagent" ? ("subagent" as const) : ("background_task" as const),
+                  item?.kind === 'subagent' ? ('subagent' as const) : ('background_task' as const),
                 ...(description ? { description } : {}),
               },
             ];
@@ -789,33 +787,35 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const publishItem = Effect.fnUntraced(function* (
         turn: ActiveTurn,
         item: MuseItem,
-        terminal?: OrchestrationV2TurnItem["status"],
+        terminal?: OrchestrationV2TurnItem['status'],
       ) {
         // Muse's skill-reminder child runs on every model step; it is housekeeping, not work.
-        if (item.kind === "userMessage" || item.kind === "reminderChild") return;
+        if (item.kind === 'userMessage' || item.kind === 'reminderChild') return;
         if (
-          item.kind === "toolCall" &&
+          item.kind === 'toolCall' &&
           item.tool &&
           TOOLS_WITH_NATIVE_ROWS.has(item.tool) &&
-          item.status !== "failed"
-        )
+          item.status !== 'failed'
+        ) {
           return;
+        }
         const time = yield* DateTime.now;
         const status = terminal ?? itemStatus(item);
-        if (item.kind === "subagent" || item.kind === "workflow") {
+        if (item.kind === 'subagent' || item.kind === 'workflow') {
           const wasRunning = observedChildren.has(item.itemId);
-          if (status === "running") observedChildren.set(item.itemId, turn);
-          else if (observedChildren.delete(item.itemId) && active !== turn)
+          if (status === 'running') observedChildren.set(item.itemId, turn);
+          else if (observedChildren.delete(item.itemId) && active !== turn) {
             finishedBackground.push({
-              kind: item.kind === "subagent" ? "subagent" : "background_task",
+              kind: item.kind === 'subagent' ? 'subagent' : 'background_task',
               label: item.objective ?? item.entryId ?? item.fallbackText,
               outcome:
-                status === "completed"
-                  ? "completed"
-                  : status === "cancelled"
-                    ? "cancelled"
-                    : "failed",
+                status === 'completed'
+                  ? 'completed'
+                  : status === 'cancelled'
+                    ? 'cancelled'
+                    : 'failed',
             });
+          }
           const running = observedChildren.has(item.itemId);
           // Muse reveals a subagent's ids over several revisions, so a running child is
           // relisted whenever the id its turn item carries moves.
@@ -824,20 +824,20 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           );
           if (wasRunning !== running || (running && !listed)) yield* syncBackground();
         }
-        const streaming = status === "running";
+        const streaming = status === 'running';
         const base = {
           ...baseItem(turn, item.itemId, time),
           status,
           completedAt: streaming ? null : time,
           title: item.tool ?? null,
         };
-        if (item.kind === "subagent") {
+        if (item.kind === 'subagent') {
           yield* publishNativeSubagent(turn, item, base, status, time);
           return;
         }
-        const text = item.text ?? item.summary?.join("\n") ?? item.fallbackText ?? "";
+        const text = item.text ?? item.summary?.join('\n') ?? item.fallbackText ?? '';
         let turnItem: OrchestrationV2TurnItem;
-        if (item.kind === "agentMessage") {
+        if (item.kind === 'agentMessage') {
           const messageId = idAllocator.derive.messageFromProviderItem({
             driver: MUSE_PROVIDER,
             nativeItemId: itemIdentity(turn, item.itemId),
@@ -847,23 +847,23 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             threadId: turn.input.threadId,
             runId: turn.input.runId,
             nodeId: base.nodeId,
-            role: "assistant",
+            role: 'assistant',
             text,
             attachments: [],
             streaming,
-            createdBy: "agent",
-            creationSource: "provider",
+            createdBy: 'agent',
+            creationSource: 'provider',
             createdAt: base.startedAt,
             updatedAt: time,
           };
-          yield* emit({ type: "message.updated", driver: MUSE_PROVIDER, message });
-          turnItem = { ...base, type: "assistant_message", messageId, text, streaming };
-        } else if (item.kind === "reasoning") {
-          turnItem = { ...base, type: "reasoning", text, streaming };
-        } else if (item.kind === "compaction") {
+          yield* emit({ type: 'message.updated', driver: MUSE_PROVIDER, message });
+          turnItem = { ...base, type: 'assistant_message', messageId, text, streaming };
+        } else if (item.kind === 'reasoning') {
+          turnItem = { ...base, type: 'reasoning', text, streaming };
+        } else if (item.kind === 'compaction') {
           turnItem = {
             ...base,
-            type: "compaction",
+            type: 'compaction',
             driver: MUSE_PROVIDER,
             summary: text || item.reason,
           };
@@ -871,7 +871,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           turnItem = { ...base, ...museToolPresentation(item, status) };
         }
         yield* emit({
-          type: "node.updated",
+          type: 'node.updated',
           driver: MUSE_PROVIDER,
           node: {
             id: base.nodeId,
@@ -880,11 +880,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             parentNodeId: turn.input.rootNodeId,
             rootNodeId: turn.input.rootNodeId,
             kind:
-              item.kind === "agentMessage"
-                ? "assistant_message"
-                : item.kind === "reasoning"
-                  ? "reasoning"
-                  : "tool_call",
+              item.kind === 'agentMessage'
+                ? 'assistant_message'
+                : item.kind === 'reasoning'
+                  ? 'reasoning'
+                  : 'tool_call',
             status,
             countsForRun: false,
             providerThreadId: base.providerThreadId,
@@ -896,13 +896,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             completedAt: base.completedAt,
           },
         });
-        yield* emit({ type: "turn_item.updated", driver: MUSE_PROVIDER, turnItem });
-        if (item.kind === "workflow") yield* publishWorkflowAgents(turn, item, base, status);
+        yield* emit({ type: 'turn_item.updated', driver: MUSE_PROVIDER, turnItem });
+        if (item.kind === 'workflow') yield* publishWorkflowAgents(turn, item, base, status);
       });
       const publishWorkflowAgents = Effect.fnUntraced(function* (
         turn: ActiveTurn,
         item: MuseItem,
-        workflow: { readonly id: OrchestrationV2TurnItem["id"]; readonly nodeId: NodeId },
+        workflow: { readonly id: OrchestrationV2TurnItem['id']; readonly nodeId: NodeId },
         workflowStatus: OrchestrationV2TurnItemStatus,
       ) {
         const latest = new Map((item.children ?? []).map((child) => [child.childId, child]));
@@ -911,18 +911,18 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           const base = baseItem(turn, `${item.itemId}:agent:${child.childId}`, time);
           // Muse marks a failed attempt with `failureKind`, even when its terminal is `completed`.
           const status: OrchestrationV2TurnItemStatus =
-            child.terminal === "completed" && child.failureKind === undefined
-              ? "completed"
-              : child.terminal === "cancelled"
-                ? "cancelled"
+            child.terminal === 'completed' && child.failureKind === undefined
+              ? 'completed'
+              : child.terminal === 'cancelled'
+                ? 'cancelled'
                 : child.terminal !== undefined
-                  ? "failed"
-                  : workflowStatus !== "running"
+                  ? 'failed'
+                  : workflowStatus !== 'running'
                     ? workflowStatus
-                    : child.status === "scheduled"
-                      ? "pending"
-                      : "running";
-          const settled = status !== "running" && status !== "pending";
+                    : child.status === 'scheduled'
+                      ? 'pending'
+                      : 'running';
+          const settled = status !== 'running' && status !== 'pending';
           // Children are re-sent on every workflow change; keep each one's first end time.
           const endKey = `${item.itemId}:${child.childId}:${child.attempt}`;
           if (settled && !agentEndedAt.has(endKey)) agentEndedAt.set(endKey, time);
@@ -935,8 +935,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             threadId: base.threadId,
             runId: base.runId,
             parentNodeId: workflow.nodeId,
-            origin: "provider_native",
-            createdBy: "agent",
+            origin: 'provider_native',
+            createdBy: 'agent',
             driver: MUSE_PROVIDER,
             providerInstanceId: options.instanceId,
             providerThreadId: base.providerThreadId,
@@ -951,9 +951,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             completedAt: settled ? (agentEndedAt.get(endKey) ?? time) : null,
             updatedAt: time,
           };
-          yield* emit({ type: "subagent.updated", driver: MUSE_PROVIDER, subagent });
+          yield* emit({ type: 'subagent.updated', driver: MUSE_PROVIDER, subagent });
           yield* emit({
-            type: "node.updated",
+            type: 'node.updated',
             driver: MUSE_PROVIDER,
             node: {
               id: base.nodeId,
@@ -961,7 +961,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               runId: base.runId,
               parentNodeId: workflow.nodeId,
               rootNodeId: turn.input.rootNodeId,
-              kind: "subagent",
+              kind: 'subagent',
               status,
               countsForRun: false,
               providerThreadId: base.providerThreadId,
@@ -974,18 +974,18 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             },
           });
           yield* emit({
-            type: "turn_item.updated",
+            type: 'turn_item.updated',
             driver: MUSE_PROVIDER,
             turnItem: {
               ...base,
               nativeItemRef: subagent.nativeTaskRef,
               parentItemId: workflow.id,
-              type: "subagent",
+              type: 'subagent',
               status,
               title,
               completedAt: subagent.completedAt,
               subagentId: subagent.id,
-              origin: "provider_native",
+              origin: 'provider_native',
               driver: MUSE_PROVIDER,
               providerInstanceId: options.instanceId,
               childThreadId: null,
@@ -996,7 +996,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         }
       });
       const settleObservedChildren = Effect.fnUntraced(function* (
-        status: "failed" | "cancelled" | "interrupted",
+        status: 'failed' | 'cancelled' | 'interrupted',
       ) {
         for (const [itemId, owner] of observedChildren) {
           const item = owner.items.get(itemId);
@@ -1004,46 +1004,46 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         }
         observedChildren.clear();
         if (thread?.pendingBackgroundTasks?.length) yield* syncBackground();
-        for (const entry of pending.values()) yield* resolvePending(entry, "cancelled");
+        for (const entry of pending.values()) yield* resolvePending(entry, 'cancelled');
       });
       const resolvePending = Effect.fnUntraced(function* (
         entry: PendingRequest,
-        status: "resolved" | "cancelled",
+        status: 'resolved' | 'cancelled',
       ) {
         const time = yield* DateTime.now;
         entry.request = {
           ...entry.request,
-          ...(status === "resolved" ? entry.response : undefined),
+          ...(status === 'resolved' ? entry.response : undefined),
           status,
           resolvedAt: time,
-          responseCapability: { type: "not_resumable", reason: "This Muse request has ended." },
+          responseCapability: { type: 'not_resumable', reason: 'This Muse request has ended.' },
         };
         entry.node = {
           ...entry.node,
-          status: status === "resolved" ? "completed" : "cancelled",
+          status: status === 'resolved' ? 'completed' : 'cancelled',
           completedAt: time,
         };
         entry.item = {
           ...entry.item,
-          status: status === "resolved" ? "completed" : "cancelled",
+          status: status === 'resolved' ? 'completed' : 'cancelled',
           completedAt: time,
           updatedAt: time,
         };
         pending.delete(entry.request.id);
         yield* emit({
-          type: "runtime_request.updated",
+          type: 'runtime_request.updated',
           driver: MUSE_PROVIDER,
           threadId: input.threadId,
           runtimeRequest: entry.request,
         });
-        yield* emit({ type: "node.updated", driver: MUSE_PROVIDER, node: entry.node });
-        yield* emit({ type: "turn_item.updated", driver: MUSE_PROVIDER, turnItem: entry.item });
+        yield* emit({ type: 'node.updated', driver: MUSE_PROVIDER, node: entry.node });
+        yield* emit({ type: 'turn_item.updated', driver: MUSE_PROVIDER, turnItem: entry.item });
       });
       const finish = Effect.fnUntraced(function* (
         turn: ActiveTurn,
-        status: "completed" | "cancelled" | "interrupted" | "failed",
+        status: 'completed' | 'cancelled' | 'interrupted' | 'failed',
         detail?: string,
-        disposition: "reusable" | "broken" = "reusable",
+        disposition: 'reusable' | 'broken' = 'reusable',
         quota?: { readonly resetsAtMs: number },
       ) {
         if (active !== turn || seenTerminals.has(turn.nativeId)) return;
@@ -1051,47 +1051,50 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const completedAt = yield* DateTime.now;
         for (const item of turn.items.values()) {
           if (
-            (item.kind === "subagent" || item.kind === "workflow") &&
-            item.status === "inProgress" &&
-            status === "completed" &&
-            disposition === "reusable"
-          )
+            (item.kind === 'subagent' || item.kind === 'workflow') &&
+            item.status === 'inProgress' &&
+            status === 'completed' &&
+            disposition === 'reusable'
+          ) {
             continue;
-          if (turn.dirty.has(item.itemId) || item.status === "inProgress")
-            yield* publishItem(turn, item, item.status === "inProgress" ? status : undefined);
+          }
+          if (turn.dirty.has(item.itemId) || item.status === 'inProgress') {
+            yield* publishItem(turn, item, item.status === 'inProgress' ? status : undefined);
+          }
         }
         turn.dirty.clear();
         // A failed turn has its own failure row; its retry rows only record that retrying stopped.
-        yield* settleRetries(turn, status === "completed" ? "completed" : "interrupted");
-        for (const entry of pending.values())
-          if (entry.request.providerTurnId !== null) yield* resolvePending(entry, "cancelled");
+        yield* settleRetries(turn, status === 'completed' ? 'completed' : 'interrupted');
+        for (const entry of pending.values()) {
+          if (entry.request.providerTurnId !== null) yield* resolvePending(entry, 'cancelled');
+        }
         turn.providerTurn = { ...turn.providerTurn, status, completedAt };
         lastProviderTurn = turn.providerTurn;
         yield* emit({
-          type: "provider_turn.updated",
+          type: 'provider_turn.updated',
           driver: MUSE_PROVIDER,
           threadId: turn.input.threadId,
           providerTurn: turn.providerTurn,
         });
         yield* updateThread({
-          status: disposition === "broken" ? "error" : "idle",
-          ...(!turn.compact && status === "completed"
+          status: disposition === 'broken' ? 'error' : 'idle',
+          ...(!turn.compact && status === 'completed'
             ? { nativeConversationHeadRef: nativeRef(turn.nativeId) }
             : {}),
         });
-        yield* updateSession(disposition === "broken" ? "error" : "ready", detail ?? null);
+        yield* updateSession(disposition === 'broken' ? 'error' : 'ready', detail ?? null);
         active = undefined;
-        if (status === "failed") {
+        if (status === 'failed') {
           const usageLimited =
-            disposition === "reusable" && (quota !== undefined || isMuseUsageLimitFailure(detail));
+            disposition === 'reusable' && (quota !== undefined || isMuseUsageLimitFailure(detail));
           const failure = makeProviderFailure({
             class:
-              disposition === "broken"
-                ? "transport_error"
+              disposition === 'broken'
+                ? 'transport_error'
                 : usageLimited
-                  ? "usage_limit"
-                  : "provider_error",
-            message: detail ?? "Muse turn failed.",
+                  ? 'usage_limit'
+                  : 'provider_error',
+            message: detail ?? 'Muse turn failed.',
             ...(usageLimited
               ? {
                   resetAt: museUsageLimitResetAt(
@@ -1104,19 +1107,19 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           });
           const base = baseItem(turn, `failure:${turn.nativeId}`, completedAt);
           yield* emit({
-            type: "turn_item.updated",
+            type: 'turn_item.updated',
             driver: MUSE_PROVIDER,
             turnItem: {
               ...base,
-              type: "error",
-              status: "failed",
-              title: usageLimited ? "Usage limit reached" : null,
+              type: 'error',
+              status: 'failed',
+              title: usageLimited ? 'Usage limit reached' : null,
               completedAt,
               failure,
             },
           });
           yield* emit({
-            type: "turn.terminal",
+            type: 'turn.terminal',
             driver: MUSE_PROVIDER,
             providerThreadId: turn.providerTurn.providerThreadId,
             providerTurnId: turn.providerTurn.id,
@@ -1128,7 +1131,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           });
         } else {
           yield* emit({
-            type: "turn.terminal",
+            type: 'turn.terminal',
             driver: MUSE_PROVIDER,
             providerThreadId: turn.providerTurn.providerThreadId,
             providerTurnId: turn.providerTurn.id,
@@ -1155,17 +1158,17 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           ? failure.detail
           : failure instanceof Error
             ? failure.message
-            : "Muse transport failed.";
-        if (turn) yield* finish(turn, "failed", detail, "broken");
+            : 'Muse transport failed.';
+        if (turn) yield* finish(turn, 'failed', detail, 'broken');
         else {
-          yield* updateThread({ status: "error" });
-          yield* updateSession("error", detail);
+          yield* updateThread({ status: 'error' });
+          yield* updateSession('error', detail);
         }
-        yield* settleObservedChildren("failed");
+        yield* settleObservedChildren('failed');
         if (turn) yield* Queue.fail(events, protocolError(detail, cause));
         yield* Effect.tryPromise({
           try: () => failed.close(),
-          catch: (cause) => new MuseSdkError({ operation: "close", cause }),
+          catch: (cause) => new MuseSdkError({ operation: 'close', cause }),
         }).pipe(Effect.ignore, Effect.forkIn(scope));
       });
       const owns = (turn: ActiveTurn, turnId: string) =>
@@ -1174,13 +1177,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         entry: PendingRequest,
         decision: ProviderApprovalDecision | undefined,
       ) {
-        if (entry.native.type !== "approval") return;
+        if (entry.native.type !== 'approval') return;
         const approval = entry.native.value;
         const choice = decision && museApprovalChoices(approval).get(decision);
-        if (!choice) return yield* protocolError("Muse did not offer this approval decision");
+        if (!choice) return yield* protocolError('Muse did not offer this approval decision');
         // Recorded first: Muse can settle the approval before it acknowledges the command.
         entry.response = { decision };
-        yield* request("approval/decide", {
+        yield* request('approval/decide', {
           approvalId: approval.approvalId,
           requirementId: approval.currentRequirementId,
           choiceId: choice.choiceId,
@@ -1189,32 +1192,33 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const showRequest = Effect.fnUntraced(function* (entry: PendingRequest) {
         entry.shown = true;
         yield* emit({
-          type: "runtime_request.updated",
+          type: 'runtime_request.updated',
           driver: MUSE_PROVIDER,
           threadId: entry.node.threadId,
           runtimeRequest: entry.request,
         });
-        yield* emit({ type: "node.updated", driver: MUSE_PROVIDER, node: entry.node });
-        yield* emit({ type: "turn_item.updated", driver: MUSE_PROVIDER, turnItem: entry.item });
-        yield* updateSession("waiting");
+        yield* emit({ type: 'node.updated', driver: MUSE_PROVIDER, node: entry.node });
+        yield* emit({ type: 'turn_item.updated', driver: MUSE_PROVIDER, turnItem: entry.item });
+        yield* updateSession('waiting');
       });
       /**
        * A workflow child's approval is runless: the turn that started the workflow
        * may end long before the child asks, and Consola keeps a runless request on the
        * thread until Muse settles it.
        */
-      const publishRequest = Effect.fnUntraced(function* (native: PendingRequest["native"]) {
-        const child = native.type === "approval" && native.value.subagentOrigin !== undefined;
+      const publishRequest = Effect.fnUntraced(function* (native: PendingRequest['native']) {
+        const child = native.type === 'approval' && native.value.subagentOrigin !== undefined;
         const turn = child ? undefined : active;
         if (
           !thread ||
           (!child && !turn) ||
           native.value.sessionId !== nativeSessionId ||
           (turn && native.value.turnId && !owns(turn, native.value.turnId))
-        )
+        ) {
           return;
+        }
         const nativeId =
-          native.type === "approval" ? native.value.approvalId : native.value.userInputId;
+          native.type === 'approval' ? native.value.approvalId : native.value.userInputId;
         if (turn?.settledRequests.has(`${native.type}:${nativeId}`)) return;
         const previous = [...pending.values()].find(
           (entry) =>
@@ -1232,28 +1236,28 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               nativeRequestId: nativeId,
             })
             .pipe(
-              Effect.mapError((cause) => protocolError("Cannot allocate Muse request", cause)),
+              Effect.mapError((cause) => protocolError('Cannot allocate Muse request', cause)),
             ));
         const time = yield* DateTime.now;
         const nodeId = idAllocator.derive.approvalNode({ requestId });
-        const subject = native.type === "approval" ? native.value.subject : undefined;
+        const subject = native.type === 'approval' ? native.value.subject : undefined;
         const kind = !subject
-          ? "user_input"
-          : subject.kind === "shell"
-            ? "command"
-            : subject.kind !== "fileAccess"
-              ? "permission"
-              : subject.access === "read"
-                ? "file-read"
-                : "file-change";
+          ? 'user_input'
+          : subject.kind === 'shell'
+            ? 'command'
+            : subject.kind !== 'fileAccess'
+              ? 'permission'
+              : subject.access === 'read'
+                ? 'file-read'
+                : 'file-change';
         const runtimeRequest: OrchestrationV2RuntimeRequest = {
           id: requestId,
           nodeId,
           providerTurnId,
           nativeRequestRef: nativeRef(nativeId),
           kind,
-          status: "pending",
-          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
+          status: 'pending',
+          responseCapability: { type: 'live', providerSessionId: input.providerSessionId },
           createdAt: previous?.request.createdAt ?? time,
           resolvedAt: null,
         };
@@ -1263,8 +1267,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           runId: turn?.input.runId ?? null,
           parentNodeId: turn?.input.rootNodeId ?? null,
           rootNodeId: turn?.input.rootNodeId ?? nodeId,
-          kind: native.type === "approval" ? "approval_request" : "user_input_request",
-          status: "waiting",
+          kind: native.type === 'approval' ? 'approval_request' : 'user_input_request',
+          status: 'waiting',
           countsForRun: false,
           providerThreadId: thread.id,
           providerTurnId,
@@ -1291,45 +1295,45 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               }),
           id: idAllocator.derive.approvalTurnItem({ requestId }),
           nodeId,
-          status: "waiting" as const,
+          status: 'waiting' as const,
           title: null,
           completedAt: null,
         };
         const item: OrchestrationV2TurnItem =
-          native.type === "approval"
+          native.type === 'approval'
             ? {
                 ...base,
-                type: "approval_request",
+                type: 'approval_request',
                 requestId,
-                requestKind: kind === "user_input" ? "command" : kind,
+                requestKind: kind === 'user_input' ? 'command' : kind,
                 prompt:
                   native.value.subject.command ??
                   native.value.subject.path ??
                   native.value.subject.host ??
                   native.value.subject.target ??
                   native.value.toolName ??
-                  "Muse requests permission",
+                  'Muse requests permission',
                 options: museApprovalOptions(native.value),
               }
             : {
                 ...base,
-                type: "user_input_request",
+                type: 'user_input_request',
                 requestId,
                 questions: native.value.questions.map((question) => ({
                   id: question.id,
-                  header: question.header || "Question",
+                  header: question.header || 'Question',
                   question: question.question,
                   options: question.options.map((option) => ({
                     label: option.label,
                     description: option.description || option.label,
                   })),
-                  multiSelect: question.selection.mode === "multiple",
+                  multiSelect: question.selection.mode === 'multiple',
                   allowCustomAnswer: true,
                   required: true,
                 })),
               };
         // Muse does not propagate allowAll to workflow children; Consola answers for them.
-        const autoApprove = child && input.runtimePolicy.runtimeMode === "full-access";
+        const autoApprove = child && input.runtimePolicy.runtimeMode === 'full-access';
         const entry: PendingRequest = {
           native,
           request: runtimeRequest,
@@ -1339,17 +1343,19 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         };
         pending.set(requestId, entry);
         if (entry.shown) yield* showRequest(entry);
-        if (autoApprove)
-          yield* decideApproval(entry, "accept").pipe(
+        if (autoApprove) {
+          yield* decideApproval(entry, 'accept').pipe(
             Effect.catch(() =>
               Effect.gen(function* () {
                 // Native updates may settle or replace this entry while the RPC is in flight.
-                if (!closed && !broken && pending.get(requestId) === entry)
+                if (!closed && !broken && pending.get(requestId) === entry) {
                   yield* showRequest(entry);
+                }
               }).pipe(eventPermit.withPermits(1)),
             ),
             Effect.forkIn(scope),
           );
+        }
       });
       const handleRequestEvent = Effect.fnUntraced(function* (
         method: string,
@@ -1357,53 +1363,56 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         turn: ActiveTurn | undefined,
       ) {
         switch (method) {
-          case "approval/requested":
-          case "approval/updated":
+          case 'approval/requested':
+          case 'approval/updated':
             if (
-              method === "approval/updated" &&
+              method === 'approval/updated' &&
               ![...pending.values()].some(
                 (entry) =>
-                  entry.native.type === "approval" &&
+                  entry.native.type === 'approval' &&
                   entry.native.value.approvalId === params.approvalId,
               )
-            )
+            ) {
               return;
+            }
             return yield* publishRequest({
-              type: "approval",
+              type: 'approval',
               value: yield* decode(MuseApproval, params),
             });
-          case "userInput/requested":
+          case 'userInput/requested':
             return yield* publishRequest({
-              type: "question",
+              type: 'question',
               value: yield* decode(MuseUserInput, params),
             });
-          case "approval/resolved":
-          case "userInput/settled": {
-            const id = method === "approval/resolved" ? params.approvalId : params.userInputId;
-            if (typeof id === "string")
+          case 'approval/resolved':
+          case 'userInput/settled': {
+            const id = method === 'approval/resolved' ? params.approvalId : params.userInputId;
+            if (typeof id === 'string') {
               turn?.settledRequests.add(
-                `${method === "approval/resolved" ? "approval" : "question"}:${id}`,
+                `${method === 'approval/resolved' ? 'approval' : 'question'}:${id}`,
               );
+            }
             const entry = [...pending.values()].find(
               (candidate) => candidate.request.nativeRequestRef?.nativeId === id,
             );
             if (entry) {
               const native =
-                method === "approval/resolved" && typeof params.decision === "string"
-                  ? museApprovalDecision({ decision: params.decision, scope: "once" })
+                method === 'approval/resolved' && typeof params.decision === 'string'
+                  ? museApprovalDecision({ decision: params.decision, scope: 'once' })
                   : undefined;
               if (!entry.response && native) entry.response = { decision: native };
-              yield* resolvePending(entry, "resolved");
+              yield* resolvePending(entry, 'resolved');
             }
-            if (![...pending.values()].some((candidate) => candidate.shown))
-              yield* updateSession(active ? "running" : "ready");
+            if (![...pending.values()].some((candidate) => candidate.shown)) {
+              yield* updateSession(active ? 'running' : 'ready');
+            }
           }
         }
       });
       const handleNotification = Effect.fnUntraced(function* (method: string, data: unknown) {
         const params = yield* decode(recordSchema, data);
         // usage/changed is account-wide and carries no session ID.
-        if (method === "usage/changed") {
+        if (method === 'usage/changed') {
           latestSubscriptionUsage = yield* decode(MuseSubscriptionUsage, params);
           if (options.onUsageLimits) {
             yield* options.onUsageLimits(museUsageToLimits(latestSubscriptionUsage));
@@ -1411,9 +1420,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           return;
         }
         if (params.sessionId !== nativeSessionId) return;
-        if (method === "view/gap")
-          return yield* protocolError("Muse delivery gap requires session recovery");
-        if (method === "session/contextUsage") {
+        if (method === 'view/gap') {
+          return yield* protocolError('Muse delivery gap requires session recovery');
+        }
+        if (method === 'session/contextUsage') {
           const usage = yield* decode(MuseContextUsage, params);
           const currentTurn = active?.providerTurn ?? lastProviderTurn;
           const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -1429,14 +1439,14 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             if (active) active.providerTurn = updated;
             else lastProviderTurn = updated;
             yield* emit({
-              type: "provider_turn.updated",
+              type: 'provider_turn.updated',
               driver: MUSE_PROVIDER,
               providerTurn: updated,
             });
           }
           return;
         }
-        const itemEvent = ["item/started", "item/updated", "item/completed"].includes(method)
+        const itemEvent = ['item/started', 'item/updated', 'item/completed'].includes(method)
           ? (yield* decode(MuseItemEvent, params)).item
           : undefined;
         if (itemEvent) {
@@ -1451,11 +1461,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           }
         }
         // Child approvals use their own run IDs and can outlive turns; bypass turn routing.
-        if (params.subagentOrigin !== undefined && method.startsWith("approval/"))
+        if (params.subagentOrigin !== undefined && method.startsWith('approval/')) {
           return yield* handleRequestEvent(method, params, undefined);
+        }
         if (
-          method === "turn/started" &&
-          typeof params.turnId === "string" &&
+          method === 'turn/started' &&
+          typeof params.turnId === 'string' &&
           params.turnId !== active?.nativeId &&
           params.turnId !== wake?.nativeId
         ) {
@@ -1464,7 +1475,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             const held = { nativeId: params.turnId, events: [] };
             wake = held;
             const notification = backgroundWorkNotification(finishedBackground.splice(0));
-            if (thread?.appThreadId && options.continuationRequests)
+            if (thread?.appThreadId && options.continuationRequests) {
               yield* options.continuationRequests.offer({
                 threadId: thread.appThreadId,
                 providerThreadId: thread.id,
@@ -1478,15 +1489,16 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                     if (wake === held) wake = undefined;
                   }),
               });
+            }
           }
         }
         // Muse compacts the latest run, which can be the held wake; its compaction item ends this turn.
         if (
           wake &&
           active?.nativeId !== wake.nativeId &&
-          !(active?.compact && itemEvent?.kind === "compaction")
+          !(active?.compact && itemEvent?.kind === 'compaction')
         ) {
-          const turnId = typeof params.turnId === "string" ? params.turnId : itemEvent?.turnId;
+          const turnId = typeof params.turnId === 'string' ? params.turnId : itemEvent?.turnId;
           if (turnId === wake.nativeId) {
             wake.events.push([method, data]);
             return;
@@ -1494,53 +1506,56 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         }
         const turn = active;
         if (!turn) return;
-        if (typeof params.turnId === "string" && !owns(turn, params.turnId) && !turn.compact)
+        if (typeof params.turnId === 'string' && !owns(turn, params.turnId) && !turn.compact) {
           return;
+        }
         switch (method) {
-          case "item/started":
-          case "item/updated":
-          case "item/completed": {
+          case 'item/started':
+          case 'item/updated':
+          case 'item/completed': {
             const item = itemEvent!;
             if (
               item.turnId &&
               !owns(turn, item.turnId) &&
-              !(turn.compact && item.kind === "compaction")
-            )
+              !(turn.compact && item.kind === 'compaction')
+            ) {
               return;
+            }
             const previous = turn.items.get(item.itemId);
             if (previous && previous.revision >= item.revision) return;
-            if (method === "item/started" && MODEL_OUTPUT_KINDS.has(item.kind))
-              yield* settleRetries(turn, "completed");
+            if (method === 'item/started' && MODEL_OUTPUT_KINDS.has(item.kind)) {
+              yield* settleRetries(turn, 'completed');
+            }
             turn.items.set(item.itemId, item);
             turn.dirty.delete(item.itemId);
             yield* publishItem(turn, item);
-            if (turn.compact && item.kind === "compaction" && item.status !== "inProgress") {
+            if (turn.compact && item.kind === 'compaction' && item.status !== 'inProgress') {
               yield* finish(
                 turn,
-                item.status === "completed" && (!item.outcome || item.outcome === "compacted")
-                  ? "completed"
-                  : item.status === "cancelled"
-                    ? "cancelled"
-                    : "failed",
+                item.status === 'completed' && (!item.outcome || item.outcome === 'compacted')
+                  ? 'completed'
+                  : item.status === 'cancelled'
+                    ? 'cancelled'
+                    : 'failed',
                 item.failureReason ?? item.reason,
               );
             }
             break;
           }
-          case "item/delta": {
+          case 'item/delta': {
             const delta = yield* decode(MuseDelta, params);
             const previous = turn.items.get(delta.itemId);
-            if (!previous || previous.status !== "inProgress") return;
-            const field = delta.field ?? "text";
+            if (!previous || previous.status !== 'inProgress') return;
+            const field = delta.field ?? 'text';
             let item = previous;
-            if (field === "text") item = { ...previous, text: (previous.text ?? "") + delta.delta };
-            else if (field === "output" || field === "visibleOutput")
-              item = { ...previous, visibleOutput: (previous.visibleOutput ?? "") + delta.delta };
-            else if (field.startsWith("summary.")) {
+            if (field === 'text') item = { ...previous, text: (previous.text ?? '') + delta.delta };
+            else if (field === 'output' || field === 'visibleOutput') {
+              item = { ...previous, visibleOutput: (previous.visibleOutput ?? '') + delta.delta };
+            } else if (field.startsWith('summary.')) {
               const index = Number(field.slice(8));
               if (Number.isSafeInteger(index) && index >= 0 && index < 100) {
                 const summary = [...(previous.summary ?? [])];
-                summary[index] = (summary[index] ?? "") + delta.delta;
+                summary[index] = (summary[index] ?? '') + delta.delta;
                 item = { ...previous, summary };
               }
             }
@@ -1550,13 +1565,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             if (!turn.flushScheduled) {
               turn.flushScheduled = true;
               yield* Effect.sleep(50).pipe(
-                Effect.andThen(Queue.offer(inbox, { type: "flush", turn })),
+                Effect.andThen(Queue.offer(inbox, { type: 'flush', turn })),
                 Effect.forkIn(scope),
               );
             }
             break;
           }
-          case "turn/completed": {
+          case 'turn/completed': {
             if (turn.compact) return;
             const result = yield* decode(MuseTurnCompleted, params);
             // A joined Muse turn ending does not end this run; its own turn does.
@@ -1566,9 +1581,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               turn.providerTurn = {
                 ...turn.providerTurn,
                 turnTokenUsage: {
-                  usageScope: "main_agent",
-                  usageStatus: "complete",
-                  hasSubagents: [...turn.items.values()].some((item) => item.kind === "subagent"),
+                  usageScope: 'main_agent',
+                  usageStatus: 'complete',
+                  hasSubagents: [...turn.items.values()].some((item) => item.kind === 'subagent'),
                   inputTokens: turn.providerTurn.turnTokenUsage?.inputTokens ?? usage.inputTokens,
                   outputTokens: usage.outputTokens,
                   cachedInputTokens: usage.cacheReadTokens ?? usage.cachedTokens,
@@ -1580,32 +1595,32 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               };
             }
             const status =
-              result.terminal === "completed"
-                ? "completed"
-                : result.terminal === "cancelled"
+              result.terminal === 'completed'
+                ? 'completed'
+                : result.terminal === 'cancelled'
                   ? turn.interruptRequested
-                    ? "interrupted"
-                    : "cancelled"
-                  : "failed";
+                    ? 'interrupted'
+                    : 'cancelled'
+                  : 'failed';
             yield* finish(
               turn,
               status,
               result.error?.message ?? result.reason,
-              "reusable",
+              'reusable',
               result.error?.quota,
             );
             break;
           }
-          case "approval/requested":
-          case "approval/updated":
-          case "approval/resolved":
-          case "userInput/requested":
-          case "userInput/settled":
+          case 'approval/requested':
+          case 'approval/updated':
+          case 'approval/resolved':
+          case 'userInput/requested':
+          case 'userInput/settled':
             yield* handleRequestEvent(method, params, turn);
             break;
-          case "session/tokenUsage": {
+          case 'session/tokenUsage': {
             const usage = yield* decode(MuseTokenUsageEvent, params);
-            yield* settleRetries(turn, "completed");
+            yield* settleRetries(turn, 'completed');
             const previous = turn.providerTurn.turnTokenUsage;
             const contextUsage = thread?.contextUsage;
             turn.providerTurn = {
@@ -1624,9 +1639,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   }
                 : {}),
               turnTokenUsage: {
-                usageScope: "main_agent",
-                usageStatus: "partial",
-                hasSubagents: [...turn.items.values()].some((item) => item.kind === "subagent"),
+                usageScope: 'main_agent',
+                usageStatus: 'partial',
+                hasSubagents: [...turn.items.values()].some((item) => item.kind === 'subagent'),
                 inputTokens: (previous?.inputTokens ?? 0) + usage.promptTokens,
                 outputTokens: (previous?.outputTokens ?? 0) + usage.usage.outputTokens,
                 cachedInputTokens:
@@ -1643,28 +1658,28 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               },
             };
             yield* emit({
-              type: "provider_turn.updated",
+              type: 'provider_turn.updated',
               driver: MUSE_PROVIDER,
               providerTurn: turn.providerTurn,
             });
             break;
           }
-          case "session/todoListChanged": {
+          case 'session/todoListChanged': {
             const todo = yield* decode(MuseTodoList, params);
-            const steps: ReadonlyArray<OrchestrationV2PlanStep> = todo.items
-              .filter((item) => item.text.trim() && item.status !== "cancelled")
+            const steps: readonly OrchestrationV2PlanStep[] = todo.items
+              .filter((item) => item.text.trim() && item.status !== 'cancelled')
               .map((item, index) => ({
                 id: `${turn.nativeId}:todo:${index}`,
                 text: item.text.trim(),
                 status:
-                  item.status === "completed"
-                    ? "completed"
-                    : item.status === "inProgress"
-                      ? "running"
-                      : "pending",
+                  item.status === 'completed'
+                    ? 'completed'
+                    : item.status === 'inProgress'
+                      ? 'running'
+                      : 'pending',
               }));
             const time = yield* DateTime.now;
-            const base = baseItem(turn, "todo", time);
+            const base = baseItem(turn, 'todo', time);
             const planId =
               turn.todoPlanId ??
               (yield* idAllocator.allocate
@@ -1675,25 +1690,25 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 })
                 .pipe(
                   Effect.mapError((cause) =>
-                    protocolError("Cannot allocate Muse todo list", cause),
+                    protocolError('Cannot allocate Muse todo list', cause),
                   ),
                 ));
             turn.todoPlanId = planId;
             yield* emit({
-              type: "plan.updated",
+              type: 'plan.updated',
               driver: MUSE_PROVIDER,
               plan: {
                 id: planId,
                 threadId: turn.input.threadId,
                 runId: turn.input.runId,
                 nodeId: base.nodeId,
-                kind: "todo_list",
-                status: steps.every((step) => step.status === "completed") ? "completed" : "active",
+                kind: 'todo_list',
+                status: steps.every((step) => step.status === 'completed') ? 'completed' : 'active',
                 steps,
               },
             });
             yield* emit({
-              type: "node.updated",
+              type: 'node.updated',
               driver: MUSE_PROVIDER,
               node: {
                 id: base.nodeId,
@@ -1701,8 +1716,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 runId: base.runId,
                 parentNodeId: turn.input.rootNodeId,
                 rootNodeId: turn.input.rootNodeId,
-                kind: "todo_list",
-                status: "completed",
+                kind: 'todo_list',
+                status: 'completed',
                 countsForRun: false,
                 providerThreadId: base.providerThreadId,
                 providerTurnId: base.providerTurnId,
@@ -1714,13 +1729,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               },
             });
             yield* emit({
-              type: "turn_item.updated",
+              type: 'turn_item.updated',
               driver: MUSE_PROVIDER,
               turnItem: {
                 ...base,
                 nativeItemRef: null,
-                type: "todo_list",
-                status: "completed",
+                type: 'todo_list',
+                status: 'completed',
                 title: null,
                 completedAt: time,
                 planId,
@@ -1729,8 +1744,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             });
             break;
           }
-          case "turn/retryScheduled":
-          case "turn/modelRetryScheduled": {
+          case 'turn/retryScheduled':
+          case 'turn/modelRetryScheduled': {
             const retry = yield* decode(MuseRetryScheduled, params);
             const cause =
               retry.httpStatus === undefined ? retry.errorKind : `HTTP ${retry.httpStatus}`;
@@ -1748,13 +1763,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               },
               cause:
                 retry.reason ??
-                (cause ? `Model request failed (${cause})` : "Model request failed"),
+                (cause ? `Model request failed (${cause})` : 'Model request failed'),
               code: retry.errorKind,
               running: true,
             };
             if (index === -1) turn.retries.push(row);
             else turn.retries[index] = row;
-            yield* emitRetry(turn, row, "running");
+            yield* emitRetry(turn, row, 'running');
             break;
           }
         }
@@ -1762,7 +1777,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       yield* Stream.fromQueue(inbox).pipe(
         Stream.runForEach((entry) =>
           Effect.gen(function* () {
-            if (entry.type === "flush") {
+            if (entry.type === 'flush') {
               const turn = entry.turn;
               turn.flushScheduled = false;
               if (active !== turn) return;
@@ -1772,13 +1787,14 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               }
               turn.dirty.clear();
             } else if (entry.epoch === hostEpoch) {
-              if (entry.type === "failure") yield* failHost(entry.cause);
+              if (entry.type === 'failure') yield* failHost(entry.cause);
               else {
-                if (options.nativeEventLogger && entry.method !== "item/delta")
+                if (options.nativeEventLogger && entry.method !== 'item/delta') {
                   yield* options.nativeEventLogger.write(
-                    { provider: "muse", method: entry.method, params: entry.params },
+                    { provider: 'muse', method: entry.method, params: entry.params },
                     input.threadId,
                   );
+                }
                 yield* handleNotification(entry.method, entry.params).pipe(
                   Effect.catch((cause) =>
                     INFORMATIONAL_NOTIFICATIONS.has(entry.method)
@@ -1800,9 +1816,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           mcpSession,
         );
         const launch = yield* agentScope.wrap({
-          command: options.settings.binaryPath || "muse",
+          command: options.settings.binaryPath || 'muse',
           args: [],
-          name: "muse",
+          name: 'muse',
           threadId: input.threadId,
           env: environment,
         });
@@ -1845,14 +1861,14 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               }
               const close = Effect.tryPromise({
                 try: () => created.close(),
-                catch: (cause) => new MuseSdkError({ operation: "close", cause }),
+                catch: (cause) => new MuseSdkError({ operation: 'close', cause }),
               });
               // SDK shutdown sends SIGKILL after 10s + 2s, but inherited pipes can
               // keep its close promise pending. Let the scope reap those holders.
               yield* (
                 scopeUnit === undefined
                   ? close
-                  : close.pipe(Effect.interruptible, Effect.timeoutOption("13 seconds"))
+                  : close.pipe(Effect.interruptible, Effect.timeoutOption('13 seconds'))
               ).pipe(Effect.ignore);
             }),
           { interruptible: true },
@@ -1860,27 +1876,29 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         host = created;
         created.connection.onNotification((notification) => {
           Queue.offerUnsafe(inbox, {
-            type: "notification",
+            type: 'notification',
             method: notification.method,
             params: notification.params,
             epoch,
           });
         });
         created.connection.onProtocolError((cause) => {
-          Queue.offerUnsafe(inbox, { type: "failure", cause, epoch });
+          Queue.offerUnsafe(inbox, { type: 'failure', cause, epoch });
         });
         created.connection.onServerRequest(async (request) => {
-          if (request.method === "approval/request" || request.method === "userInput/request")
+          if (request.method === 'approval/request' || request.method === 'userInput/request') {
             return {};
+          }
           throw new Error(`Unsupported Muse server request: ${request.method}`);
         });
         void created.connection.closed.then(() => {
-          if (!closed && epoch === hostEpoch)
+          if (!closed && epoch === hostEpoch) {
             Queue.offerUnsafe(inbox, {
-              type: "failure",
-              cause: new Error("Muse connection closed unexpectedly"),
+              type: 'failure',
+              cause: new Error('Muse connection closed unexpectedly'),
               epoch,
             });
+          }
         });
         const reportExit = (exit: ProcessExit) => {
           if (!closed && epoch === hostEpoch) {
@@ -1889,9 +1907,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               .findLast((line) => line.trim())
               ?.trim();
             Queue.offerUnsafe(inbox, {
-              type: "failure",
+              type: 'failure',
               cause: new Error(
-                `Muse exited unexpectedly (${exit.code ?? exit.signal})${reason ? `: ${reason}` : ""}`,
+                `Muse exited unexpectedly (${exit.code ?? exit.signal})${reason ? `: ${reason}` : ''}`,
               ),
               epoch,
             });
@@ -1907,8 +1925,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         Effect.gen(function* () {
           closed = true;
           hostEpoch++;
-          if (active) yield* finish(active, "cancelled", "Muse session closed", "broken");
-          yield* settleObservedChildren("cancelled");
+          if (active) yield* finish(active, 'cancelled', 'Muse session closed', 'broken');
+          yield* settleObservedChildren('cancelled');
           yield* Queue.shutdown(inbox);
           yield* Queue.shutdown(events);
         }).pipe(eventPermit.withPermits(1)),
@@ -1918,25 +1936,28 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const register = Effect.fnUntraced(function* (
         args: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
       ) {
-        if (closed || (broken && !relaunchable))
-          return yield* protocolError("Muse host is unavailable; reopen the session");
+        if (closed || (broken && !relaunchable)) {
+          return yield* protocolError('Muse host is unavailable; reopen the session');
+        }
         if (broken) {
-          yield* Effect.logWarning("Relaunching the Muse host after a failure");
+          yield* Effect.logWarning('Relaunching the Muse host after a failure');
           yield* launchHost();
           broken = false;
           relaunchable = false;
           thread = undefined;
           nativeSessionId = undefined;
-          yield* updateSession("ready", null);
+          yield* updateSession('ready', null);
         }
-        if (active)
-          return yield* protocolError("Cannot change Muse sessions during an active turn");
+        if (active) {
+          return yield* protocolError('Cannot change Muse sessions during an active turn');
+        }
         const existing = args.existingProviderThread;
         if (
           existing &&
           (existing.driver !== MUSE_PROVIDER || existing.providerInstanceId !== options.instanceId)
-        )
-          return yield* protocolError("Muse thread belongs to another provider instance");
+        ) {
+          return yield* protocolError('Muse thread belongs to another provider instance');
+        }
         const requestedId = existing
           ? (existing.nativeThreadRef?.nativeId ?? undefined)
           : input.initialNativeThreadId;
@@ -1944,24 +1965,26 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           thread &&
           (!requestedId || requestedId === nativeSessionId) &&
           thread.appThreadId === args.threadId
-        )
+        ) {
           return thread;
-        if (thread) return yield* protocolError("Open a new host to attach another Muse session");
+        }
+        if (thread) return yield* protocolError('Open a new host to attach another Muse session');
         let missingNativeSession = false;
         return yield* Effect.gen(function* () {
           nativeSessionId = requestedId ?? host.connection.mintCommandId();
           const mcpSession = yield* mcpSessions.read(args.threadId);
-          if (mcpSession && !host.initializeResult.grantedCapabilities.includes("sessionMcp"))
+          if (mcpSession && !host.initializeResult.grantedCapabilities.includes('sessionMcp')) {
             return yield* protocolError(
-              "Update Muse Code to a version that supports session MCP servers",
+              'Update Muse Code to a version that supports session MCP servers',
             );
+          }
           const config = mcpSession
             ? {
                 mcpServers: {
                   // Muse's required default fails runs if Consola tools are unreachable; make them optional.
-                  "t3-code": {
-                    transport: "streamableHttp",
-                    mode: "optional",
+                  't3-code': {
+                    transport: 'streamableHttp',
+                    mode: 'optional',
                     url: mcpSession.endpoint,
                     headers: { Authorization: mcpSession.authorizationHeader },
                   },
@@ -1970,16 +1993,16 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             : undefined;
           const startModel = yield* resolveModel(args.modelSelection);
           const permissionProfile = musePermissionProfile(args.runtimePolicy.runtimeMode);
-          if (requestedId) yield* reportStartupPhase("resume");
+          if (requestedId) yield* reportStartupPhase('resume');
           const result = yield* request(
-            requestedId ? "session/resume" : "session/start",
+            requestedId ? 'session/resume' : 'session/start',
             requestedId
               ? { excludeItems: true, ...(config ? { config } : {}), permissionProfile }
               : {
                   workspaceRoot: cwd,
                   ...(config ? { config } : {}),
                   ...(startModel ? { modelId: startModel } : {}),
-                  providerId: "meta",
+                  providerId: 'meta',
                   approvalMode: museApprovalMode(args.runtimePolicy.runtimeMode),
                   permissionProfile,
                 },
@@ -1988,29 +2011,32 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               missingNativeSession =
                 requestedId !== undefined &&
                 error.payload instanceof MspError &&
-                (error.payload.kind === "sessionNotFound" || error.payload.kind === "notFound");
+                (error.payload.kind === 'sessionNotFound' || error.payload.kind === 'notFound');
               return Effect.fail(error);
             }),
             Effect.flatMap((value) => decode(MuseSessionResult, value)),
             Effect.ensuring(Effect.suspend(() => reportStartupPhase(undefined))),
           );
-          if (result.session.sessionId !== nativeSessionId)
-            return yield* protocolError("Muse returned a different session identity");
-          if (result.history?.noneReason === "projectionUnavailable")
+          if (result.session.sessionId !== nativeSessionId) {
+            return yield* protocolError('Muse returned a different session identity');
+          }
+          if (result.history?.noneReason === 'projectionUnavailable') {
             return yield* protocolError(
-              "Muse cannot stream this session because its live view is unavailable",
+              'Muse cannot stream this session because its live view is unavailable',
             );
-          if (requestedId)
-            yield* request("session/setApprovalMode", {
+          }
+          if (requestedId) {
+            yield* request('session/setApprovalMode', {
               mode: museApprovalMode(args.runtimePolicy.runtimeMode),
             });
+          }
           const createdAt = yield* DateTime.now;
           thread = existing
             ? {
                 ...existing,
                 providerSessionId: input.providerSessionId,
                 nativeThreadRef: nativeRef(result.session.sessionId),
-                status: "idle",
+                status: 'idle',
                 updatedAt: createdAt,
               }
             : {
@@ -2026,7 +2052,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 ownerNodeId: null,
                 nativeThreadRef: nativeRef(nativeSessionId),
                 nativeConversationHeadRef: null,
-                status: "idle",
+                status: 'idle',
                 firstRunOrdinal: null,
                 lastRunOrdinal: null,
                 handoffIds: [],
@@ -2040,7 +2066,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             model: result.session.modelId ?? args.modelSelection.model,
           };
           yield* emit({
-            type: "provider_thread.updated",
+            type: 'provider_thread.updated',
             driver: MUSE_PROVIDER,
             providerThread: thread,
           });
@@ -2054,28 +2080,29 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const prompt = Effect.fnUntraced(function* (
         message: ProviderAdapter.ProviderAdapterV2TurnMessage,
       ) {
-        const parts: SendUserTurnOptions<unknown>["input"] = [];
+        const parts: SendUserTurnOptions<unknown>['input'] = [];
         const text = yield* providerMessageTextWithAttachmentPaths({
           text: message.text,
           attachments: message.attachments,
           resolveAttachmentPath: providerHost.resolveAttachmentPath,
           resolveExtractedTextPath: providerHost.resolveExtractedTextPath,
         });
-        if (text) parts.push({ type: "text", text });
-        for (const attachment of message.attachments)
+        if (text) parts.push({ type: 'text', text });
+        for (const attachment of message.attachments) {
           if (isProviderNativeImageAttachment(attachment)) {
             const path = providerHost.resolveAttachmentPath(attachment);
-            if (!path) return yield* protocolError("Muse image attachment is missing");
+            if (!path) return yield* protocolError('Muse image attachment is missing');
             const bytes = yield* fileSystem
               .readFile(path)
-              .pipe(Effect.mapError((cause) => protocolError("Cannot read Muse image", cause)));
+              .pipe(Effect.mapError((cause) => protocolError('Cannot read Muse image', cause)));
             parts.push({
-              type: "image",
-              base64Data: Buffer.from(bytes).toString("base64"),
+              type: 'image',
+              base64Data: Buffer.from(bytes).toString('base64'),
               mediaType: attachment.mimeType,
             });
           }
-        if (!parts.length) return yield* protocolError("Muse needs text or an image");
+        }
+        if (!parts.length) return yield* protocolError('Muse needs text or an image');
         return parts;
       });
       const validateThread = (candidate: OrchestrationV2ProviderThread) =>
@@ -2085,11 +2112,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         candidate.appThreadId === thread.appThreadId &&
         candidate.nativeThreadRef?.nativeId === nativeSessionId;
       const selectionEffort = Effect.fnUntraced(function* (selection: ModelSelection) {
-        if (selection.instanceId !== options.instanceId)
-          return yield* protocolError("Model selection belongs to another Muse instance");
+        if (selection.instanceId !== options.instanceId) {
+          return yield* protocolError('Model selection belongs to another Muse instance');
+        }
         const catalog = options.modelCatalog ? yield* options.modelCatalog : [];
         const model = yield* resolveModel(selection);
-        const selected = getModelSelectionStringOptionValue(selection, "reasoningEffort");
+        const selected = getModelSelectionStringOptionValue(selection, 'reasoningEffort');
         return resolveMuseReasoningEffort(
           catalog.find((entry) => entry.slug === model)?.capabilities ?? museModelCapabilities(),
           selected,
@@ -2099,21 +2127,25 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         compact = false,
       ) {
-        if (!validateThread(turnInput.providerThread) || broken || closed)
-          return yield* protocolError("Muse thread is not attached to this host");
-        if (active)
+        if (!validateThread(turnInput.providerThread) || broken || closed) {
+          return yield* protocolError('Muse thread is not attached to this host');
+        }
+        if (active) {
           return yield* new ProviderAdapter.ProviderAdapterProtocolError({
             driver: MUSE_PROVIDER,
-            detail: "Muse already has an active turn; queue through the orchestrator",
-            reason: "previous_turn_active",
+            detail: 'Muse already has an active turn; queue through the orchestrator',
+            reason: 'previous_turn_active',
           });
-        if (turnInput.runtimePolicy.interactionMode === "plan")
-          return yield* protocolError("Muse does not support dedicated Plan mode");
-        if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)
-          return yield* protocolError("Runtime policy changes require a fresh Muse host");
+        }
+        if (turnInput.runtimePolicy.interactionMode === 'plan') {
+          return yield* protocolError('Muse does not support dedicated Plan mode');
+        }
+        if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode) {
+          return yield* protocolError('Runtime policy changes require a fresh Muse host');
+        }
         const continuation =
-          turnInput.message.createdBy === "agent" &&
-          turnInput.message.creationSource === "provider";
+          turnInput.message.createdBy === 'agent' &&
+          turnInput.message.creationSource === 'provider';
         const adopted = continuation ? wake : undefined;
         const effort = continuation ? undefined : yield* selectionEffort(turnInput.modelSelection);
         const parts = compact || continuation ? [] : yield* prompt(turnInput.message);
@@ -2121,8 +2153,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           ? undefined
           : yield* resolveModel(turnInput.modelSelection);
         if (targetModel && session.model !== targetModel) {
-          yield* request("session/setModel", {
-            model: { modelId: targetModel, providerId: "meta" },
+          yield* request('session/setModel', {
+            model: { modelId: targetModel, providerId: 'meta' },
           });
           session = { ...session, model: targetModel };
         }
@@ -2137,10 +2169,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           nodeId: turnInput.rootNodeId,
           runAttemptId: turnInput.attemptId,
           nativeTurnRef: compact
-            ? { ...nativeRef(nativeId), strength: "weak" }
+            ? { ...nativeRef(nativeId), strength: 'weak' }
             : nativeRef(nativeId),
           ordinal: turnInput.providerTurnOrdinal,
-          status: "running",
+          status: 'running',
           startedAt,
           completedAt: null,
         };
@@ -2165,56 +2197,58 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           thread = turnInput.providerThread;
           active = turn;
           yield* emit({
-            type: "provider_turn.updated",
+            type: 'provider_turn.updated',
             driver: MUSE_PROVIDER,
             threadId: turnInput.threadId,
             providerTurn,
           });
           yield* updateThread({
-            status: "active",
+            status: 'active',
             firstRunOrdinal: thread.firstRunOrdinal ?? turnInput.runOrdinal,
             lastRunOrdinal: turnInput.runOrdinal,
           });
-          yield* updateSession("running");
+          yield* updateSession('running');
           // Compaction cannot join a running wake, so the wake stays held for its continuation.
           const held = compact ? undefined : wake;
           if (held) wake = undefined;
-          if (continuation && !held) return yield* finish(turn, "completed");
+          if (continuation && !held) return yield* finish(turn, 'completed');
           if (held && !continuation) turn.joined.add(held.nativeId);
-          for (const [method, data] of held?.events ?? [])
+          for (const [method, data] of held?.events ?? []) {
             yield* handleNotification(method, data).pipe(Effect.catch(failHost));
+          }
         }).pipe(eventPermit.withPermits(1));
         if (continuation) return;
         yield* Effect.gen(function* () {
           if (compact) {
             // The turn's terminal reports a declined compaction; only a broken host fails the command.
-            const declined = yield* request("session/compact", {}, true, nativeId).pipe(
+            const declined = yield* request('session/compact', {}, true, nativeId).pipe(
               Effect.flatMap((value) => decode(MuseCompactResult, value)),
               Effect.map((result) =>
-                result.status === "accepted"
+                result.status === 'accepted'
                   ? undefined
-                  : result.status === "noop"
-                    ? (result.reason ?? "Muse has no context to compact.")
+                  : result.status === 'noop'
+                    ? (result.reason ?? 'Muse has no context to compact.')
                     : `Muse returned an unsupported compaction status: ${result.status}`,
               ),
               Effect.catch((error) => (broken ? Effect.fail(error) : Effect.succeed(error.detail))),
             );
-            if (declined !== undefined)
-              yield* eventPermit.withPermits(1)(finish(turn, "failed", declined));
+            if (declined !== undefined) {
+              yield* eventPermit.withPermits(1)(finish(turn, 'failed', declined));
+            }
           } else {
             const extraWorkspaceRoots = yield* Effect.forEach(
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
             const result = yield* request(
-              "turn/start",
+              'turn/start',
               {
                 input: [
                   {
-                    type: "text",
+                    type: 'text',
                     text: buildRuntimeInstructions({
-                      agentFeedback: hasConsolaMcp ? (turnInput.agentFeedback ?? "off") : "off",
-                      harness: "Muse Code",
+                      agentFeedback: hasConsolaMcp ? (turnInput.agentFeedback ?? 'off') : 'off',
+                      harness: 'Muse Code',
                       model: session.model ?? undefined,
                       reasoningEffort: effort,
                       runtimePolicy: turnInput.runtimePolicy,
@@ -2222,10 +2256,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   },
                   ...parts,
                 ],
-                displayText: turnInput.message.text || "Image attachment",
+                displayText: turnInput.message.text || 'Image attachment',
                 // Resumed sessions retain old roots; pin edits to the current checkouts.
                 workspaceRoots: [workspaceRoot, ...extraWorkspaceRoots],
-                ifBusy: "queue",
+                ifBusy: 'queue',
                 ...(effort ? { reasoningEffort: effort } : {}),
               },
               true,
@@ -2233,9 +2267,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             ).pipe(Effect.flatMap((value) => decode(MuseTurnStartResult, value)));
             if (result.turnId !== nativeId) {
               yield* eventPermit.withPermits(1)(
-                failHost(new Error("Muse admitted an unowned turn")),
+                failHost(new Error('Muse admitted an unowned turn')),
               );
-              return yield* protocolError("Muse admitted the turn under an unexpected identity");
+              return yield* protocolError('Muse admitted the turn under an unexpected identity');
             }
           }
         }).pipe(
@@ -2245,8 +2279,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               ? error.detail
               : error instanceof Error
                 ? error.message
-                : "Muse could not start the turn.";
-            return eventPermit.withPermits(1)(finish(turn, "failed", detail));
+                : 'Muse could not start the turn.';
+            return eventPermit.withPermits(1)(finish(turn, 'failed', detail));
           }),
         );
       });
@@ -2256,32 +2290,33 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         ProviderAdapter.ProviderAdapterV2ThreadSnapshot,
         ProviderAdapter.ProviderAdapterV2Error
       > {
-        const result = yield* request("session/read", { excludeItems: false }, false).pipe(
+        const result = yield* request('session/read', { excludeItems: false }, false).pipe(
           Effect.flatMap((value) => decode(MuseSessionResult, value)),
         );
-        if (result.session.sessionId !== nativeSessionId)
-          return yield* protocolError("Muse snapshot belongs to a different session");
+        if (result.session.sessionId !== nativeSessionId) {
+          return yield* protocolError('Muse snapshot belongs to a different session');
+        }
         const items = result.history?.items ?? result.history?.snapshot?.state.items ?? [];
         const now = yield* DateTime.now;
         return {
           providerThread: current,
           messages: items.flatMap((item): OrchestrationV2ConversationMessage[] =>
-            item.kind === "agentMessage" || item.kind === "userMessage"
+            item.kind === 'agentMessage' || item.kind === 'userMessage'
               ? [
                   {
                     id: idAllocator.derive.messageFromProviderItem({
                       driver: MUSE_PROVIDER,
-                      nativeItemId: `${options.instanceId}:${current.id}:${item.turnId ?? "history"}:${item.itemId}`,
+                      nativeItemId: `${options.instanceId}:${current.id}:${item.turnId ?? 'history'}:${item.itemId}`,
                     }),
                     threadId: current.appThreadId ?? input.threadId,
                     runId: null,
                     nodeId: null,
-                    role: item.kind === "agentMessage" ? "assistant" : "user",
-                    text: item.text ?? "",
+                    role: item.kind === 'agentMessage' ? 'assistant' : 'user',
+                    text: item.text ?? '',
                     attachments: [],
-                    streaming: item.status === "inProgress",
-                    createdBy: item.kind === "agentMessage" ? "agent" : "user",
-                    creationSource: "provider",
+                    streaming: item.status === 'inProgress',
+                    createdBy: item.kind === 'agentMessage' ? 'agent' : 'user',
+                    creationSource: 'provider',
                     createdAt: now,
                     updatedAt: now,
                   },
@@ -2350,7 +2385,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             ),
           ),
         compactThread: (args) => start(args, true).pipe(commands.withPermits(1)),
-        steerTurn: Effect.fn("MuseAdapter.steerTurn")(
+        steerTurn: Effect.fn('MuseAdapter.steerTurn')(
           function* (args) {
             const turn = active;
             if (
@@ -2358,15 +2393,17 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               turn.providerTurn.id !== args.providerTurnId ||
               !validateThread(args.providerThread) ||
               turn.compact
-            )
-              return yield* protocolError("This Muse turn cannot be steered");
+            ) {
+              return yield* protocolError('This Muse turn cannot be steered');
+            }
             const parts = yield* prompt(args.message);
-            const result = yield* request("turn/steer", {
+            const result = yield* request('turn/steer', {
               expectedTurnId: turn.nativeId,
               input: parts,
             }).pipe(Effect.flatMap((value) => decode(MuseTurnStartResult, value)));
-            if (result.turnId !== turn.nativeId)
-              return yield* protocolError("Muse steering targeted a different turn");
+            if (result.turnId !== turn.nativeId) {
+              return yield* protocolError('Muse steering targeted a different turn');
+            }
           },
           (effect, args) =>
             effect.pipe(
@@ -2382,7 +2419,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               ),
             ),
         ),
-        interruptTurn: Effect.fn("MuseAdapter.interruptTurn")(
+        interruptTurn: Effect.fn('MuseAdapter.interruptTurn')(
           function* (args) {
             const turn = active;
             // Recovering an ended turn is done unless Muse still runs work Stop cannot end.
@@ -2391,14 +2428,16 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               args.requestRuntimeRestart === true &&
               observedChildren.size === 0 &&
               wake === undefined
-            )
+            ) {
               return;
+            }
             if (
               !turn ||
               turn.providerTurn.id !== args.providerTurnId ||
               !validateThread(args.providerThread)
-            )
-              return yield* protocolError("This Muse turn is no longer active");
+            ) {
+              return yield* protocolError('This Muse turn is no longer active');
+            }
             turn.interruptRequested = true;
             if (turn.compact) {
               yield* eventPermit.withPermits(1)(
@@ -2407,25 +2446,26 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   hostEpoch++;
                   yield* Effect.tryPromise({
                     try: () => host.close(),
-                    catch: (cause) => protocolError("Cannot stop Muse compaction", cause),
+                    catch: (cause) => protocolError('Cannot stop Muse compaction', cause),
                   }).pipe(Effect.onError(failHost));
                   broken = true;
                   wake = undefined;
-                  yield* finish(turn, "interrupted", undefined, "broken");
-                  yield* settleObservedChildren("interrupted");
-                  yield* updateSession("stopped");
+                  yield* finish(turn, 'interrupted', undefined, 'broken');
+                  yield* settleObservedChildren('interrupted');
+                  yield* updateSession('stopped');
                   yield* Queue.end(events);
                 }),
               );
               return;
             }
             // Muse runs a joined turn first, so Stop must end it too.
-            for (const joined of turn.joined)
-              yield* request("turn/interrupt", { turnId: joined }).pipe(Effect.ignore);
-            yield* request("turn/interrupt", { turnId: turn.nativeId });
+            for (const joined of turn.joined) {
+              yield* request('turn/interrupt', { turnId: joined }).pipe(Effect.ignore);
+            }
+            yield* request('turn/interrupt', { turnId: turn.nativeId });
             yield* Deferred.await(turn.done).pipe(
               Effect.timeout(options.requestTimeoutMs ?? 30_000),
-              Effect.mapError((cause) => protocolError("Muse did not confirm interruption", cause)),
+              Effect.mapError((cause) => protocolError('Muse did not confirm interruption', cause)),
               Effect.onError((cause) => eventPermit.withPermits(1)(failHost(cause))),
             );
           },
@@ -2443,36 +2483,38 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               ),
             ),
         ),
-        respondToRuntimeRequest: Effect.fn("MuseAdapter.respondToRuntimeRequest")(
+        respondToRuntimeRequest: Effect.fn('MuseAdapter.respondToRuntimeRequest')(
           function* (args) {
             const entry = pending.get(args.requestId);
-            if (!entry) return yield* protocolError("This Muse request is no longer pending");
-            if (entry.native.type === "approval") yield* decideApproval(entry, args.decision);
+            if (!entry) return yield* protocolError('This Muse request is no longer pending');
+            if (entry.native.type === 'approval') yield* decideApproval(entry, args.decision);
             else {
               const questionRequest = entry.native.value;
               const answers = [];
               for (const question of questionRequest.questions) {
                 const raw = yield* decode(responseAnswerSchema, args.answers?.[question.id]);
-                const values = typeof raw === "string" ? [raw] : [...new Set(raw)];
+                const values = typeof raw === 'string' ? [raw] : [...new Set(raw)];
                 const selected = values.filter((value) =>
                   question.options.some((option) => option.label === value),
                 );
-                const freeText = values.filter((value) => !selected.includes(value)).join("\n");
-                if (freeText.length > 500 || (!freeText && !selected.length))
+                const freeText = values.filter((value) => !selected.includes(value)).join('\n');
+                if (freeText.length > 500 || (!freeText && !selected.length)) {
                   return yield* protocolError(
-                    "Muse needs a nonempty answer with at most 500 custom characters",
+                    'Muse needs a nonempty answer with at most 500 custom characters',
                   );
+                }
                 if (
-                  (question.selection.mode === "single" && selected.length > 1) ||
+                  (question.selection.mode === 'single' && selected.length > 1) ||
                   (selected.length > 0 &&
                     (selected.length < (question.selection.minSelections ?? 0) ||
                       selected.length > (question.selection.maxSelections ?? Infinity)))
-                )
-                  return yield* protocolError("Muse question selection count is invalid");
+                ) {
+                  return yield* protocolError('Muse question selection count is invalid');
+                }
                 answers.push({
                   questionId: question.id,
                   ...(selected.length
-                    ? question.selection.mode === "single"
+                    ? question.selection.mode === 'single'
                       ? { selectedLabel: selected[0]! }
                       : { selectedLabels: selected }
                     : {}),
@@ -2480,7 +2522,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 });
               }
               if (args.answers) entry.response = { answers: args.answers };
-              yield* request("userInput/answer", {
+              yield* request('userInput/answer', {
                 userInputId: questionRequest.userInputId,
                 answers,
               }).pipe(Effect.tapError(() => Effect.sync(() => delete entry.response)));
@@ -2500,7 +2542,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         ),
         readThreadSnapshot: (args) =>
           (!validateThread(args.providerThread)
-            ? protocolError("Snapshot requested for a different Muse thread")
+            ? protocolError('Snapshot requested for a different Muse thread')
             : snapshot(args.providerThread)
           ).pipe(
             commands.withPermits(1),
@@ -2520,7 +2562,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               driver: MUSE_PROVIDER,
               providerThreadId: args.providerThread.id,
               checkpointId: args.target.checkpointId,
-              cause: "Muse Code does not support conversation rollback in Consola.",
+              cause: 'Muse Code does not support conversation rollback in Consola.',
             }),
           ),
         forkThread: (args) =>
@@ -2528,7 +2570,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             new ProviderAdapter.ProviderAdapterForkThreadError({
               driver: MUSE_PROVIDER,
               providerThreadId: args.sourceProviderThread.id,
-              cause: "Muse Code does not support native forks in Consola.",
+              cause: 'Muse Code does not support native forks in Consola.',
             }),
           ),
       };

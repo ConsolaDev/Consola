@@ -1,16 +1,16 @@
-import type * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
-import type * as Stream from "effect/Stream";
+import type * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
 import type {
   ChatGptReconnectProfile,
   ChatGptTransferredProfile,
   ProviderAuthRespondInput,
   ProviderAuthState,
   ProviderSetupError,
-} from "../providerSetup.ts";
+} from '../providerSetup.ts';
 
 export interface ProviderAuthController {
-  readonly credentialBinding?: { readonly owner: "provider" | "t3"; readonly key: string };
+  readonly credentialBinding?: { readonly owner: 'provider' | 't3'; readonly key: string };
   readonly reconnectProfile?: (
     methodId: string,
   ) => Effect.Effect<ChatGptReconnectProfile | null, ProviderSetupError>;
@@ -36,7 +36,7 @@ export interface ProviderAuthController {
     stopSessions?: Effect.Effect<void, ProviderSetupError>,
     methodId?: string,
     returnUrl?: string,
-    callbackMode?: "server" | "client",
+    callbackMode?: 'server' | 'client',
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly complete: (
     ownerSessionId: string,

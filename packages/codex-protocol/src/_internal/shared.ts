@@ -1,7 +1,7 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-import * as CodexError from "../errors.ts";
+import * as CodexError from '../errors.ts';
 
 export const JsonRpcId = Schema.Union([Schema.Number, Schema.String]);
 
@@ -27,13 +27,13 @@ export const decodeOptionalPayload = <A, I>(
       return Effect.sync(() => undefined as A);
     }
     return Effect.fail(
-      CodexError.CodexAppServerRequestError.unexpectedPayload(method, "decode-payload", raw),
+      CodexError.CodexAppServerRequestError.unexpectedPayload(method, 'decode-payload', raw),
     );
   }
 
   return Schema.decodeUnknownEffect(schema)(raw).pipe(
     Effect.mapError((error) =>
-      CodexError.CodexAppServerRequestError.invalidPayload(method, "decode-payload", error),
+      CodexError.CodexAppServerRequestError.invalidPayload(method, 'decode-payload', error),
     ),
   );
 };
@@ -48,13 +48,13 @@ export const encodeOptionalPayload = <A, I>(
       return Effect.undefined;
     }
     return Effect.fail(
-      CodexError.CodexAppServerRequestError.unexpectedPayload(method, "encode-payload", payload),
+      CodexError.CodexAppServerRequestError.unexpectedPayload(method, 'encode-payload', payload),
     );
   }
 
   return Schema.encodeEffect(schema)(payload).pipe(
     Effect.mapError((error) =>
-      CodexError.CodexAppServerRequestError.invalidPayload(method, "encode-payload", error),
+      CodexError.CodexAppServerRequestError.invalidPayload(method, 'encode-payload', error),
     ),
   );
 };
@@ -67,7 +67,7 @@ export const decodeNotificationPayload = <A, I>(
   decodeOptionalPayload(method, schema, raw).pipe(
     Effect.mapError((error) =>
       CodexError.CodexAppServerProtocolParseError.fromRequestError(
-        "decode-notification-payload",
+        'decode-notification-payload',
         method,
         error,
       ),

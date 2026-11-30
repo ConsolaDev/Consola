@@ -1,36 +1,33 @@
-import {
-  MAX_SCRIPT_ID_LENGTH,
-  SCRIPT_RUN_COMMAND_PATTERN,
-} from "@t3tools/contracts";
-import {
-  type CommandId,
-  type EventId,
-  type ModelSelection,
-  type ProjectIconOverride,
-  ProjectId,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  type ThreadEnvMode,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from '@t3tools/contracts';
+import { ProjectId } from '@consola/conversation';
+import type {
+  CommandId,
+  EventId,
+  ModelSelection,
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+  ThreadEnvMode,
+} from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 
-import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
-import type { ProjectRow } from "./ProjectStore.ts";
+import type { UnsequencedProjectEvent } from '../persistence/OrchestrationEventStore.ts';
+import type { ProjectRow } from './ProjectStore.ts';
 
 export interface ProjectCreateCommand {
-  readonly type: "project.create";
+  readonly type: 'project.create';
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title: string;
   readonly workspaceRoot: string;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly scripts?: readonly ProjectScript[];
+  readonly trackedFolders?: readonly ProjectTrackedFolder[];
 }
 
 export interface ProjectMetaUpdateCommand {
-  readonly type: "project.meta.update";
+  readonly type: 'project.meta.update';
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title?: string;
@@ -40,14 +37,14 @@ export interface ProjectMetaUpdateCommand {
   readonly autoPull?: boolean;
   readonly faviconPath?: string | null;
   readonly projectIcon?: ProjectIconOverride | null;
-  readonly scripts?: ReadonlyArray<ProjectScript>;
-  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly scripts?: readonly ProjectScript[];
+  readonly trackedFolders?: readonly ProjectTrackedFolder[];
   readonly pinned?: boolean;
   readonly archived?: boolean;
 }
 
 export interface ProjectDeleteCommand {
-  readonly type: "project.delete";
+  readonly type: 'project.delete';
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
 }
@@ -55,7 +52,7 @@ export interface ProjectDeleteCommand {
 export type ProjectCommand = ProjectCreateCommand | ProjectMetaUpdateCommand | ProjectDeleteCommand;
 
 export class ProjectCommandInvariantError extends Schema.TaggedError<ProjectCommandInvariantError>()(
-  "ProjectCommandInvariantError",
+  'ProjectCommandInvariantError',
   {
     commandType: Schema.String,
     detail: Schema.String,
@@ -67,7 +64,7 @@ export class ProjectCommandInvariantError extends Schema.TaggedError<ProjectComm
 }
 
 export class ProjectCommandMissingProjectError extends Schema.TaggedError<ProjectCommandMissingProjectError>()(
-  "ProjectCommandMissingProjectError",
+  'ProjectCommandMissingProjectError',
   {
     commandType: Schema.String,
     projectId: ProjectId,
@@ -79,7 +76,7 @@ export class ProjectCommandMissingProjectError extends Schema.TaggedError<Projec
 }
 
 export class ProjectWorkspaceConflictError extends Schema.TaggedError<ProjectWorkspaceConflictError>()(
-  "ProjectWorkspaceConflictError",
+  'ProjectWorkspaceConflictError',
   {
     workspaceRoot: Schema.String,
     conflictingProjectId: ProjectId,
@@ -108,7 +105,7 @@ export interface ProjectCommandState {
   readonly workspaceOwner: ProjectRow | undefined;
 }
 
-const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const isScriptRunCommand = Schema.is(SCRIPT_RUN_COMMAND_PATTERN);
 
 /** Read state and commit the planned event under the project lock. */
@@ -139,7 +136,7 @@ export function planProjectCommand(input: {
   const occurredAt = DateTime.formatIso(input.now);
   const base = {
     eventId: input.eventId,
-    aggregateKind: "project" as const,
+    aggregateKind: 'project' as const,
     aggregateId: command.projectId,
     occurredAt,
     commandId: command.commandId,
@@ -149,7 +146,7 @@ export function planProjectCommand(input: {
   };
 
   switch (command.type) {
-    case "project.create": {
+    case 'project.create': {
       if (state.project !== undefined) {
         return invariant(
           `Project '${command.projectId}' already exists and cannot be created twice.`,
@@ -159,7 +156,7 @@ export function planProjectCommand(input: {
       if (conflict !== undefined) return Result.fail(conflict);
       return Result.succeed({
         ...base,
-        type: "project.created",
+        type: 'project.created',
         payload: {
           projectId: command.projectId,
           title: command.title,
@@ -177,14 +174,14 @@ export function planProjectCommand(input: {
       });
     }
 
-    case "project.meta.update": {
+    case 'project.meta.update': {
       const project = activeProject;
       if (project === undefined) return missingProject();
       if (
-        command.projectIcon?.kind === "monogram" &&
+        command.projectIcon?.kind === 'monogram' &&
         Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2
       ) {
-        return invariant("Project monograms must contain at most two characters.");
+        return invariant('Project monograms must contain at most two characters.');
       }
       if (command.scripts !== undefined) {
         // Allow editing or removing persisted invalid script ids, while rejecting new invalid ids.
@@ -203,7 +200,7 @@ export function planProjectCommand(input: {
       }
       return Result.succeed({
         ...base,
-        type: "project.meta-updated",
+        type: 'project.meta-updated',
         payload: {
           projectId: command.projectId,
           ...(command.title === undefined ? {} : { title: command.title }),
@@ -233,12 +230,12 @@ export function planProjectCommand(input: {
       });
     }
 
-    case "project.delete": {
+    case 'project.delete': {
       if (activeProject === undefined) return missingProject();
       // Thread children are deleted by ProjectService before this event commits.
       return Result.succeed({
         ...base,
-        type: "project.deleted",
+        type: 'project.deleted',
         payload: { projectId: command.projectId, deletedAt: occurredAt },
       });
     }

@@ -196,17 +196,18 @@ It is not under `vendor/`, so CI checks it in the per-package matrix
 it affects the lifted server and `client-runtime`, which depend on it, so CI's
 `vendor` job runs too.
 
-`AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs
-4 KiB pages…" found a fault in t3's code beneath this package, fixed here: the
-mock runtime aborts before it reads `initialize`, so the write of `initialize`
-failed, and `acp-protocol` ended the connection with that failed write rather
-than the process's exit; then the end closed the session runtime's scope, and
-the pending `initialize` could be resumed as interrupted before the error
-reached it, which the install reads as cancelled, with no stderr to find the
-page size in. A person on such a kernel saw "Installation cancelled" for a
-crashing `agy`. `acp-protocol` now names a failed write by the agent's exit
-when it comes within the stream end's grace, and `harness-acp` fails a call the
-end interrupted with the end it recorded (each package's guide says how, with
-the tests that reproduce it). Biome, Oxlint and CodeQL skip the package, as they skip
-`vendor/`, until 42.52 (CON-220) brings the forks under them (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`).
+`AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs 4
+KiB pages…" found a fault in t3's code beneath this package, fixed here: the mock
+runtime aborts before it reads `initialize`, so the write of `initialize` failed, and
+`acp-protocol` ended the connection with that failed write rather than the process's
+exit; then the end closed the session runtime's scope, and the pending `initialize`
+could be resumed as interrupted before the error reached it, which the install reads
+as cancelled, with no stderr to find the page size in. A person on such a kernel saw
+"Installation cancelled" for a crashing `agy`. `acp-protocol` now names a failed
+write by the agent's exit when it comes within the stream end's grace, and
+`harness-acp` fails a call the end interrupted with the end it recorded (each
+package's guide says how, with the tests that reproduce it). Since 42.52 (CON-220),
+Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
+`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
+backlog of warn in the forks alone, each with its Linear issue beside it
+(`oxlint.config.mts`, `FORKS`).

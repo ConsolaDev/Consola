@@ -1,19 +1,19 @@
-import type { ProviderInstanceId } from "@consola/conversation";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import type { ProviderUsageScan } from "@consola/harness-core/server/usage";
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type { ProviderInstanceId } from '@consola/conversation';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import type { ProviderUsageScan } from '@consola/harness-core/server/usage';
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
 import {
   CURSOR_ACCOUNT_CACHE_FILE_NAME,
@@ -24,13 +24,12 @@ import {
   encodeCursorAccountCaches,
   isCursorCacheFresh,
   mergeCursorFetch,
-  type CursorAccountCache,
-  type CursorCredentialSource,
-} from "./accountCache.ts";
-import * as CursorAccountReader from "./CursorAccountReader.ts";
-import { readStoredCursorApiKey } from "./credentialStore.ts";
+} from './accountCache.ts';
+import type { CursorAccountCache, CursorCredentialSource } from './accountCache.ts';
+import * as CursorAccountReader from './CursorAccountReader.ts';
+import { readStoredCursorApiKey } from './credentialStore.ts';
 
-const CURSOR_ACCOUNT_READ_ERROR = "Cursor account usage could not be read.";
+const CURSOR_ACCOUNT_READ_ERROR = 'Cursor account usage could not be read.';
 
 const decodeCacheFile = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown as unknown as Schema.Codec<unknown>),
@@ -47,10 +46,10 @@ export class CursorUsageAccounts extends Context.Service<
       readonly windowStartMs: number;
       readonly retentionCutoffMs: number;
       readonly awaitRefresh: boolean;
-    }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>>;
+    }) => Effect.Effect<readonly ProviderUsageScan[]>;
     readonly awaitPersisted: Effect.Effect<void>;
   }
->()("@consola/harness-cursor/server/CursorUsageAccounts") {}
+>()('@consola/harness-cursor/server/CursorUsageAccounts') {}
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -72,9 +71,11 @@ const make = Effect.gen(function* () {
     fileSystem.readFileString(cachePath).pipe(
       Effect.flatMap((raw) => decodeCacheFile(raw)),
       Effect.catchCause(() => Effect.succeed(null)),
-      Effect.map((document) => {
-        for (const [key, cache] of decodeCursorAccountCaches(document)) caches.set(key, cache);
-      }),
+      Effect.flatMap((document) =>
+        Effect.sync(() => {
+          for (const [key, cache] of decodeCursorAccountCaches(document)) caches.set(key, cache);
+        }),
+      ),
     ),
   );
 
@@ -93,14 +94,19 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-  }).pipe(persistLock.withPermit, Effect.withSpan("CursorUsageAccounts.persist"));
+  }).pipe(persistLock.withPermit, Effect.withSpan('CursorUsageAccounts.persist'));
 
   const pendingPersists = new Set<Fiber.Fiber<void>>();
   const schedulePersist = Effect.forkDetach(persist).pipe(
+    // Tracked in the step that forks it, never in an Effect.sync after it: no interrupt or yield
+    // comes between the two, so awaitPersisted cannot miss a persist that has started.
+    // oxlint-disable array-callback-return -- Effect.map, not Array#map: it maps the fiber to void.
+    // biome-ignore lint/suspicious/useIterableCallbackReturn: Effect.map, not Array#map: it maps the fiber to void.
     Effect.map((fiber) => {
       pendingPersists.add(fiber);
       fiber.addObserver(() => pendingPersists.delete(fiber));
     }),
+    // oxlint-enable array-callback-return
   );
   const awaitPersisted = Effect.suspend(() => Fiber.awaitAll([...pendingPersists])).pipe(
     Effect.asVoid,
@@ -108,7 +114,7 @@ const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => awaitPersisted);
 
   const refreshLock = yield* Semaphore.make(2);
-  const refreshAccount = Effect.fn("CursorUsageAccounts.refreshAccount")(function* (
+  const refreshAccount = Effect.fn('CursorUsageAccounts.refreshAccount')(function* (
     credential: CursorCredentialSource,
     credentialKey: string,
     retentionStartMs: number,
@@ -207,7 +213,7 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const accountSource = Effect.fn("CursorUsageAccounts.accountSource")(function* (
+  const accountSource = Effect.fn('CursorUsageAccounts.accountSource')(function* (
     credential: CursorCredentialSource,
     windowStartMs: number,
     retentionStartMs: number,
@@ -241,7 +247,7 @@ const make = Effect.gen(function* () {
     if (failureMessage === null) return null;
     if (cache === undefined) {
       return {
-        dir: "cursor-account",
+        dir: 'cursor-account',
         ...(refreshing
           ? { files: [], refreshing: true }
           : { files: null, message: failureMessage ?? CURSOR_ACCOUNT_READ_ERROR }),
@@ -251,7 +257,7 @@ const make = Effect.gen(function* () {
     const source = `cursor-account:${cache.accountKey}`;
     return {
       dir: source,
-      hostId: "cursor.com",
+      hostId: 'cursor.com',
       volumeId: cache.accountKey,
       files: [
         {
@@ -260,13 +266,13 @@ const make = Effect.gen(function* () {
         },
       ],
       ...(failureMessage === undefined
-        ? { status: "ok" }
-        : { status: "partial", message: failureMessage }),
+        ? { status: 'ok' }
+        : { status: 'partial', message: failureMessage }),
       ...(refreshing ? { refreshing: true } : {}),
     } satisfies ProviderUsageScan;
   });
 
-  const scan: CursorUsageAccounts["Service"]["scan"] = Effect.fn("CursorUsageAccounts.scan")(
+  const scan: CursorUsageAccounts['Service']['scan'] = Effect.fn('CursorUsageAccounts.scan')(
     function* ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh }) {
       const apiKeys = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
         environment.CURSOR_API_KEY?.trim()
@@ -282,7 +288,7 @@ const make = Effect.gen(function* () {
           uniqueApiKeys,
           (apiKey) =>
             accountSource(
-              { kind: "apiKey", apiKey },
+              { kind: 'apiKey', apiKey },
               windowStartMs,
               retentionCutoffMs,
               awaitRefresh,
@@ -293,7 +299,7 @@ const make = Effect.gen(function* () {
         // A failed key can hold older records, so a current read wins, then a refresh the client
         // must follow up on.
         const rank = (source: ProviderUsageScan) =>
-          source.status === "ok" ? 2 : source.refreshing ? 1 : 0;
+          source.status === 'ok' ? 2 : source.refreshing ? 1 : 0;
         const byAccount = new Map<string, ProviderUsageScan>();
         for (const source of sources) {
           if (source === null) continue;

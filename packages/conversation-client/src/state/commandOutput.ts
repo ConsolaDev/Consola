@@ -1,9 +1,6 @@
-import type { OrchestrationV2CommandOutputFrame } from "@consola/conversation";
-import {
-  appendTerminalOutput,
-  EMPTY_TERMINAL_OUTPUT,
-  type TerminalOutputState,
-} from "../shared/terminalOutput.ts";
+import type { OrchestrationV2CommandOutputFrame } from '@consola/conversation';
+import { appendTerminalOutput, EMPTY_TERMINAL_OUTPUT } from '../shared/terminalOutput.ts';
+import type { TerminalOutputState } from '../shared/terminalOutput.ts';
 
 /** One command row's output as a client holds it. */
 export interface CommandOutputView {
@@ -26,7 +23,7 @@ export function applyCommandOutputFrame(
   view: CommandOutputView,
   frame: OrchestrationV2CommandOutputFrame,
 ): CommandOutputView {
-  const base = frame.kind === "replace" ? EMPTY_TERMINAL_OUTPUT : view.output;
+  const base = frame.kind === 'replace' ? EMPTY_TERMINAL_OUTPUT : view.output;
   return {
     output: appendTerminalOutput(
       { ...base, truncated: base.truncated || frame.truncated },

@@ -1,21 +1,21 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertBaseProjection, projectionFor } from "../shared.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
+import { assertBaseProjection, projectionFor } from '../shared.ts';
 
 /** The usage-limit failure Claude reports through a CLIProxyAPI hub with every account spent. */
 export function claudeUsageLimitFailure(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["failed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['failed'] });
   const error = projectionFor(result, transcript.scenario).turnItems.find(
-    (item) => item.type === "error",
+    (item) => item.type === 'error',
   );
-  if (error?.type !== "error") throw new Error("expected an error turn item");
-  assert.equal(error.failure.class, "usage_limit");
-  assert.equal(error.failure.code, "api_error_429");
+  if (error?.type !== 'error') throw new Error('expected an error turn item');
+  assert.equal(error.failure.class, 'usage_limit');
+  assert.equal(error.failure.code, 'api_error_429');
   return error.failure;
 }
 

@@ -1,8 +1,8 @@
-import { trimAsciiWhitespace } from "@consola/conversation";
+import { trimAsciiWhitespace } from '@consola/conversation';
 
-export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string> {
-  const remoteNames: Array<string> = [];
-  for (const line of stdout.split("\n")) {
+export function parseRemoteNamesInGitOrder(stdout: string): readonly string[] {
+  const remoteNames: string[] = [];
+  for (const line of stdout.split('\n')) {
     const remoteName = trimAsciiWhitespace(line);
     if (remoteName.length > 0) {
       remoteNames.push(remoteName);
@@ -11,13 +11,13 @@ export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string
   return remoteNames;
 }
 
-export function parseRemoteNames(stdout: string): ReadonlyArray<string> {
+export function parseRemoteNames(stdout: string): readonly string[] {
   return parseRemoteNamesInGitOrder(stdout).toSorted((a, b) => b.length - a.length);
 }
 
 export function parseRemoteRefWithRemoteNames(
   ref: string,
-  remoteNames: ReadonlyArray<string>,
+  remoteNames: readonly string[],
 ): { remoteRef: string; remoteName: string; branchName: string } | null {
   const trimmedRef = trimAsciiWhitespace(ref);
   if (trimmedRef.length === 0) {
@@ -47,16 +47,16 @@ export function extractBranchNameFromRemoteRef(
   ref: string,
   options?: {
     remoteName?: string | null;
-    remoteNames?: ReadonlyArray<string>;
+    remoteNames?: readonly string[];
   },
 ): string {
   const normalized = trimAsciiWhitespace(ref);
   if (normalized.length === 0) {
-    return "";
+    return '';
   }
 
-  if (normalized.startsWith("refs/remotes/")) {
-    return extractBranchNameFromRemoteRef(normalized.slice("refs/remotes/".length), options);
+  if (normalized.startsWith('refs/remotes/')) {
+    return extractBranchNameFromRemoteRef(normalized.slice('refs/remotes/'.length), options);
   }
 
   const remoteNames = options?.remoteName ? [options.remoteName] : (options?.remoteNames ?? []);
@@ -65,7 +65,7 @@ export function extractBranchNameFromRemoteRef(
     return parsedRemoteRef.branchName;
   }
 
-  const firstSlash = normalized.indexOf("/");
+  const firstSlash = normalized.indexOf('/');
   if (firstSlash === -1) {
     return normalized;
   }

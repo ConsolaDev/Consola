@@ -1,17 +1,17 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
-import { GROK_PROMPT_ERROR_FOLLOW_UP, GROK_PROMPT_ERROR_PROMPT } from "./input.ts";
+} from '../shared.ts';
+import { GROK_PROMPT_ERROR_FOLLOW_UP, GROK_PROMPT_ERROR_PROMPT } from './input.ts';
 
 const GROK_PROMPT_ERROR_TEXT =
-  "API error (status 400 Bad Request): invalid_request_error: grok prompt error fixture";
+  'API error (status 400 Bad Request): invalid_request_error: grok prompt error fixture';
 
 export function assertGrokPromptErrorOutput(
   result: OrchestratorV2ScenarioResult,
@@ -21,7 +21,7 @@ export function assertGrokPromptErrorOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["failed", "completed"],
+    runStatuses: ['failed', 'completed'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -29,15 +29,15 @@ export function assertGrokPromptErrorOutput(
 
   const failedRun = projection.runs.find((run) => run.ordinal === 1);
   const errorItem = projection.turnItems.find(
-    (item) => item.runId === failedRun?.id && item.type === "error",
+    (item) => item.runId === failedRun?.id && item.type === 'error',
   );
-  if (errorItem?.type !== "error") throw new Error("expected an error item on the failed run");
+  if (errorItem?.type !== 'error') throw new Error('expected an error item on the failed run');
   assert.equal(errorItem.failure.message, GROK_PROMPT_ERROR_TEXT);
-  assert.equal(errorItem.failure.class, "provider_error");
+  assert.equal(errorItem.failure.class, 'provider_error');
 
   const recoveredRun = projection.runs.find((run) => run.ordinal === 2);
   const recoveredTexts = projection.turnItems.flatMap((item) =>
-    item.runId === recoveredRun?.id && item.type === "assistant_message" ? [item.text] : [],
+    item.runId === recoveredRun?.id && item.type === 'assistant_message' ? [item.text] : [],
   );
-  assert.deepEqual(recoveredTexts, ["grok prompt error fixture recovered"]);
+  assert.deepEqual(recoveredTexts, ['grok prompt error fixture recovered']);
 }

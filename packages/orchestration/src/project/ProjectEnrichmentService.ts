@@ -1,19 +1,19 @@
-import type { RepositoryIdentity } from "@consola/conversation";
-import * as Cache from "effect/Cache";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import type * as Scope from "effect/Scope";
+import type { RepositoryIdentity } from '@consola/conversation';
+import * as Cache from 'effect/Cache';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import type * as Scope from 'effect/Scope';
 
-import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
-import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
+import * as ProjectFaviconResolver from './ProjectFaviconResolver.ts';
+import * as RepositoryIdentityResolver from './RepositoryIdentityResolver.ts';
 
 const DEFAULT_CACHE_CAPACITY = 512;
 const DEFAULT_MAX_PENDING = 512;
@@ -59,7 +59,7 @@ export class ProjectEnrichmentService extends Context.Service<
       Scope.Scope
     >;
   }
->()("@consola/orchestration/project/ProjectEnrichmentService") {}
+>()('@consola/orchestration/project/ProjectEnrichmentService') {}
 
 function availableValue<A, E>(cached: Option.Option<Exit.Exit<A, E>>): A | null {
   return Option.match(cached, {
@@ -84,7 +84,7 @@ interface EnrichmentWorkLane {
   readonly queue: Queue.Queue<string>;
 }
 
-export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
+export const make = Effect.fn('ProjectEnrichmentService.make')(function* (
   options: ProjectEnrichmentServiceOptions = {},
 ) {
   const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -183,21 +183,21 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
 
   const logFailure = <A, E>(
     workspaceRoot: string,
-    field: "repositoryIdentity" | "faviconPath",
+    field: 'repositoryIdentity' | 'faviconPath',
     result: Exit.Exit<A, E>,
   ) =>
     Exit.isFailure(result)
-      ? Effect.logWarning("Failed to enrich optional project metadata", {
+      ? Effect.logWarning('Failed to enrich optional project metadata', {
           workspaceRoot,
           field,
           cause: Cause.pretty(result.cause),
         })
       : Effect.void;
 
-  const resolveRepositoryIdentity = Effect.fn("ProjectEnrichmentService.resolveRepositoryIdentity")(
+  const resolveRepositoryIdentity = Effect.fn('ProjectEnrichmentService.resolveRepositoryIdentity')(
     function* (workspaceRoot: string) {
       const repositoryIdentity = yield* Cache.get(repositoryIdentityCache, workspaceRoot);
-      yield* logFailure(workspaceRoot, "repositoryIdentity", repositoryIdentity);
+      yield* logFailure(workspaceRoot, 'repositoryIdentity', repositoryIdentity);
       const faviconPath = yield* Cache.getSuccess(faviconCache, workspaceRoot);
       const repositoryIdentityResolved = Exit.isSuccess(repositoryIdentity);
       yield* PubSub.publish(changes, {
@@ -212,7 +212,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     },
   );
 
-  const resolveFavicon = Effect.fn("ProjectEnrichmentService.resolveFavicon")(function* (
+  const resolveFavicon = Effect.fn('ProjectEnrichmentService.resolveFavicon')(function* (
     workspaceRoot: string,
   ) {
     const faviconPath = yield* Cache.get(faviconCache, workspaceRoot);
@@ -223,7 +223,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     if (isMissingWorkspaceRoot) {
       return;
     }
-    yield* logFailure(workspaceRoot, "faviconPath", faviconPath);
+    yield* logFailure(workspaceRoot, 'faviconPath', faviconPath);
   });
 
   const startWorkers = (
@@ -245,36 +245,36 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
       startWorkers(repositoryIdentityLane, resolveRepositoryIdentity),
       startWorkers(faviconLane, resolveFavicon),
     ],
-    { concurrency: "unbounded", discard: true },
+    { concurrency: 'unbounded', discard: true },
   );
 
   // Every project read lands here; only an actual enqueue gets a span, the resolve workers trace the work.
   const requestLane = Effect.fnUntraced(function* (
     lane: EnrichmentWorkLane,
     workspaceRoot: string,
-    field: "repositoryIdentity" | "faviconPath",
+    field: 'repositoryIdentity' | 'faviconPath',
   ) {
     if (!(yield* reservePending(lane, workspaceRoot))) return;
     yield* Effect.gen(function* () {
       if (!(yield* Queue.offer(lane.queue, workspaceRoot))) {
         yield* removePending(lane, workspaceRoot);
-        yield* Effect.logWarning("Project metadata enrichment queue is full", {
+        yield* Effect.logWarning('Project metadata enrichment queue is full', {
           workspaceRoot,
           field,
         });
       }
-    }).pipe(Effect.withSpan("ProjectEnrichmentService.requestLane"));
+    }).pipe(Effect.withSpan('ProjectEnrichmentService.requestLane'));
   });
 
   // peek/request/getAvailable run per project on every shell read, inside the caller's span; own spans were ~0ms noise.
-  const peek: ProjectEnrichmentService["Service"]["peek"] = Effect.fnUntraced(
+  const peek: ProjectEnrichmentService['Service']['peek'] = Effect.fnUntraced(
     function* (workspaceRoot) {
       const [repositoryIdentity, faviconPath] = yield* Effect.all(
         [
           Cache.getSuccess(repositoryIdentityCache, workspaceRoot),
           Cache.getSuccess(faviconCache, workspaceRoot),
         ] as const,
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
       const repositoryIdentityResolved = isSuccessfullyResolved(repositoryIdentity);
       return {
@@ -287,25 +287,25 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     },
   );
 
-  const request: ProjectEnrichmentService["Service"]["request"] = Effect.fnUntraced(
+  const request: ProjectEnrichmentService['Service']['request'] = Effect.fnUntraced(
     function* (workspaceRoot) {
       const [hasRepositoryIdentity, hasFaviconPath] = yield* Effect.all(
         [Cache.has(repositoryIdentityCache, workspaceRoot), Cache.has(faviconCache, workspaceRoot)],
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
       yield* Effect.all(
         [
           hasRepositoryIdentity
             ? Effect.void
-            : requestLane(repositoryIdentityLane, workspaceRoot, "repositoryIdentity"),
-          hasFaviconPath ? Effect.void : requestLane(faviconLane, workspaceRoot, "faviconPath"),
+            : requestLane(repositoryIdentityLane, workspaceRoot, 'repositoryIdentity'),
+          hasFaviconPath ? Effect.void : requestLane(faviconLane, workspaceRoot, 'faviconPath'),
         ],
-        { concurrency: "unbounded", discard: true },
+        { concurrency: 'unbounded', discard: true },
       );
     },
   );
 
-  const getAvailable: ProjectEnrichmentService["Service"]["getAvailable"] = Effect.fnUntraced(
+  const getAvailable: ProjectEnrichmentService['Service']['getAvailable'] = Effect.fnUntraced(
     function* (workspaceRoot) {
       const available = yield* peek(workspaceRoot);
       yield* request(workspaceRoot);
@@ -313,14 +313,14 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     },
   );
 
-  const readRepositoryIdentity: ProjectEnrichmentService["Service"]["readRepositoryIdentity"] =
-    Effect.fn("ProjectEnrichmentService.readRepositoryIdentity")(function* (workspaceRoot) {
+  const readRepositoryIdentity: ProjectEnrichmentService['Service']['readRepositoryIdentity'] =
+    Effect.fn('ProjectEnrichmentService.readRepositoryIdentity')(function* (workspaceRoot) {
       const resolved = yield* Cache.get(repositoryIdentityCache, workspaceRoot);
       return Exit.isSuccess(resolved) ? resolved.value : null;
     });
 
-  const invalidate: ProjectEnrichmentService["Service"]["invalidate"] = Effect.fn(
-    "ProjectEnrichmentService.invalidate",
+  const invalidate: ProjectEnrichmentService['Service']['invalidate'] = Effect.fn(
+    'ProjectEnrichmentService.invalidate',
   )(function* (workspaceRoots) {
     yield* Effect.forEach(
       new Set(workspaceRoots),
@@ -336,14 +336,14 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
             // The resolver keeps its own misses, which would outlive a clone filling the folder.
             faviconResolver.invalidate(workspaceRoot),
           ],
-          { concurrency: "unbounded", discard: true },
+          { concurrency: 'unbounded', discard: true },
         ),
       { discard: true },
     );
   });
 
-  const refreshRepositoryIdentity: ProjectEnrichmentService["Service"]["refreshRepositoryIdentity"] =
-    Effect.fn("ProjectEnrichmentService.refreshRepositoryIdentity")(function* (workspaceRoot) {
+  const refreshRepositoryIdentity: ProjectEnrichmentService['Service']['refreshRepositoryIdentity'] =
+    Effect.fn('ProjectEnrichmentService.refreshRepositoryIdentity')(function* (workspaceRoot) {
       // Remote-less folders hit this after every turn; publishing their unchanged null would
       // push a shell frame to every subscriber.
       if ((yield* repositoryIdentityResolver.resolve(workspaceRoot, { refresh: true })) === null) {

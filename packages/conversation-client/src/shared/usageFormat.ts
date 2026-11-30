@@ -3,8 +3,8 @@
  * copied; the rest of that file formats usage reports, which a conversation does not draw.
  */
 
-const INTEGER = new Intl.NumberFormat("en-US");
-const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
+const INTEGER = new Intl.NumberFormat('en-US');
+const TOKEN_SUFFIXES = ['K', 'M', 'B', 'T'] as const;
 
 export function formatTokens(value: number): string {
   if (Math.abs(Math.round(value)) < 1e3) return INTEGER.format(Math.round(value));
@@ -21,5 +21,5 @@ export function formatTokens(value: number): string {
 function trim(value: number): string {
   const abs = Math.abs(value);
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
-  return value.toFixed(digits).replace(/\.0+$/, "");
+  return value.toFixed(digits).replace(/\.0+$/, '');
 }

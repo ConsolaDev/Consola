@@ -1,29 +1,29 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertExecutionNodeKinds,
   assertNoExtraAppRunsForProviderChildren,
   assertTurnItemTypes,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
 const EXPECTED_CHILDREN = [
   {
-    title: "Explore server architecture",
-    sessionId: "019f0220-e192-7c41-9e9d-b406bc3459c8",
+    title: 'Explore server architecture',
+    sessionId: '019f0220-e192-7c41-9e9d-b406bc3459c8',
     first: "I'll audit `apps/server` by mapping its layout first",
-    second: "# `apps/server` Audit Summary",
-    result: "Server audit complete.",
+    second: '# `apps/server` Audit Summary',
+    result: 'Server audit complete.',
   },
   {
-    title: "Explore web client architecture",
-    sessionId: "019f0220-e197-7833-a8e4-ad38f2bd5b4c",
-    first: "Auditing `apps/web`: mapping package structure",
-    second: "# `apps/web` Audit Summary",
-    result: "Web audit complete.",
+    title: 'Explore web client architecture',
+    sessionId: '019f0220-e197-7833-a8e4-ad38f2bd5b4c',
+    first: 'Auditing `apps/web`: mapping package structure',
+    second: '# `apps/web` Audit Summary',
+    result: 'Web audit complete.',
   },
 ] as const;
 
@@ -31,25 +31,25 @@ export function assertGrokSubagentLineageOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const parent = projectionFor(result, transcript.scenario);
-  assertTurnItemTypes(parent, ["user_message", "subagent", "subagent", "assistant_message"]);
-  assertExecutionNodeKinds(parent, ["root_turn", "subagent", "subagent", "assistant_message"]);
+  assertTurnItemTypes(parent, ['user_message', 'subagent', 'subagent', 'assistant_message']);
+  assertExecutionNodeKinds(parent, ['root_turn', 'subagent', 'subagent', 'assistant_message']);
   assertNoExtraAppRunsForProviderChildren({ projection: parent, expectedAppRuns: 1 });
   assert.lengthOf(parent.subagents, 2);
   assert.lengthOf(result.shellSnapshot.threads, 3);
   assert.notInclude(
-    parent.messages.map((message) => message.text).join("\n"),
-    "Audit Summary",
-    "interleaved child output must not leak into the parent timeline",
+    parent.messages.map((message) => message.text).join('\n'),
+    'Audit Summary',
+    'interleaved child output must not leak into the parent timeline',
   );
 
   for (const expected of EXPECTED_CHILDREN) {
     const subagent = parent.subagents.find((candidate) => candidate.title === expected.title);
     assert.isDefined(subagent);
-    assert.equal(subagent.status, "completed");
-    assert.equal(subagent.origin, "provider_native");
-    assert.equal(subagent.driver, "grok");
+    assert.equal(subagent.status, 'completed');
+    assert.equal(subagent.origin, 'provider_native');
+    assert.equal(subagent.driver, 'grok');
     assert.isNotNull(subagent.childThreadId);
     assert.isNotNull(subagent.providerThreadId);
     assert.equal(subagent.result, expected.result);
@@ -60,7 +60,7 @@ export function assertGrokSubagentLineageOutput(
     const child = result.projections.get(subagent.childThreadId);
     assert.isDefined(child);
     assert.equal(child.thread.lineage.parentThreadId, parent.thread.id);
-    assert.equal(child.thread.lineage.relationshipToParent, "subagent");
+    assert.equal(child.thread.lineage.relationshipToParent, 'subagent');
     assert.equal(child.thread.lineage.rootThreadId, parent.thread.lineage.rootThreadId);
     assert.equal(child.thread.activeProviderThreadId, subagent.providerThreadId);
     assert.lengthOf(child.runs, 0);
@@ -77,10 +77,10 @@ export function assertGrokSubagentLineageOutput(
           turn.id === forkedFrom.providerTurnId &&
           turn.providerThreadId === forkedFrom.providerThreadId,
       ),
-      "the native child session must fork from the parent provider turn",
+      'the native child session must fork from the parent provider turn',
     );
-    assertTurnItemTypes(child, ["user_message", "assistant_message"]);
-    const assistant = child.messages.find((message) => message.role === "assistant");
+    assertTurnItemTypes(child, ['user_message', 'assistant_message']);
+    const assistant = child.messages.find((message) => message.role === 'assistant');
     assert.isDefined(assistant);
     assert.include(assistant.text, expected.first);
     assert.include(assistant.text, expected.second);
@@ -90,7 +90,7 @@ export function assertGrokSubagentLineageOutput(
         assert.notInclude(
           assistant.text,
           other.second,
-          "interleaved chunks must remain isolated to their native child session",
+          'interleaved chunks must remain isolated to their native child session',
         );
       }
     }

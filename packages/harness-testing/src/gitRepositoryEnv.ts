@@ -2,12 +2,12 @@
 // testing/gitRepositoryEnv.ts, which replayWorkspace.ts imported before the fork; forked tests
 // take it from here (`@consola/harness-testing/gitRepositoryEnv`), never from shared.
 const REPOSITORY_SELECTORS = new Set([
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_COMMON_DIR",
-  "GIT_INDEX_FILE",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
 ]);
 
 /**
@@ -21,6 +21,6 @@ export const unsetInheritedGitRepositoryEnv = (
 ): Record<string, undefined> =>
   Object.fromEntries(
     Object.keys(inherited)
-      .filter((name) => REPOSITORY_SELECTORS.has(platform === "win32" ? name.toUpperCase() : name))
+      .filter((name) => REPOSITORY_SELECTORS.has(platform === 'win32' ? name.toUpperCase() : name))
       .map((name) => [name, undefined]),
   );

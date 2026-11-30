@@ -4,12 +4,12 @@
 // fixtures), which the orchestration's Codex replays build on too. Like
 // `@consola/harness-testing`, which it builds on, it is test code: only tests and test kits
 // import it.
-export * from "./server/CodexAdapterV2.testkit.ts";
-export * from "./server/CodexReplayTranscripts.testkit.ts";
+export * from './server/CodexAdapterV2.testkit.ts';
+export * from './server/CodexReplayTranscripts.testkit.ts';
 // What the orchestration's tests name of Codex: its driver kind and the capabilities its adapter
 // reports, so they take them from the test kit rather than the Node entry.
 export {
   CODEX_DRIVER_KIND,
   CodexProviderCapabilitiesV2,
   normalizeCodexThreadLoadModelSelection,
-} from "./server/CodexAdapterV2.ts";
+} from './server/CodexAdapterV2.ts';

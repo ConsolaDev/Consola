@@ -1,21 +1,21 @@
-import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { RuntimeTurnState } from "@consola/harness-core";
-import type { TurnTokenUsage } from "@consola/conversation";
+import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { RuntimeTurnState } from '@consola/harness-core';
+import type { TurnTokenUsage } from '@consola/conversation';
 
 function finiteNonNegativeInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? Math.round(value)
     : undefined;
 }
 
 const BILLED_USAGE_FIELDS = [
-  "input_tokens",
-  "cache_read_input_tokens",
-  "cache_creation_input_tokens",
-  "output_tokens",
+  'input_tokens',
+  'cache_read_input_tokens',
+  'cache_creation_input_tokens',
+  'output_tokens',
 ] as const;
 
-function addKnownCount(finalCount: unknown, earlierCounts: ReadonlyArray<unknown>): unknown {
+function addKnownCount(finalCount: unknown, earlierCounts: readonly unknown[]): unknown {
   const counts = [finalCount, ...earlierCounts]
     .map(finiteNonNegativeInteger)
     .filter((count) => count !== undefined);
@@ -25,7 +25,7 @@ function addKnownCount(finalCount: unknown, earlierCounts: ReadonlyArray<unknown
 // Steering aborts the current segment; each SDK result reports only that segment's usage.
 function withEarlierSegmentUsage(
   usage: Record<string, unknown>,
-  earlierSegmentUsage: ReadonlyArray<unknown>,
+  earlierSegmentUsage: readonly unknown[],
 ): Record<string, unknown> {
   if (earlierSegmentUsage.length === 0) return usage;
   const segments = earlierSegmentUsage.map((segment) => (segment ?? {}) as Record<string, unknown>);
@@ -63,7 +63,7 @@ export interface ClaudeLedgerUsage {
 
 /** Unknown when absent or empty: a process that did model work never reports an empty ledger. */
 export function claudeModelLedger(modelUsage: unknown): ClaudeModelLedger | undefined {
-  if (typeof modelUsage !== "object" || modelUsage === null) return undefined;
+  if (typeof modelUsage !== 'object' || modelUsage === null) return undefined;
   if (Object.keys(modelUsage).length === 0) return undefined;
   const ledger = new Map<string, { readonly input: number; readonly output: number }>();
   for (const [model, entry] of Object.entries(modelUsage as Record<string, unknown>)) {
@@ -81,7 +81,7 @@ export function claudeModelLedger(modelUsage: unknown): ClaudeModelLedger | unde
 /** The window each model in the SDK's `modelUsage` is measured against, as Claude Code resolved it. */
 export function claudeReportedContextWindows(modelUsage: unknown): ReadonlyMap<string, number> {
   const windows = new Map<string, number>();
-  if (typeof modelUsage !== "object" || modelUsage === null) return windows;
+  if (typeof modelUsage !== 'object' || modelUsage === null) return windows;
   for (const [model, entry] of Object.entries(modelUsage as Record<string, unknown>)) {
     const window = finiteNonNegativeInteger(
       (entry as Record<string, unknown> | null)?.contextWindow,
@@ -135,21 +135,21 @@ export interface ClaudeTurnObservations {
 export function normalizeClaudeTurnTokenUsage(
   result:
     | {
-        readonly subtype: SDKResultMessage["subtype"];
+        readonly subtype: SDKResultMessage['subtype'];
         readonly usage?: unknown;
         readonly local_command?: unknown;
       }
     | undefined,
   hasSubagents: boolean,
   terminalStatus: RuntimeTurnState,
-  earlierSegmentUsage: ReadonlyArray<unknown> = [],
+  earlierSegmentUsage: readonly unknown[] = [],
   observed: ClaudeTurnObservations = {},
 ): TurnTokenUsage {
   const observedFields = {
     ...(observed.rootModels !== undefined && observed.rootModels.size > 0
       ? { models: [...observed.rootModels] }
       : {}),
-    ...(typeof result?.local_command === "string" && result.local_command.length > 0
+    ...(typeof result?.local_command === 'string' && result.local_command.length > 0
       ? { localCommand: true }
       : {}),
   };
@@ -182,10 +182,10 @@ export function normalizeClaudeTurnTokenUsage(
       (rawOutputTokens ?? 0) >
     0;
 
-  if (!hasKnownUsage || (result?.subtype !== "success" && !hasPositiveUsage)) {
+  if (!hasKnownUsage || (result?.subtype !== 'success' && !hasPositiveUsage)) {
     return {
-      usageStatus: "unavailable",
-      usageScope: "main_agent",
+      usageStatus: 'unavailable',
+      usageScope: 'main_agent',
       hasSubagents,
       ...observedFields,
     };
@@ -206,7 +206,7 @@ export function normalizeClaudeTurnTokenUsage(
   const commonUsage = {
     ...observedFields,
     ...(otherUsage === undefined ? {} : { otherUsage }),
-    usageScope: "main_agent",
+    usageScope: 'main_agent',
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
     ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),
     ...(thinkingTokens !== undefined && rawOutputTokens !== undefined
@@ -215,8 +215,8 @@ export function normalizeClaudeTurnTokenUsage(
     hasSubagents,
   } as const;
   if (
-    terminalStatus === "completed" &&
-    result?.subtype === "success" &&
+    terminalStatus === 'completed' &&
+    result?.subtype === 'success' &&
     finiteNonNegativeInteger(finalUsage?.input_tokens) !== undefined &&
     finiteNonNegativeInteger(finalUsage?.output_tokens) !== undefined &&
     inputTokens !== undefined &&
@@ -228,14 +228,14 @@ export function normalizeClaudeTurnTokenUsage(
   ) {
     return {
       ...commonUsage,
-      usageStatus: "complete",
+      usageStatus: 'complete',
       inputTokens,
       outputTokens: rawOutputTokens,
     };
   }
   return {
     ...commonUsage,
-    usageStatus: "partial",
+    usageStatus: 'partial',
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(rawOutputTokens !== undefined ? { outputTokens: rawOutputTokens } : {}),
   };

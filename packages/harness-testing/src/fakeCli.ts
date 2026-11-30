@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - synchronous fixture writer used from plain and Effect tests alike.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
 
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 export interface FakeCliOptions {
   readonly directory: string;
@@ -18,25 +18,25 @@ export function writeFakeCli(options: FakeCliOptions): string {
   const stubPath = NodePath.join(options.directory, `${options.name}-stub.mjs`);
   // JSON sidecars avoid shell quoting failures for arbitrary environment values.
   const envPath = NodePath.join(options.directory, `${options.name}-env.json`);
-  NodeFS.writeFileSync(envPath, JSON.stringify(options.env ?? {}), "utf8");
+  NodeFS.writeFileSync(envPath, JSON.stringify(options.env ?? {}), 'utf8');
   NodeFS.writeFileSync(
     stubPath,
     [
       'import { readFileSync as readFakeCliEnv } from "node:fs";',
       `Object.assign(process.env, JSON.parse(readFakeCliEnv(${JSON.stringify(envPath)}, "utf8")));`,
       options.source,
-    ].join("\n"),
-    "utf8",
+    ].join('\n'),
+    'utf8',
   );
 
-  if ((options.platform ?? HostProcess.Platform.defaultValue()) === "win32") {
+  if ((options.platform ?? HostProcess.Platform.defaultValue()) === 'win32') {
     const launcherPath = NodePath.join(options.directory, `${options.name}.cmd`);
     NodeFS.writeFileSync(
       launcherPath,
-      ["@echo off", `node "%~dp0${options.name}-stub.mjs" %*`, "exit /b %ERRORLEVEL%", ""].join(
-        "\r\n",
+      ['@echo off', `node "%~dp0${options.name}-stub.mjs" %*`, 'exit /b %ERRORLEVEL%', ''].join(
+        '\r\n',
       ),
-      "utf8",
+      'utf8',
     );
     return launcherPath;
   }
@@ -44,8 +44,8 @@ export function writeFakeCli(options: FakeCliOptions): string {
   const launcherPath = NodePath.join(options.directory, options.name);
   NodeFS.writeFileSync(
     launcherPath,
-    ["#!/bin/sh", `exec node "$(dirname "$0")/${options.name}-stub.mjs" "$@"`, ""].join("\n"),
-    "utf8",
+    ['#!/bin/sh', `exec node "$(dirname "$0")/${options.name}-stub.mjs" "$@"`, ''].join('\n'),
+    'utf8',
   );
   NodeFS.chmodSync(launcherPath, 0o755);
   return launcherPath;
@@ -53,17 +53,17 @@ export function writeFakeCli(options: FakeCliOptions): string {
 
 export function execScriptSource(options: {
   readonly scriptPath: string;
-  readonly expectedArgs?: ReadonlyArray<string>;
+  readonly expectedArgs?: readonly string[];
 }): string {
   return [
     'import { pathToFileURL } from "node:url";',
-    "const args = process.argv.slice(2);",
+    'const args = process.argv.slice(2);',
     `const expected = ${JSON.stringify(options.expectedArgs ?? [])};`,
-    "if (expected.some((value, index) => args[index] !== value)) {",
+    'if (expected.some((value, index) => args[index] !== value)) {',
     '  process.stderr.write(`unexpected args: ${args.join(" ")}\\n`);',
-    "  process.exit(11);",
-    "}",
+    '  process.exit(11);',
+    '}',
     `await import(pathToFileURL(${JSON.stringify(options.scriptPath)}).href);`,
-    "",
-  ].join("\n");
+    '',
+  ].join('\n');
 }

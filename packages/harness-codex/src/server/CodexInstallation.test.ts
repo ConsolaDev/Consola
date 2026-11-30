@@ -1,63 +1,65 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Layer from "effect/Layer";
-import type { ServerProviderCompatibilityAdvisory } from "@consola/harness-core";
-import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Digest from "effect/crypto/Digest";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Queue from "effect/Queue";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
-import * as TestClock from "effect/testing/TestClock";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as CodexInstallation from "./CodexInstallation.ts";
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as Layer from 'effect/Layer';
+import type { ServerProviderCompatibilityAdvisory } from '@consola/harness-core';
+import { satisfiesSemverRange } from '@consola/harness-core/shared/semver';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import { expect, it } from '@effect/vitest';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Digest from 'effect/crypto/Digest';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as PlatformError from 'effect/PlatformError';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Queue from 'effect/Queue';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from 'effect/http';
+import * as TestClock from 'effect/testing/TestClock';
+import { ChildProcess, ChildProcessSpawner } from 'effect/process';
+import * as CodexInstallation from './CodexInstallation.ts';
 
 const archive = Buffer.from(
-  "H4sIAAAAAAAC/+3W0W6DIBQGYB/FcD0sKNSkD7J7aom6tmAQtzXL3n3QZM3qdWVt+n8XoCckJp78wLY3q8bu9Ge2HBbUUp7nYD4H8s9zrNdSsCxnWQLT6JULn8ye09K9h/u2/c0/jSM9xqGzo0+bf3Gdf15WQiD/Kdy61/CA+z8dlO9Wrv2387+c5Z9VZY38p7BY0+Gh8t/sVauLt9Ga9Pnnop7ln1e4/6fxRQ7qZCf/qt3YW0M2OX/JyfvljbCCy3XBSaiGH9VqH4tKuaZbC6qG4aDpTrmP3sQV2nh3Gmxvzqsud0vyjaABAAAAAAAAAAAAAAAk8gOq19rvACgAAA==",
-  "base64",
+  'H4sIAAAAAAAC/+3W0W6DIBQGYB/FcD0sKNSkD7J7aom6tmAQtzXL3n3QZM3qdWVt+n8XoCckJp78wLY3q8bu9Ge2HBbUUp7nYD4H8s9zrNdSsCxnWQLT6JULn8ye09K9h/u2/c0/jSM9xqGzo0+bf3Gdf15WQiD/Kdy61/CA+z8dlO9Wrv2387+c5Z9VZY38p7BY0+Gh8t/sVauLt9Ga9Pnnop7ln1e4/6fxRQ7qZCf/qt3YW0M2OX/JyfvljbCCy3XBSaiGH9VqH4tKuaZbC6qG4aDpTrmP3sQV2nh3Gmxvzqsud0vyjaABAAAAAAAAAAAAAAAk8gOq19rvACgAAA==',
+  'base64',
 );
 const asset = {
-  version: "0.156.1",
-  target: "aarch64-apple-darwin",
-  url: "https://github.com/openai/codex/releases/download/test/package.tar.gz",
+  version: '0.156.1',
+  target: 'aarch64-apple-darwin',
+  url: 'https://github.com/openai/codex/releases/download/test/package.tar.gz',
   archiveBytes: archive.length,
 };
 type CodexCompatibilityRanges = ReadonlyArray<{
   readonly range: string;
-  readonly status: ServerProviderCompatibilityAdvisory["status"];
+  readonly status: ServerProviderCompatibilityAdvisory['status'];
 }>;
 /** Codex's ranges in t3's bundled model manifest at the last copy (`model-manifest.json`). */
 const BUNDLED_CODEX_RANGES: CodexCompatibilityRanges = [
-  { range: ">=0.156.0", status: "supported" },
-  { range: ">=0.149.0 <0.156.0", status: "unsupported" },
-  { range: "<0.149.0", status: "broken" },
+  { range: '>=0.156.0', status: 'supported' },
+  { range: '>=0.149.0 <0.156.0', status: 'unsupported' },
+  { range: '<0.149.0', status: 'broken' },
 ];
-const COMPATIBILITY_MESSAGES: Partial<Record<ServerProviderCompatibilityAdvisory["status"], string>> = {
-  broken: "This provider version is known to be incompatible with this Consola release.",
-  unsupported: "This provider version is outside the supported range for this Consola release.",
-  graceful: "This provider version has limited compatibility with this Consola release.",
+const COMPATIBILITY_MESSAGES: Partial<
+  Record<ServerProviderCompatibilityAdvisory['status'], string>
+> = {
+  broken: 'This provider version is known to be incompatible with this Consola release.',
+  unsupported: 'This provider version is outside the supported range for this Consola release.',
+  graceful: 'This provider version has limited compatibility with this Consola release.',
 };
 /** The host's compatibility lookup over Codex's ranges, rated as t3's model manifest rates them. */
 const compatibilityLookup =
   (ranges: Effect.Effect<CodexCompatibilityRanges>) => (_driver: unknown, version: string) =>
     ranges.pipe(
       Effect.map((current): ServerProviderCompatibilityAdvisory => {
-        const stable = version.replace(/^v/, "");
+        const stable = version.replace(/^v/, '');
         const status = /^\d+\.\d+\.\d+$/.test(stable)
           ? (current.find((entry) => satisfiesSemverRange(stable, entry.range))?.status ??
-            "unknown")
-          : "unknown";
+            'unknown')
+          : 'unknown';
         return {
           status,
           message: COMPATIBILITY_MESSAGES[status] ?? null,
@@ -66,7 +68,7 @@ const compatibilityLookup =
         };
       }),
     );
-const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
+const makeHarness = Effect.fn('test.makeCodexInstallation')(function* (
   input: {
     options?: Partial<CodexInstallation.CodexInstallationOptions>;
     /** Codex's compatibility ranges as the host's policy has them now. */
@@ -76,7 +78,7 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
     baseDir?: string;
     local?: { version: string; appServerFails?: boolean; versionFails?: boolean };
     platform?: NodeJS.Platform;
-    spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
+    spawner?: ChildProcessSpawner.ChildProcessSpawner['Service'];
     runtimeRenameFailures?: number;
     /** Served by URL instead of the pinned package. */
     responses?: Readonly<Record<string, () => Response>>;
@@ -86,16 +88,16 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const baseDir =
-    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" }));
+    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: 'consola-codex-install-test-' }));
   const localDirectory = `${baseDir}/local`;
-  const localBinaryPath = `${localDirectory}/codex${input.platform === "win32" ? ".exe" : ""}`;
+  const localBinaryPath = `${localDirectory}/codex${input.platform === 'win32' ? '.exe' : ''}`;
   const probeLog = `${baseDir}/local-probes.txt`;
   // A restarted harness on the same baseDir keeps the existing binary, and with it its fingerprint.
   if (input.local && !(yield* fs.exists(localBinaryPath))) {
     yield* fs.makeDirectory(localDirectory, { recursive: true });
     yield* fs.writeFileString(
       localBinaryPath,
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${probeLog}'\ncase "$1" in\n--version) ${input.local.versionFails ? "exit 1" : `printf '%s\\n' 'codex-cli ${input.local.version}'`};;\napp-server) exit ${input.local.appServerFails ? "1" : "0"};;\nesac\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${probeLog}'\ncase "$1" in\n--version) ${input.local.versionFails ? 'exit 1' : `printf '%s\\n' 'codex-cli ${input.local.version}'`};;\napp-server) exit ${input.local.appServerFails ? '1' : '0'};;\nesac\n`,
       { mode: 0o755 },
     );
   }
@@ -114,9 +116,9 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
               Effect.andThen(
                 Effect.fail(
                   PlatformError.systemError({
-                    _tag: "PermissionDenied",
-                    module: "FileSystem",
-                    method: "rename",
+                    _tag: 'PermissionDenied',
+                    module: 'FileSystem',
+                    method: 'rename',
                     pathOrDescriptor: from,
                   }),
                 ),
@@ -142,11 +144,11 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
         ),
       }),
     ),
-    Effect.provideService(HostProcess.Platform, input.platform ?? "darwin"),
-    Effect.provideService(HostProcess.Architecture, "arm64"),
+    Effect.provideService(HostProcess.Platform, input.platform ?? 'darwin'),
+    Effect.provideService(HostProcess.Architecture, 'arm64'),
     Effect.provideService(HostProcess.Environment, {
-      PATH: input.local ? localDirectory : "",
-      SystemRoot: "C:\\Windows",
+      PATH: input.local ? localDirectory : '',
+      SystemRoot: String.raw`C:\Windows`,
     }),
     Effect.provideService(FileSystem.FileSystem, lockingFs),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -162,7 +164,7 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
               request,
               new Response(null, { status: input.downloadStatus ?? 200 }),
             ),
-            "stream",
+            'stream',
             {
               value: input.body ?? Stream.succeed(archive),
             },
@@ -181,27 +183,27 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
     downloads: () => downloads,
   };
 });
-const terminalState = (installation: CodexInstallation.CodexInstallation["Service"]) =>
+const terminalState = (installation: CodexInstallation.CodexInstallation['Service']) =>
   installation.changes.pipe(
-    Stream.filter((state) => ["succeeded", "failed", "cancelled"].includes(state.phase)),
+    Stream.filter((state) => ['succeeded', 'failed', 'cancelled'].includes(state.phase)),
     Stream.runHead,
     Effect.map(Option.getOrThrow),
   );
 
-it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
-  "reuses installed Codex %s without downloading or taking ownership of it",
+it.effect.each(['0.156.0', '0.156.1', '0.156.2', '0.157.0'])(
+  'reuses installed Codex %s without downloading or taking ownership of it',
   (version) =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ local: { version } });
       expect(yield* h.installation.start).toMatchObject({
-        source: "local",
-        phase: "succeeded",
+        source: 'local',
+        phase: 'succeeded',
         installedVersion: version,
         executablePath: h.localBinaryPath,
         canRemove: false,
       });
       expect(yield* h.installation.resolve()).toMatchObject({
-        source: "local",
+        source: 'local',
         executablePath: h.localBinaryPath,
         managedVersionDirectory: null,
         version,
@@ -209,33 +211,33 @@ it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
       yield* h.installation.acquire().pipe(Effect.scoped);
       expect(h.downloads()).toBe(0);
       expect(yield* h.fs.exists(h.installation.managedDirectory)).toBe(false);
-      expect((yield* h.fs.readFileString(h.probeLog)).trim().split("\n")).toEqual([
-        "--version",
-        "app-server --help",
+      expect((yield* h.fs.readFileString(h.probeLog)).trim().split('\n')).toEqual([
+        '--version',
+        'app-server --help',
       ]);
       yield* h.installation.remove();
       expect(yield* h.fs.exists(h.localBinaryPath)).toBe(true);
-      expect((yield* h.installation.state).source).toBe("local");
+      expect((yield* h.installation.state).source).toBe('local');
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 it.effect.each([
-  { version: "0.128.9" },
-  { version: "0.145.0" },
-  { version: "0.155.1" },
-  { version: "0.155.9" },
-  { version: "0.156.1-alpha.1" },
-  { version: "unknown" },
-  { version: "0.156.1", appServerFails: true },
-  { version: "0.156.1", versionFails: true },
-])("downloads the pinned release when the local CLI is unsupported or broken: %j", (local) =>
+  { version: '0.128.9' },
+  { version: '0.145.0' },
+  { version: '0.155.1' },
+  { version: '0.155.9' },
+  { version: '0.156.1-alpha.1' },
+  { version: 'unknown' },
+  { version: '0.156.1', appServerFails: true },
+  { version: '0.156.1', versionFails: true },
+])('downloads the pinned release when the local CLI is unsupported or broken: %j', (local) =>
   Effect.gen(function* () {
     const h = yield* makeHarness({ local });
     expect((yield* h.installation.state).installedVersion).toBeNull();
     yield* h.installation.start;
     const installed = yield* terminalState(h.installation);
-    expect(installed.phase).toBe("succeeded");
+    expect(installed.phase).toBe('succeeded');
     const executable = yield* h.installation.resolve();
-    expect(executable.source).toBe("managed");
+    expect(executable.source).toBe('managed');
     expect(installed.executablePath).toBe(executable.executablePath);
     expect(h.downloads()).toBe(1);
     expect(yield* h.fs.exists(h.localBinaryPath)).toBe(true);
@@ -245,36 +247,36 @@ it.effect.each([
 /** The local CLI's probes so far, each its arguments. */
 const probes = (h: { fs: FileSystem.FileSystem; probeLog: string }) =>
   h.fs.exists(h.probeLog).pipe(
-    Effect.flatMap((exists) => (exists ? h.fs.readFileString(h.probeLog) : Effect.succeed(""))),
-    Effect.map((log) => log.split("\n").filter((line) => line.length > 0)),
+    Effect.flatMap((exists) => (exists ? h.fs.readFileString(h.probeLog) : Effect.succeed(''))),
+    Effect.map((log) => log.split('\n').filter((line) => line.length > 0)),
   );
 
-it.effect("probes the local CLI as it is built, unless it is built on its first use", () =>
+it.effect('probes the local CLI as it is built, unless it is built on its first use', () =>
   Effect.gen(function* () {
-    const eager = yield* makeHarness({ local: { version: "0.156.1" } });
-    expect(yield* probes(eager)).toEqual(["--version", "app-server --help"]);
+    const eager = yield* makeHarness({ local: { version: '0.156.1' } });
+    expect(yield* probes(eager)).toEqual(['--version', 'app-server --help']);
 
-    const lazy = yield* makeHarness({ local: { version: "0.156.1" }, lazy: true });
+    const lazy = yield* makeHarness({ local: { version: '0.156.1' }, lazy: true });
     // Its folder and a version's compatibility read nothing of the machine.
     expect(lazy.installation.managedDirectory).toBe(`${lazy.baseDir}/tools/codex`);
-    expect((yield* lazy.installation.compatibility("0.156.1"))?.status).toBe("supported");
-    expect((yield* lazy.installation.compatibility("0.150.0"))?.status).toBe("unsupported");
+    expect((yield* lazy.installation.compatibility('0.156.1'))?.status).toBe('supported');
+    expect((yield* lazy.installation.compatibility('0.150.0'))?.status).toBe('unsupported');
     expect(yield* probes(lazy)).toEqual([]);
     // The first ask that needs the machine builds it, once, however many ask at once.
     const [resolved, state] = yield* Effect.all(
       [lazy.installation.resolve(), lazy.installation.state],
-      { concurrency: "unbounded" },
+      { concurrency: 'unbounded' },
     );
-    expect(resolved).toMatchObject({ source: "local", executablePath: lazy.localBinaryPath });
-    expect(state).toMatchObject({ source: "local", phase: "succeeded" });
-    expect(yield* lazy.installation.start).toMatchObject({ phase: "succeeded" });
+    expect(resolved).toMatchObject({ source: 'local', executablePath: lazy.localBinaryPath });
+    expect(state).toMatchObject({ source: 'local', phase: 'succeeded' });
+    expect(yield* lazy.installation.start).toMatchObject({ phase: 'succeeded' });
     yield* lazy.installation.acquire().pipe(Effect.scoped);
-    expect(yield* probes(lazy)).toEqual(["--version", "app-server --help"]);
+    expect(yield* probes(lazy)).toEqual(['--version', 'app-server --help']);
     expect(lazy.downloads()).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("builds once on its first use, even when the caller that started the build goes", () =>
+it.effect('builds once on its first use, even when the caller that started the build goes', () =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const probing = yield* Deferred.make<void>();
@@ -282,7 +284,7 @@ it.effect("builds once on its first use, even when the caller that started the b
     let versionProbes = 0;
     // Holds each `--version` probe until released, so the build is under way as its caller goes.
     const held = ChildProcessSpawner.make((command) =>
-      ChildProcess.isStandardCommand(command) && command.args[0] === "--version"
+      ChildProcess.isStandardCommand(command) && command.args[0] === '--version'
         ? Effect.sync(() => versionProbes++).pipe(
             Effect.andThen(Deferred.succeed(probing, undefined)),
             Effect.andThen(Deferred.await(release)),
@@ -290,130 +292,132 @@ it.effect("builds once on its first use, even when the caller that started the b
           )
         : spawner.spawn(command),
     );
-    const lazy = yield* makeHarness({ local: { version: "0.156.1" }, lazy: true, spawner: held });
+    const lazy = yield* makeHarness({ local: { version: '0.156.1' }, lazy: true, spawner: held });
     const first = yield* Effect.forkChild(lazy.installation.resolve());
     yield* Deferred.await(probing);
     yield* Fiber.interrupt(first);
     yield* Deferred.succeed(release, undefined);
     // The next caller joins the build its first caller left, rather than starting another.
-    expect(yield* lazy.installation.resolve()).toMatchObject({ source: "local" });
+    expect(yield* lazy.installation.resolve()).toMatchObject({ source: 'local' });
     expect(versionProbes).toBe(1);
-    expect(yield* probes(lazy)).toEqual(["--version", "app-server --help"]);
+    expect(yield* probes(lazy)).toEqual(['--version', 'app-server --help']);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-const compileNative = Effect.fn("test.compileNative")(function* (
+const compileNative = Effect.fn('test.compileNative')(function* (
   executablePath: string,
   source: string,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const compiler = yield* spawner.spawn(
-    ChildProcess.make("cc", ["-x", "c", "-", "-o", executablePath], {
+    ChildProcess.make('cc', ['-x', 'c', '-', '-o', executablePath], {
       stdin: Stream.make(new TextEncoder().encode(source)),
-      stdout: "inherit",
-      stderr: "inherit",
+      stdout: 'inherit',
+      stderr: 'inherit',
     }),
   );
   expect(yield* compiler.exitCode).toBe(0);
 }, Effect.scoped);
 
 it.effect.each([
-  { layout: "npm bin symlink", persists: true },
-  { layout: "npm shim", persists: true },
-  { layout: "wrapper script", persists: false },
+  { layout: 'npm bin symlink', persists: true },
+  { layout: 'npm shim', persists: true },
+  { layout: 'wrapper script', persists: false },
 ])(
-  "re-probes a $layout Codex after a restart only when its payload can change",
+  're-probes a $layout Codex after a restart only when its payload can change',
   ({ layout, persists }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-codex-install-test-' });
       const packageDirectory =
-        layout === "npm shim"
+        layout === 'npm shim'
           ? `${baseDir}/local/node_modules/@openai/codex`
           : `${baseDir}/npm/lib/node_modules/@openai/codex`;
       const payload =
-        layout === "wrapper script" ? `${baseDir}/payload` : `${packageDirectory}/bin/codex.js`;
-      const install = Effect.fn("test.installPayload")(function* (version: string) {
+        layout === 'wrapper script' ? `${baseDir}/payload` : `${packageDirectory}/bin/codex.js`;
+      const install = Effect.fn('test.installPayload')(function* (version: string) {
         yield* fs.makeDirectory(`${packageDirectory}/bin`, { recursive: true });
-        if (layout !== "wrapper script")
+        if (layout !== 'wrapper script') {
           yield* fs.writeFileString(
             `${packageDirectory}/package.json`,
-            JSON.stringify({ name: "@openai/codex", version }),
+            JSON.stringify({ name: '@openai/codex', version }),
           );
+        }
         yield* fs.writeFileString(
           payload,
           `#!/bin/sh\nprintf '%s\\n' "$*" >> '${baseDir}/local-probes.txt'\ncase "$1" in --version) printf 'codex-cli ${version}\\n';; esac\n`,
           { mode: 0o755 },
         );
       });
-      yield* install("0.156.1");
+      yield* install('0.156.1');
       yield* fs.makeDirectory(`${baseDir}/local`, { recursive: true });
-      if (layout === "npm bin symlink") yield* fs.symlink(payload, `${baseDir}/local/codex`);
-      else
+      if (layout === 'npm bin symlink') yield* fs.symlink(payload, `${baseDir}/local/codex`);
+      else {
         yield* fs.writeFileString(`${baseDir}/local/codex`, `#!/bin/sh\nexec '${payload}' "$@"\n`, {
           mode: 0o755,
         });
-      const first = yield* makeHarness({ baseDir, local: { version: "0.156.1" } });
-      expect((yield* first.installation.resolve()).source).toBe("local");
-      const restarted = yield* makeHarness({ baseDir, local: { version: "0.156.1" } });
-      expect((yield* restarted.installation.resolve()).source).toBe("local");
-      expect((yield* fs.readFileString(first.probeLog)).trim().split("\n")).toHaveLength(
+      }
+      const first = yield* makeHarness({ baseDir, local: { version: '0.156.1' } });
+      expect((yield* first.installation.resolve()).source).toBe('local');
+      const restarted = yield* makeHarness({ baseDir, local: { version: '0.156.1' } });
+      expect((yield* restarted.installation.resolve()).source).toBe('local');
+      expect((yield* fs.readFileString(first.probeLog)).trim().split('\n')).toHaveLength(
         persists ? 2 : 4,
       );
-      yield* install("0.128.9");
-      const upgraded = yield* makeHarness({ baseDir, local: { version: "0.156.1" } });
+      yield* install('0.128.9');
+      const upgraded = yield* makeHarness({ baseDir, local: { version: '0.156.1' } });
       expect((yield* upgraded.installation.state).installedVersion).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("rechecks compatibility after the local executable is replaced", () =>
+it.effect('rechecks compatibility after the local executable is replaced', () =>
   Effect.gen(function* () {
-    const h = yield* makeHarness({ local: { version: "0.156.1" } });
-    expect((yield* h.installation.resolve()).source).toBe("local");
+    const h = yield* makeHarness({ local: { version: '0.156.1' } });
+    expect((yield* h.installation.resolve()).source).toBe('local');
     yield* h.fs.remove(h.localBinaryPath);
     yield* h.fs.writeFileString(h.localBinaryPath, "#!/bin/sh\nprintf 'codex-cli 0.128.9\\n'\n", {
       mode: 0o755,
     });
     yield* h.installation.start;
-    expect((yield* terminalState(h.installation)).phase).toBe("succeeded");
-    expect((yield* h.installation.resolve()).source).toBe("managed");
+    expect((yield* terminalState(h.installation)).phase).toBe('succeeded');
+    expect((yield* h.installation.resolve()).source).toBe('managed');
     expect(h.downloads()).toBe(1);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("rechecks a cached local executable when the shared manifest policy changes", () =>
+it.effect('rechecks a cached local executable when the shared manifest policy changes', () =>
   Effect.gen(function* () {
     let ranges = BUNDLED_CODEX_RANGES;
     const h = yield* makeHarness({
-      local: { version: "0.156.0" },
+      local: { version: '0.156.0' },
       compatibility: Effect.sync(() => ranges),
     });
-    expect((yield* h.installation.resolve()).source).toBe("local");
+    expect((yield* h.installation.resolve()).source).toBe('local');
     ranges = [
-            { range: ">=0.156.1", status: "supported" },
-            { range: "<0.156.1", status: "broken" },
-          ];
+      { range: '>=0.156.1', status: 'supported' },
+      { range: '<0.156.1', status: 'broken' },
+    ];
     yield* h.installation.start;
-    expect((yield* terminalState(h.installation)).phase).toBe("succeeded");
-    expect((yield* h.installation.resolve()).source).toBe("managed");
+    expect((yield* terminalState(h.installation)).phase).toBe('succeeded');
+    expect((yield* h.installation.resolve()).source).toBe('managed');
     expect(h.downloads()).toBe(1);
-    expect((yield* h.fs.readFileString(h.probeLog)).trim().split("\n")).toEqual([
-      "--version",
-      "app-server --help",
+    expect((yield* h.fs.readFileString(h.probeLog)).trim().split('\n')).toEqual([
+      '--version',
+      'app-server --help',
     ]);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect.each([
-  { kind: "script", name: "volta-shim" },
-  { kind: "native", name: "volta-shim" },
-  { kind: "native", name: "mise" },
-  { kind: "native", name: "aqua-proxy" },
-])("preserves the invoked name of $kind $name launcher symlinks", ({ kind, name }) =>
+  { kind: 'script', name: 'volta-shim' },
+  { kind: 'native', name: 'volta-shim' },
+  { kind: 'native', name: 'mise' },
+  { kind: 'native', name: 'aqua-proxy' },
+])('preserves the invoked name of $kind $name launcher symlinks', ({ kind, name }) =>
   Effect.gen(function* () {
-    const h = yield* makeHarness({ local: { version: "0.156.1" } });
+    const h = yield* makeHarness({ local: { version: '0.156.1' } });
     const launcher = `${h.baseDir}/${name}`;
-    if (kind === "native") {
+    if (kind === 'native') {
       const payload = `${h.baseDir}/codex.js`;
       yield* h.fs.rename(h.localBinaryPath, payload);
       yield* compileNative(
@@ -437,7 +441,7 @@ int main(int argc, char **argv) {
       yield* h.fs.remove(h.localBinaryPath);
     }
     yield* h.fs.symlink(launcher, h.localBinaryPath);
-    expect(yield* h.installation.start).toMatchObject({ source: "local", phase: "succeeded" });
+    expect(yield* h.installation.start).toMatchObject({ source: 'local', phase: 'succeeded' });
     expect((yield* h.installation.resolve()).executablePath).toBe(h.localBinaryPath);
     expect(h.downloads()).toBe(0);
     expect(yield* h.fs.exists(`${h.baseDir}/caches/codex-local-probe.json`)).toBe(false);
@@ -445,26 +449,26 @@ int main(int argc, char **argv) {
 );
 
 it.effect(
-  "installs the complete verified package in tools/codex/version and survives a restart",
+  'installs the complete verified package in tools/codex/version and survives a restart',
   () =>
     Effect.gen(function* () {
       const { installation, fs, baseDir } = yield* makeHarness();
       yield* installation.start;
-      expect((yield* terminalState(installation)).phase).toBe("succeeded");
+      expect((yield* terminalState(installation)).phase).toBe('succeeded');
       const executable = yield* installation.resolve();
       expect(executable.executablePath).toBe(`${baseDir}/tools/codex/0.156.1/bin/codex`);
       expect(
         yield* fs.readFileString(`${executable.managedVersionDirectory}/bin/codex-code-mode-host`),
-      ).toBe("host");
+      ).toBe('host');
       expect(yield* fs.readFileString(`${executable.managedVersionDirectory}/codex-path/rg`)).toBe(
-        "rg",
+        'rg',
       );
       const restarted = yield* makeHarness({ baseDir });
-      expect((yield* restarted.installation.resolve()).version).toBe("0.156.1");
+      expect((yield* restarted.installation.resolve()).version).toBe('0.156.1');
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("requires an update before running an older activated managed installation", () =>
+it.effect('requires an update before running an older activated managed installation', () =>
   Effect.gen(function* () {
     const first = yield* makeHarness();
     yield* first.installation.start;
@@ -472,11 +476,11 @@ it.effect("requires an update before running an older activated managed installa
     const executable = yield* first.installation.resolve();
     const oldDirectory = `${first.installation.managedDirectory}/0.155.1`;
     yield* first.fs.rename(executable.managedVersionDirectory!, oldDirectory);
-    for (const name of ["codex-package.json", ".install-complete.json"]) {
+    for (const name of ['codex-package.json', '.install-complete.json']) {
       const file = `${oldDirectory}/${name}`;
       yield* first.fs.writeFileString(
         file,
-        (yield* first.fs.readFileString(file)).replaceAll("0.156.1", "0.155.1"),
+        (yield* first.fs.readFileString(file)).replaceAll('0.156.1', '0.155.1'),
       );
     }
     yield* first.fs.writeFileString(
@@ -485,16 +489,16 @@ it.effect("requires an update before running an older activated managed installa
     );
     const restarted = yield* makeHarness({ baseDir: first.baseDir });
     expect((yield* Effect.flip(restarted.installation.resolve())).detail).toContain(
-      "outside the supported range",
+      'outside the supported range',
     );
     yield* restarted.installation.start;
-    expect((yield* terminalState(restarted.installation)).phase).toBe("succeeded");
-    expect((yield* restarted.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* terminalState(restarted.installation)).phase).toBe('succeeded');
+    expect((yield* restarted.installation.resolve()).version).toBe('0.156.1');
     expect(restarted.downloads()).toBe(1);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("updates an older supported managed installation to the pinned release on startup", () =>
+it.effect('updates an older supported managed installation to the pinned release on startup', () =>
   Effect.gen(function* () {
     const first = yield* makeHarness();
     yield* first.installation.start;
@@ -502,11 +506,11 @@ it.effect("updates an older supported managed installation to the pinned release
     const executable = yield* first.installation.resolve();
     const oldDirectory = `${first.installation.managedDirectory}/0.156.0`;
     yield* first.fs.rename(executable.managedVersionDirectory!, oldDirectory);
-    for (const name of ["codex-package.json", ".install-complete.json"]) {
+    for (const name of ['codex-package.json', '.install-complete.json']) {
       const file = `${oldDirectory}/${name}`;
       yield* first.fs.writeFileString(
         file,
-        (yield* first.fs.readFileString(file)).replaceAll("0.156.1", "0.156.0"),
+        (yield* first.fs.readFileString(file)).replaceAll('0.156.1', '0.156.0'),
       );
     }
     yield* first.fs.writeFileString(
@@ -515,34 +519,34 @@ it.effect("updates an older supported managed installation to the pinned release
     );
     const restarted = yield* makeHarness({ baseDir: first.baseDir });
     expect((yield* restarted.installation.state).operationId).not.toBeNull();
-    expect((yield* terminalState(restarted.installation)).phase).toBe("succeeded");
-    expect((yield* restarted.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* terminalState(restarted.installation)).phase).toBe('succeeded');
+    expect((yield* restarted.installation.resolve()).version).toBe('0.156.1');
     expect(restarted.downloads()).toBe(1);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("rejects corrupted downloads without publishing a runtime", () =>
+it.effect('rejects corrupted downloads without publishing a runtime', () =>
   Effect.gen(function* () {
     const { installation, fs } = yield* makeHarness({
-      options: { releaseAsset: { ...asset, sha256: "0".repeat(64) } },
+      options: { releaseAsset: { ...asset, sha256: '0'.repeat(64) } },
     });
     yield* installation.start;
     const state = yield* terminalState(installation);
-    expect(state.phase).toBe("failed");
-    expect(state.message).toContain("SHA-256");
+    expect(state.phase).toBe('failed');
+    expect(state.message).toContain('SHA-256');
     expect(yield* fs.exists(`${installation.managedDirectory}/active.json`)).toBe(false);
     expect(yield* fs.exists(`${installation.managedDirectory}/0.156.1`)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect.each(["interrupted body", "HTTP 404"] as const)(
-  "reports a download failure for %s without blaming disk access",
+it.effect.each(['interrupted body', 'HTTP 404'] as const)(
+  'reports a download failure for %s without blaming disk access',
   (failure) =>
     Effect.gen(function* () {
       const request = HttpClientRequest.get(asset.url);
       const response = HttpClientResponse.fromWeb(request, new Response(null));
       const h = yield* makeHarness(
-        failure === "HTTP 404"
+        failure === 'HTTP 404'
           ? { downloadStatus: 404 }
           : {
               body: Stream.concat(
@@ -552,7 +556,7 @@ it.effect.each(["interrupted body", "HTTP 404"] as const)(
                     reason: new HttpClientError.DecodeError({
                       request,
                       response,
-                      cause: new TypeError("terminated"),
+                      cause: new TypeError('terminated'),
                     }),
                   }),
                 ),
@@ -561,11 +565,11 @@ it.effect.each(["interrupted body", "HTTP 404"] as const)(
       );
       yield* h.installation.start;
       expect(yield* terminalState(h.installation)).toMatchObject({
-        phase: "failed",
+        phase: 'failed',
         message:
-          failure === "HTTP 404"
-            ? "The Codex download server returned HTTP 404. Try again later."
-            : "The Codex download was interrupted. Check your internet connection, then retry installation.",
+          failure === 'HTTP 404'
+            ? 'The Codex download server returned HTTP 404. Try again later.'
+            : 'The Codex download was interrupted. Check your internet connection, then retry installation.',
       });
       expect(h.downloads()).toBe(1);
       expect(yield* h.fs.readDirectory(h.installation.managedDirectory)).toEqual([]);
@@ -573,44 +577,46 @@ it.effect.each(["interrupted body", "HTTP 404"] as const)(
 );
 
 it.effect(
-  "preserves the filesystem failure message when installation cannot create its directory",
+  'preserves the filesystem failure message when installation cannot create its directory',
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-install-test-" });
+      const directory = yield* fs.makeTempDirectoryScoped({
+        prefix: 'consola-codex-install-test-',
+      });
       const baseDir = `${directory}/not-a-directory`;
-      yield* fs.writeFileString(baseDir, "existing file");
+      yield* fs.writeFileString(baseDir, 'existing file');
       const h = yield* makeHarness({ baseDir });
       yield* h.installation.start;
       expect(yield* terminalState(h.installation)).toMatchObject({
-        phase: "failed",
-        message: "Could not install Codex. Check disk space and directory access, then try again.",
+        phase: 'failed',
+        message: 'Could not install Codex. Check disk space and directory access, then try again.',
       });
       expect(h.downloads()).toBe(0);
-      expect(yield* fs.readFileString(baseDir)).toBe("existing file");
+      expect(yield* fs.readFileString(baseDir)).toBe('existing file');
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect.each(["cached update", "reverify"] as const)(
-  "reports a verification timeout during %s and preserves the managed runtime",
+it.effect.each(['cached update', 'reverify'] as const)(
+  'reports a verification timeout during %s and preserves the managed runtime',
   (operation) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-codex-verify-test-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-codex-verify-test-' });
       const managed = `${baseDir}/tools/codex`;
-      const installedVersion = operation === "cached update" ? "0.156.0" : asset.version;
-      const target = "aarch64-pc-windows-msvc";
-      const checksum = "a".repeat(64);
+      const installedVersion = operation === 'cached update' ? '0.156.0' : asset.version;
+      const target = 'aarch64-pc-windows-msvc';
+      const checksum = 'a'.repeat(64);
       for (const version of new Set([installedVersion, asset.version])) {
         const directory = `${managed}/${version}`;
         yield* fs.makeDirectory(`${directory}/bin`, { recursive: true });
         yield* fs.makeDirectory(`${directory}/codex-path`, { recursive: true });
-        for (const name of ["bin/codex.exe", "bin/codex-code-mode-host.exe", "codex-path/rg.exe"]) {
-          yield* fs.writeFileString(`${directory}/${name}`, "fixture executable");
+        for (const name of ['bin/codex.exe', 'bin/codex-code-mode-host.exe', 'codex-path/rg.exe']) {
+          yield* fs.writeFileString(`${directory}/${name}`, 'fixture executable');
         }
         yield* fs.writeFileString(
           `${directory}/codex-package.json`,
-          JSON.stringify({ layoutVersion: 1, version, target, entrypoint: "bin/codex.exe" }),
+          JSON.stringify({ layoutVersion: 1, version, target, entrypoint: 'bin/codex.exe' }),
         );
         yield* fs.writeFileString(
           `${directory}/.install-complete.json`,
@@ -622,18 +628,18 @@ it.effect.each(["cached update", "reverify"] as const)(
       const entered = yield* Deferred.make<void>();
       const h = yield* makeHarness({
         baseDir,
-        platform: "win32",
-        compatibility: Effect.succeed([{ range: ">=0.156.0", status: "supported" }]),
+        platform: 'win32',
+        compatibility: Effect.succeed([{ range: '>=0.156.0', status: 'supported' }]),
         options: {
-          releaseAsset: operation === "reverify" ? null : { ...asset, target, sha256: checksum },
+          releaseAsset: operation === 'reverify' ? null : { ...asset, target, sha256: checksum },
           validate: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
         },
       });
       yield* h.installation.start;
       yield* Deferred.await(entered);
-      yield* TestClock.adjust("90 seconds");
+      yield* TestClock.adjust('90 seconds');
       expect(yield* terminalState(h.installation)).toMatchObject({
-        phase: "failed",
+        phase: 'failed',
         installedVersion,
         message:
           "Codex runtime verification timed out after 90 seconds. Check this environment's server logs for startup errors, then retry installation.",
@@ -644,7 +650,7 @@ it.effect.each(["cached update", "reverify"] as const)(
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("reports a download timeout and cleans the staging directory", () =>
+it.effect('reports a download timeout and cleans the staging directory', () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
     const stall = Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
@@ -653,17 +659,17 @@ it.effect("reports a download timeout and cleans the staging directory", () =>
     });
     yield* h.installation.start;
     yield* Deferred.await(started);
-    yield* TestClock.adjust("45 minutes");
+    yield* TestClock.adjust('45 minutes');
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "failed",
-      message: "The Codex download timed out. Retry installation.",
+      phase: 'failed',
+      message: 'The Codex download timed out. Retry installation.',
     });
     expect(h.downloads()).toBe(1);
     expect(yield* h.fs.readDirectory(h.installation.managedDirectory)).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("cancels an in-flight download and cleans the staging directory", () =>
+it.effect('cancels an in-flight download and cleans the staging directory', () =>
   Effect.gen(function* () {
     const downloading = yield* Deferred.make<void>();
     const body = Stream.fromEffect(
@@ -672,24 +678,24 @@ it.effect("cancels an in-flight download and cleans the staging directory", () =
     const { installation, fs } = yield* makeHarness({ body });
     const started = yield* installation.start;
     yield* Deferred.await(downloading);
-    expect((yield* installation.cancel(started.operationId!)).phase).toBe("cancelled");
+    expect((yield* installation.cancel(started.operationId!)).phase).toBe('cancelled');
     expect(
       (yield* fs.readDirectory(installation.managedDirectory)).filter((name) =>
-        name.startsWith(".install-"),
+        name.startsWith('.install-'),
       ),
     ).toEqual([]);
     expect(yield* fs.exists(`${installation.managedDirectory}/active.json`)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("protects active process leases and removes the runtime after release", () =>
+it.effect('protects active process leases and removes the runtime after release', () =>
   Effect.gen(function* () {
     const { installation, fs } = yield* makeHarness();
     yield* installation.start;
     yield* terminalState(installation);
     const leaseScope = yield* Scope.make();
     yield* installation.acquire().pipe(Effect.provideService(Scope.Scope, leaseScope));
-    expect((yield* Effect.flip(installation.remove())).detail).toContain("Stop Codex sessions");
+    expect((yield* Effect.flip(installation.remove())).detail).toContain('Stop Codex sessions');
     yield* Scope.close(leaseScope, Exit.void);
     yield* installation.remove();
     expect(yield* fs.exists(installation.managedDirectory)).toBe(false);
@@ -698,36 +704,36 @@ it.effect("protects active process leases and removes the runtime after release"
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("keeps an activated runtime when a later update fails verification", () =>
+it.effect('keeps an activated runtime when a later update fails verification', () =>
   Effect.gen(function* () {
     const first = yield* makeHarness();
     yield* first.installation.start;
     yield* terminalState(first.installation);
     const update = yield* makeHarness({
       baseDir: first.baseDir,
-      options: { releaseAsset: { ...asset, version: "0.156.2", sha256: "0".repeat(64) } },
+      options: { releaseAsset: { ...asset, version: '0.156.2', sha256: '0'.repeat(64) } },
     });
     expect((yield* update.installation.state).executablePath).toBe(
       (yield* first.installation.resolve()).executablePath,
     );
     yield* update.installation.start;
-    expect((yield* terminalState(update.installation)).phase).toBe("failed");
-    expect((yield* update.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* terminalState(update.installation)).phase).toBe('failed');
+    expect((yield* update.installation.resolve()).version).toBe('0.156.1');
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-const upstreamVersion = "0.163.0";
+const upstreamVersion = '0.163.0';
 const upstreamArchive = Buffer.from(
-  "H4sIAAAAAAACA+3WzY7CIBQF4D5Kw1oqtNQmPoh7rKStP9BQdMaYefcBE43T9RQ1nm8B7Q1Jk94cYN3peW026juZDvOqsrzO3nj2yofnUK9KwZKUJREcByet/2TymabuPby29S3/NIz0EIbWDC5u/sXf/PO8EAL5j+G/ew1vuP/TXrp2bpunnf/5KP+syCvkP4bJmg5vlf96JxuVbQej4+efi2qUf17g/h/Hhezl2RzdStmhM5osUz5Lyen+RljGF0XGiK/6H9UoF4pS2rpdCCr7fq/oRtqvTocVSjt77k2nr6vud0vyg6ABAAAAAAAAAAAAAABE8gvVbjvaACgAAA==",
-  "base64",
+  'H4sIAAAAAAACA+3WzY7CIBQF4D5Kw1oqtNQmPoh7rKStP9BQdMaYefcBE43T9RQ1nm8B7Q1Jk94cYN3peW026juZDvOqsrzO3nj2yofnUK9KwZKUJREcByet/2TymabuPby29S3/NIz0EIbWDC5u/sXf/PO8EAL5j+G/ew1vuP/TXrp2bpunnf/5KP+syCvkP4bJmg5vlf96JxuVbQej4+efi2qUf17g/h/Hhezl2RzdStmhM5osUz5Lyen+RljGF0XGiK/6H9UoF4pS2rpdCCr7fq/oRtqvTocVSjt77k2nr6vud0vyg6ABAAAAAAAAAAAAAABE8gvVbjvaACgAAA==',
+  'base64',
 );
 const upstreamReleaseUrl = `https://github.com/openai/codex/releases/download/rust-v${upstreamVersion}`;
 const upstreamResponses = (checksum: string) => ({
-  "https://registry.npmjs.org/@openai/codex/latest": () =>
+  'https://registry.npmjs.org/@openai/codex/latest': () =>
     Response.json({ version: upstreamVersion }),
   [`${upstreamReleaseUrl}/codex-package_SHA256SUMS`]: () =>
     new Response(
-      `${"0".repeat(64)}  codex-package-x86_64-apple-darwin.tar.gz\n${checksum}  codex-package-aarch64-apple-darwin.tar.gz\n`,
+      `${'0'.repeat(64)}  codex-package-x86_64-apple-darwin.tar.gz\n${checksum}  codex-package-aarch64-apple-darwin.tar.gz\n`,
     ),
   [`${upstreamReleaseUrl}/codex-package-aarch64-apple-darwin.tar.gz`]: () =>
     new Response(upstreamArchive),
@@ -742,11 +748,11 @@ it.effect("updates a managed install to OpenAI's newest release and never downgr
     const h = yield* makeHarness({ responses: upstreamResponses(checksum) });
     yield* h.installation.checkForUpdate;
     // A fresh install still gets the pinned release.
-    expect((yield* h.installation.state).version).toBe("0.156.1");
+    expect((yield* h.installation.state).version).toBe('0.156.1');
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "succeeded",
-      installedVersion: "0.156.1",
+      phase: 'succeeded',
+      installedVersion: '0.156.1',
       version: upstreamVersion,
     });
 
@@ -754,7 +760,7 @@ it.effect("updates a managed install to OpenAI's newest release and never downgr
     const previous = yield* h.installation.acquire().pipe(Scope.provide(sessionScope));
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "succeeded",
+      phase: 'succeeded',
       installedVersion: upstreamVersion,
       version: upstreamVersion,
     });
@@ -772,30 +778,30 @@ it.effect("updates a managed install to OpenAI's newest release and never downgr
     });
     yield* restarted.installation.start;
     expect(yield* terminalState(restarted.installation)).toMatchObject({
-      phase: "succeeded",
+      phase: 'succeeded',
       installedVersion: upstreamVersion,
     });
     expect(restarted.downloads()).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("keeps the managed install when an update fails its published checksum", () =>
+it.effect('keeps the managed install when an update fails its published checksum', () =>
   Effect.gen(function* () {
-    const h = yield* makeHarness({ responses: upstreamResponses("f".repeat(64)) });
+    const h = yield* makeHarness({ responses: upstreamResponses('f'.repeat(64)) });
     yield* h.installation.start;
     yield* terminalState(h.installation);
     yield* h.installation.checkForUpdate;
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "failed",
-      installedVersion: "0.156.1",
-      message: expect.stringContaining("SHA-256"),
+      phase: 'failed',
+      installedVersion: '0.156.1',
+      message: expect.stringContaining('SHA-256'),
     });
-    expect((yield* h.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* h.installation.resolve()).version).toBe('0.156.1');
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("does not install a cached update the manifest has since withdrawn", () =>
+it.effect('does not install a cached update the manifest has since withdrawn', () =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest;
     const checksum = Hex.encode(
@@ -811,22 +817,22 @@ it.effect("does not install a cached update the manifest has since withdrawn", (
     yield* h.installation.checkForUpdate;
     expect((yield* h.installation.state).version).toBe(upstreamVersion);
     ranges = [
-            { range: ">=0.160.0", status: "unsupported" },
-            { range: ">=0.156.0 <0.160.0", status: "supported" },
-          ];
+      { range: '>=0.160.0', status: 'unsupported' },
+      { range: '>=0.156.0 <0.160.0', status: 'supported' },
+    ];
     const downloads = h.downloads();
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "succeeded",
-      installedVersion: "0.156.1",
-      version: "0.156.1",
+      phase: 'succeeded',
+      installedVersion: '0.156.1',
+      version: '0.156.1',
     });
     expect(h.downloads()).toBe(downloads);
-    expect((yield* h.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* h.installation.resolve()).version).toBe('0.156.1');
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("returns a managed install the manifest withdraws to the pinned release", () =>
+it.effect('returns a managed install the manifest withdraws to the pinned release', () =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest;
     const checksum = Hex.encode(
@@ -846,26 +852,26 @@ it.effect("returns a managed install the manifest withdraws to the pinned releas
     });
 
     ranges = [
-            { range: ">=0.160.0", status: "unsupported" },
-            { range: ">=0.156.0 <0.160.0", status: "supported" },
-          ];
+      { range: '>=0.160.0', status: 'unsupported' },
+      { range: '>=0.156.0 <0.160.0', status: 'supported' },
+    ];
     yield* h.installation.checkForUpdate;
     expect(yield* h.installation.state).toMatchObject({
       installedVersion: upstreamVersion,
-      version: "0.156.1",
+      version: '0.156.1',
     });
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
-      phase: "succeeded",
-      installedVersion: "0.156.1",
-      version: "0.156.1",
+      phase: 'succeeded',
+      installedVersion: '0.156.1',
+      version: '0.156.1',
     });
-    expect((yield* h.installation.resolve()).version).toBe("0.156.1");
+    expect((yield* h.installation.resolve()).version).toBe('0.156.1');
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect.each(["update", "reinstall"] as const)(
-  "rejects withdrawal during $0 validation",
+it.effect.each(['update', 'reinstall'] as const)(
+  'rejects withdrawal during $0 validation',
   (operation) =>
     Effect.gen(function* () {
       const digest = yield* Digest.Digest;
@@ -873,35 +879,36 @@ it.effect.each(["update", "reinstall"] as const)(
         yield* digest.digest(Digest.sha256, upstreamArchive).pipe(Effect.orDie),
       );
       let ranges = BUNDLED_CODEX_RANGES;
-      let withdraw = operation === "update";
+      let withdraw = operation === 'update';
       const h = yield* makeHarness({
         responses: upstreamResponses(checksum),
         compatibility: Effect.sync(() => ranges),
         options: {
           validate: (_executable, version) =>
             Effect.sync(() => {
-              if (withdraw && version === upstreamVersion)
+              if (withdraw && version === upstreamVersion) {
                 ranges = [
-                        { range: ">=0.160.0", status: "unsupported" },
-                        { range: ">=0.156.0 <0.160.0", status: "supported" },
-                      ];
+                  { range: '>=0.160.0', status: 'unsupported' },
+                  { range: '>=0.156.0 <0.160.0', status: 'supported' },
+                ];
+              }
             }),
         },
       });
       yield* h.installation.start;
       yield* terminalState(h.installation);
       yield* h.installation.checkForUpdate;
-      if (operation === "reinstall") {
+      if (operation === 'reinstall') {
         yield* h.installation.start;
-        expect((yield* terminalState(h.installation)).phase).toBe("succeeded");
+        expect((yield* terminalState(h.installation)).phase).toBe('succeeded');
         withdraw = true;
       }
       yield* h.installation.start;
-      expect((yield* terminalState(h.installation)).phase).toBe("failed");
-      if (operation === "update") {
-        expect((yield* h.installation.resolve()).version).toBe("0.156.1");
+      expect((yield* terminalState(h.installation)).phase).toBe('failed');
+      if (operation === 'update') {
+        expect((yield* h.installation.resolve()).version).toBe('0.156.1');
       } else {
-        expect((yield* h.installation.state).version).toBe("0.156.1");
+        expect((yield* h.installation.state).version).toBe('0.156.1');
         yield* Effect.flip(h.installation.resolve());
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

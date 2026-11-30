@@ -1,19 +1,19 @@
-import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as PlatformError from "effect/PlatformError";
-import { ChildProcessSpawner } from "effect/process";
+import { assert, describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as PlatformError from 'effect/PlatformError';
+import { ChildProcessSpawner } from 'effect/process';
 
-import * as AcpError from "../errors.ts";
-import { makeTerminationError } from "./stdio.ts";
+import * as AcpError from '../errors.ts';
+import { makeTerminationError } from './stdio.ts';
 
-describe("ACP child process termination", () => {
-  it.effect("retains the process identifier and exact exit-status cause", () =>
+describe('ACP child process termination', () => {
+  it.effect('retains the process identifier and exact exit-status cause', () =>
     Effect.gen(function* () {
-      const rootCause = new Error("private process diagnostics");
+      const rootCause = new Error('private process diagnostics');
       const cause = PlatformError.systemError({
-        _tag: "Unknown",
-        module: "ChildProcess",
-        method: "exitCode",
+        _tag: 'Unknown',
+        module: 'ChildProcess',
+        method: 'exitCode',
         cause: rootCause,
       });
       const error = yield* makeTerminationError({
@@ -24,7 +24,7 @@ describe("ACP child process termination", () => {
       assert.instanceOf(error, AcpError.AcpTransportError);
       assert.equal(error.pid, 42);
       assert.strictEqual(error.cause, cause);
-      assert.equal(error.message, "ACP transport operation read-process-exit-status failed.");
+      assert.equal(error.message, 'ACP transport operation read-process-exit-status failed.');
       assert.notInclude(error.message, rootCause.message);
     }),
   );

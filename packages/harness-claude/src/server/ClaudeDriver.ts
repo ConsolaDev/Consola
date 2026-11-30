@@ -1,78 +1,73 @@
-import { ClaudeSettings, type ServerProvider } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import * as Cache from "effect/Cache";
-import type * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
-import { makeUnavailableUsageLimits } from "@consola/harness-core/server/usageLimits";
+import { ClaudeSettings } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import * as Cache from 'effect/Cache';
+import type * as Cause from 'effect/Cause';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import { HttpClient } from 'effect/http';
+import { ChildProcessSpawner } from 'effect/process';
+import { makeUnavailableUsageLimits } from '@consola/harness-core/server/usageLimits';
 
-import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import {
-  createClaudeAdapterV2,
-  resolveClaudeModeAvailability,
-  type ClaudeAdapterV2DriverEnv,
-} from "./ClaudeAdapterV2.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import { claudeUsageReader } from "./claudeUsage.ts";
-import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "./claudeUsageLimits.ts";
-import * as ClaudeResetCredits from "./claudeResetCredits.ts";
-import * as ResetCreditCoordinator from "@consola/harness-core/server/resetCreditCoordinator";
+import { makeClaudeTextGeneration } from './ClaudeTextGeneration.ts';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { createClaudeAdapterV2, resolveClaudeModeAvailability } from './ClaudeAdapterV2.ts';
+import type { ClaudeAdapterV2DriverEnv } from './ClaudeAdapterV2.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { claudeUsageReader } from './claudeUsage.ts';
+import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from './claudeUsageLimits.ts';
+import * as ClaudeResetCredits from './claudeResetCredits.ts';
+import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import {
   checkClaudeProviderStatus,
   makePendingClaudeProvider,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
-  type ClaudeCapabilitiesProbe,
-} from "./ClaudeProvider.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
+} from './ClaudeProvider.ts';
+import type { ClaudeCapabilitiesProbe } from './ClaudeProvider.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
 import {
   resolveClaudeModelCatalog,
   scopeClaudeUpgradeMessageToChannel,
-} from "./ClaudeModelCatalog.ts";
+} from './ClaudeModelCatalog.ts';
 import {
   makeClaudeCodeModelRoutes,
   resolveClaudeModelSettingsKey,
-} from "./ClaudeCodeModelRoutes.ts";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { enrichProviderSnapshotWithVersionAdvisory } from "@consola/harness-core/server/maintenanceResolver";
+} from './ClaudeCodeModelRoutes.ts';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { enrichProviderSnapshotWithVersionAdvisory } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
+} from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import {
   claudeResolvedSettingSources,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
-} from "./ClaudeHome.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+} from './ClaudeHome.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { makeClaudeMaintenanceResolution } from './ClaudeMaintenance.ts';
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
-const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
+const DRIVER_KIND = ProviderDriverKind.make('claudeAgent');
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
@@ -97,13 +92,13 @@ export type ClaudeDriverEnv =
 export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Claude",
+    displayName: 'Claude',
     supportsMultipleInstances: true,
   },
   configSchema: ClaudeSettings,
   defaultConfig: (): ClaudeSettings => decodeClaudeSettings({}),
   usage: claudeUsageReader,
-  create: Effect.fn("ClaudeDriver.create")(function* ({
+  create: Effect.fn('ClaudeDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -144,7 +139,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const resolveMaintenance = yield* makeClaudeMaintenanceResolution({
       binaryPath: effectiveConfig.binaryPath,
       env: processEnv,
-      npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
+      npmCacheDir: path.join(host.paths.providerStatusCacheDir, 'npm'),
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -209,7 +204,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Claude orchestration adapter.",
+            detail: 'Failed to build Claude orchestration adapter.',
             cause,
           }),
       ),
@@ -237,7 +232,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.flatMap((capabilities) =>
             readOrganizationId.pipe(
               Effect.map((workspaceId) => ({
-                _tag: "fresh" as const,
+                _tag: 'fresh' as const,
                 capabilities:
                   workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
               })),
@@ -258,7 +253,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                       Effect.flatMap((workspaceId) =>
                         workspaceId === capabilities.workspaceId
                           ? Effect.succeed({
-                              _tag: "fallback" as const,
+                              _tag: 'fallback' as const,
                               capabilities: withoutUsage(capabilities),
                             })
                           : Effect.fail(error),
@@ -275,7 +270,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         timeToLive: (exit) =>
           // Only fresh usage earns the TTL; failures, fallbacks and usage-less probes retry.
           Exit.isSuccess(exit) &&
-          exit.value._tag === "fresh" &&
+          exit.value._tag === 'fresh' &&
           exit.value.capabilities.usage !== undefined
             ? CAPABILITIES_PROBE_TTL
             : Duration.zero,
@@ -320,7 +315,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             ),
           ),
           Effect.tap((provider) =>
-            provider.auth.status === "unauthenticated"
+            provider.auth.status === 'unauthenticated'
               ? Cache.invalidateAll(capabilitiesProbeCache)
               : Effect.void,
           ),
@@ -344,10 +339,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         effectiveConfig,
         processEnv,
         stateDir,
-        "usageOnly",
+        'usageOnly',
       ).pipe(Effect.result);
-      if (probed._tag === "Failure") {
-        return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+      if (probed._tag === 'Failure') {
+        return makeUnavailableUsageLimits({ checkedAt, reason: 'probeFailed' });
       }
       const capabilities = probed.success;
       const usesSavedOAuth =
@@ -375,7 +370,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       }
       if (!capabilities.usage) {
         return {
-          usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
+          usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: 'probeFailed' }),
           ...(auth ? { auth } : {}),
         };
       }
@@ -446,8 +441,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
     // limit is an answer), then a re-probe.
-    const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = Effect.fn(
-      "ClaudeDriver.consumeResetCredit",
+    const consumeResetCredit: NonNullable<ProviderInstance['consumeResetCredit']> = Effect.fn(
+      'ClaudeDriver.consumeResetCredit',
     )(
       function* (creditId) {
         const current = yield* snapshot.getSnapshot;
@@ -458,7 +453,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             : credits?.options?.some((option) => option.creditId === creditId)
               ? creditId
               : undefined;
-        if (!grantId || !current.version) return "noCredit" as const;
+        if (!grantId || !current.version) return 'noCredit' as const;
         const version = current.version;
         return yield* resetCreditCoordinator.redeem(
           configDir,
@@ -482,9 +477,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             driver: DRIVER_KIND,
             instanceId,
             detail:
-              cause._tag === "ClaudeResetCreditError"
+              cause._tag === 'ClaudeResetCreditError'
                 ? cause.message
-                : "Claude could not redeem the reset.",
+                : 'Claude could not redeem the reset.',
             cause,
           }),
       ),
@@ -503,7 +498,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 driver: DRIVER_KIND,
                 instanceId,
                 detail:
-                  "The reset was applied, but Claude could not confirm the new limits. Refresh to check.",
+                  'The reset was applied, but Claude could not confirm the new limits. Refresh to check.',
               }),
           ),
         ),
@@ -536,7 +531,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.map((availability) =>
             availability.autoDisabledBy === undefined
               ? []
-              : [{ mode: "auto" as const, reason: availability.autoDisabledBy }],
+              : [{ mode: 'auto' as const, reason: availability.autoDisabledBy }],
           ),
           Effect.orElseSucceed(() => []),
           Effect.provideService(HostProcess.HomeDirectory, homeDirectory),

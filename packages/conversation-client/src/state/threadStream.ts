@@ -2,14 +2,14 @@ import type {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-} from "@consola/conversation";
-import { boundedSnapshotProjection } from "@consola/conversation/orchestrationV2BoundedSnapshot";
+} from '@consola/conversation';
+import { boundedSnapshotProjection } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 
-import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from './orchestrationV2Projection.ts';
 import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
-} from "./threadHistoryMerge.ts";
+} from './threadHistoryMerge.ts';
 
 /**
  * A thread built from its stream alone, for a view with no environment connection of its own to
@@ -41,7 +41,7 @@ export function applyThreadStreamItem(
   state: ThreadStreamState,
   item: OrchestrationV2ThreadStreamItem,
 ): ThreadStreamState {
-  if (item.kind === "snapshot") {
+  if (item.kind === 'snapshot') {
     return {
       projection: boundedSnapshotProjection(item),
       sequence: item.snapshotSequence,
@@ -52,15 +52,15 @@ export function applyThreadStreamItem(
       historyCursor: item.hasMoreHistory === true ? (item.historyCursor ?? null) : null,
     };
   }
-  if (item.kind === "synchronized" || item.sequence <= state.sequence) return state;
-  if (item.kind === "unknown-event") return { ...state, sequence: item.sequence };
+  if (item.kind === 'synchronized' || item.sequence <= state.sequence) return state;
+  if (item.kind === 'unknown-event') return { ...state, sequence: item.sequence };
   const projection =
     applyOrchestrationV2ProjectionEvent(
       state.projection,
       item.event,
       state.partial === null ? undefined : { partialTimeline: true, ...state.partial },
     ) ?? state.projection;
-  const turnItem = item.event.type === "turn-item.updated" ? item.event.payload : null;
+  const turnItem = item.event.type === 'turn-item.updated' ? item.event.payload : null;
   const watermark = state.partial?.latestLocalTurnOrdinal ?? null;
   return {
     ...state,
@@ -89,7 +89,7 @@ export function applyThreadHistoryPage(
 /** Adds older timeline rows and their subagent records, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
-  history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
+  history: Pick<OrchestrationV2ThreadHistoryPage, 'items' | 'subagents'>,
   nextCursor: string | null,
 ): ThreadStreamState {
   if (state.projection === null) return state;

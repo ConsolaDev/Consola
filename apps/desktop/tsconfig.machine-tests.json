@@ -2,7 +2,9 @@
   // The machine host's tests in main (`src/main/machineHost/`): they check main's side against
   // the host's and the conversation packages' own TypeScript source (the open request's reader,
   // the frame cap, a conversation run through `conversation-client`), which main's CommonJS
-  // resolution (`tsconfig.main.json`) cannot read. Never emitted: Vitest runs them.
+  // resolution (`tsconfig.main.json`) cannot read. Never emitted: Vitest runs them. Main's
+  // conversation follower (`machineHost/follower/`) is checked here too: esbuild bundles it
+  // (`scripts/bundle-follower.mjs`), and main loads the bundle at run time.
   "extends": "./tsconfig.main.json",
   "compilerOptions": {
     "module": "ESNext",
@@ -13,6 +15,6 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/main/machineHost/*.test.ts"],
+  "include": ["src/main/machineHost/*.test.ts", "src/main/machineHost/follower/**/*.ts"],
   "exclude": ["node_modules"]
 }

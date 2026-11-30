@@ -1,43 +1,44 @@
-import type { ChatAttachment } from "@consola/conversation";
-import { assistantCitationsToPlainText } from "../shared/assistantCitations.ts";
-import { quoteAttachmentName } from "./attachmentPrompt.ts";
-import { isAttachmentOnlyBootstrapPrompt } from "../shared/composerContextReferences.ts";
+import type { ChatAttachment } from '@consola/conversation';
+import { assistantCitationsToPlainText } from '../shared/assistantCitations.ts';
+import { quoteAttachmentName } from './attachmentPrompt.ts';
+import { isAttachmentOnlyBootstrapPrompt } from '../shared/composerContextReferences.ts';
 
 export type ThreadTitleMessage = {
-  readonly role: "user" | "assistant" | "system" | "reasoning";
+  readonly role: 'user' | 'assistant' | 'system' | 'reasoning';
   readonly text: string;
-  readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments?: readonly ChatAttachment[] | undefined;
 };
 
-const MAX_CONTEXT = 8_000;
-const MAX_MESSAGE = 2_000;
-const OMITTED = "[Earlier content truncated]\n\n";
-const TRUNCATED = "\n[Content truncated]\n";
+const MAX_CONTEXT = 8000;
+const MAX_MESSAGE = 2000;
+const OMITTED = '[Earlier content truncated]\n\n';
+const TRUNCATED = '\n[Content truncated]\n';
 
 export function limitTitleMessage(text: string, budget: number): string {
   if (text.length <= budget) return text;
-  if (budget <= TRUNCATED.length) return "";
+  if (budget <= TRUNCATED.length) return '';
   const available = budget - TRUNCATED.length;
   let head = Math.ceil(available / 2);
   let tail = available - head;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = text.charCodeAt(head - 1);
-  if (last >= 0xd800 && last <= 0xdbff) head -= 1;
+  if (last >= 0xd8_00 && last <= 0xdb_ff) head -= 1;
   const first = text.charCodeAt(text.length - tail);
-  if (tail > 0 && first >= 0xdc00 && first <= 0xdfff) tail -= 1;
-  return `${text.slice(0, head)}${TRUNCATED}${tail > 0 ? text.slice(-tail) : ""}`;
+  if (tail > 0 && first >= 0xdc_00 && first <= 0xdf_ff) tail -= 1;
+  return `${text.slice(0, head)}${TRUNCATED}${tail > 0 ? text.slice(-tail) : ''}`;
 }
 
-export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMessage>) {
+export function formatThreadTitleContext(messages: readonly ThreadTitleMessage[]) {
   const sections = messages.flatMap((source, index) => {
-    const message = isAttachmentOnlyBootstrapPrompt(source.text) ? { ...source, text: "" } : source;
+    const message = isAttachmentOnlyBootstrapPrompt(source.text) ? { ...source, text: '' } : source;
     // Thinking traces dwarf answers without identifying the thread subject.
     if (
-      message.role === "system" ||
-      message.role === "reasoning" ||
+      message.role === 'system' ||
+      message.role === 'reasoning' ||
       (!message.text.trim() && !message.attachments?.length)
-    )
+    ) {
       return [];
+    }
     return [{ index, message, prefix: `${message.role.toUpperCase()}:\n` }];
   });
   const formatted = new Map<number, string>();
@@ -48,10 +49,10 @@ export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMess
     // Each name quoted, so a name can close neither the list nor its line (`quoteAttachmentName`).
     const names = section.message.attachments
       ?.map((attachment) => quoteAttachmentName(attachment.name))
-      .join(", ");
+      .join(', ');
     const contents = [text, ...(names ? [`[Attachments: ${names}]`] : [])]
       .filter(Boolean)
-      .join("\n");
+      .join('\n');
     formatted.set(section.index, contents);
     return contents;
   };
@@ -68,17 +69,17 @@ export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMess
     remaining -= text.length + 2;
   };
 
-  const firstUser = sections.find((section) => section.message.role === "user");
+  const firstUser = sections.find((section) => section.message.role === 'user');
   if (firstUser) add(firstUser, MAX_MESSAGE);
   for (const section of sections.toReversed()) {
-    if (section.message.role === "user") {
-      add(section, Math.min(MAX_MESSAGE, remaining - 2_000));
+    if (section.message.role === 'user') {
+      add(section, Math.min(MAX_MESSAGE, remaining - 2000));
     }
   }
   for (const section of sections.toReversed()) {
-    if (section.message.role === "assistant") add(section, MAX_MESSAGE);
+    if (section.message.role === 'assistant') add(section, MAX_MESSAGE);
   }
-  for (const role of ["user", "assistant"] as const) {
+  for (const role of ['user', 'assistant'] as const) {
     for (const section of sections.toReversed()) {
       const previous = selected.get(section.index);
       if (section.message.role !== role || previous === undefined) continue;
@@ -102,7 +103,7 @@ export function formatThreadTitleContext(messages: ReadonlyArray<ThreadTitleMess
     (attachment) => attachment.id !== firstAttachment?.id,
   );
   return {
-    message: `${truncated || retained.length < sections.length ? OMITTED : ""}${retained.map((section) => selected.get(section.index)).join("\n\n")}`,
+    message: `${truncated || retained.length < sections.length ? OMITTED : ''}${retained.map((section) => selected.get(section.index)).join('\n\n')}`,
     attachments: [
       ...(firstAttachment ? [firstAttachment] : []),
       ...recentAttachments.slice(firstAttachment ? -3 : -4),

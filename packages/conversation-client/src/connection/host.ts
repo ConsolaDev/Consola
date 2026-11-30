@@ -16,37 +16,42 @@
  * from `HttpClient.HttpClient`, both the app's to provide (a page's `WebSocket` and `fetch`), so
  * the driver itself reaches no network.
  */
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
-import * as Result from "effect/Result";
-import * as HttpClient from "effect/http/HttpClient";
-import * as Socket from "effect/socket/Socket";
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@consola/conversation/socketFrameParts";
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import type * as Redacted from 'effect/Redacted';
+import * as Result from 'effect/Result';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as Socket from 'effect/socket/Socket';
+import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 
 import {
   fetchRemoteEnvironmentDescriptor,
   resolveRemoteWebSocketConnectionUrl,
   rpcSocketUrl,
-} from "../authorization/remote.ts";
-import { readHostAddress } from "./address.ts";
-import { appendOrchestrationProtocol, orchestrationProtocolCompatibilityError } from "./compatibility.ts";
-import { ConnectionDriver, type RouteCheck } from "./driver.ts";
+} from '../authorization/remote.ts';
+import { readHostAddress } from './address.ts';
+import {
+  appendOrchestrationProtocol,
+  orchestrationProtocolCompatibilityError,
+} from './compatibility.ts';
+import { ConnectionDriver } from './driver.ts';
+import type { RouteCheck } from './driver.ts';
 import {
   environmentMismatchError,
   hostAddressRefusedError,
   isHostCredentialRefusal,
   mapRemoteEnvironmentError,
-} from "./errors.ts";
-import type { PreparedConnection } from "./model.ts";
-import { makePassKeeper, type PassProvider } from "./pass.ts";
-import * as RpcSession from "../rpc/session.ts";
+} from './errors.ts';
+import type { PreparedConnection } from './model.ts';
+import { makePassKeeper } from './pass.ts';
+import type { PassProvider } from './pass.ts';
+import * as RpcSession from '../rpc/session.ts';
 
 /** How long t3's driver lets a host take to open its socket. */
-const SOCKET_OPEN_TIMEOUT = "15 seconds";
+const SOCKET_OPEN_TIMEOUT = '15 seconds';
 /** How long a quiet socket's host check waits for the host's descriptor (t3's route check). */
-const HOST_CHECK_TIMEOUT_MS = 2_500;
+const HOST_CHECK_TIMEOUT_MS = 2500;
 
 export interface WebSocketHostOptions {
   /**
@@ -70,7 +75,7 @@ export interface WebSocketHostOptions {
   readonly pass: PassProvider;
 }
 
-export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriver")(function* (
+export const makeWebSocketDriver = Effect.fn('ConnectionDriver.makeWebSocketDriver')(function* (
   options: WebSocketHostOptions,
 ) {
   const sessions = yield* RpcSession.RpcSessionFactory;
@@ -112,9 +117,9 @@ export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriv
     );
   });
 
-  const connect: ConnectionDriver["Service"]["connect"] = Effect.fnUntraced(
+  const connect: ConnectionDriver['Service']['connect'] = Effect.fnUntraced(
     function* (target, reportProgress) {
-      yield* reportProgress({ stage: "preparing" });
+      yield* reportProgress({ stage: 'preparing' });
       const address = readHostAddress(
         options.httpBaseUrl,
         options.gateway === true ? { gatewaySessionId: target.environmentId } : {},
@@ -135,7 +140,7 @@ export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriv
 
       const { url, pass } = yield* ticketed(httpBaseUrl);
       const socketUrl = new URL(appendOrchestrationProtocol(url));
-      socketUrl.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, "1");
+      socketUrl.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, '1');
 
       const prepared: PreparedConnection = {
         environmentId: target.environmentId,
@@ -144,14 +149,14 @@ export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriv
         httpBaseUrl,
         descriptor,
       };
-      yield* reportProgress({ stage: "opening", prepared });
+      yield* reportProgress({ stage: 'opening', prepared });
       const session = yield* sessions.connect(
         prepared,
         Socket.layerWebSocket(socketUrl.toString(), { openTimeout: SOCKET_OPEN_TIMEOUT }).pipe(
           Layer.provide(Layer.succeed(Socket.WebSocketConstructor, webSocketConstructor)),
         ),
       );
-      yield* reportProgress({ stage: "synchronizing", prepared });
+      yield* reportProgress({ stage: 'synchronizing', prepared });
       yield* session.ready;
       return { prepared, session, renewed: passes.renewed(pass) };
     },
@@ -159,14 +164,14 @@ export const makeWebSocketDriver = Effect.fn("ConnectionDriver.makeWebSocketDriv
 
   const checkHost = (prepared: PreparedConnection): Effect.Effect<RouteCheck> =>
     prepared.httpBaseUrl === null
-      ? Effect.succeed("unchecked")
+      ? Effect.succeed('unchecked')
       : fetchRemoteEnvironmentDescriptor({
           httpBaseUrl: prepared.httpBaseUrl,
           timeoutMs: HOST_CHECK_TIMEOUT_MS,
         }).pipe(
           provideHttp,
-          Effect.as("answered" as const),
-          Effect.orElseSucceed(() => "silent" as const),
+          Effect.as('answered' as const),
+          Effect.orElseSucceed(() => 'silent' as const),
         );
 
   return ConnectionDriver.of({ connect, checkHost });

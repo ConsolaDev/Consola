@@ -124,15 +124,16 @@ pnpm --filter @consola/harness-fx test        # vp test run
 pnpm --filter @consola/harness-fx typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-Its tests need no `fx`: they run fake CLIs from `@consola/harness-testing`. On
-macOS two of `server/skills.test.ts` fail with the default `TMPDIR`: they
-compare paths under the temporary folder, which macOS reaches through the `/var`
-→ `/private/var` link, and pass with `TMPDIR` set to its real path (as in the
-copy; CI runs them on Linux).
+Its tests need no `fx`: they run fake CLIs from `@consola/harness-testing`. The
+two of `server/skills.test.ts` that compare paths under the temporary folder
+work in its real path, since macOS reaches it through the `/var` →
+`/private/var` link, so they pass on macOS too (since 42.52, CON-220).
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
 affects the vendored packages that import it (the lifted server,
-`client-runtime`), so CI's `vendor` job runs too. Biome, Oxlint and CodeQL skip
-the package, as they skip `vendor/`, until 42.52 (CON-220) brings the forks
-under them (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`).
+`client-runtime`), so CI's `vendor` job runs too. Since 42.52 (CON-220), Biome,
+Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
+`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
+backlog of warn in the forks alone, each with its Linear issue beside it
+(`oxlint.config.mts`, `FORKS`).

@@ -1,4 +1,4 @@
-import * as Context from "effect/Context";
+import * as Context from 'effect/Context';
 
 /**
  * What only a harness knows about its own failures, which a turn's start reads to decide whether
@@ -47,6 +47,6 @@ export const combineHarnessFailures = (
 });
 
 export class ProviderTurnFailures extends Context.Reference<ProviderTurnFailuresShape>(
-  "@consola/orchestration/orchestration-v2/ProviderTurnFailures",
+  '@consola/orchestration/orchestration-v2/ProviderTurnFailures',
   { defaultValue: () => NO_HARNESS_FAILURES },
 ) {}

@@ -1,13 +1,13 @@
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Semaphore from 'effect/Semaphore';
 
-import * as ServerConfig from "../config.ts";
-import { routineSpan } from "@consola/harness-core/shared/observability";
+import * as ServerConfig from '../config.ts';
+import { routineSpan } from '@consola/harness-core/shared/observability';
 
 // The store's contract is harness-core's (`@consola/harness-core/server/ServerSecretStore`);
 // this file keeps the server's store, files under its secrets folder.
@@ -26,7 +26,7 @@ import {
   isSecretStoreError,
   isSecretAlreadyExistsError,
   ServerSecretStore,
-} from "@consola/harness-core/server/ServerSecretStore";
+} from '@consola/harness-core/server/ServerSecretStore';
 
 export {
   SecretStoreSecureError,
@@ -72,13 +72,13 @@ export const make = Effect.gen(function* () {
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
     Option.isNone(secret) || secret.value.byteLength > 0;
 
-  const get: ServerSecretStore["Service"]["get"] = (name) =>
+  const get: ServerSecretStore['Service']['get'] = (name) =>
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) =>
         fileSystem.readFile(secretPath).pipe(
           Effect.map((bytes) => Option.some(Uint8Array.from(bytes))),
           Effect.catch((cause) =>
-            cause.reason._tag === "NotFound"
+            cause.reason._tag === 'NotFound'
               ? Effect.succeedNone
               : Effect.fail(
                   new SecretStoreReadError({
@@ -89,13 +89,13 @@ export const make = Effect.gen(function* () {
           ),
         ),
       ),
-      Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }),
+      Effect.withSpan('ServerSecretStore.get', { attributes: routineSpan }),
     );
 
-  const set: ServerSecretStore["Service"]["set"] = (name, value) =>
+  const set: ServerSecretStore['Service']['set'] = (name, value) =>
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) => setAt(name, secretPath, value)),
-      Effect.withSpan("ServerSecretStore.set"),
+      Effect.withSpan('ServerSecretStore.set'),
     );
 
   const setAt = (name: string, secretPath: string, value: Uint8Array) =>
@@ -134,7 +134,7 @@ export const make = Effect.gen(function* () {
 
   // `link` publishes the fully written temp file under the final name, or fails with
   // AlreadyExists, so a concurrent reader never observes a partially written secret.
-  const create: ServerSecretStore["Service"]["create"] = (name, value) =>
+  const create: ServerSecretStore['Service']['create'] = (name, value) =>
     resolveSecretPath(name).pipe(Effect.flatMap((secretPath) => createAt(name, secretPath, value)));
 
   const createAt = (name: string, secretPath: string, value: Uint8Array) =>
@@ -151,7 +151,7 @@ export const make = Effect.gen(function* () {
         return Effect.gen(function* () {
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+              const file = yield* fileSystem.open(tempPath, { flag: 'wx', mode: 0o600 });
               yield* file.writeAll(value);
               yield* file.sync;
             }),
@@ -171,7 +171,7 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
+  const getOrCreateRandom: ServerSecretStore['Service']['getOrCreateRandom'] = (name, bytes) =>
     get(name).pipe(
       // Older builds could persist a 0-byte secret, which is never a usable key. Re-read under
       // the permit, and keep it until an interrupted removal settles, so a caller that saw the
@@ -223,15 +223,15 @@ export const make = Effect.gen(function* () {
             ),
         }),
       ),
-      Effect.withSpan("ServerSecretStore.getOrCreateRandom"),
+      Effect.withSpan('ServerSecretStore.getOrCreateRandom'),
     );
 
-  const remove: ServerSecretStore["Service"]["remove"] = (name) =>
+  const remove: ServerSecretStore['Service']['remove'] = (name) =>
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) =>
         fileSystem.remove(secretPath).pipe(
           Effect.catch((cause) =>
-            cause.reason._tag === "NotFound"
+            cause.reason._tag === 'NotFound'
               ? Effect.void
               : Effect.fail(
                   new SecretStoreRemoveError({
@@ -242,7 +242,7 @@ export const make = Effect.gen(function* () {
           ),
         ),
       ),
-      Effect.withSpan("ServerSecretStore.remove"),
+      Effect.withSpan('ServerSecretStore.remove'),
     );
 
   return ServerSecretStore.of({
