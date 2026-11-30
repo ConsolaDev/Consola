@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from '@t3tools/contracts';
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Config from 'effect/Config';
 import * as Context from 'effect/Context';

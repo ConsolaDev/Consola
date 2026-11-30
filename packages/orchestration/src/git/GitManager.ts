@@ -20,7 +20,7 @@ import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
-import { GitCommandError, SourceControlProviderError } from '@t3tools/contracts';
+import { GitCommandError, SourceControlProviderError } from '../contracts/index.ts';
 import type {
   VcsStatusLocalResult,
   VcsStatusRemoteResult,
@@ -40,7 +40,7 @@ import type {
   VcsStatusResult,
   GitManagerServiceError,
   ChangeRequest,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { PROVIDER_DISPLAY_NAMES } from '@consola/harness-core';
 import type {
   ModelSelection,
@@ -53,13 +53,13 @@ import { ProviderDriverKind } from '@consola/conversation';
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
-} from '@t3tools/shared/projectSettings';
-import { mergeGitStatusParts, resolveAutoFeatureBranchName } from '@t3tools/shared/git';
+} from '../shared/projectSettings.ts';
+import { mergeGitStatusParts, resolveAutoFeatureBranchName } from '../shared/git.ts';
 import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
 } from '@consola/harness-core/shared/git';
-import { isSshRemoteUrl } from '@t3tools/shared/sourceControl';
+import { isSshRemoteUrl } from '../shared/sourceControl.ts';
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from '../sourceControl/core/definition.ts';
 import type { ChangeRequestTerminology } from '../sourceControl/core/definition.ts';
 import {
@@ -68,7 +68,7 @@ import {
 } from '../sourceControl/threadPullRequests.ts';
 import { sourceControlDefinitions } from '../sourceControl/sourceControlDefinitions.ts';
 
-import { GitManagerError, GitPullRequestMaterializationError } from '@t3tools/contracts';
+import { GitManagerError, GitPullRequestMaterializationError } from '../contracts/index.ts';
 import { trimAsciiWhitespace } from '@consola/conversation';
 import {
   historicalMessage,

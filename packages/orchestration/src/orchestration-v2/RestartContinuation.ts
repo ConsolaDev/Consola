@@ -1,5 +1,5 @@
 import { runRanAfter } from '@consola/conversation/orchestrationV2ThreadError';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import {
   CommandId,
   isOrchestrationV2WorkActive,

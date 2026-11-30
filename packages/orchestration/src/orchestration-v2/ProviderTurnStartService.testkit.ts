@@ -1,4 +1,4 @@
-import { SourceControlProviderError } from '@t3tools/contracts';
+import { SourceControlProviderError } from '../contracts/index.ts';
 import { SourceControlProviderKind } from '@consola/conversation';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';

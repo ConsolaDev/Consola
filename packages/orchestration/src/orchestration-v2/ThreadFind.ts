@@ -9,8 +9,8 @@ import type {
   OrchestrationV2SearchThreadResult,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
-import { searchableMessageSegments, searchablePlanSegments } from '@t3tools/shared/threadFindText';
-import { countThreadSearchOccurrences } from '@t3tools/shared/threadSearch';
+import { searchableMessageSegments, searchablePlanSegments } from '../shared/threadFindText.ts';
+import { countThreadSearchOccurrences } from '../shared/threadSearch.ts';
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,

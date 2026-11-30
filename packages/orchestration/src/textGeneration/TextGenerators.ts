@@ -1,10 +1,10 @@
-import { TextGeneratorError, textGeneratorForSelection } from '@t3tools/contracts';
+import { TextGeneratorError, textGeneratorForSelection } from '../contracts/index.ts';
 import type {
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
   TextGeneratorConfig,
   TextGeneratorModel,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { TextGenerationError } from '@consola/harness-core';
 import type { ProviderInstanceId } from '@consola/conversation';
 import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';

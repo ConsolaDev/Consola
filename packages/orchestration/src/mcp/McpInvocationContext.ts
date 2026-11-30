@@ -2,7 +2,7 @@ import {
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { AgentFeedbackMode } from '@consola/harness-core';
 import type {
   AuthMcpClientAccess,
@@ -18,7 +18,7 @@ import type * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import type { McpToolExposureMode } from '@consola/harness-core/server/mcpSession';
-import { formatThreadLink, hostedThreadLink } from '@t3tools/shared/threadLinks';
+import { formatThreadLink, hostedThreadLink } from '../shared/threadLinks.ts';
 
 const ALL_MCP_CAPABILITIES = [
   'preview',

@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 import * as SqlClient from 'effect/sql/SqlClient';
 import * as SqlSchema from 'effect/sql/SqlSchema';
 
-import { AuthClientMetadata } from '@t3tools/contracts';
+import { AuthClientMetadata } from '../contracts/index.ts';
 
 import { PersistenceSqlError } from './Errors.ts';
 import type { AuthPairingLinkRepositoryError } from './Errors.ts';

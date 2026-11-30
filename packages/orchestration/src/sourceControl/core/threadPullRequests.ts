@@ -4,8 +4,8 @@ import type {
   ThreadPullRequestKey,
   ThreadPullRequestLink,
 } from "@consola/conversation";
-import { canonicalRepositoryPath } from "@t3tools/shared/git";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { canonicalRepositoryPath } from "../../shared/git.ts";
+import { visibleThreadPullRequests } from "../../shared/threadPullRequests.ts";
 
 import type { SourceControlDefinitionRegistry } from "./definition.ts";
 

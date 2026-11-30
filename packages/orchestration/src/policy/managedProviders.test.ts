@@ -4,8 +4,8 @@
 // warning, as a saved instance of such a driver is, and the rest still applies.
 import { assert, describe, it } from '@effect/vitest';
 import { ProviderDriverKind } from '@consola/conversation';
-import { ManagedPolicyDocument } from '@t3tools/contracts';
-import type { ManagedProviderLimits } from '@t3tools/contracts';
+import { ManagedPolicyDocument } from '../contracts/index.ts';
+import type { ManagedProviderLimits } from '../contracts/index.ts';
 import * as Effect from 'effect/Effect';
 import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';

@@ -1,5 +1,5 @@
-import type { ProjectThreadAwarenessV2Input } from '@t3tools/shared/agentAwareness';
-import { pendingGuestMessageCount } from '@t3tools/contracts';
+import type { ProjectThreadAwarenessV2Input } from '../shared/agentAwareness.ts';
+import { pendingGuestMessageCount } from '../contracts/index.ts';
 import { applyOrchestrationV2ThreadVisit } from '@consola/conversation';
 import { applyThreadPullRequestLinkUpdate } from '../sourceControl/threadPullRequests.ts';
 import { projectTurnItemForWire } from './WireProjection.ts';
@@ -91,7 +91,7 @@ import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/o
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-} from '@t3tools/shared/orchestrationV2PendingBackgroundWork';
+} from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -102,7 +102,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import type * as Statement from 'effect/sql/Statement';
 
 import { MCP_APP_OUTPUT_KEY } from '@consola/conversation/mcpApp';
-import { normalizeProjectPathForComparison } from '@t3tools/shared/path';
+import { normalizeProjectPathForComparison } from '../shared/path.ts';
 import { threadHtmlRenderAttachmentIds } from '../attachmentStore.ts';
 import { DELEGATED_TASK_MESSAGE_CONDITION } from './delegatedTaskMessage.ts';
 import {

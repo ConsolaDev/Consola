@@ -26,7 +26,7 @@ import {
   TerminalResizeError,
   TerminalSessionLookupError,
   TerminalWriteError,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   TerminalAttachInput,
   TerminalAttachStreamEvent,
@@ -43,17 +43,17 @@ import type {
   TerminalSummary,
   TerminalWriteInput,
   ServerSettings as ServerSettingsData,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from '@consola/harness-core';
 import { ProviderInstanceId } from '@consola/conversation';
-import { makeKeyedCoalescingWorker } from '@t3tools/shared/KeyedCoalescingWorker';
+import { makeKeyedCoalescingWorker } from '../shared/KeyedCoalescingWorker.ts';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
 import { stripAppImageRuntimeEnv } from '@consola/harness-core/shared/appImageRuntimeEnv';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { SpawnExecutableResolution, mergePathEntries } from '@consola/harness-core/server/shell';
 
-import { getTerminalLabel } from '@t3tools/shared/terminalLabels';
+import { getTerminalLabel } from '../shared/terminalLabels.ts';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';

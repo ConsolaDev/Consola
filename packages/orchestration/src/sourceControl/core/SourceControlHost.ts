@@ -7,7 +7,7 @@ import type {
   VcsProcessExitFailureKind,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import type { ServerSettingsError } from "@consola/harness-core";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

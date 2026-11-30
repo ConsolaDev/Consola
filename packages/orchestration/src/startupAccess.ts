@@ -10,8 +10,8 @@ import {
   isWildcardHost,
 } from '@consola/harness-core/shared/hostClassification';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import { QrCode } from '@t3tools/shared/qrCode';
-import { buildPairingAppLink } from '@t3tools/shared/remote';
+import { QrCode } from './shared/qrCode.ts';
+import { buildPairingAppLink } from './shared/remote.ts';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { HttpServer } from 'effect/http';

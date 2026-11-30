@@ -1,6 +1,6 @@
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
-import { projectComposerContextForProvider } from '@t3tools/shared/composerContextReferences';
-import { expandAssistantCitationsForProvider } from '@t3tools/shared/assistantCitations';
+import { projectComposerContextForProvider } from '../shared/composerContextReferences.ts';
+import { expandAssistantCitationsForProvider } from '../shared/assistantCitations.ts';
 import type {
   ThreadId,
   CheckpointId,

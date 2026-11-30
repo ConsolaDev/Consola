@@ -1,11 +1,11 @@
 import {
   isPullRequestWatchTask,
   turnItemUpdateCanEndBackgroundWork,
-} from '@t3tools/shared/orchestrationV2PendingBackgroundWork';
+} from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import { backgroundWorkHoldsCompletion } from '@consola/harness-core/shared/orchestrationV2PendingBackgroundWork';
-import { resolveProjectScripts, settleProjectScript } from '@t3tools/shared/projectScripts';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
-import { visibleThreadPullRequests } from '@t3tools/shared/threadPullRequests';
+import { resolveProjectScripts, settleProjectScript } from '../shared/projectScripts.ts';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
+import { visibleThreadPullRequests } from '../shared/threadPullRequests.ts';
 import {
   CommandId,
   isDelegatedAppThread,
@@ -16,7 +16,7 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from '@consola/conversation';
-import { makeDrainableWorker } from '@t3tools/shared/DrainableWorker';
+import { makeDrainableWorker } from '../shared/DrainableWorker.ts';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
@@ -295,7 +295,7 @@ export class ThreadSettlementServiceV2 extends Context.Service<
   }
 >()('@consola/orchestration/orchestration-v2/ThreadSettlementService/ThreadSettlementServiceV2') {}
 
-function autoSettlementConfigured(settings: import('@t3tools/contracts').ServerSettings): boolean {
+function autoSettlementConfigured(settings: import('../contracts/index.ts').ServerSettings): boolean {
   if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
     return true;
   }
@@ -308,7 +308,7 @@ function autoSettlementConfigured(settings: import('@t3tools/contracts').ServerS
 
 /** @internal Exported for tests. */
 export function autoSettlementSettingsKey(
-  settings: import('@t3tools/contracts').ServerSettings,
+  settings: import('../contracts/index.ts').ServerSettings,
 ): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,

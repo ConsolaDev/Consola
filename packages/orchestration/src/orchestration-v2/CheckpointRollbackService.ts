@@ -1,4 +1,4 @@
-import { VcsProcessExitError } from '@t3tools/contracts';
+import { VcsProcessExitError } from '../contracts/index.ts';
 import type {
   CheckpointScopeId,
   CommandId,

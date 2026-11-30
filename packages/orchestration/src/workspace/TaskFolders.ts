@@ -5,7 +5,7 @@ import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   TaskFolderError,
   T3_PROJECT_FILE_NAME,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   TaskFolder,
   TaskFolderRepository,
@@ -13,7 +13,7 @@ import type {
   VcsCreateWorktreeResult,
   WorkspaceLayoutCommandsResult,
   WorktreeLayoutCommandKind,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
 import { linkOriginIsFenced } from '@consola/conversation';
 import type {
@@ -24,12 +24,12 @@ import type {
   RuntimeMode,
   ThreadId,
 } from '@consola/conversation';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
-import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from '@t3tools/shared/git';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
+import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from '../shared/git.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
-import { parseT3ProjectFile } from '@t3tools/shared/t3ProjectFile';
+import { parseT3ProjectFile } from '../shared/t3ProjectFile.ts';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Digest from 'effect/crypto/Digest';

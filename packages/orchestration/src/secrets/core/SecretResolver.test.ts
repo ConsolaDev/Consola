@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   SecretProviderKind,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import {
   SecretProviderId,
   type SecretReference,

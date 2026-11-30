@@ -50,7 +50,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from '@consola/conversation/orchestrationV2ThreadError';
-import { threadIssueKeysEqual } from '@t3tools/contracts';
+import { threadIssueKeysEqual } from '../contracts/index.ts';
 import { threadPullRequestsOf } from '../sourceControl/threadPullRequests.ts';
 import {
   normalizeThreadPullRequestKey,
@@ -62,7 +62,7 @@ import {
   resolveProviderInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   managedRuntimeModeCeilingMessage,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
@@ -87,7 +87,7 @@ import {
 } from '@consola/conversation';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import { modelSelectionsEqual } from '@consola/harness-core/shared/model';
-import { expandAssistantCitationsForProvider } from '@t3tools/shared/assistantCitations';
+import { expandAssistantCitationsForProvider } from '../shared/assistantCitations.ts';
 import { modelSwitchSince } from './modelSwitch.ts';
 import {
   contextBoundaryOrdinal,
@@ -99,13 +99,13 @@ import { combinePullRequestWatchWakes } from './pullRequestWatch.ts';
 import type { PullRequestWatchWake } from './pullRequestWatch.ts';
 import { outputRequestProblem } from './runOutput.ts';
 import * as WorktreeSetupTracker from '../project/WorktreeSetupTracker.ts';
-import { recordThreadOpen } from '@t3tools/shared/paletteSearch';
-import { isSlashCommand } from '@t3tools/shared/composerTrigger';
+import { recordThreadOpen } from '../shared/paletteSearch.ts';
+import { isSlashCommand } from '../shared/composerTrigger.ts';
 import {
   derivePendingBackgroundWork,
   hasPendingBackgroundSubagent,
   pendingBackgroundTurnItems,
-} from '@t3tools/shared/orchestrationV2PendingBackgroundWork';
+} from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import { backgroundWorkHoldsCompletion } from '@consola/harness-core/shared/orchestrationV2PendingBackgroundWork';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';

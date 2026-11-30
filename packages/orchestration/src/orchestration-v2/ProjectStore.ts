@@ -1,4 +1,4 @@
-import type { ApplicationProjectEvent } from '@t3tools/contracts';
+import type { ApplicationProjectEvent } from '../contracts/index.ts';
 import {
   IsoDateTime,
   ModelSelection,

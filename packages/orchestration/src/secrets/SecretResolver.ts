@@ -1,5 +1,5 @@
 import * as SecretResolverCore from './core/SecretResolver.ts';
-import type { ServerSettings } from '@t3tools/contracts';
+import type { ServerSettings } from '../contracts/index.ts';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 

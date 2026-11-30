@@ -1,5 +1,5 @@
-import { verifyDpopProof } from '@t3tools/shared/dpop';
-import type { DpopVerificationFailureCode as DpopVerificationFailureCodeType } from '@t3tools/shared/dpop';
+import { verifyDpopProof } from '../shared/dpop.ts';
+import type { DpopVerificationFailureCode as DpopVerificationFailureCodeType } from '../shared/dpop.ts';
 import type { DpopFailureReason } from '@consola/conversation';
 import * as Digest from 'effect/crypto/Digest';
 import * as DateTime from 'effect/DateTime';

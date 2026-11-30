@@ -3,7 +3,7 @@ import type {
   SourceControlSignInError,
   SourceControlSignInPrompt,
   SourceControlSignInResult,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import type { SourceControlProviderKind } from "@consola/conversation";
 import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

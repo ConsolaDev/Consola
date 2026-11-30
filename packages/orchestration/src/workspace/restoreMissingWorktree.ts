@@ -1,4 +1,4 @@
-import type { Project, TerminalCwdNotFoundError } from '@t3tools/contracts';
+import type { Project, TerminalCwdNotFoundError } from '../contracts/index.ts';
 import { ThreadId } from '@consola/conversation';
 import type { OrchestrationV2LinkOrigin, ProjectId } from '@consola/conversation';
 import * as Context from 'effect/Context';

@@ -7,7 +7,7 @@ import type {
   VcsListRemotesResult,
   VcsListWorkspaceFilesResult,
   VcsRepositoryIdentity,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { CheckpointRef } from '@consola/conversation';
 import type * as VcsProcess from './VcsProcess.ts';
 

@@ -6,10 +6,10 @@ import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as DateTime from 'effect/DateTime';
 import { exhaustedUsageWindow } from '@consola/harness-core/shared/usageLimits';
-import { fallbackTextGenerationModelSelection } from '@t3tools/shared/serverSettings';
+import { fallbackTextGenerationModelSelection } from '../shared/serverSettings.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import type {
   ProviderTextGeneration,

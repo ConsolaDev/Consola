@@ -3,7 +3,7 @@ import type {
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectSnapshot,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { CommandId, PROJECT_TRACKED_FOLDERS_MAX, ProjectId } from '@consola/conversation';
 import type {
   OrchestrationProjectShell,
@@ -13,7 +13,7 @@ import type {
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import * as Clock from 'effect/Clock';
-import { isWslSharePath } from '@t3tools/shared/path';
+import { isWslSharePath } from '../shared/path.ts';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';

@@ -1,10 +1,10 @@
-import { resolveProviderInstanceEnabled } from '@t3tools/contracts';
+import { resolveProviderInstanceEnabled } from '../contracts/index.ts';
 import type {
   ManagedProviderInstance,
   ManagedProviderLimits,
   ManagedPolicySummary,
   ServerSettings,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { defaultInstanceIdForDriver, disallowedProviderMessage } from '@consola/harness-core';
 import type {
   ProviderInstanceConfig,

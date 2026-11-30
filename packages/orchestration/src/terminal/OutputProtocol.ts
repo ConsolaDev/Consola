@@ -1,5 +1,5 @@
-import { WS_METHODS } from '@t3tools/contracts';
-import type { TerminalAttachStreamEvent, TerminalEvent } from '@t3tools/contracts';
+import { WS_METHODS } from '../contracts/index.ts';
+import type { TerminalAttachStreamEvent, TerminalEvent } from '../contracts/index.ts';
 import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
 import type * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';

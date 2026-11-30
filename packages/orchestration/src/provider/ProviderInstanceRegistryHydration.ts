@@ -1,8 +1,8 @@
-import type { ServerSettings } from '@t3tools/contracts';
+import type { ServerSettings } from '../contracts/index.ts';
 import {
   providerInstanceConfigEnabledFlag,
   resolveProviderInstanceEnabled,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { defaultInstanceIdForDriver } from '@consola/harness-core';
 import type { ProviderInstanceConfig, ProviderInstanceConfigMap } from '@consola/harness-core';
 import type { ProviderInstanceId } from '@consola/conversation';

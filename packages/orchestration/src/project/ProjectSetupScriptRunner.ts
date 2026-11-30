@@ -7,7 +7,7 @@ import {
   resolveProjectScripts,
   settleProjectScript,
   setupProjectScript,
-} from '@t3tools/shared/projectScripts';
+} from '../shared/projectScripts.ts';
 
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';

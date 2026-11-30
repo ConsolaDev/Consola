@@ -8,7 +8,7 @@ import type {
   ManagedPolicyClient,
   ManagedPolicyDocument,
   ServerAuthPolicy,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as Schema from 'effect/Schema';
 
 type PolicyDocument = { readonly document: ManagedPolicyDocument | undefined };

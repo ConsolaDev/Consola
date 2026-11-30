@@ -1,4 +1,4 @@
-import type { GitRunStackedActionResult } from '@t3tools/contracts';
+import type { GitRunStackedActionResult } from '../contracts/index.ts';
 import type { CommandId, RepositoryIdentity, ThreadId } from '@consola/conversation';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';

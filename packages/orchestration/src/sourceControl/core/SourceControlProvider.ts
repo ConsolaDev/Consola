@@ -8,7 +8,7 @@ import type {
   SourceControlProviderInfo,
   SourceControlRepositoryCloneUrls,
   SourceControlRepositoryVisibility,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import type {
   RepositoryIdentity,
   SourceControlProviderKind,

@@ -1,4 +1,4 @@
-import type { ApplicationProjectEvent, ApplicationStoredEvent } from '@t3tools/contracts';
+import type { ApplicationProjectEvent, ApplicationStoredEvent } from '../contracts/index.ts';
 import type {
   CommandId,
   OrchestrationV2DomainEvent,

@@ -1,4 +1,4 @@
-import type { ExecutionEnvironmentDescriptor } from '@t3tools/contracts';
+import type { ExecutionEnvironmentDescriptor } from '../contracts/index.ts';
 import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,

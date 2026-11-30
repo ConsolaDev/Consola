@@ -1,10 +1,10 @@
-import { ServerSelfUpdateError } from '@t3tools/contracts';
+import { ServerSelfUpdateError } from '../contracts/index.ts';
 import type {
   DesktopUpdateState,
   DesktopUpdateStatusReport,
   ServerSelfUpdateProgressStage,
   ServerSelfUpdateResult,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as Context from 'effect/Context';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Duration from 'effect/Duration';

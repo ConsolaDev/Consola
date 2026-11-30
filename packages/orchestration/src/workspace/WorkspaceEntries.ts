@@ -23,10 +23,10 @@ import type {
   ProjectSearchContentsResult,
   ProjectSearchEntriesInput,
   ProjectSearchEntriesResult,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from '@t3tools/shared/path';
-import { normalizeSearchQuery } from '@t3tools/shared/searchRanking';
+import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from '../shared/path.ts';
+import { normalizeSearchQuery } from '../shared/searchRanking.ts';
 
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import * as VcsProcess from '../vcs/VcsProcess.ts';

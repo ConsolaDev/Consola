@@ -1,7 +1,7 @@
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as ProviderCredentialStore from '@consola/harness-core/server/ProviderCredentialStore';
 import { ProviderCredentialError } from '@consola/harness-core/server/errors';
-import { appendGeneratedImageEmbeds } from '@t3tools/shared/generatedImageMarkdown';
+import { appendGeneratedImageEmbeds } from '../shared/generatedImageMarkdown.ts';
 import * as Digest from 'effect/crypto/Digest';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

@@ -1,7 +1,7 @@
 // Reads secrets that settings point at through a configured secret provider. Each read, including
 // a failed one, is held for the server's life so rebuilds never re-prompt an unlock; `invalidate`
 // (the Settings refresh) and a `fresh` read are the only ways to read again.
-import type { ServerSettings } from "@t3tools/contracts";
+import type { ServerSettings } from "../../contracts/index.ts";
 import type { SecretReference } from "@consola/harness-core";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

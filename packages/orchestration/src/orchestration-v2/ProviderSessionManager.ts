@@ -1,6 +1,6 @@
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import type {
   ModelSelection,
   OrchestrationV2DomainEvent,

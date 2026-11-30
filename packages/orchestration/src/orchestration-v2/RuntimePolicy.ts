@@ -1,4 +1,4 @@
-import { managedRuntimeModeCeilingMessage } from '@t3tools/contracts';
+import { managedRuntimeModeCeilingMessage } from '../contracts/index.ts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
 import type { ModelSelection, OrchestrationV2AppThread } from '@consola/conversation';
 import { ProjectId, ProviderInstanceId, RuntimeMode, ThreadId } from '@consola/conversation';

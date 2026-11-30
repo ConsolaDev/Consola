@@ -4,8 +4,8 @@ import {
   ProjectSettingsOverrides,
   ServerSettings,
   withIdleCompaction,
-} from '@t3tools/contracts';
-import type { ManagedPolicySetting } from '@t3tools/contracts';
+} from '../contracts/index.ts';
+import type { ManagedPolicySetting } from '../contracts/index.ts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
 import type { RuntimeMode } from '@consola/conversation';
 import * as Exit from 'effect/Exit';

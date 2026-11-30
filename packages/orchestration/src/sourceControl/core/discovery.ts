@@ -6,7 +6,7 @@ import {
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
   type SourceControlProviderInfo,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import { type SourceControlProviderKind } from "@consola/conversation";
 import * as HostProcess from "@consola/harness-core/server/HostProcess";
 import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";

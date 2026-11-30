@@ -1,4 +1,4 @@
-import type { ApplicationStoredEvent } from '@t3tools/contracts';
+import type { ApplicationStoredEvent } from '../contracts/index.ts';
 import type {
   OrchestrationProjectShell,
   OrchestrationV2OlderSettledCount,
@@ -18,7 +18,7 @@ import {
   OrchestrationProjectShell as ProjectShellSchema,
   OrchestrationV2ThreadShell as ThreadShellSchema,
 } from '@consola/conversation';
-import { turnItemCanChangeUserWait } from '@t3tools/shared/agentAwareness';
+import { turnItemCanChangeUserWait } from '../shared/agentAwareness.ts';
 import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 // @effect-diagnostics-next-line nodeBuiltinImport:off - a synchronous digest of a few project rows.
 import * as NodeCrypto from 'node:crypto';

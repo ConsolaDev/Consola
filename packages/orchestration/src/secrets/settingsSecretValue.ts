@@ -3,7 +3,7 @@ import {
   secretReferencesInSettings,
   SettingsSecretUnresolvedError,
   withSettingsSecrets,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { SettingsSecretValue } from '@consola/harness-core';
 import type * as SecretResolver from './core/SecretResolver.ts';
 import * as Effect from 'effect/Effect';

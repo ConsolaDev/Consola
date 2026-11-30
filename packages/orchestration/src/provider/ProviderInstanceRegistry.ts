@@ -2,8 +2,8 @@ import {
   providerInstanceConfigEnabledFlag,
   secretReferencesInSettings,
   withSettingsSecrets,
-} from '@t3tools/contracts';
-import type { SettingsSecretSlot } from '@t3tools/contracts';
+} from '../contracts/index.ts';
+import type { SettingsSecretSlot } from '../contracts/index.ts';
 import type {
   ProviderInstanceConfig,
   ProviderInstanceConfigMap,

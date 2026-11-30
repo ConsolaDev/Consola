@@ -36,7 +36,7 @@ import type {
   PullRequestUpdateMethod,
   PullRequestViewerPermissions,
   PullRequestVisibility,
-} from "@t3tools/contracts";
+} from "../../contracts/index.ts";
 import type {
   PullRequestActor,
   PullRequestChecksState,

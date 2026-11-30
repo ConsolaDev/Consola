@@ -9,8 +9,8 @@ import * as Hash from 'effect/Hash';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
-import { SourceControlProviderError } from '@t3tools/contracts';
-import type { SourceControlProviderDiscoveryItem } from '@t3tools/contracts';
+import { SourceControlProviderError } from '../contracts/index.ts';
+import type { SourceControlProviderDiscoveryItem } from '../contracts/index.ts';
 
 import * as BuiltInDrivers from './builtInDrivers.ts';
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
