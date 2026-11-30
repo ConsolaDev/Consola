@@ -180,7 +180,7 @@ so on stderr.
 - **Nothing is left running.** A case ends its sandboxes, the runner and the
   app, and the teardown kills whatever a failed case left.
 - **It uses the host's and the runner's testing rings by path**, as
-  `@consola/agent-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
+  `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
   ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
   reaches, so a change there runs this test too.
 

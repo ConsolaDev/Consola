@@ -75,8 +75,8 @@ A browser reads the contract side only. `conversation-client` (42.24) may read
 this package's root, `client` and `shared/` entry points, never `server/`, and
 every browser build Consola makes refuses `@consola/harness-core/server/…` as
 it refuses a closed-source SDK, naming the file (`browserBundleGuard`,
-`tools/closed-source-sdks.mjs`; `@consola/agent-ui`'s `serverSdkGuard` too,
-until it goes), so nothing a browser bundles reaches the Node side.
+`tools/closed-source-sdks.mjs`), so nothing a browser bundles reaches the Node
+side.
 
 ### What a harness reads of the host's settings
 
@@ -269,21 +269,22 @@ What is left of `contracts` and `shared` after the port is 42.54's (CON-222);
 Every harness and everything that reads a harness's shapes imports it: the
 copied provider packages and lifted server under `vendor/t3code` (and
 `contracts` and `shared` themselves, for what left them),
-`client-runtime`, `@consola/host`, `@consola/harness-testing` (whose test
+`@consola/conversation-client`, `@consola/host`, `@consola/harness-testing` (whose test
 provider host is this package's `ProviderHost`), the harnesses forked out of the
 copy (`@consola/harness-acp` and the four ACP harnesses on it,
 `@consola/harness-grok`, `harness-kiro`, `harness-fx` and
 `harness-acp-registry`, `@consola/harness-opencode` and `harness-pi`, and
 `@consola/harness-muse`, `harness-cursor` and `@consola/harness-claude`, the last out of
-t3's lifted server) and `@consola/agent-ui`'s copy of t3's chat. Each depends on it
-(`"@consola/harness-core": "workspace:*"`).
+t3's lifted server). Each depends on it (`"@consola/harness-core": "workspace:*"`).
+`client-runtime` and `@consola/agent-ui`'s copy of t3's chat did too, until 42.55
+(CON-223) removed both.
 
 A browser reaches it through `@consola/conversation-client` (42.24, whose
 boundary test admits its root, `client`, `modelShortName` and `shared/`
-entries alone), `client-runtime`, `shared` and `agent-ui`'s
-copy of t3's chat, which read its root and `shared/` entry points, and through
-each harness's `client` subpath, which reads `client`: all of it the contract
-side ("Two sides", above).
+entries alone) and through each harness's `client` subpath, which reads
+`client`: all of it the contract side ("Two sides", above). Until 42.55
+(CON-223), t3's `client-runtime` and `shared` reached it in a browser too, in
+`agent-ui`'s copy of t3's chat.
 
 In project 42's order, `harness-testing` (42.6, CON-174,
 `packages/harness-testing/AGENTS.md`) came first among the harness packages: it

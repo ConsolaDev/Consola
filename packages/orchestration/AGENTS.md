@@ -112,11 +112,12 @@ host's boundary test lets only its tests and `testing` ring name them.
 The host names nothing of t3's copy (42.17, CON-185), so what it took from it
 comes from here:
 
-- `serverWire.ts`: t3's server wire beyond the thread, which the host serves t3's
-  unchanged client with (`WsRpcGroup` and `WS_METHODS`, the server config and
-  its stream events, the environment and auth descriptors, the answers of t3's
-  auth routes, the client capabilities a socket's URL carries, and the
-  terminal's refusal). It re-exports them from `@t3tools/contracts`, so 42.54
+- `serverWire.ts`: t3's server wire beyond the thread, which the host serves its
+  clients with (`WsRpcGroup` and `WS_METHODS`, the server config and its stream
+  events, the environment and auth descriptors, the HTTP routes' contract,
+  `EnvironmentHttpApi`, which the host's tests call its routes through, the
+  answers of t3's auth routes, the client capabilities a socket's URL carries,
+  and the terminal's refusal). It re-exports them from `@t3tools/contracts`, so 42.54
   moves what is behind it and the host does not change.
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or

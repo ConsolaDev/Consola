@@ -30,11 +30,10 @@ It is a fork of the thread path of t3code's `client-runtime`, out of the last
 copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder"), by
 42.24 (Linear CON-192) of project 42 ("The t3 fork"). It is MIT, with t3's
 `LICENSE` (t3's notice, verbatim): it is t3's code, edited as it was forked.
-Its new files are MIT like the rest. `client-runtime` itself stays in
-`vendor/t3code`, whole and working, because `@consola/agent-ui`'s copy of t3's
-web chat still uses the parts this fork drops; it goes with `agent-ui` (42.55,
-CON-223, then 42.54, CON-222). `agent-ui` does not move onto this package:
-`conversation-ui` replaces it.
+Its new files are MIT like the rest. `client-runtime` itself stayed in
+`vendor/t3code` while `@consola/agent-ui`'s copy of t3's web chat still used
+the parts this fork drops; both were removed in 42.55 (CON-223), and
+`conversation-ui` had already taken the chat's place.
 
 ## Entry points
 
@@ -63,8 +62,10 @@ There is no root export; import the narrowest subpath, as in t3.
   (`hostWire.ts`: `ConversationRpcGroup`, `HostConfig`, the ticket's shapes).
 - `./state/thread`: `followThread`, a thread followed on every session from
   its last sequence; `./state/thread-stream`, t3's reducer of a thread's
-  stream (`applyThreadStreamItem`), which a stored record is folded with
-  too.
+  stream (`applyThreadStreamItem`, re-exported from
+  `@consola/conversation/orchestrationV2Projection`, where it moved in 42.55,
+  CON-223) and its history pages (`applyThreadHistoryPage`), which a stored
+  record is folded with too.
 - `./state/conversation`: a conversation from either source, the host or its
   stored record (`openLiveConversation`, `openStoredConversation`, below), the
   port it reads the record through (`ConversationRecordSource`, answering
@@ -391,7 +392,7 @@ fork drops or what a browser bundle may not hold:
   `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
   `itemDetail`, `presentation`, `scrollAnchor`, `consolaToolSentences`,
   `toolPresentation`, `userInput`), `consolaToolSummary.ts`, `providerClients.ts`,
-  `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
+  `state/threadStream.ts` (its history pages; its fold moved, below),
   `state/threadHistoryMerge.ts`, `state/pendingUserInput.ts`,
   `state/turnItemPresentation.ts`, `state/orchestrationV2TestFixtures.ts`,
   `state/threadExecution.ts`, `state/subagentDisplay.ts`,
@@ -423,9 +424,9 @@ fork drops or what a browser bundle may not hold:
   t3's errors the path names),
   `rpc/hostWire.ts`, `state/thread.ts` (the follower, from t3's
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
-  session, then its record; Consola's own, 42.27), `state/threadPullRequestLink.ts` (a
-  link update keyed without t3's source-control registry),
-  `work-log/changeRequestLabel.ts` (a pull request tool's label, the same),
+  session, then its record; Consola's own, 42.27),
+  `work-log/changeRequestLabel.ts` (a pull request tool's label, keyed
+  without t3's source-control registry),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
@@ -455,6 +456,14 @@ fork drops or what a browser bundle may not hold:
   `state/threadExecution.ts`. The `dynamic_tool` case of `turnItemOutputText`
   moved to `@consola/harness-core/shared/toolOutputText` instead, so
   `@consola/harness-pi`'s adapter test reads the same copy.
+- **Moved to `@consola/conversation`** (42.55, CON-223, its
+  `orchestrationV2Projection` entry): `state/orchestrationV2Projection.ts`
+  with its test, `state/threadPullRequestLink.ts` (a link update keyed
+  without t3's source-control registry, which was new here) and
+  `state/threadStream.ts`'s fold (`applyThreadStreamItem`,
+  `initialThreadStreamState`, `ThreadStreamState`), which `state/threadStream.ts`
+  re-exports. The orchestration's and the host's tests fold with them, and
+  neither may depend on this package, which devDepends on the host.
 - **gt-i18n** gives way to `i18n.ts`: `msg` with values formats an English ICU
   sentence at once (arguments, `plural`, `select`; a plural's `#` and a `number`
   argument with English digit grouping, as ICU writes them); with none it keeps
@@ -516,9 +525,9 @@ Tests (and `src/testing/`) may reach the machine and import the package's
 `@consola/session-gateway`, whose gateway `gateway.test.ts` runs), never
 `@t3tools/*`.
 
-`@consola/agent-ui`'s build guard (`build/bundleGuards.ts`) lets this package
-through as it stands: it is no harness package, and it reads harness-core's
-contract side and the harnesses' client entries alone.
+Every browser build's guard (`browserBundleGuard`, `tools/closed-source-sdks.mjs`)
+lets this package through as it stands: it is no harness package, and it reads
+harness-core's contract side and the harnesses' client entries alone.
 
 ## Tests
 

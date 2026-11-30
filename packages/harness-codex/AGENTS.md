@@ -47,8 +47,9 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   harnesses' settings, since `ServerSettings` names it.
 - `./client` (`src/client.ts`): `codexClient`, Codex's provider client entry
   (its label, the model families its short names drop, the ACP registry agent
-  it stands for, its settings form), which `client-runtime`'s `providerClients`
-  lists. A browser reads it, so it imports harness-core's contract side and the
+  it stands for, its settings form), which `@consola/conversation-client`'s
+  `providerClients.ts` lists (`client-runtime`'s did, until 42.55). A browser
+  reads it, so it imports harness-core's contract side and the
   wire alone. t3 kept it as an unnamed entry of that registry, with no icon (the
   web app draws Codex's own).
 - `./testing` (`src/testing.ts`): the replay test kit, for tests only. Codex's
@@ -232,8 +233,9 @@ pnpm --filter @consola/harness-codex typecheck   # effect-tsgo tsrs --noEmit
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it (t3's server, `client-runtime`),
-so CI's `vendor` job runs too, with the orchestration's Codex replays. Biome,
+affects the orchestration, whose Codex replays run on its `testing` kit, so
+CI's `vendor` job runs too (the orchestration's rule, root `AGENTS.md`, "CI").
+Biome,
 Oxlint and CodeQL skip the package, as they skip `vendor/`, until 42.52
 (CON-220) brings the forks under them (`biome.jsonc`, `oxlint.config.mts`,
 `.github/workflows/codeql.yml`).

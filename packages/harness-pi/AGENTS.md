@@ -14,8 +14,8 @@ has no SDK. It is t3code's `provider-pi`, forked out of the last copy of t3
 CON-177) of project 42 ("The t3 fork"), with OpenCode's
 (`@consola/harness-opencode`) in the same change. `@consola/host` registers it
 (`src/runtime/drivers.ts`, behind the CLI-credentials guard), and so does the
-lifted server (`provider/builtInDrivers.ts`); `client-runtime` reads its client
-side.
+lifted server (`provider/builtInDrivers.ts`); `@consola/conversation-client`
+reads its client side (its `providerClients.ts`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -140,9 +140,8 @@ MCP extension's source in a VM, its imports taken out, against a fake of Pi's
 extension API (`server/mcpBridge.testkit.ts`).
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it (the lifted server,
-`client-runtime`), so CI's `vendor` job runs too. Biome, Oxlint and CodeQL
-skip the package, as they skip `vendor/`, until 42.52 (CON-220) brings the
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
+imports it any more (`client-runtime` did, until 42.55, CON-223). Biome, Oxlint
+and CodeQL skip the package, as they skip `vendor/`, until 42.52 (CON-220) brings the
 forks under them (`biome.jsonc`, `oxlint.config.mts`,
 `.github/workflows/codeql.yml`).

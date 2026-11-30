@@ -33,9 +33,9 @@ which 42.13 left out).
 - **The client side**: `src/client.ts` (`./client`, `antigravityClient`: its
   label, model family and settings form for t3's provider registry) and
   `src/settings.ts` (`./settings`: `AntigravitySettings`, `AntigravityAuthMethod`,
-  `ANTIGRAVITY_AUTH_METHODS`). A browser reads them (`client-runtime`'s registry
-  today, in `@consola/agent-ui`'s bundle; `conversation-client` from 42.24), so
-  they import only the wire, harness-core's contract side and `effect/Effect` and
+  `ANTIGRAVITY_AUTH_METHODS`). A browser reads them (`conversation-client`'s
+  registry, its `providerClients.ts`; `client-runtime`'s, in `@consola/agent-ui`'s
+  bundle, until 42.55 removed both), so they import only the wire, harness-core's contract side and `effect/Effect` and
   `effect/Schema`, and do no I/O.
 - **The server side**: `src/server.ts` (`./server`) and `src/server/`, Node code.
   `./server` exports what a host registers Antigravity with: `AntigravityDriver`
@@ -104,8 +104,9 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
   `policy/managedProviders.ts` and `settingsSecrets.ts` read them from
   `./settings`.
 - **Client.** `src/client.ts` is new: t3 kept Antigravity's entry inline in
-  `client-runtime`'s `providerClients.ts`, which now lists `antigravityClient`
-  (no icon: t3's views draw Antigravity's from their own set).
+  `client-runtime`'s `providerClients.ts`, which listed `antigravityClient`
+  instead, as `@consola/conversation-client`'s `providerClients.ts` does now
+  (no icon: t3's views drew Antigravity's from their own set).
 - **Keys.** The two Effect keys are `@consola/harness-antigravity/server/AntigravityInstallation`
   and `@consola/harness-antigravity/server/AntigravityUsage` (t3's
   `t3/provider/AntigravityInstallation` and `t3/provider/Drivers/AntigravityUsage`).
@@ -193,8 +194,9 @@ pnpm --filter @consola/harness-antigravity typecheck   # effect-tsgo tsrs --noEm
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`, on Linux), and `pnpm test` runs it; a change to
-it affects the lifted server and `client-runtime`, which depend on it, so CI's
-`vendor` job runs too.
+it affects the orchestration, whose registry tests run it on its `testing` kit,
+so CI's `vendor` job runs too (the orchestration's rule, root `AGENTS.md`,
+"CI").
 
 `AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs
 4 KiB pages…" found a fault in t3's code beneath this package, fixed here: the

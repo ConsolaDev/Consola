@@ -27,8 +27,8 @@ its `boundary.test.ts` walking every chain, so nothing the host runs reaches
 this package: the host's bundle refuses any import of it (`refuseCursor` in
 `packages/host/scripts/bundle.ts`) and fails on any `@cursor/sdk` in what it
 writes (`packages/host/AGENTS.md`, "No harness the host does not register is
-in its graph"). Its client side (`client`, `settings`) is still read in a browser, by t3's
-`client-runtime` and `@consola/conversation-client` (their `providerClients.ts`).
+in its graph"). Its client side (`client`, `settings`) is still read in a browser, by
+`@consola/conversation-client` (its `providerClients.ts`).
 
 ## The SDK is closed source
 
@@ -59,8 +59,7 @@ Three things keep it where it belongs:
   `@cursor/sdk` import (its platform packages too), naming the file
   (`browserBundleGuard`, `tools/closed-source-sdks.mjs`), and CI reads each
   build's output for the SDK's name or a string of its code
-  (`SDK_FINGERPRINTS`); `@consola/agent-ui`'s build refuses it too
-  (`serverSdkGuard`) until it goes. The SDK is a `dependencies` entry of this
+  (`SDK_FINGERPRINTS`). The SDK is a `dependencies` entry of this
   package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 - **The host's bundles refuse the Node side** (above).
 
@@ -80,10 +79,10 @@ their names are the patch's, not this package's.
   environment field and icon, from harness-core's `defineProviderClient`; and
   `CURSOR_USAGE_WINDOWS`, the usage windows a Cursor plan reports, in the order
   a view shows them) and `./settings` (`CursorSettings`, the instance settings).
-  It does no I/O and loads in a browser: t3's chat reads it through
-  `client-runtime`'s provider registry and `shared`'s usage limits (which name
-  and order Cursor's windows), and `conversation-client` (42.24) will read it
-  from here.
+  It does no I/O and loads in a browser: `conversation-client` reads it from
+  here (its `providerClients.ts`), and `shared`'s usage limits name and order
+  Cursor's windows from it. t3's chat read it through `client-runtime`'s
+  provider registry until 42.55 (CON-223) removed both.
 - **The Node side**, every other source file: `./server` (`CursorDriver`, the
   adapter's constructor and options), `./server/CursorSdk` (the SDK's loader
   as a service), `./server/CursorAgentSdk` and
@@ -161,13 +160,14 @@ Tests and `src/testing/` may also reach the machine and import the package's
 ## How it is imported
 
 By name, `@consola/harness-cursor/<entry>`, with a `workspace:*` dependency:
-the lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
+`@consola/conversation-client` (`providerClients.ts`, the client) and, under
+`vendor/t3code`, `shared` (`usageLimits.ts`, the client's usage windows). The
+lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
 `provider/ProviderOrchestrationAdapterInfrastructure.ts` the SDK's service and
-runner, `policy/managedProviders.ts` and `settingsSecrets.ts` the client),
-`client-runtime` (`providerClients.ts`, the client) and `shared`
-(`usageLimits.ts`, the client's usage windows), all under `vendor/t3code`. The
-orchestration (42.14, CON-182) will name no harness, and the host registers its
-harnesses itself, never this one.
+runner, `policy/managedProviders.ts` and `settingsSecrets.ts` the client) and
+`client-runtime` (`providerClients.ts`, the client) imported it too, until
+42.14 (CON-182) and 42.55 (CON-223). The orchestration names no harness, and
+the host registers its harnesses itself, never this one.
 
 ## Toolchain and checks
 
