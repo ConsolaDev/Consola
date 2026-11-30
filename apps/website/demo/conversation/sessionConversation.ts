@@ -190,13 +190,28 @@ function stateOf(thread: DemoThread): ConversationState {
   };
 }
 
+/**
+ * What the pane draws of the demo's thread. No host lists models here, so there is no provider and
+ * the pane shows no model picker; the thread still says what it runs on.
+ */
+function viewOf(thread: DemoThread): Live.SessionConversationView {
+  const { modelSelection, runtimeMode } = thread.projection.thread;
+  return {
+    conversation: stateOf(thread),
+    access: connected,
+    provider: null,
+    threadModel: modelSelection,
+    runtimeMode,
+  };
+}
+
 /** Opens a session's conversation on the demo's thread for it. */
 function openDemoConversation(session: SessionRef): Live.SessionConversation {
   const thread = threadOf(session);
-  let view: Live.SessionConversationView = { conversation: stateOf(thread), access: connected };
+  let view = viewOf(thread);
   const listeners = new Set<() => void>();
   const changed = () => {
-    view = { conversation: stateOf(thread), access: connected };
+    view = viewOf(thread);
     for (const listener of listeners) listener();
   };
   thread.listeners.add(changed);
@@ -210,6 +225,8 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
       };
     },
     runCommand: async (command) => ({ sequence: run(thread, command) }),
+    // No demo thread offers another model: the pane draws no picker, so nothing is picked.
+    modelSelection: () => undefined,
     // No demo thread carries an MCP app: none has a document to serve (a tool row that named
     // one would be drawn plain), and none can call for one of an app's commands.
     runAppCommand: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),

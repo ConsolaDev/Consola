@@ -1,12 +1,18 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
-import type { ConversationAppHost } from '@consola/conversation-ui';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ConversationComposer, ConversationTimeline, ModelPicker } from '@consola/conversation-ui';
+import type { ConversationAppHost, ModelPickerProps } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { Session } from '../../../shared/workspace';
 import { showConversation } from '../../services/conversationRegistry';
 import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
-import type { ConversationAccess, SessionConversation } from '../../services/sessionConversation';
+import type {
+  ConversationAccess,
+  SessionConversation,
+  SessionConversationView,
+} from '../../services/sessionConversation';
+import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
+import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 
@@ -27,6 +33,12 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * own scheme, to an address main makes for this window and session (`appHostOf`); the frame is
  * `@consola/conversation-ui`'s, sandboxed, at an opaque origin, with messages taken only from its
  * own window. Nothing here listens to the page's messages: a frame can post to the window.
+ *
+ * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
+ * models as the host lists them (a session keeps its harness), their thinking levels, and the
+ * thread's access mode, said. The pick goes with the next message (`modelSelection`); with none,
+ * the thread keeps its model. While its panel is open, ⌘1–9 pick there and go no further, so the
+ * window's workspace chord (`useKeyboardShortcuts`, on `window`) does not fire too.
  */
 export default function ConversationPane({
   session,
@@ -56,8 +68,12 @@ function ConversationView({
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
   const { access } = view;
   const state = view.conversation;
+  // The person's pick goes with the next message while the thread's provider still offers it;
+  // with none, the thread's model stays.
+  const modelSelection = picked === null ? undefined : conversation.modelSelection(picked);
 
   if (access.kind === 'question') {
     return (
@@ -114,10 +130,20 @@ function ConversationView({
             phase={state.phase}
             status={state.thread}
             runCommand={conversation.runCommand}
+            modelSelection={modelSelection}
             draft={draft}
             onDraftChange={changeDraft}
             allowAttachments
             autoFocus
+            controls={
+              state.phase === 'live' ? (
+                <ModelControls
+                  view={view}
+                  selection={modelSelection ?? view.threadModel}
+                  onPick={setPicked}
+                />
+              ) : undefined
+            }
           />
         </div>
       )}
@@ -138,6 +164,38 @@ function appHostOf(conversation: SessionConversation): ConversationAppHost {
     pageOrigin: window.location.origin,
     platform: 'desktop',
   };
+}
+
+/**
+ * The model picker of the composer's bottom row: the thread's own provider's models (a session
+ * keeps its harness), the person's favourites (`modelFavouritesStore`) and the thread's access
+ * mode, said in its foot, since no host serves a change of it. Nothing until the thread and its
+ * provider are known.
+ */
+function ModelControls({
+  view,
+  selection,
+  onPick,
+}: {
+  view: SessionConversationView;
+  selection: ModelPickerProps['selection'] | null;
+  onPick: (picked: ModelPickerProps['selection']) => void;
+}) {
+  const favourites = useModelFavouritesStore((store) => store.favourites);
+  const setFavourites = useModelFavouritesStore((store) => store.setFavourites);
+  const { provider, runtimeMode } = view;
+  if (provider === null || selection === null) return null;
+  return (
+    <ModelPicker
+      providers={[provider]}
+      selection={selection}
+      onSelectionChange={onPick}
+      favourites={favourites}
+      onFavouritesChange={setFavourites}
+      runtimeMode={runtimeMode ?? undefined}
+      shortcutModifier={isMac ? '⌘' : 'Ctrl+'}
+    />
+  );
 }
 
 /** What stops the conversation from connecting: nothing while it connects or is up. */

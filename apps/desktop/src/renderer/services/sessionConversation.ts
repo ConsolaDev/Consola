@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from '@consola/conversation';
+import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -17,6 +18,8 @@ import type {
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
+import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
+import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
 import {
   ConversationRecordReadError,
   openLiveConversation,
@@ -77,6 +80,11 @@ import type { HeldConversation } from './conversationRegistry';
  * - **An MCP app's document is main's to serve** (42.43, CON-211): its address is asked of main
  *   by the session and the attachment its tool row names (`appDocumentUrl`), and its commands run
  *   through the conversation as the composer's do (`runAppCommand`).
+ * - **The models are the host's, of the thread's own provider.** It follows the config the host
+ *   streams (`subscribeServerConfig`, as cloud-web's chat does) and hands the pane the thread's
+ *   own provider instance as the host lists it (`provider`): a session keeps its harness, so
+ *   never another's. The person's pick goes with the next message, checked here first
+ *   (`modelSelection`); the host refuses a model of another instance anyway.
  */
 
 /** How the client names the host in its sentences ("This conversation did not respond…"). */
@@ -104,6 +112,15 @@ export interface SessionConversationView {
   /** The conversation as the client holds it, drawn as it is. */
   readonly conversation: ConversationState | null;
   readonly access: ConversationAccess;
+  /**
+   * The thread's own provider as the host lists it (its models, their thinking levels), for the
+   * next message: a session keeps its harness, so no other. Null until both are known.
+   */
+  readonly provider: HostProvider | null;
+  /** What the thread runs on, once it is loaded: its model, with its options (a thinking level). */
+  readonly threadModel: ModelSelection | null;
+  /** The thread's access mode, once it is loaded; the host offers no way to change it. */
+  readonly runtimeMode: RuntimeMode | null;
 }
 
 export interface SessionConversation {
@@ -126,6 +143,13 @@ export interface SessionConversation {
    * the app's attachment, asked anew each time an app's frame opens; undefined for none.
    */
   readonly appDocumentUrl: (app: McpAppReference) => Promise<string | undefined>;
+  /**
+   * What the next message carries for the person's pick: the pick on the thread's own instance,
+   * of a model its provider lists, with only the options that model offers (its thinking level,
+   * with a value it takes); undefined for any other pick, or before the thread and its provider
+   * are known.
+   */
+  readonly modelSelection: (picked: ModelSelection) => ModelSelection | undefined;
   /** The person's answer to the folder question the view shows; then the port is asked again. */
   readonly answerFolder: (answer: ConversationFolderAnswer) => Promise<void>;
   /** Tries to connect again now: the person's Try again. */
@@ -254,6 +278,59 @@ export function accessOf(
   }
 }
 
+type HostProviders = Extract<
+  HostConfigStreamEvent,
+  { type: 'providerStatuses' }
+>['payload']['providers'];
+
+/** A provider instance as the machine host lists it: its models, and what each offers. */
+export type HostProvider = HostProviders[number];
+
+/** The providers a config event says the host has now, or undefined when it says nothing of them. */
+function providersIn(event: HostConfigStreamEvent): HostProviders | undefined {
+  if (event.type === 'snapshot') return event.config.providers;
+  if (event.type === 'providerStatuses') return event.payload.providers;
+  return undefined;
+}
+
+/**
+ * The thread's own provider among those the host lists, with models to offer: a session's harness
+ * is fixed, so never another's. Null before the thread is loaded, or for an instance the host
+ * does not list.
+ */
+export function providerOf(
+  providers: HostProviders,
+  instanceId: string | undefined,
+): HostProvider | null {
+  const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+  return provider !== undefined && provider.models.length > 0 ? provider : null;
+}
+
+/**
+ * What the next message carries for `picked` (`SessionConversation.modelSelection`): only on
+ * `provider` (the thread's own), of a model it lists, with the options that model offers, each
+ * with a value it takes; undefined otherwise.
+ */
+export function selectionToSend(
+  provider: HostProvider | null,
+  picked: ModelSelection,
+): ModelSelection | undefined {
+  if (provider === null || picked.instanceId !== provider.instanceId) return undefined;
+  const model = provider.models.find((each) => each.slug === picked.model);
+  if (model === undefined) return undefined;
+  const descriptors = model.capabilities?.optionDescriptors ?? [];
+  const options = (picked.options ?? []).filter((option) => {
+    const descriptor = descriptors.find((each) => each.id === option.id);
+    if (descriptor === undefined) return false;
+    return descriptor.type === 'select'
+      ? descriptor.options.some((choice) => choice.id === option.value)
+      : typeof option.value === 'boolean';
+  });
+  return options.length > 0
+    ? { instanceId: provider.instanceId, model: model.slug, options }
+    : { instanceId: provider.instanceId, model: model.slug };
+}
+
 /**
  * A conversation on this Mac has no record Consola keeps apart from the host's own: the session
  * never ends here, so the client never reads one (`ended` is never called).
@@ -298,7 +375,14 @@ export function openSessionConversation(
   let last: LastAnswer = { kind: 'none' };
   let supervisorState: SupervisorConnectionState | null = null;
   let answering = { busy: false, words: null as string | null };
-  let view: SessionConversationView = { conversation: null, access: { kind: 'connecting' } };
+  let view: SessionConversationView = {
+    conversation: null,
+    access: { kind: 'connecting' },
+    provider: null,
+    threadModel: null,
+    runtimeMode: null,
+  };
+  let providers: HostProviders = [];
   let closed = false;
   const listeners = new Set<() => void>();
   const show = (next: Partial<SessionConversationView>) => {
@@ -309,6 +393,11 @@ export function openSessionConversation(
   const showAccess = () => {
     const access = accessOf(supervisorState, last, answering);
     if (!sameAccess(access, view.access)) show({ access });
+  };
+  const thread = () => view.conversation?.stream.projection?.thread;
+  const showProvider = () => {
+    const provider = providerOf(providers, thread()?.providerInstanceId);
+    if (provider !== view.provider) show({ provider });
   };
 
   const port = portProviderOf(sessionId, ports, (answer) => {
@@ -347,12 +436,35 @@ export function openSessionConversation(
         ),
         Effect.forkScoped,
       );
+      yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            const next = providersIn(event);
+            if (next === undefined) return;
+            providers = next;
+            showProvider();
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
       const live = yield* openLiveConversation(ThreadId.make(session.claudeSessionId), {
         source: NO_RECORD,
       });
       opened(live);
       yield* SubscriptionRef.changes(live.state).pipe(
-        Stream.runForEach((state) => Effect.sync(() => show({ conversation: state }))),
+        Stream.runForEach((state) =>
+          Effect.sync(() => {
+            const before = thread()?.providerInstanceId;
+            const shown = state.stream.projection?.thread;
+            show({
+              conversation: state,
+              threadModel: shown?.modelSelection ?? null,
+              runtimeMode: shown?.runtimeMode ?? null,
+            });
+            if (shown?.providerInstanceId !== before) showProvider();
+          }),
+        ),
       );
     }).pipe(Effect.scoped),
   );
@@ -386,6 +498,8 @@ export function openSessionConversation(
       if (closed) return Promise.reject(new Error('The conversation was closed.'));
       return conversation.then((open) => runtime.runPromise(open.command(mcpAppCommand(command))));
     },
+    modelSelection: (picked) =>
+      thread() === undefined ? undefined : selectionToSend(view.provider, picked),
     appDocumentUrl(app) {
       if (closed) return Promise.resolve(undefined);
       return ports.appDocumentAddress(sessionId, app.attachmentId);
