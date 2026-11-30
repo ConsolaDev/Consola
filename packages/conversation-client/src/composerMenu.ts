@@ -40,6 +40,7 @@ export {
   isClearComposerCommand,
   isCurrencyAmountQuery,
   isPathWord,
+  parseSideChatCommand,
   replaceTextRange,
   serializeComposerFileLink,
 } from './shared/composerTrigger.ts';
@@ -48,7 +49,7 @@ export { formatProviderSkillDisplayName } from './shared/inlineSkills.ts';
 export { isSkillReloadCommand, resolveProviderSkillSourceKind } from './providerSkills.ts';
 export type { ProviderSkillSourceKind } from './providerSkills.ts';
 
-/** t3's own `/` commands. `side` and `btw` start a side chat, which no host offers yet. */
+/** t3's own `/` commands. `side` and `btw` start a side chat, where the host offers them. */
 export type ComposerSlashCommand = 'model' | 'side' | 'btw' | 'clear';
 
 /** A file or folder the host's search found, as t3's `ProjectEntry` names it. */
@@ -348,8 +349,8 @@ export function searchSlashCommandItems(
 
 /**
  * What a session offers the menus beyond the harness's lists: t3's `useComposerMenuItems` inputs a
- * Consola session has. `sideChat` is the seam for `/side` and `/btw` (CON-262's second phase):
- * absent, neither is listed, as t3 lists neither where side chats are not available.
+ * Consola session has. `sideChat` lists `/side` and `/btw` where the app starts side chats
+ * (CON-262): absent, neither is listed, as t3 lists neither where side chats are not available.
  */
 export interface ComposerMenuInput {
   readonly trigger: ComposerTrigger | null;

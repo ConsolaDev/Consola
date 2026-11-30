@@ -41,7 +41,9 @@
  *   t3's chat did; a pick writes `/name `, `$name ` or a file link, shown as a chip behind the
  *   text (`chips.tsx`). `/model` opens the model picker in the box's row, and `/clear` (chosen, or
  *   sent alone) arms a fresh context: a banner says the next message starts one, with an undo,
- *   and that message carries `freshContext: true`. `/side` and `/btw` wait for side chats.
+ *   and that message carries `freshContext: true`. `/side` and `/btw` (where the app starts side
+ *   chats, `menus.sideChat`) start a side chat with the text after them, before anything else the
+ *   text could be: the draft clears as it starts and comes back, with the reason, if it does not.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:
@@ -55,6 +57,7 @@ import type {
 import {
   isClearComposerCommand,
   isSkillReloadCommand,
+  parseSideChatCommand,
   replaceTextRange,
 } from '@consola/conversation-client/composer-menu';
 import type { StartThreadTurnInput } from '@consola/conversation-client/operations';
@@ -108,6 +111,9 @@ export const ENDED_LINE =
 
 /** Which keys send: the message box's description, read by a screen reader and never drawn. */
 export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
+
+/** What the composer says when `/side` or `/btw` started no side chat, before t3's reason. */
+export const SIDE_CHAT_NOT_STARTED = 'Side chat not started';
 
 /** t3's banner while `/clear` is armed, and its undo, which keeps the current session. */
 export const FRESH_SESSION_TITLE = 'Your next message starts a fresh session';
@@ -341,6 +347,9 @@ export function ConversationComposer({
   const [lengthRefused, setLengthRefused] = useState(false);
   // What refused the last files attached, until the person attaches or removes one again.
   const [attachRefusal, setAttachRefusal] = useState<string | null>(null);
+  // A side chat starting (`/side`), and why the last did not, until the person types again.
+  const [sideChatBusy, setSideChatBusy] = useState(false);
+  const [sideChatRefusal, setSideChatRefusal] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
@@ -433,7 +442,8 @@ export function ConversationComposer({
 
   const text = draft.text.trim();
   const ready = projection !== null && status !== 'failed';
-  const canSend = ready && (text.length > 0 || attachments.length > 0) && !message.busy;
+  const busy = message.busy || sideChatBusy;
+  const canSend = ready && (text.length > 0 || attachments.length > 0) && !busy;
   const resending =
     draft.unconfirmed !== null &&
     draft.unconfirmed.text === text &&
@@ -482,10 +492,56 @@ export function ConversationComposer({
     attach(files);
   };
 
+  /**
+   * `/side` or `/btw` (t3's `useComposerSend`): the text after it starts a side chat, with what the
+   * message carries, never a message to this thread. The draft is cleared as it starts, as a
+   * message's is, and given back if it did not start; where side chats say why not, the draft is
+   * kept and the reason said.
+   */
+  const startSideChat = async (prompt: string) => {
+    const sideChat = menusSource?.sideChat;
+    if (sideChat === undefined) return;
+    if (sideChat.disabledReason !== null) {
+      setSideChatRefusal(`${SIDE_CHAT_NOT_STARTED}. ${sideChat.disabledReason}`);
+      return;
+    }
+    const kept = { text: draft.text, attachments };
+    const sendsContent = prompt.length > 0 || attachments.length > 0;
+    setSideChatBusy(true);
+    setSideChatRefusal(null);
+    const settle = changeDraft;
+    settle((current) => ({ ...current, text: '', attachments: [], unconfirmed: null }));
+    try {
+      const outcome = await sideChat.start(
+        sendsContent
+          ? {
+              text: prompt,
+              attachments: kept.attachments.map(toUpload),
+              titleSeed: prompt === '' ? (kept.attachments[0]?.name ?? '') : prompt,
+            }
+          : undefined,
+      );
+      if (!outcome.started) {
+        settle((current) => ({ ...current, text: kept.text, attachments: kept.attachments }));
+        if (outcome.reason !== null) {
+          setSideChatRefusal(`${SIDE_CHAT_NOT_STARTED}. ${outcome.reason}`);
+        }
+      }
+    } finally {
+      setSideChatBusy(false);
+    }
+  };
+
   const submit = async () => {
     if (!canSend) return;
     if (tooLong(text) !== null) {
       setLengthRefused(true);
+      return;
+    }
+    // `/side` beats everything else: its text never goes to this thread by mistake.
+    const sideChatCommand = menusSource?.sideChat === undefined ? null : parseSideChatCommand(text);
+    if (sideChatCommand !== null) {
+      await startSideChat(sideChatCommand.prompt);
       return;
     }
     // `/clear` sent alone arms a fresh context instead of being sent (t3's `useComposerSend`).
@@ -618,7 +674,7 @@ export function ConversationComposer({
       ) : null}
       <form
         {...(area === null ? ownDropHandlers : {})}
-        aria-busy={message.busy}
+        aria-busy={busy}
         className="cui-composer-form"
         onSubmit={onSubmit}
         ref={form}
@@ -656,6 +712,7 @@ export function ConversationComposer({
                 const { value, selectionStart } = event.currentTarget;
                 changeDraft(typed(value));
                 setLengthRefused(false);
+                setSideChatRefusal(null);
                 menus.edited(value, selectionStart);
               }}
               onKeyDown={onKeyDown}
@@ -671,7 +728,7 @@ export function ConversationComposer({
               placeholder={
                 facts.running ? 'Queue a message for after this turn' : 'Write a message'
               }
-              readOnly={message.busy}
+              readOnly={busy}
               ref={box}
               rows={2}
               value={draft.text}
@@ -688,6 +745,11 @@ export function ConversationComposer({
           {attachRefusal === null ? null : (
             <div className="cui-composer-error" role="alert">
               {attachRefusal}
+            </div>
+          )}
+          {sideChatRefusal === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {sideChatRefusal}
             </div>
           )}
           {stop.error === null ? null : (

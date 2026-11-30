@@ -33,6 +33,7 @@ export {
   FRESH_SESSION_DESCRIPTION,
   FRESH_SESSION_TITLE,
   KEEP_SESSION_WORDS,
+  SIDE_CHAT_NOT_STARTED,
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export {
@@ -40,7 +41,16 @@ export {
   ComposerModelPickerContext,
   type ComposerModelPickerOpener,
   type ComposerMenusSource,
+  type ComposerSideChatMessage,
+  type ComposerSideChatOutcome,
+  type ComposerSideChats,
 } from './composer/menus.tsx';
+export {
+  NO_SIDE_CHATS_WORDS,
+  type SideChatTab,
+  SideChatView,
+  type SideChatViewProps,
+} from './sideChats/SideChatView.tsx';
 export { ComposerChips, FileChip, SkillChip } from './composer/chips.tsx';
 export {
   type ComposerAttachment,

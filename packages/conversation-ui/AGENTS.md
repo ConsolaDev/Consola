@@ -430,9 +430,7 @@ run that carries it (`QueuedMessage`).
   thread, so a thread mention names nothing it knows, and the model is the
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
   `modelSelection`; `@` lists the session folder's files), t3's `#` pull
-  requests, `/side` and `/btw` (side chats, CON-262's second phase: the menu
-  lists them once the app hands in `sideChat`, which no host offers yet), and
-  steering a running turn.
+  requests, and steering a running turn.
 
 ## The menus
 
@@ -486,12 +484,49 @@ const menus: ComposerMenusSource = {
   `freshContext: true`, so the harness starts a new context in the same
   thread, the earlier messages still drawn. A message that carried the arm
   spends it.
+- **`/side` and `/btw`** (CON-262's second phase), where the app starts side
+  chats (`menus.sideChat`, `ComposerSideChats`: why not now, t3's
+  `sideChatDisabledReason`, or null, and `start`, which the app runs with
+  `conversation-client`'s `startSideChat`): listed at a message's start only,
+  "Ask a side question in a new side chat" and "Same as /side", or the reason
+  side chats are not available, and a pick writes `/side ` (or nothing, while
+  they say why not). Sent, `/side <text>` or `/btw <text>` starts a side chat
+  with the text and the draft's attachments (its title seeded by the text, or
+  the first file's name), before anything else the text could be: never a
+  message to the thread, whatever waits in it (a question, an approval), and
+  never `/clear`'s arm, which stays. The box clears as it starts and is read-only
+  until it settles; one that did not start gives the draft back and says
+  `SIDE_CHAT_NOT_STARTED` with the reason (none where another start was under
+  way), and where side chats say why not, the draft stays and the reason is
+  said, so `/side` text is never lost. A bare `/side` starts an empty side
+  chat, as t3's did. The app opens the side chat once started.
 - **Chips** (`composer/chips.tsx`): in the box, a backdrop laid out as the text
   is draws a chip under each `$skill` and file link followed by a space
   (`collectComposerInlineTokens`), the text itself still a `<textarea>`'s; in a
   person's sent message, a file link is a chip naming its file (its path the
   title, never a link) and a `$skill` the harness lists (the timeline's
   `skills`) a chip naming the skill. On the wire both stay plain text.
+
+## Side chats
+
+`sideChats/SideChatView.tsx` (CON-262): a session's side chats as an app shows
+them beside its conversation (the desktop's side panel tab, cloud-web's panel
+beside the chat). t3 gave each side chat its own tab of its right panel
+(`RightPanelTabs.tsx`); here they are one view: a `tablist` with a tab per side
+chat, oldest first (several titled alike, t3's "Side chat", are numbered), and
+the chosen one's timeline and composer, the conversation's own, in a drop area
+of its own. The app follows the chosen side chat's thread
+(`conversation-client`'s `followSideChats` and `followThread`) and hands the
+view the timeline's and the composer's props as it does the conversation's;
+the view opens no connection. ← and → move between the tabs (round, Home and
+End to the ends), choosing as they move; the view takes the keyboard on no
+other occasion, so a side chat started from the conversation's composer leaves
+the keyboard there. With none, it says how to start one (`NO_SIDE_CHATS_WORDS`).
+A side chat's own composer gets no `/side` (side chats do not nest: the app
+hands it a reason). Tests: `sideChats/sideChats.browser.test.tsx` (the rows and
+their reason, the send path before a waiting question, a failed start's draft
+given back, a draft kept where side chats say why not, a bare `/side`; the
+view's tabs, numbering and keys).
 
 ## The model picker
 

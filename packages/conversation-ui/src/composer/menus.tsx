@@ -11,7 +11,9 @@
  * - **What a pick does** (`composerPick`): a command, a skill or a file replaces the word with
  *   `/name `, `$name ` or a Markdown link to the file; `/model` removes the word and opens the
  *   model picker the app put in the box's row (`ComposerModelPickerContext`); `/clear` removes it
- *   and arms a fresh context for the next message.
+ *   and arms a fresh context for the next message; `/side` and `/btw` (where the app starts side
+ *   chats, `sideChat`) write `/side ` for the message to follow, and do nothing while side chats
+ *   say why not.
  * - **What it reads** is the app's (`ComposerMenusSource`): the session folder's commands and
  *   skills (`conversation-client`'s composer catalog, which it asks to look again as the person
  *   types in a menu) and the folder's files, searched as the `@` word changes (the client waits
@@ -35,6 +37,7 @@ import {
   SKILL_SOURCE_LABELS,
   skillSourceKind,
 } from '@consola/conversation-client/composer-menu';
+import type { AttachmentToUpload } from '@consola/conversation-client/operations';
 import type { ComposerCatalog } from '@consola/conversation-client/state/composer-catalog';
 import { createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -55,6 +58,33 @@ export interface ComposerMenusSource {
     | undefined;
   /** The host starts a fresh context in the same thread (its `freshContext`): `/clear` is offered. */
   readonly freshContext?: boolean | undefined;
+  /**
+   * `/side` and `/btw` (CON-262): the app's way to start a side chat, or why it cannot now. Left
+   * out, neither is listed, as t3 lists neither where side chats are not available.
+   */
+  readonly sideChat?: ComposerSideChats | undefined;
+}
+
+/** What a side chat starts with: the text after `/side`, what it carries, and its title's seed. */
+export interface ComposerSideChatMessage {
+  readonly text: string;
+  readonly attachments: readonly AttachmentToUpload[];
+  readonly titleSeed: string;
+}
+
+/** What became of a start: started, or why not (null where another start was under way). */
+export type ComposerSideChatOutcome =
+  | { readonly started: true }
+  | { readonly started: false; readonly reason: string | null };
+
+/** How the composer starts side chats (`conversation-client`'s `startSideChat`, run by the app). */
+export interface ComposerSideChats {
+  /** Why no side chat may start now (t3's `sideChatDisabledReason`), or null when one may. */
+  readonly disabledReason: string | null;
+  /** Starts one with `message`, or an empty one without (a bare `/side`), and opens it. */
+  readonly start: (
+    message: ComposerSideChatMessage | undefined,
+  ) => Promise<ComposerSideChatOutcome>;
 }
 
 /**
@@ -179,6 +209,9 @@ export function useComposerMenus(input: ComposerMenusInput) {
     },
     freshSession: input.freshSession && source?.freshContext === true,
     hasAttachments: input.hasAttachments,
+    ...(source?.sideChat === undefined
+      ? {}
+      : { sideChat: { disabledReason: source.sideChat.disabledReason } }),
   });
   const shown = trigger !== null && trigger.kind !== 'pull-request';
   const searchKey = shown ? `${trigger.kind}:${trigger.query.trim().toLowerCase()}` : null;
@@ -210,7 +243,9 @@ export function useComposerMenus(input: ComposerMenusInput) {
     // The word under the caret now: a pick from a menu of another word does nothing.
     const now = triggerAt(value, box.selectionStart);
     if (!isSameTrigger(now, at) || now === null) return;
-    const picked = composerPick(item, now, value);
+    const picked = composerPick(item, now, value, {
+      sideChatDisabledReason: source?.sideChat?.disabledReason ?? null,
+    });
     if (picked === null) return;
     setHighlighted({ id: null, key: null });
     if (picked.kind === 'command') {

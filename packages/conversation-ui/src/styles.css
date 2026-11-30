@@ -1903,3 +1903,72 @@
   color: var(--gray-a10);
   text-overflow: ellipsis;
 }
+
+/*
+ * A session's side chats (CON-262, `sideChats/SideChatView.tsx`): a row of tabs, one per side chat,
+ * and the chosen one's timeline and composer below, filling what is left.
+ */
+.consola-conversation.cui-side-chats {
+  height: 100%;
+  min-height: 0;
+}
+
+.consola-conversation .cui-side-chats-empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-side-chats-tabs {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  overflow-x: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-side-chats-tab {
+  flex: none;
+  max-width: 16rem;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-side-chats-tab:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-side-chats-tab[data-shown] {
+  background: var(--accent-a3);
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-side-chats-tab:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 1px;
+}
+
+.consola-conversation .cui-side-chats-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.consola-conversation .cui-side-chats-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
