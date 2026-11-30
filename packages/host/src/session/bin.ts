@@ -58,6 +58,7 @@ import type { SessionHostSpec } from './core/sessionHostSpec.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { openSession } from './runtime/agentRunSession.ts';
 import type { SessionHandle } from './runtime/agentRunSession.ts';
+import type { SandboxLinkRequester } from './runtime/sandboxLinks.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
@@ -392,7 +393,19 @@ export const runSession = (
     yield* folderMustExist(spec.cwd);
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
-    const handle = yield* openSession(spec, options).pipe(Effect.provide(runtimeFor({ stateDir })));
+    // A session a cell started (a runner reads its lines) gives sandbox links: the agent's ask is
+    // a `sandbox-link` line, which the runner reads; a `--dev` host has no runner to hear one.
+    const served: { port: number | null } = { port: null };
+    const links: SandboxLinkRequester | undefined =
+      cellKey === null
+        ? undefined
+        : {
+            hostPort: () => served.port,
+            ask: (port) => writeHostLine({ type: 'sandbox-link', port }),
+          };
+    const handle = yield* openSession(spec, { ...options, links }).pipe(
+      Effect.provide(runtimeFor({ stateDir })),
+    );
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
     const listening = yield* listenSessionHost({
       port: args.port,
@@ -411,7 +424,9 @@ export const runSession = (
       ),
     );
 
-    // Consola's MCP credentials name the port `/mcp` is served on, now known.
+    // Consola's MCP credentials name the port `/mcp` is served on, now known, and no link may
+    // name it.
+    served.port = listening.port;
     if (handle.mcp !== null) yield* handle.mcp.setPort(listening.port);
     const agentRun = handle.agentRun;
 

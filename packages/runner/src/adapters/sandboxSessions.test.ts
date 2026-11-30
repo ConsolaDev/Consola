@@ -1,6 +1,7 @@
 import {
   conversationRecordHead,
   readRunnerMessage,
+  SANDBOX_LINKS_PER_SESSION_MAX,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type { AgentRun, Harness, SessionStart, SessionUpdate } from '@consola/runner-protocol';
@@ -324,6 +325,81 @@ describe('makeSandboxSessions', () => {
         ]);
         yield* h.sessions.stopAll;
         expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+      }),
+    ));
+
+  it('exposes the port a sandbox-link line names, once, says the link with its headers and its end, again after each hello', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child: FakeProcess) => {
+                // Before ready: nothing is exposed for it.
+                child.stdout(line({ type: 'sandbox-link', port: 3000 }));
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line({ type: 'sandbox-link', port: 5173 }));
+                // The host's own port, and the same port again: nothing more.
+                child.stdout(line({ type: 'sandbox-link', port: 4100 }));
+                child.stdout(line({ type: 'sandbox-link', port: 5173 }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        const startedAtSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        yield* h.sessions.start(startOf('session-acme-2'));
+        const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        const linked = yield* h.next;
+        expect(linked).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-2',
+          link: {
+            port: 5173,
+            url: 'https://5173-fake-1.fake-sandbox.test',
+            headers,
+            endsBy: expect.any(Number),
+          },
+        });
+        // Its end is the sandbox's lifetime cap, never before the session started.
+        expect(linked.link?.endsBy).toBeGreaterThan(startedAtSeconds);
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([4100, 5173]);
+        expect(h.sent.filter((update) => update.link !== undefined)).toHaveLength(1);
+        expect(h.sessions.liveNow().states).toEqual([
+          expect.objectContaining({ status: 'running' }),
+          { type: 'session.update', sessionId: 'session-acme-2', link: linked.link },
+        ]);
+        expect(h.logged.join('\n')).toMatch(/port 3000 has no link: its host is not ready/);
+        expect(h.logged.join('\n')).toMatch(/port 4100 has no link: it names the host's own port/);
+        yield* h.sessions.stopAll;
+        expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+      }),
+    ));
+
+  it('exposes no more ports than a session may link', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child: FakeProcess) => {
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                for (let port = 5000; port < 5000 + SANDBOX_LINKS_PER_SESSION_MAX + 2; port += 1) {
+                  child.stdout(line({ type: 'sandbox-link', port }));
+                }
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-2'));
+        for (let at = 0; at <= SANDBOX_LINKS_PER_SESSION_MAX; at += 1) yield* h.next;
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.exposedPorts).toHaveLength(1 + SANDBOX_LINKS_PER_SESSION_MAX);
+        expect(h.logged.join('\n')).toMatch(/links already/);
+        yield* h.sessions.stopAll;
       }),
     ));
 

@@ -34,6 +34,7 @@ import {
   StderrTail,
   sandboxEnvFor,
   sandboxLifetimeSeconds,
+  sandboxLinkRefusal,
   scrubSecrets,
   scrubUpdate,
   sessionTemplateFrom,
@@ -233,6 +234,38 @@ describe('utf8Length', () => {
     for (const text of ['', 'ascii', 'ñ', '€', '😀', 'a\u{10FFFF}b', '\ud800', 'x\udc00y']) {
       expect(utf8Length(text)).toBe(new TextEncoder().encode(text).length);
     }
+  });
+});
+
+describe('sandboxLinkRefusal', () => {
+  const ready = { ready: true, over: false, hostPort: 7420, asked: new Set<number>() };
+
+  it("exposes a port of a ready session's sandbox that it has not asked for", () => {
+    expect(sandboxLinkRefusal(ready, 5173)).toBeNull();
+  });
+
+  it.each([
+    ['before ready', { ...ready, ready: false }, 5173, /not ready/],
+    ['once the session is over', { ...ready, over: true }, 5173, /ended/],
+    ["for the host's own port", ready, 7420, /host's own port/],
+    ['for a port asked for before', { ...ready, asked: new Set([5173]) }, 5173, /before/],
+    [
+      'past the most a session may link',
+      { ...ready, asked: new Set([1, 2, 3, 4, 5, 6, 7, 8]) },
+      5173,
+      /8 links already/,
+    ],
+  ])('refuses %s, in words for the log', (_name, facts, port, reason) => {
+    expect(sandboxLinkRefusal(facts, port)).toMatch(reason);
+  });
+
+  it('carries a link through scrubUpdate whole', () => {
+    const link = { port: 5173, url: 'https://5173-x.e2b.app', headers: {}, endsBy: 1_800_000_000 };
+    expect(scrubUpdate({ type: 'session.update', sessionId: 's', link }, ['secret'])).toEqual({
+      type: 'session.update',
+      sessionId: 's',
+      link,
+    });
   });
 });
 

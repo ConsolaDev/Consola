@@ -14,6 +14,8 @@ import {
 import type { ConsolaMcp, McpToolServer } from '../../runtime/consolaMcp.ts';
 import { ThreadRuntime } from '../../runtime/threadRuntime.ts';
 import type { ThreadHandle, ThreadRuntimeError } from '../../runtime/threadRuntime.ts';
+import { sandboxLinkTools } from './sandboxLinks.ts';
+import type { SandboxLinkRequester } from './sandboxLinks.ts';
 
 /** An agent run's handle (`agentRun.ts`). */
 export type AgentRunSession = AgentRunHandle;
@@ -58,8 +60,17 @@ export const CONSOLA_APP_HARNESSES: ReadonlySet<SessionSpec['harness']> = new Se
   'codex',
 ]);
 
-/** Which of a session's threads get Consola's MCP server: an agent run's, and every other's. */
-type McpChoice = { readonly agentRunMcp: boolean; readonly consolaApps: boolean };
+/**
+ * Which of a session's threads get Consola's MCP server (an agent run's, and every other's), and
+ * how an interactive session asks its runner for a sandbox link (42.49, CON-217): with `links`,
+ * its server lists `consola_sandbox_link` beside the apps. An agent run's never does: no person
+ * owns its links.
+ */
+type McpChoice = {
+  readonly agentRunMcp: boolean;
+  readonly consolaApps: boolean;
+  readonly links?: SandboxLinkRequester | undefined;
+};
 
 const open = (
   spec: SessionHostSpec,
@@ -84,7 +95,14 @@ const open = (
       const session: SessionHandle = {
         ...handle,
         agentRun: null,
-        mcp: { server: consolaToolServer({ mcp, folderOf }), setPort: mcp.setPort },
+        mcp: {
+          server: consolaToolServer({
+            mcp,
+            folderOf,
+            ...(choice.links === undefined ? {} : { extra: sandboxLinkTools(choice.links) }),
+          }),
+          setPort: mcp.setPort,
+        },
       };
       return session;
     }
@@ -130,8 +148,18 @@ const open = (
  * server (`testing/replaySession.ts`: a recorded fixture holds no MCP server in its first frame);
  * an agent run always has one, for its tools.
  */
-export const openSession = (spec: SessionHostSpec, options?: { readonly consolaApps?: boolean }) =>
-  open(spec, { agentRunMcp: true, consolaApps: options?.consolaApps ?? true });
+export const openSession = (
+  spec: SessionHostSpec,
+  options?: {
+    readonly consolaApps?: boolean;
+    readonly links?: SandboxLinkRequester | undefined;
+  },
+) =>
+  open(spec, {
+    agentRunMcp: true,
+    consolaApps: options?.consolaApps ?? true,
+    links: options?.links,
+  });
 
 /**
  * `openSession`, for tests only: `agentRunMcp: false` keeps the MCP stand-in for an agent run too,
@@ -139,5 +167,14 @@ export const openSession = (spec: SessionHostSpec, options?: { readonly consolaA
  */
 export const openSessionForTests = (
   spec: SessionHostSpec,
-  seam: { readonly agentRunMcp?: boolean; readonly consolaApps?: boolean },
-) => open(spec, { agentRunMcp: seam.agentRunMcp ?? true, consolaApps: seam.consolaApps ?? true });
+  seam: {
+    readonly agentRunMcp?: boolean;
+    readonly consolaApps?: boolean;
+    readonly links?: SandboxLinkRequester;
+  },
+) =>
+  open(spec, {
+    agentRunMcp: seam.agentRunMcp ?? true,
+    consolaApps: seam.consolaApps ?? true,
+    links: seam.links,
+  });
