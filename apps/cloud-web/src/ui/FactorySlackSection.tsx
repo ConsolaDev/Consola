@@ -596,7 +596,7 @@ function Installed({
       )}
       {app.canManage && (
         <>
-          {needsReinstall && (
+          {(needsReinstall || !app.nativeStatus) && (
             <InstallStep
               waiting={false}
               workspaceId={workspaceId}

@@ -1435,7 +1435,8 @@ plainly (`not-configured`).
   grant `assistant:write` (`nativeStatus` false: made from an older manifest)
   says once that it shows it works with reactions alone, and how to update its
   manifest in Slack and add it again (`NATIVE_STATUS_HINT`), with Copy the
-  manifest for owners and admins. Only owners and admins
+  manifest and Add to Slack again for owners and admins: only an install
+  through Consola records the scopes Slack granted. Only owners and admins
   (`canManage`) see the controls; a member sees the state and who to ask.
 - **How "Add to Slack" ended** comes back as `?slack=<result>` before the
   factory's settings (or Connections, with no factory), from the API's
