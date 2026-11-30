@@ -98,7 +98,10 @@ export type SessionChatView = {
   readonly provider: HostProvider | null;
   /** What the thread runs on, once it is loaded: its model, with its options (a thinking level). */
   readonly threadModel: ModelSelection | null;
-  /** The thread's access mode, once it is loaded; the host offers no way to change it. */
+  /**
+   * The thread's access mode, once it is loaded; the session host offers no way to change it
+   * (a cloud session's mode is not set in its chat).
+   */
   readonly runtimeMode: RuntimeMode | null;
 };
 
