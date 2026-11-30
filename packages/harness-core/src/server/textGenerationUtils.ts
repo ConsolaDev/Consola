@@ -1,6 +1,7 @@
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { TextGenerationError } from '../git.ts';
+import { trimEndMatching } from '../shared/textScan.ts';
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 const decodeJsonThreadTitle = Schema.decodeOption(
@@ -27,7 +28,7 @@ export function limitSection(value: string, maxChars: number): string {
 
 export function sanitizeCommitSubject(raw: string): string {
   const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
-  const withoutTrailingPeriod = singleLine.replaceAll(/[.]+$/g, '').trim();
+  const withoutTrailingPeriod = trimEndMatching(singleLine, /\./).trim();
   if (withoutTrailingPeriod.length === 0) {
     return 'Update project files';
   }

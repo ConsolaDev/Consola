@@ -1,4 +1,5 @@
 import { splitsSurrogatePair } from './assistantCitations.ts';
+import { hasLineTerminator, isWhitespace } from './textScan.ts';
 
 export interface GrepOutputResult {
   readonly fileName: string;
@@ -17,10 +18,33 @@ const FILE_HEADING = /^File: (.+)$/;
 // OpenCode and Gemini put a space after the colon; ripgrep's `--heading` lines start right after it.
 const NUMBERED_LINE = /^\s*(?:(?:Line |L)(\d+): ?|(\d+):)(.*)$/;
 const CONTEXT_LINE = /^\s*\d+-/;
-const PATH_LINE_TEXT = /^(\S.*?):(\d+):(.*)$/;
 const COLON_HEADING = /^(\S.*):$/;
 const OPENCODE_NUMBERED_LINE = /^\s+Line \d+:/;
 const RIPGREP_NUMBERED_LINE = /^\d+:/;
+
+const isDigit = (char: string | undefined): boolean =>
+  char !== undefined && char >= '0' && char <= '9';
+
+/**
+ * ripgrep's `path:line:text`, split at the first `:digits:` after the path's first character:
+ * `/^(\S.*?):(\d+):(.*)$/.exec(line)`, without its time in the square of a long line that does
+ * not match.
+ */
+function pathLineText(
+  line: string,
+): readonly [path: string, line: string, text: string] | undefined {
+  if (line.length === 0 || isWhitespace(line.charAt(0)) || hasLineTerminator(line)) {
+    return undefined;
+  }
+  for (let colon = line.indexOf(':', 1); colon !== -1; colon = line.indexOf(':', colon + 1)) {
+    let end = colon + 1;
+    while (isDigit(line[end])) end += 1;
+    if (end > colon + 1 && line[end] === ':') {
+      return [line.slice(0, colon), line.slice(colon + 1, end), line.slice(end + 1)];
+    }
+  }
+  return undefined;
+}
 
 /**
  * Grep tool text as one result per matched line, from ripgrep's `path:line:text` and `--heading`
@@ -63,13 +87,13 @@ export function parseGrepOutput(
     // `dir/a:12:b.txt:` is both an inline match and an OpenCode heading; an indented `Line N:` next decides.
     const colonHeading = COLON_HEADING.exec(line.trimEnd());
     const inline =
-      colonHeading && OPENCODE_NUMBERED_LINE.test(nextLine) ? null : PATH_LINE_TEXT.exec(line);
+      colonHeading && OPENCODE_NUMBERED_LINE.test(nextLine) ? undefined : pathLineText(line);
     if (ripgrepFormat !== 'inline' && RIPGREP_NUMBERED_LINE.test(nextLine)) {
       // Two inline rows can also look like a bare heading and its numbered match.
       if (
         ripgrepFormat === undefined &&
-        PATH_LINE_TEXT.test(nextLine) &&
-        PATH_LINE_TEXT.test(trimmed)
+        pathLineText(nextLine) !== undefined &&
+        pathLineText(trimmed) !== undefined
       ) {
         return undefined;
       }
@@ -79,7 +103,7 @@ export function parseGrepOutput(
     }
     if (inline) {
       ripgrepFormat = 'inline';
-      matches.push({ fileName: inline[1] ?? '', line: Number(inline[2]), text: inline[3] ?? '' });
+      matches.push({ fileName: inline[0], line: Number(inline[1]), text: inline[2] });
       continue;
     }
     if (colonHeading) {

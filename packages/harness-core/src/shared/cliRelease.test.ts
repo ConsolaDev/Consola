@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from './cliRelease.ts';
+import {
+  cliArchiveTarCommand,
+  cliReleaseDownloadBaseUrl,
+  newestCliReleaseVersion,
+  parseChecksums,
+  releaseAssetUrl,
+} from './cliRelease.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('cliRelease', () => {
   it('parses sha256sum output including binary-mode markers', () => {
@@ -38,5 +45,26 @@ describe('cliRelease', () => {
     expect(newestCliReleaseVersion(releases, 'nightly')).toBe('1.2.4-nightly.20260912.7');
     expect(newestCliReleaseVersion(releases, 'stable')).toBe('1.2.3');
     expect(newestCliReleaseVersion([{ tag_name: 'v1.2.3' }], 'preview')).toBeUndefined();
+  });
+});
+
+describe('release download addresses', () => {
+  it('join a base address without its trailing slashes', () => {
+    expect(cliReleaseDownloadBaseUrl('1.2.3', ' https://mirror.test/releases/// ')).toBe(
+      'https://mirror.test/releases/v1.2.3',
+    );
+    expect(cliReleaseDownloadBaseUrl('1.2.3', '  ')).toBe(
+      cliReleaseDownloadBaseUrl('1.2.3', undefined),
+    );
+    expect(releaseAssetUrl('https://mirror.test/a//?token=x', 'v1', 'b c')).toBe(
+      'https://mirror.test/a/v1/b%20c?token=x',
+    );
+  });
+
+  it('take time in proportion to a long run of slashes that does not end the address', () => {
+    const baseUrl = `https://mirror.test/${'/'.repeat(LONG)}x`;
+    expectQuick(() =>
+      expect(cliReleaseDownloadBaseUrl('1.2.3', baseUrl)).toBe(`${baseUrl}/v1.2.3`),
+    );
   });
 });

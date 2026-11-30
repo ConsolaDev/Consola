@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { limitSection, sanitizeCommitSubject, sanitizeThreadTitle } from './textGenerationUtils.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('limitSection', () => {
   it('cuts a long section without splitting an emoji', () => {
@@ -42,5 +43,19 @@ describe('sanitizeThreadTitle', () => {
     const title = `${prefix}${character} more`;
 
     expect(sanitizeThreadTitle(title)).toBe(`${prefix}${retained}...`);
+  });
+});
+
+describe('sanitizeCommitSubject, trailing periods', () => {
+  it('drops every trailing period and the white space before them', () => {
+    expect(sanitizeCommitSubject('Fix the catalog portal ... \nbody')).toBe(
+      'Fix the catalog portal',
+    );
+    expect(sanitizeCommitSubject('...')).toBe('Update project files');
+    expect(sanitizeCommitSubject('v1.2 release')).toBe('v1.2 release');
+  });
+
+  it('takes time in proportion to a long run of periods that does not end the line', () => {
+    expectQuick(() => expect(sanitizeCommitSubject(`${'.'.repeat(LONG)}x`)).toHaveLength(72));
   });
 });

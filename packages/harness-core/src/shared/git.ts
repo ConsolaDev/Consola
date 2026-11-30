@@ -1,20 +1,23 @@
 import { foldLatinDiacritics } from './path.ts';
 import type { BranchNamingOptions } from '../settings.ts';
+import { trimEndMatching, trimMatching } from './textScan.ts';
 
 export function sanitizeBranchFragment(raw: string): string {
-  const normalized = foldLatinDiacritics(raw)
-    .trim()
-    .toLowerCase()
-    .replaceAll(/['"`]/g, '')
-    .replaceAll(/^[./\s_-]+|[./\s_-]+$/g, '');
+  const normalized = trimMatching(
+    foldLatinDiacritics(raw).trim().toLowerCase().replaceAll(/['"`]/g, ''),
+    /[./\s_-]/,
+  );
 
-  const branchFragment = normalized
-    .replaceAll(/[^a-z0-9/_-]+/g, '-')
-    .replaceAll(/\/+/g, '/')
-    .replaceAll(/-+/g, '-')
-    .replaceAll(/^[./_-]+|[./_-]+$/g, '')
-    .slice(0, 64)
-    .replaceAll(/[./_-]+$/g, '');
+  const branchFragment = trimEndMatching(
+    trimMatching(
+      normalized
+        .replaceAll(/[^a-z0-9/_-]+/g, '-')
+        .replaceAll(/\/+/g, '/')
+        .replaceAll(/-+/g, '-'),
+      /[./_-]/,
+    ).slice(0, 64),
+    /[./_-]/,
+  );
 
   return branchFragment.length > 0 ? branchFragment : 'update';
 }
@@ -26,10 +29,7 @@ export function formatGeneratedBranchName(raw: string, naming?: BranchNamingOpti
   const prefix = naming.prefix
     .split('/')
     .map((part) =>
-      part
-        .replaceAll(/[^a-zA-Z0-9_-]+/g, '-')
-        .replaceAll(/-+/g, '-')
-        .replaceAll(/^-+|-+$/g, ''),
+      trimMatching(part.replaceAll(/[^a-zA-Z0-9_-]+/g, '-').replaceAll(/-+/g, '-'), /-/),
     )
     .filter(Boolean)
     .join('/');

@@ -394,6 +394,10 @@
       "types": "./src/shared/consolaMcpToolPresentation.ts",
       "import": "./src/shared/consolaMcpToolPresentation.ts"
     },
+    "./shared/textScan": {
+      "types": "./src/shared/textScan.ts",
+      "import": "./src/shared/textScan.ts"
+    },
     "./shared/toolActivity": {
       "types": "./src/shared/toolActivity.ts",
       "import": "./src/shared/toolActivity.ts"

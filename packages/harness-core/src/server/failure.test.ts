@@ -20,6 +20,7 @@ import {
   ContextHandoffBudgetError,
   ContextHandoffBackgroundWorkError,
 } from './failure.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 import * as IdAllocator from './IdAllocator.ts';
 import * as ProviderAdapter from './ProviderAdapter.ts';
 import { ProviderSetupError } from '../providerSetup.ts';
@@ -405,3 +406,18 @@ it.effect('keys terminal failure items by provider turn across retries and fallb
     assert.equal(firstAttempt.ordinal, 101);
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
+
+it('keeps the punctuation after a redacted URL outside it', () => {
+  const failure = makeProviderFailure({
+    message: 'see (https://user:pass@example.test/path?token=secret).',
+    class: 'provider_error',
+  });
+  assert.include(failure.message, 'https://example.test/path');
+  assert.isTrue(failure.message.endsWith(').'));
+  assert.notInclude(failure.message, 'user:pass');
+});
+
+it('redacts a long URL in time in proportion to it', () => {
+  const message = `see https://example.test/${'!'.repeat(LONG)}x`;
+  expectQuick(() => makeProviderFailure({ message, class: 'provider_error' }));
+});

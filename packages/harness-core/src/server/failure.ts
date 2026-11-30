@@ -17,6 +17,7 @@ import * as Cause from 'effect/Cause';
 import * as Option from 'effect/Option';
 
 import * as IdAllocator from './IdAllocator.ts';
+import { endRunMatching } from '../shared/textScan.ts';
 import type { ProviderAdapterFailureReason } from './ProviderAdapter.ts';
 import * as Schema from 'effect/Schema';
 
@@ -268,7 +269,7 @@ function stringField(value: unknown, key: 'message' | 'code'): string | undefine
 }
 
 function redactUrl(match: string): string {
-  const trailing = /[),.;!?]+$/u.exec(match)?.[0] ?? '';
+  const trailing = endRunMatching(match, /[),.;!?]/u);
   const candidate = trailing.length === 0 ? match : match.slice(0, -trailing.length);
   try {
     const url = new URL(candidate);

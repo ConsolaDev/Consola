@@ -10,6 +10,7 @@ import {
   toolOutputImages,
   toolOutputIndicatesFailure,
 } from './toolOutput.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('compactDynamicToolOutput', () => {
   it('extracts IDs through the MCP result envelopes used by Consola summaries', () => {
@@ -277,5 +278,22 @@ describe('toolOutputImages', () => {
   it('stops after the first few images', () => {
     const images = toolOutputImages(Array.from({ length: 10_000 }, () => mcpImage));
     expect(images).toHaveLength(MAX_TOOL_OUTPUT_IMAGES);
+  });
+});
+
+describe('toolOutputIndicatesFailure, exit codes', () => {
+  it('reads an exit code after a colon, white space or both', () => {
+    for (const text of ['exit code 2', 'exit code:2', 'exit code \t: \n 2', 'exit code\n\n2']) {
+      expect(toolOutputIndicatesFailure(text), JSON.stringify(text)).toBe(true);
+    }
+    for (const text of ['exit code2', 'exit code::2', 'exit code : : 2', 'exit code 2x']) {
+      expect(toolOutputIndicatesFailure(text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it('takes time in proportion to a long run of white space after `exit code`', () => {
+    expectQuick(() =>
+      expect(toolOutputIndicatesFailure(`exit code\t${'\t'.repeat(LONG)}`)).toBe(false),
+    );
   });
 });

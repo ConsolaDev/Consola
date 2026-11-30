@@ -1,4 +1,5 @@
 import type { ToolLifecycleItemType } from '../providerRuntime.ts';
+import { withoutLastWord } from './textScan.ts';
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -115,13 +116,18 @@ function normalizeCommandValue(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
+const EXIT_CODE_TAG = /^<exited with exit code \d+>$/iu;
+
 function stripTrailingExitCode(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) {
     return undefined;
   }
-  const match = /^(?<output>[\s\S]*?)(?:\s*<exited with exit code \d+>)\s*$/iu.exec(trimmed);
-  const output = match?.groups?.output?.trim() ?? trimmed;
+  // `/^([\s\S]*?)\s*<exited with exit code \d+>\s*$/iu`, read from the last `<`: the tag holds no
+  // other, and white space before it would make the expression's time the square of its length.
+  const tag = trimmed.lastIndexOf('<');
+  const output =
+    tag !== -1 && EXIT_CODE_TAG.test(trimmed.slice(tag)) ? trimmed.slice(0, tag).trim() : trimmed;
   return output.length > 0 ? output : undefined;
 }
 
@@ -258,10 +264,10 @@ function normalizeEquivalentValue(value: string | undefined): string | undefined
   if (!trimmed) {
     return undefined;
   }
-  return trimmed
-    .replaceAll(/\s+/gu, ' ')
-    .replace(/\s+(?:complete|completed|started)\s*$/iu, '')
-    .trim();
+  return withoutLastWord(
+    trimmed.replaceAll(/\s+/gu, ' '),
+    /^(?:complete|completed|started)$/iu,
+  ).trim();
 }
 
 function isEquivalent(left: string | undefined, right: string | undefined): boolean {

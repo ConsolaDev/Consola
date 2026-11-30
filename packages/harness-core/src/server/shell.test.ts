@@ -40,6 +40,7 @@ import {
   XcodeGitLocation,
 } from './shell.ts';
 import type { CommandAvailabilityChecker, WindowsShellEnvironmentReader } from './shell.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 const nativeProbe = vi.hoisted(() => ({
   execFile: vi.fn<typeof import('node:child_process').execFile>(),
@@ -547,6 +548,11 @@ describe('mergePathValues', () => {
       '/opt/bin :/opt/bin:/usr/bin',
     );
     expect(mergePathValues('/opt/bin"', '/opt/bin', 'linux')).toBe('/opt/bin":/opt/bin');
+  });
+
+  it('takes time in proportion to a long Windows entry of quotes', () => {
+    const entry = `C:${'"'.repeat(LONG)}x`;
+    expectQuick(() => expect(mergePathValues(entry, undefined, 'win32')).toBe('C:x'));
   });
 });
 

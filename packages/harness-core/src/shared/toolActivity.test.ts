@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { classifyToolActivity, dynamicToolSurface, mergeToolActivityData } from './toolActivity.ts';
+import {
+  classifyToolActivity,
+  deriveToolActivityPresentation,
+  dynamicToolSurface,
+  mergeToolActivityData,
+} from './toolActivity.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('toolActivity', () => {
   it('classifies from kind and toolName without sniffing titles', () => {
@@ -44,5 +50,41 @@ describe('toolActivity', () => {
       expect(dynamicToolSurface(name, { code: 'await fs.readFile(path);' })).toBeUndefined();
     }
     expect(dynamicToolSurface('github.js', { code: 'await sky.click(app);' })).toBeUndefined();
+  });
+});
+
+describe('deriveToolActivityPresentation', () => {
+  it('drops a trailing exit code from the detail', () => {
+    expect(
+      deriveToolActivityPresentation({
+        title: 'Lookup',
+        detail: 'found 3 rows \n<Exited with exit code 0>',
+      }),
+    ).toEqual({ summary: 'Lookup', detail: 'found 3 rows' });
+    expect(
+      deriveToolActivityPresentation({ title: 'Lookup', detail: '<exited with exit code 2>' }),
+    ).toEqual({ summary: 'Lookup' });
+    expect(
+      deriveToolActivityPresentation({ title: 'Lookup', detail: 'a <exited with exit code x>' }),
+    ).toEqual({ summary: 'Lookup', detail: 'a <exited with exit code x>' });
+  });
+
+  it('drops a detail that only says the title completed or started', () => {
+    expect(
+      deriveToolActivityPresentation({ title: 'Fetch  page', detail: 'fetch page\tCompleted' }),
+    ).toEqual({ summary: 'Fetch  page' });
+    expect(
+      deriveToolActivityPresentation({ title: 'Fetch page', detail: 'fetch page restarted' }),
+    ).toEqual({ summary: 'Fetch page', detail: 'fetch page restarted' });
+  });
+
+  it('takes time in proportion to a long detail', () => {
+    const detail = `a${'\t'.repeat(LONG)}x`;
+    expectQuick(() =>
+      expect(deriveToolActivityPresentation({ title: 'Lookup', detail })).toEqual({
+        summary: 'Lookup',
+        detail,
+      }),
+    );
   });
 });
