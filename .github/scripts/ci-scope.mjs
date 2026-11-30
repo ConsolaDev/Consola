@@ -43,12 +43,6 @@ export const SDK_RULES = ['tools/closed-source-sdks.mjs', 'tools/closed-source-s
 export const SDK_RULES_READERS = [CLOUD_WEB, DESKTOP, WEBSITE, CONVERSATION_UI];
 
 /**
- * The folder of the copied t3code packages (vendor/t3code/UPSTREAM.md). They
- * are checked with their own scripts in one job, `vendor`, never one job each.
- */
-const VENDORED = 'vendor/';
-
-/**
  * Files only the website's deploy reads, and the Website job's copy of what it
  * uploads, which belong to no package.
  */
@@ -58,20 +52,19 @@ const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
 
 /**
- * @param {{ event: string, changedFiles: string[], affected: string[], all: string[], vendored?: string[] }} change
- *   `affected` is what `turbo ls --affected` reported, `all` every package,
- *   `vendored` the packages under `vendor/`.
- * @returns {{ reason: string, desktop: boolean, website: boolean, vendor: boolean, packages: string[] }}
- *   `packages` holds every package to check other than the desktop, the
- *   website and the vendored packages, which have jobs of their own.
+ * @param {{ event: string, changedFiles: string[], affected: string[], all: string[] }} change
+ *   `affected` is what `turbo ls --affected` reported, `all` every package.
+ * @returns {{ reason: string, desktop: boolean, website: boolean, packages: string[] }}
+ *   `packages` holds every package to check other than the desktop and the
+ *   website, which have jobs of their own.
  */
-export function scope({ event, changedFiles, affected, all, vendored = [] }) {
+export function scope({ event, changedFiles, affected, all }) {
   if (event !== 'pull_request') {
-    return plan(all, vendored, `A ${event} event checks everything.`);
+    return plan(all, `A ${event} event checks everything.`);
   }
   const trigger = changedFiles.find((file) => CHECKS_EVERYTHING.some((p) => matches(file, p)));
   if (trigger) {
-    return plan(all, vendored, `\`${trigger}\` changed, and every package's checks depend on it.`);
+    return plan(all, `\`${trigger}\` changed, and every package's checks depend on it.`);
   }
   const packages = new Set(affected);
   if (changedFiles.some((file) => SDK_RULES.includes(file))) {
@@ -92,23 +85,20 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
   return plan(
     [...packages],
-    vendored,
     packages.size > 0
       ? 'These are the packages this change affects, and the packages that depend on them.'
       : 'This change affects no package.',
   );
 }
 
-function plan(packages, vendored, reason) {
+function plan(packages, reason) {
   const set = new Set(packages);
-  const isVendored = new Set(vendored);
   const ownJob = new Set([DESKTOP, WEBSITE]);
   return {
     reason,
     desktop: set.has(DESKTOP),
     website: set.has(WEBSITE),
-    vendor: [...set].some((name) => isVendored.has(name)),
-    packages: [...set].filter((name) => !ownJob.has(name) && !isVendored.has(name)).sort(),
+    packages: [...set].filter((name) => !ownJob.has(name)).sort(),
   };
 }
 
@@ -119,14 +109,11 @@ const run = (command, args, env = {}) =>
     stdio: ['ignore', 'pipe', 'inherit'],
   });
 
-const packageItems = (turboJson) => JSON.parse(turboJson).packages.items;
-const packageNames = (turboJson) => packageItems(turboJson).map((item) => item.name);
+const packageNames = (turboJson) => JSON.parse(turboJson).packages.items.map((item) => item.name);
 
 function main() {
   const event = process.env.GITHUB_EVENT_NAME ?? 'local';
-  const items = packageItems(run('pnpm', ['exec', 'turbo', 'ls', '--output=json']));
-  const all = items.map((item) => item.name);
-  const vendored = items.filter((item) => item.path.startsWith(VENDORED)).map((item) => item.name);
+  const all = packageNames(run('pnpm', ['exec', 'turbo', 'ls', '--output=json']));
   let changedFiles = [];
   let affected = [];
   if (event === 'pull_request') {
@@ -142,11 +129,10 @@ function main() {
     );
   }
 
-  const result = scope({ event, changedFiles, affected, all, vendored });
+  const result = scope({ event, changedFiles, affected, all });
   const lines = [
     `desktop=${result.desktop}`,
     `website=${result.website}`,
-    `vendor=${result.vendor}`,
     `packages=${JSON.stringify(result.packages)}`,
   ];
   console.log(result.reason);
@@ -166,7 +152,6 @@ function main() {
         '| --- | --- |',
         `| Desktop and Desktop E2E | ${yesNo(result.desktop)} |`,
         `| Website | ${yesNo(result.website)} |`,
-        `| Vendored t3code | ${yesNo(result.vendor)} |`,
         `| Packages | ${list} |`,
         '',
       ].join('\n'),
