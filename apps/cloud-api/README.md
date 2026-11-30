@@ -315,6 +315,19 @@ addresses, both on Slack's public address: the factory's events
    factory's settings with `?slack=<result>` (`installed`, or why not).
 
 Then invite the bot to the channels it should listen in: `/invite @<handle>`.
+A mention of the bot, or a direct message to it, starts a request; in its
+thread any reply carries on with it, with no mention needed, and a message
+that starts with `(aside)` or `!aside` is left alone. The bot shows that it
+works with 👀 on each message it took, which becomes ✅ or ❌ once that turn
+is answered.
+
+The manifest declares the app an agent (`features.agent_view`, scope
+`assistant:write`), so it also shows Slack's own working status in its
+threads, where the Slack workspace's plan allows it. An app made from an
+older manifest shows reactions alone: paste the factory's manifest again on
+the app's App Manifest page in Slack, then Add to Slack again, and the
+factory's settings stop saying so (`nativeStatus`).
+
 Disconnect (`DELETE /api/factories/<id>/slack`) revokes the bot token and
 forgets everything kept for the app; the app itself stays in Slack until it
 is deleted on its page there (`https://api.slack.com/apps/<app id>`).
