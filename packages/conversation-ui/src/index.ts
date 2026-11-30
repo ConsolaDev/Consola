@@ -74,6 +74,18 @@ export {
 } from './modelPicker/ModelPicker.tsx';
 export { ModelLabel, type ModelLabelProps } from './modelPicker/ModelLabel.tsx';
 export {
+  PermissionsControl,
+  type PermissionsControlProps,
+} from './modelPicker/PermissionsControl.tsx';
+export {
+  PERMISSIONS_HEADING,
+  RUNTIME_MODE_TIMING,
+  RUNTIME_MODE_WORDS,
+  RUNTIME_MODES,
+  runtimeModeNote,
+  runtimeModesOffered,
+} from './modelPicker/permissions.ts';
+export {
   currentLevel,
   FAVOURITES_KEPT,
   isFavourite,
@@ -83,8 +95,6 @@ export {
   type ModelPickerProvider,
   type ModelRow,
   rowOf,
-  RUNTIME_MODE_WORDS,
-  RUNTIME_MODES,
   shortNameOf,
   type ThinkingLevel,
   type ThinkingLevels,

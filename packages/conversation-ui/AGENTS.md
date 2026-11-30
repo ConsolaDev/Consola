@@ -389,7 +389,8 @@ what the person picks.
   onSelectionChange={setPicked}     // then modelSelection={picked} on the composer
   favourites={favourites}           // the app keeps them
   onFavouritesChange={keepFavourites}
-  runtimeMode={thread.runtimeMode}  // said in the panel's foot
+  runtimeMode={thread.runtimeMode}  // in the panel's foot
+  onRuntimeModeChange={setMode}     // optional: the permissions switcher (below)
   shortcutModifier="⌘"              // or "Ctrl+": how the shortcuts are written
 />
 ```
@@ -423,11 +424,8 @@ what the person picks.
   them; a level, or a model with none, closes the panel and gives it back to
   the chip, as Escape does. Each opening starts from the picked model, its
   search empty.
-- **The access mode** (`RuntimeMode`) is said in the panel's foot, a lock for
-  "Approval required" and a shield for the others (`RUNTIME_MODE_WORDS`).
-  Only with `onRuntimeModeChange` is it a menu: no host serves
-  `thread.runtime-mode.set` today (`@consola/host`'s `OFFERED_COMMANDS`), so
-  neither app passes one, and a running thread's mode is read only.
+- **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
+  it ("The access mode" below).
 - **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
   by a model's driver and slug (`ModelFavourite`), so a star holds in every
   session of that harness; `modelFavouritesOf` reads them back from an app's
@@ -443,10 +441,51 @@ what the person picks.
   instead: the mark, the short name and where it is set ("set in
   agents/orchestrator/agent.md"), with nothing to press, and sends no
   `modelSelection`.
-- The panel is a Radix Themes `Popover` (a `DropdownMenu` for the modes), drawn
-  in a portal, outside the conversation: its content carries the root class
-  itself (`.consola-conversation.cui-model-popover`), and Radix Themes puts the
-  page's theme on it. The pure part is `modelPicker/models.ts`.
+- The panel is a Radix Themes `Popover`, drawn in a portal, outside the
+  conversation: its content carries the root class itself
+  (`.consola-conversation.cui-model-popover`), and Radix Themes puts the page's
+  theme on it. The pure part is `modelPicker/models.ts`.
+
+## The access mode
+
+`modelPicker/PermissionsControl.tsx`, in the model picker's foot, where t3's
+chat puts it (its `PermissionsMenu`; t3 also shows a chip in the composer's
+row while a thread's mode differs from the person's default, which Consola
+does not draw): what the thread may do unasked. The words are t3's
+(`modelPicker/permissions.ts`, `RUNTIME_MODE_WORDS`): Supervised
+(`approval-required`, a lock), Auto-accept edits (a pen), Auto (a shield with a
+check) and Full access (a shield struck through).
+
+- **Said, or offered.** Without `onRuntimeModeChange` the mode is said, with
+  what it lets the agent do for a screen reader, and nothing is pressed (a
+  cloud session: its host offers no change). With it, the foot is a chip (the
+  mode's glyph, its name and a chevron up, named "Permissions: <mode>") that
+  opens a panel above it: "Permissions", a Radix Themes `SegmentedControl` of
+  the modes offered, one glyph each, named for a screen reader and described
+  by what it does, the thread's mode filled; then the name and words of the
+  mode the keyboard or the pointer is on, else the thread's (two lines kept, so
+  the panel does not move), and when a change applies (`RUNTIME_MODE_TIMING`:
+  from the next message, "@consola/host", "The host never moves a thread's
+  access mode").
+- **The modes offered** are the thread's provider's (`supportedRuntimeModes`,
+  on the `ModelPickerProvider` the app hands in; none listed offers every mode,
+  as t3 reads it: `runtimeModesOffered`). A thread in a mode its harness does
+  not offer is named as it holds it, fills no segment, and the panel says the
+  harness runs it as Supervised (`runtimeModeNote`), as t3's runtime policy
+  does; never another mode in its place.
+- **A press changes it; the keyboard only looks.** The arrows move the keyboard
+  between the segments (Radix's roving focus) and show that mode's words; a
+  press, or Enter or Space, sends the change (`onRuntimeModeChange`, which the
+  app runs as `conversation-client`'s `set-runtime-mode` through its runner).
+  One at a time: while it is on its way every segment says so
+  (`aria-disabled`, `aria-busy` on the group) and takes no press. Once the host
+  took it the panel closes and the keyboard goes back to the chip, whose name
+  follows the thread's projection; a refusal is said in the host's words
+  (`refusalText`, as the composer says one) under it, and the panel stays.
+  Escape closes it, the keyboard back on the chip.
+- The panel is a Radix Themes `Popover` of its own, nested in the picker's,
+  drawn in a portal: its content carries the root class
+  (`.consola-conversation.cui-permissions-popover`).
 
 ## MCP apps
 
@@ -619,8 +658,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
 - One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
   every keyframe is; it is prefixed so no page's own collides.
-- The model picker's panel is drawn in a portal, so it carries
-  `.consola-conversation` itself (`.cui-model-popover`, `height: auto`). Its
+- The model picker's panel, and the permissions switcher's, are drawn in a
+  portal, so each carries `.consola-conversation` itself (`.cui-model-popover`,
+  `.cui-permissions-popover`, `height: auto`). Its
   sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
   its root to 14px, which would narrow the columns and leave the text as
   wide. One rule runs across it under the search row (the rail's under
@@ -818,10 +858,23 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   `window`, the keyboard then on the new model's level, or back on the chip for
   a model with none; thinking levels show only for a model that offers them,
   and a level picked changes the selection and closes the panel; the access
-  mode is said with no button, or a menu where the app can change it; a star
+  mode is said with no button, or the permissions switcher where the app can
+  change it, of every mode a provider that lists none offers or of the modes
+  its provider lists; a star
   calls back with the favourites and fills the Favourites tab; Escape gives
   the keyboard back to the chip; both appearances read; and an agent run's
   label says the model and where it is set, with nothing to press.
+  The permissions switcher (`modelPicker/PermissionsControl.browser.test.tsx`):
+  said, not offered, without a change; a chip naming the mode, with a chevron,
+  named for a screen reader; the panel above it with its heading, a segment per
+  mode offered, each named and described, equal in width, the thread's filled,
+  the mode's words and when a change applies; a press calls back once, the
+  panel closes once the host took it, the keyboard on the chip, which names the
+  new mode; one change at a time, none for the mode the thread is in; a refusal
+  in the host's words, the panel staying; the keyboard lands on the thread's
+  mode, the arrows show a mode's words without changing it, a ring on the
+  segment it is on, Enter changes it, Escape closes; a mode the harness does
+  not offer fills no segment and says how it runs; both appearances read.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as

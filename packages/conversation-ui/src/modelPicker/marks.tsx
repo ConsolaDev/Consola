@@ -1,6 +1,6 @@
 /**
  * The picker's small pictures, drawn here as SVG so the view loads no icon library: a provider's
- * mark, and the glyphs of its controls (a star, a check, a chevron, a magnifier, the access modes'
+ * mark, and the glyphs of its controls (a star, a check, chevrons, a magnifier, the access modes'
  * lock, pen and shields). Every one is decorative: what it means is said in words beside it or in
  * its control's label.
  */
@@ -131,6 +131,13 @@ export const CheckGlyph = () => (
 export const ChevronGlyph = () => (
   <Svg className="cui-glyph cui-glyph-chevron" stroke>
     <path d="M7 10l5 5 5-5" />
+  </Svg>
+);
+
+/** Points up: what it opens, opens above it. */
+export const ChevronUpGlyph = () => (
+  <Svg className="cui-glyph cui-glyph-chevron" stroke>
+    <path d="M7 14l5-5 5 5" />
   </Svg>
 );
 

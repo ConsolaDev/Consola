@@ -3,8 +3,8 @@
  * opens above it with the search box holding the keyboard, lists only the providers given (the
  * thread's own), filters as the person searches, moves with Up and Down and picks with Enter, and
  * picks with ⌘1 to ⌘9 without the chord reaching the page; thinking levels show only for a model
- * that offers them, and a level picked changes the selection; the access mode is said, or a menu
- * where the app can change it; a star calls back with the favourites; Escape gives the keyboard
+ * that offers them, and a level picked changes the selection; the access mode is said, or the
+ * permissions switcher where the app can change it, of the modes the thread's provider offers; a star calls back with the favourites; Escape gives the keyboard
  * back to the chip; and both appearances read. An agent run's label is said, not offered.
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
@@ -248,25 +248,46 @@ describe('the access mode', () => {
     await opened();
     const access = document.querySelector('.cui-model-access');
     expect(access?.tagName).toBe('SPAN');
-    expect(access?.textContent).toContain('Approval required');
+    expect(access?.textContent).toContain('Supervised');
     expect(document.querySelector('.cui-model-foot button')).toBeNull();
   });
 
-  it('is a menu of the modes where the app can change it', async () => {
+  it('is the permissions switcher where the app can change it, of every mode the provider offers', async () => {
     const told = newTold();
     await opened({
       runtimeMode: 'approval-required',
-      onRuntimeModeChange: (mode) => told.modes.push(mode),
+      onRuntimeModeChange: async (mode) => {
+        told.modes.push(mode);
+      },
     });
     const access = document.querySelector<HTMLButtonElement>('button.cui-model-access');
-    expect(access?.getAttribute('aria-label')).toBe('Access: Approval required');
+    expect(access?.getAttribute('aria-label')).toBe('Permissions: Supervised');
     await userEvent.click(access as HTMLButtonElement);
-    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    const segments = () => [...document.querySelectorAll<HTMLElement>('.cui-permissions-mode')];
+    // Claude's provider lists no modes, so it offers them all, as t3 reads it.
     await expect
-      .poll(() => items().map((item) => item.textContent))
-      .toEqual(['Approval required', 'Auto-accept edits', 'Auto', 'Full access']);
-    await userEvent.click(items()[3] as HTMLElement);
+      .poll(() => segments().map((segment) => segment.getAttribute('aria-label')))
+      .toEqual(['Supervised', 'Auto-accept edits', 'Auto', 'Full access']);
+    await userEvent.click(segments()[3] as HTMLElement);
     expect(told.modes).toEqual(['full-access']);
+    // The switcher closes once the change is taken; the model picker stays open.
+    await expect.poll(() => document.querySelector('.cui-permissions-popover')).toBeNull();
+    expect(panel()).not.toBeNull();
+  });
+
+  it("offers only the modes the thread's provider lists", async () => {
+    await opened({
+      providers: [{ ...CLAUDE, supportedRuntimeModes: ['approval-required', 'full-access'] }],
+      onRuntimeModeChange: async () => {},
+    });
+    await userEvent.click(document.querySelector('button.cui-model-access') as HTMLElement);
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll('.cui-permissions-mode')].map((segment) =>
+          segment.getAttribute('aria-label'),
+        ),
+      )
+      .toEqual(['Supervised', 'Full access']);
   });
 
   it('is left out where the app names none', async () => {
