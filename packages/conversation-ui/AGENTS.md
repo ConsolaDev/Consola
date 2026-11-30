@@ -753,6 +753,12 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`FOLLOW_SLACK_PX`): a new item, an answer that grows as it streams, or the
   view itself getting shorter or taller (a resize, a panel, a growing
   composer: a `ResizeObserver` on the list) keeps the last line in view.
+  Only a move towards the start, from where the view last was (a scroll
+  event's, or where keeping the end left it), leaves the end: a frame
+  dispatches its scroll events before its resize observations, so one queued
+  before the view got shorter finds it short of the end, unmoved, before the
+  observer has kept the end, and taking that for the person would stop
+  following.
   Scrolled up, it stays where the person is and offers "Jump to the latest",
   which never takes the keyboard by itself; pressing it moves the keyboard to
   the list as the button goes.
@@ -851,7 +857,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   (one whose parentheses hide a refused image from a depth count included),
   while allowed ones load from a loopback image server the config starts
   (`imageServerPort`); 2,000 rows draw a few dozen, and the list follows the
-  end, through a resize too; it is a list with a live region that summarises
+  end, through a resize too, and through a scroll event read after the view
+  got shorter and before it kept the end; it is a list with a live region that summarises
   new items, and the keyboard lands on it from "Jump to the latest"; both
   appearances read; and a replayed fixture's conversation is drawn from a host.
   MCP apps (`apps/McpAppFrame.browser.test.tsx`), served by the tests' server
@@ -969,7 +976,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   panel closes once the host took it, the keyboard on the chip, which names the
   new mode; one change at a time, none for the mode the thread is in; a refusal
   in the host's words, the panel staying; the keyboard lands on the thread's
-  mode, the arrows show a mode's words without changing it, a ring on the
+  mode, the arrows show a mode's words without changing it (each key waits for
+  its move: Radix's roving focus moves the keyboard a task after the key, and
+  Chromium runs input before timers, so a second key sent at once can reach
+  the segment the first is leaving and move from there again), a ring on the
   segment it is on, Enter changes it, Escape closes; a mode the harness does
   not offer fills no segment and says how it runs; both appearances read.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)

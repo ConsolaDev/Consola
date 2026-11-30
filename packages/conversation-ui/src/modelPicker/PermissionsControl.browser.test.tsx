@@ -185,19 +185,32 @@ describe('the panel', () => {
   });
 });
 
+/**
+ * Presses an arrow and waits for the keyboard to land on `segment`. Radix's roving focus moves it
+ * a task after the key (a `setTimeout` in its keydown), and Chromium runs input before timers, so
+ * a second key sent at once can reach the segment the first is leaving and move from there again:
+ * each key waits for its move, as a person sees it land before pressing again.
+ */
+async function arrowTo(
+  key: '{ArrowLeft}' | '{ArrowRight}',
+  segment: () => HTMLElement | undefined,
+) {
+  await userEvent.keyboard(key);
+  await expect.poll(() => document.activeElement).toBe(segment());
+}
+
 describe('the keyboard', () => {
   it('lands on the thread’s mode; the arrows show a mode’s words without changing it; Enter changes it', async () => {
     const sent: RuntimeMode[] = [];
     const container = await opened({ sent, first: 'auto-accept-edits' });
     await expect.poll(() => document.activeElement).toBe(segments()[1]);
-    await userEvent.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(segments()[2]);
+    await arrowTo('{ArrowRight}', () => segments()[2]);
     expect(shownName()).toBe('Full access');
     expect(shownWords()).toBe('Allow commands and edits without prompts.');
     expect(sent).toEqual([]);
     expect(segments()[1]?.getAttribute('aria-checked')).toBe('true');
-    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
-    expect(document.activeElement).toBe(segments()[0]);
+    await arrowTo('{ArrowLeft}', () => segments()[1]);
+    await arrowTo('{ArrowLeft}', () => segments()[0]);
     expect(shownName()).toBe('Supervised');
     await userEvent.keyboard('{Enter}');
     expect(sent).toEqual(['approval-required']);
@@ -208,9 +221,8 @@ describe('the keyboard', () => {
 
   it('shows a ring on the segment the keyboard is on', async () => {
     await opened({ sent: [] });
-    await userEvent.keyboard('{ArrowRight}');
+    await arrowTo('{ArrowRight}', () => segments()[1]);
     const focused = document.activeElement as HTMLElement;
-    expect(focused).toBe(segments()[1]);
     expect(getComputedStyle(focused).outlineStyle).toBe('solid');
     expect(getComputedStyle(focused).outlineWidth).toBe('2px');
   });
@@ -218,7 +230,8 @@ describe('the keyboard', () => {
   it('closes on Escape, the keyboard back on the chip, nothing changed', async () => {
     const sent: RuntimeMode[] = [];
     const container = await opened({ sent });
-    await userEvent.keyboard('{ArrowRight}{Escape}');
+    await arrowTo('{ArrowRight}', () => segments()[1]);
+    await userEvent.keyboard('{Escape}');
     await expect.poll(popover).toBeNull();
     await expect.poll(() => document.activeElement).toBe(chip(container));
     expect(sent).toEqual([]);
