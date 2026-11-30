@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ThreadProjection,
 } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
 import { createModelSelection } from "@consola/harness-core/shared/model";
@@ -23,6 +24,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import {
+  backgroundWorkHoldsTurn,
   canResumeThread,
   deriveReportedModelSelection,
   deriveLatestThreadRun,
@@ -1068,5 +1070,67 @@ describe("presentPendingBackgroundWork", () => {
       },
     ]);
     expect(presentation?.items[0]?.label).toBe("mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF");
+  });
+});
+
+describe("backgroundWorkHoldsTurn", () => {
+  const completed = { ...run("run-1", 1, "completed"), completedAt: now };
+  const providerThread = (
+    tasks: ReadonlyArray<{ taskId: string; kind: string; awaited?: true }>,
+  ) => ({
+    id: "provider-thread-1",
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    pendingBackgroundTasks: tasks,
+  });
+  const projectionWith = (
+    runs: ReadonlyArray<object>,
+    tasks: ReadonlyArray<{ taskId: string; kind: string; awaited?: true }>,
+    thread: Record<string, unknown> = {},
+  ) =>
+    ({
+      ...v2Projection,
+      thread: { ...v2Projection.thread, ...thread },
+      runs,
+      providerThreads: [providerThread(tasks)],
+    }) as unknown as OrchestrationV2ThreadProjection;
+
+  it("holds a finished run's turn open while a background subagent works", () => {
+    expect(
+      backgroundWorkHoldsTurn(projectionWith([completed], [{ taskId: "agent-1", kind: "subagent" }])),
+    ).toBe(true);
+  });
+
+  it("holds for a command only when the agent awaits it", () => {
+    expect(
+      backgroundWorkHoldsTurn(projectionWith([completed], [{ taskId: "dev-server", kind: "command" }])),
+    ).toBe(false);
+    expect(
+      backgroundWorkHoldsTurn(
+        projectionWith([completed], [{ taskId: "tests", kind: "command", awaited: true }]),
+      ),
+    ).toBe(true);
+  });
+
+  it("holds nothing once the work is done, after a failed run, or for a pull request watch", () => {
+    expect(backgroundWorkHoldsTurn(projectionWith([completed], []))).toBe(false);
+    const failed = { ...run("run-1", 1, "failed"), completedAt: now };
+    expect(
+      backgroundWorkHoldsTurn(projectionWith([failed], [{ taskId: "agent-1", kind: "subagent" }])),
+    ).toBe(false);
+    expect(
+      backgroundWorkHoldsTurn(
+        projectionWith([completed], [], {
+          pullRequests: [
+            {
+              host: "github.com",
+              repository: "sprocket/catalog-portal",
+              number: 7,
+              source: "agent",
+              watch: { checksPending: true },
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
   });
 });

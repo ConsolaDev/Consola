@@ -567,6 +567,28 @@ export function deriveThreadStructureRuntime(
   };
 }
 
+/**
+ * Whether the agent's own background work holds the thread's turn open after its run ended: a
+ * subagent, or a command or monitor the agent awaits. The agent takes a turn on each result, and
+ * the orchestrator does not complete the turn before that work is done
+ * (`backgroundWorkHoldsCompletion`), so a reader of where the turn stands (Consola's main, 42.38)
+ * reads it as still working. A pull request watch is left out: it waits on the pull request, not
+ * on work running. After a failed run nothing holds, as the runtime summary reads it.
+ */
+export function backgroundWorkHoldsTurn(projection: ThreadStructure): boolean {
+  const latestRun = presentedLatestRun(projection);
+  if (latestRun?.status === "failed") return false;
+  return backgroundWorkHoldsCompletion(
+    derivePendingBackgroundWork({
+      latestRun,
+      providerThreads: projection.providerThreads,
+      turnItems: projection.turnItems,
+      activeProviderThreadId: projection.thread.activeProviderThreadId,
+      runs: projection.runs,
+    }),
+  );
+}
+
 const isoOrEmpty = (at: DateTime.Utc | null) => (at === null ? "" : DateTime.formatIso(at));
 
 /**
