@@ -224,7 +224,9 @@ parser and Run record that every runner shares.
 `packages/sandbox` (`@consola/sandbox`, AGPL-3.0-only) is the one interface
 every runner uses to start and drive sandboxes: create one from a template,
 with a lifetime, run a command and stream its output, read and write files,
-expose a port, stop it, and reach it again by its id from another process.
+expose a port (never one the provider's own services hold, `reservedPorts`:
+E2B's daemon on 49983), stop it, and reach it again by its id from another
+process.
 E2B is the first provider behind it (`@consola/sandbox/e2b`, an entry point
 of its own), invisible to users. Code holds `Sandboxes` from
 `sandboxesFrom(provider)`, which checks every request before a provider sees
@@ -381,14 +383,19 @@ tool's row (`conversation-ui`'s "Sandbox links"), never an MCP app frame: a
 live session draws none, and the card's facts (the link, who may open it, when
 it ends) and its choice to share it with the workspace come from the API and
 the person, never from the sandbox. A link is the gateway's, on an origin of
-its own (`SANDBOX_LINKS_URL`, `<session id>-<port>.links.<domain>`), neither
-the web app's, a session's address nor an app origin: a person's first visit
-carries a minute's grant the API signs (`POST
+its own (`SANDBOX_LINKS_URL`, `<session id>-<port>.links.<domain>`, which in
+production must be a site of its own, never one with the web app or the API,
+since a link's page is the agent's and can set cookies for its parent
+domain), neither the web app's, a session's address nor an app origin; it
+takes a request only from its own page, a top-level visit or a link of the
+same session, since every link is one site with every other. A person's first
+visit carries a minute's grant the API signs (`POST
 /api/cloud-sessions/{sessionId}/links/{port}/address`, a `typ` and `aud` of
-its own), which the gateway trades for an HttpOnly cookie of its own; every
-request after asks the API, cached for seconds, whether that person may still
-open it (the session's person, or anyone in its workspace once that person
-shared it, and nobody once the session ends), and the sandbox's credential is
+its own), used once, which the gateway trades for an HttpOnly cookie of its
+own; every request after asks the API, cached for seconds, whether that
+person may still open it (the session's person, or anyone in its workspace
+once that person shared it, and nobody once the session ends), an answer
+still streaming ending once they may not, and the sandbox's credential is
 added there, never handed to the browser. Only the person shares wider, on the
 card (`PUT …/links/{port}/scope`, behind the origin check); no agent can.
 WebSockets through a link are not served yet (CON-261).
