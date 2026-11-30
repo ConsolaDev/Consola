@@ -62,6 +62,7 @@ import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
+import { slackStatusMemory } from './company/application/slackStatus.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
 import type { CloudSessionPorts } from './company/application/ports.js';
@@ -214,6 +215,9 @@ export async function composeApi(
     clock: systemClock,
     report,
   });
+  // What showing Slack's own working status remembers in this process: the apps Slack refused it
+  // for, and when each session last showed it. Starting a request and answering in its thread share it.
+  const slackStatus = slackStatusMemory();
   const sessions = sealer
     ? answeringInSlack(keptInStep, {
         slack: createSlackApi(),
@@ -222,6 +226,8 @@ export async function composeApi(
         sealer,
         publicUrl: config.publicUrl,
         later,
+        clock: systemClock,
+        statusMemory: slackStatus,
         report,
       })
     : keptInStep;
@@ -398,14 +404,16 @@ export async function composeApi(
           apps: slackStores.apps,
           factories: company.factories,
           events: slackStores.events,
+          requests: slackStores.requests,
           sealer,
           signatures: slackSignatures,
           clock: systemClock,
           later,
-          // A mention of the bot or a direct message to it, from someone who may talk to the
-          // factory, starts a request for its orchestrator, or, in the thread of one still open,
-          // goes to that orchestrator as a follow-up, straight to its host (the cloud sessions'
-          // pass signer, hosts and session sealer).
+          // A mention of the bot, a direct message to it, or a plain reply in a thread with a
+          // request of the factory, from someone who may talk to the factory, goes to the latest
+          // request's orchestrator in the thread as a follow-up while its session runs, straight
+          // to its host (the cloud sessions' pass signer, hosts and session sealer), and
+          // otherwise starts a request for its orchestrator.
           handle: async (installed, callback) => {
             await handleSlackEvent(
               {
@@ -423,6 +431,7 @@ export async function composeApi(
                 sealer,
                 tokens: linkTokens,
                 publicUrl: config.publicUrl,
+                statusMemory: slackStatus,
                 report,
               },
               installed,

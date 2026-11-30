@@ -10,6 +10,8 @@ import type { Factory, FactoryFile } from '../domain/factory.js';
 import type { Sealed } from '../domain/slack.js';
 import { isInstalled } from '../domain/slackEvents.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
+import { tsBefore } from '../domain/slackThread.js';
+import type { SlackThreadEntry } from '../domain/slackThread.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import type { LinkTokens, SecretSealer, SlackAnswer, SlackApi } from './slackPorts.js';
 
@@ -32,16 +34,26 @@ export function countingTokens(): LinkTokens {
 export type SlackCall = { method: string; token: string; args: Record<string, unknown> };
 
 /** The Slack methods the stand-in answers. */
-type Method = 'chat.postMessage' | 'chat.postEphemeral' | 'reactions.add' | 'chat.getPermalink';
+type Method =
+  | 'chat.postMessage'
+  | 'chat.postEphemeral'
+  | 'reactions.add'
+  | 'reactions.remove'
+  | 'chat.getPermalink'
+  | 'conversations.replies'
+  | 'agents.sessions.setStatus';
 
 /**
  * A stand-in for Slack's Web API that records each call, in order, and answers as Slack does,
- * unless told to refuse a method with a code (`refuse`) or not to answer it (`fail`).
+ * unless told to refuse a method with a code (`refuse`) or not to answer it (`fail`). A thread's
+ * messages are what `thread` holds, before the `latest` asked for, a page of `pageSize` at a time.
  */
 export function fakeSlackApi() {
   const calls: SlackCall[] = [];
   const refusals = new Map<Method, string>();
   const failures = new Set<Method>();
+  const thread: SlackThreadEntry[] = [];
+  let pageSize = 1000;
   let posted = 0;
 
   function answer<T>(
@@ -80,6 +92,24 @@ export function fakeSlackApi() {
     postEphemeral: async (token, message) =>
       answer('chat.postEphemeral', token, { ...message }, { messageTs: '1795000100.000000' }),
     addReaction: async (token, reaction) => answer('reactions.add', token, { ...reaction }, null),
+    removeReaction: async (token, reaction) =>
+      answer('reactions.remove', token, { ...reaction }, null),
+    threadReplies: async (token, asked) => {
+      const before = thread.filter(
+        (entry) => asked.latest === undefined || tsBefore(entry.ts, asked.latest),
+      );
+      const from = asked.cursor === undefined ? 0 : Number(asked.cursor);
+      const page = before.slice(from, from + pageSize);
+      const next = from + pageSize < before.length ? String(from + pageSize) : null;
+      return answer(
+        'conversations.replies',
+        token,
+        { ...asked },
+        { messages: page, nextCursor: next },
+      );
+    },
+    setAgentStatus: async (token, status) =>
+      answer('agents.sessions.setStatus', token, { ...status }, null),
     getPermalink: async (token, message) =>
       answer(
         'chat.getPermalink',
@@ -101,6 +131,11 @@ export function fakeSlackApi() {
     /** Slack does not answer `method` from now on. */
     fail(method: Method) {
       failures.add(method);
+    },
+    /** The thread holds `entries` from now on, oldest first, given `size` to a page. */
+    holdThread(entries: SlackThreadEntry[], size = 1000) {
+      thread.splice(0, thread.length, ...entries);
+      pageSize = size;
     },
     /** The calls of one method, in order. */
     of(method: Method) {
@@ -155,11 +190,24 @@ export async function holdSprocket(
   };
 }
 
-/** The factory's app, its credentials saved and added to Sprocket's Slack as `appId`. */
+/** The scopes an app made from an older manifest was granted: no `assistant:write`. */
+export const SCOPES_BEFORE_AGENTS = [
+  'app_mentions:read',
+  'channels:history',
+  'chat:write',
+  'im:history',
+  'reactions:write',
+] as const;
+
+/**
+ * The factory's app, its credentials saved and added to Sprocket's Slack as `appId`, granted
+ * `scopes` (an older manifest's by default, so it shows no status of Slack's own).
+ */
 export async function installSlackApp(
   db: Database,
   factory: Factory,
   appId: string = SPROCKET_SLACK.appId,
+  scopes: readonly string[] | null = SCOPES_BEFORE_AGENTS,
 ): Promise<InstalledSlackApp> {
   const { apps } = createSlackStores(db);
   await apps.saveCredentials({
@@ -183,6 +231,7 @@ export async function installSlackApp(
       botUserId: SPROCKET_SLACK.botUserId,
       installedBy: 'person-dana',
       installedAt: new Date('2026-11-27T10:05:00Z'),
+      scopes,
     },
     botToken: markingSealer.seal(SPROCKET_SLACK.botToken),
     handle: 'code-review',

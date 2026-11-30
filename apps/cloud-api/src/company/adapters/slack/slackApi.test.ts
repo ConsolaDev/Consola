@@ -180,6 +180,104 @@ describe("Slack's Web API", () => {
     }
   });
 
+  it('reads a thread, swaps a reaction and sets the agent status, the token a bearer', async () => {
+    const answers: Record<string, unknown> = {
+      'conversations.replies': {
+        ok: true,
+        messages: [
+          { type: 'message', user: 'U0DANA', text: 'Summarize this.', ts: '1795.0001' },
+          { type: 'message', subtype: 'bot_message', bot_id: 'B0OTHER', ts: '1795.0002' },
+        ],
+        has_more: true,
+        response_metadata: { next_cursor: 'bmV4dA==' },
+      },
+      'reactions.remove': { ok: true },
+      'agents.sessions.setStatus': { ok: true },
+    };
+    const sent: Sent[] = [];
+    const api = createSlackApi({
+      fetch: async (url, init) => {
+        sent.push({ url, init });
+        const method = url.split('/').pop() ?? '';
+        return new Response(JSON.stringify(answers[method]), { status: 200 });
+      },
+    });
+
+    expect(
+      await api.threadReplies(TOKEN, {
+        channel: 'C0GENERAL',
+        ts: '1795.0001',
+        latest: '1795.0009',
+        cursor: 'Y3Vyc29y',
+        limit: 200,
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        messages: [
+          { ts: '1795.0001', userId: 'U0DANA', subtype: null, text: 'Summarize this.' },
+          { ts: '1795.0002', userId: null, subtype: 'bot_message', text: '' },
+        ],
+        nextCursor: 'bmV4dA==',
+      },
+    });
+    expect(
+      await api.removeReaction(TOKEN, {
+        channel: 'C0GENERAL',
+        timestamp: '1795.0001',
+        name: 'eyes',
+      }),
+    ).toEqual({ ok: true, value: null });
+    expect(
+      await api.setAgentStatus(TOKEN, {
+        channel: 'C0GENERAL',
+        threadTs: '1795.0001',
+        status: 'processing',
+        title: 'Summarize this.',
+      }),
+    ).toEqual({ ok: true, value: null });
+
+    expect(sent.map((call) => call.url.replace('https://slack.com/api/', ''))).toEqual([
+      'conversations.replies',
+      'reactions.remove',
+      'agents.sessions.setStatus',
+    ]);
+    expect(Object.fromEntries(new URLSearchParams(String(sent[0]?.init.body)))).toEqual({
+      channel: 'C0GENERAL',
+      ts: '1795.0001',
+      latest: '1795.0009',
+      inclusive: 'false',
+      cursor: 'Y3Vyc29y',
+      limit: '200',
+    });
+    expect(JSON.parse(String(sent[1]?.init.body))).toEqual({
+      channel: 'C0GENERAL',
+      timestamp: '1795.0001',
+      name: 'eyes',
+    });
+    expect(JSON.parse(String(sent[2]?.init.body))).toEqual({
+      channel_id: 'C0GENERAL',
+      thread_ts: '1795.0001',
+      status: 'processing',
+      title: 'Summarize this.',
+    });
+    for (const call of sent) {
+      expect(headerOf(call, 'authorization')).toBe(`Bearer ${TOKEN}`);
+      expect(String(call.init.body)).not.toContain(TOKEN);
+    }
+
+    // The last page names no next one.
+    answers['conversations.replies'] = { ok: true, messages: [], has_more: false };
+    expect(
+      await api.threadReplies(TOKEN, { channel: 'C0GENERAL', ts: '1795.0001', limit: 200 }),
+    ).toEqual({ ok: true, value: { messages: [], nextCursor: null } });
+    expect(Object.fromEntries(new URLSearchParams(String(sent[3]?.init.body)))).toEqual({
+      channel: 'C0GENERAL',
+      ts: '1795.0001',
+      limit: '200',
+    });
+  });
+
   it("answers Slack's error code when it refuses", async () => {
     const { fetch } = fakeSlack(slack({ ok: false, error: 'token_revoked' }));
     expect(await createSlackApi({ fetch }).authTest(TOKEN)).toEqual({

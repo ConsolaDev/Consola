@@ -1,7 +1,12 @@
 import { isInstalled, readSlackEnvelope, readSlackEvent } from '../domain/slackEvents.js';
 import type { InstalledSlackApp, SlackEventCallback } from '../domain/slackEvents.js';
 import type { SignedSlackRequest, SlackSignatures } from './slackEventPorts.js';
-import type { SecretSealer, SlackAppStore, SlackEventStore } from './slackPorts.js';
+import type {
+  SecretSealer,
+  SlackAppStore,
+  SlackEventStore,
+  SlackRequestStore,
+} from './slackPorts.js';
 import type { Clock, FactoryStore } from './ports.js';
 
 /*
@@ -57,6 +62,8 @@ export type SlackEventPorts = {
   apps: Pick<SlackAppStore, 'ofFactory'>;
   factories: Pick<FactoryStore, 'workspaceOf'>;
   events: SlackEventStore;
+  /** The requests' threads, so a plain reply is taken only in one that holds a request. */
+  requests: Pick<SlackRequestStore, 'inThread'>;
   sealer: SecretSealer;
   signatures: SlackSignatures;
   clock: Clock;
@@ -101,8 +108,10 @@ export function whatFailed(error: unknown): string {
  * 4. the body, as Slack writes one;
  * 5. Slack's check of the URL, answered;
  * 6. an event (`event_callback`) must name the app and the Slack workspace it was added to;
- * 7. only an event release 1 handles (`readSlackEvent`: a mention of the bot, a direct message to
- *    it) goes on; any other is `ignored`, and not recorded;
+ * 7. only an event Consola handles (`readSlackEvent`: a mention of the bot, a direct message to
+ *    it, a plain reply in a channel's thread) goes on, and a plain reply only in a thread that
+ *    holds a request of the factory (`SlackRequestStore.inThread`); any other is `ignored`, and
+ *    not recorded;
  * 8. it is recorded once by its `event_id`, so one Slack sends again changes nothing;
  * 9. it is accepted at once, and handled after the answer (`later`).
  *
@@ -157,11 +166,30 @@ export async function receiveSlackEvent(
   if (callback.apiAppId !== app.install.appId || callback.teamId !== app.install.teamId) {
     return { kind: 'wrong-app', factoryId, eventId: callback.eventId };
   }
-  // Only what release 1 handles is recorded: the app is subscribed to more, so that release 2
-  // needs no reinstall, and the rest is answered and forgotten.
+  // Only what Consola handles is recorded: the app is subscribed to more (every message of the
+  // channels it is in), and the rest is answered and forgotten.
   const taken = readSlackEvent(callback.event, app.install.botUserId);
   if (taken.kind === 'dropped') {
     return { kind: 'ignored', factoryId, type: callback.eventType, reason: taken.reason };
+  }
+  // A plain reply counts only in a thread that holds a request of this factory: people's own
+  // threads are theirs, and nothing of them is kept.
+  if (taken.message.via === 'reply') {
+    const { channelId, threadTs } = taken.message;
+    let held: Awaited<ReturnType<SlackRequestStore['inThread']>>;
+    try {
+      held = await ports.requests.inThread({ factoryId, channelId, threadTs });
+    } catch (error) {
+      return { kind: 'unavailable', factoryId, reason: whatFailed(error) };
+    }
+    if (held.length === 0) {
+      return {
+        kind: 'ignored',
+        factoryId,
+        type: callback.eventType,
+        reason: 'a reply in a thread that holds no request of this factory',
+      };
+    }
   }
 
   let recorded: Awaited<ReturnType<SlackEventStore['record']>>;

@@ -78,6 +78,10 @@ export const SlackManifest = z
         messages_tab_read_only_enabled: z.literal(false),
       }),
       bot_user: z.strictObject({ display_name: z.string(), always_online: z.literal(false) }),
+      agent_view: z.strictObject({ agent_description: z.string() }).openapi({
+        description:
+          'Declares the app an agent, so it may show Slack’s own working status in its threads.',
+      }),
     }),
     oauth_config: z.strictObject({
       redirect_urls: z.array(z.string()),
@@ -127,6 +131,12 @@ export const SlackAppStatus = z
     }),
     team: z.union([SlackTeam, z.null()]),
     installedAt: z.union([time(), z.null()]),
+    nativeStatus: z.boolean().openapi({
+      description:
+        'Whether the bot shows Slack’s own working status in its threads: Slack granted it ' +
+        '`assistant:write` when it was added. Without it, the bot shows that it works with ' +
+        'reactions alone, until its app is updated from the manifest and added to Slack again.',
+    }),
     setup: z.strictObject({
       manifest: SlackManifest,
       createAppUrl: z.string().openapi({

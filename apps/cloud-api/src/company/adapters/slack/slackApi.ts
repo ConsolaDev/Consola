@@ -40,6 +40,18 @@ const PostMessage = z.object({ ok: z.literal(true), channel: z.string(), ts: z.s
 const PostEphemeral = z.object({ ok: z.literal(true), message_ts: z.string() });
 const Done = z.object({ ok: z.literal(true) });
 const Permalink = z.object({ ok: z.literal(true), permalink: z.string() });
+const Replies = z.object({
+  ok: z.literal(true),
+  messages: z.array(
+    z.object({
+      ts: z.string(),
+      user: z.string().optional(),
+      subtype: z.string().optional(),
+      text: z.string().optional(),
+    }),
+  ),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
 
 const unavailable = (reason: string): { ok: false; error: SlackError } => ({
   ok: false,
@@ -195,6 +207,60 @@ export function createSlackApi(deps: { fetch?: Fetch; baseUrl?: string } = {}): 
         {
           authorization: bearer(token),
           body: { channel: reaction.channel, timestamp: reaction.timestamp, name: reaction.name },
+        },
+        Done,
+        () => null,
+      ),
+
+    removeReaction: (token, reaction) =>
+      ask(
+        'reactions.remove',
+        {
+          authorization: bearer(token),
+          body: { channel: reaction.channel, timestamp: reaction.timestamp, name: reaction.name },
+        },
+        Done,
+        () => null,
+      ),
+
+    threadReplies: (token, thread) =>
+      ask(
+        'conversations.replies',
+        {
+          authorization: bearer(token),
+          body: form({
+            channel: thread.channel,
+            ts: thread.ts,
+            latest: thread.latest,
+            inclusive: thread.latest === undefined ? undefined : 'false',
+            cursor: thread.cursor,
+            limit: String(thread.limit),
+          }),
+        },
+        Replies,
+        (answer) => ({
+          messages: answer.messages.map((message) => ({
+            ts: message.ts,
+            userId: message.user === undefined || message.user === '' ? null : message.user,
+            subtype: message.subtype ?? null,
+            text: message.text ?? '',
+          })),
+          nextCursor: answer.response_metadata?.next_cursor || null,
+        }),
+      ),
+
+    setAgentStatus: (token, status) =>
+      ask(
+        'agents.sessions.setStatus',
+        {
+          authorization: bearer(token),
+          body: {
+            channel_id: status.channel,
+            thread_ts: status.threadTs,
+            status: status.status,
+            // JSON leaves out what is undefined.
+            title: status.title,
+          },
         },
         Done,
         () => null,

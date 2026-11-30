@@ -236,8 +236,9 @@ function itemOf(origin: SessionOrigin): RunItem {
  * run"), since an automation of a team hands its event to an agent (by default the orchestrator)
  * rather than running steps of its own, and a request from Slack hands a person's message to the
  * orchestrator. Its one step is that agent (`orchestrator`), its trigger the event (`pull_request`,
- * or `slack_mention` and `slack_dm`), its item the pull request or the Slack message, its text
- * what the agent was sent, who started it (the person who asked in Slack, else nobody), and its
+ * or `slack_mention`, `slack_dm` and `slack_reply`), its item the pull request or the Slack
+ * message, its text what the agent was sent, who started it (the person who asked in Slack, else
+ * nobody), and its
  * conversation the cloud session the agent works in. Its id is the session's. Where it stands
  * follows the session and the runner's last report (`standingOf`); an error is the runner's
  * message or the app's sentence for its own code (`agentRunError`). Null for a session that is no

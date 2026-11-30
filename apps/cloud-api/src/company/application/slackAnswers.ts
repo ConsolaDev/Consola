@@ -1,36 +1,74 @@
-import type { SlackPosted } from '../domain/slack.js';
+import { standingOf } from '../domain/agentRun.js';
+import type { SlackPosted, SlackRequestThread } from '../domain/slack.js';
 import { isInstalled } from '../domain/slackEvents.js';
-import { runPageUrl, shouldPost, slackAnswerFor, slackStateOf } from '../domain/slackRequests.js';
+import type { InstalledSlackApp } from '../domain/slackEvents.js';
+import {
+  opensTurn,
+  runPageUrl,
+  shouldPost,
+  slackAnswerFor,
+  slackStateOf,
+} from '../domain/slackRequests.js';
 import type { CloudSessionStore } from './ports.js';
 import { botOf } from './slackBot.js';
-import type { BotPorts } from './slackBot.js';
+import type { Bot, BotPorts } from './slackBot.js';
 import { whatFailed } from './slackEvents.js';
 import type { SlackAppStore, SlackRequestStore } from './slackPorts.js';
+import { markAnswered, showStatus } from './slackStatus.js';
+import type { SlackStatusPorts } from './slackStatus.js';
 
 /*
  * Answering in the thread (CON-144). Consola, not the orchestrator, posts in a request's Slack
- * thread, and no Slack token or tool goes into the sandbox in release 1. As the request's session
- * moves, Consola says so in the thread once per state: the first time the run waits on a person,
- * when it finished, and when it stopped.
+ * thread, and no Slack token or tool goes into the sandbox. A request has turns: its own message
+ * opens the first, and each follow-up the run takes after a turn was answered opens the next. As
+ * the request's session moves, Consola says so in the thread once per state of each turn: the
+ * first time the turn waits on a person, when it finished, and when it stopped. It shows that the
+ * run works as well (`slackStatus.ts`): ✅ or ❌ in place of 👀 on the messages the turn took once it
+ * is answered, and Slack's own status in the thread where the app may show it.
  */
 
 /** What answering in a request's thread needs. */
-export type SlackAnswerPorts = BotPorts & {
-  apps: Pick<SlackAppStore, 'get' | 'markNeedsReinstall'>;
-  requests: SlackRequestStore;
-  /** The web app's address (`PUBLIC_URL`): where the run's page is. */
-  publicUrl: string;
-  /** Runs `task` once the change that called for it is done, so no writer of a session waits on Slack. */
-  later: (task: () => Promise<void>) => void;
-};
+export type SlackAnswerPorts = BotPorts &
+  SlackStatusPorts & {
+    apps: Pick<SlackAppStore, 'get' | 'markNeedsReinstall'>;
+    requests: SlackRequestStore;
+    /** The web app's address (`PUBLIC_URL`): where the run's page is. */
+    publicUrl: string;
+    /** Runs `task` once the change that called for it is done, so no writer of a session waits on Slack. */
+    later: (task: () => Promise<void>) => void;
+  };
+
+/** The factory's app and its bot, or null (logged) when there is no bot to speak with. */
+async function speakerOf(
+  ports: SlackAnswerPorts,
+  thread: SlackRequestThread,
+  what: string,
+): Promise<{ app: InstalledSlackApp; bot: Bot } | null> {
+  const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
+  if (app === null || !isInstalled(app)) {
+    ports.report(
+      `Could not say in Slack that run ${thread.sessionId} ${what}: factory ${thread.factoryId} has no app in Slack now.`,
+    );
+    return null;
+  }
+  const bot = botOf(ports, app);
+  return bot === null ? null : { app, bot };
+}
 
 /**
  * Says in a request's Slack thread where its run stands now, if that is something to say and has
- * not been said (`slackStateOf`, `shouldPost`). What was said is moved first, by a compare-and-set
- * (`markPosted`), so each state is posted once, however many changes call for it at once: a post
- * that then fails is logged, and not tried again. A session with no Slack thread says nothing. A
- * Slack failure never changes the session or its run: the bot logs it with ids, and a dead token
- * marks the factory's app as needing adding to Slack again. Answers what was said, or null.
+ * not been said for its turn (`slackStateOf`, `shouldPost`). First, a run that works again after
+ * its turn was answered opens the next turn (`opensTurn`, `nextTurn`). What was said is moved
+ * before it is said, by a compare-and-set on the turn and what was posted for it (`markPosted`),
+ * so each state of a turn is posted once, however many changes call for it at once: a post that
+ * then fails is logged, and not tried again.
+ *
+ * A turn's answer (done or stopped), once posted, marks the messages the turn took ✅ or ❌
+ * (`markAnswered`), and they are let go (`release`). Slack's own status follows (`showStatus`):
+ * `processing` while the run works (again every half hour at most), `suspended` once it waits on a
+ * person, `active` once a turn is answered. A session with no Slack thread says nothing. A Slack
+ * failure never changes the session or its run: the bot logs it with ids, and a dead token marks
+ * the factory's app as needing adding to Slack again. Answers what was said, or null.
  */
 export async function answerInThread(
   sessions: Pick<CloudSessionStore, 'find'>,
@@ -38,23 +76,33 @@ export async function answerInThread(
   sessionId: string,
 ): Promise<SlackPosted | null> {
   try {
-    const thread = await ports.requests.ofSession(sessionId);
+    let thread = await ports.requests.ofSession(sessionId);
     if (thread === null) return null;
     const session = await sessions.find(sessionId);
     if (session === null) return null;
-    const state = slackStateOf(session);
-    if (state === null || !shouldPost(thread.posted, state)) return null;
-    if (!(await ports.requests.markPosted(sessionId, thread.posted, state))) return null;
+    const place = { sessionId, channel: thread.channelId, threadTs: thread.threadTs };
 
-    const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
-    if (app === null || !isInstalled(app)) {
-      ports.report(
-        `Could not say in Slack that run ${sessionId} is ${state}: factory ${thread.factoryId} has no app in Slack now.`,
-      );
+    if (opensTurn(session, thread.posted)) {
+      // Whoever opens it says so; another change that got there first has.
+      if (!(await ports.requests.nextTurn(sessionId, thread))) return null;
+      thread = { ...thread, turn: thread.turn + 1, posted: null };
+    }
+    const state = slackStateOf(session);
+    if (state === null) {
+      if (standingOf(session).status === 'running') {
+        const speaker = await speakerOf(ports, thread, 'is working');
+        if (speaker !== null) {
+          await showStatus(ports, speaker.app, speaker.bot, place, 'processing');
+        }
+      }
       return null;
     }
-    const bot = botOf(ports, app);
-    if (bot === null) return null;
+    if (!shouldPost(thread.posted, state)) return null;
+    if (!(await ports.requests.markPosted(sessionId, thread, state))) return null;
+
+    const speaker = await speakerOf(ports, thread, `is ${state}`);
+    if (speaker === null) return null;
+    const { app, bot } = speaker;
     const answer = slackAnswerFor(state, session, runPageUrl(ports.publicUrl, sessionId));
     const posted = await bot.post({
       channel: thread.channelId,
@@ -62,8 +110,17 @@ export async function answerInThread(
       text: answer.text,
       ...(answer.blocks === undefined ? {} : { blocks: [...answer.blocks] }),
     });
+    if (state === 'waiting') {
+      await showStatus(ports, app, bot, place, 'suspended');
+    } else {
+      if (posted && thread.taken.length > 0) {
+        await markAnswered(bot, thread.channelId, thread.taken, state);
+        await ports.requests.release(sessionId, thread.taken);
+      }
+      await showStatus(ports, app, bot, place, 'active');
+    }
     if (!posted) return null;
-    ports.report(`Said in Slack that run ${sessionId} is ${state}.`);
+    ports.report(`Said in Slack that run ${sessionId} is ${state}, for its turn ${thread.turn}.`);
     return state;
   } catch (error) {
     ports.report(`Could not answer in Slack for run ${sessionId}: ${whatFailed(error)}.`);

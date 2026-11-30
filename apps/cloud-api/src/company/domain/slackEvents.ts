@@ -111,17 +111,35 @@ export function readSlackEnvelope(
   };
 }
 
-// The messages Consola takes as requests: a mention of the factory's bot, and a direct message to
-// it. Release 1 takes no other event, though the app is subscribed to more, so that release 2 needs
-// no reinstall.
+// The messages Consola takes: a mention of the factory's bot, a direct message to it, and a plain
+// reply in a channel's thread, which counts only in a thread that holds a request of the factory
+// (`receiveSlackEvent` checks that). It takes no other event, though the app is subscribed to
+// more.
 
 /** A message's timestamp as Slack writes one: its id in the channel (`1795000000.000100`). */
 const SLACK_TS = /^[0-9]{1,12}\.[0-9]{1,12}$/;
 
+/** Whether `value` is a message's timestamp as Slack writes one. */
+export const isSlackTs = (value: unknown): value is string =>
+  typeof value === 'string' && SLACK_TS.test(value);
+
+/** How a message reached the factory's bot. */
+export type SlackVia = 'mention' | 'dm' | 'reply';
+
+/**
+ * The channels a plain reply in a thread is taken from: public (`channel`) and private (`group`)
+ * channels, whose messages the app is subscribed to (`message.channels`, `message.groups`). A
+ * group direct message (`mpim`) is not: the app is not subscribed to `message.mpim`.
+ */
+const REPLY_CHANNEL_TYPES: ReadonlySet<unknown> = new Set(['channel', 'group']);
+
 /** A message someone wrote to a factory's bot, as Consola takes it. Text from outside the factory. */
 export type SlackMessage = {
-  /** `mention`: the bot was mentioned in a channel (`app_mention`); `dm`: sent to it directly. */
-  readonly via: 'mention' | 'dm';
+  /**
+   * `mention`: the bot was mentioned in a channel (`app_mention`); `dm`: sent to it directly;
+   * `reply`: a plain message in a channel's thread, with no mention of the bot.
+   */
+  readonly via: SlackVia;
   /** Who wrote it: their Slack user id. */
   readonly userId: string;
   /**
@@ -144,12 +162,22 @@ export type ReadSlackEvent =
   | { readonly kind: 'message'; readonly message: SlackMessage }
   | { readonly kind: 'dropped'; readonly reason: string };
 
-const tsOf = (value: unknown): string | null =>
-  typeof value === 'string' && SLACK_TS.test(value) ? value : null;
+const tsOf = (value: unknown): string | null => (isSlackTs(value) ? value : null);
 
 /** `<@U0BOT>` and `<@U0BOT|name>`, how Slack writes a mention of the bot, with a space after it. */
 function mentionOf(botUserId: string): RegExp {
   return new RegExp(`<@${botUserId.replaceAll(/[^A-Za-z0-9]/g, '')}(?:\\|[^>]*)?>[ \\t]?`, 'g');
+}
+
+/** Whether `text` mentions the bot. */
+const mentionsBot = (text: string, botUserId: string): boolean => mentionOf(botUserId).test(text);
+
+/**
+ * Whether a message is an aside, which the bot leaves alone: its text, without the bot's mention,
+ * starts with `(aside)` or `!aside`, in any case. As Devin reads one.
+ */
+export function isAside(text: string): boolean {
+  return /^\s*(?:\(aside\)|!aside)/i.test(text);
 }
 
 /**
@@ -157,9 +185,16 @@ function mentionOf(botUserId: string): RegExp {
  *
  * - an `app_mention` (a mention of the bot in a channel), its text without the bot's mention;
  * - a `message` in a direct message to the bot (`channel_type: im`);
+ * - a plain `message` that replies in a thread (`thread_ts`, not its own `ts`) of a public or
+ *   private channel (`channel_type` `channel` or `group`), as `reply`. One that mentions the bot is
+ *   dropped, since Slack sends it as an `app_mention` too, which is taken instead: so it is handled
+ *   once. Whether its thread holds a request of the factory is the caller's to check;
  * - nothing a bot wrote (`bot_id`), the factory's own bot included, nothing with a `subtype`
  *   (edits, deletions, joins and the like), and no edit (`edited`);
- * - in release 1, no message posted in a channel without a mention, and no reaction.
+ * - no aside (`isAside`), mention or not;
+ * - no message posted in a channel outside a thread without a mention, no message in a group
+ *   direct message without one (`mpim`, whose messages the app is not subscribed to), and no
+ *   reaction.
  *
  * The thread is `thread_ts ?? ts`. Never throws.
  */
@@ -182,9 +217,24 @@ export function readSlackEvent(
   if (event.edited !== undefined) return { kind: 'dropped', reason: 'an edit' };
   if (event.user === botUserId) return { kind: 'dropped', reason: 'the bot wrote it' };
 
-  const via = type === 'app_mention' ? 'mention' : event.channel_type === 'im' ? 'dm' : null;
+  const text = typeof event.text === 'string' ? event.text : '';
+  const replies =
+    REPLY_CHANNEL_TYPES.has(event.channel_type) &&
+    event.thread_ts !== undefined &&
+    event.thread_ts !== event.ts;
+  const via: SlackVia | null =
+    type === 'app_mention'
+      ? 'mention'
+      : event.channel_type === 'im'
+        ? 'dm'
+        : replies
+          ? 'reply'
+          : null;
   if (via === null) {
     return { kind: 'dropped', reason: 'a message in a channel, with no mention of the bot' };
+  }
+  if (via === 'reply' && mentionsBot(text, botUserId)) {
+    return { kind: 'dropped', reason: 'a mention of the bot, taken as its app_mention' };
   }
   const userId = idOf(event.user);
   const channelId = idOf(event.channel);
@@ -194,22 +244,15 @@ export function readSlackEvent(
   }
   const threadTs = event.thread_ts === undefined ? ts : tsOf(event.thread_ts);
   if (threadTs === null) return { kind: 'dropped', reason: 'its thread is no timestamp' };
+  const said = text.replace(mentionOf(botUserId), '').trim();
+  if (isAside(said)) return { kind: 'dropped', reason: 'an aside' };
 
   const teams = [event.user_team, event.source_team, event.team].filter(
     (team): team is string => typeof team === 'string' && team !== '',
   );
-  const text = typeof event.text === 'string' ? event.text : '';
   return {
     kind: 'message',
-    message: {
-      via,
-      userId,
-      teams,
-      channelId,
-      ts,
-      threadTs,
-      text: text.replace(mentionOf(botUserId), '').trim(),
-    },
+    message: { via, userId, teams, channelId, ts, threadTs, text: said },
   };
 }
 

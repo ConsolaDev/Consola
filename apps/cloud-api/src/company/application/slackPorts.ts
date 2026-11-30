@@ -13,6 +13,7 @@ import type {
   SlackRequestThread,
   StoredSlackApp,
 } from '../domain/slack.js';
+import type { SlackThreadEntry } from '../domain/slackThread.js';
 
 /**
  * Seals the secrets Consola keeps for Slack (a client secret, a signing secret, a bot token)
@@ -65,6 +66,12 @@ export type SlackBlock =
   | { type: 'markdown'; text: string }
   | { type: 'section'; text: { type: 'mrkdwn' | 'plain_text'; text: string } }
   | { type: 'context'; elements: Array<{ type: 'mrkdwn' | 'plain_text'; text: string }> };
+
+/**
+ * An agent session's status in a Slack thread, as `agents.sessions.setStatus` takes it:
+ * `processing` (Slack's working status), `suspended` (waiting on a person) or `active` (idle).
+ */
+export type SlackAgentStatus = 'processing' | 'suspended' | 'active';
 
 /** What `oauth.v2.access` granted a bot when it was added to a Slack workspace. */
 export type SlackOAuthGrant = {
@@ -130,6 +137,35 @@ export type SlackApi = {
   addReaction(
     token: string,
     reaction: { channel: string; timestamp: string; name: string },
+  ): Promise<SlackAnswer<null>>;
+  /** Removes the token's reaction `name` from a message. */
+  removeReaction(
+    token: string,
+    reaction: { channel: string; timestamp: string; name: string },
+  ): Promise<SlackAnswer<null>>;
+  /**
+   * One page of a thread's messages (`conversations.replies`), oldest first, the thread's root
+   * (`ts`) among them, from after `cursor` when one is named, and only those before `latest` when
+   * one is named. `nextCursor` names the next page, or is null after the last.
+   */
+  threadReplies(
+    token: string,
+    thread: { channel: string; ts: string; latest?: string; cursor?: string; limit: number },
+  ): Promise<SlackAnswer<{ messages: SlackThreadEntry[]; nextCursor: string | null }>>;
+  /**
+   * Sets the status of the app's agent session in a thread (`agents.sessions.setStatus`), making
+   * the session if there is none: `processing` shows Slack's own working status in the thread,
+   * `suspended` that it waits on a person, `active` that it is idle. `title` names a session it
+   * makes.
+   */
+  setAgentStatus(
+    token: string,
+    status: {
+      channel: string;
+      threadTs: string;
+      status: SlackAgentStatus;
+      title?: string;
+    },
   ): Promise<SlackAnswer<null>>;
   /** A message's permalink. */
   getPermalink(
@@ -275,12 +311,25 @@ export type SlackRequestStore = {
     threadTs: string;
   }): Promise<SlackRequestThread[]>;
   /**
-   * Moves what Consola last posted in the session's thread from `expected` to `posted`, a
-   * compare-and-set, so a state is posted once. False when it was not `expected`.
+   * Moves what Consola last posted for the session's turn to `posted`, while its turn and what was
+   * posted are still `expected`: a compare-and-set, so each state of a turn is posted once. False
+   * when they were not `expected`.
    */
   markPosted(
     sessionId: string,
-    expected: SlackPosted | null,
+    expected: { turn: number; posted: SlackPosted | null },
     posted: SlackPosted,
   ): Promise<boolean>;
+  /**
+   * Opens the session's next turn, nothing posted for it yet, while its turn and what was posted
+   * are still `expected`: a compare-and-set, so a turn opens once. False when they were not.
+   */
+  nextTurn(
+    sessionId: string,
+    expected: { turn: number; posted: SlackPosted | null },
+  ): Promise<boolean>;
+  /** Adds a message Consola took for the session's request (its `ts`), unless it is there. */
+  take(sessionId: string, ts: string): Promise<void>;
+  /** Removes those messages from what the session's request took, once its turn was answered. */
+  release(sessionId: string, ts: readonly string[]): Promise<void>;
 };

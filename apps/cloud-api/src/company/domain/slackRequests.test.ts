@@ -6,11 +6,14 @@ import { followUpBody } from './followUp.js';
 import type { SlackMessage } from './slackEvents.js';
 import {
   factoryPageUrl,
-  isOpenRequest,
+  opensTurn,
   runPageUrl,
   shouldPost,
   SLACK_FOLLOW_UP_AUTHOR,
+  SLACK_TEXT_MAX,
   slackAnswerFor,
+  SUMMARY_CUT,
+  turnAnswered,
   slackFollowUpKey,
   slackRequestStart,
   slackRequestTitle,
@@ -91,15 +94,26 @@ const session = (over: Partial<CloudSession>): CloudSession => ({
   ...over,
 });
 
-describe('isOpenRequest', () => {
-  it('is open while it starts, works or waits on a person, and not once it ends', () => {
-    expect(isOpenRequest(session({ status: 'starting' }))).toBe(true);
-    expect(isOpenRequest(session({}))).toBe(true);
-    expect(isOpenRequest(session({ agentRun: { state: 'waiting' } }))).toBe(true);
-    expect(isOpenRequest(session({ agentRun: { state: 'done' } }))).toBe(false);
-    expect(isOpenRequest(session({ agentRun: { state: 'failed' } }))).toBe(false);
-    expect(isOpenRequest(session({ status: 'stopped', endedAt: 2 }))).toBe(false);
-    expect(isOpenRequest(session({ status: 'failed', endedAt: 2 }))).toBe(false);
+describe("a request's turns", () => {
+  it('are answered once done or stopped, never by a question', () => {
+    expect(turnAnswered(null)).toBe(false);
+    expect(turnAnswered('waiting')).toBe(false);
+    expect(turnAnswered('done')).toBe(true);
+    expect(turnAnswered('stopped')).toBe(true);
+  });
+
+  it('open the next when the run works again after the turn was answered', () => {
+    const working = session({ agentRun: { state: 'working' } });
+    expect(opensTurn(working, 'done')).toBe(true);
+    expect(opensTurn(working, 'stopped')).toBe(true);
+    // Working again after a question is the same turn, and so is working before any answer.
+    expect(opensTurn(working, 'waiting')).toBe(false);
+    expect(opensTurn(working, null)).toBe(false);
+    // Queued, waiting, done or ended is no new turn.
+    expect(opensTurn(session({ status: 'starting' }), 'done')).toBe(false);
+    expect(opensTurn(session({ agentRun: { state: 'waiting' } }), 'done')).toBe(false);
+    expect(opensTurn(session({ agentRun: { state: 'done' } }), 'done')).toBe(false);
+    expect(opensTurn(session({ status: 'stopped', endedAt: 2 }), 'done')).toBe(false);
   });
 });
 
@@ -147,6 +161,33 @@ describe('what Consola says in the thread', () => {
     ).toEqual({
       text: `Done. The run left no summary: ${url}`,
     });
+  });
+
+  it('gives a summary that fits with no link, and links the run where one is cut', () => {
+    const summary = 'Priced the catalog in euros.';
+    expect(slackAnswerFor('done', session({ agentRun: { state: 'done', summary } }), url)).toEqual({
+      text: summary,
+      blocks: [{ type: 'markdown', text: summary }],
+    });
+    const long = 'a'.repeat(SLACK_TEXT_MAX + 1);
+    const cut = slackAnswerFor(
+      'done',
+      session({ agentRun: { state: 'done', summary: long } }),
+      url,
+    );
+    expect(cut.text).toHaveLength(SLACK_TEXT_MAX);
+    expect(cut.text.endsWith(`${SUMMARY_CUT}: ${url}`)).toBe(true);
+    // The markdown block holds more: this one fits it whole.
+    expect(cut.blocks).toEqual([{ type: 'markdown', text: long }]);
+  });
+
+  it('keeps the link where a question is answered, and on a stop', () => {
+    expect(slackAnswerFor('waiting', session({}), url).text).toBe(
+      `I need an answer to carry on: ${url}`,
+    );
+    expect(slackAnswerFor('stopped', session({ status: 'stopped', endedAt: 2 }), url).text).toBe(
+      `The run stopped: it was stopped before it finished. ${url}`,
+    );
   });
 
   it("makes Slack's broadcasts plain words, and keeps a mention of one person", () => {

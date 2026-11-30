@@ -10,6 +10,7 @@ import { linkRequestState } from '../../domain/slack.js';
 import type {
   SlackLinkRequest,
   SlackPersonLink,
+  SlackPosted,
   SlackRequestThread,
   StoredSlackApp,
 } from '../../domain/slack.js';
@@ -46,7 +47,9 @@ function appOf(row: AppRow): StoredSlackApp {
     handle: row.handle,
     configuredBy: row.configuredBy,
     configuredAt: row.configuredAt,
-    install: installed ? { appId, teamId, teamName, botUserId, installedBy, installedAt } : null,
+    install: installed
+      ? { appId, teamId, teamName, botUserId, installedBy, installedAt, scopes: row.scopes }
+      : null,
     needsReinstall: installed && row.needsReinstall,
     sealed: {
       clientSecret: row.clientSecret,
@@ -132,6 +135,7 @@ export function createSlackAppStore(db: Database): SlackAppStore {
               botToken: kept(slackApps.botToken),
               installedBy: kept(slackApps.installedBy),
               installedAt: kept(slackApps.installedAt),
+              scopes: kept(slackApps.scopes),
               needsReinstall: sql`${same} and ${slackApps.needsReinstall}`,
             },
             setWhere: eq(slackApps.workspaceId, entry.workspaceId),
@@ -158,6 +162,7 @@ export function createSlackAppStore(db: Database): SlackAppStore {
             botToken: entry.botToken,
             installedBy: install.installedBy,
             installedAt: install.installedAt,
+            scopes: install.scopes === null ? null : [...install.scopes],
             handle: entry.handle,
             needsReinstall: false,
           })
@@ -364,11 +369,25 @@ export function createSlackEventStore(db: Database): SlackEventStore {
   };
 }
 
-/** The threads requests were started from, in `slack_request`, one per cloud session. */
+/**
+ * The threads requests were started from, in `slack_request`, one per cloud session. A turn and
+ * what was posted for it move together, by a compare-and-set on both; the messages taken are an
+ * array that `take` and `release` change in place, so neither loses the other's change.
+ */
 export function createSlackRequestStore(db: Database): SlackRequestStore {
+  /** The session's row while its turn and what was posted for it are still `expected`. */
+  const still = (sessionId: string, expected: { turn: number; posted: SlackPosted | null }) =>
+    and(
+      eq(slackRequests.sessionId, sessionId),
+      eq(slackRequests.turn, expected.turn),
+      expected.posted === null
+        ? isNull(slackRequests.posted)
+        : eq(slackRequests.posted, expected.posted),
+    );
+
   return {
     async record(thread) {
-      await db.insert(slackRequests).values({ ...thread });
+      await db.insert(slackRequests).values({ ...thread, taken: [...thread.taken] });
     },
 
     async ofSession(sessionId) {
@@ -399,14 +418,44 @@ export function createSlackRequestStore(db: Database): SlackRequestStore {
       const moved = await db
         .update(slackRequests)
         .set({ posted })
+        .where(still(sessionId, expected))
+        .returning({ sessionId: slackRequests.sessionId });
+      return moved.length > 0;
+    },
+
+    async nextTurn(sessionId, expected) {
+      const moved = await db
+        .update(slackRequests)
+        .set({ turn: expected.turn + 1, posted: null })
+        .where(still(sessionId, expected))
+        .returning({ sessionId: slackRequests.sessionId });
+      return moved.length > 0;
+    },
+
+    async take(sessionId, ts) {
+      await db
+        .update(slackRequests)
+        .set({ taken: sql`array_append(${slackRequests.taken}, ${ts}::text)` })
         .where(
           and(
             eq(slackRequests.sessionId, sessionId),
-            expected === null ? isNull(slackRequests.posted) : eq(slackRequests.posted, expected),
+            sql`not (${ts}::text = any(${slackRequests.taken}))`,
           ),
-        )
-        .returning({ sessionId: slackRequests.sessionId });
-      return moved.length > 0;
+        );
+    },
+
+    async release(sessionId, ts) {
+      if (ts.length === 0) return;
+      const released = sql.join(
+        ts.map((each) => sql`${each}::text`),
+        sql`, `,
+      );
+      await db
+        .update(slackRequests)
+        .set({
+          taken: sql`array(select kept from unnest(${slackRequests.taken}) as kept where kept not in (${released}))`,
+        })
+        .where(eq(slackRequests.sessionId, sessionId));
     },
   };
 }
