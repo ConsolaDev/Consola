@@ -91,7 +91,28 @@ There is no root export; import the narrowest subpath, as in t3.
   `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
-  `commandId` itself, so its retry sends the same command again.
+  `commandId` itself, so its retry sends the same command again. A side
+  chat's start and the removal of an unused one are t3's `forkSideChat` and
+  `deleteThread` (`onlyIfUnused`).
+- `./operations/side-chat` (CON-262): `/side` and `/btw` as t3's chat's
+  `useSideChat` ran them, without its atoms (`startSideChat`): fork the
+  session's thread at its last settled point into a thread titled "Side chat",
+  follow it until the host has served it (`SIDE_CHAT_ARRIVAL_WAIT`, 15 s), set
+  its access mode to the parent composer's where the fork's differs, and start
+  its first turn with the message on the parent's model; a step that fails
+  after the fork removes the empty side chat it left (`deleteThread`,
+  `onlyIfUnused`, so one that got its message stays), and the start answers
+  why in the host's words or t3's (`SIDE_CHAT_WORDS`). It never fails.
+  `makeSideChatStarter` lets one start run at a time: one asked for meanwhile
+  answers `{ started: false, reason: null }`, as t3's started nothing and said
+  nothing. The app runs it through its conversation, as it runs a composer's
+  commands.
+- `./state/side-chats` (CON-262): `followSideChats`, the session's side chats
+  as its host lists them (`sideChats.subscribe`, Consola's own,
+  `@consola/conversation/sideChats`), followed on every session: t3's client
+  found them in its shell, which a session's host no longer serves. A side
+  chat's thread is followed as the session's is, `followThread(threadId)`
+  over the same connection.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
@@ -282,10 +303,12 @@ connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
 (`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
 (`server.refreshProviders` for the session folder's snapshot,
-`projects.searchEntries` for its files: CON-262), declared in `rpc/hostWire.ts` with
+`projects.searchEntries` for its files: CON-262), with Consola's own upload and
+the session's side chats (`sideChats.subscribe`, CON-262) merged beside them, declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
-(the host's environment, its folder, its providers, its clock: Effect's
-structs ignore the rest of t3's `ServerConfig`).
+(the host's environment and the capabilities a view reads of it, `freshContext`
+and `sideChats`, its folder, its providers, its clock: Effect's structs ignore
+the rest of t3's `ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
 `afterSequence` once it holds a projection (a snapshot first), applies each
@@ -462,8 +485,12 @@ fork drops or what a browser bundle may not hold:
   without t3's source-control registry),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
-  `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `conversationPort.test.ts` (the same over a
+  `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
+  Consola's: t3's `useSideChat` without its atoms, and the host's list of a
+  session's side chats), and the tests: `conversation.test.ts` (the client against a
+  host's replay session, below), `sideChat.test.ts` (a side chat started on a
+  replay host with its message and listed, one start at a time, a failed start's
+  empty side chat removed, a fork of another thread refused), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
   stored record's every state, on the test clock), `state/thread.test.ts`
   (`followThread`'s `retain`), `gateway.test.ts` (through

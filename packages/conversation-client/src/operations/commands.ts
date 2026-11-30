@@ -8,9 +8,11 @@
  * A session's host serves the thread's live methods and no reads besides (no
  * `getThreadProjection`), so a command that has to look at the thread first (an interrupt with no
  * run named, a checkpoint by its ordinal, stopping the provider sessions) takes the projection the
- * client follows (`state/thread.ts`) rather than asking for one. Left behind with t3's sidebar and
+ * client follows (`state/thread.ts`) rather than asking for one. A side chat's start and the
+ * removal of an unused one (`forkSideChat`, `deleteThread` with `onlyIfUnused`, CON-262) are t3's
+ * as `/side` sends them; `sideChat.ts` runs a whole start. Left behind with t3's sidebar and
  * projects: creating, launching, archiving, settling, pinning, snoozing and visiting threads,
- * their metadata, side chats, forks and merges, and guest shares, with what they reached of
+ * their metadata, other forks and merges, and guest shares, with what they reached of
  * `contracts` and `shared`. Attachments go up before the message that names them, in chunks of
  * their own (`uploadMessageAttachments`, CON-232), never inside the message's frame.
  */
@@ -154,6 +156,17 @@ export interface CancelQueuedRunInput extends ThreadCommandInput {
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
+}
+
+export interface DeleteThreadInput extends ThreadCommandInput {
+  /** The server deletes only a thread with no runs and no messages. */
+  readonly onlyIfUnused?: boolean;
+}
+
+export interface ForkSideChatInput extends CommandMetadata {
+  readonly sourceThreadId: ThreadId;
+  readonly targetThreadId: ThreadId;
+  readonly title?: string;
 }
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
@@ -413,6 +426,35 @@ export const setThreadRuntimeMode = Effect.fn('EnvironmentCommands.setThreadRunt
     });
   },
 );
+
+/** t3's: removes a thread; with `onlyIfUnused`, only one with no runs and no messages. */
+export const deleteThread = Effect.fn('EnvironmentCommands.deleteThread')(function* (
+  input: DeleteThreadInput,
+) {
+  return yield* dispatch({
+    type: 'thread.delete',
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.onlyIfUnused === undefined ? {} : { onlyIfUnused: input.onlyIfUnused }),
+  });
+});
+
+/** t3's: forks the thread's latest stable point into a hidden side chat; works while it runs. */
+export const forkSideChat = Effect.fn('EnvironmentCommands.forkSideChat')(function* (
+  input: ForkSideChatInput,
+) {
+  return yield* dispatch({
+    type: 'thread.fork',
+    commandId: yield* allocateCommandId(input),
+    createdBy: 'user',
+    creationSource: input.creationSource ?? 'web',
+    sourceThreadId: input.sourceThreadId,
+    targetThreadId: input.targetThreadId,
+    sourcePoint: { type: 'latest_stable' },
+    sideChat: true,
+    ...(input.title === undefined ? {} : { title: input.title }),
+  });
+});
 
 export const setThreadInteractionMode = Effect.fn('EnvironmentCommands.setThreadInteractionMode')(
   function* (input: SetThreadInteractionModeInput) {

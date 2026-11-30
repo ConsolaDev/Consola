@@ -42,6 +42,10 @@
       "types": "./src/operations/commands.ts",
       "import": "./src/operations/commands.ts"
     },
+    "./operations/side-chat": {
+      "types": "./src/operations/sideChat.ts",
+      "import": "./src/operations/sideChat.ts"
+    },
     "./provider-clients": {
       "types": "./src/providerClients.ts",
       "import": "./src/providerClients.ts"
@@ -89,6 +93,10 @@
     "./state/pending-user-input": {
       "types": "./src/state/pendingUserInput.ts",
       "import": "./src/state/pendingUserInput.ts"
+    },
+    "./state/side-chats": {
+      "types": "./src/state/sideChats.ts",
+      "import": "./src/state/sideChats.ts"
     },
     "./state/subagent-display": {
       "types": "./src/state/subagentDisplay.ts",

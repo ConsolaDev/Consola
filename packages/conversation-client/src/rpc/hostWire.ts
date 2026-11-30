@@ -21,6 +21,7 @@ import {
   WsThreadRpcGroup,
 } from '@consola/conversation';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import { ProviderSetupError, ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import * as Rpc from 'effect/rpc/Rpc';
@@ -36,10 +37,12 @@ export const HOST_WS_METHODS = {
 /**
  * What a host offers beyond the thread: t3's `ExecutionEnvironmentCapabilities`, as far as a
  * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
- * provider session in the same thread (the composer's `/clear`).
+ * provider session in the same thread (the composer's `/clear`). `sideChats`: the host forks the
+ * session's thread into side chats and serves them (`/side` and `/btw`, CON-262).
  */
 export const HostEnvironmentCapabilities = Schema.Struct({
   freshContext: Schema.optionalKey(Schema.Boolean),
+  sideChats: Schema.optionalKey(Schema.Boolean),
 });
 export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;
 
@@ -178,16 +181,18 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
 });
 
 /**
- * Every method the client calls: the thread's, the session's two, the composer's two, and an
- * attachment's upload (`@consola/conversation/attachmentUpload`, Consola's own: a host without it
- * refuses it).
+ * Every method the client calls: the thread's, the session's two, the composer's two, an
+ * attachment's upload (`@consola/conversation/attachmentUpload`) and the session's side chats
+ * (`@consola/conversation/sideChats`), the last two Consola's own: a host without one refuses it.
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
   WsSubscribeServerConfigRpc,
   WsServerRefreshProvidersRpc,
   WsProjectsSearchEntriesRpc,
-).merge(AttachmentUploadRpcGroup);
+)
+  .merge(AttachmentUploadRpcGroup)
+  .merge(SideChatsRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */
 export type AuthWebSocketTicketUse = 'rpc' | 'media';
