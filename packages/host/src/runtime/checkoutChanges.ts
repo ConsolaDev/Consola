@@ -113,8 +113,9 @@ export const readCheckoutChanges = (
     } else {
       // No commit yet: the diff is against the empty tree, in the repository's own hash.
       const empty = yield* git(folder, ['hash-object', '-t', 'tree', '/dev/null']);
-      if (!empty.ok)
+      if (!empty.ok) {
         return { ok: false, reason: `git could not read the checkout: ${empty.reason}.` } as const;
+      }
       base = empty.stdout.trim();
     }
     const diffArgs = [
@@ -133,12 +134,10 @@ export const readCheckoutChanges = (
       ],
       { concurrency: 'unbounded' },
     );
-    for (const answer of [diff, numstat, untracked]) {
-      if (!answer.ok)
-        return { ok: false, reason: `git could not read the changes: ${answer.reason}.` } as const;
-    }
     if (!diff.ok || !numstat.ok || !untracked.ok) {
-      return { ok: false, reason: 'git could not read the changes.' } as const;
+      const failed = [diff, numstat, untracked].find((answer) => !answer.ok);
+      const reason = failed !== undefined && !failed.ok ? failed.reason : 'git failed';
+      return { ok: false, reason: `git could not read the changes: ${reason}.` } as const;
     }
     return {
       ok: true,

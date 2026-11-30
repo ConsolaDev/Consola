@@ -1333,6 +1333,51 @@ describe('the machine host', () => {
         ['t3-code', 'consola_show_changes', 'ui://consola/changes.html'],
         ['t3-code', 'consola_write_artifact', 'ui://consola/artifact.html'],
       ]);
+      // Each row read whole, as an app's frame reads it (`drawn-call`): the tool's own result
+      // beside its app, its text for the model and its structure for the app.
+      const appItems = projection.turnItems.filter(
+        (item) => item.type === 'dynamic_tool' && mcpAppFromToolItem(item) !== undefined,
+      );
+      const results = await withSession(socketPath, sessionId, (client) =>
+        Effect.forEach(appItems, (item) =>
+          client.client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+            threadId: ThreadId.make(sessionId),
+            itemId: item.id,
+          }).pipe(
+            Effect.map(({ item: read }) =>
+              read?.type === 'dynamic_tool'
+                ? (read.output as { readonly result?: unknown } | null)?.result
+                : undefined,
+            ),
+          ),
+        ),
+      );
+      expect(results).toEqual([
+        {
+          content: [
+            {
+              type: 'text',
+              text: '1 file changed against HEAD, +1 -1; 0 untracked.\n\ndiff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>',
+            },
+          ],
+          structuredContent: {
+            base: 'HEAD',
+            files: [{ path: 'catalog.ts', added: 1, removed: 1 }],
+            untracked: [],
+            diff: 'diff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>\n',
+            truncated: false,
+          },
+        },
+        {
+          content: [
+            {
+              type: 'text',
+              text: 'Wrote the artifact "handover" (23 bytes). The person sees it drawn in the conversation.',
+            },
+          ],
+          structuredContent: { name: 'handover', bytes: 23, content: 'Next: ship the catalog.' },
+        },
+      ]);
       for (const [app, html] of [
         [apps[0], CHANGES_APP_HTML],
         [apps[1], ARTIFACT_APP_HTML],

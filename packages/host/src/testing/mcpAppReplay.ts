@@ -281,7 +281,7 @@ const withConsolaCalls = (
       frame: { ...frame, message: { ...message, content }, tool_use_result: toolUseResult },
     };
   });
-  return { ...transcript, entries } as ReplayTranscript;
+  return { ...transcript, entries };
 };
 
 /**

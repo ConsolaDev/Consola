@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ThreadId } from '@consola/conversation';
+import { ProviderInstanceId, ThreadId } from '@consola/conversation';
 import * as McpSessionRegistry from '@consola/orchestration/mcp/McpSessionRegistry.ts';
 import * as Effect from 'effect/Effect';
 import { describe, expect, it } from 'vite-plus/test';
@@ -76,8 +76,8 @@ describe('the machine host’s MCP port', () => {
       const registry = yield* McpSessionRegistry.McpSessionRegistry.pipe(Effect.provide(mcp.layer));
       const issued = yield* registry.issue({
         threadId: SESSION,
-        providerInstanceId: 'harness-claude' as never,
-      } as never);
+        providerInstanceId: ProviderInstanceId.make('harness-claude'),
+      });
       expect(issued.config.endpoint).toBe(`http://127.0.0.1:${listening.port}${MCP_PATH}`);
       expect(issued.config.capabilities).toEqual(SESSION_CAPABILITIES);
       const bearer = { authorization: issued.config.authorizationHeader };
