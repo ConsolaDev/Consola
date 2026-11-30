@@ -68,6 +68,12 @@ function atEnd(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
 }
 
+/** Scrolls to the end, and keeps where that left the view (`scrollTop`, as the view clamped it). */
+function scrollToEnd(element: HTMLElement, lastTop: { current: number }): void {
+  element.scrollTop = element.scrollHeight;
+  lastTop.current = element.scrollTop;
+}
+
 export function ConversationTimeline({
   projection,
   status,
@@ -93,6 +99,8 @@ export function ConversationTimeline({
   const scroller = useRef<HTMLElement>(null);
   /** Whether the view keeps the end in sight as the conversation grows. */
   const following = useRef(true);
+  /** Where the view last was (`scrollTop`): as a scroll event found it, or as the end left it. */
+  const lastTop = useRef(0);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
 
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer's own functions change with every measure, which the React Compiler cannot memoize, so this component stays uncompiled
@@ -105,10 +113,23 @@ export function ConversationTimeline({
   });
   const totalSize = virtualizer.getTotalSize();
 
+  // Reaching the end follows it again; only a move towards the start, from where the view last
+  // was, leaves it. A scroll event is dispatched before the frame's resize observations, and
+  // reading the view lays out its new size: one queued before the view got shorter (the end kept
+  // in sight as a row was measured) finds the view short of the end, unmoved, before the
+  // ResizeObserver below has kept the end in sight. That is not the person leaving, and taking it
+  // for one would stop following.
   const onScroll = useCallback((event: UIEvent<HTMLElement>) => {
-    const end = atEnd(event.currentTarget);
-    following.current = end;
-    setAwayFromEnd(!end);
+    const element = event.currentTarget;
+    const movedUp = element.scrollTop < lastTop.current;
+    lastTop.current = element.scrollTop;
+    if (atEnd(element)) {
+      following.current = true;
+      setAwayFromEnd(false);
+    } else if (movedUp) {
+      following.current = false;
+      setAwayFromEnd(true);
+    }
   }, []);
 
   const toEnd = useCallback(() => {
@@ -118,7 +139,7 @@ export function ConversationTimeline({
     // The button goes once the end is in view, so the keyboard moves to the list first.
     element.focus({ preventScroll: true });
     setAwayFromEnd(false);
-    element.scrollTop = element.scrollHeight;
+    scrollToEnd(element, lastTop);
   }, []);
 
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
@@ -127,7 +148,7 @@ export function ConversationTimeline({
     const element = scroller.current;
     if (element === null) return;
     const observer = new ResizeObserver(() => {
-      if (following.current) element.scrollTop = element.scrollHeight;
+      if (following.current) scrollToEnd(element, lastTop);
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -156,7 +177,7 @@ export function ConversationTimeline({
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null || !following.current) return;
-    element.scrollTop = element.scrollHeight;
+    scrollToEnd(element, lastTop);
   }, [totalSize, rows]);
 
   const line =
