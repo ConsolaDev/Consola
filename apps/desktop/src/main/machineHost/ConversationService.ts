@@ -8,6 +8,7 @@ import type {
 import { MACHINE_DRIVERS } from '../../shared/machineConversation';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import type {
+  MachineAppDocument,
   MachineHarnessRecord,
   MachineHostCalls,
   MachineOpenAnswer,
@@ -366,6 +367,32 @@ export class ConversationService {
   /** The sessions main has open on the host, by host id (for main's own followers, later). */
   public openSessions(): ReadonlyMap<string, Readonly<Opened>> {
     return this.opened;
+  }
+
+  /**
+   * Whether `window` has the session's conversation open now: it holds the session's workspace,
+   * and a port main relays to the session is open in it (42.43, CON-211: only such a window may
+   * load the session's app documents).
+   */
+  public isOpenIn(window: ConversationWindow, sessionId: string): boolean {
+    if ('reason' in this.heldBy(window, sessionId)) return false;
+    const inWindow = this.relaysByWindow.get(window.id);
+    const ofSession = this.relaysBySession.get(sessionId);
+    if (!inWindow || !ofSession) return false;
+    for (const relay of inWindow) if (ofSession.has(relay)) return true;
+    return false;
+  }
+
+  /**
+   * One of the session's saved MCP app documents, as the host serves it: only one the session's
+   * thread on the host drew (its id there is `hostSessionIdOf`), with the policy its tool
+   * declared. Throws in words when the host is not there or answers what main cannot read.
+   */
+  public async appDocument(sessionId: string, attachmentId: string): Promise<MachineAppDocument> {
+    const located = this.deps.locate(sessionId);
+    if (!located) return { status: 'none', reason: 'There is no such session.' };
+    const socketPath = await this.deps.host.ready();
+    return this.deps.calls.appDocument(socketPath, hostSessionIdOf(located.session), attachmentId);
   }
 
   private async closeFolderLoading(folder: string): Promise<void> {

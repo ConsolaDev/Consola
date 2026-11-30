@@ -775,6 +775,9 @@ importers:
         specifier: ^19.2.4
         version: 19.2.4(react@19.2.4)
     devDependencies:
+      '@consola/conversation':
+        specifier: workspace:*
+        version: link:../../packages/conversation
       '@playwright/test':
         specifier: ^1.62.1
         version: 1.62.1
@@ -784,6 +787,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.10)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

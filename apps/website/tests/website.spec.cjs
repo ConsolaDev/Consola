@@ -445,6 +445,68 @@ test('the browser panel keeps typed tabs in memory and its settings render', asy
   expect(errors).toEqual([]);
 });
 
+test('conversation sessions draw recorded threads, and their composer answers in the page', async ({
+  page,
+}) => {
+  const outgoing = [];
+  const requested = [];
+  page.on('request', (request) => {
+    requested.push(request.url());
+    const { hostname } = new URL(request.url());
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') outgoing.push(request.url());
+  });
+  const errors = await standaloneDemo(page);
+  const pane = page.locator('[data-conversation-pane]');
+  // A window of terminals never loads the conversation's code.
+  const conversationCode = () => requested.some((url) => /ConversationPane/.test(url));
+  expect(conversationCode()).toBe(false);
+
+  // Sprocket opens on a turn that waits on an approval: the composer answers it, and the turn
+  // goes on.
+  await page.getByRole('button', { name: 'Sprocket', exact: true }).click();
+  await expect(pane).toContainText('git push -u origin fix/flaky-search');
+  await expect(page.locator('.terminal-panel')).toHaveCount(0);
+  expect(conversationCode()).toBe(true);
+  await pane.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(pane).toContainText('Pushed fix/flaky-search');
+
+  // A finished turn, with its tool calls.
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  const sessions = sessionList(page);
+  await sessions.getByText('Fix the flaky search test', { exact: true }).click();
+  await expect(pane).toContainText('fails about one run in five on CI');
+  await expect(pane).toContainText('pnpm --filter catalog-portal test -- search --repeat 20');
+  await expect(pane).toContainText('It now drives the index with fake timers');
+  await sessions.getByText('Ship the search fix', { exact: true }).click();
+
+  // A message is drawn, and the demo answers it, since no agent runs here.
+  const message = pane.getByRole('textbox', { name: 'Message' });
+  await message.fill('Open the pull request too');
+  await pane.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(pane).toContainText('Open the pull request too');
+  await expect(pane).toContainText('no agent read your message');
+  await expect(message).toHaveValue('');
+
+  // What the visitor did outlives the window letting the conversation go, as a host keeps it.
+  await page.getByRole('button', { name: 'Acme', exact: true }).click();
+  await expect(pane).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sprocket', exact: true }).click();
+  await sessions.getByText('Ship the search fix', { exact: true }).click();
+  await expect(pane).toContainText('Open the pull request too');
+
+  // A session made here is a conversation too, as a new session in the app is.
+  await page.getByRole('button', { name: 'New session', exact: true }).click();
+  await expect(pane).toBeVisible();
+  await expect(pane).not.toContainText('Open the pull request too');
+  await pane.getByRole('textbox', { name: 'Message' }).fill('Add a filter by brand');
+  await pane.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(pane).toContainText('Add a filter by brand');
+  await expect(pane).toContainText('no agent read your message');
+
+  expect(outgoing).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const arch of ['arm64', 'x64']) {
   test(`download thank-you page starts the ${arch} installer and offers a retry`, async ({
     page,

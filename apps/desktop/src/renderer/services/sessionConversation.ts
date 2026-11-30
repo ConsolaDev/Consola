@@ -21,6 +21,12 @@ import {
   ConversationRecordReadError,
   openLiveConversation,
 } from '@consola/conversation-client/state/conversation';
+import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
+import type {
+  McpAppCommand,
+  McpAppCommandAnswers,
+} from '@consola/conversation-client/state/mcp-apps';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
 import type {
   Conversation,
   ConversationState,
@@ -46,7 +52,9 @@ import type { HeldConversation } from './conversationRegistry';
  * client of `@consola/conversation-client` per session, over the port main relays to the host
  * (`conversationBridge`), which the pane draws with `@consola/conversation-ui` and never touches
  * itself. It is the desktop's `services/sessionChat.ts`, as cloud-web has it, over a port in place
- * of a socket and a pass.
+ * of a socket and a pass. The website's demo, which has no host, builds the renderer with a
+ * stand-in in this module's place (`apps/website/demo/conversation/sessionConversation.ts`), so
+ * what the renderer imports from here, the stand-in exports too.
  *
  * - **The window names a session, nothing else.** Each attempt asks main for a port by the
  *   session's id; main builds the open from its own records. The target is the session's thread
@@ -66,6 +74,9 @@ import type { HeldConversation } from './conversationRegistry';
  *   held by the window (`conversationRegistry.ts`), so the conversation runs on in the host and a
  *   remount draws what it holds and follows on from its last sequence. A host that restarts
  *   closes the port; the client asks for another and follows on the same way.
+ * - **An MCP app's document is main's to serve** (42.43, CON-211): its address is asked of main
+ *   by the session and the attachment its tool row names (`appDocumentUrl`), and its commands run
+ *   through the conversation as the composer's do (`runAppCommand`).
  */
 
 /** How the client names the host in its sentences ("This conversation did not respond…"). */
@@ -103,6 +114,18 @@ export interface SessionConversation {
   readonly subscribe: (onChange: () => void) => () => void;
   /** The composer's runner: one of its commands, run on the host through the conversation. */
   readonly runCommand: (command: ComposerCommand) => Promise<{ readonly sequence: number }>;
+  /**
+   * An MCP app's runner (42.43, CON-211): one of an app's commands, run on the host through the
+   * conversation as the composer's are.
+   */
+  readonly runAppCommand: <C extends McpAppCommand>(
+    command: C,
+  ) => Promise<McpAppCommandAnswers[C['type']]>;
+  /**
+   * Where an app's saved document is served for this window: main's address for the session and
+   * the app's attachment, asked anew each time an app's frame opens; undefined for none.
+   */
+  readonly appDocumentUrl: (app: McpAppReference) => Promise<string | undefined>;
   /** The person's answer to the folder question the view shows; then the port is asked again. */
   readonly answerFolder: (answer: ConversationFolderAnswer) => Promise<void>;
   /** Tries to connect again now: the person's Try again. */
@@ -117,6 +140,7 @@ export interface SessionConversation {
 export interface ConversationPorts {
   openPort(sessionId: string, options: { signal?: AbortSignal }): Promise<OpenedConversation>;
   answerFolder: typeof conversationBridge.answerFolder;
+  appDocumentAddress: typeof conversationBridge.appDocumentAddress;
 }
 
 /** The words for a folder the host asks about, as the connection's failure. */
@@ -357,6 +381,14 @@ export function openSessionConversation(
       return conversation.then((open) =>
         runtime.runPromise(open.command(composerCommand(command))),
       );
+    },
+    runAppCommand(command) {
+      if (closed) return Promise.reject(new Error('The conversation was closed.'));
+      return conversation.then((open) => runtime.runPromise(open.command(mcpAppCommand(command))));
+    },
+    appDocumentUrl(app) {
+      if (closed) return Promise.resolve(undefined);
+      return ports.appDocumentAddress(sessionId, app.attachmentId);
     },
     async answerFolder(answer) {
       if (closed || last.kind !== 'question' || answering.busy) return;

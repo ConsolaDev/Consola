@@ -9,7 +9,9 @@ import './styles.css';
 /*
  * A session's conversation pane, loaded only when a conversation is shown: its view and its
  * client (`@consola/conversation-ui`, `@consola/conversation-client`, Effect) are most of its
- * weight, so a window of terminal sessions, and the website's demo, never load them.
+ * weight, so a window of terminal sessions never loads them. The website's demo loads the view
+ * only, over recorded threads: its build puts a stand-in in place of the client's connection
+ * (`services/sessionConversation.ts`; `apps/website/vite.config.mjs`).
  */
 const ConversationPane = lazy(() => import('./ConversationPane'));
 

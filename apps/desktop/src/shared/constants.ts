@@ -167,6 +167,7 @@ export const IPC_CHANNELS = {
   CONVERSATION_OPEN_PORT: 'conversation:open-port', // Ask for a port to a session's conversation; main builds the open from its records
   CONVERSATION_PORT: 'conversation:port', // Main → preload: the port, under its ask's request id
   CONVERSATION_ANSWER_FOLDER: 'conversation:answer-folder', // The person's answer to the folder question main last put for a session
+  CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',
