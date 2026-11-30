@@ -179,4 +179,3 @@ test('a change to a vendored package runs the vendor job, never one job per copi
   });
   assert.deepEqual(jobs(result), { vendor: true, packages: ['@consola/host'] });
 });
-
