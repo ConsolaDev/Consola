@@ -706,6 +706,183 @@ describe('the machine host', () => {
   );
 
   it(
+    "refuses a change of Claude's mode while its turn runs, since its session restarts for it, and takes it once the turn ended",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-turn';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const setMode = (runtimeMode: 'approval-required', key: string) => ({
+        type: 'thread.runtime-mode.set' as const,
+        commandId: CommandId.make(`command-sprocket-${key}`),
+        threadId: ThreadId.make(sessionId),
+        runtimeMode,
+      });
+
+      // Each recorded frame waits, so the turn runs for a while (the fixture's recorded in full access).
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_REPLAY_PACE_MS: '250',
+      });
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId,
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      });
+      expect(opened.status).toBe(201);
+      const outcome = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          yield* dispatch(sendMessage(spec, replay.text, modelSelection));
+          // While the turn runs on Claude's live session: refused, in words, and nothing stored.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (
+              projection.runs.some((run) => run.status === 'running') &&
+              projection.providerSessions.some((session) => session.status !== 'stopped')
+            ) {
+              break;
+            }
+            yield* Effect.sleep(Duration.millis(50));
+          }
+          const refused = yield* dispatch(setMode('approval-required', 'during')).pipe(Effect.flip);
+          const during = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          // Once the turn ended, the change is taken: the next turn starts Claude in it.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (statuses(projection).includes('completed')) break;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+          yield* dispatch(setMode('approval-required', 'after'));
+          const after = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          return { refused: refused.message, during, after };
+        }),
+      );
+      expect(outcome).toEqual({
+        refused:
+          'This harness restarts its session to change the access mode, which would end the turn under way. Change it once the turn ends, or stop the turn first.',
+        during: 'full-access',
+        after: 'approval-required',
+      });
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "opens a new thread in the access mode main asks for, keeps a recorded thread's own, and changes a running thread's mode on the person's command",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const folders = new Map<string, string>();
+      const open = (sessionId: string, extra: Record<string, unknown> = {}) => {
+        const cwd = folders.get(sessionId) ?? folder('mh-mode-');
+        folders.set(sessionId, cwd);
+        return call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd,
+          harness,
+          folderAnswer: 'no',
+          ...extra,
+        });
+      };
+      const modeOf = (sessionId: string) =>
+        withSession(socketPath, sessionId, (client) =>
+          projectionOf(client, sessionId).pipe(
+            Effect.map((projection) => projection.thread.runtimeMode),
+          ),
+        );
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      // No mode asked for (no choice made yet): the thread asks before it acts.
+      expect((await open('session-sprocket-plain')).status).toBe(201);
+      expect(await modeOf('session-sprocket-plain')).toBe('approval-required');
+      // The person's last choice: Claude offers every mode, so the thread opens in it.
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'auto-accept-edits' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('auto-accept-edits');
+      // A mode that is none of the wire's is main's mistake, refused in words.
+      expect(await open('session-sprocket-odd', { runtimeMode: 'bypassPermissions' })).toEqual({
+        status: 400,
+        json: {
+          error:
+            'runtimeMode, when given, must be "approval-required", "auto-accept-edits", "auto" or "full-access".',
+        },
+      });
+
+      // The person's switcher: the machine host offers the change, and the thread takes it.
+      const changed = await withSession(socketPath, 'session-sprocket-edits', (client) =>
+        Effect.gen(function* () {
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'thread.runtime-mode.set',
+            commandId: CommandId.make('command-sprocket-mode'),
+            threadId: ThreadId.make('session-sprocket-edits'),
+            runtimeMode: 'full-access',
+          });
+          for (;;) {
+            const projection = yield* projectionOf(client, 'session-sprocket-edits');
+            if (projection.thread.runtimeMode === 'full-access') return projection.thread;
+            yield* Effect.sleep(Duration.millis(50));
+          }
+        }),
+      );
+      expect(changed.runtimeMode).toBe('full-access');
+      // Another session's thread is not this socket's to change.
+      const elsewhere = await withSession(socketPath, 'session-sprocket-plain', (client) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: 'thread.runtime-mode.set',
+          commandId: CommandId.make('command-sprocket-elsewhere'),
+          threadId: ThreadId.make('session-sprocket-edits'),
+          runtimeMode: 'approval-required',
+        }).pipe(Effect.flip),
+      );
+      expect(elsewhere.message).toBe('This host runs one thread, not session-sprocket-edits.');
+      expect(await stopMachine(started)).toBe(0);
+
+      // After a restart a recorded thread keeps the mode it had, whatever main asks for now.
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'approval-required' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('full-access');
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
     async () => {
       const scope = await Effect.runPromise(Scope.make());

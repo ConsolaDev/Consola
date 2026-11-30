@@ -1,3 +1,4 @@
+import type { RuntimeMode } from '@consola/conversation';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
@@ -10,6 +11,7 @@ import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { Session } from '../../../shared/workspace';
 import { showConversation } from '../../services/conversationRegistry';
+import { preferencesBridge } from '../../services/preferencesBridge';
 import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
 import type {
   ConversationAccess,
@@ -40,10 +42,13 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * own window. Nothing here listens to the page's messages: a frame can post to the window.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
- * models as the host lists them (a session keeps its harness), their thinking levels, and the
- * thread's access mode, said. The pick goes with the next message (`modelSelection`); with none,
- * the thread keeps its model. While its panel is open, ⌘1–9 pick there and go no further, so the
- * window's workspace chord (`useKeyboardShortcuts`, on `window`) does not fire too.
+ * models as the host lists them (a session keeps its harness), their thinking levels, and in its
+ * foot the permissions switcher of the thread's access mode. The pick goes with the next message
+ * (`modelSelection`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
+ * there and go no further, so the window's workspace chord (`useKeyboardShortcuts`, on `window`)
+ * does not fire too. A change of the access mode goes to the machine host at once
+ * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
+ * keeps it as the person's choice, which every new conversation opens in (`Preferences`).
  */
 export default function ConversationPane({
   session,
@@ -149,6 +154,9 @@ function ConversationView({
                   view={view}
                   selection={modelSelection ?? view.threadModel}
                   onPick={setPicked}
+                  onRuntimeModeChange={(mode) =>
+                    changeRuntimeMode(conversation, state.threadId, mode)
+                  }
                 />
               ) : undefined
             }
@@ -175,19 +183,42 @@ function appHostOf(conversation: SessionConversation): ConversationAppHost {
 }
 
 /**
+ * Changes the thread's access mode on the machine host (`set-runtime-mode`), and once the host
+ * took it keeps the mode as the person's choice, which main sends with every new conversation's
+ * open. A refusal (a turn under way on Claude, a policy's ceiling) rejects with the host's words,
+ * which the switcher says, and keeps nothing.
+ */
+async function changeRuntimeMode(
+  conversation: SessionConversation,
+  threadId: NonNullable<SessionConversationView['conversation']>['threadId'],
+  mode: RuntimeMode,
+): Promise<void> {
+  await conversation.runCommand({
+    type: 'set-runtime-mode',
+    input: { threadId, runtimeMode: mode },
+  });
+  // The thread took it; a preference that fails to save must not read as the host's refusal.
+  preferencesBridge.setConversationRuntimeMode(mode).catch((error: unknown) => {
+    console.error('Could not keep the access mode for new conversations.', error);
+  });
+}
+
+/**
  * The model picker of the composer's bottom row: the thread's own provider's models (a session
- * keeps its harness), the person's favourites (`modelFavouritesStore`) and the thread's access
- * mode, said in its foot, since no host serves a change of it. Nothing until the thread and its
- * provider are known.
+ * keeps its harness), the person's favourites (`modelFavouritesStore`) and, in its foot, the
+ * permissions switcher of the thread's access mode, of the modes the provider offers. Nothing
+ * until the thread and its provider are known.
  */
 function ModelControls({
   view,
   selection,
   onPick,
+  onRuntimeModeChange,
 }: {
   view: SessionConversationView;
   selection: ModelPickerProps['selection'] | null;
   onPick: (picked: ModelPickerProps['selection']) => void;
+  onRuntimeModeChange: (mode: RuntimeMode) => Promise<void>;
 }) {
   const favourites = useModelFavouritesStore((store) => store.favourites);
   const setFavourites = useModelFavouritesStore((store) => store.setFavourites);
@@ -201,6 +232,7 @@ function ModelControls({
       favourites={favourites}
       onFavouritesChange={setFavourites}
       runtimeMode={runtimeMode ?? undefined}
+      onRuntimeModeChange={onRuntimeModeChange}
       shortcutModifier={isMac ? '⌘' : 'Ctrl+'}
     />
   );

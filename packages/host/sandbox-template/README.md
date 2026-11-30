@@ -64,7 +64,7 @@ script it is not told to allow, so the install names it
 
 It writes no t3 settings (`settings.json` in the host's state folder): a
 provider's launch arguments there would override the host's approval mode
-(`AGENTS.md`, "The host never starts a CLI in full access"). The host keeps its
+(`AGENTS.md`, "The host never moves a thread's access mode"). The host keeps its
 state in a temporary folder of its own.
 
 ### Claude Code's version

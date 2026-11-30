@@ -115,6 +115,8 @@ export interface PreferencesAPI {
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;
   setSnoozeAtUsageLimit: (on: boolean) => Promise<void>;
+  /** The access mode the person last chose in a conversation's switcher (new ones open in it). */
+  setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 

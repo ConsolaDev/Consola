@@ -28,6 +28,35 @@ export interface Preferences {
   snoozeAtUsageLimit: boolean;
   /** Where a link clicked in a terminal opens. Shift does the opposite for one click. */
   terminalLinks: TerminalLinkRule;
+  /**
+   * The access mode a new conversation opens in on the machine host: the person's last choice in
+   * a conversation's permissions switcher, `approval-required` until they make one. Main sends it
+   * with every open; a conversation the host already holds keeps its own.
+   */
+  conversationRuntimeMode: ConversationRuntimeMode;
+}
+
+/**
+ * A conversation's access mode, as the host's wire names it (`@consola/conversation`'s
+ * `RuntimeMode`, which main's build does not load; the renderer's bridge takes the wire's, so a
+ * mode the wire gains fails its typecheck here).
+ */
+export type ConversationRuntimeMode =
+  | 'approval-required'
+  | 'auto-accept-edits'
+  | 'auto'
+  | 'full-access';
+
+/** Every access mode, for validating what main reads or is sent. */
+export const CONVERSATION_RUNTIME_MODES: readonly ConversationRuntimeMode[] = [
+  'approval-required',
+  'auto-accept-edits',
+  'auto',
+  'full-access',
+];
+
+export function isConversationRuntimeMode(value: unknown): value is ConversationRuntimeMode {
+  return CONVERSATION_RUNTIME_MODES.some((mode) => mode === value);
 }
 
 /** Every rule a terminal link can follow, for validating what main reads or is sent. */
@@ -51,6 +80,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozePresets: [...DEFAULT_SNOOZE_PRESETS],
   snoozeAtUsageLimit: false,
   terminalLinks: 'local',
+  conversationRuntimeMode: 'approval-required',
 };
 
 /**

@@ -98,8 +98,8 @@ core's, and its own bin and wiring ("The machine host", below):
 
 - `machine/core/` (pure, held to what `core` is held to): a harness record and
   the instance it becomes (`harnessRecord.ts`), desktop main's requests
-  (`requests.ts`), and which saved app document a session may hand main
-  (`appDocuments.ts`).
+  (`requests.ts`), the access mode a new thread opens in (`openingMode.ts`),
+  and which saved app document a session may hand main (`appDocuments.ts`).
 - `machine/runtime/`: its sessions on one composition (`machineSessions.ts`),
   and whether an id is a saved app document of a session's thread
   (`appDocuments.ts`, over the orchestration's attachment ids).
@@ -337,9 +337,10 @@ program; a program builds on it at three seams:
   starts a composition (`runtime/orchestration.ts`: `layerOrchestration`, one
   session's, or `layerComposition(options)`: its instances and its record, below)
   in the caller's scope, and `openSessionIn(composition, spec, addition, policy)`
-  opens a session on it in the caller's scope (`OpenPolicy`: its runtime mode,
-  whether it points the composition's text model at the session's instance,
-  "Titles" below, and what its handle's `stop` ends). `ThreadRuntime.open` does
+  opens a session on it in the caller's scope (`OpenPolicy`: the runtime mode a
+  new thread opens in, the commands a client may send it, whether it points the
+  composition's text model at the session's instance, "Titles" below, and what
+  its handle's `stop` ends). `ThreadRuntime.open` does
   both per session; the machine host builds one composition and opens many
   sessions on it.
 
@@ -468,13 +469,22 @@ type ThreadServerView = {
   stored events replayed, then live, projected for the wire. To join a
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
   sequence: no event is missed or repeated (Review Focus 2).
-- `dispatch` asks `decideCommand` first and refuses anything not offered with
-  `NotOfferedError`, before t3 sees it. What is offered (`OFFERED_COMMANDS`) is
-  a message, a stop, an answer, the thread's model, and the queue behind a
-  turn: `queue.resume` and `queued-run.start` (letting the queue a stop held
-  go, or one run of it) and `queued-run.cancel` (removing a queued message),
-  which `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's
-  stop held. Editing a queued message and steering with one are not. A command
+- `dispatch` asks `decideCommand` first, with its program's list
+  (`OpenPolicy.commands`), and refuses anything not offered with
+  `NotOfferedError`, before t3 sees it. What both programs offer
+  (`OFFERED_COMMANDS`, the session host's whole list) is a message, a stop, an
+  answer, the thread's model, and the queue behind a turn: `queue.resume` and
+  `queued-run.start` (letting the queue a stop held go, or one run of it) and
+  `queued-run.cancel` (removing a queued message), which
+  `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's stop
+  held. Editing a queued message and steering with one are not. The machine
+  host adds the person's change of the thread's access mode
+  (`MACHINE_HOST_COMMANDS`: `thread.runtime-mode.set`, "The host never moves a
+  thread's access mode" below), which is refused with
+  `RuntimeModeChangeRefused`, in words, while a turn runs on a provider session
+  that cannot change its mode in place (`decideRuntimeModeChange`, read from a
+  fresh snapshot): t3's orchestrator ends such a session for the change, which
+  would end the turn with it. A command
   that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
   refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
   whose run carries a message that is not a person's (`decideQueuedRun`: the
@@ -853,18 +863,69 @@ with Claude's harness reading the stored file into its prompt (an image block
 of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
 failure but the replay's own at that prompt frame.
 
-### The host never starts a CLI in full access
+### The host never moves a thread's access mode
 
-Every thread opens in `approval-required` (`HOST_RUNTIME_MODE`): the CLI asks
-before running a command or writing a file, and the chat shows the request.
-t3's own default (`DEFAULT_RUNTIME_MODE`) is `full-access`, which asks nothing;
-the host never uses it, and `SessionSpec` has no field to ask for it. A
-program's addition may (`SessionAddition.runtimeMode`), and one does, as a
-deliberate exception: the session host's agent run (`SessionHostSpec.agentRun`,
-`--agent-run`), whose threads all open in `full-access`
-(`AGENT_RUN_RUNTIME_MODE`, `session/runtime/agentRunSession.ts`), since nobody
-watches or approves them. It runs only in a sandbox, which is its boundary:
-`--agent-run` with `--dev` is a start failure ("Agent runs").
+A thread's access mode (t3's `RuntimeMode`: `approval-required`, which asks
+before a command runs or a file is written and shows the request in the chat;
+`auto-accept-edits`; `auto`; `full-access`, which asks nothing) is set as the
+thread opens, and after that only the person's choice moves it. The host never
+moves it by itself. t3's own default (`DEFAULT_RUNTIME_MODE`) is `full-access`;
+the host never uses it, and `SessionSpec` has no field to ask for it.
+
+- **The session host opens every thread in `approval-required`**
+  (`HOST_RUNTIME_MODE`), and offers no change of it: a cloud session's mode is
+  not the chat's to set (it will be a factory's), so `thread.runtime-mode.set`
+  is not in its list (`OFFERED_COMMANDS`), and a client's is `NotOfferedError`.
+  A program's addition may open its thread in another
+  (`SessionAddition.runtimeMode`), and one does, as a deliberate exception: the
+  agent run (`SessionHostSpec.agentRun`, `--agent-run`), whose threads all open
+  in `full-access` (`AGENT_RUN_RUNTIME_MODE`,
+  `session/runtime/agentRunSession.ts`), since nobody watches or approves them,
+  and keep it: its mode is part of its design, and its host refuses a change
+  like every session host. It runs only in a sandbox, which is its boundary:
+  `--agent-run` with `--dev` is a start failure ("Agent runs").
+- **The machine host opens a new thread in the mode desktop main asks for**:
+  the person's last choice in the desktop's switcher, which main keeps in its
+  preferences and sends with every open (`OpenRequest.runtimeMode`),
+  `approval-required` until they make one. Only main names it: it is a field of
+  main's own call on the Unix socket, and no command a client sends over a
+  conversation's socket opens a thread. Where the session's harness does not
+  offer it (its provider's `supportedRuntimeModes`; none listed offers every
+  mode, as t3 reads it), the thread opens in the nearest mode below it that the
+  harness offers, never one that lets the agent do more than the person chose,
+  else in `approval-required` (`openingRuntimeMode`,
+  `machine/core/openingMode.ts`). A thread the record holds already keeps its
+  own mode, whatever main asks for as it reopens.
+- **Only the person's switcher changes a running thread's mode**, on the
+  machine host alone (`MACHINE_HOST_COMMANDS`: `thread.runtime-mode.set`, which
+  the desktop's switcher sends; `@consola/conversation-ui`'s "The access
+  mode"), with the guards every command has (no host id, the thread's own
+  instance, its own thread). t3's orchestrator stores the mode at once, and the
+  change reaches the CLI as follows. A harness that changes its mode in place
+  (`supportsRuntimeModeSwitchInSession`: Codex's, whose every turn carries its
+  approval and sandbox policy) runs the next turn in the new mode; a turn
+  under way keeps the mode it started in. One that cannot (Claude's, whose
+  permission mode is fixed for its process) has its provider session ended by
+  the change, refused while background work runs in it (t3's own words), and
+  the next turn starts the CLI again in the new mode, resuming the same
+  conversation; while a turn runs the host refuses the change
+  (`decideRuntimeModeChange`, `RuntimeModeChangeRefused`), since ending the
+  session would end the turn. Either way the change takes effect from the next
+  message. A mode above an administrator's ceiling (t3's managed policy,
+  `limits.maxRuntimeMode`) is refused by the orchestrator, and a turn whose
+  thread is above it fails to start (`runtime-mode-above-ceiling`), in t3's
+  words.
+
+Tests: `core/commandPolicy.test.ts` (each program's list, and the change
+waiting for a turn only where it would end the session),
+`machine/core/openingMode.test.ts` (the opening mode and its fallback, and
+main's field read or refused), `runtime/threadRuntime.test.ts` (the session
+host refuses the change, on a person's session and on an agent run's
+`full-access` thread) and `machine/adapters/machineServer.test.ts` (a new
+thread opens in the mode main asks for, `approval-required` without one; the
+change runs on the session's own thread and no other; a recorded thread keeps
+its mode after a restart; over a paced `simple` replay, Claude's change refused
+in words while its turn runs, and taken once the turn ended).
 
 That holds for a state folder with t3's default settings. t3 lets a provider
 instance's settings carry launch arguments, and for Claude a `launchArgs` in
@@ -1456,8 +1517,9 @@ and nobody approves.
   shared core"). Once `ready` is written, the host sends `prompt` as the thread's first message
   itself (`AgentRunHandle.start`), past `decideCommand`, which governs RPC clients alone.
 - **Full access.** Every thread of the run opens in `full-access` (`AGENT_RUN_RUNTIME_MODE`),
-  the one exception to "The host never starts a CLI in full access": the sandbox is the
-  boundary. Every other session is unchanged. `model` (and an agent's) is used when the
+  the one exception to the session host's `approval-required` ("The host never moves a thread's
+  access mode"): the sandbox is the boundary. No client may change it: the session host offers
+  no `thread.runtime-mode.set`. Every other session is unchanged. `model` (and an agent's) is used when the
   provider lists a model with that slug or alias (waiting up to 15 s for its list), else the
   harness default, with one warning line on stderr.
 - **Dispatched agents are threads of the host's own** (`session/runtime/agentRun.ts`), the
@@ -1775,7 +1837,7 @@ own the same way.
   `consola-session-start`. No version goes in an `ARG`, which E2B keeps as a
   variable of every command the sandbox runs, and it writes no t3 settings: a
   `launchArgs` there would override the host's approval mode ("The host never
-  starts a CLI in full access"). `pnpm --filter @consola/host template:build`
+  moves a thread's access mode"). `pnpm --filter @consola/host template:build`
   (`scripts/build-template.ts`) bundles, stages the folder with the session
   host's two files and the fff-node patch in `dist/sandbox-template/`, and builds it on
   E2B with `buildE2BTemplate` under `SESSION_TEMPLATE` (or the name
@@ -1895,7 +1957,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`{ sessions: [{ sessionId, harnessId, instanceId, cwd }] }`, `instanceId` the record's
   instance the session runs on, `harness-<id>` or `nofolder-<id>`, the only one its commands may
   name); `POST /machine/sessions` with
-  `{ sessionId, cwd, harness, model?, folderAnswer? }` opens one (`201` and the session, `400`
+  `{ sessionId, cwd, harness, model?, folderAnswer?, runtimeMode? }` opens one (`201` and the session, `400`
   with the reader's reason, `409` for a harness it does not run, a session open, or recorded, on
   another harness or folder, or a folder that waits for the person's answer, with the question
   (below, "Folder trust"), `413` past `MACHINE_REQUEST_MAX_BYTES`, which holds while the body is
@@ -1952,7 +2014,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
 - **Many sessions, one composition.** `makeMachineSessions` builds and starts the composition
   (`layerComposition(machineComposition(stateDir))`, the core's `buildComposition`) in the
   process's scope, and opens each session on it (`openSessionIn`) in a scope of the session's own,
-  in `HOST_RUNTIME_MODE`. A new thread goes in its folder's project: t3 keeps one project per
+  a new thread in the mode main asked for (`openingRuntimeMode`, "The host never moves a thread's
+  access mode"), and offers its sockets `MACHINE_HOST_COMMANDS`. A new thread goes in its folder's project: t3 keeps one project per
   folder, so a second session in a folder joins the project the first filed. t3 would title every
   thread of a project on one model, so the second session's first message would go to the first
   one's instance (another account, maybe another vendor); each thread titles on its own instance

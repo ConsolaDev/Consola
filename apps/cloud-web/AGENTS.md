@@ -886,8 +886,12 @@ id, and every status is the API's.
     level goes only with a model that has one. With no pick, nothing is sent
     and the thread keeps its model and options.
   - **The access mode** (`SessionChatView.runtimeMode`) is said in the
-    panel's foot, never offered: no host serves a running thread's mode
-    change.
+    panel's foot, in t3's words (Supervised, Full access…), never offered:
+    the session host takes no change of a running thread's mode (only the
+    desktop's machine host does, from its permissions switcher), since a
+    cloud session's mode is to be set by its factory, not in its chat, and an
+    agent run's is part of its design (`packages/host/AGENTS.md`, "The host
+    never moves a thread's access mode").
   - **Favourites** are this browser's, a convenience only
     (`services/modelFavourites.ts`, read defensively with
     `domain/modelFavourites.ts`; `ui/useModelFavourites.ts` reads them once

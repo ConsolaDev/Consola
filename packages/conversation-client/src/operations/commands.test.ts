@@ -1052,6 +1052,14 @@ describe("the conversation's commands", () => {
           type: 'remove-queued-message',
           input: { threadId, runId: queuedRunId, commandId: CommandId.make('composer-remove') },
         },
+        {
+          type: 'set-runtime-mode',
+          input: {
+            threadId,
+            runtimeMode: 'auto-accept-edits',
+            commandId: CommandId.make('composer-mode'),
+          },
+        },
       ];
       for (const command of composed) {
         yield* composerCommand(command).pipe(
@@ -1066,6 +1074,7 @@ describe("the conversation's commands", () => {
         ['queue.resume', 'composer-resume'],
         ['queued-run.start', 'composer-run-one'],
         ['queued-run.cancel', 'composer-remove'],
+        ['thread.runtime-mode.set', 'composer-mode'],
       ]);
       expect(commands[0]).toMatchObject({ dispatchMode: { type: 'queue_after_active' } });
       expect(commands[1]).toMatchObject({ runId: 'run-sprocket-1' });
@@ -1074,6 +1083,12 @@ describe("the conversation's commands", () => {
       expect(commands[4]).toEqual({ type: 'queue.resume', commandId: 'composer-resume', threadId });
       expect(commands[5]).toMatchObject({ runId: queuedRunId });
       expect(commands[6]).toMatchObject({ runId: queuedRunId });
+      expect(commands[7]).toEqual({
+        type: 'thread.runtime-mode.set',
+        commandId: 'composer-mode',
+        threadId,
+        runtimeMode: 'auto-accept-edits',
+      });
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

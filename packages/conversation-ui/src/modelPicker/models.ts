@@ -1,7 +1,7 @@
 /**
  * What the model picker reads and makes, with no view: the models it offers, a model's short name
- * and thinking levels, the selection a pick makes, a search, the person's favourites and the words
- * for an access mode. The picker (`ModelPicker.tsx`) draws over these, and an app may call them
+ * and thinking levels, the selection a pick makes, a search and the person's favourites (the
+ * access mode's words are `permissions.ts`'). The picker (`ModelPicker.tsx`) draws over these, and an app may call them
  * too (to say which model runs, or to check what it keeps).
  */
 import type {
@@ -41,6 +41,8 @@ export interface ModelPickerProvider {
   readonly driver: ProviderDriverKind;
   readonly displayName?: string | undefined;
   readonly models: readonly ModelPickerModel[];
+  /** The access modes its harness offers; none listed offers every mode, as t3 reads it. */
+  readonly supportedRuntimeModes?: readonly RuntimeMode[] | undefined;
 }
 
 /** A model the person starred, by its harness's driver and slug, so it holds in every session. */
@@ -88,36 +90,6 @@ export const REASONING_OPTION_IDS: ReadonlySet<string> = new Set([
   'thought_level',
   'thinking',
 ]);
-
-/** The words for each access mode, with what it lets the agent do unasked. */
-export const RUNTIME_MODE_WORDS: Readonly<
-  Record<RuntimeMode, { readonly label: string; readonly description: string }>
-> = {
-  'approval-required': {
-    label: 'Approval required',
-    description: 'Asks before it runs a command or changes a file.',
-  },
-  'auto-accept-edits': {
-    label: 'Auto-accept edits',
-    description: 'Changes files without asking, and asks before anything else.',
-  },
-  auto: {
-    label: 'Auto',
-    description: 'The provider approves routine actions, and asks before the rest.',
-  },
-  'full-access': {
-    label: 'Full access',
-    description: 'Runs commands and changes files without asking.',
-  },
-};
-
-/** The modes, in the order the picker lists them. */
-export const RUNTIME_MODES: readonly RuntimeMode[] = [
-  'approval-required',
-  'auto-accept-edits',
-  'auto',
-  'full-access',
-];
 
 /** How many models a shortcut picks (⌘1 to ⌘9). */
 export const JUMP_KEYS = 9;

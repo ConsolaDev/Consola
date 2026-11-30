@@ -6,12 +6,13 @@
  * waiting, a turn running alone, or no turn. No host: the projection is the fixtures', and the
  * composer's runner takes every command after a moment, or refuses it when its text says
  * `refuse`. In the composer's bottom row, the model picker over the fixtures' Claude instance, its
- * favourites kept in the page's memory, and the access mode said; a second composer below shows
- * an agent run's read-only label. The timeline and the first composer sit in a
- * `ConversationDropArea`, so files dragged anywhere over them attach; the composer starts with two
- * images and a file attached, and the last message sent carries two images and a file, each image
- * a screenshot drawn on a canvas as the page loads, opening the lightbox. The page's address can
- * pick the first view (`?appearance=dark&turn=idle`).
+ * favourites kept in the page's memory, and in its foot the permissions switcher, whose change is
+ * taken after a moment, or refused while a turn runs, as a Claude session's host refuses it; a
+ * second composer below shows an agent run's read-only label. The timeline and the first composer
+ * sit in a `ConversationDropArea`, so files dragged anywhere over them attach; the composer starts
+ * with two images and a file attached, and the last message sent carries two images and a file,
+ * each image a screenshot drawn on a canvas as the page loads, opening the lightbox. The page's
+ * address can pick the first view (`?appearance=dark&turn=idle&mode=full-access`).
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
@@ -20,6 +21,7 @@ import type {
   ChatAttachment,
   ModelSelection,
   OrchestrationV2TurnItem,
+  RuntimeMode,
 } from '@consola/conversation';
 import { Theme } from '@radix-ui/themes';
 import { StrictMode, useState } from 'react';
@@ -33,6 +35,7 @@ import {
   EMPTY_DRAFT,
   ModelLabel,
   ModelPicker,
+  RUNTIME_MODES,
 } from '../src/index.ts';
 import type { ComposerCommandRunner, ComposerDraft, ModelFavourite } from '../src/index.ts';
 import { CLAUDE, OPUS_HIGH } from '../src/testing/models.ts';
@@ -185,6 +188,8 @@ const isTurn = (name: string | null): name is Turn => name !== null && Object.ha
 const shown = new URLSearchParams(globalThis.location.search);
 const named = shown.get('turn');
 const firstTurn: Turn = isTurn(named) ? named : 'asking';
+const firstMode: RuntimeMode =
+  RUNTIME_MODES.find((mode) => mode === shown.get('mode')) ?? 'approval-required';
 
 /** Takes every command after a moment, as a host would, or refuses one whose text says so. */
 const runCommand: ComposerCommandRunner = async (command) => {
@@ -204,6 +209,17 @@ function DevPage() {
   const [selection, setSelection] = useState<ModelSelection>(OPUS_HIGH);
   const [favourites, setFavourites] = useState<readonly ModelFavourite[]>([]);
   const [draft, setDraft] = useState<ComposerDraft>(FIRST_DRAFT);
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(firstMode);
+  /** Taken after a moment, as a host takes it; refused while a turn runs, as Claude's host does. */
+  const changeRuntimeMode = async (mode: RuntimeMode) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (turn !== 'idle') {
+      throw new Error(
+        'This harness restarts its session to change the access mode, which would end the turn under way. Change it once the turn ends, or stop the turn first.',
+      );
+    }
+    setRuntimeMode(mode);
+  };
   return (
     <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -241,9 +257,10 @@ function DevPage() {
               <ModelPicker
                 favourites={favourites}
                 onFavouritesChange={setFavourites}
+                onRuntimeModeChange={changeRuntimeMode}
                 onSelectionChange={setSelection}
                 providers={[CLAUDE]}
-                runtimeMode="approval-required"
+                runtimeMode={runtimeMode}
                 selection={selection}
               />
             }

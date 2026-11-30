@@ -14,8 +14,9 @@
  * - **Thinking Level**, beside them, for a model that offers levels: its levels, a check on the
  *   one chosen. Picking a model that has levels moves the keyboard to them; picking a level, or a
  *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does.
- * - **The access mode**, in the panel's foot: what the thread may do unasked. Only when the app
- *   says it can change it (`onRuntimeModeChange`) is it a menu; otherwise it is said, not offered.
+ * - **The access mode**, in the panel's foot, as t3's has it: what the thread may do unasked
+ *   (`PermissionsControl`). Only when the app says it can change it (`onRuntimeModeChange`) is it
+ *   a chip that opens the permissions switcher; otherwise it is said, not offered.
  *
  * It does no I/O and keeps nothing: what the person picks goes to the app
  * (`onSelectionChange`, a whole `ModelSelection` on the provider offered, the thinking level as
@@ -23,18 +24,11 @@
  * to keep (`favourites`, `onFavouritesChange`).
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
-import { DropdownMenu, Popover } from '@radix-ui/themes';
+import { Popover } from '@radix-ui/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 
-import {
-  AccessGlyph,
-  CheckGlyph,
-  ChevronGlyph,
-  ProviderMark,
-  SearchGlyph,
-  StarGlyph,
-} from './marks.tsx';
+import { CheckGlyph, ChevronGlyph, ProviderMark, SearchGlyph, StarGlyph } from './marks.tsx';
 import {
   currentLevel,
   isFavourite,
@@ -44,8 +38,6 @@ import {
   matchesSearch,
   rowKey,
   rowOf,
-  RUNTIME_MODE_WORDS,
-  RUNTIME_MODES,
   shortNameOf,
   thinkingLevelsOf,
   toggledFavourite,
@@ -59,6 +51,8 @@ import type {
   ThinkingLevel,
   ThinkingLevels,
 } from './models.ts';
+import { PermissionsControl } from './PermissionsControl.tsx';
+import { runtimeModesOffered } from './permissions.ts';
 
 /** The heading of the column of a model's thinking levels. */
 export const THINKING_LEVEL_HEADING = 'Thinking Level';
@@ -85,12 +79,12 @@ export interface ModelPickerProps {
   /** The thread's access mode, said in the panel's foot; left out, the foot says none. */
   readonly runtimeMode?: RuntimeMode | undefined;
   /**
-   * Changes the access mode, where the host lets a running thread change it: the foot is then a
-   * menu of `runtimeModes`. Left out, the mode is said, not offered.
+   * Changes the access mode, where the host lets a running thread change it (the desktop's
+   * machine host): the foot is then the permissions switcher, of the modes the thread's provider
+   * offers (its `supportedRuntimeModes`). It settles once the host took the change and fails with
+   * what refused it. Left out, the mode is said, not offered.
    */
-  readonly onRuntimeModeChange?: ((mode: RuntimeMode) => void) | undefined;
-  /** The modes the menu offers (default: every mode). */
-  readonly runtimeModes?: readonly RuntimeMode[] | undefined;
+  readonly onRuntimeModeChange?: ((mode: RuntimeMode) => Promise<unknown>) | undefined;
   /** How the shortcut's key is written beside a model: `⌘` (the default) or `Ctrl+`. */
   readonly shortcutModifier?: string | undefined;
 }
@@ -114,7 +108,6 @@ export function ModelPicker({
   onFavouritesChange,
   runtimeMode,
   onRuntimeModeChange,
-  runtimeModes = RUNTIME_MODES,
   shortcutModifier = '⌘',
 }: ModelPickerProps) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -153,7 +146,6 @@ export function ModelPicker({
           onSelectionChange={onSelectionChange}
           providers={providers}
           runtimeMode={runtimeMode}
-          runtimeModes={runtimeModes}
           selection={selection}
           shortcutModifier={shortcutModifier}
         />
@@ -171,11 +163,9 @@ function ModelPickerPanel({
   onFavouritesChange,
   runtimeMode,
   onRuntimeModeChange,
-  runtimeModes,
   shortcutModifier,
   close,
-}: Omit<ModelPickerProps, 'runtimeModes' | 'shortcutModifier'> & {
-  readonly runtimeModes: readonly RuntimeMode[];
+}: Omit<ModelPickerProps, 'shortcutModifier'> & {
   readonly shortcutModifier: string;
   readonly close: () => void;
 }) {
@@ -296,6 +286,9 @@ function ModelPickerPanel({
   };
 
   const shownLevels = current === null ? null : thinkingLevelsOf(current.model, selection);
+  // The thread's mode is its own provider's: the one the selection runs on.
+  const threadProvider =
+    current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
 
   return (
     <Popover.Content
@@ -436,7 +429,11 @@ function ModelPickerPanel({
       </div>
       {runtimeMode === undefined ? null : (
         <div className="cui-model-foot">
-          <AccessMode mode={runtimeMode} modes={runtimeModes} onChange={onRuntimeModeChange} />
+          <PermissionsControl
+            onRuntimeModeChange={onRuntimeModeChange}
+            runtimeMode={runtimeMode}
+            runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
+          />
         </div>
       )}
     </Popover.Content>
@@ -501,63 +498,5 @@ function LevelsColumn({
         })}
       </div>
     </div>
-  );
-}
-
-/**
- * The thread's access mode: a menu of the modes where the app can change it, else said with what
- * it lets the agent do, offered nowhere.
- */
-function AccessMode({
-  mode,
-  modes,
-  onChange,
-}: {
-  readonly mode: RuntimeMode;
-  readonly modes: readonly RuntimeMode[];
-  readonly onChange: ((mode: RuntimeMode) => void) | undefined;
-}) {
-  const words = RUNTIME_MODE_WORDS[mode];
-  if (onChange === undefined) {
-    return (
-      <span className="cui-model-access" data-mode={mode} title={words.description}>
-        <AccessGlyph mode={mode} />
-        <span>{words.label}</span>
-        <span className="cui-visually-hidden">{`: ${words.description}`}</span>
-      </span>
-    );
-  }
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        <button
-          aria-label={`Access: ${words.label}`}
-          className="cui-model-access"
-          data-mode={mode}
-          title={words.description}
-          type="button"
-        >
-          <AccessGlyph mode={mode} />
-          <span>{words.label}</span>
-          <ChevronGlyph />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" side="top" size="1">
-        <DropdownMenu.Label>Access</DropdownMenu.Label>
-        <DropdownMenu.RadioGroup
-          onValueChange={(value) => {
-            const next = modes.find((each) => each === value);
-            if (next !== undefined && next !== mode) onChange(next);
-          }}
-          value={mode}
-        >
-          {modes.map((each) => (
-            <DropdownMenu.RadioItem key={each} value={each}>
-              {RUNTIME_MODE_WORDS[each].label}
-            </DropdownMenu.RadioItem>
-          ))}
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
   );
 }
