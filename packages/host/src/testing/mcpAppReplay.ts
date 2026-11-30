@@ -325,7 +325,9 @@ export const withConsolaServerAllowed = (transcript: ReplayTranscript): ReplayTr
     if (entry.type !== 'expect_outbound' || !isObject(entry.frame)) return entry;
     const frame = entry.frame;
     if (frame.type !== 'query.open' || !isObject(frame.options)) return entry;
-    const allowed = Array.isArray(frame.options.allowedTools) ? frame.options.allowedTools : [];
+    const allowed: readonly unknown[] = Array.isArray(frame.options.allowedTools)
+      ? (frame.options.allowedTools as readonly unknown[])
+      : [];
     const options = { ...frame.options, allowedTools: [...allowed, CONSOLA_TOOLS_ALLOWED] };
     return { ...entry, frame: { ...frame, options } };
   }),
