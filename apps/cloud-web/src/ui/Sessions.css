@@ -441,11 +441,59 @@
   inset: 0;
 }
 
+/* The chat and, beside it while shown, its side chats (CON-262): a row filling the frame. */
+.session-chat-split {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
 /* The chat inside its frame: the timeline takes the height the composer leaves it, and scrolls. */
 .session-conversation {
   display: flex;
+  flex: 1;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Shows the side chats' panel again while it is hidden: at the chat's top right. */
+.session-side-chats-show {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 1;
+}
+
+/* The side chats' panel: two fifths of the row at most, beside the chat, its own column. */
+.session-side-chats {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(32rem, 40%);
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+
+.session-side-chats-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.session-side-chats-title {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.session-side-chats-body {
+  flex: 1;
   min-height: 0;
 }
 

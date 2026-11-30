@@ -5,6 +5,7 @@ import {
   ConversationTimeline,
   ModelLabel,
   ModelPicker,
+  SideChatView,
 } from '@consola/conversation-ui';
 import type {
   ComposerMenusSource,
@@ -27,7 +28,7 @@ import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
 import { pageOrigin } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
 import { shortcutModifier } from '../services/keyboard';
-import { openSessionChat, openStoredSessionChat } from '../services/sessionChat';
+import { NO_SIDE_CHAT, openSessionChat, openStoredSessionChat } from '../services/sessionChat';
 import type { SessionChat as Chat, SessionChatView } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
 import { useModelFavourites } from './useModelFavourites';
@@ -52,6 +53,13 @@ export type ChatSource = Extract<ChatAccess, { kind: 'live' | 'stored' }>;
  * provider's models, their thinking levels, and the thread's access mode, said); an agent run
  * (`agent`, the agent that takes its first turn) says the model its agent's file sets, and sends
  * none.
+ *
+ * `/side` and `/btw` (CON-262) start a side chat of the session's thread through the chat (in the
+ * thread's access mode, on the next message's model) and open the side chats' panel beside the
+ * chat on it: `@consola/conversation-ui`'s `SideChatView`, a tab per side chat and the chosen
+ * one's timeline and composer, followed over the chat's own connection. The panel can be hidden,
+ * and shown again while the session has side chats. An agent run's host offers none, and an ended
+ * session's record keeps none.
  */
 export function SessionChat({
   sessionId,
@@ -213,46 +221,190 @@ function ChatView({
     />
   ) : undefined;
 
+  // `/side` and `/btw`: a side chat, shown in the panel beside the chat once started.
+  const [sideChatsShown, setSideChatsShown] = useState(false);
+  const sideChatsOffered = view.sideChatsOffered;
+  const threadMode = view.runtimeMode;
+  const composerMenus = useMemo<ComposerMenusSource | undefined>(
+    () =>
+      menus === undefined
+        ? undefined
+        : {
+            ...menus,
+            sideChat: {
+              disabledReason:
+                sideChatsOffered === null
+                  ? SIDE_CHATS_NOT_READY
+                  : sideChatsOffered
+                    ? null
+                    : NO_SIDE_CHATS_ON_HOST,
+              start: async (message) => {
+                const started = await chat.startSideChat({
+                  message,
+                  runtimeMode: threadMode ?? 'approval-required',
+                  modelSelection,
+                });
+                if (started.started) setSideChatsShown(true);
+                return started.started ? { started: true } : started;
+              },
+            },
+          },
+    [chat, menus, sideChatsOffered, threadMode, modelSelection],
+  );
+  const hasSideChats = view.sideChats.length > 0;
+
   // The page around the chat is told whether there is a conversation to show (a state setter).
   const shows = projection !== null;
   useEffect(() => onShowsConversation?.(shows), [onShowsConversation, shows]);
 
   // Files dropped anywhere on the chat join the composer's draft; none is left for the page to open.
   return (
-    <ConversationDropArea className="session-conversation">
-      <ConnectionLine connection={view.connection} onRetry={chat.retry} />
-      {live && conversation.thread === 'failed' && <ThreadRefusedLine onRetry={chat.followAgain} />}
-      <RecordLine notice={view.record} onRetry={chat.readRecordNow} />
-      <div className="session-timeline">
-        <ConversationTimeline
-          projection={projection}
-          // Once ended, where the record stands is the line above, not a thread's status.
-          status={conversation === null ? 'loading' : (conversation.thread ?? undefined)}
-          error={conversation?.error ?? null}
-          imageOrigins={CONVERSATION_IMAGE_ORIGINS}
-          appHost={appHost}
-          sandboxLinks={sandboxLinks}
-          skills={view.composerCatalog.skills}
-        />
-      </div>
-      {conversation && (
-        <div className="session-composer">
-          <ConversationComposer
-            threadId={conversation.threadId}
+    <div className="session-chat-split" data-side-chats={sideChatsShown ? '' : undefined}>
+      <ConversationDropArea className="session-conversation">
+        {hasSideChats && !sideChatsShown && (
+          <button
+            type="button"
+            className="button session-side-chats-show"
+            onClick={() => setSideChatsShown(true)}
+          >
+            {SHOW_SIDE_CHATS_WORDS} ({view.sideChats.length})
+          </button>
+        )}
+        <ConnectionLine connection={view.connection} onRetry={chat.retry} />
+        {live && conversation.thread === 'failed' && (
+          <ThreadRefusedLine onRetry={chat.followAgain} />
+        )}
+        <RecordLine notice={view.record} onRetry={chat.readRecordNow} />
+        <div className="session-timeline">
+          <ConversationTimeline
             projection={projection}
-            phase={conversation.phase}
-            status={conversation.thread}
-            runCommand={chat.runCommand}
-            modelSelection={modelSelection}
-            draft={draft}
-            onDraftChange={changeDraft}
-            allowAttachments
-            controls={controls}
-            menus={live ? menus : undefined}
+            // Once ended, where the record stands is the line above, not a thread's status.
+            status={conversation === null ? 'loading' : (conversation.thread ?? undefined)}
+            error={conversation?.error ?? null}
+            imageOrigins={CONVERSATION_IMAGE_ORIGINS}
+            appHost={appHost}
+            sandboxLinks={sandboxLinks}
+            skills={view.composerCatalog.skills}
           />
         </div>
+        {conversation && (
+          <div className="session-composer">
+            <ConversationComposer
+              threadId={conversation.threadId}
+              projection={projection}
+              phase={conversation.phase}
+              status={conversation.thread}
+              runCommand={chat.runCommand}
+              modelSelection={modelSelection}
+              draft={draft}
+              onDraftChange={changeDraft}
+              allowAttachments
+              controls={controls}
+              menus={live ? composerMenus : undefined}
+            />
+          </div>
+        )}
+      </ConversationDropArea>
+      {sideChatsShown && (
+        <SideChatsPanel
+          chat={chat}
+          view={view}
+          menus={menus}
+          onHide={() => setSideChatsShown(false)}
+        />
       )}
-    </ConversationDropArea>
+    </div>
+  );
+}
+
+/** What the composer says of `/side` before the host's config has come. */
+const SIDE_CHATS_NOT_READY = 'Side chats are not ready yet. Try again in a moment.';
+/** What it says where the host offers none (an agent run's). */
+const NO_SIDE_CHATS_ON_HOST = 'This session’s host does not offer side chats.';
+/** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
+const SIDE_CHATS_DO_NOT_NEST = 'Side chats cannot start side chats.';
+/** The buttons that show and hide the side chats' panel. */
+export const SHOW_SIDE_CHATS_WORDS = 'Side chats';
+export const HIDE_SIDE_CHATS_WORDS = 'Hide side chats';
+
+/**
+ * The session's side chats, beside its chat: a tab per side chat, the newest shown until the
+ * person chooses one (`/side` chooses the one it started), and its timeline and composer, whose
+ * commands run through the chat as the chat's own do. Nothing here takes the keyboard but Hide.
+ * An MCP app in a side chat draws as its tool's row: the session gateway serves the documents of
+ * an ended session's own thread alone.
+ */
+function SideChatsPanel({
+  chat,
+  view,
+  menus,
+  onHide,
+}: {
+  chat: Chat;
+  view: SessionChatView;
+  menus: ComposerMenusSource | undefined;
+  onHide: () => void;
+}) {
+  const selected = view.selectedSideChat ?? view.sideChats.at(-1)?.threadId ?? null;
+  const follow = selected === null ? NO_SIDE_CHAT : chat.sideChat(selected);
+  const thread = useSyncExternalStore(follow.subscribe, follow.view);
+  const live = view.conversation?.phase === 'live';
+  const sideChatMenus = useMemo<ComposerMenusSource | undefined>(
+    () =>
+      menus === undefined
+        ? undefined
+        : {
+            ...menus,
+            sideChat: {
+              disabledReason: SIDE_CHATS_DO_NOT_NEST,
+              start: async () => ({ started: false, reason: SIDE_CHATS_DO_NOT_NEST }),
+            },
+          },
+    [menus],
+  );
+  const projection = thread?.stream.projection ?? null;
+  return (
+    <aside className="session-side-chats" aria-label="Side chats">
+      <div className="session-side-chats-head">
+        <span className="session-side-chats-title">Side chats</span>
+        <button type="button" className="button" onClick={onHide}>
+          {HIDE_SIDE_CHATS_WORDS}
+        </button>
+      </div>
+      <div className="session-side-chats-body">
+        <SideChatView
+          sideChats={view.sideChats}
+          selected={selected}
+          onSelect={chat.selectSideChat}
+          timeline={
+            selected === null
+              ? null
+              : {
+                  projection,
+                  status: thread?.status ?? 'loading',
+                  error: thread?.error ?? null,
+                  imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+                  skills: view.composerCatalog.skills,
+                  'aria-label': 'Side chat',
+                }
+          }
+          composer={
+            selected === null
+              ? null
+              : {
+                  threadId: selected,
+                  projection,
+                  phase: live ? 'live' : 'ended',
+                  status: thread?.status ?? null,
+                  runCommand: chat.runCommand,
+                  allowAttachments: true,
+                  menus: live ? sideChatMenus : undefined,
+                  'aria-label': 'Message to the side chat',
+                }
+          }
+        />
+      </div>
+    </aside>
   );
 }
 
