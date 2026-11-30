@@ -182,8 +182,11 @@ describe('tool handlers enforce the group boundary', () => {
   });
 
   describe('handleSendPrompt', () => {
-    it('enqueues on a group member through the guarded FIFO', () => {
-      const result = control.handleSendPrompt('cond-1', { sessionId: 'w-1', prompt: 'continue' });
+    it('enqueues on a group member through the guarded FIFO', async () => {
+      const result = await control.handleSendPrompt('cond-1', {
+        sessionId: 'w-1',
+        prompt: 'continue',
+      });
       expect(result).toEqual({ queued: true });
       expect(deps.queuePrompt).toHaveBeenCalledWith('inst-w1', 'continue');
     });
@@ -194,7 +197,7 @@ describe('tool handlers enforce the group boundary', () => {
       ['write', false],
     ] as const)(
       'refuses to prompt a %s session first, live terminal %s (slice 3-B, review M7)',
-      (policy, live) => {
+      async (policy, live) => {
         deps.queuePrompt = vi.fn(() => live);
         deps.getWorkspaces = vi.fn(() => [
           makeWorkspace({
@@ -211,31 +214,47 @@ describe('tool handlers enforce the group boundary', () => {
           }),
         ]);
         control = new ConductorTools(deps);
-        expect(() =>
+        await expect(
           control.handleSendPrompt('cond-1', { sessionId: 'step', prompt: 'push it' }),
-        ).toThrow(
+        ).rejects.toThrow(
           "A conductor can't prompt an automation's step: open it yourself, or continue it with full tools once the run ends.",
         );
         expect(deps.queuePrompt).not.toHaveBeenCalled();
       },
     );
 
-    it('rejects a session outside the group', () => {
-      expect(() => control.handleSendPrompt('cond-1', { sessionId: 'f-1', prompt: 'hi' })).toThrow(
-        /not in your group/,
-      );
+    it('rejects a session outside the group', async () => {
+      await expect(
+        control.handleSendPrompt('cond-1', { sessionId: 'f-1', prompt: 'hi' }),
+      ).rejects.toThrow(/not in your group/);
       expect(deps.queuePrompt).not.toHaveBeenCalled();
     });
 
-    it('reports a dead terminal instead of silently dropping the prompt', () => {
+    it('reports a dead terminal instead of silently dropping the prompt', async () => {
       deps.queuePrompt = vi.fn(() => false);
       control = new ConductorTools(deps);
-      expect(() => control.handleSendPrompt('cond-1', { sessionId: 'w-1', prompt: 'hi' })).toThrow(
-        /no live terminal/,
-      );
+      await expect(
+        control.handleSendPrompt('cond-1', { sessionId: 'w-1', prompt: 'hi' }),
+      ).rejects.toThrow(/no live terminal/);
     });
 
-    it('rejects a session in another workspace, even one sharing the group id', () => {
+    it('answers once a conversation has taken the prompt, and says so when it did not', async () => {
+      deps.queuePrompt = vi.fn(() => Promise.resolve(true));
+      control = new ConductorTools(deps);
+      await expect(
+        control.handleSendPrompt('cond-1', { sessionId: 'w-1', prompt: 'hi' }),
+      ).resolves.toEqual({ queued: true });
+
+      deps.queuePrompt = vi.fn(() =>
+        Promise.reject(new Error('The conversation did not take the prompt: refused')),
+      );
+      control = new ConductorTools(deps);
+      await expect(
+        control.handleSendPrompt('cond-1', { sessionId: 'w-1', prompt: 'hi' }),
+      ).rejects.toThrow('The conversation did not take the prompt: refused');
+    });
+
+    it('rejects a session in another workspace, even one sharing the group id', async () => {
       deps.getWorkspaces = vi.fn(() => [
         makeWorkspace({ sessions: [makeSession(), worker(), foreign()] }),
         makeWorkspace({
@@ -254,9 +273,9 @@ describe('tool handlers enforce the group boundary', () => {
       ]);
       control = new ConductorTools(deps);
 
-      expect(() => control.handleSendPrompt('cond-1', { sessionId: 'x-2', prompt: 'hi' })).toThrow(
-        /not in your group/,
-      );
+      await expect(
+        control.handleSendPrompt('cond-1', { sessionId: 'x-2', prompt: 'hi' }),
+      ).rejects.toThrow(/not in your group/);
       expect(deps.queuePrompt).not.toHaveBeenCalled();
     });
   });

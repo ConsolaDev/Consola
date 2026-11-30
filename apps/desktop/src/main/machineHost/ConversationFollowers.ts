@@ -82,17 +82,20 @@ export class ConversationFollowers {
 
   /**
    * Sends a session's conversation a message (a conductor's prompt, `ConversationFollower.send`):
-   * false when nothing follows it (it is not open on the host), else true once it is on its way;
-   * a send that fails later is logged.
+   * false at once when nothing follows it (it is not open on the host), true once the host has
+   * taken it, queued behind whatever runs. A message the host refused, or did not take in time,
+   * rejects, in words, so the conductor's tool says it was not delivered.
    */
-  public send(sessionId: string, text: string): boolean {
+  public async send(sessionId: string, text: string): Promise<boolean> {
     for (const following of this.following.values()) {
       if (following.sessionId !== sessionId) continue;
-      following.follower.send(text).catch((error: unknown) => {
-        this.log(
-          `A prompt to a conversation was not delivered: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
+      try {
+        await following.follower.send(text);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.log(`A prompt to a conversation was not delivered: ${reason}`);
+        throw new Error(`The conversation did not take the prompt: ${reason}`, { cause: error });
+      }
       return true;
     }
     return false;

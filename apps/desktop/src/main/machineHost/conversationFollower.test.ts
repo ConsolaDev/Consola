@@ -175,7 +175,7 @@ interface Conversation {
   /** The test window answers the pending approval. */
   decline(): Promise<void>;
   /** A conductor's prompt, through main's follower (`ConversationFollowers.send`). */
-  prompt(text: string): boolean;
+  prompt(text: string): Promise<boolean>;
 }
 
 /** The usage the fake harness's CLI answers with: its five-hour window spent until `resetsAt`. */
@@ -577,7 +577,8 @@ describe('main follows a conversation on the machine host (replayed)', () => {
         () => conversation.facts.length,
         (count) => count > 0,
       );
-      expect(conversation.prompt(conversation.text)).toBe(true);
+      // Answered once the host has taken it.
+      await expect(conversation.prompt(conversation.text)).resolves.toBe(true);
       await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
       const projection = await conversation.projection();
       expect(projection?.messages.find((message) => message.role === 'user')).toMatchObject({

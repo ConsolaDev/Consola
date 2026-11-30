@@ -162,12 +162,13 @@ describe('ConversationFollowers', () => {
     const t = setup();
     t.opened.set('host-a', { sessionId: 'a' });
     t.followers.start();
-    expect(t.followers.send('a', 'Run the catalog tests')).toBe(true);
+    await expect(t.followers.send('a', 'Run the catalog tests')).resolves.toBe(true);
     expect(t.sent).toEqual(['host-a: Run the catalog tests']);
-    expect(t.followers.send('b', 'Anyone there?')).toBe(false);
-    // A send that fails later is logged.
-    expect(t.followers.send('a', 'refused')).toBe(true);
-    await new Promise((resolve) => setImmediate(resolve));
+    await expect(t.followers.send('b', 'Anyone there?')).resolves.toBe(false);
+    // One the host did not take is no delivery: the conductor's tool hears why, and it is logged.
+    await expect(t.followers.send('a', 'refused')).rejects.toThrow(
+      'The conversation did not take the prompt: The conversation did not take the message.',
+    );
     expect(t.logged).toEqual([
       'A prompt to a conversation was not delivered: The conversation did not take the message.',
     ]);
