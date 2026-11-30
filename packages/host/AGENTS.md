@@ -637,7 +637,12 @@ port does not close an idle chat.
   the `exp` and opens a socket with the new one in the old one's place
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
-  there: `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
+  there and who calls it. `@consola/conversation-client` calls all but three:
+  `orchestration.subscribeCommandOutput`, `orchestration.subscribeShell` and
+  `server.refreshProviders` were t3's client's calls, and have had no caller
+  since 42.55 (CON-223) removed it; the host still serves them until a
+  follow-up drops them. The list:
+  `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
   `orchestration.subscribeCommandOutput` (the thread),
   `orchestration.subscribeShell` (the thread list's shell, "The shell" below),
   `subscribeServerConfig`
@@ -645,7 +650,7 @@ port does not close an idle chat.
   t3's before it, is ready only once its first snapshot arrives; it carries
   the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
-  `server.refreshProviders` (the composer's model picker and its folder
+  `server.refreshProviders` (t3's composer's model picker and its folder
   snapshot, or the usage limits alone for `limitsOnly`, for the thread's own
   instance alone, `ThreadServerView.instanceId`, and the session's own folder
   alone, with or without an instance named: a folder's probe loads the
