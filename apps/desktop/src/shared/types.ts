@@ -199,22 +199,6 @@ export interface HarnessProbeResult {
   error?: string;
 }
 
-/** One slash command a harness offers, as the CLI itself describes it. */
-export interface HarnessCommand {
-  /** Plugin-qualified, e.g. `feature-dev:feature-dev`. */
-  name: string;
-  description: string;
-  /** Placeholder for arguments the command takes, when it takes any. */
-  argumentHint?: string;
-  aliases?: string[];
-}
-
-/** One subagent a harness can dispatch to. */
-export interface HarnessAgent {
-  name: string;
-  description: string;
-}
-
 /** One model a harness offers, already labelled for display by the CLI. */
 export interface HarnessModel {
   /** Value to pass back as the model selector, e.g. `sonnet`. */
@@ -247,7 +231,10 @@ export interface HarnessCapabilityAccount {
 }
 
 /**
- * What a harness can offer a composer: its commands, agents and models.
+ * What a harness says it offers: its models (the New session dialog's picker,
+ * the info panel, Settings) and the account the CLI is signed in as. Its slash
+ * commands, agents and output styles are not read: no view of Consola's lists
+ * them, so no probe asks for them.
  *
  * Deliberately separate from `HarnessProbeResult`. Health is cheap, always
  * re-run, and every driver can answer it; capabilities cost a subprocess
@@ -255,10 +242,7 @@ export interface HarnessCapabilityAccount {
  * lifetime, and a driver may not be able to answer them at all.
  */
 export interface HarnessCapabilities {
-  commands: HarnessCommand[];
-  agents: HarnessAgent[];
   models: HarnessModel[];
-  outputStyles: string[];
   account?: HarnessCapabilityAccount;
 }
 

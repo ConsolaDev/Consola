@@ -263,7 +263,7 @@ packages' tests use. Before changing it, or adding a provider, read
 - `TerminalManager.ts` - Owns a TerminalService per session, forwards events
 - `ScreenModel.ts` - Headless xterm mirroring what a PTY displays
 - `LoginEnvironment.ts` - The ambient login-shell environment, shared by every driver
-- `drivers/` - One driver per agent CLI: binary resolution, argv, env, health probe
+- `drivers/` - One driver per agent CLI, for what runs in a terminal: binary resolution, argv, env, health probe
 - `ClaudeSessionIndex.ts` - Reads Claude's own transcripts
 - `HarnessCapabilitiesCache.ts` - Remembers what each harness said it can offer
 - `harnessSwitch/` - Moves a session onto another harness: plan, handoff documents, `HarnessSwitcher`
@@ -898,6 +898,18 @@ socket is running any binary as the person, so:
   or a launcher's prompt into it (`SessionLauncher`) is refused in words.
   The pane draws it in the terminal's place (`ContentView`'s first panel, by
   the same rule) and never sets `hasStarted`.
+- **What needs a terminal is not offered to a conversation** (42.40): its
+  menus have no Switch harness (`offersHarnessSwitch`), no Regenerate title
+  (`canRegenerateTitle`) and no work item action run in it (`RunActionMenu`),
+  main's refusals stay behind them for a window that asks anyway, and the
+  sidebar never asks a driver for its model (`useSessionModel`): it shows the
+  model it was opened on. Text Consola hands a session for the person to
+  finish (a Fix, a code selection's reference, a page's screenshot) goes into
+  a conversation's composer draft, never sent (`pasteIntoSession`,
+  `pasteIntoComposerDraft`), where a terminal session's CLI gets it typed;
+  while a message from the box is on its way it waits apart, and joins the
+  box once the host has answered (`messageOnItsWay`). These read
+  `onMachineHost`, never a driver id.
 
 - **The renderer names a session, nothing else.** `conversation:open-port`
   takes a session id and a request id. Main finds the session in its own
@@ -1083,7 +1095,8 @@ socket is running any binary as the person, so:
   closes: `ConversationFollowers` gives each session `ConversationService`
   has open (`openSessions`, `onOpenedChange`) a headless
   `@consola/conversation-client` on ports of main's own, relayed to the
-  session's socket as a window's are; it sends nothing. Main's CommonJS
+  session's socket as a window's are; it sends nothing of its own (a
+  conductor's prompt is the one command it carries, below). Main's CommonJS
   cannot load the client's TypeScript source, so the follower
   (`machineHost/follower/conversationFollower.ts`) is one CommonJS bundle of
   its own (`scripts/bundle-follower.mjs`, run by `build:main`, beside main's
@@ -1095,7 +1108,7 @@ socket is running any binary as the person, so:
   question the composer would show is `needs-attention`, otherwise `ready`;
   a turn that failed on a usage limit, or on anything else; the first
   message; the title the host generated (the one that sets `titleRenamed`
-  false); and how often the person acted (a message sent from a composer, a
+  false); and when the person last acted (a message sent from a composer, a
   request answered). `attention/ConversationAttention` hands them on: a
   status change to the receivers a terminal's steady status has
   (`TurnActivity`, `SessionSource`, `UsageLimitService`), unheld, since a
@@ -1129,8 +1142,8 @@ socket is running any binary as the person, so:
   ends nothing, starts no terminal and opens no second port (main counts
   the ports it hands out in a test run), main reading the session working
   while the turn runs and finished after it, the session named from its
-  thread, and a settle that shelves the conversation rather than delete it
-  as empty;
+  thread, its row's menu with no Switch harness or Regenerate title, and a
+  settle that shelves the conversation rather than delete it as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
   `mcp-app.spec.ts` runs the same host over its MCP app replay
@@ -1550,7 +1563,8 @@ Three things are load-bearing:
 
 ### Session Identity
 
-Consola assigns each tab a UUID and launches `claude --session-id <uuid>` the
+A terminal session's tab gets a UUID from Consola, which launches
+`claude --session-id <uuid>` the
 first time, then `--resume <uuid>` afterwards (`Session.hasStarted`). Reusing
 `--session-id` for an existing session is an error, hence the two paths. If a
 resume fails because the conversation is gone, `TerminalService` falls back to
@@ -1568,7 +1582,10 @@ other writer is a harness switch (`WorkspaceService.switchHarness`), which
 replaces the conversation and the harness together. Do not
 reach for typing `/clear` instead: the Claude driver does not follow a
 conversation change made inside the CLI, so the record would keep naming
-the old conversation and the next relaunch would resume it.
+the old conversation and the next relaunch would resume it. Both writers
+are a terminal session's alone: a conversation on the machine host is offered
+neither a work item's action nor a harness switch, and main refuses both for
+it (42.40).
 
 A conversation on the machine host (`onMachineHost`) is never launched with
 `--session-id`. Its `claudeSessionId` is the host's thread id, which main
@@ -1578,8 +1595,8 @@ by that id (`ClaudeSessionIndex`, `readFirstPrompt`, `readCliNameSince`,
 `readConversation`) reads a conversation, and each reader refuses one rather
 than take "not found" for "empty": the empty-session reaper keeps it
 (`mayBeEmpty`), so a settled conversation is shelved, never deleted;
-Regenerate title and a harness switch refuse it in words. Main follows its
-thread instead (42.38): its first message and the title the host generated
+Regenerate title and a harness switch are not offered for it, and refuse it
+in words if a window asks anyway. Main follows its thread instead (42.38): its first message and the title the host generated
 name it ("Session Names"), and its turns give it attention ("Conversations
 Run on the Machine Host").
 
@@ -1722,6 +1739,13 @@ it would answer it. Any future automated input must respect the same guard.
 A harness switch's handoff prompt does: it is queued like any first prompt
 (or passed as an argument to a CLI that takes one), so a target harness that
 has never trusted the folder asks first, and the person answers.
+
+A conversation on the machine host has no screen to type into, and nothing
+is typed for it: the host asks about an untrusted folder itself (the folder
+question, under "Conversations Run on the Machine Host"), and what Consola
+would paste at a terminal's prompt (a Fix, a code selection's reference, a
+page's screenshot) waits in its composer's draft for the person to send
+(`pasteIntoComposerDraft`).
 
 An automation's session never needs that guard for its first turn: it runs
 non-interactively (Claude's print mode), with its prompt as an argument, so
@@ -2064,15 +2088,43 @@ extra arguments. Consola coordinates CLIs rather than embedding them, so a
 harness never holds a credential — pointing one at its own
 `CLAUDE_CONFIG_DIR` is what gives it a separate login, history and transcripts.
 
-Everything CLI-specific lives behind `HarnessDriver` (`src/main/drivers/`).
-Supporting another CLI means adding a driver and registering it; nothing in
-`TerminalService`, `ipc-handlers`, or the renderer should branch on a driver id.
+Everything CLI-specific about a terminal lives behind `HarnessDriver`
+(`src/main/drivers/`). Supporting another CLI in a terminal means adding a
+driver and registering it; nothing in `TerminalService`, `ipc-handlers`, or the
+renderer should branch on a driver id.
+
+The drivers are for CLIs that run in a terminal (decision 5 of project 42,
+42.40). A conversation on the machine host never goes through one: main hands
+the host the harness record whole (`machineHarnessRecord`), and the host's
+harness packages drive the CLI. A driver still serves:
+
+- **Every terminal session**: those made before 42.39, which stay terminals
+  until closed (CON-204), and those main still launches itself (work items,
+  `consola_start_session`, forks, conductors, steps). Each uses the whole
+  interactive half: launch and resume, attention hooks, the working directory,
+  first prompt and title, the model read from a transcript, usage-limit
+  notices, and the harness switch.
+- **A new session the host cannot run**, which main keeps a terminal: on a
+  harness the host does not register (`MACHINE_DRIVERS` names Claude and Codex;
+  Antigravity is not one), or while the app has no host or it is failing.
+- **Every harness, whatever its sessions are:** the health probe (Settings ›
+  Harnesses, the harness switch), the capabilities probe ("Ask the CLI What It
+  Can Do"), the usage-limit read, which a conversation's stop asks too
+  ("Usage Limits Are Asked of the CLI"), and the title call that names a
+  terminal session ("Session Names").
+- **Steps**, which no longer get new work: the turn reader, the write-agent
+  compile, `compileAgent`, `probeMcpServers`, `stageSkills`.
+
+A renderer surface that needs a terminal or a CLI's transcript asks whether
+the session is a conversation (`onMachineHost`), never which driver it runs.
 
 Two invariants are load-bearing:
 
-- **A session's harness is fixed for its conversation.** The transcript is
-  written inside that harness's config directory, and `--resume` only finds it
-  there. A session's model is fixed the same way and for the same kind of
+- **A session's harness is fixed for its conversation.** A terminal
+  session's transcript is written inside that harness's config directory, and
+  `--resume` only finds it there; a conversation on the machine host runs on
+  that harness's instance there, and is never offered a switch. A session's
+  model is fixed the same way and for the same kind of
   reason: it is replayed on every relaunch, so a later edit would move a
   conversation onto a different model part-way through. Both are kept immutable
   by being absent from `allowedSessionUpdates`, not by validation. So is a
@@ -2091,8 +2143,13 @@ built-in harness and every migrated session rely on.
 
 ### Switching a Session's Harness
 
-A session can carry on with another harness in the same tab — a harness
-that hit its usage limit, another CLI taking over (`harnessSwitch/`). The
+A terminal session can carry on with another harness in the same tab — a
+harness that hit its usage limit, another CLI taking over (`harnessSwitch/`).
+A conversation on the machine host cannot: it has no terminal to move, and
+its CLI keeps no transcript under its id to carry, so its menus offer no
+switch (`offersHarnessSwitch`, which the sidebar's menu and the usage-limit
+strip both read), and main offers it no harness, in the preview or the switch
+(`CONVERSATION_STAYS`). A new session on the other harness is the way on. The
 conversation travels the best way the two drivers allow, and
 `planHarnessSwitch` is the only place that decides, from which optional
 driver methods exist — never from a driver id:
@@ -2150,6 +2207,10 @@ first and its record written after.
 
 ### Hooks Add to the Screen, They Do Not Replace It
 
+This is a terminal session's. A conversation on the machine host has neither
+a screen nor hooks: its thread says where its turn stands, and main follows
+that instead ("Conversations Run on the Machine Host").
+
 A driver with `attentionHooks` (Claude's) registers hooks through `--settings`
 that POST to a loopback endpoint main owns (`attention/AttentionEndpoint`,
 random port per launch, random token per terminal). They are one more input to
@@ -2202,11 +2263,13 @@ never pauses, so without that it read as waiting on the person to its end.
 
 ### Ask the CLI What It Can Do
 
-Slash commands, subagents and models are not Consola's to enumerate. The CLI
-answers an `initialize` control request over stream-json stdio with its own
-`/` menu — commands, agents, models, output styles and the signed-in account —
-before running any turn, so the question costs no tokens and starts no
-conversation (`drivers/claudeCapabilities.ts`).
+A harness's models are not Consola's to enumerate. The CLI answers an
+`initialize` control request over stream-json stdio with its own `/` menu —
+commands, agents, models, output styles and the signed-in account — before
+running any turn, so the question costs no tokens and starts no conversation
+(`drivers/claudeCapabilities.ts`). Consola keeps its models and account
+(`HarnessCapabilities`); no view lists the commands, agents or output styles,
+so none is kept (Codex lists its models, Antigravity runs only `agy models`).
 
 The answer is scoped to the harness's config directory, not the working
 directory: a repo's own `.claude/commands` never appears, so the probe runs
@@ -2218,7 +2281,15 @@ edited harness re-probes with nothing to invalidate.
 
 Parse the response strictly. It is the CLI's own wire format rather than a
 promised contract, so an unrecognised shape must throw: a plausible-looking
-empty result would read as "this harness has no commands".
+empty result would read as "this harness has no models". An answer with no
+command list is such a shape, though its commands are not kept.
+
+The probe is the harness's, not a terminal's, so it serves conversations on
+the machine host too: the New session dialog lists its models for a session
+that will be a conversation as for one that will be a terminal (main opens
+the conversation on the model picked there), and the info panel shows its
+account and model for either. A conversation's composer has no `/` menu of
+its own; whatever the CLI runs there is the host's harness's business.
 
 ### Snooze Is Derived in Main, and Never Hides a Question
 
@@ -2290,6 +2361,12 @@ transcript is authoritative and `sessions-index.json` is a cache that lags.
 The one write is `copyConversation`, for a harness switch: into another
 config directory, under the source's own project-folder name, never over
 anything already there.
+
+All of this is a terminal session's. Consola reads no transcript of a
+conversation on the machine host: the Claude SDK writes one under an id of
+its own, never the session's `claudeSessionId`, and the conversation's record
+is the host's (t3's SQLite file in its state folder), which Consola reaches
+only through the host.
 
 ### IPC Channels
 

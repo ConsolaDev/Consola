@@ -3162,8 +3162,8 @@ export function setupIpcHandlers(): boolean {
     return getDriver(fields?.driverId).probeHealth(toHarnessConfig(fields));
   });
 
-  // What this harness's CLI can offer a composer: its slash commands, agents
-  // and models. Cached in main, so the probe — which starts a real process
+  // What this harness's CLI offers: its models, and the account it is signed
+  // in as. Cached in main, so the probe — which starts a real process
   // and runs the user's session hooks — happens once per harness rather than
   // once per window.
   ipcMain.handle(IPC_CHANNELS.HARNESS_CAPABILITIES, (_event, fields: HarnessLaunchFields) => {

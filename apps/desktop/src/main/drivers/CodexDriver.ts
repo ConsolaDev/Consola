@@ -391,7 +391,7 @@ export class CodexDriver implements HarnessDriver {
       this.composeEnv(config, getLoginEnv()),
       config.extraArgs,
     );
-    return { commands: [], agents: [], outputStyles: [], models };
+    return { models };
   }
 
   public async probeHealth(config: HarnessConfig): Promise<HarnessProbeResult> {

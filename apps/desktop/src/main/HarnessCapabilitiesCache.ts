@@ -60,7 +60,7 @@ export class HarnessCapabilitiesCache {
         // runs, so it is worth remembering rather than re-deciding.
         const unsupported: HarnessCapabilitiesResult = {
           supported: false,
-          reason: `${driver.id} cannot describe its own commands.`,
+          reason: `${driver.id} cannot describe its own models.`,
         };
         this.settled.set(key, unsupported);
         return unsupported;
@@ -73,7 +73,7 @@ export class HarnessCapabilitiesCache {
     } catch (error) {
       // Deliberately not remembered. A failure here is usually temporary
       // — the CLI mid-upgrade, a hook that flaked, a path being edited —
-      // and caching it would leave the composer permanently empty until
+      // and caching it would leave the model picker permanently empty until
       // the app restarted.
       return {
         supported: false,

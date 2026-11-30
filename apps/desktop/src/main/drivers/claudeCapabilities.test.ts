@@ -82,7 +82,7 @@ describe('requestInitializeHandshake', () => {
             setTimeout(() => {}, 5000);
         `);
 
-    expect(mapInitializeResponse(result).commands).toHaveLength(1);
+    expect(mapInitializeResponse(result).models).toHaveLength(1);
   });
 
   it('ignores hook chatter and unparseable lines before the answer', async () => {
@@ -97,7 +97,7 @@ describe('requestInitializeHandshake', () => {
             setTimeout(() => {}, 5000);
         `);
 
-    expect(mapInitializeResponse(result).agents[0].name).toBe('Explore');
+    expect(mapInitializeResponse(result).models[0].value).toBe('sonnet');
   });
 
   it('rejects when the CLI exits without answering, quoting its stderr', async () => {
@@ -355,21 +355,16 @@ describe('requestUsage', () => {
 });
 
 describe('mapInitializeResponse', () => {
-  it('maps a full answer', () => {
+  it('maps a full answer to its models and account, and keeps none of the rest', () => {
     const capabilities = mapInitializeResponse(ANSWER);
 
-    expect(capabilities.commands[0]).toEqual({
-      name: 'commit',
-      description: 'Create a git commit',
-      argumentHint: undefined,
-      aliases: undefined,
-    });
     expect(capabilities.models[0].resolvedModel).toBe('claude-sonnet-5');
-    expect(capabilities.outputStyles).toEqual(['default', 'Concise']);
     expect(capabilities.account).toMatchObject({
       signedIn: true,
       subscriptionType: 'Claude Max',
     });
+    // Its commands, agents and output styles: no view of Consola's lists them.
+    expect(Object.keys(capabilities).sort()).toEqual(['account', 'models']);
   });
 
   it('reports a signed-out profile as signed out rather than dropping it', () => {
@@ -381,24 +376,24 @@ describe('mapInitializeResponse', () => {
     expect(capabilities.account).toMatchObject({ signedIn: false });
   });
 
-  it('tolerates a missing agent or model list', () => {
+  it('tolerates a missing model list', () => {
     const capabilities = mapInitializeResponse({ commands: [] });
 
-    expect(capabilities.agents).toEqual([]);
     expect(capabilities.models).toEqual([]);
   });
 
-  it('drops entries with no name rather than rendering a blank row', () => {
+  it('drops a model with no value rather than rendering a blank row', () => {
     const capabilities = mapInitializeResponse({
-      commands: [{ description: 'nameless' }, { name: 'ok', description: '' }],
+      commands: [],
+      models: [{ displayName: 'nameless' }, { value: 'ok' }],
     });
 
-    expect(capabilities.commands.map((command) => command.name)).toEqual(['ok']);
+    expect(capabilities.models.map((model) => model.value)).toEqual(['ok']);
   });
 
-  it('throws on a shape it does not recognise, rather than reporting no commands', () => {
-    // The failure this guards: a future CLI renames the field, every
-    // harness silently shows an empty menu, and nothing says why.
+  it('throws on a shape it does not recognise, rather than reporting no models', () => {
+    // The failure this guards: a future CLI changes its answer, every
+    // harness silently offers no model, and nothing says why.
     expect(() => mapInitializeResponse({ slashCommands: [] })).toThrow(/command list/);
     expect(() => mapInitializeResponse('nope')).toThrow(/object/);
   });

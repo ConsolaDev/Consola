@@ -16,6 +16,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import type { Label, Session } from '../../../shared/workspace';
+import { offersHarnessSwitch } from '../../../shared/harnessSwitch';
 import { canRegenerateTitle } from '../../../shared/sessionTitles';
 import { useHarnessStore } from '../../stores/harnessStore';
 import { regenerateTitle, useTitleRegenerationStore } from '../../stores/titleRegenerationStore';
@@ -312,8 +313,9 @@ export function SessionActionsMenu({
               <span>Snooze · {snooze.reason}</span>
             </DropdownMenu.Item>
           )}
-          {/* Conductors stay on their harness; main refuses them too. */}
-          {session.kind === 'interactive' && (
+          {/* Conductors stay on their harness, and a conversation on the machine host has no
+              terminal to move; main refuses both too. */}
+          {offersHarnessSwitch(session) && (
             <DropdownMenu.Item className="dropdown-item" onSelect={handleSwitchHarness}>
               <ArrowLeftRight size={14} />
               <span>Switch harness…</span>

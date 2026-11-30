@@ -116,13 +116,18 @@ export function reconcileTitleSettings(
   return next;
 }
 
-/** Whether the session menu offers Regenerate title. */
+/**
+ * Whether the session menu offers Regenerate title. Never for a conversation on the machine host
+ * (`onMachineHost`): Regenerate writes a title from the CLI's transcript, and the CLI keeps none
+ * under a conversation's id. Main refuses it in words, should one ask (`SessionNamer`).
+ */
 export function canRegenerateTitle(
   workspace: Workspace,
   session: Session,
   harnesses: Harness[],
 ): boolean {
   if (titleSettingsOf(workspace).source === 'off') return false;
+  if (session.onMachineHost) return false;
   const harness = harnesses.find((h) => h.id === session.harnessId);
   return driverReadsConversations(harness?.driverId);
 }

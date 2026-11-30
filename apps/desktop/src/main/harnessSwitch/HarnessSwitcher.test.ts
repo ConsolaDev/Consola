@@ -6,7 +6,7 @@ import type { HarnessDriverId } from '../../shared/types';
 import { switchedSession } from '../../shared/workspace';
 import type { HarnessSwitchChange, Session, Workspace } from '../../shared/workspace';
 import type { HarnessDriver } from '../drivers';
-import { HarnessSwitcher } from './HarnessSwitcher';
+import { CONVERSATION_STAYS, HarnessSwitcher } from './HarnessSwitcher';
 import type { HarnessSwitcherDeps } from './HarnessSwitcher';
 
 vi.mock('../LoginEnvironment', () => ({ getLoginEnv: () => ({ PATH: process.env.PATH }) }));
@@ -218,6 +218,19 @@ describe('HarnessSwitcher.preview', () => {
       );
     },
   );
+
+  it('offers a conversation on the machine host no harness, and switches it to none (42.40)', async () => {
+    const { switcher, calls, claude, codex } = setup({
+      session: { onMachineHost: true, hasStarted: false },
+      terminal: null,
+    });
+    expect(() => switcher.preview('w', 'session-1')).toThrow(CONVERSATION_STAYS);
+    await expect(switcher.switch('w', 'session-1', 'work')).rejects.toThrow(CONVERSATION_STAYS);
+    // Refused before any CLI was asked or anything was written.
+    expect(claude.probeHealth).not.toHaveBeenCalled();
+    expect(codex.probeHealth).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
 
   it('refuses a harness that cannot enforce the session’s tool policy', () => {
     const { switcher } = setup({ session: { toolPolicy: 'read-only' } });

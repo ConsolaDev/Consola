@@ -40,67 +40,9 @@ if (args.includes('--version')) {
     );
   }
 } else if (args.includes('-p') || args.includes('--print')) {
-  const prompt = argValue('-p') ?? argValue('--print');
-  if (mode === 'logged-out' || fs.existsSync(path.join(dataDir, 'logged-out'))) {
-    console.error('Authentication required.');
-    process.exit(1);
-  }
-  if (prompt === '/help') {
-    process.stdout.write(
-      JSON.stringify({
-        conversation_id: '',
-        status: 'SUCCESS',
-        response: '',
-        command: {
-          name: 'help',
-          data: {
-            commands: [
-              { name: 'help', description: 'Show available commands and keybindings' },
-              {
-                name: 'model',
-                description: 'Set a model, or run a single prompt on another model',
-              },
-              { name: 'usage', aliases: ['quota'], description: 'View model quota usage' },
-            ],
-          },
-        },
-      }) + '\n',
-    );
-  } else if (prompt === '/skills') {
-    process.stdout.write(
-      JSON.stringify({
-        conversation_id: '',
-        status: 'SUCCESS',
-        response: '',
-        command: {
-          name: 'skills',
-          data: {
-            skills: [
-              { name: 'antigravity-guide', description: 'Antigravity CLI guide' },
-              { name: 'model', description: 'Duplicate name ignored in favor of /help' },
-            ],
-          },
-        },
-      }) + '\n',
-    );
-  } else if (prompt === '/agents') {
-    process.stdout.write(
-      JSON.stringify({
-        conversation_id: '',
-        status: 'SUCCESS',
-        response: '',
-        command: {
-          name: 'agents',
-          data: {
-            agents: [{ name: 'reviewer', description: 'Reviews code changes' }],
-          },
-        },
-      }) + '\n',
-    );
-  } else {
-    console.error(`Unsupported print prompt: ${prompt}`);
-    process.exit(1);
-  }
+  // Consola runs nothing in print mode: it asks `agy` only for its models.
+  console.error(`Unsupported print prompt: ${argValue('-p') ?? argValue('--print')}`);
+  process.exit(1);
 } else {
   fs.mkdirSync(dataDir, { recursive: true });
   const existing = argValue('--conversation');

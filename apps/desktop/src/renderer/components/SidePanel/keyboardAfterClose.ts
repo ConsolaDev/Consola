@@ -1,5 +1,9 @@
 const FRONT_TAB = '.side-panel-tab-trigger[data-state="active"]';
-const CONVERSATION =
+/**
+ * Where a session's conversation takes the keyboard: its CLI's terminal (never a session shell,
+ * which is a terminal too) or, for a conversation on the machine host, its message box.
+ */
+export const CONVERSATION_INPUT =
   '[data-conversation-terminal] .terminal-surface textarea, [data-conversation-pane] .cui-composer textarea';
 
 /**
@@ -84,7 +88,7 @@ export function keyboardInSidePanel(): boolean {
  * inside the session's view, and the window shows one conversation.
  */
 function conversationTerminal(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(CONVERSATION);
+  return document.querySelector<HTMLElement>(CONVERSATION_INPUT);
 }
 
 /** Gives `target` the keyboard, and stops a held key's repeats there. */

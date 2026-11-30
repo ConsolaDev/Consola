@@ -3,7 +3,7 @@ import type { HarnessCapabilitiesResult, HarnessLaunchFields } from '../../share
 import { harnessBridge } from '../services/harnessBridge';
 
 /**
- * What each harness said it can offer, for the composer to filter.
+ * What each harness said it can offer: its models and its account.
  *
  * A store of its own rather than another field on `harnessStore`: this data
  * has a different shape, a different cost, and different consumers than the
@@ -32,7 +32,7 @@ const IDLE: CapabilitiesEntry = { state: 'idle' };
  * Main caches by the same shape, which is what lets an edited harness re-probe
  * with nothing to invalidate. That only works if this side actually asks
  * again: keying on the harness id alone would short-circuit before the IPC
- * call and serve another install's commands, models and account indefinitely.
+ * call and serve another install's models and account indefinitely.
  */
 export function launchSignature(fields: HarnessLaunchFields): string {
   return JSON.stringify([
@@ -72,7 +72,7 @@ export const useHarnessCapabilitiesStore = create<HarnessCapabilitiesState>()((s
 
     // The bridge resolves an unavailable harness rather than rejecting, so
     // a rejection here means the IPC call itself failed. Reported the same
-    // way regardless: the composer only ever needs a reason to show.
+    // way regardless: a view only ever needs a reason to show.
     const result = await harnessBridge.getCapabilities(fields).catch(
       (error: unknown): HarnessCapabilitiesResult => ({
         supported: false,
@@ -100,7 +100,7 @@ export const useHarnessCapabilitiesStore = create<HarnessCapabilitiesState>()((s
       if (current && entry?.state === 'loading') return;
       // Only a settled, successful answer stops another ask. A failed
       // probe is worth retrying on the next natural occasion — reopening
-      // the composer, switching harness — since the cause is usually
+      // the New session dialog, switching harness — since the cause is usually
       // temporary.
       if (current && entry?.state === 'ready' && entry.result?.supported) return;
       await probe(harnessId, fields);
