@@ -610,6 +610,7 @@ const layerHandlers = (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
                 error._tag === 'QueuedRunRefused' ||
+                error._tag === 'RuntimeModeChangeRefused' ||
                 error._tag === 'InstanceRefused' ||
                 error._tag === 'SessionClosed' ||
                 error._tag === 'AttachmentRefused'

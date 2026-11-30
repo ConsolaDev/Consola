@@ -33,9 +33,9 @@ import * as ProjectService from '@consola/orchestration/project/ProjectService.t
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
+import { MACHINE_HOST_COMMANDS } from '../../core/commandPolicy.ts';
 import {
   buildComposition,
-  HOST_RUNTIME_MODE,
   NOTHING_ADDED,
   openSessionIn,
   ThreadRuntimeError,
@@ -58,6 +58,7 @@ import {
   modelSelectionOn,
 } from '../core/harnessRecord.ts';
 import type { HarnessInstance } from '../core/harnessRecord.ts';
+import { openingRuntimeMode } from '../core/openingMode.ts';
 import type { OpenRequest, OpenSessionView } from '../core/requests.ts';
 import { argumentsIntoFolder, cliTrustsFolder, cliVersion, folderLoads } from './folderTrust.ts';
 
@@ -134,7 +135,7 @@ const sameConfig = (left: unknown, right: unknown): boolean =>
  */
 const makeSessions = (
   composition: CompositionLayer,
-  runtimeMode: RuntimeMode,
+  recordedIn?: RuntimeMode,
 ): Effect.Effect<MachineSessions, MachineStartFailed, Scope.Scope> =>
   Effect.gen(function* () {
     const context: Composition = yield* buildComposition(
@@ -399,9 +400,17 @@ const makeSessions = (
             cwd: request.cwd,
             modelSelection: modelSelectionOn(instance, request.model),
           };
+          // A new thread opens in the mode main asked for (the person's last choice), or the
+          // nearest below it the instance offers; a replay, in the mode it was recorded in.
+          const offered = (yield* providers.getProviders).find(
+            (provider) => provider.instanceId === instance.instanceId,
+          )?.supportedRuntimeModes;
+          const runtimeMode = recordedIn ?? openingRuntimeMode(request.runtimeMode, offered);
           const scope = yield* Scope.fork(machineScope);
           const { handle } = yield* openSessionIn(context, spec, NOTHING_ADDED, {
             runtimeMode,
+            // The person's own sessions: the desktop's switcher may change a running thread's mode.
+            commands: MACHINE_HOST_COMMANDS,
             // Many sessions on many instances: each thread titles on its own
             // (`ThreadTitleModel`), and no session's open moves the composition's text model.
             textModel: 'none',
@@ -444,9 +453,11 @@ const makeSessions = (
     return sessions;
   });
 
-/** The machine host's sessions: every thread in `HOST_RUNTIME_MODE`, which asks before it acts. */
-export const makeMachineSessions = (composition: CompositionLayer) =>
-  makeSessions(composition, HOST_RUNTIME_MODE);
+/**
+ * The machine host's sessions: every new thread in the mode main asks for, the person's last
+ * choice (`openingRuntimeMode`), `approval-required` until they make one.
+ */
+export const makeMachineSessions = (composition: CompositionLayer) => makeSessions(composition);
 
 /** What only a test may change: the mode a replayed fixture was recorded in. */
 export interface MachineSessionsTestSeam {
@@ -460,4 +471,4 @@ export interface MachineSessionsTestSeam {
 export const makeMachineSessionsForTests = (
   composition: CompositionLayer,
   seam: MachineSessionsTestSeam,
-) => makeSessions(composition, seam.runtimeMode ?? HOST_RUNTIME_MODE);
+) => makeSessions(composition, seam.runtimeMode);

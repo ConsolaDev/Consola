@@ -7,7 +7,9 @@
  * answered in place, those the provider no longer waits on included; a message over the length
  * limit is refused before it is sent; a draft the app holds outlives the view, a send that settles
  * meanwhile included; an ended conversation shows only a line; the keyboard is never taken on
- * mount unless asked, and comes back to the message box when what held it goes away. Files are
+ * mount unless asked, and comes back to the message box when what held it goes away. While a turn
+ * runs, Stop shows alone until there is something to queue, then Queue beside it; the app's
+ * controls sit in the box's bottom row; the keys are the box's description, never drawn. Files are
  * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
  * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
  * read a chunk at a time.
@@ -38,7 +40,12 @@ import {
 import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
-import { ConversationComposer, ENDED_LINE, NOT_REMOVABLE_NOTE } from './ConversationComposer.tsx';
+import {
+  ConversationComposer,
+  ENDED_LINE,
+  KEYS_HINT,
+  NOT_REMOVABLE_NOTE,
+} from './ConversationComposer.tsx';
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import { EMPTY_DRAFT } from './draft.ts';
 import type { ComposerDraft } from './draft.ts';
@@ -52,8 +59,15 @@ const composer = (
 const boxIn = (container: HTMLElement) =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
+/** A button by its name: its text, which for the box's round buttons only a screen reader reads. */
 const buttonNamed = (container: HTMLElement, name: string) =>
   [...container.querySelectorAll('button')].find((button) => button.textContent === name);
+
+/** The names of the buttons in the box's bottom row, in their order. */
+const rowButtons = (container: HTMLElement) =>
+  [...container.querySelectorAll('.cui-composer-card .cui-composer-actions button')].map(
+    (button) => button.textContent,
+  );
 
 const refusal = (message: string) =>
   new OrchestrationV2DispatchCommandError({
@@ -213,9 +227,15 @@ const textFile = (name: string, text: string) => new File([text], name, { type: 
 const pickerIn = (container: HTMLElement) =>
   container.querySelector<HTMLInputElement>('input[type="file"]');
 
+/** The files attached, in order: a thumbnail draws no name, so its button's is read. */
 const attachedNames = (container: HTMLElement) =>
-  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment-name')].map(
-    (name) => name.textContent,
+  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment')].map(
+    (item) =>
+      item.querySelector('.cui-attachment-name')?.textContent ??
+      item
+        .querySelector('.cui-attachment-thumbnail')
+        ?.getAttribute('aria-label')
+        ?.slice('Preview '.length),
   );
 
 /** Files as a page hands them over in a paste or a drop. */
@@ -242,7 +262,9 @@ describe('attachments', () => {
     const previews = [...container.querySelectorAll<HTMLImageElement>('.cui-composer img')];
     expect(previews).toHaveLength(1);
     expect(previews[0]?.src.startsWith('blob:')).toBe(true);
-    expect(container.textContent).toContain('64 bytes');
+    // The image is a thumbnail with no text of its own; the file a tile with its name and size.
+    expect(container.textContent).not.toContain('catalog-portal.png');
+    expect(container.textContent).toContain('notes.txt8 bytes');
 
     await userEvent.fill(boxIn(container), 'What do these say?');
     await userEvent.keyboard('{Enter}');
@@ -384,11 +406,11 @@ describe('while a turn runs', () => {
     const { container } = await render(composer({ projection: running, runCommand: runner.run }));
     const queue = container.querySelector('[aria-label="Queued messages"]');
     expect(queue?.textContent).toContain('Then open a pull request');
-    expect(buttonNamed(container, 'Queue')).toBeDefined();
     // Nothing is held while the turn runs: its queue runs after it by itself.
     expect(buttonNamed(container, 'Run now')).toBeUndefined();
 
     await userEvent.fill(boxIn(container), 'And run the whole suite');
+    expect(buttonNamed(container, 'Queue')).toBeDefined();
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => runner.commands.length).toBe(1);
     expect(sent(runner.commands[0]).dispatchMode).toBe('queue');
@@ -418,6 +440,45 @@ describe('while a turn runs', () => {
     );
     expect(buttonNamed(container, 'Send')).toBeDefined();
     expect(buttonNamed(container, 'Run now')).toBeDefined();
+  });
+
+  it('shows Stop alone while the box is empty, and Queue beside it once there is something to queue', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ projection: running, runCommand: runner.run, allowAttachments: true }),
+    );
+    expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    expect(boxIn(container).placeholder).toBe('Queue a message for after this turn');
+
+    await userEvent.fill(boxIn(container), 'And run the whole suite');
+    expect(rowButtons(container)).toEqual(['Attach', 'Queue', 'Stop']);
+    expect(buttonNamed(container, 'Queue')?.getAttribute('aria-disabled')).toBe('false');
+
+    // Spaces are nothing to queue; a file attached alone is.
+    await userEvent.fill(boxIn(container), '   ');
+    expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('catalog-portal.png')]);
+    await expect.poll(() => rowButtons(container)).toEqual(['Attach', 'Queue', 'Stop']);
+  });
+
+  it('gives the keyboard to the message box when Queue goes away under it', async () => {
+    const runner = recordingRunner();
+    const holding = (text: string) =>
+      composer({
+        projection: running,
+        runCommand: runner.run,
+        draft: { ...EMPTY_DRAFT, text },
+        onDraftChange: () => {},
+      });
+    const { container, rerender } = await render(holding('And run the whole suite'));
+    buttonNamed(container, 'Queue')?.focus();
+    expect(container.ownerDocument.activeElement?.textContent).toBe('Queue');
+    // The app empties the draft it holds: nothing is left to queue, and Queue goes.
+    await rerender(holding(''));
+    expect(buttonNamed(container, 'Queue')).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
   });
 
   it('gives the keyboard to the message box when Stop goes away under it', async () => {
@@ -979,13 +1040,47 @@ describe('the keyboard and the end', () => {
     expect(asked.container.ownerDocument.activeElement).toBe(boxIn(asked.container));
   });
 
-  it('is a labelled box that says which keys send', async () => {
+  it('is a labelled box that says which keys send to a screen reader, and draws nothing of it', async () => {
     const runner = recordingRunner();
     const { container } = await render(composer({ runCommand: runner.run }));
     const box = boxIn(container);
     expect(box.getAttribute('aria-label')).toBe('Message');
-    const hint = container.querySelector(`[id="${box.getAttribute('aria-describedby')}"]`);
-    expect(hint?.textContent).toBe('Enter sends, Shift+Enter starts a new line.');
+    const hint = container.querySelector<HTMLElement>(
+      `[id="${box.getAttribute('aria-describedby')}"]`,
+    );
+    expect(hint?.textContent).toBe(KEYS_HINT);
+    expect(KEYS_HINT).toBe('Enter sends, Shift+Enter starts a new line.');
+    // Read, never drawn: clipped to nothing.
+    const drawn = hint?.getBoundingClientRect();
+    expect((drawn?.width ?? 0) <= 1 && (drawn?.height ?? 0) <= 1).toBe(true);
+    expect(getComputedStyle(hint as HTMLElement).clipPath).toBe('inset(50%)');
+    // The box promises nothing it does not offer.
+    expect(box.placeholder).toBe('Write a message');
+  });
+
+  it("draws the app's own controls in the box's bottom row, before Send and Stop", async () => {
+    const runner = recordingRunner();
+    const picker = (
+      <button className="sprocket-model" type="button">
+        Sonnet 4.6
+      </button>
+    );
+    const idle = await render(
+      composer({ runCommand: runner.run, controls: picker, allowAttachments: true }),
+    );
+    expect(rowButtons(idle.container)).toEqual(['Attach', 'Sonnet 4.6', 'Send']);
+    const slot = idle.container.querySelector('.cui-composer-card .cui-composer-controls');
+    expect(slot?.contains(idle.container.querySelector('.sprocket-model'))).toBe(true);
+
+    const running = threadWith([userMessage('first', 1, 'Fix it')], { runs: [runOf('running')] });
+    const busy = await render(
+      composer({ projection: running, runCommand: runner.run, controls: picker }),
+    );
+    expect(rowButtons(busy.container)).toEqual(['Sonnet 4.6', 'Stop']);
+    // Without controls, the row holds none of their place.
+    const plain = await render(composer({ runCommand: runner.run }));
+    expect(plain.container.querySelector('.cui-composer-controls')).toBeNull();
+    expect(rowButtons(plain.container)).toEqual(['Send']);
   });
 
   it('shows no composer for a conversation that has ended, or one read from its record', async () => {
@@ -1020,7 +1115,7 @@ async function drawnIn(appearance: Appearance) {
   const box = boxIn(container);
   return {
     text: getComputedStyle(box).color,
-    background: getComputedStyle(container.querySelector('.cui-composer') as HTMLElement)
+    background: getComputedStyle(container.querySelector('.cui-composer-card') as HTMLElement)
       .backgroundColor,
   };
 }

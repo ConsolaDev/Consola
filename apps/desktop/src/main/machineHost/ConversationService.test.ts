@@ -1,5 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { RuntimeMode } from '@consola/conversation';
+import { openingRuntimeMode } from '@consola/host/src/machine/core/openingMode.ts';
 import { readOpenRequest } from '@consola/host/src/machine/core/requests.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type { Harness } from '../../shared/harness';
@@ -99,6 +101,7 @@ type Setup = {
   realpath?: (folder: string) => Promise<string>;
   prepareFolder?: ConversationServiceDeps['prepareFolder'];
   terminalRunning?: ConversationServiceDeps['terminalRunning'];
+  runtimeMode?: () => RuntimeMode;
 };
 
 function setUp(setup: Setup = {}) {
@@ -162,6 +165,7 @@ function setUp(setup: Setup = {}) {
     realpath: setup.realpath ?? (async () => REAL),
     prepareFolder: setup.prepareFolder ?? (async () => undefined),
     ...(setup.terminalRunning ? { terminalRunning: setup.terminalRunning } : {}),
+    ...(setup.runtimeMode ? { runtimeMode: setup.runtimeMode } : {}),
     channel: () => ({ local: {} as never, remote: { far: relays.length } }),
     relay: vi.fn(async () => {
       const relay = fakeRelay();
@@ -275,6 +279,34 @@ describe('ConversationService', () => {
       port: {},
     });
     expect(delivered).toEqual([{ requestId: 'ask-1', port: { far: 0 } }]);
+  });
+
+  it("sends the person's last access mode with every open, as the host reads it", async () => {
+    let chosen: RuntimeMode = 'approval-required';
+    const { service, window, asked } = setUp({ runtimeMode: () => chosen });
+    await service.openPort(window(), 'session-1', 'ask-1');
+    expect(asked[0]?.runtimeMode).toBe('approval-required');
+    // The person picked another in a conversation's switcher: the next open carries it.
+    chosen = 'full-access';
+    await service.openPort(window(), 'session-1', 'ask-2');
+    expect(asked[1]?.runtimeMode).toBe('full-access');
+    const read = readOpenRequest(JSON.parse(JSON.stringify(asked[1])));
+    expect(read).toMatchObject({ runtimeMode: 'full-access' });
+    // The host opens a new thread in it where the harness offers it (Claude's and Codex's list
+    // none, so offer every mode), else in the nearest below it the harness does offer.
+    const asks = 'runtimeMode' in read ? read.runtimeMode : undefined;
+    expect(openingRuntimeMode(asks, undefined)).toBe('full-access');
+    expect(
+      openingRuntimeMode('auto', ['approval-required', 'auto-accept-edits', 'full-access']),
+    ).toBe('auto-accept-edits');
+    expect(openingRuntimeMode('auto-accept-edits', ['full-access'])).toBe('approval-required');
+  });
+
+  it('sends no access mode where main keeps none, so the host opens the thread supervised', async () => {
+    const { service, window, asked } = setUp();
+    await service.openPort(window(), 'session-1', 'ask-1');
+    expect(asked[0]).not.toHaveProperty('runtimeMode');
+    expect(openingRuntimeMode(undefined, undefined)).toBe('approval-required');
   });
 
   it('opens a session whose harness names its folders from home (~/), with the paths a terminal would use', async () => {

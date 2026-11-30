@@ -1,6 +1,7 @@
 /** What people and agents say: messages, thinking, plans, to-do lists and notifications. */
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
+import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
@@ -11,33 +12,34 @@ export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   { type: K }
 >;
 
+/**
+ * A message's attachments: an image the app has a preview of as a thumbnail that opens the
+ * lightbox over the message's images, anything else as a tile with its name and size.
+ */
 function Attachments({ attachments }: { readonly attachments: readonly ChatAttachment[] }) {
   const { attachmentPreviewUrl } = useConversationView();
-  if (attachments.length === 0) return null;
   return (
-    <ul className="cui-attachments">
-      {attachments.map((attachment) => {
+    <AttachmentStrip
+      attachments={attachments.map((attachment) => {
         const preview =
           attachment.type === 'image' ? attachmentPreviewUrl?.(attachment) : undefined;
-        const size =
-          'sizeBytes' in attachment && typeof attachment.sizeBytes === 'number'
-            ? formatBytes(attachment.sizeBytes)
-            : null;
-        const name =
-          'name' in attachment && typeof attachment.name === 'string'
-            ? attachment.name
-            : 'Attachment';
-        return (
-          <li className="cui-attachment" key={attachment.id}>
-            {preview !== undefined && attachmentPreviewAllowed(preview) ? (
-              <img alt={name} className="cui-attachment-preview" src={preview} />
-            ) : null}
-            <span className="cui-attachment-name">{name}</span>
-            {size === null ? null : <span className="cui-item-detail">{size}</span>}
-          </li>
-        );
+        return {
+          key: attachment.id,
+          name:
+            'name' in attachment && typeof attachment.name === 'string'
+              ? attachment.name
+              : 'Attachment',
+          sizeText:
+            'sizeBytes' in attachment && typeof attachment.sizeBytes === 'number'
+              ? formatBytes(attachment.sizeBytes)
+              : null,
+          image:
+            preview !== undefined && attachmentPreviewAllowed(preview)
+              ? { url: preview }
+              : undefined,
+        };
       })}
-    </ul>
+    />
   );
 }
 

@@ -1,10 +1,11 @@
 /**
  * The files attached to a message (CON-232): what a picked, pasted or dropped file is sent as,
  * whether it may be attached (the wire's rules, `@consola/conversation/attachmentUpload`, said as
- * it is attached, before anything is sent), and the list above the message box, each with its
- * name, its size, a way to remove it and, for an image, a preview.
+ * it is attached, before anything is sent), and the row at the message box's top: an image as a
+ * thumbnail that opens the lightbox, any other file as a tile with its name and size, each with a
+ * round × that removes it (`attachments/AttachmentStrip.tsx`).
  *
- * A preview is drawn only from a `blob:` URL this view made of the person's own file
+ * A thumbnail is drawn only from a `blob:` URL this view made of the person's own file
  * (`URL.createObjectURL`), checked by `attachmentPreviewAllowed` as a stored attachment's preview
  * is, and released as the attachment goes or the view unmounts. Nothing is drawn from the file's
  * name or type but text.
@@ -15,13 +16,10 @@ import {
   attachmentsRefusal,
   attachmentTypeOf,
 } from '@consola/conversation/attachmentUpload';
-import { Button } from '@radix-ui/themes';
-import { useEffect, useRef } from 'react';
 
-import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
+import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import type { ComposerAttachment } from './draft.ts';
 import { newUploadId } from './ids.ts';
-import { unavailable } from './unavailable.ts';
 
 /** What a file with no type is sent as. */
 const UNKNOWN_TYPE = 'application/octet-stream';
@@ -65,21 +63,7 @@ export function attachFiles(current: readonly ComposerAttachment[], files: reado
   return { added, refusal };
 }
 
-/**
- * An attached image's preview: a `blob:` URL of its own file, made while it is shown and released
- * as it goes, drawn only when `attachmentPreviewAllowed` lets it.
- */
-function Preview({ file }: { readonly file: Blob }) {
-  const image = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    if (image.current !== null && attachmentPreviewAllowed(url)) image.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  return <img alt="" className="cui-attachment-preview" ref={image} />;
-}
-
-/** The files attached to the message, above the message box. */
+/** The files attached to the message, at the card's top: images as thumbnails, files as tiles. */
 export function ComposerAttachments({
   attachments,
   onRemove,
@@ -90,31 +74,20 @@ export function ComposerAttachments({
   /** A message is on its way: nothing is removed from it meanwhile. */
   readonly busy: boolean;
 }) {
-  if (attachments.length === 0) return null;
   return (
-    <ul aria-label="Attachments" className="cui-attachments cui-composer-attachments">
-      {attachments.map((attachment) => {
-        return (
-          <li className="cui-attachment" key={attachment.uploadId}>
-            {attachment.type === 'image' ? <Preview file={attachment.file} /> : null}
-            <span className="cui-attachment-name">{attachment.name}</span>
-            <span className="cui-item-detail">{attachmentSizeText(attachment.sizeBytes)}</span>
-            <Button
-              {...unavailable(busy)}
-              aria-label={`Remove ${attachment.name}`}
-              color="gray"
-              onClick={() => {
-                if (!busy) onRemove(attachment);
-              }}
-              size="1"
-              type="button"
-              variant="ghost"
-            >
-              Remove
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
+    <AttachmentStrip
+      attachments={attachments.map((attachment) => ({
+        key: attachment.uploadId,
+        name: attachment.name,
+        sizeText: attachmentSizeText(attachment.sizeBytes),
+        image: attachment.type === 'image' ? { file: attachment.file } : undefined,
+      }))}
+      busy={busy}
+      className="cui-composer-attachments"
+      onRemove={(key) => {
+        const attachment = attachments.find((each) => each.uploadId === key);
+        if (attachment !== undefined) onRemove(attachment);
+      }}
+    />
   );
 }

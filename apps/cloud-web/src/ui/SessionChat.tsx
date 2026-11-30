@@ -1,24 +1,32 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
-import type { ConversationAppHost, ConversationComposerProps } from '@consola/conversation-ui';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  ConversationComposer,
+  ConversationDropArea,
+  ConversationTimeline,
+  ModelLabel,
+  ModelPicker,
+} from '@consola/conversation-ui';
+import type { ConversationAppHost, ModelPickerProps } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import {
+  AGENT_MODEL_WORDS,
+  agentModelNote,
   chatRetryingWords,
-  MODEL_PICKER_LABEL,
   THREAD_REFUSED_WORDS,
 } from '../domain/cloudSessionMessages';
 import {
   CONVERSATION_IMAGE_ORIGINS,
   keptAppDocumentIds,
   keptAppDocumentsOf,
-  shownModel,
 } from '../domain/sessionChat';
-import type { ChatConnection, ModelChoice, RecordNotice } from '../domain/sessionChat';
+import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
 import { pageOrigin } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
+import { shortcutModifier } from '../services/keyboard';
 import { openSessionChat, openStoredSessionChat } from '../services/sessionChat';
-import type { SessionChat as Chat } from '../services/sessionChat';
+import type { SessionChat as Chat, SessionChatView } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
+import { useModelFavourites } from './useModelFavourites';
 import { useSandboxLinks } from './useSandboxLinks';
 import type { ChatAccess, ChatConnect } from './useCloudSession';
 
@@ -35,12 +43,18 @@ export type ChatSource = Extract<ChatAccess, { kind: 'live' | 'stored' }>;
  * connection itself. The view is large (and the client with it), so `SessionConversation` loads
  * this module only when there is a chat to show (`lazy`), and the rest of the app never carries
  * it.
+ *
+ * In the composer's bottom row, a person's session has the model picker (the thread's own
+ * provider's models, their thinking levels, and the thread's access mode, said); an agent run
+ * (`agent`, the agent that takes its first turn) says the model its agent's file sets, and sends
+ * none.
  */
 export function SessionChat({
   sessionId,
   source,
   ended,
   connect,
+  agent = null,
   readsLinks,
   onShowsConversation,
 }: {
@@ -50,6 +64,11 @@ export function SessionChat({
   /** Whether the page read the session ended: a live chat is told so, once. */
   ended: boolean;
   connect: ChatConnect;
+  /**
+   * An agent run's agent (its origin's): its agents run on the models their files set, so the
+   * composer says the model and where it is set, and offers no other.
+   */
+  agent?: string | null;
   /**
    * Whether its sandbox links are read for the cards of the agent's link tool (42.49, CON-217): a
    * person's own session. An agent run keeps none.
@@ -93,6 +112,7 @@ export function SessionChat({
           chat={chat}
           sessionId={sessionId}
           workspaceId={workspaceId}
+          agent={agent}
           ended={ended}
           readsLinks={readsLinks}
           onShowsConversation={onShowsConversation}
@@ -131,6 +151,7 @@ function ChatView({
   chat,
   sessionId,
   workspaceId,
+  agent,
   ended,
   readsLinks,
   onShowsConversation,
@@ -138,6 +159,7 @@ function ChatView({
   chat: Chat;
   sessionId: string;
   workspaceId: string;
+  agent: string | null;
   ended: boolean;
   readsLinks: boolean;
   onShowsConversation: ((shows: boolean) => void) | undefined;
@@ -151,21 +173,33 @@ function ChatView({
   );
   const sandboxLinks = useSandboxLinks(workspaceId, sessionId, ended, readsLinks);
   const [draft, changeDraft] = useComposerDraft(sessionId);
-  const [picked, setPicked] = useState<string | null>(null);
-  const { conversation, models } = view;
+  const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
+  const [favourites, changeFavourites] = useModelFavourites();
+  const { conversation } = view;
   const projection = conversation?.stream.projection ?? null;
   const live = conversation?.phase === 'live';
-  const model = shownModel(models, picked, view.threadModel);
-  // The person's pick goes with the next message; with none, the thread's model stays.
-  const modelSelection: ConversationComposerProps['modelSelection'] =
-    picked !== null && model === picked ? chat.modelSelection(picked) : undefined;
+  // The person's pick goes with the next message while the thread's provider still offers it; with
+  // none, the thread's model stays. An agent run's model is its file's: it sends none.
+  const modelSelection =
+    agent === null && picked !== null ? chat.modelSelection(picked) : undefined;
+  const controls = live ? (
+    <ModelControls
+      view={view}
+      agent={agent}
+      selection={modelSelection ?? view.threadModel}
+      onPick={setPicked}
+      favourites={favourites}
+      onFavouritesChange={changeFavourites}
+    />
+  ) : undefined;
 
   // The page around the chat is told whether there is a conversation to show (a state setter).
   const shows = projection !== null;
   useEffect(() => onShowsConversation?.(shows), [onShowsConversation, shows]);
 
+  // Files dropped anywhere on the chat join the composer's draft; none is left for the page to open.
   return (
-    <div className="session-conversation">
+    <ConversationDropArea className="session-conversation">
       <ConnectionLine connection={view.connection} onRetry={chat.retry} />
       {live && conversation.thread === 'failed' && <ThreadRefusedLine onRetry={chat.followAgain} />}
       <RecordLine notice={view.record} onRetry={chat.readRecordNow} />
@@ -182,9 +216,6 @@ function ChatView({
       </div>
       {conversation && (
         <div className="session-composer">
-          {live && models.length > 0 && model !== null && (
-            <ModelPicker models={models} model={model} onPick={setPicked} />
-          )}
           <ConversationComposer
             threadId={conversation.threadId}
             projection={projection}
@@ -195,10 +226,11 @@ function ChatView({
             draft={draft}
             onDraftChange={changeDraft}
             allowAttachments
+            controls={controls}
           />
         </div>
       )}
-    </div>
+    </ConversationDropArea>
   );
 }
 
@@ -270,34 +302,49 @@ function ConnectionLine({
   return null;
 }
 
-/** The model the next message runs on, from those the session's harness offers. */
-function ModelPicker({
-  models,
-  model,
+/**
+ * What the composer's bottom row says of the model: an agent run's, said with the file that sets
+ * it; for a person's session, the picker of the thread's own provider's models (a session keeps
+ * its harness), with the thread's access mode said in its foot. Nothing until the thread and its
+ * provider are known.
+ */
+function ModelControls({
+  view,
+  agent,
+  selection,
   onPick,
+  favourites,
+  onFavouritesChange,
 }: {
-  models: readonly ModelChoice[];
-  model: string;
-  onPick: (slug: string) => void;
+  view: SessionChatView;
+  agent: string | null;
+  selection: ModelPickerProps['selection'] | null;
+  onPick: (picked: ModelPickerProps['selection']) => void;
+  favourites: NonNullable<ModelPickerProps['favourites']>;
+  onFavouritesChange: (favourites: NonNullable<ModelPickerProps['favourites']>) => void;
 }) {
-  const id = useId();
+  const { provider, threadModel, runtimeMode } = view;
+  if (threadModel === null) return null;
+  if (agent !== null) {
+    return (
+      <ModelLabel
+        providers={provider === null ? [] : [provider]}
+        selection={threadModel}
+        note={agentModelNote(agent)}
+        description={AGENT_MODEL_WORDS}
+      />
+    );
+  }
+  if (provider === null || selection === null) return null;
   return (
-    <div className="session-model">
-      <label className="label" htmlFor={id}>
-        {MODEL_PICKER_LABEL}
-      </label>
-      <select
-        id={id}
-        className="input select"
-        value={model}
-        onChange={(event) => onPick(event.target.value)}
-      >
-        {models.map((choice) => (
-          <option key={choice.slug} value={choice.slug}>
-            {choice.name}
-          </option>
-        ))}
-      </select>
-    </div>
+    <ModelPicker
+      providers={[provider]}
+      selection={selection}
+      onSelectionChange={onPick}
+      favourites={favourites}
+      onFavouritesChange={onFavouritesChange}
+      runtimeMode={runtimeMode ?? undefined}
+      shortcutModifier={shortcutModifier()}
+    />
   );
 }

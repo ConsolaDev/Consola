@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId } from '@consola/conversation';
-import type { ModelSelection } from '@consola/conversation';
+import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -47,7 +47,7 @@ import type { CloudSessionPass, PassAnswer } from '../domain/cloudSession';
 import { CHAT_UNREACHABLE_WORDS, messageForPassAnswer } from '../domain/cloudSessionMessages';
 import { messageForRefusal } from '../domain/refusal';
 import { recordNoticeOf, throughGateway } from '../domain/sessionChat';
-import type { ChatConnection, ModelChoice, RecordNotice } from '../domain/sessionChat';
+import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
 import type { ApiOptions } from './api';
 import { createCloudSessionsService } from './cloudSessions';
 import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
@@ -63,7 +63,8 @@ import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * and asks the API for a new one each time the client wants one (renewal, a refused ticket, a
  * reconnect), only while the session runs.
  * It follows the session's thread (`openLiveConversation`), runs the composer's commands through
- * it, and reads the host's models for the page's picker. The client reaches the host itself, with
+ * it, and reads the host's provider list for the page's model picker: the thread's own provider,
+ * since a session keeps its harness. The client reaches the host itself, with
  * the page's `WebSocket` and `fetch` (Effect's `Socket` and `FetchHttpClient`): the host is not
  * the API, whose calls (the pass, the record) still go through `createApi`'s typed client.
  *
@@ -90,10 +91,18 @@ export type SessionChatView = {
   readonly connection: ChatConnection;
   /** Where the ended session's record stands, in words; null while it runs, or once it shows whole. */
   readonly record: RecordNotice | null;
-  /** The models the session's harness offers on its host, for the next message. */
-  readonly models: readonly ModelChoice[];
-  /** The model the thread runs on, once it is loaded. */
-  readonly threadModel: string | null;
+  /**
+   * The thread's own provider as its host lists it (its models, their thinking levels), for the
+   * next message: a session keeps its harness, so no other. Null until both are known.
+   */
+  readonly provider: HostProvider | null;
+  /** What the thread runs on, once it is loaded: its model, with its options (a thinking level). */
+  readonly threadModel: ModelSelection | null;
+  /**
+   * The thread's access mode, once it is loaded; the session host offers no way to change it
+   * (a cloud session's mode is not set in its chat).
+   */
+  readonly runtimeMode: RuntimeMode | null;
 };
 
 export type SessionChat = {
@@ -110,8 +119,13 @@ export type SessionChat = {
   readonly runAppCommand: <C extends McpAppCommand>(
     command: C,
   ) => Promise<McpAppCommandAnswers[C['type']]>;
-  /** The selection for a model the picker offers, by its slug; undefined for one it does not. */
-  readonly modelSelection: (slug: string) => ModelSelection | undefined;
+  /**
+   * What the next message carries for the person's pick: the pick on the thread's own instance,
+   * of a model its provider lists, with only the options that model offers (its thinking level,
+   * with a value it takes); undefined for any other pick, or before the thread and its provider
+   * are known.
+   */
+  readonly modelSelection: (picked: ModelSelection) => ModelSelection | undefined;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
   readonly retry: () => void;
   /** Follows the thread again now: the person's Try again, for a thread the host refused. */
@@ -244,6 +258,9 @@ type HostProviders = Extract<
   { type: 'providerStatuses' }
 >['payload']['providers'];
 
+/** A provider instance as the session's host lists it: its models, and what each offers. */
+export type HostProvider = HostProviders[number];
+
 /** The providers a config event says the host has now, or undefined when it says nothing of them. */
 function providersIn(event: HostConfigStreamEvent): HostProviders | undefined {
   if (event.type === 'snapshot') return event.config.providers;
@@ -251,13 +268,42 @@ function providersIn(event: HostConfigStreamEvent): HostProviders | undefined {
   return undefined;
 }
 
-/** The models the thread's own harness offers: a session's harness is fixed, so no other's. */
-export function modelsOf(
+/**
+ * The thread's own provider among those the host lists, with models to offer: a session's harness
+ * is fixed, so never another's. Null before the thread is loaded, or for an instance the host
+ * does not list.
+ */
+export function providerOf(
   providers: HostProviders,
   instanceId: string | undefined,
-): readonly ModelChoice[] {
+): HostProvider | null {
   const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-  return provider?.models.map((model) => ({ slug: model.slug, name: model.name })) ?? [];
+  return provider !== undefined && provider.models.length > 0 ? provider : null;
+}
+
+/**
+ * What the next message carries for `picked` (`SessionChat.modelSelection`): only on `provider`
+ * (the thread's own), of a model it lists, with the options that model offers, each with a value
+ * it takes; undefined otherwise.
+ */
+export function selectionToSend(
+  provider: HostProvider | null,
+  picked: ModelSelection,
+): ModelSelection | undefined {
+  if (provider === null || picked.instanceId !== provider.instanceId) return undefined;
+  const model = provider.models.find((each) => each.slug === picked.model);
+  if (model === undefined) return undefined;
+  const descriptors = model.capabilities?.optionDescriptors ?? [];
+  const options = (picked.options ?? []).filter((option) => {
+    const descriptor = descriptors.find((each) => each.id === option.id);
+    if (descriptor === undefined) return false;
+    return descriptor.type === 'select'
+      ? descriptor.options.some((choice) => choice.id === option.value)
+      : typeof option.value === 'boolean';
+  });
+  return options.length > 0
+    ? { instanceId: provider.instanceId, model: model.slug, options }
+    : { instanceId: provider.instanceId, model: model.slug };
 }
 
 /** What both kinds of chat hold: the view and who listens to it, and the conversation once open. */
@@ -299,14 +345,19 @@ function chatHolder(first: SessionChatView) {
 
 type ChatHolder = ReturnType<typeof chatHolder>;
 
-/** What the view shows of a conversation's state: it, its model, and its record's standing. */
+/**
+ * What the view shows of a conversation's state: it, its model and access mode, and its record's
+ * standing.
+ */
 function shownOf(
   state: ConversationState,
-): Pick<SessionChatView, 'conversation' | 'record' | 'threadModel'> {
+): Pick<SessionChatView, 'conversation' | 'record' | 'threadModel' | 'runtimeMode'> {
+  const thread = state.stream.projection?.thread;
   return {
     conversation: state,
     record: recordNoticeOf(state.record, state.projectionFrom),
-    threadModel: state.stream.projection?.thread.modelSelection.model ?? null,
+    threadModel: thread?.modelSelection ?? null,
+    runtimeMode: thread?.runtimeMode ?? null,
   };
 }
 
@@ -393,15 +444,19 @@ export function openSessionChat(
     conversation: null,
     connection: CONNECTING,
     record: null,
-    models: [],
+    provider: null,
     threadModel: null,
+    runtimeMode: null,
   });
   const { show } = holder;
   let providers: HostProviders = [];
   // Once the page said the session ended there is no host left, and the connection says nothing.
   let ended = false;
   const thread = () => holder.view().conversation?.stream.projection?.thread;
-  const showModels = () => show({ models: modelsOf(providers, thread()?.providerInstanceId) });
+  const showModels = () => {
+    const provider = providerOf(providers, thread()?.providerInstanceId);
+    if (provider !== holder.view().provider) show({ provider });
+  };
 
   // A failure is logged as it first shows, and again only once it says something else: the
   // client's words, which hold no pass and no address.
@@ -460,14 +515,8 @@ export function openSessionChat(
     subscribe: holder.subscribe,
     runCommand: (command) => runThrough(holder, runtime, command),
     runAppCommand: (command) => runAppThrough(holder, runtime, command),
-    modelSelection(slug) {
-      const current = thread();
-      if (current === undefined) return undefined;
-      if (current.modelSelection.model === slug) return current.modelSelection;
-      const provider = providers.find((each) => each.instanceId === current.providerInstanceId);
-      const model = provider?.models.find((each) => each.slug === slug);
-      return provider && model ? { instanceId: provider.instanceId, model: model.slug } : undefined;
-    },
+    modelSelection: (picked) =>
+      thread() === undefined ? undefined : selectionToSend(holder.view().provider, picked),
     retry() {
       if (holder.isClosed() || ended) return;
       runtime.runFork(
@@ -517,8 +566,9 @@ export function openStoredSessionChat(
     conversation: null,
     connection: NO_CONNECTION,
     record: null,
-    models: [],
+    provider: null,
     threadModel: null,
+    runtimeMode: null,
   });
   const endedAt = DateTime.makeUnsafe(
     options.endedAt === null ? Date.now() : options.endedAt * 1000,

@@ -1127,6 +1127,8 @@ export function setupIpcHandlers(): boolean {
       await rebuilder.ensureCheckout(workspace, session);
     },
     terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
+    // A new conversation opens in the mode the person last chose in a conversation's switcher.
+    runtimeMode: () => preferences.get().conversationRuntimeMode,
   });
 
   const inbox = new InboxService({
@@ -1564,6 +1566,9 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT, (_event, on: unknown) => {
     if (typeof on === 'boolean') preferences.setSnoozeAtUsageLimit(on);
   });
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, (_event, mode: unknown) =>
+    preferences.setConversationRuntimeMode(mode),
+  );
 
   const withWorkspace =
     <T>(empty: T, run: (workspace: Workspace, sessionId: string) => T) =>
@@ -3570,6 +3575,7 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE_MANY);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_PRESETS);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_SETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_RESTORE);

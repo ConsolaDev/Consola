@@ -30,6 +30,7 @@ import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStor
 import { CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES } from '@consola/runner-protocol';
 import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
+import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
 import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
@@ -38,9 +39,12 @@ import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
 import {
   claimsHostId,
   decideCommand,
+  decideRuntimeModeChange,
   otherInstanceNamed,
   decideQueuedRun,
   HOST_ID_PREFIX,
+  OFFERED_COMMANDS,
+  RUNTIME_MODE_WAITS_FOR_TURN,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
@@ -107,13 +111,15 @@ export type ThreadHandle = {
    */
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
-   * Runs one of the commands the host offers (`decideCommand`); refuses every other, and one that
-   * takes an id the host keeps for its own (`claimsHostId`), a removal or start of a queued run
-   * whose message is not a person's (`decideQueuedRun`, `QueuedRunRefused`), one that names a
-   * provider instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and
-   * every command once the session is closed (`SessionClosed`). Answers t3's dispatch result: the sequence the command's events
-   * were stored at (a command id already accepted is not run again, and answers its first
-   * sequence).
+   * Runs one of the commands the session's program offers (`decideCommand` over
+   * `OpenPolicy.commands`); refuses every other, and one that takes an id the host keeps for its
+   * own (`claimsHostId`), a removal or start of a queued run whose message is not a person's
+   * (`decideQueuedRun`, `QueuedRunRefused`), a change of the access mode that would end a turn
+   * under way (`decideRuntimeModeChange`, `RuntimeModeChangeRefused`), one that names a provider
+   * instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and every
+   * command once the session is closed (`SessionClosed`). Answers t3's dispatch result: the
+   * sequence the command's events were stored at (a command id already accepted is not run
+   * again, and answers its first sequence).
    */
   dispatch(
     command: OrchestrationV2Command,
@@ -122,6 +128,7 @@ export type ThreadHandle = {
     | NotOfferedError
     | HostIdRefused
     | QueuedRunRefused
+    | RuntimeModeChangeRefused
     | InstanceRefused
     | SessionClosed
     | AttachmentRefused
@@ -359,6 +366,19 @@ export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('Qu
 }
 
 /**
+ * A client's `thread.runtime-mode.set` would end a turn under way (`decideRuntimeModeChange`): the
+ * thread's harness changes its mode only by restarting its session (Claude's).
+ */
+export class RuntimeModeChangeRefused extends Schema.TaggedError<RuntimeModeChangeRefused>()(
+  'RuntimeModeChangeRefused',
+  { commandType: Schema.String },
+) {
+  override get message(): string {
+    return RUNTIME_MODE_WAITS_FOR_TURN;
+  }
+}
+
+/**
  * A client's command names a provider instance other than the thread's own (`otherInstanceNamed`):
  * a thread stays on the instance it opened on, so a model of another is refused, never a switch.
  */
@@ -478,8 +498,18 @@ export const buildComposition = <E>(
 
 /** How a session opens on its composition (`openSessionIn`). */
 export interface OpenPolicy {
-  /** The mode its thread opens in, unless its addition names one (`HOST_RUNTIME_MODE`). */
+  /**
+   * The mode its thread opens in, unless its addition names one: `HOST_RUNTIME_MODE` on the
+   * session host, the mode desktop main asked for on the machine host. A thread the record holds
+   * already keeps its own.
+   */
   readonly runtimeMode: RuntimeMode;
+  /**
+   * The commands a client may send the session (`decideCommand`): `OFFERED_COMMANDS` on the
+   * session host, `MACHINE_HOST_COMMANDS` on the machine host, which adds the person's change of
+   * the thread's access mode.
+   */
+  readonly commands: ReadonlySet<string>;
   /**
    * Whether the open points the composition's own text model at the session's instance (t3's
    * `textGenerationModelSelection`, Codex by default whatever a thread runs on, which t3's branch
@@ -687,7 +717,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     snapshots: () => SubscriptionRef.changes(projections),
     events: threadEvents,
     dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
-      if (decideCommand(command.type) === 'not-offered') {
+      if (decideCommand(command.type, policy.commands) === 'not-offered') {
         return yield* new NotOfferedError({ commandType: command.type });
       }
       if (claimsHostId(command)) {
@@ -723,6 +753,25 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               }) === 'not-the-persons'
             ) {
               return yield* new QueuedRunRefused({ commandType: command.type });
+            }
+          }
+          if (command.type === 'thread.runtime-mode.set') {
+            // Read now, not from `snapshot()`, which may not hold a turn that just started.
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(threadId)
+              .pipe(Effect.mapError(failed('dispatch')));
+            if (
+              decideRuntimeModeChange({
+                turnActive: projection.runs.some(isActiveRun),
+                endsSession: projection.providerSessions.some(
+                  (session) =>
+                    session.status !== 'stopped' &&
+                    session.status !== 'error' &&
+                    !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
+                ),
+              }) === 'would-end-turn'
+            ) {
+              return yield* new RuntimeModeChangeRefused({ commandType: command.type });
             }
           }
           // The attachments it names are held from the moment they are resolved, and kept once
@@ -808,6 +857,9 @@ const make = (
     );
     return yield* openSessionIn(context, spec, addition, {
       runtimeMode,
+      // The session host offers no change of a running thread's access mode: a cloud session's
+      // is not set in its chat, and an agent run's is part of its design.
+      commands: OFFERED_COMMANDS,
       textModel: 'settings',
       stop: 'composition',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
