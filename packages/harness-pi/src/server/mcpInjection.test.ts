@@ -3,6 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from '@consola/conversati
 
 import {
   CONSOLA_MCP_BEARER_ENV,
+  CONSOLA_MCP_ORCHESTRATION_ENV,
   CONSOLA_MCP_URL_ENV,
   CONSOLA_PI_RUNTIME_MODE_ENV,
   CONSOLA_PI_MCP_EXTENSION_PATH_ENV,
@@ -68,6 +69,8 @@ describe('pi Consola MCP injection', () => {
     assert.notInclude(launch.args, '--no-extensions');
     assert.equal(launch.env[CONSOLA_MCP_URL_ENV], 'http://127.0.0.1:43123/mcp');
     assert.equal(launch.env[CONSOLA_MCP_BEARER_ENV], 'secret-pi-token');
+    // t3's own server states no capabilities and serves the orchestration's tools.
+    assert.equal(launch.env[CONSOLA_MCP_ORCHESTRATION_ENV], '1');
     assert.equal(launch.env[CONSOLA_PI_RUNTIME_MODE_ENV], 'approval-required');
     assert.equal(
       launch.env[CONSOLA_PI_MCP_EXTENSION_PATH_ENV],
@@ -93,11 +96,26 @@ describe('pi Consola MCP injection', () => {
     ]);
     assert.isUndefined(permissionOnly.env[CONSOLA_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[CONSOLA_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[CONSOLA_MCP_ORCHESTRATION_ENV]);
     assert.equal(permissionOnly.env[CONSOLA_PI_RUNTIME_MODE_ENV], 'auto-accept-edits');
     assert.equal(
       permissionOnly.env[CONSOLA_PI_MCP_EXTENSION_PATH_ENV],
       '/tmp/cache/pi-consola-mcp-extension.ts',
     );
+  });
+
+  it("tells the extension of t3's tools only for a server that serves them", () => {
+    const orchestration = (capabilities: ReadonlySet<string>) =>
+      buildPiRpcLaunch({
+        launchArgs: [],
+        environment: { [CONSOLA_MCP_ORCHESTRATION_ENV]: '1' },
+        mcpSession: { ...mcpSession, capabilities },
+        extensionPath: '/tmp/cache/pi-consola-mcp-extension.ts',
+        runtimeMode: 'approval-required',
+      }).env[CONSOLA_MCP_ORCHESTRATION_ENV];
+    // Consola's apps alone: the server is there, its instructions are not, inherited or not.
+    assert.isUndefined(orchestration(new Set(['consola-apps'])));
+    assert.equal(orchestration(new Set(['orchestration', 'consola-apps'])), '1');
   });
 
   it('forces tools and user extensions off for unattended text generation', () => {

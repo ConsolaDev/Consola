@@ -70,6 +70,7 @@ import {
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
 import { consolaOrchestrationSystemPrompt } from '@consola/harness-core/server/orchestrationInstructions';
 import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
+import { servesOrchestration } from '@consola/harness-core/server/mcpSession';
 import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 import { readableProviderErrorMessage } from './providerErrorMessage.ts';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
@@ -1097,8 +1098,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasConsolaMcp = mcpSession !== undefined && !connection.external;
+        // t3's instructions name t3's tools, which a server of Consola's apps alone does not serve.
+        const t3Tools = hasConsolaMcp && servesOrchestration(mcpSession);
         const orchestrationSystemPrompt = consolaOrchestrationSystemPrompt(
-          hasConsolaMcp,
+          t3Tools,
           mcpSession?.capabilities?.has('device') === true,
         );
         if (hasConsolaMcp) {
@@ -3532,7 +3535,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
               buildRuntimeInstructions({
                 harness: 'OpenCode',
                 model: turn.modelSelection.model,
-                agentFeedback: hasConsolaMcp ? turn.agentFeedback : 'off',
+                agentFeedback: t3Tools ? turn.agentFeedback : 'off',
                 runtimePolicy: turn.runtimePolicy,
               }),
             ]

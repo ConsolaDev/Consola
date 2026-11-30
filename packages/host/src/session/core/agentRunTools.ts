@@ -5,29 +5,10 @@
  * called, what it says it does, and the arguments it reads. `runtime/agentRun.ts` answers them.
  */
 
-/** One tool as `tools/list` lists it. */
-export type ToolListing = {
-  readonly name: string;
-  readonly description: string;
-  readonly inputSchema: {
-    readonly type: 'object';
-    readonly properties: Readonly<
-      Record<string, { readonly type: 'string'; readonly description: string }>
-    >;
-    readonly required: readonly string[];
-  };
-};
+import type { ToolListing } from '../../core/mcpProtocol.ts';
 
-/** A tool's answer: a JSON value the model reads as text, or an error in words. */
-export type ToolAnswer =
-  | { readonly isError: false; readonly value: Readonly<Record<string, unknown>> }
-  | { readonly isError: true; readonly text: string };
-
-export const toolError = (text: string): ToolAnswer => ({ isError: true, text });
-export const toolValue = (value: Readonly<Record<string, unknown>>): ToolAnswer => ({
-  isError: false,
-  value,
-});
+export { toolError, toolValue } from '../../core/mcpProtocol.ts';
+export type { ToolAnswer, ToolListing } from '../../core/mcpProtocol.ts';
 
 const text = (description: string) => ({ type: 'string' as const, description });
 

@@ -356,6 +356,12 @@ const beginStopping = Effect.gen(function* () {
   yield* stopping;
 });
 
+/**
+ * How a session is opened beyond its arguments: `consolaApps: false` gives a session that is no
+ * agent run no MCP server (`openSession`), as a replay's recording has none.
+ */
+export type SessionOptions = { readonly consolaApps?: boolean };
+
 /** Builds the session's runtime over its state folder: `ThreadRuntime.layer` in production. */
 export type RuntimeFor = (
   options: ThreadRuntime.ThreadRuntimeOptions,
@@ -371,6 +377,7 @@ export type RuntimeFor = (
 export const runSession = (
   args: SessionArgs,
   runtimeFor: RuntimeFor,
+  options?: SessionOptions,
 ): Effect.Effect<
   void,
   StartFailed | PassKeyInvalid | ThreadRuntime.ThreadRuntimeError | ThreadRuntime.ThreadStreamEnded
@@ -385,7 +392,7 @@ export const runSession = (
     yield* folderMustExist(spec.cwd);
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
-    const handle = yield* openSession(spec).pipe(Effect.provide(runtimeFor({ stateDir })));
+    const handle = yield* openSession(spec, options).pipe(Effect.provide(runtimeFor({ stateDir })));
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
     const listening = yield* listenSessionHost({
       port: args.port,
@@ -404,9 +411,9 @@ export const runSession = (
       ),
     );
 
-    // An agent run's MCP credentials name the port `/mcp` is served on, now known.
+    // Consola's MCP credentials name the port `/mcp` is served on, now known.
+    if (handle.mcp !== null) yield* handle.mcp.setPort(listening.port);
     const agentRun = handle.agentRun;
-    if (agentRun !== null) yield* agentRun.setPort(listening.port);
 
     // What `ready` says, read before it is written: a retitle after it is the report's to say.
     const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
@@ -457,6 +464,7 @@ export const runSession = (
 export const sessionCommand = (
   argv: readonly string[],
   runtimeFor: RuntimeFor,
+  options?: SessionOptions,
 ): Effect.Effect<
   void,
   | UsageError
@@ -464,7 +472,7 @@ export const sessionCommand = (
   | PassKeyInvalid
   | ThreadRuntime.ThreadRuntimeError
   | ThreadRuntime.ThreadStreamEnded
-> => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor)));
+> => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor, options)));
 
 /** How long the session may take to stop after a signal before the host gives up. */
 const SHUTDOWN_GRACE = Duration.seconds(15);

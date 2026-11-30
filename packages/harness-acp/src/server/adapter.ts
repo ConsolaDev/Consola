@@ -135,6 +135,7 @@ import {
 import type * as AcpSessionRuntime from './AcpSessionRuntime.ts';
 import { consolaAcpPromptWithInstructions } from '@consola/harness-core/server/orchestrationInstructions';
 import type { ConsolaAcpInstructionState } from '@consola/harness-core/server/orchestrationInstructions';
+import { acpConsolaInstructionState } from './consolaInstructions.ts';
 import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
@@ -10298,12 +10299,11 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
-          const instructionState = {
+          const instructionState = acpConsolaInstructionState({
             interactionMode: turnInput.runtimePolicy.interactionMode,
-            hasConsolaMcp: mcpSession !== undefined,
-            hasDeviceTools: mcpSession?.capabilities?.has('device') === true,
-            ...(toolExposure === undefined ? {} : { toolExposure }),
-          } satisfies ConsolaAcpInstructionState;
+            mcpSession,
+            toolExposure,
+          });
           const userText =
             flavor.rewriteUserText === undefined
               ? turnInput.message.text

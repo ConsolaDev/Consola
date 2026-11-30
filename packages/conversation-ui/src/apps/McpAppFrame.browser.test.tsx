@@ -65,7 +65,7 @@ const SPROCKET_TOOLS: Readonly<Record<string, ToolInfo>> = {
 };
 
 /** A runner standing in for the app's host: it records each command and answers it. */
-function fakeHost(documentUrl: string | undefined) {
+function fakeHost(documentUrl: string | undefined, drawn: unknown = null, addressAfterMs = 0) {
   const commands: McpAppCommand[] = [];
   const answer = async (command: McpAppCommand): Promise<unknown> => {
     commands.push(command);
@@ -73,7 +73,7 @@ function fakeHost(documentUrl: string | undefined) {
       case 'tool-info':
         return SPROCKET_TOOLS[command.input.name] ?? { callable: false, readOnly: false };
       case 'drawn-call':
-        return { item: null };
+        return { item: drawn };
       case 'call-tool':
         return { content: [{ type: 'text', text: `ran ${command.input.name}` }] };
       case 'read-resource':
@@ -85,7 +85,11 @@ function fakeHost(documentUrl: string | undefined) {
     }
   };
   const host: ConversationAppHost = {
-    documentUrl: () => documentUrl,
+    // An address that comes late, as main's does on the desktop, mounts the frame after the row.
+    documentUrl: () =>
+      addressAfterMs === 0
+        ? documentUrl
+        : new Promise((resolve) => setTimeout(() => resolve(documentUrl), addressAfterMs)),
     run: answer as McpAppCommandRunner,
     pageOrigin: window.location.origin,
   };
@@ -119,9 +123,15 @@ const appFrame = () => page.getByTitle('The sprocket app');
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Draws the sprocket app with `scenario`, and waits for its host to have initialised it. */
-async function drawApp(scenario: string, options?: Parameters<typeof served>[1]) {
-  const fake = fakeHost(await served(scenario, options));
-  const rendered = await render(withApps(fake.host, <TurnItemView item={MCP_APP_TOOL} />), {
+async function drawApp(
+  scenario: string,
+  options?: Parameters<typeof served>[1],
+  item: typeof MCP_APP_TOOL = MCP_APP_TOOL,
+  drawn: unknown = null,
+  addressAfterMs = 0,
+) {
+  const fake = fakeHost(await served(scenario, options), drawn, addressAfterMs);
+  const rendered = await render(withApps(fake.host, <TurnItemView item={item} />), {
     height: 900,
   });
   await fake.said('host: consola');
@@ -167,6 +177,48 @@ describe('an MCP app in its frame', () => {
     localStorage.removeItem('sprocket-secret');
     // biome-ignore lint/suspicious/noDocumentCookie: the test's cookie, removed
     document.cookie = 'sprocket-session=; max-age=0; path=/';
+  });
+
+  it("is handed its tool's input and result, however late its frame's bridge is made", async () => {
+    const { said } = await drawApp(
+      `
+      const { report, onToolResult } = window.__app;
+      onToolResult((result) => report('result', result.content[0].text));
+    `,
+      undefined,
+      MCP_APP_TOOL,
+      null,
+      500,
+    );
+    await said('result: The dashboard');
+  });
+
+  it("is handed its tool's result read whole when the thread's projection left it out", async () => {
+    const { output, ...rest } = MCP_APP_TOOL;
+    const omitted = {
+      ...rest,
+      output: { t3McpApp: (output as { readonly t3McpApp: unknown }).t3McpApp },
+      outputOmitted: true,
+    } as typeof MCP_APP_TOOL;
+    const { said, ran } = await drawApp(
+      `
+      const { report, onToolResult } = window.__app;
+      onToolResult((result) => report('result', result.structuredContent));
+    `,
+      undefined,
+      omitted,
+      {
+        ...omitted,
+        output: {
+          t3McpApp: (output as { readonly t3McpApp: unknown }).t3McpApp,
+          result: { content: [{ type: 'text', text: 'read' }], structuredContent: { rows: 3 } },
+        },
+        outputOmitted: false,
+      },
+      500,
+    );
+    await said('result: {"rows":3}');
+    expect(ran('drawn-call')).toHaveLength(1);
   });
 
   it('hears only its own frame: another frame, and the page itself, cannot speak as the app', async () => {

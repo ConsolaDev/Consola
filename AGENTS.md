@@ -988,7 +988,8 @@ socket is running any binary as the person, so:
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
-  the host has no port. So the pane hands the timeline an app host
+  the host serves no page (its one port is Consola's MCP server, below). So
+  the pane hands the timeline an app host
   (`ConversationPane`'s `appHostOf`) whose `documentUrl` asks main for an
   address each time an app's frame opens (`conversation:app-document-address`,
   by the session and the attachment id its tool row names, never a path),
@@ -1041,6 +1042,25 @@ socket is running any binary as the person, so:
   to the window. Apps open no link yet (`openLink` is not given).
   `mcp-app.spec.ts` draws one in the real app over the host's MCP app
   replay.
+- **Consola's own tools draw apps (42.47, CON-215).** Every conversation's
+  CLI gets Consola's MCP server, which the host serves (t3's `t3-code` name,
+  `packages/host/AGENTS.md`, "Consola's MCP server and its apps"):
+  `consola_show_changes` (the checkout's uncommitted changes, read with git
+  in the session's folder, drawn as a diff) and `consola_write_artifact` (a
+  handover or other document the agent writes, drawn in place). Each declares
+  a `ui://` document with no domain in its policy, so it can reach nothing,
+  shows what its tool returned as text (never markup), calls no tool, and
+  still answers the model in text. The machine host serves it on a loopback
+  port of its own, `/mcp` alone, to a provider session's bearer token, which
+  reaches its CLI over stdin or the CLI's own API (Pi's in its environment),
+  never a command line another account's `ps` would show; it refuses any
+  request with an `Origin` or another `Host`, and caps each thread's requests
+  in flight: a CLI reaches an MCP server over HTTP, never a Unix socket, so
+  this is the one port it opens, and main does not see it. Only a server
+  that serves t3's orchestration (an agent run's) gets t3's instructions
+  naming its tools, in every harness. `consola-apps.spec.ts` draws both in the
+  real app over the host's replay, with markup in what the tools returned
+  shown as text and nothing run.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,

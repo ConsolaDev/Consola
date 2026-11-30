@@ -409,7 +409,10 @@ Consola's window, and it can show text someone else wrote.
   `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
   `update-model-context`, `send-message`, and `drawn-call`: the row that drew
   the app read whole once its tool has ended, since the thread's projection
-  leaves the tool's result out, which the frame hands the app), imported as a
+  leaves the tool's result out, which the frame hands the app; the frame keeps
+  the call as last known and hands it to its bridge as the bridge is made, since
+  the bridge is made only once the document's address comes, which can be after
+  the result: 42.47, CON-215), imported as a
   type, and the app's
   runner runs it with `mcpAppCommand`, as the composer's commands run. The host
   serves only an app of its session's thread, reaches only that app's own
