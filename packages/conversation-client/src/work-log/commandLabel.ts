@@ -243,7 +243,8 @@ function shellCommandArgumentIndex(
       index += 1;
       continue;
     }
-    if (option === '--command' || /^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) {
+    // `^-[a-zA-Z]*c[a-zA-Z]*$`, without its two runs that can share every letter.
+    if (option === '--command' || (/^-[a-zA-Z]+$/.test(option) && option.includes('c'))) {
       // fish takes the next token as the script even when it is `--`.
       return index + (shell !== 'fish' && tokens[index + 1] === '--' ? 2 : 1);
     }

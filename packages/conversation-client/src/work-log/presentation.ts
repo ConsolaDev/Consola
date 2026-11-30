@@ -17,6 +17,8 @@ import type {
 } from '@consola/harness-core/shared/consolaMcpToolPresentation';
 import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
 import { formatTokens } from '../shared/usageFormat.ts';
+import { linksAsText } from '../shared/markdownLinks.ts';
+import { withoutLastWord } from '@consola/harness-core/shared/textScan';
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -140,7 +142,7 @@ export type ToolGroupSummaryKind =
   | 'mixed';
 
 export function normalizeCompactToolLabel(value: string): string {
-  return value.replace(/\s+(?:complete|completed)\s*$/i, '').trim();
+  return withoutLastWord(value, /^(?:complete|completed)$/i).trim();
 }
 
 function workEntryToolName(
@@ -879,8 +881,7 @@ export function toolGroupSummaryKind(
 
 export function liveThoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
-  const text = (heading ?? markdown)
-    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  const text = linksAsText(heading ?? markdown)
     .replaceAll(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, '')
     .replaceAll(/`+|\*\*|~~/g, '')
     .replaceAll(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, '$1$2')

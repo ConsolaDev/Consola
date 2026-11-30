@@ -7,6 +7,7 @@ import type {
 } from '@consola/conversation';
 import { formatModelSlugName, resolveSelectableModel } from '@consola/harness-core/shared/model';
 import { fileDisplayName } from '../shared/path.ts';
+import { linksWithTextAsText } from '../shared/markdownLinks.ts';
 import { resolveModelShortName } from '../providerClients.ts';
 import { isTerminalSubagentStatus } from './subagentRuntime.ts';
 import { mFallback, msg } from '../i18n.ts';
@@ -183,8 +184,7 @@ export function subagentDetailPreview(input: {
 export function subagentCardDetail(detail: string | null | undefined): string | null {
   if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
   return (
-    detail
-      .replaceAll(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, '$1')
+    linksWithTextAsText(detail)
       .replaceAll('`', '')
       .replaceAll(/^[ \t]*[-*][ \t]+/gm, '')
       .replaceAll(/\s+/g, ' ')

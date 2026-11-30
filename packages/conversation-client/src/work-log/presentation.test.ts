@@ -15,8 +15,11 @@ import {
   workEntriesViewedImagePaths,
   workEntriesViewedImages,
   workEntryViewedImagePath,
+  liveThoughtLine,
+  normalizeCompactToolLabel,
 } from './presentation.js';
 import type { WorkLogPresentationEntry } from './presentation.js';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: 'command_execution' }>> = {},
@@ -347,5 +350,30 @@ describe('summarizeToolGroup read counts', () => {
         read('b', '/repo/src/b.ts'),
       ]).summary,
     ).toBe('Read 2 files');
+  });
+});
+
+describe('normalizeCompactToolLabel', () => {
+  it('drops a last `complete` or `completed` and the white space around it', () => {
+    expect(normalizeCompactToolLabel('Read file\tCompleted  ')).toBe('Read file');
+    expect(normalizeCompactToolLabel('Read incomplete')).toBe('Read incomplete');
+    expect(normalizeCompactToolLabel('completed')).toBe('completed');
+  });
+
+  it('takes time in proportion to a long run of white space', () => {
+    expectQuick(() => expect(normalizeCompactToolLabel(`${'\t'.repeat(LONG)}x`)).toBe('x'));
+  });
+});
+
+describe('liveThoughtLine', () => {
+  it('writes links and images as their text', () => {
+    expect(
+      liveThoughtLine('Reading [the docs](https://example.test/a) and ![a chart](c.png).'),
+    ).toBe('Reading the docs and a chart.');
+  });
+
+  it('takes time in proportion to a long run of `[` with no link after it', () => {
+    expectQuick(() => liveThoughtLine('[]('.repeat(LONG)));
+    expectQuick(() => liveThoughtLine('['.repeat(LONG)));
   });
 });
