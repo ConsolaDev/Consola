@@ -125,6 +125,7 @@ test('a change to what every check depends on checks everything', () => {
     'package.json',
     'pnpm-workspace.yaml',
     'patches/@xterm__xterm@6.0.0.patch',
+    'tsconfig.base.json',
     'turbo.json',
   ]) {
     assert.deepEqual(checks(pr([file])), everything, file);

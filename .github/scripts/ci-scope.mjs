@@ -21,6 +21,8 @@ export const CHECKS_EVERYTHING = [
   'package.json',
   'pnpm-workspace.yaml',
   'patches/',
+  // The compiler options and Effect rules every effect-tsgo package extends.
+  'tsconfig.base.json',
   'turbo.json',
 ];
 
