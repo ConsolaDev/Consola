@@ -29,8 +29,8 @@ import {
 } from '../../scripts/stage-machine.ts';
 import { isolateMachine } from '../testing/machine.ts';
 import { sendMessage, statuses } from '../testing/replay.ts';
-import { connectMachineSession } from '../testing/t3Client.ts';
-import type { T3Client } from '../testing/t3Client.ts';
+import { connectMachineSession } from '../testing/hostClient.ts';
+import type { HostClient } from '../testing/hostClient.ts';
 import { MACHINE_SESSIONS_PATH } from './core/requests.ts';
 
 /**
@@ -172,7 +172,7 @@ const call = (socketPath: string, method: string, path: string, body?: unknown) 
   });
 
 /** The thread's projection, as the first item of a fresh subscription carries it. */
-const projectionOf = (client: T3Client, sessionId: string) =>
+const projectionOf = (client: HostClient, sessionId: string) =>
   client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
     threadId: ThreadId.make(sessionId),
   }).pipe(

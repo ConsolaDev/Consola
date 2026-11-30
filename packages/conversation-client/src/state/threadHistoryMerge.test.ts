@@ -7,7 +7,7 @@ import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
 } from "./threadHistoryMerge.ts";
-import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from "@consola/conversation/orchestrationV2Projection";
 
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 

@@ -1049,7 +1049,6 @@ const CONVERSATION_PACKAGES = [
   '@consola/harness-*',
   '@consola/acp-protocol',
   '@consola/codex-protocol',
-  '@consola/agent-ui',
   '@t3tools/*',
   '@consola/t3code-vendor',
   't3',
@@ -1063,7 +1062,7 @@ const CONVERSATION_PACKAGES = [
 
 /** Their folders in the workspace, so a path into one is refused as the package is. */
 const CONVERSATION_FOLDERS = [
-  /(?:^|\/)packages\/(?:conversation(?:-[^/]+)?|orchestration(?:-[^/]+)?|harness-[^/]+|acp-protocol|codex-protocol|agent-ui)(?:\/|$)/,
+  /(?:^|\/)packages\/(?:conversation(?:-[^/]+)?|orchestration(?:-[^/]+)?|harness-[^/]+|acp-protocol|codex-protocol)(?:\/|$)/,
   /(?:^|\/)vendor\/t3code(?:\/|$)/,
 ];
 
@@ -1147,7 +1146,6 @@ describe('no conversation package', () => {
     const packages = [...workspaceManifests().keys()].filter(readsConversations);
     expect(packages).toEqual(
       expect.arrayContaining([
-        '@consola/agent-ui',
         '@consola/conversation',
         '@consola/harness-core',
         '@consola/harness-testing',

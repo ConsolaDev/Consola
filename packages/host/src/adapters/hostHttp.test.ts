@@ -3,12 +3,7 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Logger from 'effect/Logger';
 import { describe, expect, it } from 'vite-plus/test';
-import {
-  DESCRIPTOR_PATH,
-  RPC_TICKET_PATH,
-  serveHostHttp,
-  T3_CLIENT_DESCRIPTOR_PATH,
-} from './hostHttp.ts';
+import { DESCRIPTOR_PATH, RPC_TICKET_PATH, serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
 import { hostEnvironment } from './rpcServer.ts';
 
@@ -50,31 +45,34 @@ describe('serveHostHttp', () => {
     expect(logged[0]).not.toContain(PASS);
   });
 
-  it.each([
-    ["Consola's route", DESCRIPTOR_PATH],
-    ["t3's route, for t3's own client", T3_CLIENT_DESCRIPTOR_PATH],
-  ])('answers the descriptor at %s, with no pass', async (_name, path) => {
-    expect(DESCRIPTOR_PATH).toBe('/.well-known/consola/environment');
+  const answerAt = async (path: string) => {
     const host: HostHttp = {
       ...brokenHost,
       environment: hostEnvironment({ sessionId: 'session-sprocket', namesMachine: false }),
     };
     const url = new URL(`http://127.0.0.1:7420${path}`);
     const request = HttpServerRequest.fromWeb(new Request(url));
-
-    const response = HttpServerResponse.toWeb(
+    return HttpServerResponse.toWeb(
       await Effect.runPromise(
         serveHostHttp(host, url).pipe(
           Effect.provideService(HttpServerRequest.HttpServerRequest, request),
         ),
       ),
     );
+  };
 
+  it('answers the descriptor at its route, with no pass', async () => {
+    expect(DESCRIPTOR_PATH).toBe('/.well-known/consola/environment');
+    const response = await answerAt(DESCRIPTOR_PATH);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       environmentId: 'session-sprocket',
       label: 'Consola host',
     });
+  });
+
+  it("no longer answers it at t3's route, which only t3's own client read", async () => {
+    expect((await answerAt('/.well-known/t3/environment')).status).toBe(404);
   });
 
   it.each([['/api/orchestration/shell'], ['/api/orchestration/threads/session-sprocket/bounded']])(

@@ -21,7 +21,6 @@ export default defineConfig({
     'apps/desktop/tests/fixtures/stub-gh/**',
     // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
     'vendor/**',
-    'packages/agent-ui/src/t3/**',
     // Forked out of t3code's copy; under Oxlint from 42.52 (Linear CON-220), with the other forks.
     'packages/acp-protocol/**',
     'packages/codex-protocol/**',

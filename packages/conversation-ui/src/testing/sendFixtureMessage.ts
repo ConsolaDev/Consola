@@ -1,6 +1,6 @@
 /**
- * Sends the `simple` fixture's first message to a replay host through t3's own RPC client, as
- * t3's chat sends it, and exits once the host has taken it. `hostSession.ts` starts it with node,
+ * Sends the `simple` fixture's first message to a replay host through the host's raw RPC client
+ * (`@consola/host`'s `testing/hostClient.ts`), and exits once the host has taken it. `hostSession.ts` starts it with node,
  * on the tests' isolated machine:
  *
  *   node src/testing/sendFixtureMessage.ts <port> <pass> <session id> [fixture, default simple]
@@ -11,7 +11,7 @@
  */
 import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
 import { loadReplay, sendMessage } from '@consola/host/src/testing/replay.ts';
-import { connectHost } from '@consola/host/src/testing/t3Client.ts';
+import { connectHost } from '@consola/host/src/testing/hostClient.ts';
 import * as Effect from 'effect/Effect';
 
 const [first = '', pass = '', sessionId = '', fixture = 'simple'] = process.argv.slice(2);

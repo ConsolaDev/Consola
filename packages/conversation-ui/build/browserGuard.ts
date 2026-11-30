@@ -18,13 +18,13 @@
  *   `modelShortName` and `shared/…`, any other harness's entries other than `client` and
  *   `settings`, and `@consola/orchestration` or `@consola/host`;
  * - a Node builtin;
- * - another program or server (`@consola/runner`, `@consola/sandbox`), the copy of t3
- *   (`@t3tools/*`) or `@consola/agent-ui`;
+ * - another program or server (`@consola/runner`, `@consola/sandbox`), or the copy of t3
+ *   (`@t3tools/*`);
  * - `conversation-client`'s entries that reach a host (`connection`, `authorization`, `rpc`).
  *
  * And, however a file was named, the build fails as it loads one from an SDK's folder, under a
  * harness's `server`/`testing` folders or files, `harness-testing`, `host` or `orchestration`
- * (the shared rule), or from `vendor/t3code`, `agent-ui`, `runner`, or `conversation-client`'s
+ * (the shared rule), or from `vendor/t3code`, `runner`, or `conversation-client`'s
  * socket client (its `connection`, `rpc` and `authorization` folders), which `state/thread`,
  * `state/conversation`, `state/mcp-apps` and `operations` load: a value import of those fails
  * here, while `import type`, erased before bundling, loads nothing.
@@ -34,7 +34,7 @@ import type { Plugin } from 'vite-plus';
 
 import { browserFileRefusal, browserImportRefusal } from '../../../tools/closed-source-sdks.mjs';
 
-const PROGRAMS = /^(@consola\/(runner|sandbox|agent-ui)|@t3tools\/[^/]+)(\/|$)/;
+const PROGRAMS = /^(@consola\/(runner|sandbox)|@t3tools\/[^/]+)(\/|$)/;
 const CLIENT = /^@consola\/conversation-client\/(connection|authorization|rpc)(\/|$)/;
 
 /** Why the bundle may not import `source`, or null when it may. */
@@ -50,7 +50,7 @@ export function refusedImport(source: string): string | null {
 
 /** What only the view's bundle refuses, beside what every browser bundle does. */
 const REFUSED_FILES = [
-  /[\\/]packages[\\/](agent-ui|runner)[\\/]/,
+  /[\\/]packages[\\/]runner[\\/]/,
   /[\\/]vendor[\\/]t3code[\\/]/,
   /[\\/]packages[\\/]conversation-client[\\/]src[\\/](connection|rpc|authorization)[\\/]/,
 ];

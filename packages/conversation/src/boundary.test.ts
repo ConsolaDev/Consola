@@ -573,7 +573,7 @@ describe('the package is a contract: it does no I/O and imports only effect and 
     ['rpc.test.ts', 'jose', false],
     ['rpc.test.ts', '@t3tools/contracts', false],
     ['rpc.test.ts', '@consola/host', false],
-    ['rpc.test.ts', '../../host/src/testing/t3Client.ts', false],
+    ['rpc.test.ts', '../../host/src/testing/hostClient.ts', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import * as x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],

@@ -3,7 +3,12 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { serverProviderDeltas, WS_METHODS } from '@consola/orchestration/serverWire.ts';
+import {
+  EnvironmentHttpApi,
+  ExecutionEnvironmentDescriptor,
+  serverProviderDeltas,
+  WS_METHODS,
+} from '@consola/orchestration/serverWire.ts';
 import {
   CommandId,
   MCP_APPS_WS_METHODS,
@@ -34,20 +39,12 @@ import * as Scope from 'effect/Scope';
 import * as Tracer from 'effect/Tracer';
 import * as Stream from 'effect/Stream';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
-import type * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpApiClient from 'effect/http-api/HttpApiClient';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Redacted from 'effect/Redacted';
-import {
-  fetchRemoteSessionState,
-  issueRemoteWebSocketTicket,
-  resolveRemoteWebSocketConnectionUrl,
-} from '@t3tools/client-runtime/authorization';
-import { fetchRemoteEnvironmentDescriptor } from '@t3tools/client-runtime/environment';
-import {
-  executeEnvironmentHttpRequest,
-  makeEnvironmentHttpApiGroupClient,
-} from '@t3tools/client-runtime/rpc';
+import * as Schema from 'effect/Schema';
 import { boundedSnapshotProjection } from '@consola/conversation/orchestrationV2BoundedSnapshot';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS, PASS_TYPE } from '@consola/runner-protocol';
 import { decodeJwt, SignJWT } from 'jose';
@@ -79,11 +76,11 @@ import {
 import {
   askHostTicket,
   connectHost,
-  connectT3Client,
+  connectHostClient,
   hostSocketUrl,
   issueHostTicket,
-} from '../testing/t3Client.ts';
-import type { T3Client } from '../testing/t3Client.ts';
+} from '../testing/hostClient.ts';
+import type { HostClient } from '../testing/hostClient.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import {
@@ -93,7 +90,7 @@ import {
 } from '../testing/mcpAppReplay.ts';
 import type { ReplayMcpApp } from '../testing/mcpAppReplay.ts';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
-import { HOST_SCOPES } from './hostHttp.ts';
+import { DESCRIPTOR_PATH, HOST_SCOPES } from './hostHttp.ts';
 import { PassKeyInvalid } from '../session/adapters/passVerifier.ts';
 import { TICKET_LIFETIME_MS } from '../session/adapters/socketTickets.ts';
 import {
@@ -231,7 +228,7 @@ const closeCodeAt = (url: string) =>
       }),
   );
 
-type ConnectError = Effect.Error<ReturnType<typeof connectT3Client>>;
+type ConnectError = Effect.Error<ReturnType<typeof connectHostClient>>;
 
 type Served = {
   readonly spec: SessionSpec;
@@ -244,7 +241,7 @@ type Served = {
   readonly prompt: OrchestrationV2Command;
   readonly modelSelection: ModelSelection;
   /** A client of t3's, connected with a valid pass for the session (or `pass`). */
-  readonly connect: (pass?: string) => Effect.Effect<T3Client, ConnectError, Scope.Scope>;
+  readonly connect: (pass?: string) => Effect.Effect<HostClient, ConnectError, Scope.Scope>;
   readonly signPass: () => Effect.Effect<string>;
 };
 
@@ -399,7 +396,7 @@ type EventItem = Extract<StreamItem, { readonly kind: 'event' }>;
 
 /** Subscribes `client` to the session's thread; its items queue up as they arrive. */
 const subscribe = Effect.fn('subscribe')(function* (
-  { client }: T3Client,
+  { client }: HostClient,
   spec: SessionSpec,
   options: { readonly afterSequence?: number } = {},
 ) {
@@ -793,7 +790,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
           const ticket = yield* issueHostTicket(port, pass);
           expect(ticket).not.toBe(pass);
           expect(ticket).not.toContain(pass.split('.')[1] ?? pass);
-          yield* Effect.scoped(connectT3Client(hostSocketUrl(port, ticket)));
+          yield* Effect.scoped(connectHostClient(hostSocketUrl(port, ticket)));
           expect(yield* closeCodeAt(hostSocketUrl(port, ticket))).toBe(4401);
 
           // A pass is served through its ticket, and its config names the session and t3's
@@ -1294,12 +1291,47 @@ describe('the session host, served over the core (listenSessionHost)', () => {
   );
 });
 
-describe("before the socket: what t3's client-runtime asks over HTTP", () => {
-  /** t3's own calls (`@t3tools/client-runtime`), over an HTTP client that reaches loopback only. */
-  const asT3Client = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-    effect.pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, loopbackFetch),
+/** A call over an HTTP client that reaches loopback only. */
+const overLoopback = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+  effect.pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.Fetch, loopbackFetch),
+  );
+
+/**
+ * A group of the host's HTTP routes, called through t3's contract for them
+ * (`EnvironmentHttpApi`): each answer decoded by its endpoint's schemas, a declared error failed
+ * with as itself.
+ */
+const hostRoutes = <Group extends 'auth' | 'orchestration'>(port: number, group: Group) =>
+  Effect.flatMap(HttpClient.HttpClient, (httpClient) =>
+    HttpApiClient.group(EnvironmentHttpApi, {
+      httpClient,
+      group,
+      baseUrl: `http://127.0.0.1:${port}/`,
+    }),
+  );
+
+/** `Authorization: Bearer <token>`, as a client sends its pass. */
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+describe('before the socket: what a client asks over HTTP', () => {
+  /** The descriptor at `DESCRIPTOR_PATH`, read with no pass, as `@consola/conversation-client` reads it. */
+  const readDescriptor = (port: number) =>
+    Effect.promise(() => loopbackFetch(`http://127.0.0.1:${port}${DESCRIPTOR_PATH}`)).pipe(
+      Effect.flatMap((response) => Effect.promise(() => response.json())),
+      Effect.flatMap(Schema.decodeUnknownEffect(ExecutionEnvironmentDescriptor)),
+      Effect.orDie,
+    );
+  const issueTicket = (port: number, token: string) =>
+    overLoopback(
+      Effect.flatMap(hostRoutes(port, 'auth'), (auth) =>
+        auth.webSocketTicketFor({ headers: bearer(token), params: { use: 'rpc' } }),
+      ),
+    );
+  const readSession = (port: number, token: string) =>
+    overLoopback(
+      Effect.flatMap(hostRoutes(port, 'auth'), (auth) => auth.session({ headers: bearer(token) })),
     );
 
   it(
@@ -1307,11 +1339,10 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
     () =>
       withServedReplay('simple', ({ spec, handle, prompt, port, signPass: passForSession }) =>
         Effect.gen(function* () {
-          const httpBaseUrl = `http://127.0.0.1:${port}`;
           const pass = yield* passForSession();
           const expiresAtMs = (decodeJwt(pass).exp ?? 0) * 1000;
 
-          const descriptor = yield* asT3Client(fetchRemoteEnvironmentDescriptor({ httpBaseUrl }));
+          const descriptor = yield* readDescriptor(port);
           expect(descriptor).toMatchObject({
             environmentId: spec.sessionId,
             label: 'Consola host',
@@ -1319,9 +1350,7 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
           });
 
           const askedAt = yield* Clock.currentTimeMillis;
-          const ticket = yield* asT3Client(
-            issueRemoteWebSocketTicket({ httpBaseUrl, bearerToken: pass, use: 'rpc' }),
-          );
+          const ticket = yield* issueTicket(port, pass);
           // Random, short-lived, and never the pass, which travels in the header alone.
           expect(Redacted.value(ticket.ticket)).not.toBe(pass);
           expect(Redacted.value(ticket.ticket)).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -1330,9 +1359,7 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
           );
           expect(ticket.expiresAt.epochMilliseconds).toBeGreaterThan(askedAt);
 
-          const session = yield* asT3Client(
-            fetchRemoteSessionState({ httpBaseUrl, bearerToken: pass }),
-          );
+          const session = yield* readSession(port, pass);
           expect(session).toMatchObject({
             authenticated: true,
             permissions: [...HOST_SCOPES],
@@ -1341,29 +1368,17 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
           });
           expect(session.expiresAt?.epochMilliseconds).toBe(expiresAtMs);
 
-          // The socket URL t3's client builds from the ticket (`wsTicket`), with the protocol and
-          // frame-parts flags its resolver and session add.
-          const socketUrl = new URL(
-            yield* asT3Client(
-              resolveRemoteWebSocketConnectionUrl({
-                httpBaseUrl,
-                wsBaseUrl: `ws://127.0.0.1:${port}`,
-                bearerToken: pass,
-              }),
-            ),
-          );
-          const socketTicket = socketUrl.searchParams.get('wsTicket') ?? '';
+          // A ticket of its own for the socket, which the URL carries (`wsTicket`) with the
+          // protocol and frame-parts flags.
+          const socketTicket = yield* issueHostTicket(port, pass);
           expect(socketTicket).not.toBe(pass);
           expect(socketTicket).not.toBe(Redacted.value(ticket.ticket));
-          expect(socketUrl.toString()).not.toContain(pass);
-          const withFlags = new URL(hostSocketUrl(port));
-          for (const [name, value] of socketUrl.searchParams) {
-            withFlags.searchParams.set(name, value);
-          }
-          const { initialConfig } = yield* connectT3Client(withFlags.toString());
+          const socketUrl = hostSocketUrl(port, socketTicket);
+          expect(socketUrl).not.toContain(pass);
+          const { initialConfig } = yield* connectHostClient(socketUrl);
           expect(initialConfig.environment.environmentId).toBe(spec.sessionId);
           // Used once: the same URL opens nothing again.
-          expect(yield* closeCodeAt(withFlags.toString())).toBe(4401);
+          expect(yield* closeCodeAt(socketUrl)).toBe(4401);
           yield* runTheTurn(handle, prompt);
         }),
       ),
@@ -1375,11 +1390,7 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
     () =>
       withServedReplay('simple', ({ spec, handle, prompt, keys, port }) =>
         Effect.gen(function* () {
-          const httpBaseUrl = `http://127.0.0.1:${port}`;
-          const ticketFor = (bearerToken: string) =>
-            asT3Client(issueRemoteWebSocketTicket({ httpBaseUrl, bearerToken, use: 'rpc' })).pipe(
-              Effect.flip,
-            );
+          const ticketFor = (token: string) => issueTicket(port, token).pipe(Effect.flip);
           expect(yield* ticketFor('')).toMatchObject({
             _tag: 'EnvironmentAuthInvalidError',
             reason: 'missing_credential',
@@ -1403,9 +1414,7 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
             });
           }
           for (const refused of ['not-a-pass', anotherSessions]) {
-            const session = yield* asT3Client(
-              fetchRemoteSessionState({ httpBaseUrl, bearerToken: refused }),
-            );
+            const session = yield* readSession(port, refused);
             expect(session).toEqual({
               authenticated: false,
               auth: expect.objectContaining({ sessionMethods: ['bearer-access-token'] }),
@@ -1448,42 +1457,27 @@ describe("before the socket: what t3's client-runtime asks over HTTP", () => {
   );
 });
 
-describe("the shell and a cold thread: what t3's client reads once connected", () => {
-  /** t3's own calls (`@t3tools/client-runtime`), over an HTTP client that reaches loopback only. */
-  const asT3Client = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-    effect.pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, loopbackFetch),
-    );
-
+describe("the shell and a cold thread: t3's orchestration reads over HTTP", () => {
   /**
-   * t3's orchestration reads over HTTP as its client makes them (`state/shellSnapshotHttp.ts`,
-   * `state/boundedThreadSnapshotHttp.ts`): t3's client for its `EnvironmentHttpApi` contract,
-   * which decodes each answer by the endpoint's schemas, with the bearer header and t3's
-   * orchestration protocol header, its errors read as t3's client reads them. (Those two modules'
-   * own package entries reach browser-only code the host's checker refuses.)
+   * t3's orchestration reads over HTTP as t3's client made them (`state/shellSnapshotHttp.ts`,
+   * `state/boundedThreadSnapshotHttp.ts`), through t3's `EnvironmentHttpApi` contract
+   * (`hostRoutes`), with the bearer header and t3's orchestration protocol header.
    */
   const orchestrationRead = <A, E>(
     port: number,
     pass: string,
     read: (
-      client: Effect.Success<ReturnType<typeof makeEnvironmentHttpApiGroupClient<'orchestration'>>>,
+      client: Effect.Success<ReturnType<typeof hostRoutes<'orchestration'>>>,
       headers: { readonly authorization?: string; readonly [ORCHESTRATION_PROTOCOL_HEADER]: '2' },
     ) => Effect.Effect<A, E>,
   ) =>
-    asT3Client(
-      Effect.gen(function* () {
-        const httpBaseUrl = `http://127.0.0.1:${port}`;
-        const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, 'orchestration');
-        return yield* executeEnvironmentHttpRequest(
-          httpBaseUrl,
-          20_000,
-          read(client, {
-            ...(pass === '' ? {} : { authorization: `Bearer ${pass}` }),
-            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-          }),
-        );
-      }),
+    overLoopback(
+      Effect.flatMap(hostRoutes(port, 'orchestration'), (client) =>
+        read(client, {
+          ...(pass === '' ? {} : bearer(pass)),
+          [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+        }),
+      ),
     );
 
   type ShellItem = OrchestrationV2ShellStreamItem;
@@ -1491,7 +1485,7 @@ describe("the shell and a cold thread: what t3's client reads once connected", (
 
   /** Subscribes `client` to the shell; its items queue up as they arrive. */
   const subscribeShell = Effect.fn('subscribeShell')(function* (
-    { client }: T3Client,
+    { client }: HostClient,
     input: OrchestrationV2SubscribeShellInput,
   ) {
     const items = yield* Queue.unbounded<ShellItem>();

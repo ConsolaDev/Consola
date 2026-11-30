@@ -60,7 +60,6 @@ jobs:
           config: |
             paths-ignore:
               - vendor/**
-              - packages/agent-ui/src/t3/**
               - packages/acp-protocol/**
               - packages/codex-protocol/**
               - packages/conversation/**

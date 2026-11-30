@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - **The client side**: `client.ts` and `settings.ts`, the `client` and `settings` entry points
  *   (OpenCode's label, icon and settings form), which a browser reads (`conversation-client`,
- *   42.24, and today t3's `client-runtime`, in `@consola/agent-ui`'s bundle). A file there imports
+ *   42.24). A file there imports
  *   only `@consola/conversation`, harness-core's contract side (its root, `client`,
  *   `modelShortName` and `shared/` entry points, never `server/`), the modules of `effect` it
  *   lists (`CLIENT_EFFECT_MODULES`) and the other client-side file: no `node:` builtin, no SDK,

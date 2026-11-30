@@ -14,7 +14,6 @@ catalog:
   '@effect/vitest': 4.1.6
   '@noble/curves': 1.9.1
   '@noble/hashes': 1.8.0
-  '@pierre/diffs': 1.7.0-beta.4
   '@types/node': 24.12.4
   effect: 4.1.6
   mdast-util-directive: 3.1.0
@@ -75,10 +74,6 @@ overrides:
   '@opencode/schema>effect': 4.1.6
   # t3's markdown pipeline parses math with its fork of the tokenizer.
   remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0
-  # @consola/agent-ui's copied chat, as t3 resolves it: Tiptap's menus stay on the
-  # core and pm version the chat names (t3's lockfile has them at 3.31.3).
-  '@tiptap/react>@tiptap/extension-bubble-menu': 3.31.3
-  '@tiptap/react>@tiptap/extension-floating-menu': 3.31.3
   # The Claude Agent SDK is always given the person's own Claude executable, so
   # its bundled binaries are never used (as in t3).
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64': '-'
@@ -99,7 +94,7 @@ peerDependencyRules:
   allowedVersions:
     vitest@5>vite: '*'
     '@vitest/mocker@5>vite': '*'
-    # @consola/agent-ui builds with React's Vite plugin on the same Vite+ build.
+    # @consola/conversation-ui tests with React's Vite plugin on the same Vite+ build.
     '@vitejs/plugin-react@6>vite': '*'
     # Vite+ 1.8 installs Vitest 5's browser providers and UI, and pnpm links them as
     # optional peers of Consola's own Vitest 4, which loads them only in browser mode
@@ -122,14 +117,11 @@ patchedDependencies:
   '@effect/platform-node-shared@4.1.6': patches/@effect__platform-node-shared@4.1.6.patch
   '@effect/vitest@4.1.6': patches/@effect__vitest@4.1.6.patch
   '@generaltranslation/format@0.1.9': patches/@generaltranslation__format@0.1.9.patch
-  '@legendapp/list@3.9.0': patches/@legendapp__list@3.9.0.patch
   '@vitest/browser@5.1.1': patches/@vitest__browser@5.1.1.patch
-  '@zip.js/zip.js@2.25.0': patches/@zip.js__zip.js@2.25.0.patch
   effect@4.1.6: patches/effect@4.1.6.patch
   gt-i18n@1.0.40: patches/gt-i18n@1.0.40.patch
   '@ff-labs/fff-node@0.11.0': patches/@ff-labs__fff-node@0.11.0.patch
   '@muse-code/sdk@1.4.6': patches/@muse-code__sdk@1.4.6.patch
-  '@pierre/diffs@1.7.0-beta.4': patches/@pierre__diffs@1.7.0-beta.4.patch
   mdast-util-math@3.0.0: patches/mdast-util-math@3.0.0.patch
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
   micromark-extension-gfm-table@2.1.1: patches/micromark-extension-gfm-table@2.1.1.patch

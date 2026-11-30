@@ -56,8 +56,8 @@ const AGENT_CODE: readonly RegExp[] = [
   /@t3tools[/+]/,
   /@anthropic-ai[/+]claude-agent-sdk/,
   /@cursor[/+]sdk/,
-  /\/packages\/(?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
-  /@consola[/+](?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
+  /\/packages\/(?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
+  /@consola[/+](?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
 ];
 
 type Exited = { readonly code: number | null; readonly signal: NodeJS.Signals | null };

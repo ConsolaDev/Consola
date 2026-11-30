@@ -20,9 +20,6 @@
       "!apps/website/src/styles.css",
       // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
       "!vendor",
-      // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
-      "!packages/agent-ui/src/t3",
-      "!packages/agent-ui/src/gt.config.json",
       // Forked out of t3code's copy; under Biome from 42.52 (Linear CON-220), with the other forks.
       "!packages/acp-protocol",
       "!packages/codex-protocol",
