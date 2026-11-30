@@ -163,9 +163,9 @@ describe('turnEndedOn', () => {
     expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: '/a', working: false })).toBe(
       true,
     );
-    expect(turnEndedOn({ rootPath: '/a', working: false }, { rootPath: '/a', working: false })).toBe(
-      false,
-    );
+    expect(
+      turnEndedOn({ rootPath: '/a', working: false }, { rootPath: '/a', working: false }),
+    ).toBe(false);
     expect(turnEndedOn({ rootPath: '/a', working: true }, { rootPath: '/a', working: true })).toBe(
       false,
     );

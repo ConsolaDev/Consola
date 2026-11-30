@@ -1,7 +1,12 @@
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { describe, expect, it } from 'vitest';
-import { conversationFacts, readConversation, sameFacts, WAKE_GRACE_MS } from './conversationFollower';
+import {
+  conversationFacts,
+  readConversation,
+  sameFacts,
+  WAKE_GRACE_MS,
+} from './conversationFollower';
 
 /**
  * The facts main reads of a thread (42.38, CON-206), from projections cut down to the fields the
@@ -167,12 +172,12 @@ describe('conversationFacts', () => {
     // A subagent the run waited for, within the turn, owes nothing either.
     const awaited = projection({
       runs: [run('run-1', 1, 'completed')],
-      items: [subagent(ended - 1_000)],
+      items: [subagent(ended - 1000)],
     });
-    expect(readConversation(awaited, ended + 1_000)).toEqual(
+    expect(readConversation(awaited, ended + 1000)).toEqual(
       expect.objectContaining({ readAgainAt: null }),
     );
-    expect(conversationFacts(awaited, ended + 1_000).status).toBe('ready');
+    expect(conversationFacts(awaited, ended + 1000).status).toBe('ready');
   });
 
   it('waits on nobody for a request answered, or one the provider can no longer take', () => {

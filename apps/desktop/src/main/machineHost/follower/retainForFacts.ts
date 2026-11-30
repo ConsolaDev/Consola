@@ -35,7 +35,7 @@ import * as DateTime from 'effect/DateTime';
 
 type Projection = OrchestrationV2ThreadProjection;
 type Run = Projection['runs'][number];
-type Item = Projection['turnItems'][number] | Projection['visibleTurnItems'][number]['item'];
+type Item = Projection['visibleTurnItems'][number]['item'];
 type Message = Projection['messages'][number];
 type Request = Projection['runtimeRequests'][number];
 
@@ -84,7 +84,7 @@ export function waitsForAnswer(item: Item): boolean {
 const liveItem = (item: Item) => isOrchestrationV2WorkActive(item.status) || waitsForAnswer(item);
 
 /** The one of `entries` that `at` puts last, or undefined. */
-function latestBy<A>(entries: ReadonlyArray<A>, at: (entry: A) => number | null): A | undefined {
+function latestBy<A>(entries: readonly A[], at: (entry: A) => number | null): A | undefined {
   let latest: A | undefined;
   let latestAt = Number.NEGATIVE_INFINITY;
   for (const entry of entries) {
@@ -120,7 +120,8 @@ export function retainForFacts(projection: Projection): Projection {
   }
 
   const keepItem = (item: Item) =>
-    liveItem(item) || (item.runId !== null && runs.has(item.runId) && RUN_ITEM_TYPES.has(item.type));
+    liveItem(item) ||
+    (item.runId !== null && runs.has(item.runId) && RUN_ITEM_TYPES.has(item.type));
   const turnItems = projection.turnItems.filter(keepItem);
   const visibleTurnItems = projection.visibleTurnItems.filter((row) => keepItem(row.item));
 
@@ -150,7 +151,8 @@ export function retainForFacts(projection: Projection): Projection {
     turnItems,
     visibleTurnItems,
     runtimeRequests: projection.runtimeRequests.filter(
-      (request) => request.status === 'pending' || asked.has(request.id) || request === lastAnswered,
+      (request) =>
+        request.status === 'pending' || asked.has(request.id) || request === lastAnswered,
     ),
     messages: projection.messages.filter(
       (message) => message.id === first?.userMessageId || message === lastPersonMessage,

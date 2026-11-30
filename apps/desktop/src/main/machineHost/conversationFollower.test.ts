@@ -485,7 +485,9 @@ async function openConversation(
   // Every state of the thread the window saw, to read as main's follower reads it.
   const seen: OrchestrationV2ThreadProjection[] = [];
   client.runFork(
-    thread.projections.pipe(Stream.runForEach((projection) => Effect.sync(() => seen.push(projection)))),
+    thread.projections.pipe(
+      Stream.runForEach((projection) => Effect.sync(() => seen.push(projection))),
+    ),
   );
   const live = await client.runPromise(thread.live);
   const instanceId = live.thread.modelSelection.instanceId;
@@ -698,7 +700,9 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       const runs = await waitForAsync(
         'the wake turn to end',
         async () =>
-          ((await conversation.projection())?.runs ?? []).map((run) => `${run.ordinal}:${run.status}`),
+          ((await conversation.projection())?.runs ?? []).map(
+            (run) => `${run.ordinal}:${run.status}`,
+          ),
         (now) => now.length >= 2 && now.every((run) => /:(completed|failed)$/.test(run)),
       );
       expect(runs[0]).toBe('1:completed');
@@ -712,7 +716,8 @@ describe('main follows a conversation on the machine host (replayed)', () => {
           root?.status === 'completed' &&
           !projection.runs.some((run) => run.ordinal > 1) &&
           projection.turnItems.some(
-            (item) => item.type === 'subagent' && item.runId === root.id && item.status === 'running',
+            (item) =>
+              item.type === 'subagent' && item.runId === root.id && item.status === 'running',
           )
         );
       });

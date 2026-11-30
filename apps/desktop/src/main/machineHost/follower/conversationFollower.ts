@@ -195,15 +195,15 @@ export function readConversation(
     facts: {
       status:
         askedAt !== null
-        ? 'needs-attention'
-        : // A run that ended while the agent's background subagent (or work it awaits) runs on
-          // is a paused turn, as a hook's `Stop` listing it is: the agent takes a turn on each
-          // result, so the conversation reads working until that turn has run.
-          projection.runs.some((run) => ACTIVE_RUN.has(run.status)) ||
-            backgroundWorkHoldsTurn(projection) ||
-            owesWake
-          ? 'working'
-          : 'ready',
+          ? 'needs-attention'
+          : // A run that ended while the agent's background subagent (or work it awaits) runs on
+            // is a paused turn, as a hook's `Stop` listing it is: the agent takes a turn on each
+            // result, so the conversation reads working until that turn has run.
+            projection.runs.some((run) => ACTIVE_RUN.has(run.status)) ||
+              backgroundWorkHoldsTurn(projection) ||
+              owesWake
+            ? 'working'
+            : 'ready',
       askedAt,
       limitStop: limited === null ? null : stopOf(limited),
       failure: limited === null && latest?.status === 'failed' ? stopOf(latest) : null,

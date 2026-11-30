@@ -132,7 +132,11 @@ describe('ConversationAttention', () => {
   it('ends a snooze on a failed turn, once per run', () => {
     attention.facts('c', facts({ status: 'working' }), 0);
     attention.facts('c', facts({ failure: { runId: 'run-1', at: 3000 } }), 0);
-    attention.facts('c', facts({ failure: { runId: 'run-1', at: 3000 }, lastPersonActAt: null }), 0);
+    attention.facts(
+      'c',
+      facts({ failure: { runId: 'run-1', at: 3000 }, lastPersonActAt: null }),
+      0,
+    );
     expect(calls.filter((call) => call.startsWith('failed'))).toEqual(['failed c 3000']);
   });
 

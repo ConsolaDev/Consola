@@ -59,7 +59,7 @@ function longThread(turns: number): Array<{ type: string; payload: unknown; ms: 
   const events: Array<{ type: string; payload: unknown; ms: number }> = [];
   let ms = 0;
   const emit = (type: string, payload: unknown) => {
-    ms += 1_000;
+    ms += 1000;
     events.push({ type, payload, ms });
   };
   const run = (n: number, status: string, completed = false) => ({
@@ -73,7 +73,7 @@ function longThread(turns: number): Array<{ type: string; payload: unknown; ms: 
     status,
     requestedAt: at(ms),
     startedAt: at(ms),
-    completedAt: completed ? at(ms + 1_000) : null,
+    completedAt: completed ? at(ms + 1000) : null,
   });
   const item = (n: number, id: string, type: string, status: string, extra = {}) => ({
     id: `${id}`,
@@ -84,8 +84,8 @@ function longThread(turns: number): Array<{ type: string; payload: unknown; ms: 
     type,
     status,
     startedAt: at(ms),
-    completedAt: status === 'running' || status === 'pending' ? null : at(ms + 1_000),
-    updatedAt: at(ms + 1_000),
+    completedAt: status === 'running' || status === 'pending' ? null : at(ms + 1000),
+    updatedAt: at(ms + 1000),
     ...extra,
   });
   const request = (id: string, status: string) => ({
@@ -97,7 +97,7 @@ function longThread(turns: number): Array<{ type: string; payload: unknown; ms: 
     status,
     responseCapability: { type: 'live', providerSessionId: 'provider-session-1' },
     createdAt: at(ms),
-    resolvedAt: status === 'resolved' ? at(ms + 1_000) : null,
+    resolvedAt: status === 'resolved' ? at(ms + 1000) : null,
   });
 
   emit('provider-session.attached', {
@@ -116,8 +116,8 @@ function longThread(turns: number): Array<{ type: string; payload: unknown; ms: 
       createdBy: 'user',
       creationSource: 'web',
       attachments: [],
-      createdAt: at(ms + 1_000),
-      updatedAt: at(ms + 1_000),
+      createdAt: at(ms + 1000),
+      updatedAt: at(ms + 1000),
     });
     emit('run.updated', run(n, 'running'));
     for (let tool = 1; tool <= 12; tool += 1) {
@@ -226,7 +226,7 @@ describe('retainForFacts', () => {
     expect(end.firstMessage).toBe('Turn 1 for the catalog');
     expect(end.lastPersonActAt).not.toBeNull();
     // Whole, the thread holds thousands of rows; what the follower keeps stays a few dozen.
-    expect(rowsOf(whole.stream.projection ?? EMPTY)).toBeGreaterThan(2_500);
+    expect(rowsOf(whole.stream.projection ?? EMPTY)).toBeGreaterThan(2500);
     expect(largestKept).toBeLessThan(40);
   });
 
@@ -247,7 +247,7 @@ describe('retainForFacts', () => {
         status: n === 2 ? 'running' : 'completed',
         userMessageId: `message-${n}`,
         startedAt: at(n),
-        completedAt: n === 2 ? null : at(n * 1_000),
+        completedAt: n === 2 ? null : at(n * 1000),
       })),
       runtimeRequests: [
         {

@@ -336,7 +336,7 @@ describe('Snoozer waking early', () => {
     snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });
     // Main follows the conversation again after a restart: the thread still asks the question
     // the person snoozed at.
-    snoozer.raisedHand('inst-x', T0 - 1_000);
+    snoozer.raisedHand('inst-x', T0 - 1000);
     expect(attention('x')).toBe('snoozed');
     snoozer.raisedHand('inst-x', T0 + 1);
     expect(ledger.get('x')?.wakeCause).toBe('question');

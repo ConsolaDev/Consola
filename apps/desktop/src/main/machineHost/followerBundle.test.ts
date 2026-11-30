@@ -22,10 +22,14 @@ afterAll(() => rmSync(out, { recursive: true, force: true }));
 describe("main's conversation follower bundle", () => {
   it('builds, loads with require, and starts and stops a follower', () => {
     const file = path.join(out, FOLLOWER_BUNDLE);
-    execFileSync(process.execPath, [path.join(APP, 'scripts', 'bundle-follower.mjs'), '--out', file], {
-      cwd: APP,
-      stdio: 'pipe',
-    });
+    execFileSync(
+      process.execPath,
+      [path.join(APP, 'scripts', 'bundle-follower.mjs'), '--out', file],
+      {
+        cwd: APP,
+        stdio: 'pipe',
+      },
+    );
     const followerModule = loadFollowerModule(file, createRequire(__filename));
     expect(followerModule).not.toBeNull();
 

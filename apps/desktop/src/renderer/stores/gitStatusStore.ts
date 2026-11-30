@@ -163,7 +163,9 @@ export interface TurnWatch {
  * session (the view is not keyed by session) would otherwise read it twice.
  */
 export function turnEndedOn(before: TurnWatch, now: TurnWatch): boolean {
-  return before.working && !now.working && now.rootPath !== null && before.rootPath === now.rootPath;
+  return (
+    before.working && !now.working && now.rootPath !== null && before.rootPath === now.rootPath
+  );
 }
 
 /**
