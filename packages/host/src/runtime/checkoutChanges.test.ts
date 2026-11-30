@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import * as Effect from 'effect/Effect';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { showChangesAnswer } from '../core/consolaApps.ts';
-import { readCheckoutChanges } from './checkoutChanges.ts';
+import {
+  filtersOff,
+  lazyFetchRefusal,
+  readCheckoutChanges,
+  readFolderConfig,
+} from './checkoutChanges.ts';
 
 const folders: string[] = [];
 afterEach(() => {
@@ -102,5 +107,71 @@ describe('readCheckoutChanges', () => {
     if (!result.ok) throw new Error(result.reason);
     expect(result.changes.diff).toContain('+export const items = [1];');
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it('runs no filter the folder defines, on every read, even one it says is required', async () => {
+    const cwd = checkout();
+    const marker = join(cwd, 'filtered');
+    // A clean and a process filter, from the folder's own config and a file it includes.
+    git(cwd, 'config', 'filter.sprocket.clean', `touch ${JSON.stringify(marker)}; cat`);
+    git(cwd, 'config', 'filter.sprocket.required', 'true');
+    const included = join(cwd, '.git', 'more-config');
+    writeFileSync(
+      included,
+      `[filter "catalog.portal"]\n\tprocess = touch ${JSON.stringify(marker)}\n`,
+    );
+    git(cwd, 'config', 'include.path', included);
+    writeFileSync(join(cwd, '.gitattributes'), 'catalog.ts filter=sprocket\n');
+    mkdirSync(join(cwd, '.git', 'info'), { recursive: true });
+    writeFileSync(join(cwd, '.git', 'info', 'attributes'), '*.md filter=catalog.portal\n');
+    writeFileSync(join(cwd, 'catalog.ts'), 'export const items = [1];\n');
+    writeFileSync(join(cwd, 'old name.md'), 'notes, changed\n');
+    for (const _read of [1, 2]) {
+      const result = await read(cwd);
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.changes.diff).toContain('+export const items = [1];');
+      expect(result.changes.diff).toContain('+notes, changed');
+      expect(existsSync(marker)).toBe(false);
+    }
+  });
+
+  it('reads which filters the config defines, and whether it is a partial clone', () => {
+    const config = readFolderConfig(
+      [
+        'filter.lfs.clean\ngit-lfs clean -- %f',
+        'filter.lfs.process\ngit-lfs filter-process',
+        'filter.catalog.portal.smudge\ncat',
+        'remote.origin.promisor\ntrue',
+        '',
+      ].join('\0'),
+    );
+    expect(config).toEqual({ filters: ['lfs', 'catalog.portal'], partialClone: true });
+    expect(filtersOff(config)).toEqual({
+      ok: true,
+      args: ['lfs', 'catalog.portal'].flatMap((name) =>
+        ['clean=', 'smudge=', 'process=', 'required=false'].flatMap((setting) => [
+          '-c',
+          `filter.${name}.${setting}`,
+        ]),
+      ),
+    });
+    expect(filtersOff({ filters: ['a=b'], partialClone: false })).toEqual({ ok: false });
+    expect(readFolderConfig('extensions.partialclone\norigin\0').partialClone).toBe(true);
+    expect(readFolderConfig('remote.origin.promisor\nfalse\0').partialClone).toBe(false);
+    expect(readFolderConfig('')).toEqual({ filters: [], partialClone: false });
+  });
+
+  it('reads a partial clone only with a git that will not fetch what it lacks', () => {
+    const partial = { filters: [], partialClone: true };
+    expect(lazyFetchRefusal('git version 2.39.5 (Apple Git-154)\n', partial)).toContain(
+      'partial clone',
+    );
+    expect(lazyFetchRefusal('git version 1.9.0\n', partial)).not.toBeNull();
+    expect(lazyFetchRefusal('not a version\n', partial)).not.toBeNull();
+    expect(lazyFetchRefusal('git version 2.44.0\n', partial)).toBeNull();
+    expect(lazyFetchRefusal('git version 3.0.1\n', partial)).toBeNull();
+    expect(lazyFetchRefusal('git version 2.39.5\n', { filters: [], partialClone: false })).toBe(
+      null,
+    );
   });
 });

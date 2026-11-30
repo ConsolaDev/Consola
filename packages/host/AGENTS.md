@@ -1660,9 +1660,14 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   - `consola_show_changes`: the uncommitted changes of the session's checkout (its folder: the
     session host's `--cwd`, the machine host's open session's `cwd`), staged and unstaged, against
     `HEAD` (the empty tree before a first commit), with the untracked files git does not ignore
-    (`runtime/checkoutChanges.ts`). Git runs in that folder with nothing the folder names run for
-    it: no external diff, text conversion or filesystem monitor, no optional locks, no lazy fetch,
-    no prompt, a timeout; a clean filter a `.gitattributes` names still runs, as for `git status`.
+    (`runtime/checkoutChanges.ts`). Git runs in that folder with no command the folder's git
+    config names run for it: no external diff, text conversion or filesystem monitor, no
+    optional locks, no prompt, a timeout, and no filter: every `filter.<name>` the config defines
+    (the only place a clean, smudge or process command comes from; a `.gitattributes` only names
+    one) is emptied for the read with `-c`, so a changed file is diffed as it is on disk (a Git LFS
+    file as its content). No lazy fetch: `GIT_NO_LAZY_FETCH=1`, which git 2.44 and later honour;
+    with an older git (Apple's `/usr/bin/git` is 2.39) a partial clone is not read at all, since
+    fetching what it lacks would run its `core.sshCommand` or credential helper.
     The model reads a line of counts, the untracked files and the diff, cut at a line past
     `CHANGES_DIFF_MAX_BYTES` (256 KiB) and so said; the app reads the same as structure.
   - `consola_write_artifact`: a document the agent writes for the person (a handover by default,
@@ -1709,8 +1714,10 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
 - **Tests**: `core/consolaApps.test.ts` (the listings, the documents, the answers),
   `adapters/mcpHttp.test.ts` (the endpoint: refusals before the body, `Origin` and `Host`, the
   cap on requests in flight, the resources, the answers), `runtime/checkoutChanges.test.ts` (a real checkout: staged, unstaged,
-  renamed, untracked and ignored files, no commit, no checkout, and a folder whose git config names
-  a filesystem monitor, an external diff and a text conversion, none of which runs),
+  renamed, untracked and ignored files, no commit, no checkout, a folder whose git config names
+  a filesystem monitor, an external diff and a text conversion, and one whose config and an
+  included file define a required clean filter and a process filter, none of which runs; which
+  filters a config defines, and a partial clone refused with a git older than 2.44),
   `machine/adapters/mcpListener.test.ts` (the loopback port: a credential as t3 asks for one, the
   changes of its session's checkout, refusals, every other path `404`, a revoked token),
   `session/adapters/mcpRoute.test.ts` (the session host's route) and
