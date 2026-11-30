@@ -2,8 +2,9 @@
  * t3's `client-runtime` `rpc/client.test.ts`, for the fork's requests and subscriptions over the
  * supervisor's current session. Its methods are the conversation's (`subscribeThread`,
  * `searchThreadStream`) and the host's config (`subscribeServerConfig`), in place of t3's terminal
- * metadata and server lifecycle streams. Left behind with what they test: finite streaming commands (`runStream`) and the VCS
- * branch helpers. The last cases are the fork's own, for what t3's file does not check.
+ * metadata and server lifecycle streams. Left behind with what they test: finite streaming
+ * commands (`runStream`) and the VCS branch helpers. The last cases are the fork's own, for what
+ * t3's file does not check.
  */
 import {
   AuthOrchestrationReadScope,

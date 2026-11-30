@@ -118,9 +118,10 @@ are the only changes. Its service keys and span names start with `@consola/codex
 
 `pnpm --filter @consola/codex-protocol typecheck` (effect-tsgo, a root devDependency, with
 t3's Effect rules in the root's `tsconfig.base.json`, which `tsconfig.json` extends) and
-`… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck` and CI's `package` job. Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this
-package like Consola's own code, but for `src/_generated`, which keeps its generator's
-formatting (`vp fmt`) so that `generate:check` can compare it byte for byte.
+`… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck` and CI's `package` job.
+Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this package like Consola's own
+code, but for `src/_generated`, which keeps its generator's formatting (`vp fmt`) so that
+`generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3, in
 `@consola/conversation-ui` and in `@consola/acp-protocol`, whose README says why: a package that

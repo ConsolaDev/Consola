@@ -285,8 +285,8 @@ describe('the package is the shared ACP adapter, over harness-core, the wire and
     ['server/clientPolicy.ts', 'node:fs', true],
     ['server/clientPolicy.ts', 'fs', false],
     ['server/mcpOverAcpBridge.ts', './mcpResponsePayloads.ts', true],
-    // Never t3's packages, the lifted server, a harness, another workspace package, a path inside an
-    // allowed one, a package only tests use, or an SDK.
+    // Never t3's packages, the lifted server, a harness, another workspace package, a path inside
+    // an allowed one, a package only tests use, or an SDK.
     ['server/adapter.ts', '@t3tools/contracts', false],
     ['server/mcpOverAcpBridge.ts', '@t3tools/shared/mcpResponsePayloads', false],
     ['server/adapter.ts', '@t3tools/provider-acp-registry/server', false],

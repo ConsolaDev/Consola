@@ -114,7 +114,8 @@ app, the session gateway, the runner on local sandboxes and
 forked out of t3code (`packages/acp-protocol`, `@consola/acp-protocol`, and
 `packages/codex-protocol`, `@consola/codex-protocol`, both MIT). Every package
 named "forked out of t3" began as t3code's code ("The packages forked out of
-t3code", below). Turborepo orchestrates builds, tests, and typechecking. Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
+t3code", below). Turborepo orchestrates builds, tests, and typechecking.
+Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
 `apps/desktop`. Use `pnpm --filter consola exec <tool>` for app-specific
 tools.
 
@@ -146,9 +147,10 @@ packages the change affects (`turbo ls --affected`: the changed packages and
 every package that depends on them), and each job runs for those alone, so
 a change to one cloud app never starts the desktop's macOS jobs. A new
 workspace package gets its own job without the workflow naming it. A
-package's job runs its typecheck, tests and build, and its `generate:check` when it has one (the protocol clients,
-whose code is checked against the release it is generated from, over the
-network, with the run's token), and first installs Chromium when its package
+package's job runs its typecheck, tests and build, and its `generate:check`
+when it has one (the protocol clients, whose code is checked against the
+release it is generated from, over the network, with the run's token), and
+first installs Chromium when its package
 has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
 and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
@@ -677,14 +679,17 @@ modules it loads keep true. Read each one's `AGENTS.md` before changing it.
 forks, the host, the runner, conversation-ui and cloud-session-e2e) extends
 the root's `tsconfig.base.json`: t3's compiler options and its Effect
 language-service rules, whose `overrides` match paths from the root, so they
-reach every package's tests and test kits. Two programs declare `plugins` of
-their own, which replace the root's whole: harness-testing's
-(`tsconfig.effect.json`, the same rules, with its whole `src/` a test kit) and
-conversation-ui's browser program (its own settings, for a page). `@effect/tsgo`, which gives the `effect-tsgo` bin, is a root
-devDependency, and the versions of `effect`, `@effect/platform-node`,
-`@types/node`, `vite-plus` and the rest are the `catalog:` entries in
-`pnpm-workspace.yaml`, at t3's values when it was forked. Every Effect service
-key starts with its package's name (effect-tsgo's `deterministicKeys`).
+reach every package's tests and test kits (harness-testing's whole `src/` is
+one). Only conversation-ui's browser program declares `plugins` of its own,
+which replace the root's whole (its own settings, for a page). `@effect/tsgo`,
+which gives the `effect-tsgo` bin, is a root devDependency. The versions of
+`effect`, `@effect/platform-node`, `@types/node`, `vite-plus` and the rest are
+the `catalog:` entries in `pnpm-workspace.yaml`, at t3's values when the
+packages were forked, which every fork but the orchestration names (the
+orchestration pins its own), and the host, the runner, conversation-ui and
+cloud-session-e2e too; `pnpm-workspace.yaml` names each entry's users. Every
+Effect service key starts with its package's name (effect-tsgo's
+`deterministicKeys`).
 
 **Their names are Consola's** since 42.51 (CON-219): identifiers and constants
 (`CONSOLA_MCP_TOOLS`, `HOST_VERSION`, …), file names, the variables the forks
@@ -2417,9 +2422,10 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
   (`@consola/conversation-client`'s `gateway.test.ts` runs
   `apps/session-gateway`): tests are not part of what the package hands out.
 - **t3's code stays MIT.** A package forked out of t3code keeps t3's licence:
-  `"license": "MIT"` and t3's notice, verbatim, in its `LICENSE`. Consola
-  edits it as its own code, and its new files are MIT too ("The packages
-  forked out of t3code", above).
+  `"license": "MIT"` and t3's notice, verbatim, in its `LICENSE`, which
+  `.github/scripts/check-licenses.test.mjs` holds to t3's text for every fork
+  `oxlint.config.mts` lists (`FORKS`). Consola edits it as its own code, and
+  its new files are MIT too ("The packages forked out of t3code", above).
 - **A server people use over the network offers its source** (AGPL §13). The
   cloud web app links to the source of the commit it is running.
 - **Dependencies must be AGPL-compatible**: MIT, ISC, BSD, Apache-2.0,
