@@ -23,6 +23,7 @@ import type {
   SessionConversationView,
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
+import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
@@ -53,6 +54,10 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * does not fire too. A change of the access mode goes to the machine host at once
  * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
  * keeps it as the person's choice, which every new conversation opens in (`Preferences`).
+ *
+ * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
+ * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
+ * side panel's Side chats tab forward on it; the keyboard stays in this composer.
  */
 export default function ConversationPane({
   session,
@@ -104,6 +109,34 @@ function ConversationView({
   // The person's pick goes with the next message while the thread's provider still offers it;
   // with none, the thread's model stays.
   const modelSelection = picked === null ? undefined : conversation.modelSelection(picked);
+  // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
+  // model, shown in the side panel's Side chats tab once started (the keyboard stays here).
+  const sideChatsOffered = view.sideChatsOffered;
+  const threadMode = view.runtimeMode;
+  const sideChat = useMemo<ComposerMenusSource['sideChat']>(
+    () => ({
+      disabledReason:
+        sideChatsOffered === null
+          ? 'Side chats are not ready yet. Try again in a moment.'
+          : sideChatsOffered
+            ? null
+            : 'This conversation’s host does not offer side chats.',
+      start: async (message) => {
+        const started = await conversation.startSideChat({
+          message,
+          runtimeMode: threadMode ?? 'approval-required',
+          modelSelection,
+        });
+        if (started.started) useSidePanelStore.getState().openKind('side-chats');
+        return started.started ? { started: true } : started;
+      },
+    }),
+    [conversation, sideChatsOffered, threadMode, modelSelection],
+  );
+  const composerMenus = useMemo(
+    () => (menus === undefined ? undefined : { ...menus, sideChat }),
+    [menus, sideChat],
+  );
 
   if (access.kind === 'question') {
     return (
@@ -169,7 +202,7 @@ function ConversationView({
             onDraftChange={changeDraft}
             allowAttachments
             autoFocus
-            menus={state.phase === 'live' ? menus : undefined}
+            menus={state.phase === 'live' ? composerMenus : undefined}
             controls={
               state.phase === 'live' ? (
                 <ModelControls

@@ -1132,6 +1132,22 @@ socket is running any binary as the person, so:
   naming its tools, in every harness. `consola-apps.spec.ts` draws both in the
   real app over the host's replay, with markup in what the tools returned
   shown as text and nothing run.
+- **Side chats** (CON-262): `/side` or `/btw` and a question in a
+  conversation's composer forks its thread on the host into a side chat
+  (`SessionConversation.startSideChat`, `conversation-client`'s
+  `startSideChat`: in the thread's access mode, on the next message's model,
+  on the session's instance and folder, so the folder answer holds), and
+  brings the side panel's Side chats tab forward on it (`openKind`), the
+  keyboard left in the composer. The tab
+  (`components/Conversation/SideChatsPane.tsx`, loaded with the pane) is one
+  kind for every side chat (a kind appears once): `conversation-ui`'s
+  `SideChatView`, a tab per side chat as t3's right panel had, and the chosen
+  one's timeline and composer, followed over the conversation's own port
+  (`SessionConversation.sideChat`), which the window holds, so a side chat
+  runs on behind the tab. The host lists them from its record, so they come
+  back after a restart; only a conversation has the kind (a terminal session
+  says why). An MCP app in a side chat draws as its tool's row: main serves an
+  app's document for the session's own thread alone.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1175,7 +1191,14 @@ socket is running any binary as the person, so:
   a turn that failed on a usage limit, or on anything else; the first
   message; the title the host generated (the one that sets `titleRenamed`
   false); and when the person last acted (a message sent from a composer, a
-  request answered). `attention/ConversationAttention` hands them on: a
+  request answered). The session's side chats (CON-262, `/side` and `/btw`)
+  are followed the same way, each for as long as the host lists it
+  (`followSideChats`), and fold into the session's facts (`withSideChats`): a
+  question in one makes the session `needs-attention` (since the newest one
+  asked), a turn in one makes it `working`, and the person's act in one is
+  theirs; a usage-limit stop, a failure, the first message, the title and
+  whether it ran stay the session thread's own, since a side chat neither
+  names nor stops the session. `attention/ConversationAttention` hands them on: a
   status change to the receivers a terminal's steady status has
   (`TurnActivity`, `SessionSource`, `UsageLimitService`), unheld, since a
   thread is exact; a usage-limit stop once per run, and a failure, but none
@@ -1402,7 +1425,7 @@ Beside each session's conversation sits its side panel: one group of tabs,
 or two, stacked or side by side. It is not the Automations overlay's own
 side panel (`components/Automations/SidePanel.tsx`,
 `.automations-side-panel`). Each tab is a kind (Changes, Files, Terminal,
-Browser, Pull request) or the "+" list's placeholder (`NEW_TAB`). It is
+Browser, Pull request, Side chats) or the "+" list's placeholder (`NEW_TAB`). It is
 view state, kept in the renderer, never on a `Workspace` or `Session`
 record.
 
