@@ -5,6 +5,7 @@ import { MessageChannel } from 'node:worker_threads';
 import type { MessagePort } from 'node:worker_threads';
 import { BrowserWindow, MessageChannelMain, app, protocol } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { ConversationRuntimeMode } from '../../shared/preferences';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
 import { CONVERSATION_REQUEST_ID, MCP_APP_DOCUMENT_SCHEME } from '../../shared/machineConversation';
@@ -52,6 +53,8 @@ export interface ConversationRecordsAccess {
   prepareFolder(workspace: Workspace, session: Session): Promise<void>;
   /** Whether a session's terminal is running now: a terminal session never opens on the host. */
   terminalRunning(instanceId: string): boolean;
+  /** The access mode a new conversation opens in: the person's last choice (`Preferences`). */
+  runtimeMode(): ConversationRuntimeMode;
 }
 
 export interface Conversations {
@@ -173,6 +176,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     realpath: (folder) => fs.promises.realpath(folder),
     prepareFolder: records.prepareFolder,
     terminalRunning: records.terminalRunning,
+    runtimeMode: records.runtimeMode,
     channel: () => {
       const { port1, port2 } = new MessageChannelMain();
       return { local: relayPortOf(port1), remote: port2 };

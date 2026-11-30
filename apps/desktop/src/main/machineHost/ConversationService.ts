@@ -1,4 +1,5 @@
 import type { FolderQuestion } from '@consola/runner-protocol';
+import type { ConversationRuntimeMode } from '../../shared/preferences';
 import { launchFieldsFor } from '../../shared/harness';
 import type { Harness } from '../../shared/harness';
 import type {
@@ -27,7 +28,8 @@ import type { Relay, RelayPort } from './relay';
  * login. So the window names a session and nothing else. Main finds the session in its own
  * records, checks the window holds that session's workspace, and builds the open itself: the
  * harness record the session runs on (`machineHarnessRecord`), the folder it launches in
- * (`sessionFolder`), its model, and the person's answer for that folder (`FolderAnswerStore`).
+ * (`sessionFolder`), its model, the person's answer for that folder (`FolderAnswerStore`) and
+ * the access mode a new thread opens in, the person's last choice (`Preferences`).
  * Only then does it open the host's socket for that one session and hand the window a port to it
  * (`relay.ts`), so the port reaches no other session.
  *
@@ -155,6 +157,11 @@ export interface ConversationServiceDeps {
     set(realPath: string, answer: ConversationFolderAnswer): void;
   };
   realpath(folder: string): Promise<string>;
+  /**
+   * The access mode a new thread opens in: the person's last choice in a conversation's switcher
+   * (`Preferences.conversationRuntimeMode`). Left out, the host opens it in `approval-required`.
+   */
+  runtimeMode?(): ConversationRuntimeMode;
   /** Whether the session's terminal (by its `instanceId`) is running now (`TerminalManager`). */
   terminalRunning?(instanceId: string): boolean;
   /** Makes the session's folder exist: a worktree a cleanup rule removed is rebuilt. Throws in words. */
@@ -261,6 +268,8 @@ export class ConversationService {
       harness: machineHarnessRecord(harness),
       ...(session.model ? { model: session.model } : {}),
       ...(answer ? { folderAnswer: answer } : {}),
+      // Only main names it: the host takes the mode a thread opens in from main's open alone.
+      ...(this.deps.runtimeMode ? { runtimeMode: this.deps.runtimeMode() } : {}),
     };
     let opened: MachineOpenAnswer;
     try {

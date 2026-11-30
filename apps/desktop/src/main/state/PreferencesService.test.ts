@@ -32,6 +32,7 @@ describe('PreferencesService', () => {
       snoozePresets: DEFAULT_SNOOZE_PRESETS,
       snoozeAtUsageLimit: false,
       terminalLinks: 'local',
+      conversationRuntimeMode: 'approval-required',
     });
   });
 
@@ -74,6 +75,7 @@ describe('PreferencesService', () => {
       snoozePresets: [{ kind: 'after', minutes: 30 }],
       snoozeAtUsageLimit: false,
       terminalLinks: 'local',
+      conversationRuntimeMode: 'approval-required',
     });
   });
 
@@ -146,6 +148,24 @@ describe('PreferencesService', () => {
     const next = build();
     next.load();
     expect(next.get().terminalLinks).toBe('never');
+  });
+
+  it("keeps the person's last access mode for new conversations, persists it, and ignores one that is no mode", () => {
+    const service = build();
+    service.load();
+    expect(service.get().conversationRuntimeMode).toBe('approval-required');
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setConversationRuntimeMode('auto-accept-edits');
+    service.setConversationRuntimeMode('bypassPermissions');
+    expect(service.get().conversationRuntimeMode).toBe('auto-accept-edits');
+    expect(listener).toHaveBeenCalledTimes(1);
+    const next = build();
+    next.load();
+    expect(next.get().conversationRuntimeMode).toBe('auto-accept-edits');
+    fs.writeFileSync(file(), JSON.stringify({ conversationRuntimeMode: 'yolo' }));
+    next.load();
+    expect(next.get().conversationRuntimeMode).toBe('approval-required');
   });
 
   it('persists a changed threshold, and 0 means off', () => {

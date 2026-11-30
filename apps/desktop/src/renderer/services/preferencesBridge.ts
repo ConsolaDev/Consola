@@ -1,3 +1,4 @@
+import type { RuntimeMode } from '@consola/conversation';
 import type { TerminalLinkRule } from '../../shared/browser';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
@@ -46,6 +47,13 @@ export const preferencesBridge = {
   /** Whether a session that stops on a usage limit snoozes itself until the reset. */
   setSnoozeAtUsageLimit: async (on: boolean): Promise<void> => {
     await getAPI()?.setSnoozeAtUsageLimit(on);
+  },
+
+  /** The access mode the person last chose in a conversation's switcher: new ones open in it. */
+  setConversationRuntimeMode: async (
+    mode: Preferences['conversationRuntimeMode'],
+  ): Promise<void> => {
+    await getAPI()?.setConversationRuntimeMode(mode);
   },
 
   /** Hear a change from any window. Returns the unsubscribe. */

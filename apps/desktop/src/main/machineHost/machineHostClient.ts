@@ -1,6 +1,7 @@
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { FolderAnswer, FolderQuestion, readMachineRefusal } from '@consola/runner-protocol';
+import type { ConversationRuntimeMode } from '../../shared/preferences';
 
 /**
  * Main's calls to the machine host, over its Unix socket (`@consola/host`'s
@@ -79,6 +80,11 @@ export interface MachineOpenRequest {
   harness: MachineHarnessRecord;
   model?: string;
   folderAnswer?: FolderAnswer;
+  /**
+   * The access mode a new thread opens in: the person's last choice (`Preferences`), which the
+   * host makes one the harness offers. A thread the host already holds keeps its own.
+   */
+  runtimeMode?: ConversationRuntimeMode;
 }
 
 /** One open session, as the host answers an open and the list. */

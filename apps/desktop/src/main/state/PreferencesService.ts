@@ -1,4 +1,8 @@
-import { DEFAULT_PREFERENCES, isTerminalLinkRule } from '../../shared/preferences';
+import {
+  DEFAULT_PREFERENCES,
+  isConversationRuntimeMode,
+  isTerminalLinkRule,
+} from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import { normalizeRules } from '../../shared/worktreeCleanup';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -26,6 +30,9 @@ export function normalizePreferences(value: unknown): Preferences {
     terminalLinks: isTerminalLinkRule(row.terminalLinks)
       ? row.terminalLinks
       : DEFAULT_PREFERENCES.terminalLinks,
+    conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
+      ? row.conversationRuntimeMode
+      : DEFAULT_PREFERENCES.conversationRuntimeMode,
   };
 }
 
@@ -84,6 +91,15 @@ export class PreferencesService {
   public setTerminalLinks(rule: unknown): void {
     if (!isTerminalLinkRule(rule)) return;
     this.update({ terminalLinks: rule });
+  }
+
+  /**
+   * The access mode the person last chose in a conversation's switcher, which every new
+   * conversation opens in. Anything that is not one of the wire's modes is ignored.
+   */
+  public setConversationRuntimeMode(mode: unknown): void {
+    if (!isConversationRuntimeMode(mode)) return;
+    this.update({ conversationRuntimeMode: mode });
   }
 
   /** Apply a change from the person. Only the fields they can set. */

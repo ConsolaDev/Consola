@@ -996,6 +996,20 @@ socket is running any binary as the person, so:
   in that folder that loads its settings (`harness-<id>`), since the host
   judges an answer only as a session opens. A refusal without a question is
   final.
+- **The access mode is the person's.** A new conversation's thread opens in
+  the access mode the person last chose in a conversation's permissions
+  switcher (`Preferences.conversationRuntimeMode`, kept by main in
+  `preferences.json` and sent with every open, `approval-required` until they
+  make one); the host makes it one the harness offers (the nearest below it,
+  else `approval-required`), and a thread it already holds keeps its own. Only
+  the person's switcher changes a running thread's mode: the pane runs
+  `set-runtime-mode` through the conversation, which only the machine host
+  takes and applies from the next message (it refuses the change while a turn
+  runs on a harness whose session the change restarts, Claude's), and once the
+  host took it the pane has main keep it
+  (`preferences:set-conversation-runtime-mode`). `packages/host/AGENTS.md`,
+  "The host never moves a thread's access mode". A cloud session's chat shows
+  its mode, said, not offered.
 - **Terminal sessions stay terminals (CON-204).** Only a session main made a
   conversation (`onMachineHost`) is opened on the host. Every other, each one
   made before 42.39 included, is a terminal session until it is closed, and so
