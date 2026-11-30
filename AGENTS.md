@@ -761,12 +761,12 @@ renderer's `services/sessionConversation.ts` to a stand-in
 (`apps/website/demo/conversation/`) that hands the renderer's own pane a
 projection held in the page's memory: no port, no socket, no client
 connection. A message is answered with a line saying no agent runs there, and
-an approval's answer finishes its turn. The stand-in is typed by the live
-module, so a change to what that module exports breaks the website's
-typecheck or build, and a build that replaced nothing fails. The build also
-fails on any page that holds an agent SDK, a Node module or the client's
-connection (`refuseModules`). A new package the pane imports joins
-`.vercelignore`, which uploads the packages the demo bundles from source.
+an approval's answer finishes its turn. No demo thread carries an MCP app, so
+the stand-in serves no app document and runs no app command. The stand-in is
+typed by the live module, so a change to what that module exports breaks the
+website's typecheck or build, and a bundle that holds the pane with no import
+replaced fails. The build also fails on any page that holds an agent SDK, a
+Node module or the client's connection (`refuseModules`).
 
 ### Labs Hide What Has Not Shipped
 
