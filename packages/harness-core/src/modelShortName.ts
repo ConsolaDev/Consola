@@ -59,9 +59,40 @@ function withoutFamily(name: string, nativeFamilies: readonly string[]): string 
   return /\s/.test(rest) ? rest : rest.replaceAll('-', ' ');
 }
 
+const isLineTerminator = (char: string): boolean =>
+  char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029';
+
+/**
+ * `text` with each parenthetical, from `(` to the first `)` on its line, as a space:
+ * `text.replaceAll(/\(.*?\)/g, ' ')`, without its time in the square of many unclosed `(`.
+ */
+function withoutParentheticals(text: string): string {
+  let result = '';
+  let copied = 0;
+  // The first `)` and the first line terminator after the `(` last looked at, kept while ahead.
+  let close = -1;
+  let lineEnd = -1;
+  let open = text.indexOf('(');
+  while (open !== -1) {
+    if (close <= open) close = text.indexOf(')', open + 1);
+    if (close === -1) break;
+    if (lineEnd <= open) {
+      lineEnd = open + 1;
+      while (lineEnd < text.length && !isLineTerminator(text.charAt(lineEnd))) lineEnd += 1;
+    }
+    if (lineEnd < close) {
+      open = text.indexOf('(', open + 1);
+      continue;
+    }
+    result += `${text.slice(copied, open)} `;
+    copied = close + 1;
+    open = text.indexOf('(', copied);
+  }
+  return result + text.slice(copied);
+}
+
 function nonVersionWords(text: string): readonly string[] {
-  return text
-    .replaceAll(/\(.*?\)/g, ' ')
+  return withoutParentheticals(text)
     .split(/[\s-]+/)
     .filter((word) => word.length > 0 && !VERSION.test(word));
 }

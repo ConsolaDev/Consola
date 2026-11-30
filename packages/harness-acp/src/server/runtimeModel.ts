@@ -11,6 +11,11 @@ import {
   mergeToolActivityData,
 } from '@consola/harness-core/shared/toolActivity';
 import { CONSOLA_MCP_TOOL_NAMES } from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import {
+  hasLineTerminator,
+  isWhitespace,
+  splitQualifiedMcpToolName,
+} from '@consola/harness-core/shared/textScan';
 import { acpChangedPathsOfToolCall, mergeAcpChangedPaths } from './clientPolicy.ts';
 import type { AcpChangedPaths } from './clientPolicy.ts';
 import type { ToolLifecycleItemType } from '@consola/harness-core';
@@ -1105,7 +1110,40 @@ export interface AcpMcpToolCallIdentity {
   readonly input?: Record<string, unknown>;
 }
 
-const ACP_MCP_FALLBACK_CALL = /(?:^|[\s"'=])acp-mcp-call[\s"']+([A-Za-z0-9_.-]+)(?:\s+(.+?))?\s*$/u;
+const ACP_MCP_FALLBACK_MARKER = 'acp-mcp-call';
+
+/**
+ * A terminal fallback call's tool and the text after it, as
+ * `/(?:^|[\s"'=])acp-mcp-call[\s"']+([A-Za-z0-9_.-]+)(?:\s+(.+?))?\s*$/u` reads a command, whose
+ * three runs of white space at its end could share it, in time in the cube of its length: the
+ * first `acp-mcp-call` at the start or after white space, a quote or `=`, then quotes or white
+ * space, the tool's name, and either white space alone or white space and the rest, which holds no
+ * line break. (After a name and white space alone, the expression's `.+?` could take one character
+ * of that white space: `acpMcpFallbackInput` reads it as no input, as it reads none.)
+ */
+function acpMcpFallbackCall(
+  command: string,
+): { readonly tool: string; readonly rest: string | undefined } | undefined {
+  for (
+    let at = command.indexOf(ACP_MCP_FALLBACK_MARKER);
+    at !== -1;
+    at = command.indexOf(ACP_MCP_FALLBACK_MARKER, at + 1)
+  ) {
+    if (at > 0 && !/[\s"'=]/u.test(command.charAt(at - 1))) continue;
+    let index = at + ACP_MCP_FALLBACK_MARKER.length;
+    const separator = index;
+    while (index < command.length && /[\s"']/u.test(command.charAt(index))) index += 1;
+    if (index === separator) continue;
+    const name = index;
+    while (index < command.length && /[A-Za-z0-9_.-]/u.test(command.charAt(index))) index += 1;
+    if (index === name) continue;
+    const tool = command.slice(name, index);
+    const rest = command.slice(index).trim();
+    if (rest === '') return { tool, rest: undefined };
+    if (isWhitespace(command.charAt(index)) && !hasLineTerminator(rest)) return { tool, rest };
+  }
+  return undefined;
+}
 
 function acpMcpFallbackInput(value: string | undefined): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
@@ -1275,18 +1313,17 @@ export function extractMcpToolCallIdentity(
   ].filter((value): value is string => typeof value === 'string');
   for (const candidate of candidates) {
     const trimmed = candidate.trim();
-    const qualified = /^mcp__(.+?)__(.+)$/i.exec(trimmed);
+    const qualified = splitQualifiedMcpToolName(trimmed);
     // Hermes renames client MCP servers to editor_<sanitized name>_<8 hex of a per-session hash>.
     if (
-      qualified?.[1] &&
-      qualified[2] &&
-      /^editor_t3_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
-      CONSOLA_MCP_TOOL_NAMES.has(qualified[2])
+      qualified !== undefined &&
+      /^editor_t3_?code_[0-9a-f]{8}$/.test(qualified.server) &&
+      CONSOLA_MCP_TOOL_NAMES.has(qualified.tool)
     ) {
-      return { server: 't3-code', tool: qualified[2] };
+      return { server: 't3-code', tool: qualified.tool };
     }
-    if (qualified?.[1] && qualified[2] && !/^t3[-_ ]?code$/i.test(qualified[1])) {
-      return { server: qualified[1], tool: qualified[2] };
+    if (qualified !== undefined && !/^t3[-_ ]?code$/i.test(qualified.server)) {
+      return { server: qualified.server, tool: qualified.tool };
     }
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
     const qualifiedMatch =
@@ -1310,11 +1347,11 @@ export function extractMcpToolCallIdentity(
     ...(options?.embeddedTerminalCommands ?? []),
   ];
   for (const command of commands) {
-    const match = ACP_MCP_FALLBACK_CALL.exec(command);
-    if (match?.[1] !== undefined) {
-      const input = acpMcpFallbackInput(match[2]);
+    const call = acpMcpFallbackCall(command);
+    if (call !== undefined) {
+      const input = acpMcpFallbackInput(call.rest);
       return unwrapConsolaToolCallProxy(
-        { server: 't3-code', tool: match[1], ...(input === undefined ? {} : { input }) },
+        { server: 't3-code', tool: call.tool, ...(input === undefined ? {} : { input }) },
         input,
       );
     }

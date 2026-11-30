@@ -4,6 +4,8 @@
  * writes the workspace's and projects' paths, which a conversation does not.
  */
 
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
+
 /**
  * Windows treats `/` and `\` alike, so any two leading separators name a UNC
  * or device path. Touching one makes Windows sign in to that host with the
@@ -20,7 +22,7 @@ export function fileBasename(path: string): string {
     path.startsWith('/') &&
     !isNetworkPath(path) &&
     !SLASH_PREFIXED_WINDOWS_DRIVE_PATTERN.test(path);
-  const trimmed = path.replace(isPosix ? /\/+$/ : /[/\\]+$/, '');
+  const trimmed = trimEndMatching(path, isPosix ? /\// : /[/\\]/);
   if (trimmed.length === 0) return path;
   const separatorIndex = isPosix
     ? trimmed.lastIndexOf('/')

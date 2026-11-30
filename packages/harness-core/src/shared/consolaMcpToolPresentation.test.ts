@@ -4,8 +4,10 @@ import {
   CONSOLA_MCP_TOOL_NAMES,
   resolveConsolaMcpSummaryAction,
   resolveConsolaMcpToolDefinition,
+  resolveConsolaMcpToolId,
   resolveConsolaMcpToolPresentation,
 } from './consolaMcpToolPresentation.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('resolveConsolaMcpToolPresentation', () => {
   it('recognizes every Consola tool across provider prefixes and completion suffixes', () => {
@@ -72,5 +74,26 @@ describe('resolveConsolaMcpSummaryAction', () => {
       'schedule-update',
     );
     expect(resolveConsolaMcpSummaryAction('delegate_task', { task: 'x' })).toBe('delegate');
+  });
+});
+
+describe('resolveConsolaMcpToolId', () => {
+  it('reads a tool namespaced by t3-code with white space or a line break around `·`', () => {
+    expect(resolveConsolaMcpToolId('t3code\t·\nt3_thread_send')).toBe('t3_thread_send');
+    expect(resolveConsolaMcpToolId('t3code · t3_thread_send\nmore')).toBeNull();
+    expect(resolveConsolaMcpToolId('mcp__catalog_portal__t3_thread_send')).toBeNull();
+    expect(resolveConsolaMcpToolId('mcp__t3-code__t3_thread_send Completed')).toBe(
+      't3_thread_send',
+    );
+  });
+
+  it('takes time in proportion to a long name that names no tool', () => {
+    for (const name of [
+      `${'\t'.repeat(LONG)}x`,
+      `mcp__a__${'a__a'.repeat(LONG)}\nx`,
+      `t3code·${'\t'.repeat(LONG)}x\nx`,
+    ]) {
+      expectQuick(() => expect(resolveConsolaMcpToolId(name)).toBeNull());
+    }
   });
 });

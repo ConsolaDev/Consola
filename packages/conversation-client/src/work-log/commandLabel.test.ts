@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { commandDisplayText, commandProgramName } from './commandLabel.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('commandProgramName', () => {
   it.each([
@@ -281,5 +282,16 @@ describe('commandDisplayText control characters', () => {
     ["printf 'a\\tb'\r\necho done", "printf 'a\\tb'\r\necho done"],
   ])('shows %j as %j', (input, expected) => {
     expect(commandDisplayText(input)).toBe(expected);
+  });
+});
+
+describe('a shell option that takes the script', () => {
+  it('is any bundle of letters with a lowercase `c` in it', () => {
+    expect(commandProgramName('bash -xc "git status"')).toBe('git');
+    expect(commandProgramName('bash -cx "git status"')).toBe('git');
+  });
+
+  it('is read in time in proportion to a long option', () => {
+    expectQuick(() => commandProgramName(`bash -c${'c'.repeat(LONG)}! "git status"`));
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { subagentCardDetail, subagentDetailPreview } from './subagentDisplay.js';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('subagentDetailPreview', () => {
   it('prefers progress for live work and results for settled work', () => {
@@ -48,5 +49,12 @@ describe('subagentCardDetail', () => {
     [String.raw`[report](outputs/report\(final.md)`, 'report'],
   ])('strips image and link markup from %s', (detail, expected) => {
     expect(subagentCardDetail(detail)).toBe(expected);
+  });
+});
+
+describe('subagentCardDetail, long text', () => {
+  it('takes time in proportion to a long run of `[` with no link after it', () => {
+    expectQuick(() => subagentCardDetail(`[${'[\\'.repeat(LONG)}`));
+    expectQuick(() => subagentCardDetail('[a]('.repeat(LONG)));
   });
 });

@@ -53,7 +53,13 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     previews (`mediaPreview.ts`, `image.ts`, `video.ts`), assistant citations,
     `semver.ts`, `cliArgs.ts`, `cliRelease.ts`, `schemaJson.ts`, `Struct.ts`,
     `KeyedLock.ts`, `hostClassification.ts`, `windowsSystem.ts`, and the rest
-    listed below.
+    listed below. `textScan.ts` is Consola's own: scans of text that take
+    time in proportion to its length (a run trimmed from an end, a last word,
+    `mcp__<server>__<tool>`), each standing for a regular expression that
+    backtracked on a long run, which CodeQL reports (42.52, CON-220). Text a
+    tool, a provider or a person wrote is read with these, or with a regular
+    expression that cannot backtrack, never with a run anchored to the end
+    (`/[./_-]+$/`) or two quantifiers that can take the same characters.
 - **The server side**, `src/server/`, Node code: the adapter contract
   (`ProviderAdapter.ts`, `ProviderAdapterV2`, with the MCP app methods), the
   driver contract (`driver.ts`, `adapterDriver.ts`), the host's port

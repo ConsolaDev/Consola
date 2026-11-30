@@ -10,6 +10,7 @@ import type {
 import type { GrokSettings } from '../settings.ts';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 import { causeErrorTag } from '@consola/harness-core/shared/observability';
+import { hasLineTerminator, isWhitespace } from '@consola/harness-core/shared/textScan';
 import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -253,6 +254,27 @@ export interface GrokModelsCliOutput {
   readonly models: readonly ServerProviderModel[];
 }
 
+/**
+ * A bulleted line's first word and the rest after it, as `/^\s*[*-]\s+(\S+)(.*)$/` reads it:
+ * white space, `*` or `-`, white space, the word, and a rest with no line break. That expression
+ * split a long word between the word and the rest every way it could, in time in the square of it.
+ */
+function bulletLine(line: string): readonly [word: string, rest: string] | undefined {
+  let index = 0;
+  while (index < line.length && isWhitespace(line.charAt(index))) index += 1;
+  const bullet = line.charAt(index);
+  if (bullet !== '*' && bullet !== '-') return undefined;
+  index += 1;
+  const afterBullet = index;
+  while (index < line.length && isWhitespace(line.charAt(index))) index += 1;
+  if (index === afterBullet) return undefined;
+  const wordStart = index;
+  while (index < line.length && !isWhitespace(line.charAt(index))) index += 1;
+  if (index === wordStart) return undefined;
+  const rest = line.slice(index);
+  return hasLineTerminator(rest) ? undefined : [line.slice(wordStart, index), rest];
+}
+
 /** Exit status is always 0; only output text indicates login state. */
 export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
   const authenticated = /you are logged in/i.test(output)
@@ -264,11 +286,11 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
   const seen = new Set<string>();
   const models: ServerProviderModel[] = [];
   for (const line of output.split(/\r?\n/)) {
-    const bullet = line.match(/^\s*[*-]\s+(\S+)(.*)$/);
-    if (!bullet?.[1]) {
+    const bullet = bulletLine(line);
+    if (bullet === undefined) {
       continue;
     }
-    const slug = resolveGrokAcpBaseModelId(bullet[1]);
+    const slug = resolveGrokAcpBaseModelId(bullet[0]);
     if (seen.has(slug)) {
       continue;
     }
@@ -277,7 +299,7 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
       slug,
       name: displayNameFromGrokModelSlug(slug),
       isCustom: false,
-      ...(/\(default\)/i.test(bullet[2] ?? '') ? { isDefault: true } : {}),
+      ...(/\(default\)/i.test(bullet[1]) ? { isDefault: true } : {}),
       capabilities: EMPTY_CAPABILITIES,
     });
   }

@@ -268,7 +268,7 @@ function resolveWorkspace(specifier: string): string | undefined {
       const target = targetOf(value);
       if (target === undefined) return undefined;
       const middle = subpath.slice(before.length, subpath.length - after.length);
-      return join(folder, target.replace('*', middle));
+      return join(folder, target.replaceAll('*', middle));
     }
   }
   return subpath === '.' && manifest.main !== undefined ? join(folder, manifest.main) : undefined;

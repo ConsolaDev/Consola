@@ -131,15 +131,45 @@ export const replayMcpAppPath = (
 ): string => `${host.paths.attachmentsDir}/${attachmentId}.html`;
 
 /**
+ * The paths a reply embeds as images written `![alt](<path>)`, as `/!\[[^\]]*\]\(<([^>]*)>\)/g`
+ * finds them, read in one pass: that expression read to the end of the reply from every `![`
+ * with no embed after it.
+ */
+function embeddedImagePaths(text: string): Set<string> {
+  const paths = new Set<string>();
+  // The first `]` after the `![` last looked at, and the first `>` from where the last path
+  // started (-1 once there is none), each kept while the scan is behind it.
+  let close = -1;
+  let angle = -2;
+  let bang = text.indexOf('![');
+  while (bang !== -1) {
+    if (close < bang + 2) {
+      close = text.indexOf(']', bang + 2);
+      if (close === -1) break;
+    }
+    if (text.startsWith('(<', close + 1)) {
+      const path = close + 3;
+      if (angle === -2 || (angle !== -1 && angle < path)) angle = text.indexOf('>', path);
+      if (angle === -1) break;
+      if (text.charAt(angle + 1) === ')') {
+        paths.add(text.slice(path, angle));
+        bang = text.indexOf('![', angle + 2);
+        continue;
+      }
+    }
+    bang = text.indexOf('![', bang + 1);
+  }
+  return paths;
+}
+
+/**
  * The image embeds the replay host appends: one per saved path the reply does not already embed
  * by that path. The chat's own rule reads the reply with its Markdown renderer
  * (`generatedImageMarkdown.ts` in t3's `shared`, which a host fills `ProviderHost` with); a test
  * only needs a reply with one image embed per saved image.
  */
 export function appendReplayImageEmbeds(text: string, savedPaths: Iterable<string>): string {
-  const shown = new Set(
-    Array.from(text.matchAll(/!\[[^\]]*\]\(<([^>]*)>\)/g), (match) => match[1]),
-  );
+  const shown = embeddedImagePaths(text);
   let result = text;
   for (const path of savedPaths) {
     if (shown.has(path)) continue;
