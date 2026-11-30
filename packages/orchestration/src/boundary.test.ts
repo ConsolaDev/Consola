@@ -52,14 +52,12 @@ const LIBRARIES = [
 /**
  * The parts of t3's copy (`vendor/t3code`) it still imports, which 42.54 (CON-222) cuts: the wire
  * and helpers not yet split by side (`contracts`, `shared`), the forges behind its pull request
- * views and the git it runs (`source-control-*`) and the secret providers its settings resolve
- * (`secret-provider-*`).
+ * views and the git it runs (`source-control-*`).
  */
 const LEFT_BEHIND = [
   '@t3tools/contracts',
   '@t3tools/shared',
   '@t3tools/source-control-*',
-  '@t3tools/secret-provider-*',
 ];
 /** What only test code may import besides: the test runners and the test-only workspace kits. */
 const TEST_ONLY = [

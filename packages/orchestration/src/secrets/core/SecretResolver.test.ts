@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 
 import { defineSecretProviderDriver } from "./driver.ts";
 import * as SecretResolver from "./SecretResolver.ts";
-import { defineSecretProvider } from "../shared/definition.ts";
+import { defineSecretProvider } from "./definition.ts";
 
 const FAKE_KIND = SecretProviderKind.make("fake");
 const FakeConfig = Schema.Struct({ account: Schema.String });

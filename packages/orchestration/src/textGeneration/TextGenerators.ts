@@ -8,7 +8,7 @@ import type {
 import { TextGenerationError } from '@consola/harness-core';
 import type { ProviderInstanceId } from '@consola/conversation';
 import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
-import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import * as SecretResolver from '../secrets/core/SecretResolver.ts';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';

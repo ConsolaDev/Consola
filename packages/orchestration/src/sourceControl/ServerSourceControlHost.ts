@@ -1,4 +1,4 @@
-import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import * as SecretResolver from '../secrets/core/SecretResolver.ts';
 import * as SourceControlHost from '@t3tools/source-control-core/server/SourceControlHost';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

@@ -5,7 +5,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import type { ChildProcessSpawner } from "effect/process";
 
-import type { SecretProviderDefinition } from "../shared/definition.ts";
+import type { SecretProviderDefinition } from "./definition.ts";
 
 /** What the server gives every driver. A driver builds anything else it needs itself. */
 export type SecretProviderDriverServices =
