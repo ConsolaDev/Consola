@@ -204,4 +204,7 @@ too. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like Consola's
 own code (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`);
 the rules t3's code has a backlog of warn in the forks alone, each with its
 Linear issue beside it (`oxlint.config.mts`, `FORKS`). CodeQL's ReDoS alerts
-in `provider-acp` (Linear CON-97) come back then.
+in `provider-acp` (Linear CON-97) came back then, two in `runtimeModel`: a
+qualified MCP tool name and a terminal fallback call are now read in one pass
+(`splitQualifiedMcpToolName` from harness-core's `shared/textScan`, and
+`acpMcpFallbackCall`), each answering as the expression it replaced did.
