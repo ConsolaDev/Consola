@@ -202,7 +202,14 @@ own, with the sandbox's credential added there.
 
 - **Which ports.** `isLinkPort`: a whole number from 1 to 65535. A session has
   at most `SANDBOX_LINKS_PER_SESSION_MAX` (8), counted by the host, the runner
-  and the cell alike, and never the host's own port.
+  and the cell alike, and never the host's own port, nor one of
+  `SANDBOX_PROVIDER_PORTS` (E2B's in-sandbox daemon, envd, on 49983), which a
+  sandbox provider's own services hold: a link to one would hand whoever opens
+  it the whole sandbox. The list is here because the host, which runs in the
+  sandbox and knows no provider, refuses them to the agent in words; the
+  runner refuses them too, beside its provider's own
+  (`@consola/sandbox`'s `Sandboxes.reservedPorts`), and its tests hold the
+  E2B provider's within this list.
 - **The host's ask** is the `sandbox-link` line (`{ type, port }`), which may
   be the agent's like any line, so it moves nothing but that sandbox's ports.
 - **The runner's report** is `session.update`'s `link` (`SandboxLinkReport`,

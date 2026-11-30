@@ -238,7 +238,13 @@ describe('utf8Length', () => {
 });
 
 describe('sandboxLinkRefusal', () => {
-  const ready = { ready: true, over: false, hostPort: 7420, asked: new Set<number>() };
+  const ready = {
+    ready: true,
+    over: false,
+    hostPort: 7420,
+    asked: new Set<number>(),
+    reserved: [49_983],
+  };
 
   it("exposes a port of a ready session's sandbox that it has not asked for", () => {
     expect(sandboxLinkRefusal(ready, 5173)).toBeNull();
@@ -248,6 +254,14 @@ describe('sandboxLinkRefusal', () => {
     ['before ready', { ...ready, ready: false }, 5173, /not ready/],
     ['once the session is over', { ...ready, over: true }, 5173, /ended/],
     ["for the host's own port", ready, 7420, /host's own port/],
+    ["for a port the provider's own service holds", ready, 49_983, /provider's own service/],
+    [
+      "for a port the protocol names a provider's, whatever this provider names",
+      { ...ready, reserved: [] },
+      49_983,
+      /provider's own service/,
+    ],
+    ['for another port this provider names its own', { ...ready, reserved: [4] }, 4, /provider's/],
     ['for a port asked for before', { ...ready, asked: new Set([5173]) }, 5173, /before/],
     [
       'past the most a session may link',

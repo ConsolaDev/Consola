@@ -31,6 +31,12 @@ export interface SandboxProvider {
    * cannot tell the two apart, and needs neither to fail.
    */
   stop(sandboxId: string): Promise<void>;
+  /**
+   * The ports the provider's own services listen on inside every sandbox (E2B's in-sandbox daemon,
+   * which runs commands and reads files), which nothing may expose: a link to one would hand its
+   * service to whoever opens it. None when left out.
+   */
+  readonly reservedPorts?: readonly number[];
   /** Present when sandboxes can be paused and resumed. */
   readonly pausing?: ProviderPausing;
   /** Present when a sandbox can be saved as a template. */

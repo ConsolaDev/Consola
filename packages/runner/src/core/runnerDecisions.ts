@@ -14,6 +14,7 @@ import {
   readSessionLine,
   readSessionTemplate,
   SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
   SESSION_TEMPLATE_VARIABLE,
 } from '@consola/runner-protocol';
 import type {
@@ -335,18 +336,28 @@ export type SandboxLinkFacts = {
   readonly hostPort: number | null;
   /** The ports asked for so far, exposed or under way. */
   readonly asked: ReadonlySet<number>;
+  /**
+   * The ports the sandbox provider's own services hold (`Sandboxes.reservedPorts`: E2B's daemon,
+   * which runs commands and reads files for it), which no link may reach, as no port of the
+   * protocol's `SANDBOX_PROVIDER_PORTS` may.
+   */
+  readonly reserved: readonly number[];
 };
 
 /**
  * Whether the runner exposes the port a `sandbox-link` line names (42.49, CON-217), or why not, in
  * words for its log. The line may be the agent's (any line may), so it moves nothing beyond its
  * own sandbox's ports, each once, no more than `SANDBOX_LINKS_PER_SESSION_MAX`, and never the
- * host's own port, which the cell reaches already. Who may open a link is the cell's to say.
+ * host's own port, which the cell reaches already, nor one the provider's own services hold, which
+ * would hand whoever opens the link the whole sandbox. Who may open a link is the cell's to say.
  */
 export function sandboxLinkRefusal(facts: SandboxLinkFacts, port: number): string | null {
   if (facts.over) return 'the session has ended';
   if (!facts.ready) return 'its host is not ready';
   if (port === facts.hostPort) return "it names the host's own port";
+  if (facts.reserved.includes(port) || SANDBOX_PROVIDER_PORTS.includes(port)) {
+    return "it names a port the sandbox provider's own service holds";
+  }
   if (facts.asked.has(port)) return 'that port was asked for before';
   if (facts.asked.size >= SANDBOX_LINKS_PER_SESSION_MAX) {
     return `the session has ${SANDBOX_LINKS_PER_SESSION_MAX} links already`;

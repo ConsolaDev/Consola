@@ -1,5 +1,9 @@
 import { SANDBOX_LINK_TOOL } from '@consola/conversation/sandboxLink';
-import { isLinkPort, SANDBOX_LINKS_PER_SESSION_MAX } from '@consola/runner-protocol';
+import {
+  isLinkPort,
+  SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
+} from '@consola/runner-protocol';
 import { toolError } from '../../core/mcpProtocol.ts';
 import type { ToolAnswer, ToolListing } from '../../core/mcpProtocol.ts';
 
@@ -79,8 +83,12 @@ export type SandboxLinkDecision =
 
 /**
  * Whether the runner is asked for `port`'s link: never the host's own port (it serves the
- * conversation), and no more than `SANDBOX_LINKS_PER_SESSION_MAX` ports, as the runner and the
- * cloud app count them too. A port asked for before is answered again, and the runner not asked.
+ * conversation), never one the sandbox provider's own services hold (`SANDBOX_PROVIDER_PORTS`:
+ * E2B's daemon, which runs commands and reads files, so a link to it would hand over the whole
+ * sandbox; the runner refuses it too, and the host, which knows no provider, says so to the agent
+ * rather than tell it of a card that never comes), and no more than
+ * `SANDBOX_LINKS_PER_SESSION_MAX` ports, as the runner and the cloud app count them too. A port
+ * asked for before is answered again, and the runner not asked.
  */
 export function decideSandboxLink(state: SandboxLinkState, port: number): SandboxLinkDecision {
   if (state.hostPort === null) {
@@ -90,6 +98,12 @@ export function decideSandboxLink(state: SandboxLinkState, port: number): Sandbo
     return {
       kind: 'refuse',
       text: `Port ${port} is the one this session's conversation is served on, so it has no link.`,
+    };
+  }
+  if (SANDBOX_PROVIDER_PORTS.includes(port)) {
+    return {
+      kind: 'refuse',
+      text: `Port ${port} is the sandbox's own service's, not a server of yours, so it has no link.`,
     };
   }
   if (state.linked.has(port)) return { kind: 'linked-already' };

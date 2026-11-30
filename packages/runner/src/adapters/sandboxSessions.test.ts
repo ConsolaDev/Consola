@@ -333,14 +333,17 @@ describe('makeSandboxSessions', () => {
       Effect.gen(function* () {
         const h = yield* harness({
           fake: {
+            // As E2B's daemon holds 49983.
+            reservedPorts: [49_983],
             programs: {
               'consola-session-start': async (child: FakeProcess) => {
                 // Before ready: nothing is exposed for it.
                 child.stdout(line({ type: 'sandbox-link', port: 3000 }));
                 child.stdout(line({ type: 'ready', port: 4100 }));
                 child.stdout(line({ type: 'sandbox-link', port: 5173 }));
-                // The host's own port, and the same port again: nothing more.
+                // The host's own port, the provider's, and the same port again: nothing more.
                 child.stdout(line({ type: 'sandbox-link', port: 4100 }));
+                child.stdout(line({ type: 'sandbox-link', port: 49_983 }));
                 child.stdout(line({ type: 'sandbox-link', port: 5173 }));
                 await child.killed;
               },
@@ -373,6 +376,9 @@ describe('makeSandboxSessions', () => {
         ]);
         expect(h.logged.join('\n')).toMatch(/port 3000 has no link: its host is not ready/);
         expect(h.logged.join('\n')).toMatch(/port 4100 has no link: it names the host's own port/);
+        expect(h.logged.join('\n')).toMatch(
+          /port 49983 has no link: it names a port the sandbox provider's own service holds/,
+        );
         yield* h.sessions.stopAll;
         expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
       }),

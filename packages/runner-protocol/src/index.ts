@@ -175,6 +175,7 @@ export {
   SANDBOX_LINK_GRANT_TYPE,
   SANDBOX_LINK_PLACEHOLDER,
   SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
   type SandboxLinkGrant,
   type SandboxLinkGrantClaims,
   sandboxLinkGrantClaims,

@@ -231,7 +231,10 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
   `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
   port it names, judged as the line is read (`sandboxLinkRefusal`): only after
-  `ready` and before the session's end, never the host's own port, each port
+  `ready` and before the session's end, never the host's own port, never one
+  the sandbox provider's own services hold (its `Sandboxes.reservedPorts`, and
+  the protocol's `SANDBOX_PROVIDER_PORTS`, which `bin.test.ts` holds E2B's
+  within: a link to E2B's daemon would hand over the whole sandbox), each port
   once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
   runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
   behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`

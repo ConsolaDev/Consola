@@ -532,6 +532,7 @@ export const makeSandboxSessions = (
             over: session.ended || session.ending,
             hostPort: session.hostPort,
             asked: session.linksAsked,
+            reserved: options.sandboxes.reservedPorts,
           },
           port,
         );

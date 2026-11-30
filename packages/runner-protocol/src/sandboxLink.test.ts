@@ -16,6 +16,7 @@ import {
   SANDBOX_LINK_GRANT_PARAM,
   SANDBOX_LINK_GRANT_TYPE,
   SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
   sandboxLinkGrantClaims,
   sandboxLinkGrantUrl,
   sandboxLinkLabel,
@@ -49,6 +50,12 @@ describe('the contract', () => {
     for (const port of [0, -1, 65_536, 80.5, '80', Number.NaN, null]) {
       expect(isLinkPort(port)).toBe(false);
     }
+  });
+
+  it("names the sandbox provider's own ports, each one a link could otherwise name", () => {
+    expect(SANDBOX_PROVIDER_PORTS).toEqual([49_983]);
+    for (const port of SANDBOX_PROVIDER_PORTS) expect(isLinkPort(port)).toBe(true);
+    expect(Object.isFrozen(SANDBOX_PROVIDER_PORTS)).toBe(true);
   });
 
   it('never reads a link grant as a pass or an app document grant, nor either as one', () => {

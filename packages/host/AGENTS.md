@@ -1613,8 +1613,11 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   session a cell started (`--pass-public-key`, never `--dev`, which has no runner to hear it, and
   never an agent run, whose links no person would own), listed after the apps (`extra`). The agent
   asks for a link to a server it runs in the sandbox by its port and nothing else: the tool takes
-  no scope, so who may open the link is never the agent's to say. The host refuses its own port
-  and more than `SANDBOX_LINKS_PER_SESSION_MAX` ports, answers a port asked for before without
+  no scope, so who may open the link is never the agent's to say. The host refuses its own port,
+  the sandbox provider's own (`runner-protocol`'s `SANDBOX_PROVIDER_PORTS`: E2B's daemon, envd,
+  on 49983, which would hand whoever opens its link the whole sandbox; the host names no
+  provider, so the protocol holds the list, and the runner refuses them too) and more than
+  `SANDBOX_LINKS_PER_SESSION_MAX` ports, answers a port asked for before without
   asking again, and prints a `sandbox-link` line for the rest, which its runner reads
   (`packages/runner/AGENTS.md`, "What a line becomes"); the model is told the person sees the
   link on a card, never the link itself. It declares no `ui://` document: the card is Consola's
@@ -1677,7 +1680,7 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   captured from `t3-code`, saved, served with no domain in their policy, and each row read whole
   with its tool's result) and `runtime/consolaMcp.test.ts` (a credential's bounded wait for the
   port). The sandbox link tool: `session/core/sandboxLink.test.ts` (its listing names no one, its
-  arguments, which port may be asked for), `session/runtime/sandboxLinks.test.ts` (each port asked
+  arguments, which port may be asked for, the provider's own refused), `session/runtime/sandboxLinks.test.ts` (each port asked
   for once, a refusal asks nothing, a call meanwhile answered as linked) and
   `session/adapters/mcpRoute.test.ts` (listed after the apps, a call over `/mcp` asks the runner,
   the host's own port refused).

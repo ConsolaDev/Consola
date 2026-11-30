@@ -25,6 +25,16 @@ export function isLinkPort(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
 }
 
+/**
+ * The ports a sandbox provider's own services hold inside a session's sandbox, which no link ever
+ * reaches: a link to one would hand its service, and so the whole sandbox, to whoever opens it.
+ * Today E2B's in-sandbox daemon (envd, 49983), which runs commands and reads and writes files for
+ * its SDK. The host refuses them to the agent in words, since it runs in the sandbox and knows no
+ * provider; the runner refuses them too, beside the ports its provider names
+ * (`@consola/sandbox`'s `Sandboxes.reservedPorts`, which its tests hold within this list).
+ */
+export const SANDBOX_PROVIDER_PORTS: readonly number[] = Object.freeze([49_983]);
+
 /** The audience every link's grant names. A pass and an app document's grant name others. */
 export const SANDBOX_LINK_GRANT_AUDIENCE = 'consola-sandbox-link';
 

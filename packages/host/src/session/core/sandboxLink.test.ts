@@ -1,5 +1,5 @@
 import { SANDBOX_LINK_TOOL } from '@consola/conversation/sandboxLink';
-import { SANDBOX_LINKS_PER_SESSION_MAX } from '@consola/runner-protocol';
+import { SANDBOX_LINKS_PER_SESSION_MAX, SANDBOX_PROVIDER_PORTS } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import { CONSOLA_APP_TOOLS } from '../../core/consolaApps.ts';
 import {
@@ -73,6 +73,16 @@ describe('decideSandboxLink', () => {
       text: expect.stringMatching(/conversation is served on/),
     });
     expect(decideSandboxLink({ hostPort: null, linked: none }, 5173).kind).toBe('refuse');
+  });
+
+  it("refuses a port the sandbox provider's own service holds, asking the runner nothing", () => {
+    expect(SANDBOX_PROVIDER_PORTS).toContain(49_983);
+    for (const port of SANDBOX_PROVIDER_PORTS) {
+      expect(decideSandboxLink({ hostPort: 7420, linked: none }, port)).toEqual({
+        kind: 'refuse',
+        text: `Port ${port} is the sandbox's own service's, not a server of yours, so it has no link.`,
+      });
+    }
   });
 
   it('refuses a port past the most a session may have', () => {

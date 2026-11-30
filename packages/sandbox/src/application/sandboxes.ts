@@ -21,6 +21,11 @@ import type { ProviderCommand, ProviderSandbox, SandboxProvider } from './ports'
 export interface Sandboxes {
   /** The capabilities the provider has, in `SANDBOX_CAPABILITIES` order. */
   readonly capabilities: readonly SandboxCapability[];
+  /**
+   * The ports the provider's own services hold in every sandbox (`SandboxProvider.reservedPorts`),
+   * which `exposePort` refuses.
+   */
+  readonly reservedPorts: readonly number[];
   create(options: CreateSandboxOptions): Promise<Sandbox>;
   /**
    * Creates a sandbox, hands it to `use`, and stops it once `use` settles, whether it returned
@@ -61,7 +66,11 @@ export interface Sandbox {
   readTextFile(path: string): Promise<string>;
   /** Writes the file whole (a string as UTF-8), creating missing folders. */
   writeFile(path: string, content: string | Uint8Array): Promise<void>;
-  /** Where `port` is reached from outside, and the headers a client sends to reach it there. */
+  /**
+   * Where `port` is reached from outside, and the headers a client sends to reach it there. A
+   * port the provider reserves for its own services (`Sandboxes.reservedPorts`) is refused as
+   * `invalid`.
+   */
   exposePort(port: number): Promise<ExposedPort>;
   /** Stops the sandbox. Calling it again, or while it stops, waits for the same stop. */
   stop(): Promise<void>;
@@ -103,6 +112,8 @@ export interface KeepAlive {
  */
 export function sandboxesFrom(provider: SandboxProvider): Sandboxes {
   const handles = new WeakMap<Sandbox, GuardedSandbox>();
+  // Copied once, so nothing the provider keeps changes which ports are refused.
+  const reservedPorts: readonly number[] = Object.freeze([...(provider.reservedPorts ?? [])]);
 
   /**
    * A handle on `inner`, or, when `problem` says the provider's answer breaks the port, a
@@ -118,7 +129,7 @@ export function sandboxesFrom(provider: SandboxProvider): Sandboxes {
       }
       refuseFromProvider(problem);
     }
-    const handle = new GuardedSandbox(inner);
+    const handle = new GuardedSandbox(inner, reservedPorts);
     handles.set(handle, handle);
     return handle;
   };
@@ -191,6 +202,7 @@ export function sandboxesFrom(provider: SandboxProvider): Sandboxes {
   const { pausing, snapshots, keepAlive } = provider;
   return {
     capabilities: SANDBOX_CAPABILITIES.filter((name) => provider[name] !== undefined),
+    reservedPorts,
     create,
     withSandbox,
     attach,
@@ -269,7 +281,10 @@ class GuardedSandbox implements Sandbox {
   private state: State = 'running';
   private stopping: Promise<void> | null = null;
 
-  constructor(private readonly inner: ProviderSandbox) {
+  constructor(
+    private readonly inner: ProviderSandbox,
+    private readonly reservedPorts: readonly number[],
+  ) {
     this.id = inner.id;
   }
 
@@ -372,6 +387,10 @@ class GuardedSandbox implements Sandbox {
 
   async exposePort(port: number): Promise<ExposedPort> {
     refuseIf(portProblem(port));
+    refuseIf(
+      this.reservedPorts.includes(port) &&
+        `Port ${port} is the provider's own, which no one may reach from outside the sandbox.`,
+    );
     this.ensureRunning();
     const answer = await fromProvider(() => this.inner.exposePort(port));
     if (answer === null || typeof answer !== 'object') {
