@@ -16,6 +16,16 @@ import type {
 } from '@consola/conversation-client/connection';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
+import type { ComposerPathEntry } from '@consola/conversation-client/composer-menu';
+import {
+  EMPTY_COMPOSER_CATALOG,
+  makeSessionComposerCatalog,
+  searchComposerPaths,
+} from '@consola/conversation-client/state/composer-catalog';
+import type {
+  ComposerCatalog,
+  ComposerCatalogKeeper,
+} from '@consola/conversation-client/state/composer-catalog';
 import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import type {
   McpAppCommand,
@@ -103,6 +113,13 @@ export type SessionChatView = {
    * (a cloud session's mode is not set in its chat).
    */
   readonly runtimeMode: RuntimeMode | null;
+  /**
+   * What the composer's `/` and `$` menus list for the session's folder (CON-262): its commands
+   * and skills, kept fresh by `conversation-client`'s composer catalog on the thread's provider.
+   */
+  readonly composerCatalog: ComposerCatalog;
+  /** The host starts a fresh context in the same thread (`/clear`): its config says so. */
+  readonly freshContext: boolean;
 };
 
 export type SessionChat = {
@@ -126,6 +143,15 @@ export type SessionChat = {
    * are known.
    */
   readonly modelSelection: (picked: ModelSelection) => ModelSelection | undefined;
+  /** The composer's catalog looks again: a scan when the folder's is missing or stale. */
+  readonly checkComposerCatalog: () => void;
+  /** The composer's catalog scans the folder again (after `/reload-skills`). */
+  readonly reloadComposerCatalog: () => void;
+  /** The session folder's files and folders for the `@` menu (120 ms after the query). */
+  readonly searchComposerPaths: (
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<readonly ComposerPathEntry[]>;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
   readonly retry: () => void;
   /** Follows the thread again now: the person's Try again, for a thread the host refused. */
@@ -447,15 +473,22 @@ export function openSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    composerCatalog: EMPTY_COMPOSER_CATALOG,
+    freshContext: false,
   });
   const { show } = holder;
   let providers: HostProviders = [];
+  let catalog: ComposerCatalogKeeper | null = null;
   // Once the page said the session ended there is no host left, and the connection says nothing.
   let ended = false;
   const thread = () => holder.view().conversation?.stream.projection?.thread;
   const showModels = () => {
     const provider = providerOf(providers, thread()?.providerInstanceId);
     if (provider !== holder.view().provider) show({ provider });
+    // The composer's catalog follows the thread's provider as the host lists it.
+    if (catalog !== null && !holder.isClosed() && !ended) {
+      runtime.runFork(catalog.provider(provider));
+    }
   };
 
   // A failure is logged as it first shows, and again only once it says something else: the
@@ -482,9 +515,18 @@ export function openSessionChat(
         Stream.runForEach((state) => Effect.sync(() => onConnection(state))),
         Effect.forkScoped,
       );
+      catalog = yield* makeSessionComposerCatalog();
+      yield* SubscriptionRef.changes(catalog.catalog).pipe(
+        Stream.runForEach((composerCatalog) => Effect.sync(() => show({ composerCatalog }))),
+        Effect.forkScoped,
+      );
       yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
         Stream.runForEach((event) =>
           Effect.sync(() => {
+            if (event.type === 'snapshot') {
+              const freshContext = event.config.environment.capabilities?.freshContext === true;
+              if (freshContext !== holder.view().freshContext) show({ freshContext });
+            }
             const next = providersIn(event);
             if (next === undefined) return;
             providers = next;
@@ -517,6 +559,18 @@ export function openSessionChat(
     runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection: (picked) =>
       thread() === undefined ? undefined : selectionToSend(holder.view().provider, picked),
+    checkComposerCatalog() {
+      if (catalog !== null && !holder.isClosed() && !ended) runtime.runFork(catalog.check);
+    },
+    reloadComposerCatalog() {
+      if (catalog !== null && !holder.isClosed() && !ended) runtime.runFork(catalog.reload);
+    },
+    searchComposerPaths(query, signal) {
+      if (holder.isClosed() || ended) return Promise.resolve([]);
+      return runtime
+        .runPromise(searchComposerPaths(query), { signal })
+        .then((answer) => answer.entries);
+    },
     retry() {
       if (holder.isClosed() || ended) return;
       runtime.runFork(
@@ -569,6 +623,8 @@ export function openStoredSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    composerCatalog: EMPTY_COMPOSER_CATALOG,
+    freshContext: false,
   });
   const endedAt = DateTime.makeUnsafe(
     options.endedAt === null ? Date.now() : options.endedAt * 1000,
@@ -594,6 +650,10 @@ export function openStoredSessionChat(
     runCommand: (command) => runThrough(holder, runtime, command),
     runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection: () => undefined,
+    // An ended session's chat has no host: no folder to scan or search.
+    checkComposerCatalog: () => {},
+    reloadComposerCatalog: () => {},
+    searchComposerPaths: async () => [],
     retry: () => {},
     followAgain: () => {},
     ended: () => {},

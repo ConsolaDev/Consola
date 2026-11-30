@@ -2361,8 +2361,15 @@ The probe is the harness's, not a terminal's, so it serves conversations on
 the machine host too: the New session dialog lists its models for a session
 that will be a conversation as for one that will be a terminal (main opens
 the conversation on the model picked there), and the info panel shows its
-account and model for either. A conversation's composer has no `/` menu of
-its own; whatever the CLI runs there is the host's harness's business.
+account and model for either. A conversation's composer does not read this
+probe for its menus (CON-262): its `/` and `$` menus list what the host's
+harness found in the session's folder (`server.refreshProviders`, the thread's
+own instance and the folder's snapshot, which loads only what the person's
+folder answer lets it: `nofolder-<id>` lists no project command or skill), and
+its `@` menu the folder's files (`projects.searchEntries`), each through
+`conversation-client`'s composer catalog (`@consola/conversation-ui`'s
+`AGENTS.md`, "The menus"). Whatever the CLI runs for a command or skill sent
+is the host's harness's business.
 
 ### Snooze Is Derived in Main, and Never Hides a Question
 

@@ -202,8 +202,19 @@ function viewOf(thread: DemoThread): Live.SessionConversationView {
     provider: null,
     threadModel: modelSelection,
     runtimeMode,
+    // No host lists a folder's commands, skills or files here: the composer opens no menu (the
+    // pane offers menus only with a provider), and `/clear` is not offered.
+    composerCatalog: NO_COMPOSER_CATALOG,
+    freshContext: false,
   };
 }
+
+/** The demo's composer catalog: nothing listed, nothing coming. */
+const NO_COMPOSER_CATALOG: Live.SessionConversationView['composerCatalog'] = {
+  slashCommands: [],
+  skills: [],
+  scanning: false,
+};
 
 /** Opens a session's conversation on the demo's thread for it. */
 function openDemoConversation(session: SessionRef): Live.SessionConversation {
@@ -233,6 +244,10 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     appDocumentUrl: async () => undefined,
     // The demo's threads never ask about a folder, refuse, or lose their connection.
     answerFolder: async () => {},
+    // No folder to scan or search.
+    checkComposerCatalog: () => {},
+    reloadComposerCatalog: () => {},
+    searchComposerPaths: async () => [],
     retry: () => {},
     followAgain: () => {},
     close() {

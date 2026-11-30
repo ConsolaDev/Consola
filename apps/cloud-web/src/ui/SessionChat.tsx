@@ -6,7 +6,11 @@ import {
   ModelLabel,
   ModelPicker,
 } from '@consola/conversation-ui';
-import type { ConversationAppHost, ModelPickerProps } from '@consola/conversation-ui';
+import type {
+  ComposerMenusSource,
+  ConversationAppHost,
+  ModelPickerProps,
+} from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import {
   AGENT_MODEL_WORDS,
@@ -178,6 +182,22 @@ function ChatView({
   const { conversation } = view;
   const projection = conversation?.stream.projection ?? null;
   const live = conversation?.phase === 'live';
+  // The composer's `/`, `$` and `@` menus, over the session's host (CON-262).
+  const providerDriver = view.provider?.driver;
+  const menus = useMemo<ComposerMenusSource | undefined>(
+    () =>
+      providerDriver === undefined
+        ? undefined
+        : {
+            provider: providerDriver,
+            catalog: view.composerCatalog,
+            checkCatalog: chat.checkComposerCatalog,
+            reloadCatalog: chat.reloadComposerCatalog,
+            searchPaths: chat.searchComposerPaths,
+            freshContext: view.freshContext,
+          },
+    [chat, providerDriver, view.composerCatalog, view.freshContext],
+  );
   // The person's pick goes with the next message while the thread's provider still offers it; with
   // none, the thread's model stays. An agent run's model is its file's: it sends none.
   const modelSelection =
@@ -212,6 +232,7 @@ function ChatView({
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
           appHost={appHost}
           sandboxLinks={sandboxLinks}
+          skills={view.composerCatalog.skills}
         />
       </div>
       {conversation && (
@@ -227,6 +248,7 @@ function ChatView({
             onDraftChange={changeDraft}
             allowAttachments
             controls={controls}
+            menus={live ? menus : undefined}
           />
         </div>
       )}

@@ -6,7 +6,11 @@ import {
   ConversationTimeline,
   ModelPicker,
 } from '@consola/conversation-ui';
-import type { ConversationAppHost, ModelPickerProps } from '@consola/conversation-ui';
+import type {
+  ComposerMenusSource,
+  ConversationAppHost,
+  ModelPickerProps,
+} from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { Session } from '../../../shared/workspace';
@@ -78,6 +82,22 @@ function ConversationView({
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  // The composer's `/`, `$` and `@` menus, over the host (CON-262).
+  const providerDriver = view.provider?.driver;
+  const menus = useMemo<ComposerMenusSource | undefined>(
+    () =>
+      providerDriver === undefined
+        ? undefined
+        : {
+            provider: providerDriver,
+            catalog: view.composerCatalog,
+            checkCatalog: conversation.checkComposerCatalog,
+            reloadCatalog: conversation.reloadComposerCatalog,
+            searchPaths: conversation.searchComposerPaths,
+            freshContext: view.freshContext,
+          },
+    [conversation, providerDriver, view.composerCatalog, view.freshContext],
+  );
   const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
   const { access } = view;
   const state = view.conversation;
@@ -133,6 +153,7 @@ function ConversationView({
           error={state?.error ?? null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
           appHost={appHost}
+          skills={view.composerCatalog.skills}
         />
       </div>
       {state && (
@@ -148,6 +169,7 @@ function ConversationView({
             onDraftChange={changeDraft}
             allowAttachments
             autoFocus
+            menus={state.phase === 'live' ? menus : undefined}
             controls={
               state.phase === 'live' ? (
                 <ModelControls
