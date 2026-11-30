@@ -150,4 +150,7 @@ Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
 `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
 backlog of warn in the forks alone, each with its Linear issue beside it
 (`oxlint.config.mts`, `FORKS`). CodeQL's ReDoS alerts in `provider-grok` (Linear
-CON-97) come back then.
+CON-97) came back then, two: a model's bullet in `grok models`' output
+(`server/status.ts`, `bulletLine`) and a subagent's meta and result blocks
+(`server/xaiAcpExtension.ts`, `withoutTaggedSpans`) are now read in one pass,
+each answering as the expression it replaced did.
