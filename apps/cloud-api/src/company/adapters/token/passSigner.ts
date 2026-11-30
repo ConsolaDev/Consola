@@ -1,6 +1,14 @@
-import { APP_DOCUMENT_GRANT_TYPE, PASS_TYPE } from '@consola/runner-protocol';
+import {
+  APP_DOCUMENT_GRANT_TYPE,
+  PASS_TYPE,
+  SANDBOX_LINK_GRANT_TYPE,
+} from '@consola/runner-protocol';
 import { exportSPKI, importJWK, SignJWT } from 'jose';
-import type { AppDocumentGrantSigner, PassSigner } from '../../application/ports.js';
+import type {
+  AppDocumentGrantSigner,
+  PassSigner,
+  SandboxLinkGrantSigner,
+} from '../../application/ports.js';
 import { ConfigError } from '../../../config.js';
 
 /** The one algorithm a pass is signed with, and the one its host checks: EdDSA over Ed25519. */
@@ -18,6 +26,12 @@ export type PassKey = {
    * No session's host takes one for a pass: its `typ` and `aud` are a grant's.
    */
   grants: AppDocumentGrantSigner;
+  /**
+   * Sandbox links' grants (42.49, CON-217), signed with the same key under `typ`
+   * `SANDBOX_LINK_GRANT_TYPE`, which the session gateway checks before it sets its own cookie for
+   * a link. Never a pass nor an app document's grant: its `typ` and `aud` are its own.
+   */
+  linkGrants: SandboxLinkGrantSigner;
   /** The public key as an SPKI PEM, sent in every `session.start`. Never a secret. */
   publicKeyPem: string;
 };
@@ -70,6 +84,12 @@ export async function createPassSigner(jwk: Record<string, unknown>): Promise<Pa
       sign: (claims) =>
         new SignJWT({ ...claims })
           .setProtectedHeader({ alg: PASS_ALGORITHM, typ: APP_DOCUMENT_GRANT_TYPE })
+          .sign(privateKey),
+    },
+    linkGrants: {
+      sign: (claims) =>
+        new SignJWT({ ...claims })
+          .setProtectedHeader({ alg: PASS_ALGORITHM, typ: SANDBOX_LINK_GRANT_TYPE })
           .sign(privateKey),
     },
   };

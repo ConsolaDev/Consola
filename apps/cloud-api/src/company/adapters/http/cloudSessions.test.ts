@@ -23,6 +23,7 @@ import type { SignedInPerson } from '../../domain/caller.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
+import { createSandboxLinkStore } from '../persistence/sandboxLinks.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
@@ -150,7 +151,14 @@ function build(
   const router = frontDoor();
   const caller = requireCaller({ whoIsAsking: async () => who, membership });
   const records = createConversationRecordStore(db);
-  cloudSessionRoutes(router, { caller, ports, records, appDocuments: documents });
+  cloudSessionRoutes(router, {
+    caller,
+    ports,
+    records,
+    appDocuments: documents,
+    links: createSandboxLinkStore(db),
+    sandboxLinks: null,
+  });
   const app: App = {
     async request(path, init = {}) {
       const headers = new Headers(init.headers);

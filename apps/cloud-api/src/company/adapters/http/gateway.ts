@@ -9,6 +9,8 @@ import {
   readSocketChecks,
 } from '../../application/gateway.js';
 import type { GatewayPorts, SessionGateway } from '../../application/ports.js';
+import { gatewaySandboxLink } from '../../application/sandboxLinks.js';
+import { readLinkPort } from '../../domain/sandboxLink.js';
 import {
   ADDRESS_TAG_LENGTH,
   GATEWAY_ADDRESS_INFO,
@@ -17,12 +19,18 @@ import {
 import {
   getGatewayAppDocument,
   getGatewayRoute,
+  getGatewaySandboxLink,
   postGatewaySocketCheck,
 } from './gatewayContract.js';
 import { secretAdmission } from './secretAdmission.js';
 
 /** Every route `registerGatewayRoutes` registers. */
-export const GATEWAY_ROUTES = [getGatewayRoute, getGatewayAppDocument, postGatewaySocketCheck];
+export const GATEWAY_ROUTES = [
+  getGatewayRoute,
+  getGatewayAppDocument,
+  getGatewaySandboxLink,
+  postGatewaySocketCheck,
+];
 
 /**
  * The most of a check's body the app reads, in bytes: room for every socket a check may name
@@ -123,6 +131,26 @@ export function registerGatewayRoutes(
         200,
         NO_STORE,
       );
+    } catch {
+      return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
+    }
+  });
+
+  app.openapi({ ...getGatewaySandboxLink, middleware: [admitted] }, async (c) => {
+    const { sessionId, port: portParam } = c.req.valid('param');
+    const { personId } = c.req.valid('query');
+    const port = readLinkPort(portParam);
+    if (port === null) return c.json({ error: 'not_found' } as const, 404, NO_STORE);
+    try {
+      const answer = await gatewaySandboxLink(deps.ports, sessionId, port, personId);
+      switch (answer.kind) {
+        case 'ok':
+          return c.json({ url: answer.url, headers: { ...answer.headers } }, 200, NO_STORE);
+        case 'not_found':
+          return c.json({ error: 'not_found' } as const, 404, NO_STORE);
+        case 'unavailable':
+          return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
+      }
     } catch {
       return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
     }
