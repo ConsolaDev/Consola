@@ -33,7 +33,9 @@
  * - **Attachments**, where the app offers them (`allowAttachments`): a file picked, pasted or
  *   dropped joins the message, checked as it is attached (`attachments.tsx`), and goes up to the
  *   host before the message that names it (`conversation-client`'s upload), never inside the
- *   message's frame. An image shows a preview from a `blob:` URL of its own file.
+ *   message's frame. An image shows as a thumbnail from a `blob:` URL of its own file, which opens
+ *   the lightbox. A drop counts anywhere in the `ConversationDropArea` around the composer
+ *   (`dropArea.tsx`), else on its card; while files are dragged over, the card says it takes them.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:
@@ -53,7 +55,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type {
   ClipboardEvent,
   ComponentProps,
-  DragEvent,
   FormEvent,
   KeyboardEvent,
   ReactNode,
@@ -74,6 +75,8 @@ import {
   typed,
 } from './draft.ts';
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
+import { DROP_FILES_WORDS, useDropArea, useFileDrag } from './dropArea.tsx';
+import type { DropReceiver } from './dropArea.tsx';
 import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
@@ -326,6 +329,30 @@ export function ConversationComposer({
     if (focusOnMount.current) box.current?.focus();
   }, []);
 
+  const { attachments } = draft;
+  const attach = (files: readonly File[]) => {
+    if (!allowAttachments || message.busy || files.length === 0) return;
+    const { added, refusal: problem } = attachFiles(attachments, files);
+    setAttachRefusal(problem);
+    if (added.length > 0) changeDraft(attached(added));
+  };
+  // What a drop hands over, while the composer takes files at all.
+  const receiver: DropReceiver | null =
+    allowAttachments && phase === 'live' ? { busy: message.busy, receive: attach } : null;
+  // Inside a drop area, the area takes a drop anywhere on the conversation and hands it here;
+  // without one, the composer's own card takes it.
+  const area = useDropArea();
+  useLayoutEffect(() => {
+    if (area === null || receiver === null) return undefined;
+    return area.register(receiver);
+  });
+  const {
+    dragging: ownDragging,
+    handlers: ownDropHandlers,
+    node: form,
+  } = useFileDrag<HTMLFormElement>(() => (area === null ? receiver : null));
+  const filesOver = area === null ? ownDragging : area.dragging;
+
   if (phase !== 'live') {
     return (
       <div className="consola-conversation cui-composer" data-composer="ended">
@@ -335,7 +362,6 @@ export function ConversationComposer({
   }
 
   const text = draft.text.trim();
-  const { attachments } = draft;
   const ready = projection !== null && status !== 'failed';
   const canSend = ready && (text.length > 0 || attachments.length > 0) && !message.busy;
   const resending =
@@ -376,31 +402,12 @@ export function ConversationComposer({
     };
   };
 
-  const attach = (files: readonly File[]) => {
-    if (!allowAttachments || message.busy || files.length === 0) return;
-    const { added, refusal: problem } = attachFiles(attachments, files);
-    setAttachRefusal(problem);
-    if (added.length > 0) changeDraft(attached(added));
-  };
-
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files);
     if (!allowAttachments || files.length === 0) return;
     // A pasted file joins the message; text pasted with it goes into the box as usual.
     if (event.clipboardData.getData('text/plain') === '') event.preventDefault();
     attach(files);
-  };
-
-  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
-  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
-    if (!allowAttachments || !carriesFiles(event)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = message.busy ? 'none' : 'copy';
-  };
-  const onDrop = (event: DragEvent<HTMLFormElement>) => {
-    if (!allowAttachments || !carriesFiles(event)) return;
-    event.preventDefault();
-    attach(Array.from(event.dataTransfer.files));
   };
 
   const submit = async () => {
@@ -500,13 +507,21 @@ export function ConversationComposer({
         </section>
       )}
       <form
+        {...(area === null ? ownDropHandlers : {})}
         aria-busy={message.busy}
         className="cui-composer-form"
-        onDragOver={onDragOver}
-        onDrop={onDrop}
         onSubmit={onSubmit}
+        ref={form}
       >
-        <div className="cui-composer-card">
+        <div className="cui-composer-card" data-dragging-files={filesOver ? '' : undefined}>
+          {filesOver ? (
+            <div aria-hidden="true" className="cui-composer-drop">
+              <span className="cui-composer-drop-pill">
+                <PaperclipIcon />
+                {DROP_FILES_WORDS}
+              </span>
+            </div>
+          ) : null}
           {allowAttachments ? (
             <ComposerAttachments
               attachments={attachments}

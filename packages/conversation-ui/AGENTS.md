@@ -26,11 +26,15 @@ ports no file of t3's.
 ## Mounting it
 
 ```tsx
-import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
+import {
+  ConversationComposer,
+  ConversationDropArea,
+  ConversationTimeline,
+} from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 
 <Theme>{/* Radix Themes, the app's own */}
-  <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+  <ConversationDropArea className="app-pane">  {/* a column; files dropped on it attach */}
     <ConversationTimeline
       projection={state.stream.projection}  // ConversationState, from openLiveConversation
       status={state.thread ?? undefined}
@@ -51,7 +55,7 @@ import '@consola/conversation-ui/styles.css';
       controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
       autoFocus={personAskedForIt}      // default false
     />
-  </div>
+  </ConversationDropArea>
 </Theme>;
 ```
 
@@ -109,6 +113,14 @@ composer in the same context the timeline makes.
 - `ConversationViewContext` carries the image policy, the attachment
   preview, the app host and the sandbox links to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
+- `ConversationDropArea` is the element the app lays the conversation out in
+  (a column, `className` the app's own), so files dropped anywhere on it
+  attach ("The composer", Attachments). A composer with no area around it
+  takes a drop on its own card.
+- The lightbox an attached image opens in is drawn at the page's root, on a
+  layer whose `z-index` is `--cui-overlay-layer` (1000 when unset): an app
+  with layers of its own sets it to its dialogs' (the desktop's `--z-modal`,
+  above its in-app browser's pages).
 
 ## What it draws
 
@@ -144,6 +156,12 @@ label, a question's answer).
 - **An app's message** (a user message whose `context.app` names one) says it
   was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
   never as the person's own.
+- **A message's attachments** are drawn as the composer draws its own
+  (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
+  preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
+  over that message's images, and anything else (a file, an image with no
+  preview, or one whose preview the policy refuses) a tile with its name and
+  size.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
@@ -224,8 +242,10 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   allowed image loads lazily and without a referrer.
 - An attachment's preview (`attachmentPreviewUrl`, which the app answers) is
   drawn only from a `blob:` URL or a raster `data:` image, which the app made
-  and which reach no network. An agent's `data:` image in Markdown is refused
-  like any other.
+  and which reach no network; in a thumbnail and in the lightbox alike, every
+  attached image is drawn by `attachments/AttachmentImage.tsx`, which asks
+  `attachmentPreviewAllowed` first. An agent's `data:` image in Markdown is
+  refused like any other.
 
 It is enforced in the renderer, twice: a rehype pass after the allowlist
 (`markdown/rehypeImagePolicy.ts`) rewrites the tree, and the components that
@@ -346,17 +366,52 @@ run that carries it (`QueuedMessage`).
 - **Attachments**, where the app says the host stores uploads
   (`allowAttachments`, off by default; `composer/attachments.tsx`, CON-232):
   Attach opens the page's file picker, and a file pasted into the box or
-  dropped on the composer is taken too (text pasted with it goes into the box).
-  Each file is checked as it is attached with the wire's rules
+  dropped on the conversation is taken too (text pasted with it goes into the
+  box). Each file is checked as it is attached with the wire's rules
   (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
   together, more than 128 MiB in all, an empty file), and one refused is said
   in the card under the text, never attached. A file is sent as an image when
   it is PNG, JPEG, GIF or WebP, else as a file; a pasted one with no name is
   `pasted image.png` or `pasted file`.
-  The list at the card's top shows each by its name and size, as text, with
-  Remove (the keyboard goes back to the box); an image shows a preview from a
-  `blob:` URL of its own file, made and released in its own effect and drawn
-  only through `attachmentPreviewAllowed`. The draft holds the files
+  The row at the card's top draws them as t3's chat does
+  (`attachments/AttachmentStrip.tsx`): an image as a 64px square thumbnail
+  with no text, from a `blob:` URL of its own file, made and released in its
+  own effect and drawn only through `attachmentPreviewAllowed`; any other file
+  as a tile as tall, with a file's mark, its name and its size. Each has a
+  round × on its top right corner (the keyboard goes back to the box). No name
+  is drawn on a thumbnail, so its buttons carry it ("Preview <name>", "Remove
+  <name>"), and its image's alt text. On hover, or with the keyboard on it, a
+  thumbnail dims and shows a magnifier; pressing it opens the lightbox
+  (`attachments/Lightbox.tsx`, Radix Themes' `Dialog`): the row's images one
+  at a time over the whole window, fitted to it on a near-black scrim, a round
+  Close at the top right, ‹ and › at the edges when there are several (going
+  round from the last to the first), and a caption naming the image and its
+  place ("Screenshot.png (1/2)", the name alone for one image). Escape, Close
+  or a press on the scrim closes it, ← and → move, and those keys go no
+  further, so an app's own shortcuts do not fire too. It holds the keyboard
+  while open (Close first) and gives it back, as it closes, to the thumbnail
+  of the image it showed last. Radix draws a dialog in a portal at the page's
+  root with no layer of its own, so the lightbox is drawn inside a layer the
+  view puts there (`.cui-overlay-layer`, `z-index: var(--cui-overlay-layer,
+  1000)`), never by styling Radix's own elements.
+  **The whole conversation is the drop area.** `ConversationDropArea`
+  (`composer/dropArea.tsx`), around the timeline and the composer, follows a
+  drag of files (`dataTransfer.types` holding `Files`; a text drag keeps its
+  own way) and hands a drop anywhere on it to the composer inside, which
+  attaches it with the same checks (`attachFiles`). The composer finds the
+  area through a context and registers what it takes only while it takes
+  files at all (`allowAttachments`, and the conversation live), so the app
+  passes nothing twice; while files are over it, the area draws a dashed
+  accent outline around the conversation and the composer a pill in its card
+  ("Drop files to attach", `DROP_FILES_WORDS`). It never flickers across the
+  elements inside (a count of the elements entered, and a leave whose
+  `relatedTarget` is still inside keeps it), and it ends when the drag leaves
+  for an element outside or out of the window, on a drop or a `dragend`
+  anywhere in the page, and after `DRAG_GONE_MS` (a second) with no
+  `dragover`. Every drag of files over it is cancelled (`preventDefault` on
+  `dragover` and `drop`), with `dropEffect` `none` where nothing takes it now,
+  so the browser never opens a dropped file in place of the app (Electron
+  would load it into the window). The draft holds the files
   (`ComposerAttachment`, with the `uploadId` made as it was attached), the
   message carries each to upload (`toUpload`, read a chunk at a time), and
   `conversation-client` uploads them before the message. A message of
@@ -617,8 +672,26 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
-- One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
-  every keyframe is; it is prefixed so no page's own collides.
+- Two `@keyframes` (`cui-pulse`, a streaming answer's dot, and `cui-fade-in`,
+  the lightbox opening) are page-global, as every keyframe is; they are
+  prefixed so no page's own collides.
+- Attachments, in the composer's card and in a message, are 64px tall
+  (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
+  in its square, `--radius-4` (8px at the apps' radius) with a `--gray-a5`
+  outline, a file's tile as tall with the same outline. The ×, the
+  magnifier's dimming and the lightbox use Radix's black and white alphas
+  (`--black-a*`, `--white-a*`), which no theme changes: they read the same on
+  a light page and a dark one, as a photo viewer's controls do.
+- The lightbox's content is near-black (`--black-a10` over Radix's own
+  overlay, about 88%), its image at most the window less room for the
+  controls and the caption, its controls white. It sets
+  `-webkit-app-region: no-drag`, so over the desktop's title bar its
+  controls take the press, not the window's drag.
+- The drop area's root (`.consola-conversation.cui-drop-area`) is the app's
+  element, a column: it keeps the app's own type and colour for the lines the
+  app draws in it. Its outline is 2px dashed in `--accent-9`, inset
+  `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
+  own fill, veiling what the card holds.
 - The model picker's panel is drawn in a portal, so it carries
   `.consola-conversation` itself (`.cui-model-popover`, `height: auto`). Its
   sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
@@ -822,6 +895,30 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   calls back with the favourites and fills the Favourites tab; Escape gives
   the keyboard back to the chip; both appearances read; and an agent run's
   label says the model and where it is set, with nothing to press.
+  Attachments (`attachments/AttachmentStrip.browser.test.tsx`): an image in
+  the composer's draft is a thumbnail with no text, named by its buttons and
+  its alt text, from a `blob:` URL, and a file a tile with its name and size;
+  × removes one and gives the keyboard to the box; the magnifier shows on
+  hover; pressing a thumbnail opens the lightbox with its image and the
+  caption "<name> (i/n)", the keyboard on Close; the arrows and ← and → move
+  (round from the first to the last), and no key reaches the page's
+  `window`; Escape and Close close it and give the keyboard to the thumbnail
+  of the image shown last; one image has no arrows and its name alone, and a
+  press on the scrim closes it; the lightbox sits in a layer at the page's
+  root whose `z-index` follows `--cui-overlay-layer`; a sent message's images
+  are thumbnails with no × that open the lightbox over that message's images;
+  a preview the policy refuses (another origin, an SVG `data:` URL) is never
+  drawn or requested, the image a tile with its name; both appearances read.
+  The drop area (`composer/dropArea.browser.test.tsx`): files dragged over the
+  timeline draw the outline and the pill, `dragover` is cancelled with
+  `copy`, and a drop there attaches them; moving across rows and into the box
+  does not end it, and a leave for an element outside does; leaving the
+  window, a `dragend` in the page and no `dragover` for `DRAG_GONE_MS` end it
+  too; a text drag is left alone; a file too large is refused under the box;
+  where the composer takes no files (attachments not allowed, an ended
+  conversation) nothing shows yet the drag is cancelled with `none`; a
+  composer alone takes a drop on its card with the pill; both appearances
+  read.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as

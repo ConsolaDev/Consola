@@ -44,6 +44,12 @@ export {
   type UnconfirmedMessage,
 } from './composer/draft.ts';
 export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
+export {
+  ConversationDropArea,
+  type ConversationDropAreaProps,
+  DRAG_GONE_MS,
+  DROP_FILES_WORDS,
+} from './composer/dropArea.tsx';
 export { LIGHTBOX_TITLE, lightboxCaption } from './attachments/Lightbox.tsx';
 export {
   type Answerable,

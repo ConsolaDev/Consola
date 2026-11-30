@@ -832,6 +832,35 @@
   padding: var(--space-3) var(--space-3) 0;
 }
 
+/* Files dragged over the conversation: the card says it takes them, in a pill at its centre. */
+.consola-conversation .cui-composer-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  /* The card's own fill, mostly opaque, so the pill reads over what the card holds. */
+  background: color-mix(in srgb, var(--color-panel-solid) 80%, transparent);
+  pointer-events: none;
+}
+
+.consola-conversation .cui-composer-drop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--accent-a7);
+  border-radius: 9999px;
+  background: var(--color-panel-solid);
+  box-shadow: 0 2px 8px var(--black-a3);
+  color: var(--accent-11);
+  font-size: var(--font-size-2);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-2);
+}
+
 .consola-conversation .cui-composer-request-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1032,6 +1061,26 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/*
+ * The drop area (`composer/dropArea.tsx`): the app's element around the timeline and the composer,
+ * a column, as both apps lay them out. It keeps the app's own type and colour for the lines the
+ * app draws in it (a connection notice); the timeline and the composer set their own.
+ */
+.consola-conversation.cui-drop-area {
+  color: inherit;
+  font: inherit;
+}
+
+/* While files are dragged over it: a dashed outline around the whole conversation. */
+.consola-conversation .cui-drop-outline {
+  position: absolute;
+  inset: var(--space-1);
+  z-index: 2;
+  border: 2px dashed var(--accent-9);
+  border-radius: var(--radius-5);
+  pointer-events: none;
 }
 
 /*
