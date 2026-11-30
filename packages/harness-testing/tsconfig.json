@@ -1,10 +1,9 @@
 {
-  // t3's compiler options, then t3's Effect language service rules again from this folder
-  // (tsconfig.effect.json, a copy of vendor/t3code's): their overrides for tests and test kits
-  // match paths from the file that declares them, which vendor/t3code's own copy cannot reach.
-  // The whole package is a test kit, which t3's copy said by naming `packages/provider-testing/**/*`
-  // among them; the copy here names `src/**/*` in that place.
-  "extends": ["../../vendor/t3code/tsconfig.base.json", "./tsconfig.effect.json"],
+  // The root's compiler options, then its Effect language service rules again from this folder
+  // (tsconfig.effect.json), whose overrides match paths from the file that declares them: the
+  // whole package is a test kit, so its copy names `src/**/*` among the test kits, where t3's
+  // named `packages/provider-testing/**/*`.
+  "extends": ["../../tsconfig.base.json", "./tsconfig.effect.json"],
   "compilerOptions": {
     "types": ["node"]
   },
