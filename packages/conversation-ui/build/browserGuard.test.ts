@@ -2,8 +2,9 @@
 /**
  * The view's browser bundle, built as an embedder's bundler builds it (`src/index.ts`, React,
  * React DOM and Radix Themes left to the page), holds nothing a browser may not: the build
- * passes `browserBundleGuard`, and its output names no closed-source SDK. Then fixtures show the
- * guard refuses each kind of import, and a file reached by its path.
+ * passes `browserBundleGuard`, and its output holds no closed-source SDK, by name or by its code
+ * (`sdksIn`). Then fixtures show the guard refuses each kind of import, and a file reached by its
+ * path.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite-plus';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
 
+import { sdksIn } from '../../../tools/closed-source-sdks.mjs';
 import { browserBundleGuard, refusedFile, refusedImport } from './browserGuard.ts';
 
 const PACKAGE_DIR = join(import.meta.dirname, '..');
@@ -55,7 +57,7 @@ describe('the browser bundle', () => {
     async () => {
       const text = textOf(await bundle(join(PACKAGE_DIR, 'src/index.ts')));
       expect(text).toContain('Image not loaded');
-      expect(text).not.toMatch(/@cursor\/sdk|@anthropic-ai\/claude-agent-sdk/);
+      expect(sdksIn(text)).toEqual([]);
     },
     BUILD_TIMEOUT,
   );
@@ -137,7 +139,9 @@ describe('refusedImport and refusedFile', () => {
   it('refuse the SDKs, the programs and the copy of t3, subpaths included', () => {
     for (const source of [
       '@anthropic-ai/claude-agent-sdk/sdk.mjs',
+      '@anthropic-ai/claude-agent-sdk/browser',
       '@cursor/sdk',
+      '@cursor/sdk-darwin-arm64',
       '@consola/orchestration',
       '@consola/runner/bin',
       '@consola/agent-ui',
@@ -151,6 +155,8 @@ describe('refusedImport and refusedFile', () => {
     expect(refusedFile('/r/vendor/t3code/packages/shared/src/x.ts')).toBe(true);
     expect(refusedFile('/r/packages/orchestration/src/serverSettings.ts')).toBe(true);
     expect(refusedFile('/r/packages/host/src/testing/replay.ts')).toBe(true);
+    expect(refusedFile('/r/node_modules/@cursor/sdk-darwin-arm64/index.js')).toBe(true);
+    expect(refusedFile('/r/packages/runner/src/bin.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/client.ts')).toBe(false);
   });
 });

@@ -134,6 +134,41 @@ describe('what the window says of the connection', () => {
   });
 });
 
+describe("an MCP app's document, as the window asks main for it (42.43, CON-211)", () => {
+  it('names the session and the attachment its tool row names, and nothing else', async () => {
+    const appDocumentAddress = vi.fn(async () => 'consola-app://0f9e8d7c/thread-html-1?grant=ab');
+    const conversation = openSessionConversation(
+      { id: 'session-1', claudeSessionId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a' },
+      {
+        // The host is not there: the conversation never connects, which the ask does not need.
+        openPort: async () => ({ status: 'unavailable', reason: 'Not yet.' }),
+        answerFolder: async () => ({ status: 'answered' }),
+        appDocumentAddress,
+      },
+    );
+    const app = {
+      attachmentId: 'thread-html-1',
+      server: 'sprocket',
+      tool: 'show_dashboard',
+      resourceUri: 'ui://sprocket/dashboard',
+    };
+    await expect(conversation.appDocumentUrl(app)).resolves.toBe(
+      'consola-app://0f9e8d7c/thread-html-1?grant=ab',
+    );
+    expect(appDocumentAddress).toHaveBeenCalledWith('session-1', 'thread-html-1');
+    // Once let go, it asks nothing.
+    conversation.close();
+    await expect(conversation.appDocumentUrl(app)).resolves.toBeUndefined();
+    expect(appDocumentAddress).toHaveBeenCalledTimes(1);
+    await expect(
+      conversation.runAppCommand({
+        type: 'tool-info',
+        input: { appItemId: 'x', name: 'y' },
+      } as never),
+    ).rejects.toThrow(/closed/);
+  });
+});
+
 /** Waits until the conversation's view is what `ready` asks for. */
 const until = (
   conversation: SessionConversation,
@@ -167,7 +202,7 @@ describe('a refusal, which may not last', () => {
     );
     const conversation = openSessionConversation(
       { id: 'session-1', claudeSessionId: 'thread-1' },
-      { openPort, answerFolder: vi.fn() },
+      { openPort, answerFolder: vi.fn(), appDocumentAddress: vi.fn() },
     );
     try {
       const refused = await until(conversation, (view) => view.access.kind === 'refused');

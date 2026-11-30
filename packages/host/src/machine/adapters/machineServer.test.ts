@@ -23,6 +23,9 @@ import type {
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
+import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -40,7 +43,8 @@ import {
   machineSocketUrl,
 } from '../../testing/t3Client.ts';
 import type { T3Client } from '../../testing/t3Client.ts';
-import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
+import { MCP_APP_REPLAY_FIXTURE } from '../../testing/mcpAppReplay.ts';
+import { APP_DOCUMENTS_SEGMENT, MACHINE_SESSIONS_PATH } from '../core/requests.ts';
 import { sessionClosedReason } from './machineServer.ts';
 
 /**
@@ -142,6 +146,28 @@ const call = (socketPath: string, method: string, path: string, body?: unknown) 
     );
     req.once('error', reject);
     req.end(text);
+  });
+
+/** One of the machine host's own calls, read as it came: its status, its headers and its text. */
+const fetchRaw = (socketPath: string, method: string, path: string) =>
+  new Promise<{
+    readonly status: number;
+    readonly headers: Record<string, string | string[] | undefined>;
+    readonly text: string;
+  }>((resolve, reject) => {
+    const req = request({ socketPath, path, method }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          text: Buffer.concat(chunks).toString('utf8'),
+        }),
+      );
+    });
+    req.once('error', reject);
+    req.end();
   });
 
 /** A `POST` whose body is sent in chunks, with no length: `chunks` of 1 KiB each. */
@@ -1125,6 +1151,110 @@ describe('the machine host', () => {
       );
       expect(refused).toMatch(/may be opened by other users/);
       expect(modeOf(open)).toBe(0o755);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "serves an MCP app's saved document to its own session alone, as mcpAppDocumentResponse answers it",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(
+        loadReplay(MCP_APP_REPLAY_FIXTURE).pipe(Scope.provide(scope)),
+      );
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const bin = folder('mh-clis-');
+      const record = join(bin, 'calls.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(bin, record, ['claude']);
+      const harness = {
+        id: 'sprocket',
+        driverId: 'claude',
+        binaryPath: join(bin, 'claude'),
+        configDir: join(machine.home(), '.claude-sprocket'),
+        extraArgs: [],
+      };
+      const open = (sessionId: string) => ({
+        sessionId,
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      });
+      const drawing = 'session-sprocket-app';
+      const other = 'session-sprocket-other';
+      const documentPath = (sessionId: string, attachmentId: string) =>
+        `${MACHINE_SESSIONS_PATH}/${sessionId}/${APP_DOCUMENTS_SEGMENT}/${attachmentId}`;
+
+      // The fixture's Claude calls the stand-in server's scrape, whose `ui://` document the
+      // orchestration saves for the drawing session's thread.
+      const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE);
+      for (const sessionId of [drawing, other]) {
+        expect(
+          (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open(sessionId))).status,
+        ).toBe(201);
+      }
+      const projection = await converse(
+        socketPath,
+        { sessionId: drawing, harness: 'claude', cwd: replay.cwd },
+        replay.text,
+        { instanceId: 'harness-sprocket', model } as ModelSelection,
+      );
+      const apps = projection.turnItems.flatMap((item) => {
+        if (item.type !== 'dynamic_tool') return [];
+        const app = mcpAppFromToolItem(item);
+        return app === undefined ? [] : [app];
+      });
+      expect(apps.map((app) => app.tool)).toEqual(['firecrawl_scrape']);
+      const app = apps[0];
+      if (app === undefined) throw new Error('no app');
+
+      // Exactly what `mcpAppDocumentResponse` makes of the saved copy, with the tool's policy.
+      const saved = resolveAttachmentPathById({
+        attachmentsDir: join(stateDir, 'userdata', 'attachments'),
+        attachmentId: app.attachmentId,
+      });
+      if (saved === null) throw new Error('no saved path');
+      const expected = mcpAppDocumentResponse({
+        html: readFileSync(saved, 'utf8'),
+        csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+      });
+      const served = await fetchRaw(socketPath, 'GET', documentPath(drawing, app.attachmentId));
+      expect(served.status).toBe(200);
+      expect(served.text).toBe(expected.body);
+      expect(served.text).toContain('Sprocket scrape');
+      for (const [name, value] of Object.entries(expected.headers)) {
+        expect(served.headers[name.toLowerCase()]).toBe(value);
+      }
+      expect(served.headers['content-security-policy']).toContain(
+        'connect-src https://catalog-portal.sprocket.example',
+      );
+
+      // Every session shares the attachments folder: another session's thread names no such
+      // document, so it gets none, and neither does an id no row names, nor a closed session.
+      const refusedWith = async (method: string, path: string, status: number) => {
+        const answer = await fetchRaw(socketPath, method, path);
+        expect(answer.status).toBe(status);
+        expect(answer.text).not.toContain('Sprocket scrape');
+        return answer;
+      };
+      const none = await refusedWith('GET', documentPath(other, app.attachmentId), 404);
+      expect(readMachineRefusal(JSON.parse(none.text))).toMatchObject({
+        ok: true,
+        value: { error: `Session ${other} has no app document ${app.attachmentId}.` },
+      });
+      await refusedWith('GET', documentPath(drawing, `${app.attachmentId}0`), 404);
+      await refusedWith('GET', documentPath('session-sprocket-never', app.attachmentId), 404);
+      await refusedWith('POST', documentPath(drawing, app.attachmentId), 405);
+      await refusedWith('GET', `${documentPath(drawing, app.attachmentId)}/more`, 404);
+      expect((await call(socketPath, 'DELETE', `${MACHINE_SESSIONS_PATH}/${drawing}`)).status).toBe(
+        204,
+      );
+      await refusedWith('GET', documentPath(drawing, app.attachmentId), 404);
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

@@ -127,6 +127,8 @@ export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
   /** Sees every frame each instance's adapter sends the SDK (the replay's `onOutbound`). */
   onOutbound?: (frame: unknown) => void,
+  /** The MCP server every instance's CLI answers for (`mcpAppReplay.ts`), when there is one. */
+  mcp?: ClaudeReplayMcp,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -152,7 +154,7 @@ export const replayClaudeDriverPerInstance = (
           asked.set(input.instanceId, count);
           return replayTitleOn(input.instanceId, count);
         },
-        undefined,
+        mcp,
         onOutbound === undefined ? {} : { onOutbound },
       ),
   };

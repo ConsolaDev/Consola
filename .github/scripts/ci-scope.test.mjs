@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { scope } from './ci-scope.mjs';
+import { SDK_RULES, SDK_RULES_READERS, scope } from './ci-scope.mjs';
 
 const all = [
   '@consola/automation-engine',
@@ -63,6 +65,42 @@ test('a change to the desktop checks the website too, whose demo is its renderer
   });
 });
 
+test('a change to where the closed-source SDKs may go checks every build that reads it', () => {
+  for (const file of SDK_RULES) {
+    assert.deepEqual(checks(pr([file])), {
+      desktop: true,
+      website: true,
+      packages: ['@consola/cloud-web', '@consola/conversation-ui'],
+    });
+  }
+});
+
+test('no package but those the rule names reads where the closed-source SDKs may go', () => {
+  const root = new URL('../..', import.meta.url).pathname;
+  // An import of it, or a script that runs it: a comment that names it reads nothing.
+  const reads = /(?:from\s+|import\(\s*|node\s+)['"]?[^'"\s]*tools\/closed-source-sdks\.mjs/;
+  const readers = execFileSync(
+    'git',
+    ['grep', '-l', 'closed-source-sdks', '--', 'apps', 'packages'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+    },
+  )
+    .split('\n')
+    .filter((file) => file !== '' && reads.test(readFileSync(join(root, file), 'utf8')));
+  assert.ok(readers.length >= 4, `found only ${readers.length} readers`);
+  for (const file of readers) {
+    let folder = dirname(join(root, file));
+    while (!existsSync(join(folder, 'package.json'))) folder = dirname(folder);
+    const { name } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    assert.ok(
+      SDK_RULES_READERS.includes(name),
+      `${file} is ${name}'s, which SDK_RULES_READERS leaves out`,
+    );
+  }
+});
+
 test('a change to a shared package checks the packages that depend on it', () => {
   assert.deepEqual(
     checks(
@@ -103,6 +141,14 @@ test("a package's own package.json is left to Turborepo", () => {
 
 test("the website's deploy settings check the website", () => {
   assert.deepEqual(checks(pr(['vercel.json'])), { desktop: false, website: true, packages: [] });
+});
+
+test("the Website job's copy of what Vercel uploads checks the website", () => {
+  assert.deepEqual(checks(pr(['tools/vercel-upload.mjs'])), {
+    desktop: false,
+    website: true,
+    packages: [],
+  });
 });
 
 test('a change to no package checks no package', () => {

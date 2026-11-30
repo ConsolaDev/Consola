@@ -173,7 +173,10 @@ shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
 the others the SDK runs through node, such as npm's `cli.js`) is there when it
 is a file, read from the session's folder, since it is neither executable nor
 on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
-alone.
+alone, and every browser build Consola makes fails on an import of the SDK, or
+of this package's `server` or `testing` (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`). The SDK is a `dependencies` entry of this
+package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as

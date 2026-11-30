@@ -99,9 +99,11 @@ or `testFixtures/` folder) and `src/testing/` may also import
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
 bundle never takes the server side: `client-runtime` reads only the `client`
-entry point, and `@consola/agent-ui`'s build refuses every entry of a harness
-package but `client` and `settings`, and any path to its other files
-(`serverSdkGuard`).
+entry point, and every browser build Consola makes refuses every entry of a
+harness package but `client` and `settings`, and any file under its
+`src/server…` or `src/testing…` however it was reached, naming the file
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders.
 
 ## Toolchain and checks
 

@@ -3,11 +3,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { MessageChannel } from 'node:worker_threads';
 import type { MessagePort } from 'node:worker_threads';
-import { BrowserWindow, MessageChannelMain, app } from 'electron';
+import { BrowserWindow, MessageChannelMain, app, protocol } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
-import { CONVERSATION_REQUEST_ID } from '../../shared/machineConversation';
+import { CONVERSATION_REQUEST_ID, MCP_APP_DOCUMENT_SCHEME } from '../../shared/machineConversation';
 import type {
   ConversationFolderAnswerResult,
   ConversationPortAnswer,
@@ -18,6 +18,7 @@ import { getLoginEnv } from '../LoginEnvironment';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
+import { AppDocuments } from './appDocuments';
 import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
@@ -32,10 +33,13 @@ import type { RelayPort } from './relay';
 
 /**
  * The Electron side of the machine host: it starts the host as Consola starts, stops it as
- * Consola quits, and answers the two calls a window makes (`conversation:open-port`,
- * `conversation:answer-folder`), each registered through `guardedIpc`, so only a Consola
- * window's main frame reaches them. A port goes to that frame alone (`senderFrame.postMessage`),
- * one end of a `MessageChannelMain` whose other end main relays to the host (`relay.ts`).
+ * Consola quits, and answers the three calls a window makes (`conversation:open-port`,
+ * `conversation:answer-folder`, `conversation:app-document-address`), each registered through
+ * `guardedIpc`, so only a Consola window's main frame reaches them. A port goes to that frame
+ * alone (`senderFrame.postMessage`), one end of a `MessageChannelMain` whose other end main
+ * relays to the host (`relay.ts`). An MCP app's saved document is served on main's own scheme
+ * (`MCP_APP_DOCUMENT_SCHEME`, registered privileged in `index.ts`, handled here on the windows'
+ * session alone), to an address main made for one window (`appDocuments.ts`).
  */
 
 /** The longest session id a window may name: the host's own limit. */
@@ -60,7 +64,7 @@ export interface Conversations {
    * (`startsAsConversation`): main's decision, as it creates the session.
    */
   startsAsConversation(fields: NewSessionFields): boolean;
-  /** A window left its workspace: its ports close. */
+  /** A window left its workspace: its ports close, and its app documents' addresses. */
   detachWindow(contentsId: number): void;
   dispose(): void;
 }
@@ -206,7 +210,14 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     void service.prune(live);
   });
 
-  // A window's ports close with it.
+  // An MCP app's saved document, to a window that has its session open (42.43, CON-211).
+  const documents = new AppDocuments({
+    isOpenIn: (window, sessionId) => service.isOpenIn(window, sessionId),
+    read: (sessionId, attachmentId) => service.appDocument(sessionId, attachmentId),
+  });
+  protocol.handle(MCP_APP_DOCUMENT_SCHEME, (request) => documents.serve(request));
+
+  // A window's ports, and its app documents' addresses, close with it.
   const watched = new Set<number>();
   const watch = (contents: WebContents, id: number) => {
     if (watched.has(id)) return;
@@ -214,6 +225,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     contents.once('destroyed', () => {
       watched.delete(id);
       service.detachWindow(id);
+      documents.forgetWindow(id);
     });
   };
 
@@ -252,6 +264,15 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       return service.answerFolder(windowOf(event.sender, event.senderFrame), sessionId, answer);
     },
   );
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS,
+    async (event, sessionId: unknown, attachmentId: unknown): Promise<string | null> => {
+      if (typeof sessionId !== 'string' || sessionId.length > SESSION_ID_MAX) return null;
+      const window = windowOf(event.sender, event.senderFrame);
+      watch(event.sender, window.id);
+      return documents.address(window, sessionId, attachmentId);
+    },
+  );
 
   host.start();
   // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
@@ -276,13 +297,20 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
         records.harnesses.getAll().find((harness) => harness.id === fields.harnessId),
         'program' in program() && !host.failing,
       ),
-    detachWindow: (contentsId) => service.detachWindow(contentsId),
+    detachWindow: (contentsId) => {
+      service.detachWindow(contentsId);
+      documents.forgetWindow(contentsId);
+    },
     dispose: () => {
       followers.dispose();
       stopEndingWithHost();
       stopPruning();
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_OPEN_PORT);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER);
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS);
+      if (protocol.isProtocolHandled(MCP_APP_DOCUMENT_SCHEME)) {
+        protocol.unhandle(MCP_APP_DOCUMENT_SCHEME);
+      }
     },
   };
 }

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
+import { browserBundleGuard } from '../../tools/closed-source-sdks.mjs';
 import { thirdPartyNotices } from './build/thirdPartyNotices';
 import { imageSourcePolicy } from './src/domain/contentSecurity';
 
@@ -41,7 +42,10 @@ function imagePolicy(): Plugin {
 const COMMONJS_LINKED = ['@consola/factory-spec'];
 
 export default defineConfig({
-  plugins: [react(), imagePolicy(), thirdPartyNotices()],
+  // `browserBundleGuard` first: no closed-source agent SDK and no harness's Node side reaches the
+  // page (tools/closed-source-sdks.mjs), checked before Vite's resolver answers an import.
+  plugins: [browserBundleGuard(), react(), imagePolicy(), thirdPartyNotices()],
+  worker: { plugins: () => [browserBundleGuard()] },
   optimizeDeps: { include: COMMONJS_LINKED },
   build: {
     commonjsOptions: { include: [/packages\/factory-spec\//, /node_modules/] },

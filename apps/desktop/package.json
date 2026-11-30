@@ -11,6 +11,7 @@
     "build:main": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && pnpm --filter @consola/runner-protocol build && tsc -p tsconfig.main.json && node scripts/bundle-follower.mjs && node scripts/copy-conductor-templates.cjs",
     "build:preload": "tsc -p tsconfig.preload.json",
     "build:renderer": "vite build --config vite.config.ts",
+    "check:browser-bundle": "node ../../tools/closed-source-sdks.mjs dist/renderer",
     "build:machine-host": "pnpm --filter @consola/host bundle:machine",
     "stage:machine-host": "pnpm run build:machine-host && node ../../packages/host/scripts/stage-machine.ts --out dev-resources/machine-host",
     "package": "pnpm run build && pnpm run build:machine-host && electron-builder --config electron-builder.local.yml --mac --publish never",

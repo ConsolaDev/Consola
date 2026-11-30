@@ -54,10 +54,14 @@ Three things keep it where it belongs:
   is used (`loadCursorSdk`, `loadCursorSqlite`). Every other file names the SDK
   as types alone (`import type`, `typeof import()`), so importing a module of
   this package loads no SDK code. `src/boundary.test.ts` keeps it so.
-- **The browser reads the client side only.** `@consola/agent-ui`'s build
-  refuses `@consola/harness-cursor/server…` and `/testing`, naming the file
-  (`serverSdkGuard`), and fails on any `@cursor/sdk` import; CI greps its
-  `dist/` for the SDK's name too.
+- **The browser reads the client side only.** Every browser build Consola
+  makes refuses `@consola/harness-cursor/server…` and `/testing`, and any
+  `@cursor/sdk` import (its platform packages too), naming the file
+  (`browserBundleGuard`, `tools/closed-source-sdks.mjs`), and CI reads each
+  build's output for the SDK's name or a string of its code
+  (`SDK_FINGERPRINTS`); `@consola/agent-ui`'s build refuses it too
+  (`serverSdkGuard`) until it goes. The SDK is a `dependencies` entry of this
+  package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 - **The host's bundles refuse the Node side** (above).
 
 t3's patch to it (`patches/@cursor__sdk@1.5.2.patch`, which among its changes
