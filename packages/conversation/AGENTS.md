@@ -176,10 +176,9 @@ version, format, cut-off reasons and document descriptor.
 the thread's creation (`thread.created`), and a sequence only grows: the
 host's store numbers every thread's events together, so they need not be
 consecutive. Only the session's own thread: `ThreadHandle.events` is that
-thread's, while the host's shell view (`ThreadShellView.events`) also yields
-an agent run's dispatched agents' threads, which a writer reading it must
-leave out (the reader refuses an event of another thread). Project 41 makes
-each agent a run of its own, with its own record.
+thread's, and an agent run's dispatched agents' threads, which the host's
+store holds beside it, stay out (the reader refuses an event of another
+thread). Project 41 makes each agent a run of its own, with its own record.
 
 **What the record keeps is the wire's projection.** The events are projected
 for the wire as the host's socket sends them: command output and large diffs

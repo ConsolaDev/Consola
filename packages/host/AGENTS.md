@@ -40,9 +40,9 @@ below.
   them (by package name, or `@consola/orchestration/<path>.ts` for a module of
   the orchestration, below) and `core/`, never `adapters/`.
 - `src/adapters/` is the server the programs share: the RPC server
-  (`rpcServer.ts`), t3's HTTP calls before the socket (`hostHttp.ts`) and the
-  shell (`hostShell.ts`), each behind the access its program hands it
-  (`HostAccess`, "The WebSocket server"). It may import `core/` and `runtime/`.
+  (`rpcServer.ts`) and t3's HTTP calls before the socket (`hostHttp.ts`), each
+  behind the access its program hands it (`HostAccess`, "The WebSocket
+  server"). It may import `core/` and `runtime/`.
 
 **The session host** is `src/session/`, with the same three rings over the
 core's (`session/core` may reach `core`, `session/runtime` the core's `core`
@@ -268,7 +268,7 @@ as `t3`), tests included, and `package.json`'s `dependencies` and
 runs is Consola's packages, and what they still take from the copy is theirs to
 cut (42.54, CON-222). Its tests used t3's client, `@t3tools/client-runtime`, a
 devDependency, until 42.55 (CON-223) removed it: `testing/hostClient.ts` is a
-raw client of the host's wire, and `rpcServer.test.ts` calls the HTTP routes
+raw client of the host's wire, and `rpcServer.test.ts` calls the ticket route
 through t3's `EnvironmentHttpApi` contract, which the orchestration's
 `serverWire.ts` exports.
 
@@ -285,8 +285,8 @@ What both programs run, and all they share:
 - the CLI-credentials guard (`runtime/credentials.ts`), which keeps Consola's
   harness code off a CLI's login ("The host never reads a CLI's login");
 - the stand-ins (`runtime/standIns.ts`, "Stand-ins");
-- the RPC server, t3's HTTP calls before the socket and the shell (`adapters/`,
-  "The WebSocket server"), behind a program's access;
+- the RPC server and t3's HTTP calls before the socket (`adapters/`, "The
+  WebSocket server"), behind a program's access;
 - the command policy and the session spec (`core/`).
 
 It imports `@consola/orchestration`, the harness packages, `harness-core`,
@@ -297,11 +297,10 @@ program; a program builds on it at three seams:
   (`SessionAddition`): the runtime mode the session's thread opens in, the MCP
   sessions its provider sessions get, and what it opens once the thread exists
   (handed `OpenedThread`: the session's thread, project and model, and the
-  orchestrator, provider registry and command-output hub it may act through),
-  whose threads are the session's children (`ThreadHandle.children`): clients
-  may read them, read-only (`readableThread`), and the shell lists them after
-  the session's. `open(spec)` adds nothing. The session host's agent run is one
-  (`session/runtime/agentRunSession.ts`, "Agent runs").
+  orchestrator and provider registry it may act through), whose threads are the
+  session's children (`ThreadHandle.children`): clients may read them,
+  read-only (`readableThread`). `open(spec)` adds nothing. The session host's
+  agent run is one (`session/runtime/agentRunSession.ts`, "Agent runs").
 - **Who may connect, and to what.** `listenHost({ address, access, httpSession,
   incomingFrameMaxBytes? })`, where `address` is a port on a host or a Unix
   socket's path (`HostAddress`; a socket is made `0600` in a `0700` folder,
@@ -425,24 +424,15 @@ type ThreadHandle = {
   dispatch(
     command: OrchestrationV2Command,
   ): Effect<{ sequence: number }, NotOfferedError | ThreadRuntimeError>;
-  commandOutput(itemId: TurnItemId): Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   mcpApps: McpAppRequests; // the orchestration's: an MCP app's tool calls, reads and context
   turnItem(itemId: TurnItemId): Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>; // read whole
   appDocument(attachmentId: string): Effect<Uint8Array | null>; // an MCP app's saved document
-  server: ThreadServerView; // what the server-config and provider RPCs read
-  shell: ThreadShellView; // the session's rows of t3's shell, for the shell routes
+  server: ThreadServerView; // what the server-config RPC reads
   lastActivityMs(): number;
   ended: Effect<never, ThreadStreamEnded>; // fails once snapshot() would stop following the thread
   closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
   stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
-};
-
-type ThreadShellView = {
-  snapshot: Effect<OrchestrationV2ShellSnapshot, ThreadRuntimeError>; // its project and thread, now
-  thread: Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>; // t3's getThreadShell
-  events(afterSequence: number): Stream<OrchestrationV2StoredEvent, ThreadRuntimeError>; // every listed thread's
-  row(threadId: string): Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>; // a listed thread's row
 };
 
 type ThreadServerView = {
@@ -479,7 +469,7 @@ type ThreadServerView = {
   fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
   message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
   provider instance other than the thread's own, the one it opened on
-  (`otherInstanceNamed`, `ThreadServerView.instanceId`), with
+  (`otherInstanceNamed`), with
   `InstanceRefused`, since t3 takes another instance's model as a provider
   switch (on the machine host, off `nofolder-<id>` onto `harness-<id>`, which
   loads the folder: "Folder trust"), while another model of its own instance
@@ -505,8 +495,6 @@ type ThreadServerView = {
   `commands` (closing alone), since it lets a session's provider sessions go
   itself. Uninterruptible, and run once. The session host's record prints
   through its answer ("The record").
-- `commandOutput(itemId)` is t3's `CommandOutputHub.subscribe` for one of the
-  thread's command rows: the hub its provider sessions write to.
 - `mcpApps` is the orchestration's `McpAppRequests` (`mcpApps/McpAppRequests.ts`):
   what an MCP app drawn in the thread asks of its server. It finds the app by
   the row that drew it, reaches only that app's server, through the provider
@@ -535,21 +523,12 @@ type ThreadServerView = {
   ends it early, for the tests.
 - `server` hands out the services of the composition t3's `ws.ts` builds its
   server config and provider list from, so nothing served is made up: t3's
-  `ProviderRegistry` (one snapshot per provider instance, its changes and
-  refreshes), its settings and their changes, the session's folder and t3's
-  config paths.
-- `shell` reads the session's rows of t3's shell (the thread list t3's client
-  kept beside a thread) from the store the projection is read from: the
-  thread's row (t3's `getThreadShell`) and its project's (`ProjectService`
-  `getShell`). `snapshot` holds those two and nothing else (no subagent's row,
-  no archived one) but the session's children's rows after them, at
-  `snapshotSequence()` read before them, so each row holds at least every event
-  through that sequence.
+  `ProviderRegistry` (one snapshot per provider instance, and its changes), its
+  settings and their changes, the session's folder and t3's config paths.
 - `children` are the threads a program's addition started (`SessionAddition`,
   "The shared core"): an agent run's dispatched agents. A client may read one,
-  read-only (`readableThread`: its snapshot, events and command output), and
-  the shell lists it and follows its events; no command reaches one from a
-  client. `null` for a session `open` opened, with nothing added.
+  read-only (`readableThread`: its snapshot and events); no command reaches one
+  from a client. `null` for a session `open` opened, with nothing added.
 
 ## The WebSocket server
 
@@ -582,12 +561,12 @@ port does not close an idle chat.
   problem, never the key). Every connection's pass is verified against that
   parsed key, so a misconfigured key stops the host instead of refusing
   everyone in silence.
-- **The pass first, then a ticket.** `GET /ws` is the socket, and the three
-  calls t3's client made before it, and the two orchestration reads it made
-  once connected, are answered over HTTP (`hostHttp.ts`, below;
-  `@consola/conversation-client` makes the first two calls alone); any other
-  method or path gets a `404` before anything is looked at, and a request
-  whose target no URL can be made of (`GET // HTTP/1.1`) a `400`.
+- **The pass first, then a ticket.** `GET /ws` is the socket, and the two
+  calls a client makes before it, the descriptor and a ticket (as
+  `@consola/conversation-client` makes them), are answered over HTTP
+  (`hostHttp.ts`, below); any other method or path gets a `404` before anything
+  is looked at, the routes t3's client also read once connected included, and
+  a request whose target no URL can be made of (`GET // HTTP/1.1`) a `400`.
   The pass travels only in the `Authorization: Bearer` header of those calls,
   where it is verified (`verifyPassWith`) before anything else is answered:
   a compact JWS signed with EdDSA by the cell's key (jose, `algorithms:
@@ -637,27 +616,17 @@ port does not close an idle chat.
   the `exp` and opens a socket with the new one in the old one's place
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
-  there and who calls it. `@consola/conversation-client` calls all but three:
-  `orchestration.subscribeCommandOutput`, `orchestration.subscribeShell` and
-  `server.refreshProviders` were t3's client's calls, and have had no caller
-  since 42.55 (CON-223) removed it; the host still serves them until a
-  follow-up drops them. The list:
-  `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
-  `orchestration.subscribeCommandOutput` (the thread),
-  `orchestration.subscribeShell` (the thread list's shell, "The shell" below),
-  `subscribeServerConfig`
+  there and who calls it: what `@consola/conversation-client` calls, and
+  nothing else. t3's client also called `orchestration.subscribeCommandOutput`,
+  `orchestration.subscribeShell` and `server.refreshProviders`, which the host
+  served until no client called them (42.55, CON-223, removed it) and refuses
+  like any other method since (CON-222). The list:
+  `orchestration.subscribeThread` and `orchestration.dispatchCommand` (the
+  thread), `subscribeServerConfig`
   (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
   t3's before it, is ready only once its first snapshot arrives; it carries
   the provider list), `server.probe` (the session's liveness check,
-  which answers the server's time, as t3's does) and
-  `server.refreshProviders` (t3's composer's model picker and its folder
-  snapshot, or the usage limits alone for `limitsOnly`, for the thread's own
-  instance alone, `ThreadServerView.instanceId`, and the session's own folder
-  alone, with or without an instance named: a folder's probe loads the
-  instance's setting sources, which can run what the folder's settings name,
-  such as Claude's `apiKeyHelper`, so another instance's probe of it, on the
-  machine host `harness-<id>` beside a no's `nofolder-<id>`, would load what
-  the no kept out; `ProviderSetupError` otherwise), and the four
+  which answers the server's time, as t3's does), the four
   `mcpApps.*` methods (an MCP app's tool calls, its tool's definition, its
   resource reads and its context for the model: `ThreadHandle.mcpApps`, for an
   app drawn in the session's own thread; another thread, or a context for
@@ -671,9 +640,9 @@ port does not close an idle chat.
   `attachments.upload` ("Attachments", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
-  windows, on-demand machine catalogs). Only the session's own thread
-  and folder are served (and, read-only, an agent run's dispatched agents'
-  threads, "Agent runs"): another thread id is t3's typed not-found error. A
+  windows, on-demand machine catalogs). Only the session's own thread is
+  served (and, read-only, an agent run's dispatched agents' threads, "Agent
+  runs"): another thread id is t3's typed not-found error. A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
   `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
   except where t3's words for the queue's commands name what Consola does not
@@ -700,8 +669,7 @@ port does not close an idle chat.
   backend (t3's `connection/resolver.ts` → `authorizeBearer`): it reads the
   environment's descriptor, asks for a socket ticket with its bearer token and
   opens the socket with that ticket (a new ticket for every connection it
-  opens); t3's client also read its session's scopes once connected.
-  `@consola/conversation-client` makes the first two calls alone (its
+  opens), as `@consola/conversation-client` does (its
   `authorization/remote.ts`). The host answers each as t3's handler does, with
   t3's schemas, and the pass is the bearer token, the only credential the host
   takes:
@@ -721,11 +689,6 @@ port does not close an idle chat.
   - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <pass>`:
     `{ ticket, expiresAt }`, a new ticket (above), `expiresAt` its own end.
     The pass never reaches the socket's URL.
-  - `GET /api/auth/session` with the same header: `authenticated: true`, the
-    host's auth descriptor, `HOST_SCOPES` (`orchestration:read` and
-    `orchestration:operate`, all it serves, so t3's UI offers nothing more),
-    `sessionMethod: 'bearer-access-token'` and the pass's expiry; a refused
-    pass reads `authenticated: false`, as t3's does.
   - A refused pass at the ticket is t3's `401` `EnvironmentAuthInvalidError`
     (`missing_credential`, or `invalid_credential` for every other refusal,
     another session's pass included: the ticket call declares no other
@@ -736,63 +699,21 @@ port does not close an idle chat.
     (`HttpMiddleware.cors` with the orchestration's `httpCors.ts` lists: any origin,
     no cookies), so a page on another origin can make these calls and read a
     `404`.
-  - **Once connected**, t3's client read two orchestration routes over HTTP
-    (t3's `orchestration-v2/http.ts`), which the host still serves, though
-    `@consola/conversation-client` reads neither. The host answers them with the same
-    pass in the same header (a refused one is the `401` above), then checks
-    t3's orchestration protocol header, which t3's endpoints declare
-    (`x-t3-orchestration-protocol: 2`; without it an empty `400`, as t3's
-    schema answers a header it refuses):
-    - `GET /api/orchestration/shell`: the session's shell ("The shell",
-      below) as t3's `OrchestrationV2ShellHttpSnapshot`, or
-      `{ resumable: true }` for a `resumeFrom` cursor the socket can resume
-      from. t3's client loaded it for every environment it connected and then
-      followed it over the socket (`state/shell.ts`); no t3 option skipped it.
-    - `GET /api/orchestration/threads/:threadId/bounded`: the session's thread
-      as one window that holds all of it (`historyCursor: null`,
-      `hasMoreHistory: false`: t3's bounded history windows are left out, so
-      there is nothing older to page), shaped by t3's
-      `boundedSnapshotResponseFields` as the client's flags ask
-      (`compactTurnItems`, `dedupeBodies`, `compactIds`; `deferWork` defers
-      nothing). The config says `threadSnapshotPagination: true`, so t3's
-      client opened a cold thread over the socket alone the first time
-      (`state/threads.ts`, `socketOnly`); a later cold open, after a failure
-      or a first session that dropped before its data arrived, asked this
-      route. Another thread id is t3's `404` `EnvironmentResourceNotFoundError`
-      (`thread_not_found`), which t3's client read as a thread that is not
-      there.
-
-    Every other route t3's contract names (a thread's full snapshot, its
-    transcript and history pages, the project list) is a `404`: no client of
-    Consola's asks for them.
+  - **Every other route is a `404`**, whatever pass and headers it carries,
+    the three t3's client also read once connected included, which the host
+    served until no client read them (42.55, CON-223, removed t3's client)
+    and answers no more since (CON-222): `GET /api/auth/session` (who the
+    pass let in, and until when), `GET /api/orchestration/shell` (the thread
+    list's shell) and `GET /api/orchestration/threads/:threadId/bounded` (a
+    cold thread's bounded snapshot). So are the other routes t3's contract
+    names (a thread's full snapshot, its transcript and history pages, the
+    project list): no client of Consola's asks for them. The config still
+    says `threadSnapshotPagination: true`, as t3's server sets it;
+    `@consola/conversation-client` does not read it, and opens a thread over
+    the socket alone.
   - A failure of the host's own while answering (not a refused pass, which is
     an answer) is logged to stderr, the request's pass taken out of it, and
     answered `500` (`hostHttp.test.ts`).
-- **The shell** (`src/adapters/hostShell.ts`): t3's
-  `subscribeOrchestrationV2Shell` (`ws.ts`) and its HTTP snapshot, from the
-  handle's `shell`, composed with the lifted `ShellStream.ts` helpers for one
-  thread. It lists the session's thread and its project and nothing else (but
-  an agent run's dispatched agents, after it, "Agent runs"): an
-  empty shell would tell a client that follows it (t3's chat did) the thread
-  is not there, and another row
-  would be a thread the host does not serve. With no cursor it sends the
-  snapshot, the completion marker the client asks for, then the thread's row
-  after each batch of its stored events (`events(snapshotSequence)`, gathered
-  for up to 50 ms as t3's `toShellStream` gathers them, an unchanged row not
-  sent again within t3's window, the tail buffered by t3's budget). A cursor
-  at or behind the thread's last event resumes (`canResumeShell`, which the
-  HTTP route's `resumeFrom` asks too): the row as it is now if anything
-  followed the cursor, the marker, then the same updates. A cursor past it
-  (another host's) is `snapshot-required` for a client that asked for that
-  (`httpSnapshotFallback`), else the snapshot. Once its row was listed, t3's
-  chat read the thread's title and status from it (`ChatView`'s
-  `serverThread`) rather than from the projection, so the row is read from
-  the store the projection is read from and sent again after every event of
-  the thread: the row follows the thread (`rpcServer.test.ts` "follows the
-  thread over the socket"). Left out, as the host offers none of
-  them: repository identities and their enrichment refreshes, idle subagents
-  and older settled threads (`omitIdleSubagents`, `omitOlderSettled`, which
-  t3's client sent only to a server that advertises them), and the archive.
 - **No client tracking in `ws`.** The HTTP server makes its `ws`
   WebSocketServer at the first upgrade and closes it with the scope, before
   its own finalizer closes the sockets; with `ws`'s client tracking that close
@@ -1051,8 +972,8 @@ exists in the session's composition, so:
   Codex installation service, which runs `codex --version` as it is built, is
   composed only for a Codex session, and built there only on its first use,
   "Stand-ins");
-- t3's provider list (`ProviderRegistry`, which `subscribeServerConfig` and
-  `server.refreshProviders` serve, and the composer's model picker reads) names
+- t3's provider list (`ProviderRegistry`, which `subscribeServerConfig`
+  serves, and the composer's model picker reads) names
   only the session's provider, so the picker offers no other provider to switch
   the thread to (t3's `ProviderSwitchService`; switching is a spec §3 non-goal),
   and a command naming another provider's instance fails as t3 fails it for an
@@ -1328,9 +1249,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   session's record, for the runner to copy out before the sandbox stops
   (`packages/runner-protocol/AGENTS.md`, "Copying a record out"). Once `ready`
   (and the dev pass) is written, it follows `ThreadHandle.events()`, which
-  replays what the thread stored and then each new event, never the shell's
-  `events`, which for an agent run holds its dispatched agents' threads too
-  (the record's reader refuses another thread's event): `record-head` with the
+  replays what the thread stored and then each new event, the session's own
+  thread's alone, never an agent run's dispatched agents' threads (the
+  record's reader refuses another thread's event): `record-head` with the
   first event (`threadId` the session's id, `startedAt` that event's time, the
   thread's creation), then a `record-event` for each, the event as
   `encodeConversationRecordEvent` encodes it. Each line is
@@ -1605,9 +1526,8 @@ and nobody approves.
   order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
   hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
   no Remove on such a message (its `composerFacts`' `own`).
-- **What a browser reads**: the dispatched agents' threads, read-only
-  (`subscribeThread`, `subscribeCommandOutput`, the bounded snapshot; `readableThread`), and
-  their rows after the session's in the shell. Commands still reach only the session's thread.
+- **What a browser reads**: the dispatched agents' threads, read-only (`subscribeThread`;
+  `readableThread`). Commands still reach only the session's thread.
 
 Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 `session/runtime/agentRun.test.ts` (a fake orchestrator: exactly-once delivery, the cap,
