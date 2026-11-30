@@ -47,6 +47,7 @@ import '@consola/conversation-ui/styles.css';
       draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
       onDraftChange={(update) => setDraftOf(sessionId, update)}
       allowAttachments                  // default false: only where the host stores uploads
+      controls={<ModelPicker … />}      // optional: the app's own, in the box's bottom row
       autoFocus={personAskedForIt}      // default false
     />
   </div>

@@ -111,6 +111,12 @@ export interface ConversationComposerProps {
    * uploads (`@consola/host` does). Off by default.
    */
   readonly allowAttachments?: boolean | undefined;
+  /**
+   * The app's own controls for the next message (its model picker, or a line saying which model
+   * runs), drawn in the box's bottom row just before Stop and Send. The composer reads nothing of
+   * them: what they choose reaches it as `modelSelection`.
+   */
+  readonly controls?: ReactNode | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -252,6 +258,7 @@ export function ConversationComposer({
   onDraftChange,
   autoFocus = false,
   allowAttachments = false,
+  controls,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -537,6 +544,7 @@ export function ConversationComposer({
               </Button>
             </>
           ) : null}
+          {controls === undefined ? null : <div className="cui-composer-controls">{controls}</div>}
           {facts.running ? (
             <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
               <Button
