@@ -3,23 +3,32 @@ packages:
   - packages/*
 
 # Versions named with `catalog:`, at the values t3code had when Consola forked its
-# packages. The forks out of it (`packages/conversation`, `conversation-client`,
-# `orchestration`, every `harness-*` and the two protocol clients) name them, and so do
-# the Effect packages built beside them (`host`, `runner`, `conversation-ui`,
-# `cloud-session-e2e`), which run on the same Effect, Vite+ and Node types: `effect`,
-# `@effect/platform-node`, `@types/node` and `vite-plus`. The rest are one fork's or
-# conversation-ui's. Consola's other packages pin their versions.
+# packages. Every fork out of it names them but the orchestration, which pins its own
+# (at the same values); so do the Effect packages built beside them. Each entry says who
+# names it. Consola's other packages pin their versions.
 catalog:
+  # The two protocol clients (acp-protocol, codex-protocol), which generate with it.
   '@effect/openapi-generator': 4.1.6
+  # Every harness-*, the two protocol clients, the host and the runner.
   '@effect/platform-node': 4.1.6
+  # The tests of every harness-*, the two protocol clients, conversation and
+  # conversation-client.
   '@effect/vitest': 4.1.6
+  # harness-acp-registry.
   '@noble/hashes': 1.8.0
+  # Every fork but the orchestration, the host, the runner, conversation-ui and
+  # cloud-session-e2e.
   '@types/node': 24.12.4
+  # The same packages, and the desktop, cloud-web and the website.
   effect: 4.1.6
+  # conversation-ui's Markdown.
   rehype-raw: 7.0.0
   rehype-sanitize: 6.0.0
   remark-gfm: 4.0.1
+  # Every fork but the orchestration, the host, the runner, conversation-ui and
+  # cloud-session-e2e.
   vite-plus: 1.8.0
+  # harness-cursor.
   yaml: ^2.9.0
 
 # Which dependencies may run their install scripts. pnpm fails an install on
@@ -105,7 +114,12 @@ patchedDependencies:
   # t3's patches, which came with the packages forked out of t3code.
   # harness-cursor's SDK (t3's fixes to it).
   '@cursor/sdk@1.5.2': patches/@cursor__sdk@1.5.2.patch
-  # layerWithSpawn, to which harness-claude's SpawnWorker hands its own spawn.
+  # Two fixes, two users. layerWithSpawn, to which harness-claude's SpawnWorker hands
+  # its own spawn: without it, harness-claude does not compile. And the proxy's reply
+  # timeout, re-armed while replies still arrive (Effect-TS/effect#11008: a blocked event
+  # loop runs due timers before it reads waiting replies), which the orchestration's
+  # ProcessLauncher runs on (layerProxyProcess): without it, its child processes fail
+  # with spurious ETIMEDOUTs under load.
   '@effect/platform-node-shared@4.1.6': patches/@effect__platform-node-shared@4.1.6.patch
   # The forks' tests (see packageExtensions).
   '@effect/vitest@4.1.6': patches/@effect__vitest@4.1.6.patch
