@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
+  ConversationDropArea,
   ConversationTimeline,
   ModelLabel,
   ModelPicker,
@@ -196,8 +197,9 @@ function ChatView({
   const shows = projection !== null;
   useEffect(() => onShowsConversation?.(shows), [onShowsConversation, shows]);
 
+  // Files dropped anywhere on the chat join the composer's draft; none is left for the page to open.
   return (
-    <div className="session-conversation">
+    <ConversationDropArea className="session-conversation">
       <ConnectionLine connection={view.connection} onRetry={chat.retry} />
       {live && conversation.thread === 'failed' && <ThreadRefusedLine onRetry={chat.followAgain} />}
       <RecordLine notice={view.record} onRetry={chat.readRecordNow} />
@@ -228,7 +230,7 @@ function ChatView({
           />
         </div>
       )}
-    </div>
+    </ConversationDropArea>
   );
 }
 
