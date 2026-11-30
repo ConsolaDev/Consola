@@ -198,13 +198,35 @@ export function turnAnswered(posted: SlackPosted | null): boolean {
 }
 
 /**
- * Whether a session shows that a new turn of its request began: its run works again (`running`,
- * neither queued nor waiting) after the turn's answer was posted. A follow-up the host took after
- * the orchestrator ended its turn starts one; a run that waited on a person and works again is
- * still the same turn.
+ * Whether a change to a session reports its run active: it leaves the session running, with a
+ * report of the runner's that says the run works or waits on a person. Read from the change
+ * itself, not from the session read later, so a turn that works and ends between two reads still
+ * shows it worked.
  */
-export function opensTurn(session: CloudSession, posted: SlackPosted | null): boolean {
-  return turnAnswered(posted) && standingOf(session).status === 'running';
+export function reportsRunActive(
+  expected: CloudSession['status'],
+  changes: { status?: CloudSession['status']; agentRun?: CloudSession['agentRun'] },
+): boolean {
+  const state = changes.agentRun?.state;
+  return (changes.status ?? expected) === 'running' && (state === 'working' || state === 'waiting');
+}
+
+/**
+ * Whether a new turn of a request began: its turn's answer was posted, and since then the run was
+ * seen active again, working or waiting on a person, in the change that called for this
+ * (`seenActive`, `reportsRunActive`) or in the session as read now. Only that opens one: a
+ * follow-up delivered after the answer does not, since until the host reports on it the session
+ * still holds the report that answer answered, and any change read then would post it again. A
+ * run that waited on a person and works again is still the same turn.
+ */
+export function opensTurn(
+  session: CloudSession,
+  posted: SlackPosted | null,
+  seenActive = false,
+): boolean {
+  if (!turnAnswered(posted) || session.status !== 'running') return false;
+  const { status } = standingOf(session);
+  return seenActive || status === 'running' || status === 'waiting';
 }
 
 /** What Consola says in a request's thread as its run moves. */

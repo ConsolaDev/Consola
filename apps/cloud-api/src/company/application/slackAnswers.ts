@@ -5,6 +5,7 @@ import { isInstalled } from '../domain/slackEvents.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
 import {
   opensTurn,
+  reportsRunActive,
   runPageUrl,
   shouldPost,
   slackAnswerFor,
@@ -58,8 +59,12 @@ async function speakerOf(
 
 /**
  * Says in a request's Slack thread where its run stands now, if that is something to say and has
- * not been said for its turn (`slackStateOf`, `shouldPost`). First, a run that works again after
- * its turn was answered opens the next turn (`opensTurn`, `nextTurn`). What was said is moved
+ * not been said for its turn (`slackStateOf`, `shouldPost`). First, a run seen working or waiting
+ * again after its turn was answered opens the next turn (`opensTurn`, `nextTurn`): seen in the
+ * change that called for this (`seen.runActive`, which `answeringInSlack` reads from the change
+ * itself, so a turn that works and ends before this runs still opens), or in the session as read
+ * now. Nothing else opens one, so a change that lands while the session still holds the report
+ * the last answer answered never posts it again. What was said is moved
  * before it is said, by a compare-and-set on the turn and what was posted for it (`markPosted`),
  * so each state of a turn is posted once, however many changes call for it at once: a post that
  * then fails is logged, and not tried again.
@@ -75,6 +80,7 @@ export async function answerInThread(
   sessions: Pick<CloudSessionStore, 'find'>,
   ports: SlackAnswerPorts,
   sessionId: string,
+  seen: { runActive: boolean } = { runActive: false },
 ): Promise<SlackPosted | null> {
   try {
     let thread = await ports.requests.ofSession(sessionId);
@@ -83,7 +89,7 @@ export async function answerInThread(
     if (session === null) return null;
     const place = { sessionId, channel: thread.channelId, threadTs: thread.threadTs };
 
-    if (opensTurn(session, thread.posted)) {
+    if (opensTurn(session, thread.posted, seen.runActive)) {
       // Whoever opens it says so; another change that got there first has.
       if (!(await ports.requests.nextTurn(sessionId, thread))) return null;
       thread = { ...thread, turn: thread.turn + 1, posted: null };
@@ -145,9 +151,11 @@ export function answeringInSlack(
     ...sessions,
     async update(sessionId, expected, changes) {
       const won = await sessions.update(sessionId, expected, changes);
+      // What this change itself reported, which a later read may no longer show.
+      const runActive = reportsRunActive(expected, changes);
       if (won) {
         ports.later(async () => {
-          await answerInThread(sessions, ports, sessionId);
+          await answerInThread(sessions, ports, sessionId, { runActive });
         });
       }
       return won;

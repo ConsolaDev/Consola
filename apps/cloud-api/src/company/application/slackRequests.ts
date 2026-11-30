@@ -21,7 +21,6 @@ import {
   slackRequestTitle,
   slackStatusTitle,
   START_WORDS,
-  turnAnswered,
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadOf } from '../domain/slackThread.js';
@@ -218,9 +217,9 @@ export async function admitSlackMessage(
  * message (`slackFollowUpKey`), so the same message is delivered once, and its author is the
  * linked person with a nameless label (`SLACK_FOLLOW_UP_AUTHOR`). Then:
  *
- * - `delivered`: the request takes the message (`take`), and, when its turn was answered
- *   already, opens its next turn (`nextTurn`); Consola reacts 👀 on the message and shows Slack's
- *   own status, and says nothing more;
+ * - `delivered`: the request takes the message (`take`), for the next answer posted to mark;
+ *   Consola reacts 👀 on the message and shows Slack's own status, and says nothing more. It
+ *   opens no turn: the run seen working on it does;
  * - `already_delivered`: the same message reached it before, and nothing is said;
  * - a session still `starting`, or a host not ready yet: a reply only the author sees, in their
  *   thread, to send it again in a moment (`FOLLOW_UP_WORDS`);
@@ -279,9 +278,10 @@ export async function followUpInThread(
       // Its host is gone: the message starts a new request in the thread.
       return null;
     case 'delivered':
+      // The next answer posted answers it: the turn under way, which the host keeps working until
+      // a message queued behind it is answered too, or the next one once the run takes it. The
+      // delivery opens no turn: the run seen working again does (`answerInThread`).
       await ports.requests.take(sessionId, message.ts);
-      // A follow-up after the turn was answered is the next turn's; one before joins the turn.
-      if (turnAnswered(latest.posted)) await ports.requests.nextTurn(sessionId, latest);
       await bot.react({ channel: message.channelId, ts: message.ts, name: SEEN_REACTION });
       await showStatus(
         ports,

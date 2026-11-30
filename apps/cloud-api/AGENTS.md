@@ -1773,9 +1773,9 @@ thread"). Slack is on only with
   factory's files, its servers and its runner as they are now do not matter.
   What becomes of it (`FOLLOW_UP_WORDS`, each reply for the author alone, in
   their thread, as a refusal is): `delivered`, the request takes the message
-  (`take`, for its 👀 to be replaced), opens its next turn when the turn's
-  answer was posted already (`nextTurn`, below), and Consola reacts 👀 on it
-  and shows Slack's own status, and says nothing more; `already_delivered`,
+  (`take`, for the next answer posted to mark), and Consola reacts 👀 on it
+  and shows Slack's own status, and says nothing more; it opens no turn (the
+  run seen working on it does, below); `already_delivered`,
   nothing; a session still `starting`, or a host not ready (`starting`), "The
   run in this thread is still starting, so I couldn't pass your message on.
   Send it again in a moment.", for a mention and a plain reply alike;
@@ -1839,11 +1839,22 @@ thread"). Slack is on only with
   `application/slackAnswers.ts`), beside `keepingRunsInStep`: after every
   change to a session that lands, once the change is done, Consola says
   where a request from Slack stands, once per state of each of its turns. A
-  request's turn 0 is its own message's; a run that works again after its
-  turn's answer was posted (`opensTurn`), and a follow-up delivered after it,
-  open the next (`nextTurn`, a compare-and-set on the turn and what was
-  posted for it, so a turn opens once whichever comes first; a turn that
-  waited on a person and works again is the same turn). What was posted for
+  request's turn 0 is its own message's; the run seen working or waiting
+  again after its turn's answer was posted opens the next (`opensTurn`,
+  `nextTurn`, a compare-and-set on the turn and what was posted for it, so a
+  turn opens once): seen in the change itself (`reportsRunActive`, which
+  `answeringInSlack` reads from the change, so a turn that works and ends
+  before its changes are answered in Slack still opens and posts), or in the
+  session as read. A delivered follow-up opens none: until the host reports
+  on it the session still holds the report the last answer answered, and any
+  change read then (a header, a title, a repeated report) would post it
+  again for the new turn. A turn that waited on a person and works again is
+  the same turn. The messages taken (the request's, and each follow-up) are
+  marked by the next answer posted: the host keeps a turn working while a
+  message waits behind it, so one answer covers every message taken during
+  that turn. A follow-up that meets a turn's end already on its way to the
+  app is marked by that end too, early, and the turn that answers it marks
+  nothing: rare, since the window is the runner's latency. What was posted for
   the turn is moved first by `markPosted`'s compare-and-set on both, so
   concurrent updates post once: the first time it waits on a person, "I need
   an answer to carry on: <link>", where it is answered; when it is done, the

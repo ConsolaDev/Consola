@@ -156,6 +156,7 @@ async function afterTheChanges() {
 async function runnerSays(update: {
   status?: 'running' | 'stopped' | 'failed';
   error?: string;
+  title?: string;
   agentRun?: AgentRunReport;
 }) {
   await applyRunnerUpdate(
@@ -368,6 +369,77 @@ describe("a request's turns", () => {
       posted: 'done',
       taken: [],
     });
+  });
+
+  it('never posts the answered report again for a follow-up the host has not reported on yet', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    // The follow-up is delivered; before the host reports on it, other changes land.
+    await requests().take('session-1', FOLLOW_UP);
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await runnerSays({ title: 'Renamed' });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.']);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([MESSAGE]);
+    // Then the host works on it, and answers.
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'And in pounds.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
+    expect(slack.of('reactions.add').map((call) => call.args)).toEqual([
+      { channel: 'C0CATALOG', timestamp: MESSAGE, name: 'white_check_mark' },
+      { channel: 'C0CATALOG', timestamp: FOLLOW_UP, name: 'white_check_mark' },
+    ]);
+  });
+
+  it('posts a quick turn that worked and ended before either change was answered in Slack', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await requests().take('session-1', FOLLOW_UP);
+    // Both reports land before what they call for runs.
+    for (const agentRun of [
+      { state: 'working', summary: 'Priced it in euros.' },
+      { state: 'done', summary: 'And in pounds.' },
+    ] as const) {
+      await applyRunnerUpdate(
+        { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
+        RUNNER,
+        { type: 'session.update', sessionId: 'session-1', agentRun },
+      );
+    }
+    await afterTheChanges();
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
+    expect(await requests().ofSession('session-1')).toMatchObject({
+      turn: 1,
+      posted: 'done',
+      taken: [],
+    });
+  });
+
+  it('answers two follow-ups the run took during one turn with that turn, marking both', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'working' } });
+    await requests().take('session-1', FOLLOW_UP);
+    await requests().take('session-1', '1795000060.000100');
+    // The host keeps working while a message waits behind its turn, so one answer covers all.
+    await runnerSays({ agentRun: { state: 'working', summary: 'Looking.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Both done.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Both done.']);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
+      MESSAGE,
+      FOLLOW_UP,
+      '1795000060.000100',
+    ]);
+    expect((await requests().ofSession('session-1'))?.turn).toBe(0);
+  });
+
+  it('swallows no answer when a follow-up meets the end of a turn on its way', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'working' } });
+    // Taken while the app still reads the turn working; its end was already on its way.
+    await requests().take('session-1', FOLLOW_UP);
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'And in pounds.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
   });
 
   it('opens a turn and posts it once, however many changes call for it at once', async () => {

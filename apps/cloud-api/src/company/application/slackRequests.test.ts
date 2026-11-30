@@ -1013,7 +1013,7 @@ describe('a reply in the thread of an open request', () => {
     });
   });
 
-  it("hands the run a message after its turn ended, while its session runs, and opens the turn's next", async () => {
+  it('hands the run a message after its turn ended, while its session runs, opening no turn yet', async () => {
     await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
       status: 'running',
       hostUrl: HOST_URL,
@@ -1029,9 +1029,10 @@ describe('a reply in the thread of an open request', () => {
     expect(hostSent.map((each) => each.followUp.text)).toEqual([
       'summarize what has been said here',
     ]);
+    // The session still holds the answered report: the run seen working on it opens the turn.
     expect(await requests.ofSession('session-1')).toMatchObject({
-      turn: 1,
-      posted: null,
+      turn: 0,
+      posted: 'done',
       taken: ['1795000000.000100', '1795000050.000100'],
     });
     expect(starts).toHaveLength(1);

@@ -7,6 +7,7 @@ import type { SlackMessage } from './slackEvents.js';
 import {
   factoryPageUrl,
   opensTurn,
+  reportsRunActive,
   runPageUrl,
   shouldPost,
   SLACK_FOLLOW_UP_AUTHOR,
@@ -109,11 +110,29 @@ describe("a request's turns", () => {
     // Working again after a question is the same turn, and so is working before any answer.
     expect(opensTurn(working, 'waiting')).toBe(false);
     expect(opensTurn(working, null)).toBe(false);
-    // Queued, waiting, done or ended is no new turn.
+    // A new turn that waits on a person at once is one too.
+    expect(opensTurn(session({ agentRun: { state: 'waiting' } }), 'done')).toBe(true);
+    // Queued, done or ended is no new turn: the session still holds what was answered.
     expect(opensTurn(session({ status: 'starting' }), 'done')).toBe(false);
-    expect(opensTurn(session({ agentRun: { state: 'waiting' } }), 'done')).toBe(false);
-    expect(opensTurn(session({ agentRun: { state: 'done' } }), 'done')).toBe(false);
+    const answered = session({ agentRun: { state: 'done' } });
+    expect(opensTurn(answered, 'done')).toBe(false);
     expect(opensTurn(session({ status: 'stopped', endedAt: 2 }), 'done')).toBe(false);
+    // Unless the change that called for this saw the run active: it worked and ended since.
+    expect(opensTurn(answered, 'done', true)).toBe(true);
+    expect(opensTurn(session({ status: 'stopped', endedAt: 2 }), 'done', true)).toBe(false);
+  });
+
+  it('read whether a change reports the run active from the change itself', () => {
+    expect(reportsRunActive('running', { agentRun: { state: 'working' } })).toBe(true);
+    expect(reportsRunActive('running', { agentRun: { state: 'waiting' } })).toBe(true);
+    expect(
+      reportsRunActive('starting', { status: 'running', agentRun: { state: 'working' } }),
+    ).toBe(true);
+    expect(reportsRunActive('running', { agentRun: { state: 'done' } })).toBe(false);
+    expect(reportsRunActive('running', { status: 'running' })).toBe(false);
+    expect(reportsRunActive('running', { status: 'stopped', agentRun: { state: 'working' } })).toBe(
+      false,
+    );
   });
 });
 
