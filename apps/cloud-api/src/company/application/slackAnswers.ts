@@ -1,4 +1,5 @@
 import { standingOf } from '../domain/agentRun.js';
+import { hasNativeStatus } from '../domain/slack.js';
 import type { SlackPosted, SlackRequestThread } from '../domain/slack.js';
 import { isInstalled } from '../domain/slackEvents.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
@@ -89,12 +90,14 @@ export async function answerInThread(
     }
     const state = slackStateOf(session);
     if (state === null) {
-      if (standingOf(session).status === 'running') {
-        const speaker = await speakerOf(ports, thread, 'is working');
-        if (speaker !== null) {
-          await showStatus(ports, speaker.app, speaker.bot, place, 'processing');
-        }
-      }
+      // Nothing to post: only Slack's own status to keep, for an app that shows it, said quietly.
+      if (standingOf(session).status !== 'running') return null;
+      const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
+      const shows =
+        app !== null && isInstalled(app) && !app.needsReinstall && hasNativeStatus(app.install);
+      if (!shows) return null;
+      const bot = botOf(ports, app);
+      if (bot !== null) await showStatus(ports, app, bot, place, 'processing');
       return null;
     }
     if (!shouldPost(thread.posted, state)) return null;
