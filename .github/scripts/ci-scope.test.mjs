@@ -105,6 +105,14 @@ test("the website's deploy settings check the website", () => {
   assert.deepEqual(checks(pr(['vercel.json'])), { desktop: false, website: true, packages: [] });
 });
 
+test("the Website job's copy of what Vercel uploads checks the website", () => {
+  assert.deepEqual(checks(pr(['tools/vercel-upload.mjs'])), {
+    desktop: false,
+    website: true,
+    packages: [],
+  });
+});
+
 test('a change to no package checks no package', () => {
   const result = pr(['README.md', 'AGENTS.md', '.github/workflows/cla.yml']);
   assert.deepEqual(checks(result), { desktop: false, website: false, packages: [] });
