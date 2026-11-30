@@ -10,11 +10,11 @@ Paths below are relative to `packages/harness-claude`.
 Claude as a harness: t3code's Claude adapter (`ClaudeAdapterV2`), its driver
 (`ClaudeDriver`) and the Claude files around them, over the Claude Agent SDK. In
 t3, Claude lives inside its server; Track 0 lifted the server files it needed
-into `vendor/t3code/apps/server`. 42.11 (Linear CON-179) of project 42 ("The t3
-fork") forked them out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`,
-"Forked out of this folder"), so Claude is a package of its own for the first
-time. The host registers its driver (`packages/host/src/runtime/drivers.ts`);
-the orchestration (42.14, CON-182, `@consola/orchestration`) never names it.
+into the copy of t3 (its `apps/server`). 42.11 (Linear CON-179) of project 42
+("The t3 fork") forked them out of the last copy of t3 (at t3's `c1bc3845`), so
+Claude is a package of its own for the first time. The host registers its
+driver (`packages/host/src/runtime/drivers.ts`); the orchestration (42.14,
+CON-182, `@consola/orchestration`) never names it.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -201,7 +201,7 @@ beside its `consola-host.mjs`.
 ## Where each file came from
 
 Every file moved whole (`git mv`, its history follows) into `src/server/`,
-flat, from t3's lifted server (`vendor/t3code/apps/server/src`):
+flat, from t3's lifted server (its `apps/server/src`):
 `orchestration-v2/Adapters/` (`ClaudeAdapterV2.ts` with its test and test kit,
 `ClaudeAgentSdkQueryRunner.test.ts`, `ClaudeTaskOutputTail.ts`,
 `claudeWorkflowProgress.ts`, with their tests), `orchestration-v2/`
@@ -242,9 +242,10 @@ Claude spawns through it). `src/claudeCompaction.ts` came from t3's `shared`.
 42.51 (CON-219) gave t3's names in it Consola's: identifiers (`CONSOLA_…`
 constants), messages, the variable an agent's commands are given
 (`CONSOLA_THREAD_ID`) and temporary folders' prefixes (`consola-claude-`). What
-keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"):
-above all the MCP server t3's adapters give an agent (`t3-code`) and its tools
-(`t3_thread_send`, …), which models are taught and records hold.
+keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages forked
+out of t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold.
 
 ### What stayed with the orchestration
 
@@ -273,8 +274,8 @@ never imports.
   never a path inside one), the Claude Agent SDK, `effect`, the Node platform
   (`@effect/platform-node`, `@effect/platform-node-shared`), `diff`, `yaml`,
   Node's builtins by their `node:` names and its own files: never `@t3tools/*`,
-  `t3/…` or anything under `vendor/t3code`, another harness, the
-  orchestration, `codex-protocol` or the host;
+  `t3/…` (the lifted server), another harness, the orchestration,
+  `codex-protocol` or the host;
 - the browser side (`client.ts`, `settings.ts`, `claudeCompaction.ts`)
   imports harness-core's contract side, the wire, `effect/Schema` and its
   other browser-side files only, and what `client.ts` reaches is exactly
@@ -290,10 +291,11 @@ never imports.
 
 ## Toolchain and checks
 
-The fork keeps t3's toolchain, as harness-core does: Effect 4, Vite+ for tests
-and `effect-tsgo` for types, over the vendored `tsconfig.base.json`, with t3's
-server `lib`; `vite.config.ts` keeps t3's test settings and setup files, and
-`tsconfig.effect.json` is a copy of t3's Effect rules.
+The fork keeps t3's toolchain, as harness-core does: Effect 4 (`effect` from
+the workspace catalog), Vite+ for tests and `effect-tsgo` (a root
+devDependency) for types, over the root's `tsconfig.base.json` (t3's compiler
+options and Effect rules), with t3's server `lib`; `vite.config.ts` keeps t3's
+test settings and setup files.
 
 ```bash
 pnpm --filter @consola/harness-claude test        # vp test run
@@ -307,10 +309,9 @@ real path (macOS reaches it through the `/var` → `/private/var` link), and the
 one that makes `pstack` and `PSTACK` folders, which a case-insensitive volume
 takes for one, runs on Linux only.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; the lifted server
-depends on it, so a change to it runs CI's `vendor` job too. Since 42.52
-(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
-rules t3's code has a backlog of warn in the forks alone, each with its Linear
-issue beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

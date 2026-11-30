@@ -33,13 +33,13 @@ runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
 here runs that test too.
 
 It is a fork of the thread path of t3code's `client-runtime`, out of the last
-copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder"), by
-42.24 (Linear CON-192) of project 42 ("The t3 fork"). It is MIT, with t3's
+copy of t3, by 42.24 (Linear CON-192) of project 42 ("The t3 fork"; root
+`AGENTS.md`, "The packages forked out of t3code"). It is MIT, with t3's
 `LICENSE` (t3's notice, verbatim): it is t3's code, edited as it was forked.
-Its new files are MIT like the rest. `client-runtime` itself stayed in
-`vendor/t3code` while `@consola/agent-ui`'s copy of t3's web chat still used
-the parts this fork drops; both were removed in 42.55 (CON-223), and
-`conversation-ui` had already taken the chat's place.
+Its new files are MIT like the rest. `client-runtime` itself stayed in the
+copy while `@consola/agent-ui`'s copy of t3's web chat still used the parts
+this fork drops; both were removed in 42.55 (CON-223), and `conversation-ui`
+had already taken the chat's place.
 
 ## Entry points
 
@@ -503,8 +503,8 @@ fork drops or what a browser bundle may not hold:
   other names in it Consola's (`consolaToolSummary.ts`, `work-log/consolaToolSentences.ts`,
   `summarizeConsolaToolCalls`, …), and the descriptor's route is Consola's
   (`/.well-known/consola/environment`). What keeps t3's name keeps it for a
-  reason (root `AGENTS.md`, "Vendored t3code"): the MCP tools' names it
-  presents (`t3_thread_send`, …) and the wire's field names.
+  reason (root `AGENTS.md`, "The packages forked out of t3code"): the MCP
+  tools' names it presents (`t3_thread_send`, …) and the wire's field names.
 
 ## The rule
 
@@ -643,9 +643,9 @@ schemas, so the wire the client declares for itself cannot drift from the
 host's. The typecheck reads the host's test modules, and through them
 `@consola/runner-protocol`'s build, which Turborepo builds first.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Since 42.52
-(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
-rules t3's code has a backlog of warn in the forks alone, each with its
-Linear issue beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

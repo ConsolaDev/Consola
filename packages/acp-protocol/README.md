@@ -85,9 +85,8 @@ object that declares properties but omits `additionalProperties` stays closed (`
    `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then
    `pnpm --filter @consola/harness-acp typecheck` and `… test` (the shared ACP adapter, forked
    out of t3's `provider-acp`), the same for the four ACP harnesses on it
-   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`), then
-   `pnpm run typecheck:vendor` and `pnpm run test:vendor` (the lifted server's Antigravity
-   files, until they are forked too).
+   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`) and
+   `@consola/harness-antigravity` (Antigravity's harness, also on `harness-acp`).
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
@@ -117,9 +116,9 @@ write fails…").
 
 ## Checks
 
-`pnpm --filter @consola/acp-protocol typecheck` (effect-tsgo, with t3's Effect rules in
-`tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
-and CI's `package` job. Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this
+`pnpm --filter @consola/acp-protocol typecheck` (effect-tsgo, a root devDependency, with t3's
+Effect rules in the root's `tsconfig.base.json`, which `tsconfig.json` extends) and `… test`
+(Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck` and CI's `package` job. Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this
 package like Consola's own code, but for `src/_generated`, which keeps its generator's
 formatting (`vp fmt`) so that `generate:check` can compare it byte for byte.
 

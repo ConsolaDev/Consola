@@ -12,15 +12,15 @@ the shared ACP adapter (`@consola/harness-acp`) over `@consola/harness-core`. It
 starts `kiro-cli acp --agent-engine=v3 --auth-method=cli` and speaks the Agent
 Client Protocol to it; it has no SDK.
 
-It is t3code's `provider-kiro`, forked out of the last copy of t3
-(`vendor/t3code/UPSTREAM.md`, "Forked out of this folder") by 42.8 (Linear
-CON-176) of project 42 ("The t3 fork"), with the other three harnesses built on
-the shared ACP adapter (`@consola/harness-acp`) in the same change:
+It is t3code's `provider-kiro`, forked out of the last copy of t3 by 42.8
+(Linear CON-176) of project 42 ("The t3 fork"), with the other three harnesses
+built on the shared ACP adapter (`@consola/harness-acp`) in the same change:
 `@consola/harness-grok`, `@consola/harness-fx` and
 `@consola/harness-acp-registry`. `@consola/host` does not register it (the host
-offers Claude, Codex, OpenCode, Pi and the ACP registry); the lifted server does
-(`provider/builtInDrivers.ts`), and `@consola/conversation-client` reads its
-client side (its `providerClients.ts`).
+offers Claude, Codex, OpenCode, Pi and the ACP registry; t3's lifted server did,
+in its `provider/builtInDrivers.ts`, until 42.14, CON-182), and
+`@consola/conversation-client` reads its client side (its
+`providerClients.ts`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -61,14 +61,14 @@ Every file of `provider-kiro`, moved whole (`git mv`, its history follows) but
 - **New:** `src/testing/`, the setup files t3's root test config ran for the
   package (`longTempDir.ts` and `providerEnv.ts`, copies as harness-core's, and
   `gitEnv.ts`, over `@consola/harness-testing/gitRepositoryEnv`);
-  `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
-  `src/boundary.test.ts` (below).
+  `vite.config.ts` and `tsconfig.json` (below); `src/boundary.test.ts`
+  (below).
 
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
 variables, log labels, messages and the client name. What keeps t3's name keeps
-it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
-t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
-which models are taught and records hold.
+it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above
+all the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold.
 
 ## The rule
 
@@ -78,7 +78,7 @@ which models are taught and records hold.
   `@consola/harness-core`, `@consola/conversation`, `@consola/acp-protocol` and
   `@consola/harness-acp`, each by its name or an entry point, never a path
   inside it: no `@t3tools/*` package, no lifted server (`t3`), no other harness,
-  nothing from `vendor/t3code`, nothing outside `src/`;
+  nothing outside `src/`;
 - **the client side** (`client.ts`, `settings.ts`) imports only
   `@consola/conversation`, harness-core's contract side (its root, `client`,
   `modelShortName` and `shared/` entries, never `server/`), the modules of
@@ -110,16 +110,15 @@ path to another file, so the Node side stays under those two folders.
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests and `effect-tsgo` for types, over the vendored
-`tsconfig.base.json`, as harness-acp does:
+Vite+ for tests and `effect-tsgo` (a root devDependency) for types, over the
+root's `tsconfig.base.json`, as harness-acp does:
 
 - `vite.config.ts`: t3's test settings (a node environment, 60 s timeouts, the
   timers it fakes, no retries) and its setup files, from `src/testing/`. Its
-  tests ran under `vendor/t3code`'s root config (`--config
-  ../../vite.config.ts`) before the fork;
-- `tsconfig.json` extends `tsconfig.effect.json`, a copy of t3's Effect language
-  service rules, whose overrides for tests and test kits match paths from the
-  file that declares them.
+  tests ran under t3's root config before the fork;
+- `tsconfig.json` extends the root's base alone: t3's compiler options and its
+  Effect language service rules, whose overrides for tests and test kits match
+  paths from the root, so they reach the package's tests and test kits.
 
 ```bash
 pnpm --filter @consola/harness-kiro test        # vp test run
@@ -129,10 +128,9 @@ pnpm --filter @consola/harness-kiro typecheck   # effect-tsgo tsrs --noEmit
 Its tests need no `kiro-cli`: they run fake CLIs from
 `@consola/harness-testing`.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
-imports it any more (`client-runtime` did, until 42.55, CON-223). Since 42.52
-(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
-t3's code has a backlog of warn in the forks alone, each with its Linear issue
-beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

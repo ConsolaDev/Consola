@@ -504,9 +504,8 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
   virtualizer, `hast`'s types). So no `orchestration`, host, runner,
-  `harness-*` server or test code, nothing from `vendor/t3code`, no `node:`
-  builtin, no SDK, no `effect` module (the
-  composer needs none: it runs no effect, the app's runner does);
+  `harness-*` server or test code, no `node:` builtin, no SDK, no `effect`
+  module (the composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
@@ -523,8 +522,8 @@ included. It asks first the rule every browser build of Consola's runs
 (`tools/closed-source-sdks.mjs`, `browserImportRefusal` and
 `browserFileRefusal`: no closed-source agent SDK, no harness's Node side,
 nothing that runs the harnesses), then refuses what the view alone may not
-reach (a Node builtin, the runner, the copy of t3, `conversation-client`'s way
-to a host).
+reach (a Node builtin, the runner and the sandbox, `conversation-client`'s
+way to a host).
 `build/browserGuard.test.ts` builds `src/index.ts` as an embedder's bundler
 would (React, React DOM and Radix Themes left to the page) through the guard,
 and checks the output names no closed-source SDK; fixtures show the guard
