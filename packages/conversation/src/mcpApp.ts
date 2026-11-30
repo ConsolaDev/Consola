@@ -202,12 +202,19 @@ export function injectMcpAppCsp(html: string, csp: McpAppCsp | undefined): strin
     : `<!doctype html>${meta}${html}`;
 }
 
-/** Opaque origins require authenticating bridge messages by parent window. */
+/**
+ * Opaque origins require authenticating bridge messages by parent window.
+ *
+ * Every bootstrap script here is a constant: it names the colour scheme's parameter and the
+ * document's message by their values (`MCP_APP_COLOR_SCHEME_PARAM`, `MCP_APP_DOCUMENT_MESSAGE`,
+ * which `mcpApp.test.ts` holds equal), so no text, the app's or anyone else's, is ever written
+ * into one, and the app's document only follows them.
+ */
 export function injectMcpAppThemeBootstrap(html: string): string {
   const script = `<script>
 (() => {
   try {
-    const initial = new URLSearchParams(location.search).get(${JSON.stringify(MCP_APP_COLOR_SCHEME_PARAM)});
+    const initial = new URLSearchParams(location.search).get("t3-color-scheme");
     if (initial === "light" || initial === "dark") {
       // A meta tag, unlike an inline style, survives the app's own <html style> attribute.
       const meta = document.createElement("meta");
@@ -303,7 +310,7 @@ export const MCP_APP_DOCUMENT_MESSAGE = 't3-mcp-app-document';
  * own `postMessage` as it was then, so a later change to `MessagePort.prototype` cannot silence it.
  */
 export function injectMcpAppDocumentBootstrap(html: string): string {
-  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1,post=own.postMessage.bind(own);own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)post({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};window.addEventListener("pagehide",function(event){if(!event.persisted)post({left:true});},true);host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}},"*",[port.port2]);})();</script>`;
+  const bootstrap = `<script>(function(){var host=window.parent,port=new MessageChannel(),own=port.port1,post=own.postMessage.bind(own);own.onmessage=function(event){var data=event.data;if(!data)return;if("alive" in data)post({alive:data.alive});else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));};window.addEventListener("pagehide",function(event){if(!event.persisted)post({left:true});},true);host.postMessage({t3:"t3-mcp-app-document"},"*",[port.port2]);})();</script>`;
   // Preserve captured CSP ahead of executable code, including this bootstrap.
   const prefix =
     /^(?:\uFEFF?\s*<!doctype[^>]*>\s*)?(?:<meta http-equiv="Content-Security-Policy" content="[^"]*">)?/i.exec(
