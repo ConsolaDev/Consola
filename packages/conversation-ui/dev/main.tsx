@@ -2,15 +2,16 @@
  * The dev page (`pnpm --filter @consola/conversation-ui dev`, http://localhost:5177): one item of
  * every kind from the fixtures, a kind the view does not know, an MCP app's placeholder, and the
  * hostile and allowed HTML the tests draw, in the timeline, light or dark, with the composer
- * below it (a turn running, a message queued, the fixtures' approval and questions waiting). No
- * host: the projection is the fixtures', and the composer's runner takes every command after a
- * moment, or refuses it when its text says `refuse`.
+ * below it: a turn running with a message queued and the fixtures' approval and questions
+ * waiting, a turn running alone, or no turn. No host: the projection is the fixtures', and the
+ * composer's runner takes every command after a moment, or refuses it when its text says
+ * `refuse`. The page's address can pick the first view (`?appearance=dark&turn=idle`).
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
 
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
-import { Theme } from '@radix-ui/themes';
+import { Button, Theme } from '@radix-ui/themes';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -45,11 +46,28 @@ const items: OrchestrationV2TurnItem[] = [
   ),
 ];
 const queued = queuedMessage('run-sprocket-2', 2, 'Then open a pull request for it');
-const projection = {
+/** Everything of the fixtures': a turn running, a message queued, an approval and questions. */
+const asking = {
   ...projectionOf(items),
   runs: [runOf('running'), queued.run],
   messages: [queued.message],
 };
+/** The fixtures' items less what waits on the person, so nothing but the message box shows. */
+const answered = projectionOf(
+  items.filter((item) => item.type !== 'approval_request' && item.type !== 'user_input_request'),
+);
+const TURNS = {
+  asking,
+  running: { ...answered, runs: [runOf('running')] },
+  idle: { ...answered, runs: [runOf('completed')] },
+} as const;
+type Turn = keyof typeof TURNS;
+const TURN_NAMES: readonly Turn[] = ['asking', 'running', 'idle'];
+const isTurn = (name: string | null): name is Turn => name !== null && Object.hasOwn(TURNS, name);
+
+const shown = new URLSearchParams(globalThis.location.search);
+const named = shown.get('turn');
+const firstTurn: Turn = isTurn(named) ? named : 'asking';
 
 /** Takes every command after a moment, as a host would, or refuses one whose text says so. */
 const runCommand: ComposerCommandRunner = async (command) => {
@@ -61,22 +79,43 @@ const runCommand: ComposerCommandRunner = async (command) => {
 };
 
 function DevPage() {
-  const [appearance, setAppearance] = useState<'light' | 'dark'>('light');
+  const [appearance, setAppearance] = useState<'light' | 'dark'>(
+    shown.get('appearance') === 'dark' ? 'dark' : 'light',
+  );
+  const [turn, setTurn] = useState<Turn>(firstTurn);
+  const projection = TURNS[turn];
   return (
     <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ padding: 8 }}>
+        <div style={{ padding: 8, display: 'flex', gap: 8 }}>
           <button
             onClick={() => setAppearance(appearance === 'light' ? 'dark' : 'light')}
             type="button"
           >
             {appearance === 'light' ? 'Dark' : 'Light'}
           </button>
+          {TURN_NAMES.map((name) => (
+            <button
+              aria-pressed={turn === name}
+              key={name}
+              onClick={() => setTurn(name)}
+              type="button"
+            >
+              {name}
+            </button>
+          ))}
         </div>
         <div style={{ flex: 1, minHeight: 0 }}>
           <ConversationTimeline projection={projection} status="live" />
         </div>
         <ConversationComposer
+          allowAttachments
+          controls={
+            // Where an app's model picker goes: a stand-in, since the dev page has none.
+            <Button color="gray" size="1" type="button" variant="ghost">
+              Opus 4.5 · High
+            </Button>
+          }
           projection={projection}
           runCommand={runCommand}
           status="live"

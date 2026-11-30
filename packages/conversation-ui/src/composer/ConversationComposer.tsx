@@ -6,12 +6,19 @@
  * opens no connection, and the host checks every command again: one it does not offer is refused,
  * and the composer shows the host's words.
  *
+ * - **The box.** One card: the files attached, the text, and a row under it with Attach on the
+ *   left and, on the right, the app's own controls, then the round Send (Queue while a turn runs,
+ *   Send again for a message the host did not confirm) and Stop. While a turn runs, Stop shows
+ *   alone until something is typed or attached, then Queue joins it. Each button is an icon whose
+ *   name is text a screen reader reads, and a tooltip.
  * - **Keys.** Enter sends, Shift+Enter breaks the line, and Enter while an input method composes
- *   a character is the method's, as the desktop's prompt composer reads them.
+ *   a character is the method's, as the desktop's prompt composer reads them. The box's
+ *   description says so (`KEYS_HINT`), for a screen reader; nothing draws it.
  * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
- *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, a request
- *   once it is answered, Run now once the queue runs, a queued message once it is removed or its
- *   turn starts), the keyboard moves to the message box rather than to the page. A button
+ *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, Queue once
+ *   there is nothing to queue, a request once it is answered, Run now once the queue runs, a queued
+ *   message once it is removed or its turn starts), the keyboard moves to the message box rather
+ *   than to the page. A button
  *   whose command is on its way, or that has nothing to send, is `aria-disabled`, never
  *   `disabled`, which would drop the keyboard to the page.
  * - **Text.** The person's message is sent as the text they typed, in a `<textarea>`: it is never
@@ -41,10 +48,11 @@ import type { StartThreadTurnInput } from '@consola/conversation-client/operatio
 import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
-import { Button } from '@radix-ui/themes';
+import { Button, IconButton, Tooltip } from '@radix-ui/themes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   ClipboardEvent,
+  ComponentProps,
   DragEvent,
   FormEvent,
   KeyboardEvent,
@@ -68,6 +76,7 @@ import {
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
+import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
@@ -77,6 +86,9 @@ import { unavailable } from './unavailable.ts';
 /** What the line says where a conversation that has ended would have its composer. */
 export const ENDED_LINE =
   'This conversation has ended: it can be read, but it takes no more messages.';
+
+/** Which keys send: the message box's description, read by a screen reader and never drawn. */
+export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
 
 export interface ConversationComposerProps {
   /** The thread the session's host serves (`ConversationState.threadId`). */
@@ -150,6 +162,29 @@ function Removable({
     <div className={className} ref={node}>
       {children}
     </div>
+  );
+}
+
+/**
+ * One of the box's round buttons: an icon, its name for a screen reader (text, so the name is the
+ * button's own content), and the same name as a tooltip for the pointer.
+ */
+function ActionButton({
+  label,
+  children,
+  type = 'button',
+  ...props
+}: Omit<ComponentProps<typeof IconButton>, 'children' | 'size'> & {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip content={label}>
+      <IconButton {...props} size="2" type={type}>
+        {children}
+        <span className="cui-visually-hidden">{label}</span>
+      </IconButton>
+    </Tooltip>
   );
 }
 
@@ -308,6 +343,8 @@ export function ConversationComposer({
     draft.unconfirmed.text === text &&
     carriesAttachments(draft.unconfirmed, attachments);
   const lengthProblem = lengthRefused ? tooLong(text) : null;
+  const hasContent = text.length > 0 || attachments.length > 0;
+  const submitName = resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send';
 
   /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
   const messageFor = (body: string): UnconfirmedMessage => {
@@ -469,99 +506,112 @@ export function ConversationComposer({
         onDrop={onDrop}
         onSubmit={onSubmit}
       >
-        {allowAttachments ? (
-          <ComposerAttachments
-            attachments={attachments}
-            busy={message.busy}
-            onRemove={(attachment) => {
-              changeDraft(detached(attachment.uploadId));
-              setAttachRefusal(null);
-              focusBox();
-            }}
-          />
-        ) : null}
-        <textarea
-          aria-describedby={hintId}
-          aria-label={ariaLabel}
-          className="cui-composer-input"
-          onChange={(event) => {
-            changeDraft(typed(event.currentTarget.value));
-            setLengthRefused(false);
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
-          readOnly={message.busy}
-          ref={box}
-          rows={2}
-          value={draft.text}
-        />
-        {refusal === null && lengthProblem === null ? null : (
-          <div className="cui-composer-error" role="alert">
-            {lengthProblem ?? refusal}
-          </div>
-        )}
-        {attachRefusal === null ? null : (
-          <div className="cui-composer-error" role="alert">
-            {attachRefusal}
-          </div>
-        )}
-        {stop.error === null ? null : (
-          <div className="cui-composer-error" role="alert">
-            {stop.error}
-          </div>
-        )}
-        <div className="cui-composer-actions">
-          <span className="cui-composer-hint" id={hintId}>
-            Enter sends, Shift+Enter starts a new line.
-          </span>
+        <div className="cui-composer-card">
           {allowAttachments ? (
-            <>
-              <input
-                className="cui-composer-picker"
-                hidden
-                multiple
-                onChange={(event) => {
-                  attach(Array.from(event.currentTarget.files ?? []));
-                  // The same file picked again is a change too.
-                  event.currentTarget.value = '';
-                }}
-                ref={picker}
-                tabIndex={-1}
-                type="file"
-              />
-              <Button
-                {...unavailable(message.busy)}
-                color="gray"
-                onClick={() => {
-                  if (!message.busy) picker.current?.click();
-                }}
-                size="2"
-                type="button"
-                variant="soft"
-              >
-                Attach
-              </Button>
-            </>
+            <ComposerAttachments
+              attachments={attachments}
+              busy={message.busy}
+              onRemove={(attachment) => {
+                changeDraft(detached(attachment.uploadId));
+                setAttachRefusal(null);
+                focusBox();
+              }}
+            />
           ) : null}
-          {controls === undefined ? null : <div className="cui-composer-controls">{controls}</div>}
-          {facts.running ? (
-            <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
-              <Button
-                {...unavailable(stop.busy)}
-                color="gray"
-                onClick={interrupt}
-                size="2"
-                type="button"
-                variant="soft"
-              >
-                Stop
-              </Button>
-            </Removable>
-          ) : null}
-          <Button {...unavailable(!canSend)} size="2" type="submit">
-            {resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send'}
-          </Button>
+          <textarea
+            aria-describedby={hintId}
+            aria-label={ariaLabel}
+            className="cui-composer-input"
+            onChange={(event) => {
+              changeDraft(typed(event.currentTarget.value));
+              setLengthRefused(false);
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
+            readOnly={message.busy}
+            ref={box}
+            rows={2}
+            value={draft.text}
+          />
+          <span className="cui-visually-hidden" id={hintId}>
+            {KEYS_HINT}
+          </span>
+          {refusal === null && lengthProblem === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {lengthProblem ?? refusal}
+            </div>
+          )}
+          {attachRefusal === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {attachRefusal}
+            </div>
+          )}
+          {stop.error === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {stop.error}
+            </div>
+          )}
+          <div className="cui-composer-actions">
+            {allowAttachments ? (
+              <>
+                <input
+                  className="cui-composer-picker"
+                  hidden
+                  multiple
+                  onChange={(event) => {
+                    attach(Array.from(event.currentTarget.files ?? []));
+                    // The same file picked again is a change too.
+                    event.currentTarget.value = '';
+                  }}
+                  ref={picker}
+                  tabIndex={-1}
+                  type="file"
+                />
+                <ActionButton
+                  {...unavailable(message.busy)}
+                  className="cui-composer-attach"
+                  color="gray"
+                  label="Attach"
+                  onClick={() => {
+                    if (!message.busy) picker.current?.click();
+                  }}
+                  variant="ghost"
+                >
+                  <PaperclipIcon />
+                </ActionButton>
+              </>
+            ) : null}
+            {controls === undefined ? null : (
+              <div className="cui-composer-controls">{controls}</div>
+            )}
+            {/* While a turn runs, the box's Queue shows only once there is something to queue. */}
+            {facts.running && !hasContent ? null : (
+              <Removable className="cui-composer-submit" onRemovedWithFocus={focusBox}>
+                <ActionButton
+                  {...unavailable(!canSend)}
+                  className="cui-composer-action"
+                  label={submitName}
+                  type="submit"
+                >
+                  {submitName === 'Queue' ? <QueueIcon /> : <ArrowUpIcon />}
+                </ActionButton>
+              </Removable>
+            )}
+            {facts.running ? (
+              <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
+                <ActionButton
+                  {...unavailable(stop.busy)}
+                  className="cui-composer-action"
+                  color="red"
+                  label="Stop"
+                  onClick={interrupt}
+                >
+                  <StopIcon />
+                </ActionButton>
+              </Removable>
+            ) : null}
+          </div>
         </div>
       </form>
     </div>

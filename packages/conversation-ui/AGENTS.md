@@ -243,6 +243,20 @@ it (`getUserQueuedThreadRuns`): every queued run, by its queue position, but
 one carrying a subagent's report or a provider's notification, each with the
 run that carries it (`QueuedMessage`).
 
+- **The box** is one card, as t3's is: the files attached at its top, the
+  text, and a row under it with Attach (a paperclip) on the left and, on the
+  right, the app's own controls (`controls`, `.cui-composer-controls`: its
+  model picker), then the round Send and Stop. Send is Queue while a turn
+  runs, and Send again for a message the host did not confirm. While a turn
+  runs, Stop shows alone until something is typed or attached, then Queue
+  joins it before Stop, so Stop never moves and stays in reach. Every button
+  there is an icon (`composer/icons.tsx`, drawn here, hidden from a screen
+  reader) whose name is text only a screen reader reads, with the same name as
+  a tooltip, so the names stay "Attach", "Send", "Queue", "Send again" and
+  "Stop". The keys are not drawn: they are the text's description
+  (`KEYS_HINT`, `aria-describedby`), for a screen reader. Its placeholder
+  says only what the box does ("Write a message", "Queue a message for after
+  this turn"): it offers no `@` files, skills or `/` commands.
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
   `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
@@ -314,11 +328,11 @@ run that carries it (`QueuedMessage`).
   agent's: a command as text, a question as untrusted Markdown.
 - **The keyboard.** The composer never takes it as it mounts unless the app
   says the person asked (`autoFocus`, read once). When what holds it goes away
-  (Stop once the turn ends, a request once it is answered, Run now once the
-  queue runs, a queued message once it is removed or its turn starts) it moves
-  to the message box, from the going element's layout cleanup, before React
-  removes
-  it. Pressing Send leaves it in the box. A button whose command is on its way,
+  (Stop once the turn ends, Queue once there is nothing to queue, a request
+  once it is answered, Run now once the queue runs, a queued message once it
+  is removed or its turn starts) it moves to the message box, from the going
+  element's layout cleanup, before React removes it. Pressing Send leaves it
+  in the box. A button whose command is on its way,
   or that has nothing to send, says so with `aria-disabled` and looks it
   through Radix Themes' `data-disabled` styles (`composer/unavailable.ts`; a
   press then sends nothing), never `disabled`, which would drop the keyboard to
@@ -332,10 +346,10 @@ run that carries it (`QueuedMessage`).
   Each file is checked as it is attached with the wire's rules
   (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
   together, more than 128 MiB in all, an empty file), and one refused is said
-  under the box, never attached. A file is sent as an image when it is PNG,
-  JPEG, GIF or WebP, else as a file; a pasted one with no name is
+  in the card under the text, never attached. A file is sent as an image when
+  it is PNG, JPEG, GIF or WebP, else as a file; a pasted one with no name is
   `pasted image.png` or `pasted file`.
-  The list above the box shows each by its name and size, as text, with
+  The list at the card's top shows each by its name and size, as text, with
   Remove (the keyboard goes back to the box); an image shows a preview from a
   `blob:` URL of its own file, made and released in its own effect and drawn
   only through `attachmentPreviewAllowed`. The draft holds the files
@@ -452,8 +466,21 @@ timeline draws), with Radix Themes' tokens only (`--gray-*`, `--accent-*`,
 follows the page's theme. Status chips are Radix `Badge`s.
 
 - The composer's root is `.consola-conversation.cui-composer`, as tall as what
-  it holds; its message box grows with its text (`field-sizing: content`) to
-  `40vh`.
+  it holds, on the page's own background (no fill, no border of its own: the
+  app's wrapper adds neither). Its parts are as wide as the timeline's items
+  (`--cui-content-width`, 48rem, which `.cui-item` reads too) and centred, in
+  the rows' own gutter (`--space-4`), so the box lines up with the messages.
+- The message box is a card (`.cui-composer-card`): `--color-panel-solid` (a
+  shade off a dark page, white on a light one) with a `--gray-a4` outline and
+  a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
+  a theme of radius "none"). The text is borderless and transparent inside it;
+  the card shows the keyboard in the text (a `--focus-8` outline and a halo),
+  so the text draws no outline of its own. The text grows with what is typed
+  (`field-sizing: content`) from two lines to `40vh`.
+- The card's buttons are Radix `IconButton`s, 32px and round: Send and Queue
+  solid in the accent, Stop solid red, Attach a grey ghost. Radix draws a
+  dimmed solid button (`data-disabled`) with no outline, so the box gives the
+  keyboard's outline back to its buttons.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
@@ -608,8 +635,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a message over the length limit is refused before it is sent; a draft the
   app holds survives a remount mid-send, keeps its reason, resends by the same
   ids and empties once a send that settled while the view was gone is taken;
-  a held queue says its messages run now or with the next one; Run now lets a
-  held queue go (no run named), says the host's words when it refuses, and
+  while a turn runs Stop shows alone until there is something to queue (text,
+  or a file alone), then Queue beside it, and the keyboard on Queue goes to
+  the box when Queue goes; the app's controls sit in the card's bottom row,
+  before Send and Stop; the keys are the box's description, clipped to
+  nothing; a held queue says its messages run now or with the next one; Run
+  now lets a held queue go (no run named), says the host's words when it refuses, and
   gives the keyboard to the message box once the queue runs; Remove takes a
   message out by its run, while a turn runs or once a stop held the queue, and
   sends nothing more once the host took it, and a message the host queued

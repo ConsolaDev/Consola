@@ -8,6 +8,8 @@
  */
 
 .consola-conversation {
+  /* How wide an item of the timeline is drawn, and the composer's parts under it. */
+  --cui-content-width: 48rem;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -101,7 +103,7 @@
 /* One item. */
 
 .consola-conversation .cui-item {
-  max-width: 48rem;
+  max-width: var(--cui-content-width);
   margin: 0 auto;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -590,19 +592,28 @@
   font-size: var(--font-size-1);
 }
 
-/* The composer: below the timeline, as tall as what it holds. */
+/*
+ * The composer: below the timeline, as tall as what it holds, on the page's own background. The
+ * message box is a card; what a turn waits on and the queue sit above it.
+ */
 
 .consola-conversation.cui-composer {
   flex: 0 0 auto;
   height: auto;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border-top: 1px solid var(--gray-a5);
-  background: var(--color-panel-solid);
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+/* Each part as wide as the timeline's items, and centred under them (the rows' own gutter). */
+.consola-conversation.cui-composer > * {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--cui-content-width);
+  margin-inline: auto;
 }
 
 .consola-conversation .cui-composer-ended {
-  margin: 0;
+  margin-block: 0;
   color: var(--gray-11);
 }
 
@@ -614,12 +625,37 @@
 .consola-conversation .cui-composer-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
 }
 
-/* The files attached to a message, above its box: the form's gap spaces them. */
+/*
+ * The message box: one card, a shade off the page, holding the files attached, the text and the
+ * row of its buttons. It shows the keyboard in its text by its own outline.
+ */
+.consola-conversation .cui-composer-card {
+  --cui-composer-shadow: 0 1px 2px var(--black-a1), 0 6px 20px -8px var(--black-a3);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-6);
+  background: var(--color-panel-solid);
+  box-shadow: var(--cui-composer-shadow);
+}
+
+.consola-conversation .cui-composer-card:has(.cui-composer-input:focus) {
+  border-color: var(--focus-8);
+  box-shadow:
+    0 0 0 3px var(--focus-a4),
+    var(--cui-composer-shadow);
+  /* Drawn only where the system forces its own colours, which drop the shadow. */
+  outline: 1px solid transparent;
+}
+
+/* The files attached to a message, at the card's top, above the text. */
 .consola-conversation .cui-composer-attachments {
   margin: 0;
+  padding: var(--space-3) var(--space-3) 0;
 }
 
 .consola-conversation .cui-composer-request-actions {
@@ -666,10 +702,10 @@
   gap: var(--space-1);
 }
 
-.consola-conversation .cui-composer-custom > input,
-.consola-conversation .cui-composer-input {
+.consola-conversation .cui-composer-custom > input {
   box-sizing: border-box;
   width: 100%;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--gray-a7);
   border-radius: var(--radius-2);
   background: var(--color-surface);
@@ -677,27 +713,31 @@
   font: inherit;
 }
 
-.consola-conversation .cui-composer-custom > input {
-  padding: var(--space-1) var(--space-2);
+.consola-conversation .cui-composer-custom > input:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
 }
 
-/* As tall as its text, from two lines to a part of the view. */
+/* The text, borderless in its card: as tall as its text, from two lines to a part of the view. */
 .consola-conversation .cui-composer-input {
   display: block;
-  min-height: calc(2 * var(--line-height-2) + 2 * var(--space-2));
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(2 * var(--line-height-2) + var(--space-3) + var(--space-1));
   max-height: 40vh;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
   resize: none;
   field-sizing: content;
+  /* The card shows the keyboard here. */
+  outline: none;
 }
 
 .consola-conversation .cui-composer-input::placeholder {
   color: var(--gray-a10);
-}
-
-.consola-conversation :is(.cui-composer-input, .cui-composer-custom > input):focus-visible {
-  outline: 2px solid var(--focus-8);
-  outline-offset: -1px;
 }
 
 .consola-conversation .cui-composer-input[readonly] {
@@ -761,25 +801,58 @@
   color: var(--red-11);
 }
 
+/* What refused the message or its files, inside the card, under the text. */
+.consola-conversation .cui-composer-card > .cui-composer-error {
+  padding: var(--space-1) var(--space-4) 0;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+/* The card's bottom row: Attach on the left; the app's controls, Send and Stop on the right. */
 .consola-conversation .cui-composer-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
 }
 
+/* A queued message the host sent itself says so where Remove would be. */
 .consola-conversation .cui-composer-hint {
-  margin-right: auto;
   color: var(--gray-11);
   font-size: var(--font-size-1);
 }
 
-/* Stop sits among the actions, and Run now beside the queue's heading, as if neither had a box of its own. */
-.consola-conversation :is(.cui-composer-stop, .cui-composer-run-now) {
+/* Send, Queue, Stop and Run now sit among their row's buttons, as if none had a box of its own. */
+.consola-conversation :is(.cui-composer-submit, .cui-composer-stop, .cui-composer-run-now) {
   display: contents;
 }
 
-/* The app's own controls for the next message (its model picker), before Stop and Send. */
+/* The box's round buttons. Radix's dimmed solid button drops its outline, so it is given back. */
+.consola-conversation :is(.cui-composer-action, .cui-composer-attach) {
+  flex: none;
+  border-radius: 9999px;
+}
+
+.consola-conversation :is(.cui-composer-action, .cui-composer-attach):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+/* Attach, a quiet paperclip as large as Send, keeps the row's left. */
+.consola-conversation .cui-composer-attach {
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: 0 auto 0 0;
+  padding: 0;
+}
+
+.consola-conversation .cui-composer-attach:not([data-disabled]) {
+  color: var(--gray-11);
+}
+
+/* The app's own controls for the next message (its model picker), before Send and Stop. */
 .consola-conversation .cui-composer-controls {
   display: flex;
   align-items: center;
