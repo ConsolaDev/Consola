@@ -10,6 +10,10 @@
       "types": "./src/authorization/index.ts",
       "import": "./src/authorization/index.ts"
     },
+    "./composer-menu": {
+      "types": "./src/composerMenu.ts",
+      "import": "./src/composerMenu.ts"
+    },
     "./composer-model-mentions": {
       "types": "./src/composerModelMentions.ts",
       "import": "./src/composerModelMentions.ts"
@@ -17,6 +21,10 @@
     "./connection": {
       "types": "./src/connection/index.ts",
       "import": "./src/connection/index.ts"
+    },
+    "./consolaToolSummary": {
+      "types": "./src/consolaToolSummary.ts",
+      "import": "./src/consolaToolSummary.ts"
     },
     "./errors": {
       "types": "./src/errors/index.ts",
@@ -38,13 +46,29 @@
       "types": "./src/providerClients.ts",
       "import": "./src/providerClients.ts"
     },
+    "./provider-skills": {
+      "types": "./src/providerSkills.ts",
+      "import": "./src/providerSkills.ts"
+    },
     "./rpc": {
       "types": "./src/rpc/index.ts",
       "import": "./src/rpc/index.ts"
     },
+    "./shared/composer-inline-tokens": {
+      "types": "./src/shared/composerInlineTokens.ts",
+      "import": "./src/shared/composerInlineTokens.ts"
+    },
+    "./shared/inline-skills": {
+      "types": "./src/shared/inlineSkills.ts",
+      "import": "./src/shared/inlineSkills.ts"
+    },
     "./state/command-output": {
       "types": "./src/state/commandOutput.ts",
       "import": "./src/state/commandOutput.ts"
+    },
+    "./state/composer-catalog": {
+      "types": "./src/state/composerCatalog.ts",
+      "import": "./src/state/composerCatalog.ts"
     },
     "./state/composer-dispatch": {
       "types": "./src/state/composerDispatch.ts",
@@ -89,10 +113,6 @@
     "./state/turn-item-presentation": {
       "types": "./src/state/turnItemPresentation.ts",
       "import": "./src/state/turnItemPresentation.ts"
-    },
-    "./consolaToolSummary": {
-      "types": "./src/consolaToolSummary.ts",
-      "import": "./src/consolaToolSummary.ts"
     },
     "./user-message": {
       "types": "./src/userMessage.ts",

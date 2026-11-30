@@ -1,7 +1,8 @@
 /**
  * What the client says to a host beside the thread's own methods (`@consola/conversation`'s
- * `WsThreadRpcGroup`): the two methods a session needs to start and stay up, and the ticket a pass
- * opens the socket with.
+ * `WsThreadRpcGroup`): the two methods a session needs to start and stay up, the two the
+ * composer's menus read (CON-262: the session folder's slash commands and skills, and its files),
+ * and the ticket a pass opens the socket with.
  *
  * They are t3's (`contracts`' `rpc.ts`, `server.ts`, `environment.ts`, `auth.ts`,
  * `environmentHttp.ts`), with the same tags, paths and wire, so a host that serves t3's
@@ -16,18 +17,31 @@ import {
   EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
+  ProviderInstanceId,
   WsThreadRpcGroup,
 } from '@consola/conversation';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
-import { ServerProvider } from '@consola/harness-core';
+import { ProviderSetupError, ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import * as Rpc from 'effect/rpc/Rpc';
 
-/** t3's `WS_METHODS` for the two methods below. */
+/** t3's `WS_METHODS` for the methods below. */
 export const HOST_WS_METHODS = {
   serverProbe: 'server.probe',
   subscribeServerConfig: 'subscribeServerConfig',
+  serverRefreshProviders: 'server.refreshProviders',
+  projectsSearchEntries: 'projects.searchEntries',
 } as const;
+
+/**
+ * What a host offers beyond the thread: t3's `ExecutionEnvironmentCapabilities`, as far as a
+ * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
+ * provider session in the same thread (the composer's `/clear`).
+ */
+export const HostEnvironmentCapabilities = Schema.Struct({
+  freshContext: Schema.optionalKey(Schema.Boolean),
+});
+export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;
 
 /** What a host says about itself: t3's `ExecutionEnvironmentDescriptor`, as far as it is read. */
 export const HostEnvironmentDescriptor = Schema.Struct({
@@ -35,6 +49,7 @@ export const HostEnvironmentDescriptor = Schema.Struct({
   label: Schema.String,
   serverVersion: Schema.optionalKey(Schema.String),
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),
+  capabilities: Schema.optionalKey(HostEnvironmentCapabilities),
 });
 export type HostEnvironmentDescriptor = typeof HostEnvironmentDescriptor.Type;
 
@@ -107,12 +122,71 @@ export const WsSubscribeServerConfigRpc = Rpc.make(HOST_WS_METHODS.subscribeServ
 });
 
 /**
- * Every method the client calls: the thread's, the session's two, and an attachment's upload
- * (`@consola/conversation/attachmentUpload`, Consola's own: a host without it refuses it).
+ * t3's `server.refreshProviders`, as far as the composer asks it: one scan of the session's folder
+ * on the thread's own instance (`fresh` after `/reload-skills`), answered with that folder's
+ * snapshot alone (`workspaceSnapshotsOnDemand`). The host refuses another instance or folder.
+ */
+export const WsServerRefreshProvidersRpc = Rpc.make(HOST_WS_METHODS.serverRefreshProviders, {
+  payload: Schema.Struct({
+    instanceId: Schema.optional(ProviderInstanceId),
+    cwd: Schema.optional(Schema.String),
+    fresh: Schema.optional(Schema.Boolean),
+    workspaceSnapshotsOnDemand: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({ providers: ForwardCompatibleArray(ServerProvider) }),
+  error: Schema.Union([EnvironmentAuthorizationError, ProviderSetupError]),
+});
+
+/** t3's `PROJECT_SEARCH_ENTRIES_MAX_LIMIT` and its query's bound. */
+export const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
+export const PROJECT_SEARCH_ENTRIES_QUERY_MAX_LENGTH = 256;
+
+/** A file or folder of the session's folder, as t3's `ProjectEntry` names it (relative path). */
+export const HostProjectEntry = Schema.Struct({
+  path: Schema.String,
+  kind: Schema.Literals(['file', 'directory']),
+  ignored: Schema.optional(Schema.Boolean),
+});
+export type HostProjectEntry = typeof HostProjectEntry.Type;
+
+/** t3's `ProjectSearchEntriesError`, as far as a conversation reads it: its words. */
+export class ProjectSearchEntriesError extends Schema.TaggedError<ProjectSearchEntriesError>()(
+  'ProjectSearchEntriesError',
+  {
+    cwd: Schema.optional(Schema.String),
+    failure: Schema.optional(Schema.String),
+    detail: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
+
+/**
+ * t3's `projects.searchEntries`: the files and folders of the session's own folder whose paths
+ * match a query, ranked by t3's workspace index. The host refuses any other folder.
+ */
+export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearchEntries, {
+  payload: Schema.Struct({
+    cwd: Schema.String,
+    query: Schema.String.check(Schema.isMaxLength(PROJECT_SEARCH_ENTRIES_QUERY_MAX_LENGTH)),
+    limit: Schema.Int.check(
+      Schema.isGreaterThan(0),
+      Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT),
+    ),
+  }),
+  success: Schema.Struct({ entries: Schema.Array(HostProjectEntry), truncated: Schema.Boolean }),
+  error: Schema.Union([ProjectSearchEntriesError, EnvironmentAuthorizationError]),
+});
+
+/**
+ * Every method the client calls: the thread's, the session's two, the composer's two, and an
+ * attachment's upload (`@consola/conversation/attachmentUpload`, Consola's own: a host without it
+ * refuses it).
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
   WsSubscribeServerConfigRpc,
+  WsServerRefreshProvidersRpc,
+  WsProjectsSearchEntriesRpc,
 ).merge(AttachmentUploadRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */

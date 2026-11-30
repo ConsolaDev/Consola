@@ -105,6 +105,24 @@ There is no root export; import the narrowest subpath, as in t3.
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
   picker ranks them): the composer's helpers.
+- The composer's menus (CON-262), as t3's chat had them: `./composer-menu`
+  (the word under the caret, `detectComposerTrigger`; what the `/`, `$` and
+  `@` menus list, `composerMenu`, with t3's scores, labels and words; what a
+  pick puts in the text, `composerPick`; the highlight's moves), pure, which
+  `@consola/conversation-ui`'s composer draws; `./provider-skills` (t3's
+  skill filters, a skill's source, the folder's commands and skills read from
+  a provider's snapshot, and the plan its refresh runs by);
+  `./state/composer-catalog` (`makeSessionComposerCatalog`, the session
+  folder's commands and skills kept fresh as t3 kept them: a scan on the
+  thread's own instance when the folder's snapshot is missing or stale, none
+  repeated inside its TTL, a 10 s cooldown after a failed one, three tries at
+  most; and `searchComposerPaths`, the `@` menu's search, 120 ms after the
+  query, 80 entries, the query trimmed and cut to 256 characters, an empty one
+  asked too), which the app runs and hands the composer as values and
+  callbacks, since they reach the socket client; and
+  `./shared/composer-inline-tokens`, `./shared/inline-skills` (the `$skill`
+  and file-link tokens a message holds, which the composer and a sent message
+  draw as chips).
 - `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame,
   and `decideMcpAppToolCall`: an app's tool call is refused when its host says
   the app may not call it, runs when the tool is marked read-only, and asks the
@@ -261,8 +279,10 @@ thread's snapshot can join larger): parts that would join past it are dropped
 as they come and the socket fails (close `1009`), so a host that keeps sending
 parts cannot fill the page's memory; the session ends and the supervisor
 connects again. It speaks `ConversationRpcGroup`:
-`@consola/conversation`'s `WsThreadRpcGroup` and two of t3's session methods
-(`subscribeServerConfig`, `server.probe`), declared in `rpc/hostWire.ts` with
+`@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
+(`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
+(`server.refreshProviders` for the session folder's snapshot,
+`projects.searchEntries` for its files: CON-262), declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment, its folder, its providers, its clock: Effect's
 structs ignore the rest of t3's `ServerConfig`).
@@ -466,7 +486,19 @@ fork drops or what a browser bundle may not hold:
   reference inside a code fence too: t3 skips those with remark, which a browser
   bundle of this package may not hold), `filePreview`, `image`, `searchRanking`,
   `path` and `orchestrationTimingCopy`, each saying in its header what it leaves
-  out. `Date.parse`, a machine global here, gives way to `DateTime.make` in
+  out. For the composer's menus (CON-262), whole: `composerTrigger.ts`,
+  `searchRanking.ts`, `composerInlineTokens.ts` and `inlineSkills.ts`, with
+  their tests (less the cases that read formulas or a link's label with
+  remark, which this package does not hold), and `markdownFileLinks.ts`
+  (`parseMarkdownFileLink` with what it reads of `markdownLinks.ts`,
+  `fileLinks.ts` and `path.ts`). From `client-runtime`, `providerSkills.ts`
+  with its tests, its refresh atom family turned into the plan it decided by,
+  which `state/composerCatalog.ts` runs (its tests are the atom's, on the test
+  clock); from t3's web app, `composerMenu.ts` (`composer-logic.ts`'s trigger
+  helpers, `composerSlashCommandSearch.ts`, `providerSkillSearch.ts`,
+  `composerMenuHighlight.ts` and the `/`, `$` and `@` branches of
+  `useComposerMenuItems.ts` and `ChatComposer.tsx`'s pick), with tests of its
+  own. `Date.parse`, a machine global here, gives way to `DateTime.make` in
   `state/threadExecution.ts`. The `dynamic_tool` case of `turnItemOutputText`
   moved to `@consola/harness-core/shared/toolOutputText` instead, so
   `@consola/harness-pi`'s adapter test reads the same copy.

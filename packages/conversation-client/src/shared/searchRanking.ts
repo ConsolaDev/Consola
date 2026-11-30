@@ -1,9 +1,14 @@
 /**
- * How well a search's words match a name: t3's `normalizeSearchQuery`, `scoreSubsequenceMatch`
- * and `scoreQueryMatch`, from `shared`'s `searchRanking.ts`, copied for the model search
- * (`../modelSearch.ts`); `insertRankedSearchResult`, the rest of that file, ranks t3's file and
- * thread searches.
+ * How well a search's words match a name, and a ranked list of the best: t3's `shared`
+ * `searchRanking.ts`, copied whole (`normalizeSearchQuery`, `scoreQueryMatch`,
+ * `insertRankedSearchResult`), for the model search (`../modelSearch.ts`) and the composer's
+ * menus (`../composerMenu.ts`).
  */
+export type RankedSearchResult<T> = {
+  item: T;
+  score: number;
+  tieBreaker: string;
+};
 
 export function normalizeSearchQuery(
   input: string,
@@ -144,4 +149,60 @@ export function scoreQueryMatch(input: {
   }
 
   return null;
+}
+
+function compareRankedSearchResults<T>(
+  left: RankedSearchResult<T>,
+  right: RankedSearchResult<T>,
+): number {
+  const scoreDelta = left.score - right.score;
+  if (scoreDelta !== 0) return scoreDelta;
+  return left.tieBreaker.localeCompare(right.tieBreaker);
+}
+
+function findInsertionIndex<T>(
+  rankedEntries: Array<RankedSearchResult<T>>,
+  candidate: RankedSearchResult<T>,
+): number {
+  let low = 0;
+  let high = rankedEntries.length;
+
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    const current = rankedEntries[middle];
+    if (!current) {
+      break;
+    }
+
+    if (compareRankedSearchResults(candidate, current) < 0) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+
+  return low;
+}
+
+export function insertRankedSearchResult<T>(
+  rankedEntries: Array<RankedSearchResult<T>>,
+  candidate: RankedSearchResult<T>,
+  limit: number,
+): void {
+  if (limit <= 0) {
+    return;
+  }
+
+  const insertionIndex = findInsertionIndex(rankedEntries, candidate);
+  if (rankedEntries.length < limit) {
+    rankedEntries.splice(insertionIndex, 0, candidate);
+    return;
+  }
+
+  if (insertionIndex >= limit) {
+    return;
+  }
+
+  rankedEntries.splice(insertionIndex, 0, candidate);
+  rankedEntries.pop();
 }
