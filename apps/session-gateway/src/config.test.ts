@@ -30,6 +30,7 @@ describe('loadConfig', () => {
       hostSuffix: '.sessions.localhost',
       passPublicKey: PUBLIC_JWK,
       appDocuments: null,
+      links: null,
       port: 3200,
       host: '127.0.0.1',
     });
@@ -89,6 +90,55 @@ describe('loadConfig', () => {
       expect.stringMatching(/^APP_DOCUMENTS_URL: must be/),
       expect.stringMatching(/^WEB_URL: /),
     ]);
+  });
+
+  it("reads the sandbox links' origin with the web app's, on a host of their own", () => {
+    expect(
+      loadConfig({
+        ...valid,
+        SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200/',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toMatchObject({
+      appDocuments: null,
+      links: {
+        template: 'http://{link}.links.localhost:3200',
+        hostSuffix: '.links.localhost',
+        webOrigin: 'http://localhost:5175',
+      },
+    });
+    // Beside app documents, the one web app's origin serves both.
+    expect(
+      loadConfig({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+        SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }).links?.hostSuffix,
+    ).toBe('.links.localhost');
+    expect(
+      problemsOf({ ...valid, SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200' }),
+    ).toEqual([expect.stringMatching(/^WEB_URL: /)]);
+    expect(
+      problemsOf({
+        ...valid,
+        SANDBOX_LINKS_URL: 'http://{session}.links.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must be/)]);
+    for (const taken of [
+      'http://{link}.sessions.localhost:3200',
+      'http://{link}.apps.localhost:3200',
+    ]) {
+      expect(
+        problemsOf({
+          ...valid,
+          APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+          SANDBOX_LINKS_URL: taken,
+          WEB_URL: 'http://localhost:5175',
+        }),
+      ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must name another host/)]);
+    }
   });
 
   it('needs the secret, and a key with no private part', () => {

@@ -6,10 +6,17 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ConversationRecordAppDocument } from '@consola/runner-protocol';
-import type { HostRoute, SocketCheck } from '../application/ports.js';
+import type { HostRoute, LinkRoute, SocketCheck } from '../application/ports.js';
 
 /** A saved app document, as the API answers it: its entry and its text. */
 export type FakeAppDocument = ConversationRecordAppDocument & { readonly text: string };
+
+/** A link's route asked for a person. */
+export type LinkCheck = {
+  readonly sessionId: string;
+  readonly port: number;
+  readonly personId: string;
+};
 
 /** The gateway's secret, as the API and the gateway share it: a stand-in. */
 export const GATEWAY_SECRET = 'sprocket-gateway-secret-0123456789abcdef';
@@ -24,11 +31,18 @@ export type FakeApi = {
   readonly documents: Map<string, Map<string, FakeAppDocument>>;
   /** Whether a person may see a session's documents: true unless the test says otherwise. */
   sees: (check: SocketCheck) => boolean;
+  /** Each sandbox link's route, by `<session id>:<port>` (42.49); others are 404. */
+  readonly links: Map<string, LinkRoute>;
+  /** Whether a person may open a link: true unless the test says otherwise. */
+  opens: (check: LinkCheck) => boolean;
+  /** Answers every link's route with this status instead, when set (a 503, say). */
+  linkStatus: number | null;
   /** How many route lookups and checks it answered, and every check's sockets. */
   readonly asked: {
     routes: string[];
     checks: SocketCheck[][];
     documents: Array<SocketCheck & { attachmentId: string }>;
+    links: LinkCheck[];
     refusedSecrets: number;
   };
   /** Stops answering: the port refuses connections, as an API mid-deploy. */
@@ -40,13 +54,23 @@ export type FakeApi = {
 export async function startFakeApi(): Promise<FakeApi> {
   const routes = new Map<string, HostRoute>();
   const documents = new Map<string, Map<string, FakeAppDocument>>();
-  const asked: FakeApi['asked'] = { routes: [], checks: [], documents: [], refusedSecrets: 0 };
+  const links = new Map<string, LinkRoute>();
+  const asked: FakeApi['asked'] = {
+    routes: [],
+    checks: [],
+    documents: [],
+    links: [],
+    refusedSecrets: 0,
+  };
   const api: FakeApi = {
     apiUrl: '',
     routes,
     keep: () => true,
     documents,
     sees: () => true,
+    links,
+    opens: () => true,
+    linkStatus: null,
     asked,
     stop: async () => undefined,
     start: async () => undefined,
@@ -95,6 +119,28 @@ export async function startFakeApi(): Promise<FakeApi> {
             json(404, { error: 'not_found' });
           } else {
             json(200, found);
+          }
+          return;
+        }
+        const link = /^\/api\/gateway\/sessions\/([^/]+)\/links\/([^/]+)$/.exec(url.pathname);
+        if (request.method === 'GET' && link) {
+          const sessionId = decodeURIComponent(link[1] ?? '');
+          const port = Number(link[2]);
+          const personId = url.searchParams.get('personId') ?? '';
+          asked.links.push({ sessionId, port, personId });
+          if (api.linkStatus !== null) {
+            json(api.linkStatus, { error: 'unavailable' });
+            return;
+          }
+          if (personId === '') {
+            json(400, { error: 'invalid_request' });
+            return;
+          }
+          const found = links.get(`${sessionId}:${port}`);
+          if (found === undefined || !api.opens({ sessionId, port, personId })) {
+            json(404, { error: 'not_found' });
+          } else {
+            json(200, { url: found.url, headers: found.headers });
           }
           return;
         }

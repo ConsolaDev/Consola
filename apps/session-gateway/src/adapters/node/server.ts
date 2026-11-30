@@ -55,10 +55,14 @@ function requestOf(incoming: IncomingMessage, withBody: boolean): Request | null
 
 /** Writes `response` as the answer to `incoming`, its body streamed. */
 async function answer(outgoing: ServerResponse, response: Response): Promise<void> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string | string[]> = {};
   response.headers.forEach((value, name) => {
-    headers[name] = value;
+    if (name !== 'set-cookie') headers[name] = value;
   });
+  // Each cookie a header of its own: joined with commas, as `forEach` gives them, they are one
+  // broken cookie (a sandbox link's page sets its own, 42.49).
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) headers['set-cookie'] = cookies;
   outgoing.writeHead(response.status, headers);
   if (response.body === null) {
     outgoing.end();

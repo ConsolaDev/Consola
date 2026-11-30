@@ -119,6 +119,11 @@ function gatewayEnv() {
     ...(apiEnv.APP_DOCUMENTS_URL
       ? { APP_DOCUMENTS_URL: apiEnv.APP_DOCUMENTS_URL, WEB_URL: apiEnv.PUBLIC_URL ?? '' }
       : {}),
+    // Sandbox links (42.49, CON-217), each on an origin of its own, a visit with no cookie sent
+    // to the web app to be granted one: as the API sets SANDBOX_LINKS_URL.
+    ...(apiEnv.SANDBOX_LINKS_URL
+      ? { SANDBOX_LINKS_URL: apiEnv.SANDBOX_LINKS_URL, WEB_URL: apiEnv.PUBLIC_URL ?? '' }
+      : {}),
   };
 }
 

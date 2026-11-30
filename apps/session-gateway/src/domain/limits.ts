@@ -112,3 +112,25 @@ export const DOCUMENT_REQUEST_BURST = 16;
  * few megabytes held while it is checked; past it, 503, and the frame is opened again.
  */
 export const DOCUMENT_READS_MAX = 16;
+
+/**
+ * How many requests each person may make through sandbox links (42.49, CON-217), across them all,
+ * a second, in bursts of `LINK_REQUEST_BURST`; past them, 429. A dev server's page loads its
+ * scripts, styles and images at once, so the bounds are a page's, not a chat's.
+ */
+export const LINK_REQUESTS_PER_SECOND = 50;
+export const LINK_REQUEST_BURST = 200;
+
+/** The most a request through a link may send, in bytes: a form's upload to a dev server. */
+export const LINK_BODY_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * How long the API's word on a link for a person is kept: an open link's route for 10 seconds, so
+ * a page's many requests ask the API once, and a person removed (or a link narrowed, or a session
+ * ended) is shut out within that; a refusal for 5, so a page that retries asks nothing more.
+ */
+export const LINK_ROUTE_FRESH_MS = 10_000;
+export const LINK_REFUSED_FOR_MS = 5000;
+
+/** The most of those answers held at once, the oldest dropped first. */
+export const LINK_ROUTES_MAX = 10_000;

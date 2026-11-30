@@ -115,6 +115,13 @@ const LAYERS: Layer[] = [
     noGlobals: NODE_GLOBALS,
   },
   {
+    // The gateway's own cookie on a sandbox link's origin (42.49, CON-217): WebCrypto alone.
+    at: 'adapters/cookie',
+    reaches: ['domain', 'application', 'adapters/cookie'],
+    allows: [],
+    noGlobals: NODE_GLOBALS,
+  },
+  {
     at: 'adapters/upstream',
     reaches: ['domain', 'application', 'adapters/upstream'],
     allows: [],

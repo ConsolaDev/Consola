@@ -1,7 +1,16 @@
 import { createAddressTags } from './adapters/address/addressTags.js';
-import { createAppDocuments, createSessionApi } from './adapters/api/sessionApi.js';
+import {
+  createAppDocuments,
+  createSandboxLinks,
+  createSessionApi,
+} from './adapters/api/sessionApi.js';
+import { createLinkCookies } from './adapters/cookie/linkCookies.js';
 import { serveGateway } from './adapters/node/server.js';
-import { createGrantVerifier, createPassVerifier } from './adapters/pass/passVerifier.js';
+import {
+  createGrantVerifier,
+  createLinkGrantVerifier,
+  createPassVerifier,
+} from './adapters/pass/passVerifier.js';
 import { fetchUpstream } from './adapters/upstream/upstream.js';
 import { createGateway } from './application/gateway.js';
 import type { Gateway, GatewaySettings } from './application/gateway.js';
@@ -44,6 +53,9 @@ export async function startGateway(
       upstream: fetchUpstream(),
       documents: createAppDocuments({ apiUrl: config.apiUrl, secret: config.secret }),
       grants: await createGrantVerifier(config.passPublicKey),
+      links: createSandboxLinks({ apiUrl: config.apiUrl, secret: config.secret }),
+      linkGrants: await createLinkGrantVerifier(config.passPublicKey),
+      cookies: await createLinkCookies(config.secret),
       clock,
       log,
     },
@@ -58,6 +70,15 @@ export async function startGateway(
               hostSuffix: config.appDocuments.hostSuffix,
               webOrigin: config.appDocuments.webOrigin,
               ...options.settings?.appDocuments,
+            },
+      // Sandbox links, each on an origin of its own, opened behind the gateway's own cookie.
+      links:
+        config.links === null
+          ? undefined
+          : {
+              hostSuffix: config.links.hostSuffix,
+              webOrigin: config.links.webOrigin,
+              ...options.settings?.links,
             },
     },
   );

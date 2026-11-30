@@ -41,6 +41,10 @@ console.info(
     config.appDocuments === null
       ? ''
       : ` and app documents at ${config.appDocuments.template} for ${config.appDocuments.webOrigin}`
+  }${
+    config.links === null
+      ? ''
+      : ` and sandbox links at ${config.links.template}, granted at ${config.links.webOrigin}`
   } for the API at ${config.apiUrl}`,
 );
 

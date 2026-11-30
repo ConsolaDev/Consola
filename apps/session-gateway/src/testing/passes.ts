@@ -8,6 +8,8 @@ import {
   appDocumentGrantClaims,
   PASS_TYPE,
   passClaims,
+  SANDBOX_LINK_GRANT_TYPE,
+  sandboxLinkGrantClaims,
 } from '@consola/runner-protocol';
 import { CompactSign } from 'jose';
 
@@ -69,5 +71,32 @@ export async function signGrant(
   });
   return new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
     .setProtectedHeader({ alg: 'EdDSA', typ: grant.typ ?? APP_DOCUMENT_GRANT_TYPE })
+    .sign(keys.privateKey);
+}
+
+/**
+ * A sandbox link's grant as the API signs it (42.49, CON-217), for `personId` and `port` of
+ * `sessionId`'s sandbox, issued `issuedAt` (seconds) for `lifetimeSeconds`.
+ */
+export async function signLinkGrant(
+  keys: PassKeys,
+  grant: {
+    sessionId: string;
+    port: number;
+    personId?: string;
+    issuedAt?: number;
+    lifetimeSeconds?: number;
+    typ?: string;
+  },
+): Promise<string> {
+  const claims = sandboxLinkGrantClaims({
+    personId: grant.personId ?? 'person-1',
+    sessionId: grant.sessionId,
+    port: grant.port,
+    issuedAt: grant.issuedAt ?? Math.floor(Date.now() / 1000),
+    lifetimeSeconds: grant.lifetimeSeconds ?? 60,
+  });
+  return new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+    .setProtectedHeader({ alg: 'EdDSA', typ: grant.typ ?? SANDBOX_LINK_GRANT_TYPE })
     .sign(keys.privateKey);
 }
