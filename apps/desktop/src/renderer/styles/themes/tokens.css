@@ -97,4 +97,6 @@
   --z-dropdown: 150;
   --z-tooltip: 200;
   --z-modal: 300;
+  /* conversation-ui's overlays (an attachment's lightbox) are dialogs too. */
+  --cui-overlay-layer: var(--z-modal);
 }

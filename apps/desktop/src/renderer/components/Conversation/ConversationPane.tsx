@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ConversationComposer, ConversationTimeline, ModelPicker } from '@consola/conversation-ui';
+import {
+  ConversationComposer,
+  ConversationDropArea,
+  ConversationTimeline,
+  ModelPicker,
+} from '@consola/conversation-ui';
 import type { ConversationAppHost, ModelPickerProps } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
@@ -102,8 +107,11 @@ function ConversationView({
   }
 
   const projection = state?.stream.projection ?? null;
+  // The pane is the conversation's drop area: files dropped anywhere on it join the composer's
+  // draft, and none is left for the window to load. An image's lightbox draws on the dialogs'
+  // layer (`--cui-overlay-layer` in `tokens.css`), above a shown page of the in-app browser.
   return (
-    <div className="conversation-pane" data-conversation-pane>
+    <ConversationDropArea className="conversation-pane" data-conversation-pane>
       <AccessLine access={access} onRetry={conversation.retry} />
       {state?.phase === 'live' && state.thread === 'failed' && (
         <div className="conversation-notice" role="alert">
@@ -147,7 +155,7 @@ function ConversationView({
           />
         </div>
       )}
-    </div>
+    </ConversationDropArea>
   );
 }
 
