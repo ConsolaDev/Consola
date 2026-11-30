@@ -29,10 +29,23 @@ const PERSON = 'person-1';
 /** What the dev server heard. */
 type Heard = { method: string; path: string; headers: IncomingHttpHeaders; body: string };
 
+const ENTITIES = new Map([
+  ['&', '&amp;'],
+  ['<', '&lt;'],
+  ['>', '&gt;'],
+  ['"', '&quot;'],
+  ["'", '&#39;'],
+]);
+
+/** `text` as HTML text: its `&`, `<`, `>`, `"` and `'` written as entities. */
+const escapeHtml = (text: string): string =>
+  text.replaceAll(/[&<>"']/g, (character) => ENTITIES.get(character) ?? character);
+
 /**
  * A dev server behind a locked sandbox: 403 without the sandbox's credential; else a page naming
- * what it heard, which sets its own cookie and tries to set the gateway's and one for every link's
- * host; `/away` redirects to its own address, written out; `/nothing` answers 204.
+ * the path it heard (escaped: the request's to write, never markup), which sets its own cookie and
+ * tries to set the gateway's and one for every link's host; `/away` redirects to its own address,
+ * written out; `/nothing` answers 204.
  */
 async function startDevServer(): Promise<{ url: string; heard: Heard[]; close(): Promise<void> }> {
   const heard: Heard[] = [];
@@ -77,7 +90,7 @@ async function startDevServer(): Promise<{ url: string; heard: Heard[]; close():
           'everywhere=1; Domain=links.localhost; Path=/',
         ],
       });
-      response.end(`<title>Sprocket preview</title>${request.url}`);
+      response.end(`<title>Sprocket preview</title>${escapeHtml(request.url ?? '')}`);
     });
   });
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));

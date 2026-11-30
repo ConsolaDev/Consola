@@ -19,8 +19,8 @@
  *
  * With `--link` it also serves a page on a port of its own, as a dev server an agent started
  * would, and right after `ready` asks for its link (`{"type":"sandbox-link","port":<n>}`, 42.49,
- * CON-217). The page names the path it was asked for and the cookies it was sent
- * (`STAND_IN_LINK_PAGE`), and tries what a hostile server would: it sets the session gateway's own
+ * CON-217). The page names the path it was asked for and the cookies it was sent, escaped
+ * (`standInLinkPage`), and tries what a hostile server would: it sets the session gateway's own
  * cookie and a cookie for every host of the links' domain, beside one of its own; `/away`
  * redirects to its own address, written out.
  */
@@ -30,7 +30,7 @@ import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
 import { conversationRecordHead } from '@consola/runner-protocol';
 import type { HostLine } from '@consola/runner-protocol';
-import { STAND_IN_LINK_PAGE } from './standInLink.ts';
+import { standInLinkPage } from './standInLink.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './standInRecord.ts';
 
 const fail = (problem: string): never => {
@@ -112,12 +112,7 @@ const linkPage = createServer((request, response) => {
       'everywhere=1; Domain=links.localhost; Path=/',
     ],
   });
-  response.end(
-    `<!doctype html><title>${STAND_IN_LINK_PAGE}</title><pre>${JSON.stringify({
-      path: request.url,
-      cookie: request.headers.cookie ?? '',
-    })}</pre>`,
-  );
+  response.end(standInLinkPage({ path: request.url ?? '', cookie: request.headers.cookie ?? '' }));
 });
 // Its port closes with the host's.
 linkPage.unref();

@@ -43,7 +43,10 @@ import {
   RUNNER_SECRET_VARIABLES,
   STAND_IN_HOST,
 } from '@consola/runner/src/testing/localProvider.ts';
-import { STAND_IN_LINK_PAGE } from '@consola/runner/src/testing/standInLink.ts';
+import {
+  readStandInLinkPage,
+  STAND_IN_LINK_PAGE,
+} from '@consola/runner/src/testing/standInLink.ts';
 import {
   STAND_IN_RECORD_NOTICE,
   STAND_IN_RECORD_STARTED_AT,
@@ -1556,8 +1559,10 @@ describe('a sandbox link through the session gateway', () => {
       expect(page.status).toBe(200);
       const body = await page.text();
       expect(body).toContain(STAND_IN_LINK_PAGE);
-      expect(body).toContain('"path":"/catalog?view=grid"');
-      expect(body).toContain('"cookie":"preview=sprocket"');
+      expect(readStandInLinkPage(body)).toEqual({
+        path: '/catalog?view=grid',
+        cookie: 'preview=sprocket',
+      });
       expect(body).not.toContain(LINK_COOKIE);
       const pageCookies = page.headers.getSetCookie();
       expect(pageCookies.some((set) => set.startsWith('preview=sprocket'))).toBe(true);
