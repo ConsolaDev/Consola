@@ -4,14 +4,7 @@ import {
   indentWithTab,
   history as undoHistory,
 } from '@codemirror/commands';
-import { yaml, yamlFrontmatter } from '@codemirror/lang-yaml';
-import {
-  defineLanguageFacet,
-  HighlightStyle,
-  indentUnit,
-  Language,
-  syntaxHighlighting,
-} from '@codemirror/language';
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { setDiagnostics } from '@codemirror/lint';
 import type { Diagnostic } from '@codemirror/lint';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
@@ -38,14 +31,19 @@ import {
 } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
-import { GFM, parser as markdownParser } from '@lezer/markdown';
 import { useEffect, useRef } from 'react';
+import { isMarkdownPath } from '../domain/markdownView';
+import type { MarkdownView } from '../domain/markdownView';
+import { languageFor } from './editorLanguages';
+import { renderedMarkdown } from './markdownRendered';
 
 /**
  * One factory file's text, editable, in CodeMirror: YAML for `.yaml` and `.yml`, Markdown with
- * YAML front matter for `.md` (an agent, a skill's `SKILL.md`), plain text otherwise. It is
+ * YAML front matter for `.md` (an agent, a skill's `SKILL.md`), plain text otherwise. Source is
  * shaded in the run page's colours (keys in the accent, strings green, numbers warm, the rest
- * quiet) and laid out in the app's monospace.
+ * quiet) and laid out in the app's monospace. A Markdown file in the `rendered` view is drawn as
+ * it reads and edited in place (`markdownRendered.ts`); ⌘E, or `markdownView` changing, turns it
+ * between the two, keeping the line at the top of the editor where it was.
  *
  * Each file keeps its own editor state (its undo history, selection and scroll) while the person
  * moves between tabs, so switching back lands where they were. A renamed file's state moves with
@@ -60,14 +58,18 @@ import { useEffect, useRef } from 'react';
 export function CodeEditor({
   path,
   text,
+  markdownView,
   problems,
   reveal,
   moves,
   onChange,
+  onToggleMarkdownView,
   onRevealed,
 }: {
   path: string;
   text: string;
+  /** How Markdown files are shown: drawn as they read, or as written. */
+  markdownView: MarkdownView;
   /** This file's problems that have a line: drawn on it. */
   problems: ReadonlyArray<{ line: number; message: string }>;
   /** A line to bring into view, lit once unless `flash` is false; a new `seq` asks again. */
@@ -75,6 +77,8 @@ export function CodeEditor({
   /** Files renamed since the last `seq`: old path to new. */
   moves: { seq: number; moves: ReadonlyArray<readonly [string, string]> } | null;
   onChange: (path: string, text: string) => void;
+  /** ⌘E in a Markdown file: the page turns the view. */
+  onToggleMarkdownView: () => void;
   /** A reveal was acted on: the page lets it go, so an editor mounted later never acts on it. */
   onRevealed: (seq: number) => void;
 }) {
@@ -89,9 +93,18 @@ export function CodeEditor({
   onChangeRef.current = onChange;
   const onRevealedRef = useRef(onRevealed);
   onRevealedRef.current = onRevealed;
+  const onToggleRef = useRef(onToggleMarkdownView);
+  onToggleRef.current = onToggleMarkdownView;
+  const viewShown = useRef(markdownView);
   // Every change is the file shown's: the view holds one file's state at a time.
   const report = useRef((next: string) => {
     if (shown.current !== null) onChangeRef.current(shown.current, next);
+  });
+  // ⌘E is a Markdown file's alone: anywhere else it is left to the browser.
+  const toggle = useRef(() => {
+    if (shown.current === null || !isMarkdownPath(shown.current)) return false;
+    onToggleRef.current();
+    return true;
   });
 
   // The view, made once; each file's state is swapped in below.
@@ -113,12 +126,14 @@ export function CodeEditor({
     movedSeq.current = moves.seq;
     const moving = moves.moves.map(([from, to]) => [to, states.current.get(from)] as const);
     for (const [from] of moves.moves) states.current.delete(from);
-    for (const [to, state] of moving) if (state) states.current.set(to, retargeted(state, to));
+    for (const [to, state] of moving) {
+      if (state) states.current.set(to, retargeted(state, to, viewShown.current));
+    }
     const current = view.current;
     const shownMove = moves.moves.find(([from]) => from === shown.current);
     if (current && shownMove) {
       shown.current = shownMove[1];
-      current.dispatch({ effects: retargetEffects(shownMove[1]) });
+      current.dispatch({ effects: retargetEffects(shownMove[1], viewShown.current) });
     }
   }, [moves]);
 
@@ -132,9 +147,16 @@ export function CodeEditor({
       const state =
         kept && kept.doc.toString() === text
           ? kept
-          : EditorState.create({ doc: text, extensions: extensionsFor(path, report.current) });
+          : EditorState.create({
+              doc: text,
+              extensions: extensionsFor(path, viewShown.current, report.current, toggle.current),
+            });
       current.setState(state);
       shown.current = path;
+      // A kept state was made in the view of its day: it takes the one chosen since.
+      if (state === kept && isMarkdownPath(path)) {
+        current.dispatch({ effects: viewSlot.reconfigure(viewFor(path, viewShown.current)) });
+      }
     } else if (current.state.doc.toString() !== text) {
       current.dispatch({
         changes: { from: 0, to: current.state.doc.length, insert: text },
@@ -142,6 +164,28 @@ export function CodeEditor({
       });
     }
   }, [path, text]);
+
+  // The Markdown view turned: the file shown takes it, the line at the top staying at the top,
+  // and its text settles in once. Kept states take it as they are shown again.
+  useEffect(() => {
+    if (viewShown.current === markdownView) return;
+    viewShown.current = markdownView;
+    const current = view.current;
+    const file = shown.current;
+    if (!current || file === null || !isMarkdownPath(file)) return;
+    const top = current.lineBlockAtHeight(current.scrollDOM.scrollTop).from;
+    current.dispatch({
+      effects: [
+        viewSlot.reconfigure(viewFor(file, markdownView)),
+        EditorView.scrollIntoView(top, { y: 'start' }),
+      ],
+    });
+    const element = host.current;
+    if (!element || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    element.classList.remove('md-turned');
+    void element.offsetWidth;
+    element.classList.add('md-turned');
+  }, [markdownView]);
 
   // The file's problems, on their lines. Drawn again for each state swapped in.
   useEffect(() => {
@@ -197,7 +241,15 @@ export function CodeEditor({
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
-  return <div ref={host} className="code-editor" />;
+  return (
+    <div
+      ref={host}
+      className="code-editor"
+      onAnimationEnd={(event) => {
+        if (event.animationName === 'md-turn') event.currentTarget.classList.remove('md-turned');
+      }}
+    />
+  );
 }
 
 /** How long a revealed line stays lit: its animation's length, in `FactoryDefinition.css`. */
@@ -358,58 +410,70 @@ const look = EditorView.theme({
 });
 
 /**
- * Markdown as GitHub writes it, for shading only, straight from its parser: CodeMirror's Markdown
- * package would bring HTML, CSS and JavaScript along for HTML inside Markdown, which no agent or
- * skill file needs, and more than doubles what the page loads.
+ * What a file's name decides in its state, swapped when it is renamed: its language and label,
+ * and how it is shown (`viewSlot`), which the Markdown view chosen decides for a `.md` file too.
  */
-const markdownShading = new Language(
-  defineLanguageFacet({}),
-  markdownParser.configure(GFM),
-  [],
-  'markdown',
-);
-
-/** The language a file is read in, by its name. */
-function languageFor(path: string): Extension {
-  if (/\.ya?ml$/i.test(path)) return yaml();
-  if (/\.md$/i.test(path)) return yamlFrontmatter({ content: markdownShading });
-  return [];
-}
-
-/** What a file's name decides in its state, swapped when it is renamed: its language and label. */
 const languageSlot = new Compartment();
 const labelSlot = new Compartment();
+const viewSlot = new Compartment();
 
 const labelFor = (path: string) => EditorView.contentAttributes.of({ 'aria-label': path });
 
-function retargetEffects(path: string): Array<StateEffect<unknown>> {
-  return [languageSlot.reconfigure(languageFor(path)), labelSlot.reconfigure(labelFor(path))];
-}
-
-/** A kept state for the file it now names. */
-function retargeted(state: EditorState, path: string): EditorState {
-  return state.update({ effects: retargetEffects(path) }).state;
-}
-
-function extensionsFor(path: string, onChange: (text: string) => void): Extension[] {
+/**
+ * How a file is shown: a Markdown file in the rendered view drawn as it reads, with no gutter;
+ * anything else as source, numbered, its line in front lit, shaded in the run page's colours.
+ */
+function viewFor(path: string, view: MarkdownView): Extension {
+  if (isMarkdownPath(path) && view === 'rendered') return renderedMarkdown();
   return [
     lineNumbers(),
     highlightActiveLineGutter(),
+    highlightActiveLine(),
+    syntaxHighlighting(shading),
+  ];
+}
+
+function retargetEffects(path: string, view: MarkdownView): Array<StateEffect<unknown>> {
+  return [
+    languageSlot.reconfigure(languageFor(path)),
+    labelSlot.reconfigure(labelFor(path)),
+    viewSlot.reconfigure(viewFor(path, view)),
+  ];
+}
+
+/** A kept state for the file it now names. */
+function retargeted(state: EditorState, path: string, view: MarkdownView): EditorState {
+  return state.update({ effects: retargetEffects(path, view) }).state;
+}
+
+function extensionsFor(
+  path: string,
+  view: MarkdownView,
+  onChange: (text: string) => void,
+  onToggleView: () => boolean,
+): Extension[] {
+  return [
+    viewSlot.of(viewFor(path, view)),
     highlightSpecialChars(),
     undoHistory(),
     drawSelection(),
-    highlightActiveLine(),
     highlightSelectionMatches(),
     search({ top: true }),
     indentUnit.of('  '),
     EditorState.tabSize.of(2),
     languageSlot.of(languageFor(path)),
-    syntaxHighlighting(shading),
     look,
     flashField,
     problemLinesField,
-    // ⌘S is the page's: it listens on the window, whatever has the keyboard.
-    keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
+    // ⌘S is the page's: it listens on the window, whatever has the keyboard. ⌘E turns a
+    // Markdown file between its rendered view and its source.
+    keymap.of([
+      { key: 'Mod-e', run: onToggleView },
+      ...searchKeymap,
+      ...historyKeymap,
+      ...defaultKeymap,
+      indentWithTab,
+    ]),
     labelSlot.of(labelFor(path)),
     EditorView.updateListener.of((update) => {
       if (!update.docChanged) return;

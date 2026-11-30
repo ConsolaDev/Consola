@@ -1,5 +1,6 @@
 import { FileCode2, FileText, X } from 'lucide-react';
 import type { FactoryTabs } from '../domain/factoryTabs';
+import { isMarkdownPath } from '../domain/markdownView';
 
 /**
  * The files open on a factory's definition, as tabs over the editor. A tab names its file (a
@@ -27,7 +28,7 @@ export function EditorTabs({
         const name = tabName(path);
         const active = path === tabs.active;
         const count = counts.get(path) ?? 0;
-        const Icon = /\.md$/i.test(path) ? FileText : FileCode2;
+        const Icon = isMarkdownPath(path) ? FileText : FileCode2;
         return (
           <div
             key={path}
