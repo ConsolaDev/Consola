@@ -58,10 +58,12 @@ export function attachMcpAppDocumentLink(
       // Only the first document can answer, so a reply proves it sent this message.
       if (current.unconfirmed.size >= MAX_UNCONFIRMED_MESSAGES) return;
       current.unconfirmed.set(current.nextProbe, event.data);
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A MessagePort takes no target origin.
       current.link.postMessage({ alive: current.nextProbe });
       current.nextProbe += 1;
     },
     post: (message: unknown) => {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A MessagePort takes no target origin.
       if (current.link) current.link.postMessage({ message, origin: window.location.origin });
     },
   };

@@ -319,6 +319,7 @@ export function useCopyToClipboard<TContext = void>({
     settleCopy(writePngToClipboard(png, target), ctx);
   });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copied-state reset timer on unmount
   React.useEffect(() => {
     return (): void => {
       if (timeoutIdRef.current) {
