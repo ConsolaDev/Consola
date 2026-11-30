@@ -2,6 +2,7 @@ import { filteredScope, newSessionScope, useHomeStore } from '../stores/homeStor
 import { closePanelOnWorkspaceSwitch, useNavigationStore } from '../stores/navigationStore';
 import { useSessionFilterStore } from '../stores/sessionFilterStore';
 import { useTerminalStore } from '../stores/terminalStore';
+import { showToast } from '../stores/toastStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import type { Session } from '../stores/workspaceStore';
 import { providerBridge } from '../services/providerBridge';
@@ -282,7 +283,8 @@ export function restartSession(instanceId: string): void {
  * conversation on the machine host, which has no terminal, gets it at the end
  * of its composer's draft (42.40). Keyed by instance, as the panes that call
  * it hold only that. The draft's module is loaded only for a conversation,
- * so a window of terminals never loads the conversation's view.
+ * so a window of terminals never loads the conversation's view; when it fails
+ * to load, the text is lost, and a toast says so.
  */
 export function pasteIntoSession(instanceId: string, text: string): void {
   const conversation = useWorkspaceStore
@@ -294,9 +296,14 @@ export function pasteIntoSession(instanceId: string, text: string): void {
     return;
   }
   const sessionId = conversation.id;
-  void import('../components/Conversation/composerDrafts').then(({ pasteIntoComposerDraft }) =>
-    pasteIntoComposerDraft(sessionId, text),
-  );
+  void import('../components/Conversation/composerDrafts')
+    .then(({ pasteIntoComposerDraft }) => pasteIntoComposerDraft(sessionId, text))
+    .catch((error: unknown) => {
+      console.error('[pasteIntoSession] could not reach the conversation’s draft', error);
+      showToast(
+        `Couldn’t put the text in the conversation’s message box: ${ipcErrorMessage(error)}`,
+      );
+    });
 }
 
 /**

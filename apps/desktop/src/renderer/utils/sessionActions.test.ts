@@ -38,6 +38,7 @@ import { useNavigationStore } from '../stores/navigationStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useNewSessionDialogStore } from '../stores/newSessionDialogStore';
 import { useHomeStore } from '../stores/homeStore';
+import { useToastStore } from '../stores/toastStore';
 import {
   createWorkspaceRecord,
   createScopeRecord,
@@ -428,6 +429,40 @@ describe('pasteIntoSession', () => {
       expect(composerDraftOf(conversation.id).text).toBe('Fix the flaky test'),
     );
     expect(terminalBridge.paste).not.toHaveBeenCalled();
+  });
+
+  it("says so when the conversation's draft cannot load, rather than losing the text quietly", async () => {
+    const workspace = createWorkspaceRecord('Catalog', '/catalog-portal', false, 'default-agent');
+    const conversation = {
+      ...createSessionRecord({
+        workspaceId: workspace.id,
+        harnessId: 'default-agent',
+        model: undefined,
+        scopeId: workspace.scopes[0].id,
+        name: 'Conversation',
+        instanceId: 'unloadable',
+      }),
+      onMachineHost: true as const,
+    };
+    workspace.sessions.push(conversation);
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.doMock('../components/Conversation/composerDrafts', () => {
+      throw new Error('Failed to fetch dynamically imported module');
+    });
+    try {
+      pasteIntoSession('unloadable', 'Fix the flaky test');
+      await vi.waitFor(() =>
+        expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+          // Vitest words a module that fails to load its own way; the browser names the chunk.
+          expect.stringMatching(/^Couldn’t put the text in the conversation’s message box: ./),
+        ]),
+      );
+      expect(terminalBridge.paste).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('../components/Conversation/composerDrafts');
+      vi.mocked(console.error).mockRestore();
+    }
   });
 });
 

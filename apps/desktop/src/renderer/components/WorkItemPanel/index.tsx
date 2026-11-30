@@ -9,6 +9,7 @@ import { useTerminalStore } from '../../stores/terminalStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { pasteIntoSession } from '../../utils/sessionActions';
 import { InboxItemPane } from '../Inbox/InboxItemPane';
+import { CONVERSATION_INPUT } from '../SidePanel/keyboardAfterClose';
 import './styles.css';
 
 interface WorkItemPanelProps {
@@ -93,9 +94,7 @@ export function WorkItemPanel({
     // `.terminal-panel` too; or a conversation's message box.
     panelRef.current
       ?.closest('.workspace-view')
-      ?.querySelector<HTMLElement>(
-        '[data-conversation-terminal] .terminal-surface textarea, [data-conversation-pane] .cui-composer textarea',
-      )
+      ?.querySelector<HTMLElement>(CONVERSATION_INPUT)
       ?.focus();
   };
 
