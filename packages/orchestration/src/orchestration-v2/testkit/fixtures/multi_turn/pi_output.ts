@@ -1,8 +1,8 @@
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertPiSettledTokenUsage } from "../simple/pi_output.ts";
-import { assertMultiTurnOutput } from "./codex_output.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
+import { assertPiSettledTokenUsage } from '../simple/pi_output.ts';
+import { assertMultiTurnOutput } from './codex_output.ts';
 
 export function assertPiMultiTurnOutput(
   result: OrchestratorV2ScenarioResult,

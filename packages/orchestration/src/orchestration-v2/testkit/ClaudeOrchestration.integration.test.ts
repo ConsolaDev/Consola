@@ -4,47 +4,48 @@
 // task-tool frames through the orchestrator and reads the projected plan. A second case, which
 // checked Claude's read-only allowlist against t3's MCP toolkits, left with the toolkits (42.14):
 // no host serves them.
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import { ProviderDriverKind, type ProviderReplayTranscript } from "@consola/conversation";
-import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderReplayTranscript } from '@consola/conversation';
+import { assert, describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
 
-import { ClaudeOrchestratorReplayHarness } from "./ClaudeOrchestratorReplayHarness.ts";
-import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
-import { runOrchestratorV2Scenario } from "./OrchestratorScenario.ts";
-import { layerProviderReplay } from "./ProviderReplayHarness.ts";
+import { ClaudeOrchestratorReplayHarness } from './ClaudeOrchestratorReplayHarness.ts';
+import { provideDeterministicTestRuntime } from './DeterministicRuntime.ts';
+import { runOrchestratorV2Scenario } from './OrchestratorScenario.ts';
+import { layerProviderReplay } from './ProviderReplayHarness.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   CLAUDE_MODEL_SELECTION,
   materializeFixtureInput,
   projectionFor,
-} from "./fixtures/shared.ts";
+} from './fixtures/shared.ts';
 
 describe("Claude's adapter in this server", () => {
-  const NATIVE_SESSION = "native-thread-claude-wake";
+  const NATIVE_SESSION = 'native-thread-claude-wake';
 
   /** A root task tool's call and its result, as Claude Code streams them. */
   const taskToolFrames = (
     tool: {
-      readonly name: "TaskCreate" | "TaskUpdate";
+      readonly name: 'TaskCreate' | 'TaskUpdate';
       readonly input: unknown;
       readonly output: unknown;
     },
     nextUuid: () => string,
-  ): ReadonlyArray<unknown> => {
+  ): readonly unknown[] => {
     const uuid = nextUuid();
     const toolUseId = `tool-${uuid}`;
     return [
       {
-        type: "assistant",
+        type: 'assistant',
         message: {
           id: `msg_${uuid}`,
-          model: "claude-sonnet-4-6",
-          type: "message",
-          role: "assistant",
-          content: [{ type: "tool_use", id: toolUseId, name: tool.name, input: tool.input }],
-          stop_reason: "tool_use",
+          model: 'claude-sonnet-4-6',
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: toolUseId, name: tool.name, input: tool.input }],
+          stop_reason: 'tool_use',
           stop_sequence: null,
           usage: {
             input_tokens: 1,
@@ -58,10 +59,12 @@ describe("Claude's adapter in this server", () => {
         session_id: NATIVE_SESSION,
       },
       {
-        type: "user",
+        type: 'user',
         message: {
-          role: "user",
-          content: [{ type: "tool_result", tool_use_id: toolUseId, content: "Task tool finished." }],
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: toolUseId, content: 'Task tool finished.' },
+          ],
         },
         tool_use_result: tool.output,
         parent_tool_use_id: null,
@@ -72,14 +75,14 @@ describe("Claude's adapter in this server", () => {
   };
 
   const resultFrame = (uuid: string, result: string) => ({
-    type: "result",
-    subtype: "success",
+    type: 'result',
+    subtype: 'success',
     duration_ms: 10,
     duration_api_ms: 10,
     is_error: false,
     num_turns: 1,
     result,
-    stop_reason: "end_turn",
+    stop_reason: 'end_turn',
     total_cost_usd: 0,
     usage: {
       input_tokens: 1,
@@ -91,29 +94,29 @@ describe("Claude's adapter in this server", () => {
     permission_denials: [],
     uuid,
     session_id: NATIVE_SESSION,
-    terminal_reason: "completed",
+    terminal_reason: 'completed',
   });
 
-  it.effect("persists a todo_list from inline Claude task-tool frames", () =>
+  it.effect('persists a todo_list from inline Claude task-tool frames', () =>
     Effect.gen(function* () {
       let sequence = 700;
-      const nextUuid = () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, "0")}`;
-      const prompt = "Track a synthetic task.";
+      const nextUuid = () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
+      const prompt = 'Track a synthetic task.';
       const transcript = yield* ClaudeOrchestratorReplayHarness.decodeTranscript({
-        provider: "claudeAgent",
-        protocol: "claude-agent-sdk.query",
-        version: "1",
-        scenario: "claude_task_tools_inline",
+        provider: 'claudeAgent',
+        protocol: 'claude-agent-sdk.query',
+        version: '1',
+        scenario: 'claude_task_tools_inline',
         metadata: { nativeSessionId: NATIVE_SESSION },
         entries: [
           {
-            type: "expect_outbound",
+            type: 'expect_outbound',
             frame: {
-              type: "query.open",
+              type: 'query.open',
               options: {
-                model: "claude-sonnet-4-6",
-                tools: { type: "preset", preset: "claude_code" },
-                permissionMode: "bypassPermissions",
+                model: 'claude-sonnet-4-6',
+                tools: { type: 'preset', preset: 'claude_code' },
+                permissionMode: 'bypassPermissions',
                 allowDangerouslySkipPermissions: true,
                 settings: { showThinkingSummaries: true },
                 sessionId: NATIVE_SESSION,
@@ -121,12 +124,12 @@ describe("Claude's adapter in this server", () => {
             },
           },
           {
-            type: "expect_outbound",
+            type: 'expect_outbound',
             frame: {
-              type: "prompt.offer",
+              type: 'prompt.offer',
               message: {
-                type: "user",
-                message: { role: "user", content: prompt },
+                type: 'user',
+                message: { role: 'user', content: prompt },
                 parent_tool_use_id: null,
               },
             },
@@ -134,44 +137,44 @@ describe("Claude's adapter in this server", () => {
           ...[
             ...taskToolFrames(
               {
-                name: "TaskCreate",
-                input: { subject: "Requested Inspect", description: "Work on Inspect." },
-                output: { task: { id: "1", subject: "Inspect" } },
+                name: 'TaskCreate',
+                input: { subject: 'Requested Inspect', description: 'Work on Inspect.' },
+                output: { task: { id: '1', subject: 'Inspect' } },
               },
               nextUuid,
             ),
             ...taskToolFrames(
               {
-                name: "TaskUpdate",
-                input: { taskId: "1", status: "in_progress" },
-                output: { success: true, taskId: "1", updatedFields: ["status"] },
+                name: 'TaskUpdate',
+                input: { taskId: '1', status: 'in_progress' },
+                output: { success: true, taskId: '1', updatedFields: ['status'] },
               },
               nextUuid,
             ),
-            resultFrame(nextUuid(), "Task recorded."),
-          ].map((frame) => ({ type: "emit_inbound" as const, frame })),
+            resultFrame(nextUuid(), 'Task recorded.'),
+          ].map((frame) => ({ type: 'emit_inbound' as const, frame })),
         ],
       } satisfies ProviderReplayTranscript);
       const materialized = yield* materializeFixtureInput({
         scenario: transcript.scenario,
-        fixtureInput: { steps: [{ type: "message", text: prompt }] },
-        driver: ProviderDriverKind.make("claudeAgent"),
+        fixtureInput: { steps: [{ type: 'message', text: prompt }] },
+        driver: ProviderDriverKind.make('claudeAgent'),
         modelSelection: CLAUDE_MODEL_SELECTION,
       }).pipe(Effect.provide(IdAllocator.layer), provideDeterministicTestRuntime);
       const scenario = { name: transcript.scenario, transcript, ...materialized };
       yield* Effect.gen(function* () {
         const result = yield* runOrchestratorV2Scenario(scenario);
-        assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+        assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
         const projection = projectionFor(result, transcript.scenario);
         assertSemanticProjectionIntegrity(projection);
-        const plans = projection.plans.filter((plan) => plan.kind === "todo_list");
+        const plans = projection.plans.filter((plan) => plan.kind === 'todo_list');
         assert.lengthOf(plans, 1);
         assert.deepEqual(
           plans[0]?.steps.map(({ id, text, status }) => ({ id, text, status })),
-          [{ id: "task-1", text: "Inspect", status: "running" }],
+          [{ id: 'task-1', text: 'Inspect', status: 'running' }],
         );
         assert.lengthOf(
-          projection.turnItems.filter((item) => item.type === "todo_list"),
+          projection.turnItems.filter((item) => item.type === 'todo_list'),
           1,
         );
       }).pipe(

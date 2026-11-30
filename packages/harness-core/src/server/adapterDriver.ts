@@ -1,14 +1,14 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
-import type { ProviderDriverCreateInput } from "./driver.ts";
-import * as Schema from "effect/Schema";
-import type * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
-import type * as ProviderAdapter from "./ProviderAdapter.ts";
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { ProviderDriverCreateInput } from './driver.ts';
+import * as Schema from 'effect/Schema';
+import type * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import type * as ProviderAdapter from './ProviderAdapter.ts';
 
-export type { ProviderDriverCreateInput as ProviderAdapterDriverCreateInput } from "./driver.ts";
+export type { ProviderDriverCreateInput as ProviderAdapterDriverCreateInput } from './driver.ts';
 
 export class ProviderAdapterDriverCreateError extends Schema.TaggedError<ProviderAdapterDriverCreateError>()(
-  "ProviderAdapterDriverCreateError",
+  'ProviderAdapterDriverCreateError',
   {
     driver: ProviderDriverKind,
     instanceId: ProviderInstanceId,
@@ -28,7 +28,7 @@ export interface ProviderAdapterDriver<Config, R = never> {
   readonly create: (
     input: ProviderDriverCreateInput<Config>,
   ) => Effect.Effect<
-    ProviderAdapter.ProviderAdapterV2["Service"],
+    ProviderAdapter.ProviderAdapterV2['Service'],
     ProviderAdapterDriverCreateError,
     R | Scope.Scope
   >;

@@ -1,19 +1,17 @@
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-import { omitLocalVisibleTurnItems } from "@consola/conversation/orchestrationV2BoundedSnapshot";
-import { dedupeSnapshotBodies } from "@consola/conversation/orchestrationV2DedupedBodies";
+import { omitLocalVisibleTurnItems } from '@consola/conversation/orchestrationV2BoundedSnapshot';
+import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 
-import {
-  buildBoundedThreadProjection,
-  type BoundedProjectionResult,
-} from "./threadHistoryPaging.ts";
+import { buildBoundedThreadProjection } from './threadHistoryPaging.ts';
+import type { BoundedProjectionResult } from './threadHistoryPaging.ts';
 import {
   capProjectionCheckpointFilesForWire,
   projectThreadProjectionForWire,
-} from "./WireProjection.ts";
+} from './WireProjection.ts';
 
 export const THREAD_RESUME_MAX_REPLAY_EVENTS = 128;
 
@@ -27,13 +25,13 @@ export function isThreadReplayRawPayloadSafe(rawPayloadBytes: number): boolean {
 }
 
 export function threadReplayEncodedBytes(
-  items: ReadonlyArray<unknown>,
+  items: readonly unknown[],
   limit: number = THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES,
 ): number {
   let total = 0;
   for (const item of items) {
     const encoded = JSON.stringify(item);
-    total += Buffer.byteLength(encoded ?? "", "utf8");
+    total += Buffer.byteLength(encoded ?? '', 'utf8');
     if (total > limit) break;
   }
   return total;
@@ -41,7 +39,7 @@ export function threadReplayEncodedBytes(
 
 type ThreadSnapshotStreamItem = Extract<
   OrchestrationV2ThreadStreamItem,
-  { readonly kind: "snapshot" }
+  { readonly kind: 'snapshot' }
 >;
 
 export function boundedSnapshotResponseFields(input: {
@@ -77,7 +75,7 @@ export function buildBoundedThreadStreamSnapshot(input: {
     projection: projectThreadProjectionForWire(input.projection),
   });
   return {
-    kind: "snapshot",
+    kind: 'snapshot',
     snapshotSequence: input.snapshotSequence,
     ...boundedSnapshotResponseFields({
       bounded,
@@ -90,11 +88,11 @@ export function buildBoundedThreadStreamSnapshot(input: {
 
 export type ThreadResumePlan =
   | {
-      readonly mode: "replay";
+      readonly mode: 'replay';
       readonly afterSequence: number;
       readonly throughSequence: number;
     }
-  | { readonly mode: "snapshot" };
+  | { readonly mode: 'snapshot' };
 
 /** Bound event count and encoded bytes; replace excessive replay with one current snapshot. */
 export function decideThreadResume(input: {
@@ -108,10 +106,10 @@ export function decideThreadResume(input: {
     input.replayEventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
     input.replayEncodedBytes > THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES
   ) {
-    return { mode: "snapshot" };
+    return { mode: 'snapshot' };
   }
   return {
-    mode: "replay",
+    mode: 'replay',
     afterSequence: input.afterSequence,
     throughSequence: input.highWater,
   };

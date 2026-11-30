@@ -1,5 +1,5 @@
-import type { OrchestrationV2AppThread } from "./orchestrationV2.ts";
-import type { ThreadPullRequestLink } from "./threadPullRequest.ts";
+import type { OrchestrationV2AppThread } from './orchestrationV2.ts';
+import type { ThreadPullRequestLink } from './threadPullRequest.ts';
 
 /**
  * A pull request link's identity: its host, repository and number, as t3 keys one
@@ -7,7 +7,7 @@ import type { ThreadPullRequestLink } from "./threadPullRequest.ts";
  * names into one (a forge's aliases, read from its source-control registry); this client keeps
  * no registry, so a link the host re-sends under another name for the same forge is a new link.
  */
-const linkKey = (link: Pick<ThreadPullRequestLink, "host" | "repository" | "number">): string =>
+const linkKey = (link: Pick<ThreadPullRequestLink, 'host' | 'repository' | 'number'>): string =>
   `${link.host.trim().toLowerCase()}/${link.repository.trim().toLowerCase()}#${link.number}`;
 
 /**

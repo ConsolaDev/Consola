@@ -11,32 +11,34 @@
  * port mid-turn: once the host took a command (`dropAtDispatchAnswer`), or whenever the test says
  * (`dropLatestPort`, after part of a turn has streamed).
  */
-import { ORCHESTRATION_V2_WS_METHODS } from "@consola/conversation";
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@consola/conversation/socketFrameParts";
-import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
+import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
+import * as Effect from 'effect/Effect';
+import * as Redacted from 'effect/Redacted';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 
-import { resolveRemoteWebSocketConnectionUrl } from "../authorization/remote.ts";
-import { appendOrchestrationProtocol } from "../connection/compatibility.ts";
-import { mapRemoteEnvironmentError } from "../connection/errors.ts";
-import type { PortProvider } from "../connection/messagePort.ts";
-import { ConnectionTransientError } from "../connection/model.ts";
-import type { ReplayHost } from "./replayHost.ts";
+import { resolveRemoteWebSocketConnectionUrl } from '../authorization/remote.ts';
+import { appendOrchestrationProtocol } from '../connection/compatibility.ts';
+import { mapRemoteEnvironmentError } from '../connection/errors.ts';
+import type { PortProvider } from '../connection/messagePort.ts';
+import { ConnectionTransientError } from '../connection/model.ts';
+import type { ReplayHost } from './replayHost.ts';
 
 /** A request the client sent on a port, as far as the test reads it. */
 interface ClientRequest {
-  readonly _tag: "Request";
+  readonly _tag: 'Request';
   readonly id: string;
   readonly tag: string;
   readonly payload?: { readonly commandId?: string; readonly afterSequence?: number };
 }
 
 const readJson = (frame: unknown): Record<string, unknown> | undefined => {
-  if (typeof frame !== "string") return undefined;
+  if (typeof frame !== 'string') return undefined;
   try {
     const value: unknown = JSON.parse(frame);
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+    return typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : undefined;
   } catch {
     return undefined; // a part of a long frame
   }
@@ -44,7 +46,7 @@ const readJson = (frame: unknown): Record<string, unknown> | undefined => {
 
 const asRequest = (frame: unknown): ClientRequest | undefined => {
   const message = readJson(frame);
-  return message?._tag === "Request" ? (message as unknown as ClientRequest) : undefined;
+  return message?._tag === 'Request' ? (message as unknown as ClientRequest) : undefined;
 };
 
 export interface PortRelay {
@@ -55,7 +57,10 @@ export interface PortRelay {
   /** The `commandId` of every command dispatched, on every port, in order. */
   readonly dispatched: Array<{ readonly port: number; readonly commandId: string | undefined }>;
   /** Every thread subscription, by port, with the sequence it resumes after. */
-  readonly subscriptions: Array<{ readonly port: number; readonly afterSequence: number | undefined }>;
+  readonly subscriptions: Array<{
+    readonly port: number;
+    readonly afterSequence: number | undefined;
+  }>;
   /**
    * Drops the next port that dispatches a command, mid-turn: from the moment the command goes out
    * the relay holds back everything the host sends on it, and once the host answers the command
@@ -82,7 +87,7 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
     Effect.mapError(mapRemoteEnvironmentError),
     Effect.map((ticketed) => {
       const url = new URL(appendOrchestrationProtocol(ticketed));
-      url.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, "1");
+      url.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, '1');
       return url.toString();
     }),
   );
@@ -94,14 +99,17 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
       const onError = () =>
         resume(
           Effect.fail(
-            new ConnectionTransientError({ reason: "network", detail: "The host's socket did not open." }),
+            new ConnectionTransientError({
+              reason: 'network',
+              detail: "The host's socket did not open.",
+            }),
           ),
         );
-      socket.addEventListener("open", onOpen, { once: true });
-      socket.addEventListener("error", onError, { once: true });
+      socket.addEventListener('open', onOpen, { once: true });
+      socket.addEventListener('error', onError, { once: true });
       return Effect.sync(() => {
-        socket.removeEventListener("open", onOpen);
-        socket.removeEventListener("error", onError);
+        socket.removeEventListener('open', onOpen);
+        socket.removeEventListener('error', onError);
         socket.close();
       });
     });
@@ -120,7 +128,7 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
     };
     closers.push(close);
 
-    relayed.addEventListener("message", (event) => {
+    relayed.addEventListener('message', (event) => {
       const data = (event as MessageEvent).data as string;
       const request = asRequest(data);
       if (request?.tag === ORCHESTRATION_V2_WS_METHODS.dispatchCommand) {
@@ -135,19 +143,19 @@ export const makePortRelay = (host: ReplayHost): PortRelay => {
       }
       socket.send(data);
     });
-    relayed.addEventListener("close", () => socket.close());
+    relayed.addEventListener('close', () => socket.close());
     relayed.start();
 
-    socket.addEventListener("message", (event: MessageEvent) => {
+    socket.addEventListener('message', (event: MessageEvent) => {
       const frame = event.data as string;
       if (drop === undefined) return relayed.postMessage(frame);
       const answer = readJson(frame);
-      if (answer?._tag === "Exit" && answer.requestId === drop.requestId) {
+      if (answer?._tag === 'Exit' && answer.requestId === drop.requestId) {
         close();
         drop.done();
       }
     });
-    socket.addEventListener("close", () => relayed.close());
+    socket.addEventListener('close', () => relayed.close());
 
     return channel.port1;
   });

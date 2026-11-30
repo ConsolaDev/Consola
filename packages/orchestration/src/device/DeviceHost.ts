@@ -7,13 +7,13 @@ import type {
   DevicePlatform,
   DevicePlatformAvailability,
   DeviceSummary,
-} from "@t3tools/contracts";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import type { NodeRuntimeUnavailableError } from "@consola/harness-core/server/nodeRuntime";
+} from '@t3tools/contracts';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import type { NodeRuntimeUnavailableError } from '@consola/harness-core/server/nodeRuntime';
 
-export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("DeviceHostError", {
+export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()('DeviceHostError', {
   hostId: Schema.String,
   step: Schema.String,
   cause: Schema.Defect(),
@@ -24,7 +24,7 @@ export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("Devi
 }
 
 export class DeviceHostTimeoutError extends Schema.TaggedError<DeviceHostTimeoutError>()(
-  "DeviceHostTimeoutError",
+  'DeviceHostTimeoutError',
   { hostId: Schema.String, timeoutMs: Schema.Number },
 ) {
   override get message(): string {
@@ -33,32 +33,32 @@ export class DeviceHostTimeoutError extends Schema.TaggedError<DeviceHostTimeout
 }
 
 export class AgentDeviceStartError extends Schema.TaggedError<AgentDeviceStartError>()(
-  "AgentDeviceStartError",
+  'AgentDeviceStartError',
   {
     hostId: Schema.String,
     stateDir: Schema.String,
     exitCode: Schema.NullOr(Schema.Int),
     reason: Schema.Literals([
-      "daemon_lock_not_directory",
-      "daemon_registration_unproven",
-      "daemon_retirement_unconfirmed",
-      "command_failed",
+      'daemon_lock_not_directory',
+      'daemon_registration_unproven',
+      'daemon_retirement_unconfirmed',
+      'command_failed',
     ]),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    const exit = this.exitCode === null ? "" : ` (exit code ${this.exitCode})`;
+    const exit = this.exitCode === null ? '' : ` (exit code ${this.exitCode})`;
     const detail =
-      this.reason === "daemon_lock_not_directory"
-        ? "Daemon registration ownership could not be verified: daemon.lock is not a directory."
-        : this.reason === "daemon_registration_unproven"
-          ? "Daemon registration ownership could not be verified."
-          : this.reason === "daemon_retirement_unconfirmed"
-            ? "Daemon replacement could not be confirmed."
-            : "The AgentDevice startup command failed.";
+      this.reason === 'daemon_lock_not_directory'
+        ? 'Daemon registration ownership could not be verified: daemon.lock is not a directory.'
+        : this.reason === 'daemon_registration_unproven'
+          ? 'Daemon registration ownership could not be verified.'
+          : this.reason === 'daemon_retirement_unconfirmed'
+            ? 'Daemon replacement could not be confirmed.'
+            : 'The AgentDevice startup command failed.';
     const recovery =
-      this.reason === "command_failed"
+      this.reason === 'command_failed'
         ? `Inspect daemon diagnostics in ${this.stateDir}.`
         : `Inspect daemon.lock and daemon diagnostics in ${this.stateDir}. Stop older clients and daemons with their original CLI before manually repairing retained state.`;
     return `Agent tools failed to start${exit}. ${detail} ${recovery}`;
@@ -77,14 +77,14 @@ export interface AgentDeviceEndpoint {
   readonly entryPath: string;
 }
 
-export type HostDevice = Omit<DeviceSummary, "hostId">;
+export type HostDevice = Omit<DeviceSummary, 'hostId'>;
 
 /** Where a device is being opened from, for hosts whose devices depend on the project. */
 export interface DeviceOpenContext {
   readonly workspaceRoot?: string | undefined;
 }
 
-export type AgentDaemonEndpoint = Pick<AgentDeviceEndpoint, "baseUrl" | "token">;
+export type AgentDaemonEndpoint = Pick<AgentDeviceEndpoint, 'baseUrl' | 'token'>;
 
 export interface AgentDeviceBinding extends AgentDaemonEndpoint {
   /** Null when the session alone picks the device and selector flags would be refused. */
@@ -101,19 +101,19 @@ export interface AgentDeviceBinding extends AgentDaemonEndpoint {
 export interface HubUpstream {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly protocols: ReadonlyArray<string>;
+  readonly protocols: readonly string[];
 }
 
 /** Discovery and lifecycle for the devices a ready host can run. */
 export interface DeviceOperations {
   readonly list: Effect.Effect<
     {
-      readonly devices: ReadonlyArray<HostDevice>;
+      readonly devices: readonly HostDevice[];
       readonly detail: string | undefined;
       /** Some Android virtual devices could not be listed; the rest are. */
       readonly androidDiscoveryIncomplete?: boolean;
       /** Platforms that could not be listed; their last known devices stay listed. */
-      readonly incompletePlatforms?: ReadonlyArray<DevicePlatform>;
+      readonly incompletePlatforms?: readonly DevicePlatform[];
     },
     DeviceOperationError
   >;
@@ -163,7 +163,7 @@ export interface DeviceHostReady {
   readonly devices: DeviceOperations;
   readonly run: (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options?: {
       readonly timeoutMs?: number;
       readonly stdin?: string;
@@ -199,10 +199,10 @@ export class DeviceHost extends Context.Service<
       platform: DevicePlatform,
     ) => Effect.Effect<DevicePlatformAvailability>;
     readonly ensureReady: (
-      onPhase: (phase: "installing" | "starting", detail?: string) => Effect.Effect<void>,
+      onPhase: (phase: 'installing' | 'starting', detail?: string) => Effect.Effect<void>,
     ) => Effect.Effect<DeviceHostReady, DeviceHostError | NodeRuntimeUnavailableError>;
     readonly ensureAgentReady: (
-      onPhase: (phase: "installing" | "starting", detail?: string) => Effect.Effect<void>,
+      onPhase: (phase: 'installing' | 'starting', detail?: string) => Effect.Effect<void>,
     ) => Effect.Effect<
       DeviceHostAgentReady,
       DeviceHostError | DeviceHostTimeoutError | AgentDeviceStartError | NodeRuntimeUnavailableError
@@ -212,4 +212,4 @@ export class DeviceHost extends Context.Service<
     /** Stops helpers. Devices themselves keep running; the user owns those. */
     readonly stop: Effect.Effect<void>;
   }
->()("@consola/orchestration/device/DeviceHost") {}
+>()('@consola/orchestration/device/DeviceHost') {}

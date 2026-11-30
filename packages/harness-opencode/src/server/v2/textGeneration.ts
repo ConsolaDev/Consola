@@ -1,32 +1,32 @@
 // Generate endpoints return 403 on the free tier; use and remove a temporary prompt session.
-import { AbsolutePath, Location, Model, Provider, Session } from "@opencode/client/effect";
-import { TextGenerationError } from "@consola/harness-core";
-import * as NodeURL from "node:url";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
+import { AbsolutePath, Location, Model, Provider, Session } from '@opencode/client/effect';
+import { TextGenerationError } from '@consola/harness-core';
+import * as NodeURL from 'node:url';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
-import { isProviderNativeImageAttachment } from "@consola/harness-core/server/attachmentPrompt";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as OpenCode2Server from "./OpenCode2Server.ts";
-import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
+import { isProviderNativeImageAttachment } from '@consola/harness-core/server/attachmentPrompt';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as OpenCode2Server from './OpenCode2Server.ts';
+import * as OpenCodeRuntime from '../OpenCodeRuntime.ts';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 
-const GENERATION_TIMEOUT = "3 minutes";
+const GENERATION_TIMEOUT = '3 minutes';
 
 // Free models refuse denied read/shell permissions; ask and reject requests as they arrive.
-const GENERATION_PERMISSIONS = [{ action: "*", resource: "*", effect: "ask" }] as const;
+const GENERATION_PERMISSIONS = [{ action: '*', resource: '*', effect: 'ask' }] as const;
 
 // Provider error text stays in cause, outside detail.
 type Outcome =
-  | { readonly _tag: "text"; readonly text: string }
-  | { readonly _tag: "failed"; readonly detail: string; readonly cause?: unknown };
+  | { readonly _tag: 'text'; readonly text: string }
+  | { readonly _tag: 'failed'; readonly detail: string; readonly cause?: unknown };
 
-const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
+const runOnServer = Effect.fn('Opencode2TextGeneration.runOnServer')(function* (
   connection: OpenCode2Server.OpenCode2Connection,
   input: TextGenerationOperations.Request<Schema.Top>,
 ) {
@@ -50,55 +50,55 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
     Stream.runForEach((event) => {
       // An execution end a newer server sent in a shape this build cannot
       // read still ends the generation, as it ends a turn in the adapter.
-      if (event.type === "unreadable.execution.ended") {
+      if (event.type === 'unreadable.execution.ended') {
         if (event.sessionID !== sessionId) return Effect.void;
         return Deferred.succeed(
           outcome,
-          event.executionType === "session.execution.succeeded"
-            ? { _tag: "text", text: [...texts.values()].join("\n").trim() }
+          event.executionType === 'session.execution.succeeded'
+            ? { _tag: 'text', text: [...texts.values()].join('\n').trim() }
             : {
-                _tag: "failed",
-                detail: "OpenCode ended the generation in a way this version cannot read.",
+                _tag: 'failed',
+                detail: 'OpenCode ended the generation in a way this version cannot read.',
                 cause: event,
               },
         );
       }
       if (
         sessionId === undefined ||
-        !("data" in event) ||
-        !("sessionID" in event.data) ||
+        !('data' in event) ||
+        !('sessionID' in event.data) ||
         event.data.sessionID !== sessionId
       ) {
         return Effect.void;
       }
       switch (event.type) {
-        case "session.text.ended":
+        case 'session.text.ended':
           texts.set(`${event.data.assistantMessageID}:${event.data.ordinal}`, event.data.text);
           return Effect.void;
-        case "permission.asked":
+        case 'permission.asked':
           return client.permission
             .reply({
               sessionID: event.data.sessionID,
               requestID: event.data.id,
-              decision: "reject",
-              message: "Tools are not available while generating text.",
+              decision: 'reject',
+              message: 'Tools are not available while generating text.',
             })
             .pipe(Effect.ignore({ log: true }));
-        case "session.execution.succeeded":
+        case 'session.execution.succeeded':
           return Deferred.succeed(outcome, {
-            _tag: "text",
-            text: [...texts.values()].join("\n").trim(),
+            _tag: 'text',
+            text: [...texts.values()].join('\n').trim(),
           });
-        case "session.execution.failed":
+        case 'session.execution.failed':
           return Deferred.succeed(outcome, {
-            _tag: "failed",
-            detail: "OpenCode could not generate the text.",
+            _tag: 'failed',
+            detail: 'OpenCode could not generate the text.',
             cause: event.data.error,
           });
-        case "session.execution.interrupted":
+        case 'session.execution.interrupted':
           return Deferred.succeed(outcome, {
-            _tag: "failed",
-            detail: "OpenCode stopped the generation.",
+            _tag: 'failed',
+            detail: 'OpenCode stopped the generation.',
           });
         default:
           return Effect.void;
@@ -108,8 +108,8 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
     Effect.exit,
     Effect.flatMap((exit) =>
       Deferred.succeed(outcome, {
-        _tag: "failed",
-        detail: "The OpenCode event stream was lost.",
+        _tag: 'failed',
+        detail: 'The OpenCode event stream was lost.',
         cause: exit,
       }),
     ),
@@ -132,7 +132,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
     yield* Effect.addFinalizer(() =>
       client.session
         .remove({ sessionID: session.id })
-        .pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: true })),
+        .pipe(Effect.timeout('5 seconds'), Effect.ignore({ log: true })),
     );
     const images: Array<{ uri: string; name: string }> = [];
     // As in the adapter: an external server may not share T3's attachment directory, and
@@ -159,16 +159,16 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
           ? Effect.void
           : client.session
               .interrupt({ sessionID: Session.ID.make(sessionId) })
-              .pipe(Effect.timeout("5 seconds"), Effect.ignore)
+              .pipe(Effect.timeout('5 seconds'), Effect.ignore)
         ).pipe(
           Effect.as<Outcome>({
-            _tag: "failed",
-            detail: "OpenCode did not finish generating in time.",
+            _tag: 'failed',
+            detail: 'OpenCode did not finish generating in time.',
           }),
         ),
     }),
   );
-  if (result._tag === "failed") {
+  if (result._tag === 'failed') {
     return yield* new TextGenerationError({
       operation: input.operation,
       detail: result.detail,
@@ -178,13 +178,13 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   if (result.text.length === 0) {
     return yield* new TextGenerationError({
       operation: input.operation,
-      detail: "OpenCode returned empty output.",
+      detail: 'OpenCode returned empty output.',
     });
   }
   return result.text;
 }, Effect.scoped);
 
-export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
+export const make = Effect.fn('OpenCode2TextGeneration.make')(function* () {
   const server = yield* OpenCode2Server.OpenCode2Server;
   const host = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -199,14 +199,14 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
             ? cause
             : new TextGenerationError({
                 operation: input.operation,
-                detail: "OpenCode text generation failed.",
+                detail: 'OpenCode text generation failed.',
                 cause,
               }),
         ),
-        Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
+        Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, 'OpenCode', raw)),
       );
   return TextGenerationOperations.fromRunner(
-    "OpenCode2TextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", run),
+    'OpenCode2TextGeneration',
+    TextGenerationOperations.withoutInvestigation('OpenCode', run),
   );
 });

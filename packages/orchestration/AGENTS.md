@@ -226,13 +226,15 @@ pnpm --filter @consola/orchestration typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`) and `pnpm test` runs it. Biome, Oxlint and
-CodeQL skip it, as they skip the other forks, until 42.52 (CON-220)
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`). 42.51
-(CON-219) gave t3's names in it Consola's (identifiers, messages, metrics, temporary
-folders' prefixes, the variables the harnesses and it share). What keeps t3's
-name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): `_t3/` option
-ids, the MCP server `t3-code` and its tools, `t3.json`, `refs/t3/` checkpoints,
-the variables the copy reads too (`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and
-t3's own product areas, which the plan leaves behind (`cloud/`, `cli/`,
-`device/`, `desktopUpdate/`, `telemetry/`, `serviceLauncher.ts`).
+(`.github/scripts/ci-scope.mjs`) and `pnpm test` runs it. Since 42.52 (CON-220),
+Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
+`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
+backlog of warn in the forks alone, each with its Linear issue beside it
+(`oxlint.config.mts`, `FORKS`). 42.51 (CON-219) gave t3's names in it Consola's
+(identifiers, messages, metrics, temporary folders' prefixes, the variables the
+harnesses and it share). What keeps t3's name keeps it for a reason (root
+`AGENTS.md`, "Vendored t3code"): `_t3/` option ids, the MCP server `t3-code` and its
+tools, `t3.json`, `refs/t3/` checkpoints, the variables the copy reads too
+(`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and t3's own product areas, which the
+plan leaves behind (`cloud/`, `cli/`, `device/`, `desktopUpdate/`, `telemetry/`,
+`serviceLauncher.ts`).

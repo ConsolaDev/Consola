@@ -233,9 +233,9 @@ pnpm --filter @consola/harness-codex typecheck   # effect-tsgo tsrs --noEmit
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the orchestration, whose Codex replays run on its `testing` kit, so
-CI's `vendor` job runs too (the orchestration's rule, root `AGENTS.md`, "CI").
-Biome,
-Oxlint and CodeQL skip the package, as they skip `vendor/`, until 42.52
-(CON-220) brings the forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+affects the orchestration, whose Codex replays run on its `testing` kit, so CI's
+`vendor` job runs too (the orchestration's rule, root `AGENTS.md`, "CI"). Since
+42.52 (CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone, each with its Linear issue
+beside it (`oxlint.config.mts`, `FORKS`).

@@ -1,20 +1,18 @@
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import {
-  parseTimestampMs,
-  tokenCount,
-  totalTokens,
-  type ProviderUsageReader,
-  type TranscriptUsageFormat,
-  type UsageRecord,
-} from "@consola/harness-core/server/usage";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import type { PiSettings } from "../settings.ts";
-import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "./mcpInjection.ts";
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { parseTimestampMs, tokenCount, totalTokens } from '@consola/harness-core/server/usage';
+import type {
+  ProviderUsageReader,
+  TranscriptUsageFormat,
+  UsageRecord,
+} from '@consola/harness-core/server/usage';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import type { PiSettings } from '../settings.ts';
+import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from './mcpInjection.ts';
 
 const PiScanState = Schema.Struct({ sessionId: Schema.mutableKey(Schema.String) });
 const Usage = Schema.Struct({
@@ -28,24 +26,24 @@ const Usage = Schema.Struct({
 const Identity = { id: Schema.NonEmptyString, timestamp: Schema.String };
 const Model = { provider: Schema.NonEmptyString, model: Schema.NonEmptyString };
 const Entry = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("session"), id: Schema.NonEmptyString }),
+  Schema.Struct({ type: Schema.Literal('session'), id: Schema.NonEmptyString }),
   Schema.Struct({
     ...Identity,
-    type: Schema.Literal("message"),
+    type: Schema.Literal('message'),
     message: Schema.Union([
       Schema.Struct({
         ...Model,
-        role: Schema.Literal("assistant"),
+        role: Schema.Literal('assistant'),
         responseModel: Schema.optional(Schema.NonEmptyString),
         usage: Usage,
       }),
-      Schema.Struct({ role: Schema.Literal("toolResult"), usage: Usage }),
+      Schema.Struct({ role: Schema.Literal('toolResult'), usage: Usage }),
     ]),
   }),
-  Schema.Struct({ ...Identity, ...Model, type: Schema.Literal("usage"), usage: Usage }),
+  Schema.Struct({ ...Identity, ...Model, type: Schema.Literal('usage'), usage: Usage }),
   Schema.Struct({
     ...Identity,
-    type: Schema.Literals(["compaction", "branch_summary"]),
+    type: Schema.Literals(['compaction', 'branch_summary']),
     usage: Usage,
   }),
 ]);
@@ -55,22 +53,22 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
   const decoded = decodeEntry(parsed);
   if (Option.isNone(decoded)) return [];
   const entry = decoded.value;
-  if (entry.type === "session") {
+  if (entry.type === 'session') {
     state.sessionId = entry.id;
     return [];
   }
   const timestampMs = parseTimestampMs(entry.timestamp);
   if (timestampMs === null) return [];
-  const source = entry.type === "message" ? entry.message : entry;
+  const source = entry.type === 'message' ? entry.message : entry;
   const usage = source.usage;
   // Auxiliary tool/summary records lack model attribution; match Pi's breakdown.
   const rateModel =
-    "model" in source
-      ? "responseModel" in source
+    'model' in source
+      ? 'responseModel' in source
         ? (source.responseModel ?? source.model)
         : source.model
       : undefined;
-  const model = "provider" in source ? `${source.provider}/${rateModel}` : "Tools/summaries";
+  const model = 'provider' in source ? `${source.provider}/${rateModel}` : 'Tools/summaries';
   const outputTokens = tokenCount(usage.output);
   const totals = {
     // Pi's input/cache counters are already disjoint.
@@ -83,20 +81,20 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
   const cost = usage.cost?.total;
   // Omitted Pi rates default to zero; use shared estimates without positive transcript cost.
   const reportedCostUsd =
-    typeof cost === "number" && Number.isFinite(cost) && cost > 0 ? cost : null;
+    typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : null;
   if (totalTokens(totals) === 0 && reportedCostUsd === null) return [];
   return [
     {
-      provider: "pi",
+      provider: 'pi',
       timestampMs,
       model,
       ...(rateModel === undefined ? {} : { rateModel }),
       sessionId: state.sessionId,
       totals,
       reportedCostUsd,
-      speed: "standard",
+      speed: 'standard',
       // Forks preserve IDs/timestamps; short random IDs need timestamp/model to avoid cross-session collisions.
-      dedupeKey: JSON.stringify(["pi", entry.id, entry.timestamp, model]),
+      dedupeKey: JSON.stringify(['pi', entry.id, entry.timestamp, model]),
     },
   ];
 }
@@ -122,16 +120,16 @@ export const piUsageFormat: TranscriptUsageFormat<typeof PiScanState.Type> = {
     return parseRecord(parsed, state);
   },
   parseProjected: parseRecord,
-  state: { initial: () => ({ sessionId: "" }), schema: PiScanState },
+  state: { initial: () => ({ sessionId: '' }), schema: PiScanState },
 };
 
 export const piUsageReader: ProviderUsageReader<PiSettings, Path.Path> = {
-  kind: "transcripts",
-  provider: "pi",
+  kind: 'transcripts',
+  provider: 'pi',
   format: piUsageFormat,
   // Pi model IDs are `<provider>/<rate model>`.
-  rateModel: (model) => model.slice(model.indexOf("/") + 1),
-  directories: Effect.fn("piUsageReader.directories")(function* ({ config, environment }) {
+  rateModel: (model) => model.slice(model.indexOf('/') + 1),
+  directories: Effect.fn('piUsageReader.directories')(function* ({ config, environment }) {
     const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
     const platform = yield* HostProcess.Platform;
@@ -157,7 +155,7 @@ function piLaunchSessionDir(launchArgs: string): string | undefined {
     const arg = resolved.args[index];
     if (arg === undefined || !PI_ARGUMENTS_WITH_VALUES.has(arg)) continue;
     index += 1;
-    if (arg === "--session-dir") sessionDir = resolved.args[index] || undefined;
+    if (arg === '--session-dir') sessionDir = resolved.args[index] || undefined;
   }
   return sessionDir;
 }
@@ -168,7 +166,7 @@ export function piHome(
   hostHome: string,
   platform: NodeJS.Platform,
 ): string {
-  return (platform === "win32" ? environment.USERPROFILE : environment.HOME) || hostHome;
+  return (platform === 'win32' ? environment.USERPROFILE : environment.HOME) || hostHome;
 }
 
 /** Where Pi stores session JSONL files for a provider environment, matching Pi's own lookup. */
@@ -181,7 +179,7 @@ export function resolvePiSessionsDir(
   if (sessionDir) return path.resolve(expandHomePath(sessionDir, home));
   const agentDir = environment.PI_CODING_AGENT_DIR?.trim();
   return path.resolve(
-    agentDir ? expandHomePath(agentDir, home) : path.join(home, ".pi", "agent"),
-    "sessions",
+    agentDir ? expandHomePath(agentDir, home) : path.join(home, '.pi', 'agent'),
+    'sessions',
   );
 }

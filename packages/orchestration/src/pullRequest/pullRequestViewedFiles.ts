@@ -1,21 +1,21 @@
-import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Semaphore from "effect/Semaphore";
-import {
-  PullRequestOperationError,
-  type PullRequestFilesViewedResult,
-  type PullRequestRef,
-  type PullRequestSetFilesViewedInput,
-} from "@t3tools/contracts";
+import * as Clock from 'effect/Clock';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
+import { PullRequestOperationError } from '@t3tools/contracts';
+import type {
+  PullRequestFilesViewedResult,
+  PullRequestRef,
+  PullRequestSetFilesViewedInput,
+} from '@t3tools/contracts';
 
-import type * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
+import type * as PullRequestFilesViewed from '../persistence/PullRequestFilesViewed.ts';
 import type {
   ProviderFileRevisions,
   PullRequestProviderError,
-} from "@t3tools/source-control-core/server/PullRequestProvider";
-import type { PullRequestError, SupportedProject } from "./PullRequestService.ts";
+} from '@t3tools/source-control-core/server/PullRequestProvider';
+import type { PullRequestError, SupportedProject } from './PullRequestService.ts';
 
 const FILE_REVISIONS_CACHE_TTL = Duration.seconds(60);
 const FILE_REVISIONS_STALE_WINDOW = Duration.minutes(10);
@@ -25,7 +25,7 @@ const FILE_REVISIONS_CACHE_CAPACITY = 64;
  * Bounds a single scope, not how many scopes are held: a reader ticking one file after
  * another renews the same scope and grows it without limit otherwise.
  */
-const MAX_FILE_REVISION_PATHS = 1_000;
+const MAX_FILE_REVISION_PATHS = 1000;
 
 interface FileRevisionsDependencies {
   readonly runFork: (effect: Effect.Effect<void>) => unknown;
@@ -54,11 +54,11 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
       ref.projectId,
       project.repository.trim().toLowerCase(),
       ref.number,
-    ].join(" ");
+    ].join(' ');
 
   const recordFileRevisions = (
     key: string,
-    paths: ReadonlyArray<string>,
+    paths: readonly string[],
     answer: ProviderFileRevisions,
   ) =>
     Effect.map(Clock.currentTimeMillis, (at) => {
@@ -97,7 +97,7 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
       return revisions;
     });
 
-  const heldFileRevisionsFor = (key: string, paths: ReadonlyArray<string>, now: number) => {
+  const heldFileRevisionsFor = (key: string, paths: readonly string[], now: number) => {
     const held = heldFileRevisions.get(key);
     if (held === undefined) return null;
     heldFileRevisions.delete(key);
@@ -110,9 +110,9 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
   const fileRevisionsOf = (
     project: SupportedProject,
     ref: PullRequestRef,
-    paths: ReadonlyArray<string>,
+    paths: readonly string[],
     operation: string,
-    freshness: "held" | "fresh" = "held",
+    freshness: 'held' | 'fresh' = 'held',
   ): Effect.Effect<ReadonlyMap<string, string> | null, PullRequestError> => {
     const read = project.api.getFileRevisions;
     if (read === undefined) return Effect.succeed(null);
@@ -134,9 +134,10 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
       const key = fileRevisionsKey(project, ref);
       const held = heldFileRevisionsFor(key, paths, now);
       if (held === null) return fetch;
-      if (now - held.at <= Duration.toMillis(FILE_REVISIONS_CACHE_TTL))
+      if (now - held.at <= Duration.toMillis(FILE_REVISIONS_CACHE_TTL)) {
         return Effect.succeed(held.revisions);
-      if (freshness === "fresh") return fetch;
+      }
+      if (freshness === 'fresh') return fetch;
       if (refreshingFileRevisions.has(key)) return Effect.succeed(held.revisions);
       // Refresh independently; it outlives the answered caller.
       return Effect.sync(() => {
@@ -154,7 +155,7 @@ const makeFileRevisions = (dependencies: FileRevisionsDependencies) => {
 };
 
 export interface Dependencies extends FileRevisionsDependencies {
-  readonly filesViewedStore: PullRequestFilesViewed.PullRequestFilesViewedRepository["Service"];
+  readonly filesViewedStore: PullRequestFilesViewed.PullRequestFilesViewedRepository['Service'];
   readonly requireProject: (
     ref: PullRequestRef,
   ) => Effect.Effect<SupportedProject, PullRequestError>;
@@ -173,50 +174,50 @@ export const make = (dependencies: Dependencies) => {
     host: project.host,
     repository: project.remote,
     number,
-    viewer: viewer ?? "",
+    viewer: viewer ?? '',
   });
 
   const toFilesViewedStoreError = (operation: string) => (cause: unknown) =>
     new PullRequestOperationError({
       operation,
-      detail: "This environment could not reach its record of which files you have seen.",
+      detail: 'This environment could not reach its record of which files you have seen.',
       cause,
     });
 
-  const environmentFilesViewed = Effect.fn("pullRequestViewedFiles.environmentFilesViewed")(
+  const environmentFilesViewed = Effect.fn('pullRequestViewedFiles.environmentFilesViewed')(
     function* (
       project: SupportedProject,
       ref: PullRequestRef,
     ): Effect.fn.Return<PullRequestFilesViewedResult, PullRequestError> {
-      const viewer = yield* requiredViewerOf(project, "filesViewed");
+      const viewer = yield* requiredViewerOf(project, 'filesViewed');
       const held = yield* filesViewedStore
         .list(filesViewedScope(project, ref.number, viewer))
-        .pipe(Effect.mapError(toFilesViewedStoreError("filesViewed")));
+        .pipe(Effect.mapError(toFilesViewedStoreError('filesViewed')));
       const marks = held.files;
       if (marks.length === 0) return { files: [], truncated: held.truncated };
       const revisions = yield* fileRevisionsOf(
         project,
         ref,
         marks.map((mark) => mark.path),
-        "filesViewed",
+        'filesViewed',
       ).pipe(
         Effect.catch((error) =>
-          Effect.logWarning("reporting viewed files without what the head has of them", {
-            operation: "filesViewed",
+          Effect.logWarning('reporting viewed files without what the head has of them', {
+            operation: 'filesViewed',
             reason: error._tag,
           }).pipe(Effect.as(null)),
         ),
       );
       return {
         files: marks.map((mark) => {
-          if (mark.revision === null) return { path: mark.path, state: "viewed" as const };
+          if (mark.revision === null) return { path: mark.path, state: 'viewed' as const };
           const revision = revisions?.get(mark.path);
           return {
             path: mark.path,
             state:
               revision === undefined || revision === mark.revision
-                ? ("viewed" as const)
-                : ("dismissed" as const),
+                ? ('viewed' as const)
+                : ('dismissed' as const),
           };
         }),
         truncated: held.truncated,
@@ -254,22 +255,22 @@ export const make = (dependencies: Dependencies) => {
         );
     });
 
-  const environmentSetFilesViewed = Effect.fn("pullRequestViewedFiles.environmentSetFilesViewed")(
+  const environmentSetFilesViewed = Effect.fn('pullRequestViewedFiles.environmentSetFilesViewed')(
     function* (
       project: SupportedProject,
       input: PullRequestSetFilesViewedInput,
     ): Effect.fn.Return<void, PullRequestError> {
-      const viewer = yield* requiredViewerOf(project, "setFilesViewed");
+      const viewer = yield* requiredViewerOf(project, 'setFilesViewed');
       const cleared = input.files
         .filter((file) => file.viewed && file.revision === undefined)
         .map((file) => file.path);
       const revisions =
         cleared.length === 0
           ? null
-          : yield* fileRevisionsOf(project, input, cleared, "setFilesViewed", "fresh").pipe(
+          : yield* fileRevisionsOf(project, input, cleared, 'setFilesViewed', 'fresh').pipe(
               Effect.catch((error) =>
-                Effect.logWarning("recording viewed files without what the head has of them", {
-                  operation: "setFilesViewed",
+                Effect.logWarning('recording viewed files without what the head has of them', {
+                  operation: 'setFilesViewed',
                   reason: error._tag,
                 }).pipe(Effect.as(null)),
               ),
@@ -286,7 +287,7 @@ export const make = (dependencies: Dependencies) => {
           })),
           viewedAt,
         })
-        .pipe(Effect.mapError(toFilesViewedStoreError("setFilesViewed")));
+        .pipe(Effect.mapError(toFilesViewedStoreError('setFilesViewed')));
     },
   );
 
@@ -294,21 +295,21 @@ export const make = (dependencies: Dependencies) => {
     requireProject(input).pipe(
       Effect.flatMap((project): Effect.Effect<PullRequestFilesViewedResult, PullRequestError> => {
         const read = project.api.getFilesViewed;
-        if (project.api.capabilities.viewedFiles === "host" && read) {
+        if (project.api.capabilities.viewedFiles === 'host' && read) {
           return read({
             cwd: project.project.workspaceRoot,
             repository: project.repository,
             host: project.host,
             number: input.number,
-          }).pipe(Effect.mapError(toPullRequestError("filesViewed")));
+          }).pipe(Effect.mapError(toPullRequestError('filesViewed')));
         }
-        if (project.api.capabilities.viewedFiles === "environment") {
+        if (project.api.capabilities.viewedFiles === 'environment') {
           return environmentFilesViewed(project, input);
         }
         return Effect.fail(
           new PullRequestOperationError({
-            operation: "filesViewed",
-            detail: "This host does not track which files a reader has seen.",
+            operation: 'filesViewed',
+            detail: 'This host does not track which files a reader has seen.',
           }),
         );
       }),
@@ -320,16 +321,16 @@ export const make = (dependencies: Dependencies) => {
     requireProject(input).pipe(
       Effect.flatMap((project): Effect.Effect<void, PullRequestError> => {
         const write = project.api.setFilesViewed;
-        if (project.api.capabilities.viewedFiles === "host" && write) {
+        if (project.api.capabilities.viewedFiles === 'host' && write) {
           return write({
             cwd: project.project.workspaceRoot,
             repository: project.repository,
             host: project.host,
             number: input.number,
             files: input.files,
-          }).pipe(Effect.mapError(toPullRequestError("setFilesViewed")));
+          }).pipe(Effect.mapError(toPullRequestError('setFilesViewed')));
         }
-        if (project.api.capabilities.viewedFiles === "environment") {
+        if (project.api.capabilities.viewedFiles === 'environment') {
           return inFilesViewedOrder(
             project,
             input.number,
@@ -338,8 +339,8 @@ export const make = (dependencies: Dependencies) => {
         }
         return Effect.fail(
           new PullRequestOperationError({
-            operation: "setFilesViewed",
-            detail: "This host does not track which files a reader has seen.",
+            operation: 'setFilesViewed',
+            detail: 'This host does not track which files a reader has seen.',
           }),
         );
       }),

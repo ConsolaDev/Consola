@@ -1,4 +1,4 @@
-import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
+import { compareSemverVersions, parseSemver } from '@consola/harness-core/shared/semver';
 
 // A non-semver installed version counts any other release as an update.
 const isNewer = (candidate: string, current: string) =>

@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { MessageChannel } from 'node:worker_threads';
+import type { MessagePort } from 'node:worker_threads';
 import { BrowserWindow, MessageChannelMain, app, protocol } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
@@ -17,9 +19,11 @@ import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
 import { AppDocuments } from './appDocuments';
+import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
+import { loadFollowerModule } from './followerModule';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
 import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
@@ -53,6 +57,8 @@ export interface ConversationRecordsAccess {
 export interface Conversations {
   service: ConversationService;
   host: MachineHostProcess;
+  /** Main's own followers of every conversation open on the host (42.38). */
+  followers: ConversationFollowers;
   /**
    * Whether a session a window asks for starts as a conversation on the machine host
    * (`startsAsConversation`): main's decision, as it creates the session.
@@ -84,6 +90,19 @@ function windowOf(
       }
       frame.postMessage(IPC_CHANNELS.CONVERSATION_PORT, { requestId }, [transferred]);
     },
+  };
+}
+
+/** Adapts Node's `MessagePort` (one end of a follower's channel) to what a relay uses. */
+function nodeRelayPortOf(port: MessagePort): RelayPort {
+  return {
+    postMessage: (message) => port.postMessage(message),
+    start: () => port.start(),
+    close: () => port.close(),
+    on: (event, listener) =>
+      event === 'message'
+        ? port.on('message', (data: unknown) => listener({ data }))
+        : port.on('close', () => listener({ data: undefined })),
   };
 }
 
@@ -160,6 +179,27 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
     relay: openRelay,
   });
+
+  // Main follows every conversation open on the host, with or without a window on it.
+  const followerModule = loadFollowerModule();
+  const followers = new ConversationFollowers({
+    opened: () => service.openSessions(),
+    onOpenedChange: (listener) => service.onOpenedChange(listener),
+    host,
+    channel: () => {
+      const { port1, port2 } = new MessageChannel();
+      return { local: nodeRelayPortOf(port1), remote: port2 };
+    },
+    relay: openRelay,
+    follow: (options) =>
+      followerModule
+        ? followerModule.followConversation(options)
+        : {
+            send: () => Promise.reject(new Error('Conversations are not followed in this build.')),
+            close: () => undefined,
+          },
+  });
+  if (followerModule) followers.start();
 
   const stopEndingWithHost = host.onExit(() => service.hostEnded());
   const stopPruning = records.workspaces.onChange((all) => {
@@ -246,6 +286,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   return {
     service,
     host,
+    followers,
     // A host that is there to start (packaged, staged in development, or a test's) and can be
     // counted on: one starting, or starting again after it ended once it was up, counts. A missing
     // host, one whose last start ended before it was ready, and one main gave up on leave new
@@ -261,6 +302,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       documents.forgetWindow(contentsId);
     },
     dispose: () => {
+      followers.dispose();
       stopEndingWithHost();
       stopPruning();
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_OPEN_PORT);

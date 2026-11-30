@@ -1,10 +1,11 @@
-import { TrimmedNonEmptyString, type ProviderDriverKind } from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import * as Schema from 'effect/Schema';
 
-import { ModelCapabilities } from "../model.ts";
-import bundledManifestJson from "./model-manifest.json" with { type: "json" };
-import type * as ModelCatalog from "./ModelCatalog.ts";
+import { ModelCapabilities } from '../model.ts';
+import bundledManifestJson from './model-manifest.json' with { type: 'json' };
+import type * as ModelCatalog from './ModelCatalog.ts';
 
 /**
  * The models each harness offers, as t3's model manifest lists them per driver
@@ -20,7 +21,7 @@ import type * as ModelCatalog from "./ModelCatalog.ts";
 
 const MODEL_NEW_BADGE_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const ManifestModelStatus = Schema.Literals(["current", "legacy"]);
+export const ManifestModelStatus = Schema.Literals(['current', 'legacy']);
 
 export const ManifestModelProfile = Schema.Struct({
   capabilities: Schema.optional(ModelCapabilities),
@@ -77,7 +78,7 @@ export function resolveProviderCatalog(
   if (!catalog) return null;
 
   const seen = new Set<string>();
-  const models: Array<ModelCatalog.ProviderCatalogModel> = [];
+  const models: ModelCatalog.ProviderCatalogModel[] = [];
   for (const entry of catalog.models) {
     if (seen.has(entry.slug)) return null;
     seen.add(entry.slug);
@@ -85,9 +86,9 @@ export function resolveProviderCatalog(
     const profile = entry.profile ? catalog.profiles[entry.profile] : undefined;
     if (entry.profile && !profile) return null;
 
-    const releasedAtMs = entry.releasedAt === undefined ? NaN : Date.parse(entry.releasedAt);
+    const releasedAtMs = entry.releasedAt === undefined ? Number.NaN : Date.parse(entry.releasedAt);
     const showNewBadge =
-      entry.status === "current" &&
+      entry.status === 'current' &&
       nowMs >= releasedAtMs &&
       nowMs - releasedAtMs < MODEL_NEW_BADGE_DURATION_MS;
 
@@ -97,7 +98,7 @@ export function resolveProviderCatalog(
       ...(entry.shortName ? { shortName: entry.shortName } : {}),
       ...(entry.subProvider ? { subProvider: entry.subProvider } : {}),
       ...(entry.aliases ? { aliases: entry.aliases } : {}),
-      ...(showNewBadge ? { badge: "new" as const } : {}),
+      ...(showNewBadge ? { badge: 'new' as const } : {}),
       status: entry.status,
       capabilities: profile?.capabilities ?? null,
       adapter: entry.adapter,

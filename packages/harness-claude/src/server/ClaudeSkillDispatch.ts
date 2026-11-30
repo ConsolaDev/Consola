@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@consola/harness-core";
+import type { ServerProviderSkill } from '@consola/harness-core';
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
@@ -10,7 +10,7 @@ import type { ServerProviderSkill } from "@consola/harness-core";
 const SKILL_MENTION_PATTERN =
   /(^|\s)\p{Sc}(?![0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?(?:\s|$))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9:_-]*)(?=\s|$)/gu;
 
-export type ClaudeSkillTarget = Pick<ServerProviderSkill, "path" | "userInvocationOnly">;
+export type ClaudeSkillTarget = Pick<ServerProviderSkill, 'path' | 'userInvocationOnly'>;
 
 export interface ClaudeSkillDispatch {
   /** The whole prompt with mentions as `/name`, or `undefined` when the mention opens it. */
@@ -26,7 +26,7 @@ export function planClaudeSkillDispatch(
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
-    const name = match[2] ?? "";
+    const name = match[2] ?? '';
     const skill = skills.get(name);
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
     if (!skill || start < mentionsFrom) return [];
@@ -40,7 +40,7 @@ export function planClaudeSkillDispatch(
   // Only the final skill gets native expansion. Earlier user-only skills need
   // a fallback to their raw file because Claude's Skill tool refuses them.
   const annotated = new Set([last.name]);
-  let promptWithInlineSlashes = "";
+  let promptWithInlineSlashes = '';
   let cursor = 0;
   for (const mention of mentions) {
     promptWithInlineSlashes += `${prompt.slice(cursor, mention.start)}/${mention.name}`;

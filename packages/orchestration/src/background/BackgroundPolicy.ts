@@ -1,27 +1,24 @@
-import {
-  type BackgroundPolicySnapshot,
-  type ClientActivityLease,
-  type ClientActivityReportInput,
-  type HostPowerSnapshot,
-} from "@t3tools/contracts";
-import { type BackgroundScope } from "@consola/harness-core";
-import {
-  type AuthSessionId,
-  type RpcClientId,
-} from "@consola/conversation";
+import type {
+  BackgroundPolicySnapshot,
+  ClientActivityLease,
+  ClientActivityReportInput,
+  HostPowerSnapshot,
+} from '@t3tools/contracts';
+import type { BackgroundScope } from '@consola/harness-core';
+import type { AuthSessionId, RpcClientId } from '@consola/conversation';
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
-  type ResolvedBackgroundActivitySettings,
-} from "@consola/harness-core/shared/backgroundActivitySettings";
-import * as DateTime from "effect/DateTime";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
+} from '@consola/harness-core/shared/backgroundActivitySettings';
+import type { ResolvedBackgroundActivitySettings } from '@consola/harness-core/shared/backgroundActivitySettings';
+import * as DateTime from 'effect/DateTime';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Ref from 'effect/Ref';
 
-import * as ServerSettings from "../serverSettings.ts";
-import * as HostPowerMonitor from "./HostPowerMonitor.ts";
+import * as ServerSettings from '../serverSettings.ts';
+import * as HostPowerMonitor from './HostPowerMonitor.ts';
 
 export class BackgroundPolicy extends Context.Service<
   BackgroundPolicy,
@@ -41,7 +38,7 @@ export class BackgroundPolicy extends Context.Service<
     /** Host power and lock state only, for server-owned work that no client lease asks for. */
     readonly shouldRunHostWork: Effect.Effect<boolean>;
   }
->()("@consola/orchestration/background/BackgroundPolicy") {}
+>()('@consola/orchestration/background/BackgroundPolicy') {}
 
 const DEFAULT_LEASE_TTL_MS = 45_000;
 const MAX_LEASE_TTL_MS = 120_000;
@@ -49,15 +46,15 @@ export const MAX_CLIENT_ACTIVITY_LEASES_PER_RPC_CLIENT = 16;
 
 function scopeKey(scope: BackgroundScope): string {
   switch (scope.type) {
-    case "server-config":
-    case "diagnostics":
+    case 'server-config':
+    case 'diagnostics':
       return scope.type;
-    case "provider-status":
+    case 'provider-status':
       return scope.instanceId ? `${scope.type}:${scope.instanceId}` : scope.type;
-    case "vcs-status":
-    case "git-refs":
+    case 'vcs-status':
+    case 'git-refs':
       return `${scope.type}:${scope.cwd}`;
-    case "thread":
+    case 'thread':
       return `${scope.type}:${scope.threadId}`;
   }
 }
@@ -66,7 +63,7 @@ function isLeaseActive(lease: ClientActivityLease, now: DateTime.Utc): boolean {
   return DateTime.isGreaterThan(lease.expiresAt, now);
 }
 
-function leaseKey(lease: Pick<ClientActivityLease, "sessionId" | "rpcClientId" | "clientId">) {
+function leaseKey(lease: Pick<ClientActivityLease, 'sessionId' | 'rpcClientId' | 'clientId'>) {
   return JSON.stringify([lease.sessionId, lease.rpcClientId, lease.clientId]);
 }
 
@@ -123,7 +120,7 @@ function leaseHasScope(lease: ClientActivityLease, scope: BackgroundScope): bool
 }
 
 function hasThermalPressure(hostPower: HostPowerSnapshot): boolean {
-  return hostPower.thermalState === "serious" || hostPower.thermalState === "critical";
+  return hostPower.thermalState === 'serious' || hostPower.thermalState === 'critical';
 }
 
 function isHostConstrained(
@@ -133,20 +130,20 @@ function isHostConstrained(
   if (hostPower.stale) return false;
   if (
     hostPower.suspended ||
-    (settings.pauseWhenHostLocked && hostPower.locked === "true") ||
+    (settings.pauseWhenHostLocked && hostPower.locked === 'true') ||
     hasThermalPressure(hostPower)
   ) {
     return true;
   }
-  if (settings.pauseWhenHostLowPower && hostPower.lowPowerMode === "true") return true;
-  return settings.pauseWhenOnBattery && hostPower.onBattery === "true";
+  if (settings.pauseWhenHostLowPower && hostPower.lowPowerMode === 'true') return true;
+  return settings.pauseWhenOnBattery && hostPower.onBattery === 'true';
 }
 
 function isClientConstrained(
   lease: ClientActivityLease,
   settings: ResolvedBackgroundActivitySettings,
 ): boolean {
-  return settings.pauseWhenClientLowPower && lease.lowPowerMode === "true";
+  return settings.pauseWhenClientLowPower && lease.lowPowerMode === 'true';
 }
 
 function leaseMayRunScopedWork(
@@ -159,7 +156,7 @@ function leaseMayRunScopedWork(
   if (!activeWithScope || isClientConstrained(lease, settings)) {
     return false;
   }
-  if (settings.profile === "performance") {
+  if (settings.profile === 'performance') {
     return true;
   }
   return isForegroundLease(lease, now);
@@ -196,14 +193,14 @@ function computeSnapshot(input: {
 }
 
 /** @public */
-export const make = Effect.fn("background.policy.make")(function* () {
+export const make = Effect.fn('background.policy.make')(function* () {
   const hostPowerMonitor = yield* HostPowerMonitor.HostPowerMonitor;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const leasesRef = yield* Ref.make(new Map<string, ClientActivityLease>());
 
   const backgroundActivitySettings = serverSettings.getSettings.pipe(
     Effect.map(resolveServerBackgroundActivitySettings),
-    Effect.orElseSucceed(() => getBackgroundActivityPresetSettings("balanced")),
+    Effect.orElseSucceed(() => getBackgroundActivityPresetSettings('balanced')),
   );
 
   const snapshot = Effect.gen(function* () {
@@ -216,10 +213,10 @@ export const make = Effect.fn("background.policy.make")(function* () {
     return computeSnapshot({ hostPower, leases, now, settings, updatedAt: now });
   });
 
-  const reportClientActivity: BackgroundPolicy["Service"]["reportClientActivity"] = Effect.fn(
-    "BackgroundPolicy.reportClientActivity",
+  const reportClientActivity: BackgroundPolicy['Service']['reportClientActivity'] = Effect.fn(
+    'BackgroundPolicy.reportClientActivity',
   )(function* (sessionId, rpcClientId, input) {
-    const ttlMs = Math.min(Math.max(input.ttlMs ?? DEFAULT_LEASE_TTL_MS, 1_000), MAX_LEASE_TTL_MS);
+    const ttlMs = Math.min(Math.max(input.ttlMs ?? DEFAULT_LEASE_TTL_MS, 1000), MAX_LEASE_TTL_MS);
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { milliseconds: ttlMs });
     const lease: ClientActivityLease = {
@@ -239,7 +236,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
     yield* Ref.update(leasesRef, (leases) => upsertClientActivityLease(leases, lease, now));
   });
 
-  const removeRpcClient: BackgroundPolicy["Service"]["removeRpcClient"] = (
+  const removeRpcClient: BackgroundPolicy['Service']['removeRpcClient'] = (
     sessionId,
     rpcClientId,
   ) =>
@@ -253,8 +250,8 @@ export const make = Effect.fn("background.policy.make")(function* () {
       return next;
     });
 
-  const shouldRunScopeWork: BackgroundPolicy["Service"]["shouldRunScopeWork"] = Effect.fn(
-    "BackgroundPolicy.shouldRunScopeWork",
+  const shouldRunScopeWork: BackgroundPolicy['Service']['shouldRunScopeWork'] = Effect.fn(
+    'BackgroundPolicy.shouldRunScopeWork',
   )(function* (scope) {
     const [current, settings] = yield* Effect.all([snapshot, backgroundActivitySettings]);
     if (isHostConstrained(current.hostPower, settings)) {
@@ -276,7 +273,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
   );
 
   yield* Effect.forever(
-    Effect.sleep("15 seconds").pipe(
+    Effect.sleep('15 seconds').pipe(
       Effect.andThen(
         Effect.gen(function* () {
           const now = yield* DateTime.now;

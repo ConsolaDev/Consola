@@ -2,42 +2,42 @@ import {
   ChatImageAttachment,
   ChatFileAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "./chatAttachment.ts";
-import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+} from './chatAttachment.ts';
+import * as Schema from 'effect/Schema';
+import { TrimmedNonEmptyString } from './baseSchemas.ts';
 
 export const RuntimeMode = Schema.Literals([
-  "approval-required",
-  "auto-accept-edits",
-  "auto",
-  "full-access",
+  'approval-required',
+  'auto-accept-edits',
+  'auto',
+  'full-access',
 ]);
 export type RuntimeMode = typeof RuntimeMode.Type;
 
-export const ProviderInteractionMode = Schema.Literals(["default", "plan"]);
+export const ProviderInteractionMode = Schema.Literals(['default', 'plan']);
 export type ProviderInteractionMode = typeof ProviderInteractionMode.Type;
 
 export const ProviderRequestKind = Schema.Literals([
-  "command",
-  "file-read",
-  "file-change",
-  "mcp-elicitation",
-  "permission",
+  'command',
+  'file-read',
+  'file-change',
+  'mcp-elicitation',
+  'permission',
 ]);
 export type ProviderRequestKind = typeof ProviderRequestKind.Type;
 
 export const ProviderApprovalDecision = Schema.Literals([
-  "accept",
-  "acceptForSession",
-  "acceptAlways",
-  "decline",
-  "cancel",
+  'accept',
+  'acceptForSession',
+  'acceptAlways',
+  'decline',
+  'cancel',
 ]);
 export type ProviderApprovalDecision = typeof ProviderApprovalDecision.Type;
 
 // Why an approval reached the user although the thread runs with full access:
 // the user's own ask rule, or a check the provider enforces even when bypassed.
-export const ProviderApprovalFullAccessOverride = Schema.Literals(["ask_rule", "provider_check"]);
+export const ProviderApprovalFullAccessOverride = Schema.Literals(['ask_rule', 'provider_check']);
 export type ProviderApprovalFullAccessOverride = typeof ProviderApprovalFullAccessOverride.Type;
 
 export const ProviderApprovalOption = Schema.Struct({

@@ -1,21 +1,21 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import type { RuntimeMode } from "@consola/conversation";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+import type { RuntimeMode } from '@consola/conversation';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
 
 export interface AcpRuntimePolicy {
   readonly runtimeMode: RuntimeMode;
   readonly cwd: string | null;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
-  readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
+  readonly workspace?: { readonly extraRoots: readonly string[] } | undefined;
 }
 
-export type AcpPermissionDisposition = "allow" | "ask" | "deny";
+export type AcpPermissionDisposition = 'allow' | 'ask' | 'deny';
 
 export function unknownRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 }
@@ -25,14 +25,14 @@ function resolveAcpPermissionPath(path: string, cwd: string | null): string | un
   if (path.trim().length === 0) return undefined;
   if (NodePath.isAbsolute(path)) return path;
   if (cwd === null || cwd.trim().length === 0) return undefined;
-  return `${cwd}${cwd.endsWith(NodePath.sep) ? "" : NodePath.sep}${path}`;
+  return `${cwd}${cwd.endsWith(NodePath.sep) ? '' : NodePath.sep}${path}`;
 }
 
 function acpPathIsWithinRoot(path: string, root: string): boolean {
   const relative = NodePath.relative(root, path);
   return (
-    relative === "" ||
-    (relative !== ".." &&
+    relative === '' ||
+    (relative !== '..' &&
       !relative.startsWith(`..${NodePath.sep}`) &&
       !NodePath.isAbsolute(relative))
   );
@@ -42,13 +42,13 @@ function acpPathIsWithinRoot(path: string, root: string): boolean {
 function acpCanonicalPathForContainment(path: string): string | undefined {
   // realpath must resolve symlinks before ..; lexical normalization can hide traversal.
   let candidate = path;
-  const missingSuffix: Array<string> = [];
+  const missingSuffix: string[] = [];
 
   while (true) {
     try {
       return NodePath.resolve(NodeFS.realpathSync.native(candidate), ...missingSuffix);
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      if ((cause as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') {
         return undefined;
       }
     }
@@ -57,7 +57,7 @@ function acpCanonicalPathForContainment(path: string): string | undefined {
       NodeFS.lstatSync(candidate);
       return undefined;
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      if ((cause as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') {
         return undefined;
       }
     }
@@ -73,7 +73,7 @@ function acpCanonicalPathForContainment(path: string): string | undefined {
  * Every path a file change touches, each exactly as the agent sent it, or "unknown" when any
  * part of the change could not be read. An unknown change is never approved by a folder check.
  */
-export type AcpChangedPaths = ReadonlyArray<string> | "unknown";
+export type AcpChangedPaths = readonly string[] | 'unknown';
 
 /** A change that names more paths than this is treated as unknown rather than resolved one by one. */
 const MAX_ACP_CHANGED_PATHS = 256;
@@ -85,12 +85,12 @@ const MAX_ACP_CHANGED_PATHS = 256;
  * when joined to the working directory.
  */
 function acpCheckablePath(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.trim().length === 0 || value.includes("\0")) {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.includes('\0')) {
     return undefined;
   }
   if (NodePath.isAbsolute(value)) return value;
-  if (value.startsWith("~") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) return undefined;
-  if (NodePath.sep === "/" && value.includes("\\")) return undefined;
+  if (value.startsWith('~') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) return undefined;
+  if (NodePath.sep === '/' && value.includes('\\')) return undefined;
   return value;
 }
 
@@ -99,15 +99,15 @@ export function mergeAcpChangedPaths(
   left: AcpChangedPaths | undefined,
   right: AcpChangedPaths | undefined,
 ): AcpChangedPaths {
-  if (left === "unknown" || right === "unknown") return "unknown";
+  if (left === 'unknown' || right === 'unknown') return 'unknown';
   if (left === undefined || left.length === 0) return right ?? [];
   if (right === undefined || right.length === 0) return left;
   const merged = [...new Set([...left, ...right])];
-  return merged.length > MAX_ACP_CHANGED_PATHS ? "unknown" : merged;
+  return merged.length > MAX_ACP_CHANGED_PATHS ? 'unknown' : merged;
 }
 
 /** The keys of a tool call's raw input that name a file it changes. */
-export const ACP_RAW_INPUT_PATH_KEYS = ["path", "filePath", "file_path"] as const;
+export const ACP_RAW_INPUT_PATH_KEYS = ['path', 'filePath', 'file_path'] as const;
 
 /**
  * The one reading of which files a tool call changes, for a permission request and for every
@@ -135,8 +135,8 @@ export function acpChangedPathsOfToolCall(toolCall: {
   if (Array.isArray(content)) {
     for (const value of content) {
       const entry = unknownRecord(value);
-      if (entry?.type === "content" || entry?.type === "terminal") continue;
-      if (entry?.type !== "diff") {
+      if (entry?.type === 'content' || entry?.type === 'terminal') continue;
+      if (entry?.type !== 'diff') {
         complete = false;
         continue;
       }
@@ -152,15 +152,14 @@ export function acpChangedPathsOfToolCall(toolCall: {
       for (const value of entry.changes) {
         const change = unknownRecord(value);
         switch (change?.operation) {
-          case "move":
+          case 'move':
             requirePath(change.oldPath);
             requirePath(change.path);
             break;
-          case "add":
-          case "delete":
-          case "modify":
-          // A copy only reads its source.
-          case "copy":
+          case 'add':
+          case 'delete':
+          case 'modify':
+          case 'copy': // A copy only reads its source.
             requirePath(change.path);
             break;
           default:
@@ -179,7 +178,7 @@ export function acpChangedPathsOfToolCall(toolCall: {
       if (value !== undefined && value !== null) requirePath(value);
     }
   }
-  return complete && paths.size <= MAX_ACP_CHANGED_PATHS ? [...paths] : "unknown";
+  return complete && paths.size <= MAX_ACP_CHANGED_PATHS ? [...paths] : 'unknown';
 }
 
 interface AcpPolicyOperation {
@@ -189,25 +188,25 @@ interface AcpPolicyOperation {
 
 function acpPolicyRequiresApproval(runtimePolicy: AcpRuntimePolicy): boolean {
   return runtimePolicy.approvalPolicy === undefined
-    ? runtimePolicy.runtimeMode === "approval-required"
-    : runtimePolicy.approvalPolicy !== "never";
+    ? runtimePolicy.runtimeMode === 'approval-required'
+    : runtimePolicy.approvalPolicy !== 'never';
 }
 
 function isAcpReadKind(toolKind: string): boolean {
-  return toolKind === "read" || toolKind === "search" || toolKind === "think";
+  return toolKind === 'read' || toolKind === 'search' || toolKind === 'think';
 }
 
 /** Reads never ask; an absent sandbox implies read-only in approval-required mode. */
-function acpReadDisposition(runtimePolicy: AcpRuntimePolicy): "allow" | "deny" {
+function acpReadDisposition(runtimePolicy: AcpRuntimePolicy): 'allow' | 'deny' {
   switch (unknownRecord(runtimePolicy.sandboxPolicy)?.type) {
     case undefined:
-    case "readOnly":
-    case "workspaceWrite":
-    case "dangerFullAccess":
-    case "externalSandbox":
-      return "allow";
+    case 'readOnly':
+    case 'workspaceWrite':
+    case 'dangerFullAccess':
+    case 'externalSandbox':
+      return 'allow';
     default:
-      return "deny";
+      return 'deny';
   }
 }
 
@@ -217,12 +216,12 @@ function acpMutationStaysInWorkspace(
   sandboxPolicy: Record<string, unknown>,
   changedPaths: AcpChangedPaths,
 ): boolean {
-  if (changedPaths === "unknown" || changedPaths.length === 0) return false;
+  if (changedPaths === 'unknown' || changedPaths.length === 0) return false;
   const cwd =
-    typeof runtimePolicy.cwd === "string" && runtimePolicy.cwd.trim().length > 0
+    typeof runtimePolicy.cwd === 'string' && runtimePolicy.cwd.trim().length > 0
       ? (resolveAcpPermissionPath(runtimePolicy.cwd, process.cwd()) ?? null)
       : null;
-  const roots: Array<string> = [];
+  const roots: string[] = [];
   if (cwd !== null) {
     const canonicalCwd = acpCanonicalPathForContainment(cwd);
     if (canonicalCwd !== undefined) roots.push(canonicalCwd);
@@ -232,7 +231,7 @@ function acpMutationStaysInWorkspace(
     ...(runtimePolicy.workspace?.extraRoots ?? []),
   ];
   for (const writableRoot of writableRoots) {
-    if (typeof writableRoot !== "string") continue;
+    if (typeof writableRoot !== 'string') continue;
     const resolved = resolveAcpPermissionPath(writableRoot, cwd);
     if (resolved === undefined) continue;
     const canonicalRoot = acpCanonicalPathForContainment(resolved);
@@ -258,52 +257,52 @@ function acpOperationDisposition(
   runtimePolicy: AcpRuntimePolicy,
   operation: AcpPolicyOperation,
 ): AcpPermissionDisposition {
-  const toolKind = operation.kind ?? "other";
+  const toolKind = operation.kind ?? 'other';
   if (isAcpReadKind(toolKind)) {
     return acpReadDisposition(runtimePolicy);
   }
   if (acpPolicyRequiresApproval(runtimePolicy)) {
-    return "ask";
+    return 'ask';
   }
 
   const sandboxPolicy = unknownRecord(runtimePolicy.sandboxPolicy);
   switch (sandboxPolicy?.type) {
-    case "readOnly":
-      return "deny";
-    case "workspaceWrite":
+    case 'readOnly':
+      return 'deny';
+    case 'workspaceWrite':
       if (isAcpMutationKind(toolKind)) {
         return acpMutationStaysInWorkspace(
           runtimePolicy,
           sandboxPolicy ?? {},
           operation.changedPaths,
         )
-          ? "allow"
-          : "deny";
+          ? 'allow'
+          : 'deny';
       }
-      return "deny";
-    case "dangerFullAccess":
-    case "externalSandbox":
-      return "allow";
+      return 'deny';
+    case 'dangerFullAccess':
+    case 'externalSandbox':
+      return 'allow';
     case undefined:
-      if (runtimePolicy.runtimeMode === "approval-required") return "deny";
+      if (runtimePolicy.runtimeMode === 'approval-required') return 'deny';
       if (
-        runtimePolicy.runtimeMode === "auto-accept-edits" &&
+        runtimePolicy.runtimeMode === 'auto-accept-edits' &&
         runtimePolicy.approvalPolicy === undefined
       ) {
         // Auto-accept covers file changes in the thread's own folders; the user decides the rest.
         return isAcpMutationKind(toolKind) &&
           acpMutationStaysInWorkspace(runtimePolicy, {}, operation.changedPaths)
-          ? "allow"
-          : "ask";
+          ? 'allow'
+          : 'ask';
       }
-      return "allow";
+      return 'allow';
     default:
-      return "deny";
+      return 'deny';
   }
 }
 
 function isAcpMutationKind(toolKind: string): boolean {
-  return toolKind === "edit" || toolKind === "delete" || toolKind === "move";
+  return toolKind === 'edit' || toolKind === 'delete' || toolKind === 'move';
 }
 
 export function acpPermissionDisposition(
@@ -320,28 +319,28 @@ export function acpMcpToolApprovalElicitationDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.CreateElicitationRequest,
   nativeRequestId?: string,
-): "ask" | "allow" | undefined {
+): 'ask' | 'allow' | undefined {
   if (
-    request.mode !== "form" ||
-    (unknownRecord(request._meta)?.codex_approval_kind !== "mcp_tool_call" &&
-      nativeRequestId?.startsWith("mcp_tool_call_approval_") !== true)
+    request.mode !== 'form' ||
+    (unknownRecord(request._meta)?.codex_approval_kind !== 'mcp_tool_call' &&
+      nativeRequestId?.startsWith('mcp_tool_call_approval_') !== true)
   ) {
     return undefined;
   }
   // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
-  return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
+  return acpPolicyRequiresApproval(runtimePolicy) ? 'ask' : 'allow';
 }
 
 export function acpClientExecuteDisposition(
   runtimePolicy: AcpRuntimePolicy,
 ): AcpPermissionDisposition {
-  return acpOperationDisposition(runtimePolicy, { kind: "execute", changedPaths: [] });
+  return acpOperationDisposition(runtimePolicy, { kind: 'execute', changedPaths: [] });
 }
 
 export interface AcpApprovalGrantInput {
   /** The approved request's ACP tool kind, after ID-only requests take their tracked call's kind. */
   readonly toolKind: string;
-  readonly scope: "session" | "turn";
+  readonly scope: 'session' | 'turn';
   readonly turnKey: string;
 }
 
@@ -357,8 +356,8 @@ export function makeAcpClientPolicyGrants(): AcpClientPolicyGrants {
   return {
     recordApproval: (input) => {
       // Other kinds also show as command cards, but approving them must not open terminals.
-      if (input.toolKind !== "execute") return;
-      if (input.scope === "session") {
+      if (input.toolKind !== 'execute') return;
+      if (input.scope === 'session') {
         sessionExecute = true;
       } else {
         turnExecute = input.turnKey;

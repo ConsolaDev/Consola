@@ -151,7 +151,8 @@ an isolated OpenCode data folder (`server/usage.fixture.ts`).
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
-imports it any more (`client-runtime` did, until 42.55, CON-223). Biome, Oxlint
-and CodeQL skip the package, as they skip `vendor/`, until 42.52 (CON-220) brings the
-forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+imports it any more (`client-runtime` did, until 42.55, CON-223). Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone, each with its Linear issue
+beside it (`oxlint.config.mts`, `FORKS`).

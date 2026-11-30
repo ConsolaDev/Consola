@@ -1,18 +1,18 @@
-import { ProviderInstanceId, ThreadId } from "@consola/conversation";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as SynchronizedRef from "effect/SynchronizedRef";
-import { HttpServer } from "effect/http";
-import * as NetAddress from "effect/net/NetAddress";
+import { ProviderInstanceId, ThreadId } from '@consola/conversation';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as SynchronizedRef from 'effect/SynchronizedRef';
+import { HttpServer } from 'effect/http';
+import * as NetAddress from 'effect/net/NetAddress';
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as McpInvocationContext from "./McpInvocationContext.ts";
-import * as McpProviderSession from "@consola/harness-core/server/mcpSession";
-import { routineSpan } from "@consola/harness-core/shared/observability";
+import * as ServerEnvironment from '../environment/ServerEnvironment.ts';
+import type * as McpInvocationContext from './McpInvocationContext.ts';
+import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import { routineSpan } from '@consola/harness-core/shared/observability';
 
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;
@@ -41,7 +41,7 @@ export interface McpSessionRegistryShape {
 export class McpSessionRegistry extends Context.Service<
   McpSessionRegistry,
   McpSessionRegistryShape
->()("@consola/orchestration/mcp/McpSessionRegistry") {}
+>()('@consola/orchestration/mcp/McpSessionRegistry') {}
 
 interface AliveMark {
   readonly wallMs: number;
@@ -71,12 +71,12 @@ export interface McpSessionRegistryOptions {
  * Keep expired records until explicit revocation: a trusted provider turn can
  * refresh the token its subprocess still holds; MCP requests cannot.
  */
-const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
+const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const bytesToHex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-const tokenFromBytes = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
+const tokenFromBytes = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 
 // The larger elapsed reading wins: stepping the wall clock back cannot extend a token,
 // and wall time that passes while the host sleeps still counts.
@@ -85,10 +85,10 @@ const idleMs = (since: AliveMark, now: AliveMark): number =>
 
 const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
   NetAddress.isUnspecified(address)
-    ? "127.0.0.1"
+    ? '127.0.0.1'
     : NetAddress.formatUrlHostString(NetAddress.formatIp(address));
 
-const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
+const makeWithOptions = Effect.fn('McpSessionRegistry.make')(function* (
   options: McpSessionRegistryOptions = {},
 ) {
   const random = yield* SecureRandom.SecureRandom;
@@ -112,14 +112,14 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+    : 'http://127.0.0.1/mcp';
 
   const hashToken = (token: string) =>
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
-  const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
+  const issue: McpSessionRegistryShape['issue'] = Effect.fn('McpSessionRegistry.issue')(
     function* (request) {
       const issuedAlive = yield* currentAliveMark;
       const providerSessionId = yield* random.uuidV4();
@@ -137,11 +137,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([
-          "orchestration",
-          "worktree",
-          "pull-requests",
-          "issues",
-          ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
+          'orchestration',
+          'worktree',
+          'pull-requests',
+          'issues',
+          ...(request.capabilities ?? (browserToolsAvailable ? (['preview'] as const) : [])),
         ]),
         issuedAt: issuedAlive.wallMs,
       };
@@ -158,14 +158,14 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: scope.thread.providerInstanceId,
           endpoint,
           authorizationHeader: `Bearer ${rawToken}`,
-          browserToolsAvailable: scope.capabilities.has("preview"),
+          browserToolsAvailable: scope.capabilities.has('preview'),
           capabilities: scope.capabilities,
         },
       };
     },
   );
 
-  const resolve: McpSessionRegistryShape["resolve"] = Effect.fn("McpSessionRegistry.resolve", {
+  const resolve: McpSessionRegistryShape['resolve'] = Effect.fn('McpSessionRegistry.resolve', {
     attributes: routineSpan,
   })(function* (rawToken) {
     if (rawToken.length === 0) return undefined;
@@ -185,7 +185,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     });
   });
 
-  const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
+  const touch: McpSessionRegistryShape['touch'] = Effect.fn('McpSessionRegistry.touch')(
     function* (threadId) {
       const alive = yield* currentAliveMark;
       yield* SynchronizedRef.update(state, ({ records }) => {
@@ -209,12 +209,12 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     issue,
     resolve,
     touch,
-    revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
+    revokeProviderSession: Effect.fn('McpSessionRegistry.revokeProviderSession')(
       function* (providerSessionId) {
         yield* revokeWhere((record) => record.scope.thread.providerSessionId === providerSessionId);
       },
     ),
-    revokeThread: Effect.fn("McpSessionRegistry.revokeThread")(function* (threadId) {
+    revokeThread: Effect.fn('McpSessionRegistry.revokeThread')(function* (threadId) {
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
     }),
     revokeAll: SynchronizedRef.set(state, { records: new Map() }),

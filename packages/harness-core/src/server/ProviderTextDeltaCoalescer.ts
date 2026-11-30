@@ -1,8 +1,8 @@
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Ref from 'effect/Ref';
+import type * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
 
 export interface ProviderTextDeltaUpdate {
   readonly turnId: string;
@@ -37,7 +37,7 @@ function providerTextBufferKey(turnId: string, itemId: string): string {
   return `${turnId}\u0000${itemId}`;
 }
 
-export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCoalescer")(
+export const makeProviderTextDeltaCoalescer = Effect.fn('makeProviderTextDeltaCoalescer')(
   function* (input: {
     readonly flushIntervalMs: number;
     readonly emit: (update: ProviderTextDeltaUpdate) => Effect.Effect<void>;
@@ -56,7 +56,7 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
       flushLock.withPermit(
         Effect.gen(function* () {
           const current = yield* Ref.get(buffered);
-          const updates: Array<ProviderTextDeltaUpdate> = [];
+          const updates: ProviderTextDeltaUpdate[] = [];
           for (const message of current.values()) {
             if (!options.predicate(message) || (options.onlyDirty && !message.dirty)) {
               continue;
@@ -111,7 +111,7 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
                       next.set(key, {
                         turnId,
                         itemId,
-                        text: `${existing?.text ?? ""}${delta}`,
+                        text: `${existing?.text ?? ''}${delta}`,
                         dirty: true,
                       });
                       return next;
@@ -133,7 +133,7 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
           Effect.gen(function* () {
             const key = providerTextBufferKey(turnId, itemId);
             const existing = (yield* Ref.get(buffered)).get(key);
-            const text = finalText !== undefined ? finalText : (existing?.text ?? "");
+            const text = finalText !== undefined ? finalText : (existing?.text ?? '');
             if (emitEmpty || text.length > 0) {
               yield* input.emit({ turnId, itemId, text, completed: true });
             }

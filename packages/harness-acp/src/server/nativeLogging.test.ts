@@ -1,44 +1,44 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Layer from "effect/Layer";
-import { ProviderDriverKind, ThreadId } from "@consola/conversation";
-import { assert, it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Schema from "effect/Schema";
-import * as AcpErrors from "@consola/acp-protocol/errors";
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as Layer from 'effect/Layer';
+import { ProviderDriverKind, ThreadId } from '@consola/conversation';
+import { assert, it } from '@effect/vitest';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Schema from 'effect/Schema';
+import * as AcpErrors from '@consola/acp-protocol/errors';
 
-import type * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import { makeAcpNativeLoggerFactory } from "./nativeLogging.ts";
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { makeAcpNativeLoggerFactory } from './nativeLogging.ts';
 
 const nodeServicesIt = it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-nodeServicesIt("ACP native logging", (it) => {
-  it.effect("records bounded request diagnostics without raw payloads", () =>
+nodeServicesIt('ACP native logging', (it) => {
+  it.effect('records bounded request diagnostics without raw payloads', () =>
     Effect.gen(function* () {
-      const records: Array<unknown> = [];
+      const records: unknown[] = [];
       const nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger = {
-        filePath: "/tmp/provider-native.ndjson",
+        filePath: '/tmp/provider-native.ndjson',
         write: (event) => Effect.sync(() => void records.push(event)),
         close: () => Effect.void,
       };
       const makeLogger = yield* makeAcpNativeLoggerFactory();
       const logger = makeLogger({
         nativeEventLogger,
-        provider: ProviderDriverKind.make("cursor"),
-        threadId: ThreadId.make("thread-1"),
+        provider: ProviderDriverKind.make('cursor'),
+        threadId: ThreadId.make('thread-1'),
       });
-      const secret = "secret-token-value";
+      const secret = 'secret-token-value';
       const requestLogger = logger.requestLogger;
       assert.exists(requestLogger);
       if (!requestLogger) return;
 
       yield* requestLogger({
-        method: "session/prompt",
+        method: 'session/prompt',
         payload: { prompt: secret, sessionId: secret },
-        status: "failed",
+        status: 'failed',
         cause: Cause.fail(AcpErrors.AcpRequestError.internalError(secret, { token: secret })),
       });
       const serialized = encodeUnknownJson(records);
@@ -49,26 +49,26 @@ nodeServicesIt("ACP native logging", (it) => {
     }),
   );
 
-  it.effect("preserves native writer interruption", () =>
+  it.effect('preserves native writer interruption', () =>
     Effect.gen(function* () {
       const makeLogger = yield* makeAcpNativeLoggerFactory();
       const logger = makeLogger({
         nativeEventLogger: {
-          filePath: "/tmp/provider-native.ndjson",
+          filePath: '/tmp/provider-native.ndjson',
           write: () => Effect.interrupt,
           close: () => Effect.void,
         },
-        provider: ProviderDriverKind.make("cursor"),
-        threadId: ThreadId.make("thread-1"),
+        provider: ProviderDriverKind.make('cursor'),
+        threadId: ThreadId.make('thread-1'),
       });
       const requestLogger = logger.requestLogger;
       assert.exists(requestLogger);
       if (!requestLogger) return;
 
       const exit = yield* requestLogger({
-        method: "session/prompt",
+        method: 'session/prompt',
         payload: {},
-        status: "started",
+        status: 'started',
       }).pipe(Effect.exit);
 
       assert.isTrue(Exit.isFailure(exit));

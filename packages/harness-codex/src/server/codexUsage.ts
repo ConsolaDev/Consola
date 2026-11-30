@@ -1,19 +1,18 @@
-import type { CodexSettings } from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import type { CodexSettings, UsageTokenTotals } from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import {
-  parseTimestampMs,
-  type ProviderUsageReader,
-  type TranscriptUsageFormat,
-  type UsageRecord,
-  type UsageSpeed,
-} from "@consola/harness-core/server/usage";
-import type { UsageTokenTotals } from "@consola/harness-core";
+import { parseTimestampMs } from '@consola/harness-core/server/usage';
+import type {
+  ProviderUsageReader,
+  TranscriptUsageFormat,
+  UsageRecord,
+  UsageSpeed,
+} from '@consola/harness-core/server/usage';
 
-import * as CodexUsageHistory from "./CodexUsageHistory.ts";
-import { resolveCodexHomeLayout } from "./CodexHomeLayout.ts";
+import * as CodexUsageHistory from './CodexUsageHistory.ts';
+import { resolveCodexHomeLayout } from './CodexHomeLayout.ts';
 
 const TokenCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const CodexTokenUsage = Schema.Struct({
@@ -33,23 +32,23 @@ const CodexTokenUsage = Schema.Struct({
 );
 type CodexTokenUsage = typeof CodexTokenUsage.Type;
 const isCodexTokenUsage = Schema.is(CodexTokenUsage);
-const CODEX_USAGE_FIELDS = Object.keys(CodexTokenUsage.fields) as (keyof CodexTokenUsage)[];
+const CODEX_USAGE_FIELDS = Object.keys(CodexTokenUsage.fields) as Array<keyof CodexTokenUsage>;
 
 function readCodexTokenUsage(value: unknown): CodexTokenUsage | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
-  const input = raw["input_tokens"];
-  const output = raw["output_tokens"];
-  if (typeof input !== "number" || typeof output !== "number") return null;
+  const input = raw['input_tokens'];
+  const output = raw['output_tokens'];
+  if (typeof input !== 'number' || typeof output !== 'number') return null;
   const usage = {
     input_tokens: input,
-    cached_input_tokens: raw["cached_input_tokens"] === undefined ? 0 : raw["cached_input_tokens"],
+    cached_input_tokens: raw['cached_input_tokens'] === undefined ? 0 : raw['cached_input_tokens'],
     cache_write_input_tokens:
-      raw["cache_write_input_tokens"] === undefined ? 0 : raw["cache_write_input_tokens"],
+      raw['cache_write_input_tokens'] === undefined ? 0 : raw['cache_write_input_tokens'],
     output_tokens: output,
     reasoning_output_tokens:
-      raw["reasoning_output_tokens"] === undefined ? 0 : raw["reasoning_output_tokens"],
-    total_tokens: raw["total_tokens"] === undefined ? input + output : raw["total_tokens"],
+      raw['reasoning_output_tokens'] === undefined ? 0 : raw['reasoning_output_tokens'],
+    total_tokens: raw['total_tokens'] === undefined ? input + output : raw['total_tokens'],
   };
   return isCodexTokenUsage(usage) ? usage : null;
 }
@@ -73,7 +72,7 @@ function advanceCodexUsage(previous: CodexTokenUsage | null, last: CodexTokenUsa
   );
 }
 
-const CodexSpeed = Schema.Literals(["standard", "fast", "ultrafast"]);
+const CodexSpeed = Schema.Literals(['standard', 'fast', 'ultrafast']);
 
 // What a request is billed as is fixed when it is read, not when a later snapshot reconciles it.
 const CodexUnreportedRequest = Schema.Struct({
@@ -85,7 +84,7 @@ const CodexUnreportedRequest = Schema.Struct({
   usage: CodexTokenUsage,
 });
 type CodexUnreportedRequest = typeof CodexUnreportedRequest.Type;
-type CodexRequestAttribution = Omit<CodexUnreportedRequest, "usage">;
+type CodexRequestAttribution = Omit<CodexUnreportedRequest, 'usage'>;
 
 // An interrupted turn can end before a snapshot reports its last request. Bill those requests only
 // when the `token_usage_record`s since the previous snapshot explain the whole gap; `last` is the
@@ -162,15 +161,15 @@ export type CodexScanState = typeof CodexScanState.Type;
 
 export function initialCodexScanState(): CodexScanState {
   return {
-    model: "",
-    speed: "standard",
-    sessionId: "",
+    model: '',
+    speed: 'standard',
+    sessionId: '',
     lastUsageSignature: null,
     lastCumulativeUsage: null,
     malformedRecords: 0,
     sawSessionMeta: false,
-    modelProvider: "",
-    turnId: "",
+    modelProvider: '',
+    turnId: '',
     sawThreadSettings: false,
     suppressingForkCopies: false,
     forkCopyAnchorMs: 0,
@@ -181,14 +180,14 @@ export function initialCodexScanState(): CodexScanState {
 const FORK_COPY_MAX_GAP_MS = 1000;
 
 function isForkedSessionMeta(payload: Record<string, unknown>): boolean {
-  if (typeof payload["forked_from_id"] === "string") return true;
-  const source = payload["source"];
-  if (typeof source !== "object" || source === null) return false;
-  const subagent = (source as Record<string, unknown>)["subagent"];
-  if (typeof subagent !== "object" || subagent === null) return false;
-  const spawn = (subagent as Record<string, unknown>)["thread_spawn"];
-  if (typeof spawn !== "object" || spawn === null) return false;
-  return typeof (spawn as Record<string, unknown>)["parent_thread_id"] === "string";
+  if (typeof payload['forked_from_id'] === 'string') return true;
+  const source = payload['source'];
+  if (typeof source !== 'object' || source === null) return false;
+  const subagent = (source as Record<string, unknown>)['subagent'];
+  if (typeof subagent !== 'object' || subagent === null) return false;
+  const spawn = (subagent as Record<string, unknown>)['thread_spawn'];
+  if (typeof spawn !== 'object' || spawn === null) return false;
+  return typeof (spawn as Record<string, unknown>)['parent_thread_id'] === 'string';
 }
 
 // The first usage line past the copied burst ends suppression for the rest of the rollout.
@@ -218,24 +217,24 @@ export function parseCodexLine(line: string, state: CodexScanState): readonly Us
 }
 
 function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly UsageRecord[] {
-  if (typeof parsed !== "object" || parsed === null) return [];
+  if (typeof parsed !== 'object' || parsed === null) return [];
 
   const record = parsed as Record<string, unknown>;
-  const payload = record["payload"];
-  if (typeof payload !== "object" || payload === null) return [];
+  const payload = record['payload'];
+  if (typeof payload !== 'object' || payload === null) return [];
   const payloadRecord = payload as Record<string, unknown>;
-  const payloadType = payloadRecord["type"];
+  const payloadType = payloadRecord['type'];
 
-  if (record["type"] === "session_meta") {
+  if (record['type'] === 'session_meta') {
     // Only the first meta identifies this session; copied ancestor metas would misattribute later records.
     if (state.sawSessionMeta) return [];
     state.sawSessionMeta = true;
-    const id = payloadRecord["id"] ?? payloadRecord["session_id"];
-    if (typeof id === "string") state.sessionId = id;
-    if (typeof payloadRecord["model_provider"] === "string") {
-      state.modelProvider = payloadRecord["model_provider"];
+    const id = payloadRecord['id'] ?? payloadRecord['session_id'];
+    if (typeof id === 'string') state.sessionId = id;
+    if (typeof payloadRecord['model_provider'] === 'string') {
+      state.modelProvider = payloadRecord['model_provider'];
     }
-    const metaTimestampMs = parseTimestampMs(record["timestamp"]);
+    const metaTimestampMs = parseTimestampMs(record['timestamp']);
     if (metaTimestampMs !== null && isForkedSessionMeta(payloadRecord)) {
       state.suppressingForkCopies = true;
       state.forkCopyAnchorMs = metaTimestampMs;
@@ -243,28 +242,28 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     return [];
   }
 
-  if (record["type"] === "turn_context") {
+  if (record['type'] === 'turn_context') {
     state.requestLedgerActive = false;
-    if (typeof payloadRecord["model"] === "string") state.model = payloadRecord["model"];
+    if (typeof payloadRecord['model'] === 'string') state.model = payloadRecord['model'];
     // Model carry is useful for usage, but history recovery needs this context's own identity.
     state.turnId =
-      typeof payloadRecord["turn_id"] === "string" &&
-      typeof payloadRecord["model"] === "string" &&
-      payloadRecord["model"].length > 0
-        ? payloadRecord["turn_id"]
-        : "";
+      typeof payloadRecord['turn_id'] === 'string' &&
+      typeof payloadRecord['model'] === 'string' &&
+      payloadRecord['model'].length > 0
+        ? payloadRecord['turn_id']
+        : '';
     return [];
   }
 
   // Request ledgers include spending that context snapshots can omit.
-  if (record["type"] === "token_usage_record") {
-    const timestampMs = parseTimestampMs(record["timestamp"]);
-    const usage = readCodexTokenUsage(payloadRecord["usage"]);
+  if (record['type'] === 'token_usage_record') {
+    const timestampMs = parseTimestampMs(record['timestamp']);
+    const usage = readCodexTokenUsage(payloadRecord['usage']);
     if (timestampMs === null || usage === null || state.model.length === 0) return [];
     // Copied history is already billed in the parent.
     if (isForkCopy(state, timestampMs)) return [];
-    const responseId = payloadRecord["response_id"];
-    if (typeof responseId === "string" && responseId.length > 0) {
+    const responseId = payloadRecord['response_id'];
+    if (typeof responseId === 'string' && responseId.length > 0) {
       const pending = state.unreportedRequests ?? [];
       state.requestLedgerActive = true;
       for (const request of pending) {
@@ -277,36 +276,37 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
         ...pending.map((request) => codexRequestRecord(state, request.usage, request)),
         {
           ...codexRequestRecord(state, usage, codexAttribution(state, timestampMs)),
-          dedupeKey: JSON.stringify(["codex", state.sessionId, responseId]),
+          dedupeKey: JSON.stringify(['codex', state.sessionId, responseId]),
         },
       ];
     }
     state.requestLedgerActive = false;
+    // biome-ignore lint/suspicious/noAssignInExpressions: creates the list on first use
     (state.unreportedRequests ??= []).push({ ...codexAttribution(state, timestampMs), usage });
     return [];
   }
 
-  if (payloadType === "thread_settings_applied") {
+  if (payloadType === 'thread_settings_applied') {
     state.sawThreadSettings = true;
-    const settings = payloadRecord["thread_settings"];
-    if (typeof settings === "object" && settings !== null) {
-      state.speed = codexSpeed((settings as Record<string, unknown>)["service_tier"]);
+    const settings = payloadRecord['thread_settings'];
+    if (typeof settings === 'object' && settings !== null) {
+      state.speed = codexSpeed((settings as Record<string, unknown>)['service_tier']);
     }
     return [];
   }
 
-  if (payloadType !== "token_count") return [];
+  if (payloadType !== 'token_count') return [];
 
-  const info = payloadRecord["info"];
-  if (typeof info !== "object" || info === null) return [];
+  const info = payloadRecord['info'];
+  if (typeof info !== 'object' || info === null) return [];
   const infoRecord = info as Record<string, unknown>;
 
   // Codex may re-emit these counters after the model or timestamp becomes available.
-  const timestampMs = parseTimestampMs(record["timestamp"]);
+  const timestampMs = parseTimestampMs(record['timestamp']);
   if (timestampMs === null || state.model.length === 0) return [];
 
-  const last = readCodexTokenUsage(infoRecord["last_token_usage"]);
-  const rawCumulative = infoRecord["total_token_usage"];
+  const last = readCodexTokenUsage(infoRecord['last_token_usage']);
+  const rawCumulative = infoRecord['total_token_usage'];
   const hasCumulative = rawCumulative !== undefined && rawCumulative !== null;
   const cumulative = hasCumulative ? readCodexTokenUsage(rawCumulative) : null;
 
@@ -429,6 +429,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
 
 function noteMalformedRecord(state: CodexScanState, timestampMs: number, count = 1) {
   state.malformedRecords += count;
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates the list on first use
   const timestamps = (state.malformedRecordTimestamps ??= []);
   for (let index = 0; index < count; index++) timestamps.push(timestampMs);
 }
@@ -464,7 +465,7 @@ function codexRequestRecord(
   };
 
   return {
-    provider: "codex",
+    provider: 'codex',
     timestampMs,
     model,
     sessionId: state.sessionId,
@@ -472,7 +473,7 @@ function codexRequestRecord(
     reportedCostUsd: null,
     speed,
     ...(!sawThreadSettings &&
-    state.modelProvider === "openai" &&
+    state.modelProvider === 'openai' &&
     state.sessionId.length > 0 &&
     turnId.length > 0
       ? { unresolvedServiceTierTurnId: turnId }
@@ -483,9 +484,9 @@ function codexRequestRecord(
 
 /** Missing, default and standard tiers bill as standard; fast aliases priority. */
 function codexSpeed(serviceTier: unknown): UsageSpeed {
-  if (serviceTier === "priority" || serviceTier === "fast") return "fast";
-  if (serviceTier === "ultrafast") return "ultrafast";
-  return "standard";
+  if (serviceTier === 'priority' || serviceTier === 'fast') return 'fast';
+  if (serviceTier === 'ultrafast') return 'ultrafast';
+  return 'standard';
 }
 
 export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
@@ -527,10 +528,10 @@ export const codexUsageReader: ProviderUsageReader<
   CodexSettings,
   Path.Path | CodexUsageHistory.CodexUsageHistory
 > = {
-  kind: "transcripts",
-  provider: "codex",
+  kind: 'transcripts',
+  provider: 'codex',
   format: codexUsageFormat,
-  resolveServiceTiers: Effect.fn("codexUsageReader.resolveServiceTiers")(function* (records) {
+  resolveServiceTiers: Effect.fn('codexUsageReader.resolveServiceTiers')(function* (records) {
     const history = yield* CodexUsageHistory.CodexUsageHistory;
     const requests = new Map<CodexUsageHistory.CodexUsageHistoryRequest, UsageRecord>();
     for (const record of records) {
@@ -557,15 +558,15 @@ export const codexUsageReader: ProviderUsageReader<
     }
     return speeds;
   }),
-  directories: Effect.fn("codexUsageReader.directories")(function* ({ config, environment }) {
+  directories: Effect.fn('codexUsageReader.directories')(function* ({ config, environment }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const environmentHome = environment.CODEX_HOME?.trim();
     const layout = yield* resolveCodexHomeLayout(
-      config.setupMode !== "managed" && !config.homePath.trim() && environmentHome
+      config.setupMode !== 'managed' && !config.homePath.trim() && environmentHome
         ? { ...config, homePath: environmentHome }
         : config,
     );
-    return [{ dir: path.resolve(layout.sharedHomePath, "sessions") }];
+    return [{ dir: path.resolve(layout.sharedHomePath, 'sessions') }];
   }),
 };

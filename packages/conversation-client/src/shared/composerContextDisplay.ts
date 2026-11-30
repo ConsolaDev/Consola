@@ -4,23 +4,23 @@
  * file writes the envelopes the composer sends, which this package does not.
  */
 
-const CONTEXT_ENVELOPE_TAG = "t3_context";
-const CONTEXT_ENTRY_TAG = "context";
+const CONTEXT_ENVELOPE_TAG = 't3_context';
+const CONTEXT_ENTRY_TAG = 'context';
 const ENVELOPE_CLOSE = `</${CONTEXT_ENVELOPE_TAG}>`;
 const PROVIDER_MARKER = /\[([A-Z][^[\]:;\n]*): ([^[\];\n]*); ref=([^[\]\s]+)\]/g;
 const MARKER_ENVELOPE_PREFIX = `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n<${CONTEXT_ENTRY_TAG} kind="`;
 
 function escapeAttribute(value: string): string {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 }
 
 /** Text in provider form with each context marker and its envelope read back as `[Kind: label]`. */
 export function composerContextProviderTextForDisplay(text: string): string {
-  let result = "";
+  let result = '';
   let cursor = 0;
   for (const match of text.matchAll(PROVIDER_MARKER)) {
     if (match.index < cursor) continue;

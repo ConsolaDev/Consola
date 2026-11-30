@@ -1,6 +1,6 @@
-import type { EnvironmentId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import type { EnvironmentId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
 
 /**
  * Which environment (one server's install) a harness runs in, as a port. Codex's ChatGPT sign-in
@@ -12,4 +12,4 @@ export class ServerEnvironmentIdentity extends Context.Service<
   {
     readonly getEnvironmentId: Effect.Effect<EnvironmentId>;
   }
->()("@consola/harness-core/server/ServerEnvironment/ServerEnvironmentIdentity") {}
+>()('@consola/harness-core/server/ServerEnvironment/ServerEnvironmentIdentity') {}

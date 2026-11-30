@@ -8,19 +8,19 @@
  * here and, for a folder it does not trust, asks the person itself. This reads the record, never
  * writes it.
  */
-import type { ClaudeSettings } from "@consola/harness-core";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import type { ClaudeSettings } from '@consola/harness-core';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { claudeAccountConfigPath } from "./claudeResetCredits.ts";
-import { claudeLocalSettingsDirectory, resolveClaudeHomePath } from "./ClaudeHome.ts";
+import { claudeAccountConfigPath } from './claudeResetCredits.ts';
+import { claudeLocalSettingsDirectory, resolveClaudeHomePath } from './ClaudeHome.ts';
 
 /** What Claude Code's record says of a folder. */
-export type ClaudeFolderTrust = "trusted" | "untrusted";
+export type ClaudeFolderTrust = 'trusted' | 'untrusted';
 
 /**
  * What Claude Code loads of a folder, relative to it, when it loads the folder's own sources
@@ -28,21 +28,21 @@ export type ClaudeFolderTrust = "trusted" | "untrusted";
  * and skills, and its instructions.
  */
 export const CLAUDE_FOLDER_FILES = [
-  ".claude/settings.json",
-  ".claude/settings.local.json",
-  ".mcp.json",
-  ".claude/commands",
-  ".claude/agents",
-  ".claude/skills",
-  "CLAUDE.md",
-  ".claude/CLAUDE.md",
-  "CLAUDE.local.md",
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+  '.mcp.json',
+  '.claude/commands',
+  '.claude/agents',
+  '.claude/skills',
+  'CLAUDE.md',
+  '.claude/CLAUDE.md',
+  'CLAUDE.local.md',
 ] as const;
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const trustedIn = (projects: Record<string, unknown>, folder: string): boolean => {
   const project = projects[folder];
@@ -60,17 +60,17 @@ const trustedIn = (projects: Record<string, unknown>, folder: string): boolean =
  * Anything it cannot read is "untrusted", and so is every folder in a process where Claude Code
  * counts no record (`CLAUDE_CODE_IGNORE_PERSISTED_TRUST`).
  */
-export const readClaudeFolderTrust = Effect.fn("readClaudeFolderTrust")(function* (input: {
-  readonly settings: Pick<ClaudeSettings, "homePath">;
+export const readClaudeFolderTrust = Effect.fn('readClaudeFolderTrust')(function* (input: {
+  readonly settings: Pick<ClaudeSettings, 'homePath'>;
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
 }): Effect.fn.Return<ClaudeFolderTrust, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if ((input.environment.CLAUDE_CODE_IGNORE_PERSISTED_TRUST ?? "") !== "") return "untrusted";
+  if ((input.environment.CLAUDE_CODE_IGNORE_PERSISTED_TRUST ?? '') !== '') return 'untrusted';
   const configured =
     input.settings.homePath.trim().length > 0 ||
-    (input.environment.CLAUDE_CONFIG_DIR?.trim() ?? "").length > 0;
+    (input.environment.CLAUDE_CONFIG_DIR?.trim() ?? '').length > 0;
   const configDir = yield* resolveClaudeHomePath(input.settings, input.environment);
   const recordPath = yield* claudeAccountConfigPath(configured ? configDir : undefined);
   const record = yield* fileSystem.readFileString(recordPath).pipe(
@@ -78,29 +78,29 @@ export const readClaudeFolderTrust = Effect.fn("readClaudeFolderTrust")(function
     Effect.orElseSucceed(() => Option.none()),
   );
   if (Option.isNone(record) || !isRecord(record.value) || !isRecord(record.value.projects)) {
-    return "untrusted";
+    return 'untrusted';
   }
   const projects = record.value.projects;
   const real = yield* fileSystem.realPath(input.cwd).pipe(Effect.option);
-  if (Option.isNone(real)) return "untrusted";
+  if (Option.isNone(real)) return 'untrusted';
   let folder = real.value;
   while (true) {
-    if (trustedIn(projects, folder)) return "trusted";
+    if (trustedIn(projects, folder)) return 'trusted';
     // A repository's own folder is as far up as Claude Code looks; one that cannot be listed
     // counts as one, so the walk never goes further than Claude Code's would.
     const names = yield* fileSystem.readDirectory(folder).pipe(Effect.option);
-    if (Option.isNone(names) || names.value.includes(".git")) return "untrusted";
+    if (Option.isNone(names) || names.value.includes('.git')) return 'untrusted';
     const parent = path.dirname(folder);
-    if (parent === folder) return "untrusted";
+    if (parent === folder) return 'untrusted';
     folder = parent;
   }
 });
 
 /** What Claude Code reads of each folder above the session's, as project memory. */
-export const CLAUDE_MEMORY_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] as const;
+export const CLAUDE_MEMORY_FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'] as const;
 
 /** What Claude Code reads of each folder above the session's, up to its repository's root. */
-export const CLAUDE_ANCESTOR_FOLDER_FILES = [".claude/skills"] as const;
+export const CLAUDE_ANCESTOR_FOLDER_FILES = ['.claude/skills'] as const;
 
 /**
  * What Claude Code would load of `cwd` when it loads the folder's own sources, each relative to
@@ -112,29 +112,31 @@ export const CLAUDE_ANCESTOR_FOLDER_FILES = [".claude/skills"] as const;
  * is the user's source, which a session loads whatever is answered, so it is never listed. Only
  * what is there is listed.
  */
-export const readClaudeFolderFiles = Effect.fn("readClaudeFolderFiles")(function* (cwd: string) {
+export const readClaudeFolderFiles = Effect.fn('readClaudeFolderFiles')(function* (cwd: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const held: string[] = [];
   const hold = (file: string) =>
     fileSystem.exists(file).pipe(
       Effect.orElseSucceed(() => false),
-      Effect.map((exists) => {
-        const relative = path.relative(cwd, file);
-        if (exists && !held.includes(relative)) held.push(relative);
-      }),
+      Effect.flatMap((exists) =>
+        Effect.sync(() => {
+          const relative = path.relative(cwd, file);
+          if (exists && !held.includes(relative)) held.push(relative);
+        }),
+      ),
     );
   for (const file of CLAUDE_FOLDER_FILES) yield* hold(path.join(cwd, file));
   const localDirectory = yield* claudeLocalSettingsDirectory(cwd);
   if (localDirectory !== cwd) {
-    yield* hold(path.join(localDirectory, ".claude", "settings.local.json"));
+    yield* hold(path.join(localDirectory, '.claude', 'settings.local.json'));
   }
   const home = yield* HostProcess.HomeDirectory;
   let inRepository = true;
   let folder = cwd;
   while (true) {
     const isRoot = yield* fileSystem
-      .exists(path.join(folder, ".git"))
+      .exists(path.join(folder, '.git'))
       .pipe(Effect.orElseSucceed(() => false));
     const parent = path.dirname(folder);
     if (parent === folder) break;
@@ -143,7 +145,7 @@ export const readClaudeFolderFiles = Effect.fn("readClaudeFolderFiles")(function
     if (path.dirname(folder) === folder) break;
     const atHome = folder === home;
     for (const file of CLAUDE_MEMORY_FILES) {
-      if (!(atHome && file.startsWith(".claude/"))) yield* hold(path.join(folder, file));
+      if (!(atHome && file.startsWith('.claude/'))) yield* hold(path.join(folder, file));
     }
     if (inRepository && !atHome) {
       for (const file of CLAUDE_ANCESTOR_FOLDER_FILES) yield* hold(path.join(folder, file));

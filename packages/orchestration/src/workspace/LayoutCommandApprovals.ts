@@ -1,13 +1,14 @@
-import { TaskFolderError, type WorktreeLayoutCommandKind } from "@t3tools/contracts";
-import { ProjectId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import { TaskFolderError } from '@t3tools/contracts';
+import type { WorktreeLayoutCommandKind } from '@t3tools/contracts';
+import { ProjectId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
 /**
  * Which of a project's `worktreeLayout` commands a person approved, by the hash of the exact
@@ -24,17 +25,17 @@ export class LayoutCommandApprovals extends Context.Service<
       readonly command: string;
     }) => Effect.Effect<boolean, TaskFolderError>;
   }
->()("@consola/orchestration/workspace/LayoutCommandApprovals") {}
+>()('@consola/orchestration/workspace/LayoutCommandApprovals') {}
 
 export const failed = (cause: unknown) =>
   new TaskFolderError({
-    operation: "approve",
-    detail: "Could not read the worktree layout command approvals.",
+    operation: 'approve',
+    detail: 'Could not read the worktree layout command approvals.',
     cause,
   });
 
 /** What an approval is of: the text itself, so one changed character asks again. */
-export const commandHash = (digest: Digest.Digest["Service"], command: string) =>
+export const commandHash = (digest: Digest.Digest['Service'], command: string) =>
   digest
     .digest(Digest.sha256, new TextEncoder().encode(command))
     .pipe(Effect.map(Hex.encode), Effect.mapError(failed));
@@ -53,9 +54,9 @@ const make = Effect.gen(function* () {
   });
 
   return LayoutCommandApprovals.of({
-    isApproved: Effect.fn("LayoutCommandApprovals.isApproved")(function* (input) {
+    isApproved: Effect.fn('LayoutCommandApprovals.isApproved')(function* (input) {
       const approved = yield* findHash(input).pipe(Effect.mapError(failed));
-      if (approved._tag === "None") return false;
+      if (approved._tag === 'None') return false;
       return approved.value.commandHash === (yield* commandHash(digest, input.command));
     }),
   });

@@ -1,23 +1,23 @@
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stdio from "effect/Stdio";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as Stdio from 'effect/Stdio';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as CodexRpc from "./_generated/meta.gen.ts";
-import * as CodexSchema from "./_generated/schema.gen.ts";
-import * as CodexError from "./errors.ts";
-import * as CodexProtocol from "./protocol.ts";
+import * as CodexRpc from './_generated/meta.gen.ts';
+import * as CodexSchema from './_generated/schema.gen.ts';
+import * as CodexError from './errors.ts';
+import * as CodexProtocol from './protocol.ts';
 import {
   decodeNotificationPayload,
   decodeOptionalPayload,
   encodeOptionalPayload,
   runHandler,
-} from "./_internal/shared.ts";
-import { makeChildStdio, makeStderrTail, makeTerminationError } from "./_internal/stdio.ts";
+} from './_internal/shared.ts';
+import { makeChildStdio, makeStderrTail, makeTerminationError } from './_internal/stdio.ts';
 
 export interface CodexAppServerClientOptions {
   readonly logIncoming?: boolean;
@@ -28,12 +28,12 @@ export interface CodexAppServerClientOptions {
 }
 
 interface CodexAppServerClientRaw {
-  readonly notifications: CodexProtocol.CodexAppServerPatchedProtocol["incomingNotifications"];
-  readonly requests: CodexProtocol.CodexAppServerPatchedProtocol["incomingRequests"];
-  readonly request: CodexProtocol.CodexAppServerPatchedProtocol["request"];
-  readonly notify: CodexProtocol.CodexAppServerPatchedProtocol["notify"];
-  readonly respond: CodexProtocol.CodexAppServerPatchedProtocol["respond"];
-  readonly respondError: CodexProtocol.CodexAppServerPatchedProtocol["respondError"];
+  readonly notifications: CodexProtocol.CodexAppServerPatchedProtocol['incomingNotifications'];
+  readonly requests: CodexProtocol.CodexAppServerPatchedProtocol['incomingRequests'];
+  readonly request: CodexProtocol.CodexAppServerPatchedProtocol['request'];
+  readonly notify: CodexProtocol.CodexAppServerPatchedProtocol['notify'];
+  readonly respond: CodexProtocol.CodexAppServerPatchedProtocol['respond'];
+  readonly respondError: CodexProtocol.CodexAppServerPatchedProtocol['respondError'];
 }
 
 export class CodexAppServerClient extends Context.Service<
@@ -77,7 +77,7 @@ export class CodexAppServerClient extends Context.Service<
       ) => Effect.Effect<void, CodexError.CodexAppServerError>,
     ) => Effect.Effect<void>;
   }
->()("@consola/codex-protocol/client/CodexAppServerClient") {}
+>()('@consola/codex-protocol/client/CodexAppServerClient') {}
 
 type ServerRequestHandler = (
   payload: unknown,
@@ -97,14 +97,14 @@ export const V2TurnStartParams = CodexSchema.V2TurnStartParams.pipe(
   }),
 );
 
-export const make = Effect.fn("@consola/codex-protocol/CodexAppServerClient.make")(function* (
+export const make = Effect.fn('@consola/codex-protocol/CodexAppServerClient.make')(function* (
   stdio: Stdio.Stdio,
   options: CodexAppServerClientOptions = {},
   terminationError?: Effect.Effect<CodexError.CodexAppServerError>,
-): Effect.fn.Return<CodexAppServerClient["Service"], never, Scope.Scope> {
+): Effect.fn.Return<CodexAppServerClient['Service'], never, Scope.Scope> {
   const requestHandlers = new Map<string, ServerRequestHandler>();
   const termination = yield* Deferred.make<never, CodexError.CodexAppServerError>();
-  const notificationHandlers = new Map<string, Array<ServerNotificationHandler>>();
+  const notificationHandlers = new Map<string, ServerNotificationHandler[]>();
   let unknownRequestHandler:
     | ((method: string, params: unknown) => Effect.Effect<unknown, CodexError.CodexAppServerError>)
     | undefined;
@@ -132,7 +132,7 @@ export const make = Effect.fn("@consola/codex-protocol/CodexAppServerClient.make
   ):
     | Schema.Codec<CodexRpc.ClientRequestParamsByMethod[M], CodexRpc.ClientRequestParamsByMethod[M]>
     | undefined =>
-    method === "turn/start"
+    method === 'turn/start'
       ? (V2TurnStartParams as never)
       : (CodexRpc.CLIENT_REQUEST_PARAMS[method] as never);
 
@@ -152,19 +152,19 @@ export const make = Effect.fn("@consola/codex-protocol/CodexAppServerClient.make
         CodexRpc.ClientNotificationParamsByMethod[M],
         CodexRpc.ClientNotificationParamsByMethod[M]
       >
-    | undefined => CodexRpc.CLIENT_NOTIFICATION_PARAMS[method] as never;
+    | undefined => CodexRpc.CLIENT_NOTIFICATION_PARAMS[method];
 
   // A notification the schema rejects has no reply to fail, so it is dropped.
   // A Codex build that drifted from the generated schema repeats the bad shape
   // on every frame, so each distinct failure is warned about once per client.
   const warnedDecodeFailures = new Set<string>();
   const warnUndecodableNotification = (error: CodexError.CodexAppServerProtocolParseError) => {
-    const key = `${error.method}\n${error.issueKinds?.join(",")}`;
+    const key = `${error.method}\n${error.issueKinds?.join(',')}`;
     if (warnedDecodeFailures.has(key)) {
       return Effect.void;
     }
     warnedDecodeFailures.add(key);
-    return Effect.logWarning("Dropped a Codex App Server notification that failed to decode").pipe(
+    return Effect.logWarning('Dropped a Codex App Server notification that failed to decode').pipe(
       Effect.annotateLogs({
         operation: error.operation,
         ...(error.method === undefined ? {} : { method: error.method }),
@@ -270,15 +270,15 @@ export const make = Effect.fn("@consola/codex-protocol/CodexAppServerClient.make
     },
     request,
     notify,
-    handleServerRequest: Effect.fn("CodexAppServerClient.handleServerRequest")(
-      function (method, handler) {
+    handleServerRequest: Effect.fn('CodexAppServerClient.handleServerRequest')(
+      (method, handler) => {
         return Effect.sync(() => {
           requestHandlers.set(method, handler as ServerRequestHandler);
         });
       },
     ),
-    handleServerNotification: Effect.fn("CodexAppServerClient.handleServerNotification")(
-      function (method, handler) {
+    handleServerNotification: Effect.fn('CodexAppServerClient.handleServerNotification')(
+      (method, handler) => {
         return Effect.sync(() => {
           const current = notificationHandlers.get(method) ?? [];
           current.push(handler as ServerNotificationHandler);
@@ -286,16 +286,16 @@ export const make = Effect.fn("@consola/codex-protocol/CodexAppServerClient.make
         });
       },
     ),
-    handleUnknownServerRequest: Effect.fn("CodexAppServerClient.handleUnknownServerRequest")(
-      function (handler) {
+    handleUnknownServerRequest: Effect.fn('CodexAppServerClient.handleUnknownServerRequest')(
+      (handler) => {
         return Effect.sync(() => {
           unknownRequestHandler = handler;
         });
       },
     ),
     handleUnknownServerNotification: Effect.fn(
-      "CodexAppServerClient.handleUnknownServerNotification",
-    )(function (handler) {
+      'CodexAppServerClient.handleUnknownServerNotification',
+    )((handler) => {
       return Effect.sync(() => {
         unknownNotificationHandler = handler;
       });
@@ -310,7 +310,7 @@ export const layerChildProcess = (
   Layer.effect(CodexAppServerClient, makeChildProcessClient(handle, options));
 
 const makeChildProcessClient = Effect.fn(
-  "@consola/codex-protocol/CodexAppServerClient.makeChildProcessClient",
+  '@consola/codex-protocol/CodexAppServerClient.makeChildProcessClient',
 )(function* (handle: ChildProcessSpawner.ChildProcessHandle, options: CodexAppServerClientOptions) {
   const stderrTail = yield* makeStderrTail(handle.stderr);
   return yield* make(

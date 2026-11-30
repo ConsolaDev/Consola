@@ -43,7 +43,12 @@ const BUILDS_ON = [
  * Libraries its files use: git's file finder (`@ff-labs/fff-node`), HTML entities for the
  * markdown it reads (`character-entities`, `-legacy`) and Windows' process table (`ffi-rs`).
  */
-const LIBRARIES = ['@ff-labs/fff-node', 'character-entities', 'character-entities-legacy', 'ffi-rs'];
+const LIBRARIES = [
+  '@ff-labs/fff-node',
+  'character-entities',
+  'character-entities-legacy',
+  'ffi-rs',
+];
 /**
  * The parts of t3's copy (`vendor/t3code`) it still imports, which 42.54 (CON-222) cuts: the wire
  * and helpers not yet split by side (`contracts`, `shared`), the forges behind its pull request
@@ -67,7 +72,7 @@ const TEST_ONLY = [
   'typescript',
 ];
 /** Closed-source agent SDKs: never reached from the orchestration. */
-const SDKS = ['@anthropic-ai/claude-agent-sdk', '@cursor/sdk'];
+const SDKS = new Set(['@anthropic-ai/claude-agent-sdk', '@cursor/sdk']);
 
 const NON_LITERAL = '<non-literal specifier>';
 
@@ -121,7 +126,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -149,19 +155,21 @@ function packageName(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
-const listed = (patterns: ReadonlyArray<string>, name: string): boolean =>
+const listed = (patterns: readonly string[], name: string): boolean =>
   patterns.some((pattern) =>
     pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name,
   );
 
 /** A harness other than harness-core: what the orchestration never names in its source. */
 const isHarness = (name: string): boolean =>
-  name.startsWith('@consola/harness-') && name !== '@consola/harness-core' && name !== '@consola/harness-testing';
+  name.startsWith('@consola/harness-') &&
+  name !== '@consola/harness-core' &&
+  name !== '@consola/harness-testing';
 
 /** Whether `specifier` is one the orchestration's chains must never reach. */
 const isRefusedEverywhere = (specifier: string): boolean => {
   const name = packageName(specifier);
-  return SDKS.includes(name) || isHarness(name);
+  return SDKS.has(name) || isHarness(name);
 };
 
 /** Test code: the tests, the test kits, the setup files and the `testing` entry. */
@@ -190,7 +198,7 @@ function violationsOf(file: string, source: string): string[] {
     }
     if (isBuiltin(specifier)) return !specifier.startsWith('node:');
     const name = packageName(specifier);
-    if (SDKS.includes(name)) return true;
+    if (SDKS.has(name)) return true;
     if (isHarness(name)) {
       // A harness's replay kit, in test code alone; never its Node or client side.
       return !(test && specifier === `${name}/testing`);
@@ -279,7 +287,7 @@ function resolveRelative(from: string, specifier: string): string | undefined {
  * `a → b → … imports <specifier>`: through its own files and every workspace package it imports,
  * each file once.
  */
-function refusedChainsFrom(starts: ReadonlyArray<string>): string[] {
+function refusedChainsFrom(starts: readonly string[]): string[] {
   const parent = new Map<string, string | null>();
   const queue: string[] = [];
   for (const start of starts) {
@@ -410,13 +418,11 @@ describe('the package', () => {
 
   it('depends on no harness but harness-core and on no agent SDK; replay kits only for tests', () => {
     const runtime = Object.keys(manifest.dependencies);
-    expect(runtime.filter((name) => isHarness(name) || SDKS.includes(name))).toEqual([]);
-    expect(runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name))).toEqual(
-      [],
-    );
+    expect(runtime.filter((name) => isHarness(name) || SDKS.has(name))).toEqual([]);
     expect(
-      Object.keys(manifest.devDependencies).filter((name) => SDKS.includes(name)),
+      runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name)),
     ).toEqual([]);
+    expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.has(name))).toEqual([]);
   });
 
   it('declares every Effect key under its own name', () => {

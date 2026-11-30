@@ -1,8 +1,8 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
-import { SnapShotSource } from "./chatAttachment.ts";
+import { SnapShotSource } from './chatAttachment.ts';
 
-import { AssistantCitation } from "./assistantCitations.ts";
+import { AssistantCitation } from './assistantCitations.ts';
 import {
   EnvironmentId,
   ForwardCompatibleArray,
@@ -13,49 +13,49 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
-} from "./baseSchemas.ts";
-import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
+} from './baseSchemas.ts';
+import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from './guestShare.ts';
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
 export const COMPOSER_CONTEXT_KINDS = [
-  "image",
-  "file",
-  "terminal",
-  "element",
-  "preview-annotation",
-  "review-comment",
-  "mention",
-  "skill",
-  "thread",
-  "environment",
-  "response",
+  'image',
+  'file',
+  'terminal',
+  'element',
+  'preview-annotation',
+  'review-comment',
+  'mention',
+  'skill',
+  'thread',
+  'environment',
+  'response',
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
 const CONTEXT_ID_MAX_CHARS = 128;
 const CONTEXT_ID_PATTERN = /^[a-z0-9_-]+$/i;
 const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
-const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join("|")})$)`);
+const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join('|')})$)`);
 
 export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
 export const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
-const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
-const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
+const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8000;
+const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8000;
 export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
 export const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
-export const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
+export const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8000;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
   Schema.isPattern(CONTEXT_ID_PATTERN),
-).pipe(Schema.brand("ComposerContextId"));
+).pipe(Schema.brand('ComposerContextId'));
 export type ComposerContextId = typeof ComposerContextId.Type;
 
 export const ComposerContextReferenceId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
   Schema.isPattern(CONTEXT_ID_PATTERN),
-).pipe(Schema.brand("ComposerContextReferenceId"));
+).pipe(Schema.brand('ComposerContextReferenceId'));
 export type ComposerContextReferenceId = typeof ComposerContextReferenceId.Type;
 
 export const ComposerContextKind = TrimmedNonEmptyString.check(
@@ -70,7 +70,7 @@ const ContextAttachmentId = TrimmedNonEmptyString.check(
 );
 const ContextLabel = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_LABEL_MAX_CHARS));
 const BoundedString = (max: number) => Schema.String.check(Schema.isMaxLength(max));
-const ShortString = BoundedString(2_048);
+const ShortString = BoundedString(2048);
 const NullableShortString = Schema.NullOr(ShortString);
 
 export const PullRequestContextMetadata = Schema.Struct({
@@ -79,7 +79,7 @@ export const PullRequestContextMetadata = Schema.Struct({
   url: ShortString,
   headBranch: ShortString,
   baseBranch: ShortString,
-  state: Schema.Literals(["open", "closed", "merged"]),
+  state: Schema.Literals(['open', 'closed', 'merged']),
   isDraft: Schema.Boolean,
 });
 export type PullRequestContextMetadata = typeof PullRequestContextMetadata.Type;
@@ -99,7 +99,7 @@ const attachmentBinding = {
 
 export const ImageContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("image"),
+  kind: Schema.Literal('image'),
   ...attachmentBinding,
   source: Schema.optional(SnapShotSource),
 });
@@ -107,14 +107,14 @@ export type ImageContextRecord = typeof ImageContextRecord.Type;
 
 export const FileContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("file"),
+  kind: Schema.Literal('file'),
   ...attachmentBinding,
 });
 export type FileContextRecord = typeof FileContextRecord.Type;
 
 export const TerminalContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("terminal"),
+  kind: Schema.Literal('terminal'),
   terminalId: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   terminalLabel: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   lineStart: NonNegativeInt,
@@ -145,7 +145,7 @@ export type ElementContextDetails = typeof ElementContextDetails.Type;
 
 export const ElementContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("element"),
+  kind: Schema.Literal('element'),
   ...ElementContextDetails.fields,
 });
 export type ElementContextRecord = typeof ElementContextRecord.Type;
@@ -153,7 +153,7 @@ export type ElementContextRecord = typeof ElementContextRecord.Type;
 // `optionalKey` rejects explicit undefined within one record, so only that record is dropped.
 export const PreviewAnnotationContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("preview-annotation"),
+  kind: Schema.Literal('preview-annotation'),
   annotationId: ShortString,
   pageUrl: ShortString,
   pageTitle: NullableShortString,
@@ -181,10 +181,10 @@ export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextReco
 
 export const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("review-comment"),
+  kind: Schema.Literal('review-comment'),
   sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
   sectionTitle: ShortString,
-  filePath: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
+  filePath: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
   startIndex: NonNegativeInt,
   endIndex: NonNegativeInt,
   rangeLabel: ShortString,
@@ -197,21 +197,21 @@ export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
 
 export const MentionContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("mention"),
-  path: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
+  kind: Schema.Literal('mention'),
+  path: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
 });
 export type MentionContextRecord = typeof MentionContextRecord.Type;
 
 export const SkillContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("skill"),
+  kind: Schema.Literal('skill'),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
 });
 export type SkillContextRecord = typeof SkillContextRecord.Type;
 
 export const ThreadContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("thread"),
+  kind: Schema.Literal('thread'),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: ContextLabel,
@@ -225,7 +225,7 @@ export type ThreadContextRecord = typeof ThreadContextRecord.Type;
  */
 export const EnvironmentContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("environment"),
+  kind: Schema.Literal('environment'),
   environmentId: EnvironmentId,
 });
 export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
@@ -236,7 +236,7 @@ export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
  */
 export const ResponseContextRecord = Schema.Struct({
   ...recordBase,
-  kind: Schema.Literal("response"),
+  kind: Schema.Literal('response'),
   /** Where the response is and how it starts, as the reader saw it. */
   citation: AssistantCitation,
   itemId: TurnItemId,

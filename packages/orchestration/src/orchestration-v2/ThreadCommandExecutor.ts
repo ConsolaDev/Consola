@@ -1,9 +1,9 @@
-import type { ThreadId } from "@consola/conversation";
-import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Semaphore from "effect/Semaphore";
+import type { ThreadId } from '@consola/conversation';
+import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Semaphore from 'effect/Semaphore';
 
 export class ThreadCommandExecutor extends Context.Service<
   ThreadCommandExecutor,
@@ -14,13 +14,13 @@ export class ThreadCommandExecutor extends Context.Service<
      */
     readonly withDeletionLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
->()("@consola/orchestration/orchestration-v2/ThreadCommandExecutor") {}
+>()('@consola/orchestration/orchestration-v2/ThreadCommandExecutor') {}
 
 export const make = Effect.gen(function* () {
   const deletion = yield* Semaphore.make(1);
   return ThreadCommandExecutor.of({
     ...(yield* KeyedLock.make<ThreadId>()),
-    withDeletionLock: Effect.fn("ThreadCommandExecutor.withDeletionLock")(function* <A, E, R>(
+    withDeletionLock: Effect.fn('ThreadCommandExecutor.withDeletionLock')(function* <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) {
       return yield* deletion.withPermit(effect);

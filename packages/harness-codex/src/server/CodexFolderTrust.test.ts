@@ -1,51 +1,51 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 
-import { codexTrustedFolders, readCodexFolderTrust } from "./CodexFolderTrust.ts";
+import { codexTrustedFolders, readCodexFolderTrust } from './CodexFolderTrust.ts';
 
-describe("codexTrustedFolders", () => {
-  it("reads the folders a projects table trusts, in either quoting, and no others", () => {
+describe('codexTrustedFolders', () => {
+  it('reads the folders a projects table trusts, in either quoting, and no others', () => {
     const trusted = codexTrustedFolders(
       [
         'model = "gpt-5"',
         '[projects."/Users/sprocket/catalog-portal"]',
         'trust_level = "trusted" # the person answered Codex',
-        "[projects.'/Users/sprocket/literal \\ path']",
+        String.raw`[projects.'/Users/sprocket/literal \ path']`,
         "trust_level = 'trusted'",
-        '[projects."/Users/sprocket/escaped \\"quote\\""]',
+        String.raw`[projects."/Users/sprocket/escaped \"quote\""]`,
         'trust_level = "trusted"',
         '[projects."/Users/sprocket/untrusted"]',
         'trust_level = "untrusted"',
         '[projects."/Users/sprocket/later"]',
-        "[profiles.other]",
+        '[profiles.other]',
         'trust_level = "trusted"',
-      ].join("\n"),
+      ].join('\n'),
     );
     assert.deepEqual(
       [...trusted],
       [
-        "/Users/sprocket/catalog-portal",
-        "/Users/sprocket/literal \\ path",
+        '/Users/sprocket/catalog-portal',
+        String.raw`/Users/sprocket/literal \ path`,
         '/Users/sprocket/escaped "quote"',
       ],
     );
   });
 
-  it("follows no inline table or dotted key: those read untrusted", () => {
+  it('follows no inline table or dotted key: those read untrusted', () => {
     const trusted = codexTrustedFolders(
       [
         'projects = { "/Users/sprocket/inline" = { trust_level = "trusted" } }',
-        "[projects]",
+        '[projects]',
         '"/Users/sprocket/dotted".trust_level = "trusted"',
-      ].join("\n"),
+      ].join('\n'),
     );
     assert.equal(trusted.size, 0);
   });
 });
 
-describe("readCodexFolderTrust", () => {
+describe('readCodexFolderTrust', () => {
   it.effect(
     "trusts the folder's real path or its repository's, from the instance's Codex home",
     () =>
@@ -65,7 +65,7 @@ describe("readCodexFolderTrust", () => {
           readCodexFolderTrust({ homePath, cwd, environment });
 
         // No record: untrusted.
-        assert.equal(yield* trust(repository), "untrusted");
+        assert.equal(yield* trust(repository), 'untrusted');
         yield* fileSystem.writeFileString(
           `${codexHome}/config.toml`,
           [
@@ -73,18 +73,18 @@ describe("readCodexFolderTrust", () => {
             'trust_level = "trusted"',
             `[projects.${JSON.stringify(`${root}/elsewhere`)}]`,
             'trust_level = "trusted"',
-          ].join("\n"),
+          ].join('\n'),
         );
-        assert.equal(yield* trust(repository), "trusted");
+        assert.equal(yield* trust(repository), 'trusted');
         // A folder inside the repository, and the repository through a link, by its real path.
-        assert.equal(yield* trust(nested), "trusted");
-        assert.equal(yield* trust(`${root}/link`), "trusted");
+        assert.equal(yield* trust(nested), 'trusted');
+        assert.equal(yield* trust(`${root}/link`), 'trusted');
         // A parent that is no repository's own trusts nothing below it.
-        assert.equal(yield* trust(outside), "untrusted");
+        assert.equal(yield* trust(outside), 'untrusted');
         // The environment's CODEX_HOME stands in for an instance that names none.
-        assert.equal(yield* trust(repository, "", { CODEX_HOME: codexHome }), "trusted");
-        assert.equal(yield* trust(repository, `${root}/other-home`), "untrusted");
-        assert.equal(yield* trust(`${root}/missing`), "untrusted");
+        assert.equal(yield* trust(repository, '', { CODEX_HOME: codexHome }), 'trusted');
+        assert.equal(yield* trust(repository, `${root}/other-home`), 'untrusted');
+        assert.equal(yield* trust(`${root}/missing`), 'untrusted');
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

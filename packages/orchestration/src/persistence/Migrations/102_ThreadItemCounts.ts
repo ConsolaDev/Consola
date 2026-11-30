@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 /**
  * One total per thread beside 085's per-run counts, so a shell read does not sum every run the

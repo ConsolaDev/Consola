@@ -1,7 +1,8 @@
-import { type OrchestrationV2UserInputQuestion, TrimmedNonEmptyString } from "@consola/conversation";
-import type { AcpAdapterV2Flavor } from "@consola/harness-acp/server/adapter";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import type { OrchestrationV2UserInputQuestion } from '@consola/conversation';
+import type { AcpAdapterV2Flavor } from '@consola/harness-acp/server/adapter';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
 const isDroidForm = Schema.is(
   Schema.Struct({
@@ -11,7 +12,7 @@ const isDroidForm = Schema.is(
 );
 const isDroidQuestion = Schema.is(
   Schema.Struct({
-    type: Schema.Literal("string"),
+    type: Schema.Literal('string'),
     title: TrimmedNonEmptyString,
     description: TrimmedNonEmptyString,
     oneOf: Schema.Array(
@@ -22,23 +23,23 @@ const isDroidQuestion = Schema.is(
     ),
   }),
 );
-const isDroidCompanion = Schema.is(Schema.Struct({ type: Schema.Literal("string") }));
+const isDroidCompanion = Schema.is(Schema.Struct({ type: Schema.Literal('string') }));
 
 // Droid pairs each choice with an optional *_other field. The client already
 // offers custom answers, so hide the companion and restore it in the response.
 export const extractDroidElicitationForm: NonNullable<
-  AcpAdapterV2Flavor["extractElicitationForm"]
+  AcpAdapterV2Flavor['extractElicitationForm']
 > = (request) => {
-  if (request.mode !== "form" || !isDroidForm(request.requestedSchema)) return undefined;
+  if (request.mode !== 'form' || !isDroidForm(request.requestedSchema)) return undefined;
   const { properties, required } = request.requestedSchema;
-  const questions: Array<OrchestrationV2UserInputQuestion> = [];
+  const questions: OrchestrationV2UserInputQuestion[] = [];
   for (const [id, field] of Object.entries(properties)) {
     if (!/^question_[1-9]\d*$/.test(id)) continue;
     if (!isDroidQuestion(field) || !isDroidCompanion(properties[`${id}_other`])) return undefined;
     const options = field.oneOf
-      .filter((option) => option.const !== "other")
+      .filter((option) => option.const !== 'other')
       .map((option) => ({ label: option.title, description: option.title, value: option.const }));
-    if (options.length === 0 || !field.oneOf.some((option) => option.const === "other")) {
+    if (options.length === 0 || !field.oneOf.some((option) => option.const === 'other')) {
       return undefined;
     }
     questions.push({ id, header: field.title, question: field.description, options });
@@ -59,12 +60,12 @@ export const extractDroidElicitationForm: NonNullable<
       const entries: Array<[string, string]> = [];
       for (const question of questions) {
         const answer = Object.hasOwn(answers, question.id) ? answers[question.id] : undefined;
-        if (!Predicate.isString(answer) || answer.trim().length === 0) return { action: "cancel" };
+        if (!Predicate.isString(answer) || answer.trim().length === 0) return { action: 'cancel' };
         if (question.options.some((option) => option.value === answer)) {
           entries.push([question.id, answer]);
         } else {
           // Intake appends server attachment references to the selected choice ID.
-          const attachmentStart = answer.indexOf("\n\n");
+          const attachmentStart = answer.indexOf('\n\n');
           const selectedOption = question.options.find(
             (option) =>
               option.value === answer.slice(0, attachmentStart) &&
@@ -75,10 +76,10 @@ export const extractDroidElicitationForm: NonNullable<
           const text = selectedOption
             ? `${selectedOption.label}${answer.slice(attachmentStart)}`
             : answer;
-          entries.push([question.id, "other"], [`${question.id}_other`, text]);
+          entries.push([question.id, 'other'], [`${question.id}_other`, text]);
         }
       }
-      return { action: "accept", content: Object.fromEntries(entries) };
+      return { action: 'accept', content: Object.fromEntries(entries) };
     },
   };
 };

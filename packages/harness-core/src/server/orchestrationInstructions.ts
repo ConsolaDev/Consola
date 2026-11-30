@@ -1,8 +1,8 @@
-import type { ProviderInteractionMode } from "@consola/conversation";
-import type { McpToolExposureMode } from "./mcpSession.ts";
+import type { ProviderInteractionMode } from '@consola/conversation';
+import type { McpToolExposureMode } from './mcpSession.ts';
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const consolaOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
+export const consolaOrchestrationSections = (nativeSubagents = true): readonly string[] => [
   `## Consola orchestration
 
 Ordinary coding tasks need no Consola tools.
@@ -31,7 +31,7 @@ Ordinary coding tasks need no Consola tools.
 
 export const CONSOLA_ORCHESTRATION_INSTRUCTIONS = `
 
-${consolaOrchestrationSections().join("\n\n")}
+${consolaOrchestrationSections().join('\n\n')}
 `;
 
 export const CONSOLA_BROWSER_TOOL_INSTRUCTIONS = `
@@ -41,7 +41,7 @@ export const CONSOLA_BROWSER_TOOL_INSTRUCTIONS = `
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 `;
 
-const CONSOLA_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
+const CONSOLA_DEVICE_TOOLS = ['device_list', 'device_open', 'device_screenshot', 'device_close'];
 
 const deviceToolInstructions = (loadTools: string) => `## Consola devices
 
@@ -53,15 +53,15 @@ When a task needs an iOS Simulator or Android Emulator, on this machine or on an
 Never do those with \`xcrun simctl\`, \`idb\`, \`adb\`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, the project's test runners, and what agent-device cannot do, such as \`simctl addmedia\` or \`simctl keychain add-root-cert\`. These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. If a device tool or the command it returned fails, quote its error and follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails, tell the user and stop, unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the \`hostId\` and device \`id\` and tell the child to use \`device_open\`; never write ssh or simctl steps for the device into its task.`;
 
 /** Device guidance for sessions holding the `device` capability, from top-level threads to delegated children. */
-export const CONSOLA_DEVICE_TOOL_INSTRUCTIONS = deviceToolInstructions("");
+export const CONSOLA_DEVICE_TOOL_INSTRUCTIONS = deviceToolInstructions('');
 
 /** Claude Code defers MCP tools behind ToolSearch, so Claude's copy says how to load them. */
 export const CONSOLA_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstructions(
-  ` Load them with ToolSearch \`select:${CONSOLA_DEVICE_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`.`,
+  ` Load them with ToolSearch \`select:${CONSOLA_DEVICE_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(',')}\`.`,
 );
 
 const CONSOLA_ACP_DEFERRED_PROXY_INSTRUCTIONS =
-  "Deferred Consola tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Consola tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+  'Deferred Consola tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Consola tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.';
 
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.
@@ -89,7 +89,7 @@ export function consolaAcpPromptWithInstructions(input: {
   readonly previousState?: ConsolaAcpInstructionState;
 }): string {
   // Native slash commands must remain at the start of the prompt.
-  if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  if (input.prompt.trimStart().startsWith('/')) return input.prompt;
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasConsolaMcp === input.state.hasConsolaMcp &&
@@ -99,7 +99,7 @@ export function consolaAcpPromptWithInstructions(input: {
     return input.prompt;
   }
   const instructions = [
-    input.state.interactionMode === "plan"
+    input.state.interactionMode === 'plan'
       ? CONSOLA_ACP_PLAN_MODE_INSTRUCTIONS
       : CONSOLA_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasConsolaMcp
@@ -107,14 +107,14 @@ export function consolaAcpPromptWithInstructions(input: {
           CONSOLA_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [CONSOLA_DEVICE_TOOL_INSTRUCTIONS] : []),
           CONSOLA_ORCHESTRATION_INSTRUCTIONS.trim(),
-          ...(input.state.toolExposure === "deferred-proxy"
+          ...(input.state.toolExposure === 'deferred-proxy'
             ? [CONSOLA_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
           CONSOLA_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
       : []),
   ];
-  return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
+  return `<t3_code_instructions>\n${instructions.join('\n\n')}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean) =>
@@ -148,7 +148,7 @@ export function consolaOrchestrationPrompt(input: {
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
     ? input.prompt
-    : prependConsolaOrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependConsolaOrchestrationInstructions(input.prompt, instructions.join('\n\n'));
 }
 
 export function consolaOrchestrationSystemPrompt(

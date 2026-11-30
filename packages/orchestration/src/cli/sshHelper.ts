@@ -1,26 +1,26 @@
 // @effect-diagnostics nodeBuiltinImport:off
 // @effect-diagnostics globalTimers:off
 // @effect-diagnostics globalDateInEffect:off
-import * as NodeFS from "node:fs";
-import * as NodeHttp from "node:http";
-import * as NodeNet from "node:net";
+import * as NodeFS from 'node:fs';
+import * as NodeHttp from 'node:http';
+import * as NodeNet from 'node:net';
 
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { Argument, Command } from "effect/cli";
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { Argument, Command } from 'effect/cli';
 
-import packageJson from "../../package.json" with { type: "json" };
-import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
-import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
+import packageJson from '../../package.json' with { type: 'json' };
+import { compareExactServiceVersions, isExactServiceVersion } from '../cloud/serviceProtocol.ts';
+import * as DesktopUpdateMarker from '../desktopUpdate/DesktopUpdateMarker.ts';
+import { serviceLauncherIsServing, stateDirOwned } from '../serviceLauncher.ts';
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {
     const server = NodeNet.createServer();
     server.unref();
-    server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => {
       server.close((error) => resolve(!error));
     });
   });
@@ -28,27 +28,27 @@ const canBind = (port: number) =>
 // macOS permits this bind over a wildcard listener, so also check loopback connectivity.
 const answersOnLoopback = (port: number) =>
   new Promise<boolean>((resolve) => {
-    const socket = NodeNet.connect({ port, host: "127.0.0.1" });
+    const socket = NodeNet.connect({ port, host: '127.0.0.1' });
     socket.setTimeout(1000);
-    socket.once("connect", () => {
+    socket.once('connect', () => {
       socket.destroy();
       resolve(true);
     });
-    socket.once("timeout", () => {
+    socket.once('timeout', () => {
       socket.destroy();
       resolve(true);
     });
-    socket.once("error", () => resolve(false));
+    socket.once('error', () => resolve(false));
   });
 
-const pickPort = Command.make("pick-port", {
-  portFile: Argument.String("port-file"),
-  defaultPort: Argument.Int("default-port"),
-  scanWindow: Argument.Int("scan-window"),
+const pickPort = Command.make('pick-port', {
+  portFile: Argument.String('port-file'),
+  defaultPort: Argument.Int('default-port'),
+  scanWindow: Argument.Int('scan-window'),
 }).pipe(
   Command.withHandler(({ portFile, defaultPort, scanWindow }) =>
     Effect.promise(async () => {
-      const raw = NodeFS.existsSync(portFile) ? NodeFS.readFileSync(portFile, "utf8").trim() : "";
+      const raw = NodeFS.existsSync(portFile) ? NodeFS.readFileSync(portFile, 'utf8').trim() : '';
       const preferred = Number.parseInt(raw, 10);
       const start = Number.isInteger(preferred) ? preferred : defaultPort;
       for (let port = start; port < start + scanWindow; port += 1) {
@@ -63,30 +63,30 @@ const pickPort = Command.make("pick-port", {
 );
 
 const probe = (port: number, probeTimeoutMs: number) =>
-  new Promise<"ready" | "refused" | "not-ready">((resolve) => {
+  new Promise<'ready' | 'refused' | 'not-ready'>((resolve) => {
     const request = NodeHttp.get(
-      { hostname: "127.0.0.1", port, path: "/", timeout: probeTimeoutMs },
+      { hostname: '127.0.0.1', port, path: '/', timeout: probeTimeoutMs },
       (response) => {
         response.resume();
-        response.once("end", () => {
+        response.once('end', () => {
           const status = response.statusCode ?? 0;
-          resolve(status >= 200 && status < 300 ? "ready" : "not-ready");
+          resolve(status >= 200 && status < 300 ? 'ready' : 'not-ready');
         });
       },
     );
-    request.once("timeout", () => {
+    request.once('timeout', () => {
       request.destroy();
-      resolve("not-ready");
+      resolve('not-ready');
     });
-    request.once("error", (error: NodeJS.ErrnoException) =>
-      resolve(error.code === "ECONNREFUSED" ? "refused" : "not-ready"),
+    request.once('error', (error: NodeJS.ErrnoException) =>
+      resolve(error.code === 'ECONNREFUSED' ? 'refused' : 'not-ready'),
     );
   });
 
-const waitReady = Command.make("wait-ready", {
-  port: Argument.Int("port"),
-  timeoutMs: Argument.Int("timeout-ms"),
-  probeTimeoutMs: Argument.Int("probe-timeout-ms"),
+const waitReady = Command.make('wait-ready', {
+  port: Argument.Int('port'),
+  timeoutMs: Argument.Int('timeout-ms'),
+  probeTimeoutMs: Argument.Int('probe-timeout-ms'),
 }).pipe(
   Command.withHandler(({ port, timeoutMs, probeTimeoutMs }) =>
     Effect.promise(async () => {
@@ -94,8 +94,8 @@ const waitReady = Command.make("wait-ready", {
       let refusedOnly = true;
       while (Date.now() < deadline) {
         const result = await probe(port, probeTimeoutMs);
-        if (result === "ready") return;
-        refusedOnly &&= result === "refused";
+        if (result === 'ready') return;
+        refusedOnly &&= result === 'refused';
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       // The launcher reads 2 as "nothing listens on this port".
@@ -105,14 +105,14 @@ const waitReady = Command.make("wait-ready", {
 );
 
 /** Prints `<pid> <port>` for a live default-home server, or exits 1. */
-const runtimePort = Command.make("runtime-port", {
-  runtimeFile: Argument.String("runtime-file"),
+const runtimePort = Command.make('runtime-port', {
+  runtimeFile: Argument.String('runtime-file'),
 }).pipe(
   Command.withHandler(({ runtimeFile }) =>
     Effect.sync(() => {
       try {
         // @effect-diagnostics-next-line globalJsonInEffect:off - mirrors the shell snippet's loose parse.
-        const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, "utf8")) as {
+        const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, 'utf8')) as {
           pid?: unknown;
           port?: unknown;
           origin?: unknown;
@@ -123,8 +123,8 @@ const runtimePort = Command.make("runtime-port", {
           process.exitCode = 1;
           return;
         }
-        const origin = new URL(String(runtime.origin ?? ""));
-        if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
+        const origin = new URL(String(runtime.origin ?? ''));
+        if (origin.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(origin.hostname)) {
           process.exitCode = 1;
           return;
         }
@@ -152,28 +152,28 @@ export const keepsRunningServer = (runtimeJson: string, pid: number, ownVersion:
   });
 
 /** Exits 0 when the managed server `pid` runs this version or a newer one, else 1. */
-const keepServer = Command.make("keep-server", {
-  runtimeFile: Argument.String("runtime-file"),
-  pid: Argument.Int("pid"),
+const keepServer = Command.make('keep-server', {
+  runtimeFile: Argument.String('runtime-file'),
+  pid: Argument.Int('pid'),
 }).pipe(
   Command.withHandler(({ runtimeFile, pid }) =>
     Effect.sync(() => {
       const runtimeJson = NodeFS.existsSync(runtimeFile)
-        ? NodeFS.readFileSync(runtimeFile, "utf8")
-        : "";
+        ? NodeFS.readFileSync(runtimeFile, 'utf8')
+        : '';
       if (!keepsRunningServer(runtimeJson, pid, packageJson.version)) process.exitCode = 1;
     }),
   ),
 );
 
-const updateRemaining = Command.make("update-remaining", {
-  markerFile: Argument.String("marker-file"),
+const updateRemaining = Command.make('update-remaining', {
+  markerFile: Argument.String('marker-file'),
 }).pipe(
   Command.withHandler(({ markerFile }) =>
     DesktopUpdateMarker.DesktopUpdateMarker.use((marker) => marker.remainingWait(markerFile)).pipe(
       Effect.flatMap((remaining) =>
         Effect.sync(() => {
-          process.stdout.write(Option.match(remaining, { onNone: () => "", onSome: String }));
+          process.stdout.write(Option.match(remaining, { onNone: () => '', onSome: String }));
         }),
       ),
     ),
@@ -182,8 +182,8 @@ const updateRemaining = Command.make("update-remaining", {
 );
 
 /** Exits 0 while a server holds this home or a boot service is about to start one. */
-const homeOwned = Command.make("home-owned", {
-  baseDir: Argument.String("base-dir"),
+const homeOwned = Command.make('home-owned', {
+  baseDir: Argument.String('base-dir'),
 }).pipe(
   Command.withHandler(({ baseDir }) =>
     Effect.promise(async () => {
@@ -194,7 +194,7 @@ const homeOwned = Command.make("home-owned", {
   ),
 );
 
-export const sshHelperCommand = Command.make("__ssh-helper").pipe(
+export const sshHelperCommand = Command.make('__ssh-helper').pipe(
   Command.unlisted,
   Command.withSubcommands([
     pickPort,

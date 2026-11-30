@@ -1,145 +1,148 @@
-import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Metric from "effect/Metric";
-import { dual } from "effect/Function";
+import * as Clock from 'effect/Clock';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import type * as Exit from 'effect/Exit';
+import * as Metric from 'effect/Metric';
+import { dual } from 'effect/Function';
 
-import { compactMetricAttributes, outcomeFromExit } from "./Attributes.ts";
+import { compactMetricAttributes, outcomeFromExit } from './Attributes.ts';
 
-export const rpcRequestsTotal = Metric.counter("consola_rpc_requests_total", {
-  description: "Total RPC requests handled by the websocket RPC server.",
+export const rpcRequestsTotal = Metric.counter('consola_rpc_requests_total', {
+  description: 'Total RPC requests handled by the websocket RPC server.',
   incremental: true,
 });
 
-export const rpcRequestDuration = Metric.timer("consola_rpc_request_duration", {
-  description: "RPC request handling duration.",
+export const rpcRequestDuration = Metric.timer('consola_rpc_request_duration', {
+  description: 'RPC request handling duration.',
 });
 
-export const orchestrationCommandsTotal = Metric.counter("consola_orchestration_commands_total", {
-  description: "Total orchestration commands dispatched, by outcome.",
+export const orchestrationCommandsTotal = Metric.counter('consola_orchestration_commands_total', {
+  description: 'Total orchestration commands dispatched, by outcome.',
   incremental: true,
 });
 
-export const orchestrationCommandDuration = Metric.timer("consola_orchestration_command_duration", {
-  description: "Orchestration command handling duration, excluding thread dispatch lock wait.",
+export const orchestrationCommandDuration = Metric.timer('consola_orchestration_command_duration', {
+  description: 'Orchestration command handling duration, excluding thread dispatch lock wait.',
 });
 
 export const orchestrationEffectClaimsTotal = Metric.counter(
-  "consola_orchestration_effect_claims_total",
+  'consola_orchestration_effect_claims_total',
   {
-    description: "Total completed orchestration effect outbox claim attempts by result.",
+    description: 'Total completed orchestration effect outbox claim attempts by result.',
     incremental: true,
   },
 );
 
-export const orchestrationEffectQueueWait = Metric.timer("consola_orchestration_effect_queue_wait", {
-  description:
-    "Time from an orchestration effect's temporal availability until claim, including same-thread blocking.",
-});
+export const orchestrationEffectQueueWait = Metric.timer(
+  'consola_orchestration_effect_queue_wait',
+  {
+    description:
+      "Time from an orchestration effect's temporal availability until claim, including same-thread blocking.",
+  },
+);
 
 // A failed batch (transport errors and 408/429/500/502/503/504 after 3 retries) is dropped with
 // every push for the next 60 s, logged only at Debug. Incremental exports it as a monotonic counter.
 export const otlpExportAttemptFailuresTotal = Metric.counter(
-  "consola_otlp_export_attempt_failures_total",
+  'consola_otlp_export_attempt_failures_total',
   {
     description:
-      "Failed OTLP export attempts by signal and reason. Retries count too, so a dropped batch counts up to four.",
+      'Failed OTLP export attempts by signal and reason. Retries count too, so a dropped batch counts up to four.',
     incremental: true,
   },
 );
 
-export const providerSessionsTotal = Metric.counter("consola_provider_sessions_total", {
-  description: "Total provider session lifecycle operations.",
+export const providerSessionsTotal = Metric.counter('consola_provider_sessions_total', {
+  description: 'Total provider session lifecycle operations.',
   incremental: true,
 });
 
-export const providerTurnsTotal = Metric.counter("consola_provider_turns_total", {
-  description: "Total provider turn lifecycle operations.",
+export const providerTurnsTotal = Metric.counter('consola_provider_turns_total', {
+  description: 'Total provider turn lifecycle operations.',
   incremental: true,
 });
 
-export const providerTurnDuration = Metric.timer("consola_provider_turn_duration", {
-  description: "Time for the provider adapter to start a turn, not how long the turn runs.",
+export const providerTurnDuration = Metric.timer('consola_provider_turn_duration', {
+  description: 'Time for the provider adapter to start a turn, not how long the turn runs.',
 });
 
 // OTLP carries the unit, and Prometheus names the series by it: a unitless gauge gains `_ratio`.
-export const serverResidentBytes = Metric.gauge("consola_server_resident_bytes", {
-  description: "Resident memory of the server process.",
-  attributes: { unit: "By" },
+export const serverResidentBytes = Metric.gauge('consola_server_resident_bytes', {
+  description: 'Resident memory of the server process.',
+  attributes: { unit: 'By' },
 });
 
-export const serverHeapUsedBytes = Metric.gauge("consola_server_heap_used_bytes", {
-  description: "JavaScript heap in use by the server process.",
-  attributes: { unit: "By" },
+export const serverHeapUsedBytes = Metric.gauge('consola_server_heap_used_bytes', {
+  description: 'JavaScript heap in use by the server process.',
+  attributes: { unit: 'By' },
 });
 
-export const serverCpuUtilization = Metric.gauge("consola_server_cpu_utilization", {
-  description: "CPU time the server used per second over the last sample; 1 is one full core.",
+export const serverCpuUtilization = Metric.gauge('consola_server_cpu_utilization', {
+  description: 'CPU time the server used per second over the last sample; 1 is one full core.',
 });
 
-export const serverEventLoopUtilization = Metric.gauge("consola_server_event_loop_utilization", {
+export const serverEventLoopUtilization = Metric.gauge('consola_server_event_loop_utilization', {
   description: "Share of the last sample the server's event loop spent busy.",
 });
 
-export const serverEventLoopDelayMax = Metric.gauge("consola_server_event_loop_delay_max", {
-  description: "Longest event loop delay over the last sample.",
-  attributes: { unit: "ms" },
+export const serverEventLoopDelayMax = Metric.gauge('consola_server_event_loop_delay_max', {
+  description: 'Longest event loop delay over the last sample.',
+  attributes: { unit: 'ms' },
 });
 
-export const runsTotal = Metric.counter("consola_runs_total", {
-  description: "Runs that finished, by outcome. A later rollback does not count again.",
+export const runsTotal = Metric.counter('consola_runs_total', {
+  description: 'Runs that finished, by outcome. A later rollback does not count again.',
   incremental: true,
 });
 
-export const runDuration = Metric.timer("consola_run_duration", {
-  description: "Wall time of a run, from when it started to its terminal status.",
+export const runDuration = Metric.timer('consola_run_duration', {
+  description: 'Wall time of a run, from when it started to its terminal status.',
 });
 
-export const runQueueWait = Metric.timer("consola_run_queue_wait", {
-  description: "Time a run waited between being requested and starting.",
+export const runQueueWait = Metric.timer('consola_run_queue_wait', {
+  description: 'Time a run waited between being requested and starting.',
 });
 
-export const gitCommandsTotal = Metric.counter("consola_git_commands_total", {
-  description: "Total git commands executed by the server runtime.",
+export const gitCommandsTotal = Metric.counter('consola_git_commands_total', {
+  description: 'Total git commands executed by the server runtime.',
   incremental: true,
 });
 
-export const gitCommandDuration = Metric.timer("consola_git_command_duration", {
-  description: "Git command execution duration.",
+export const gitCommandDuration = Metric.timer('consola_git_command_duration', {
+  description: 'Git command execution duration.',
 });
 
-export const terminalSessionsTotal = Metric.counter("consola_terminal_sessions_total", {
-  description: "Total terminal sessions started.",
+export const terminalSessionsTotal = Metric.counter('consola_terminal_sessions_total', {
+  description: 'Total terminal sessions started.',
   incremental: true,
 });
 
-export const webhookDeliveriesTotal = Metric.counter("consola_webhook_deliveries_total", {
-  description: "Webhook requests handled, by outcome and source.",
+export const webhookDeliveriesTotal = Metric.counter('consola_webhook_deliveries_total', {
+  description: 'Webhook requests handled, by outcome and source.',
   incremental: true,
 });
 
-export const webhookDeliveryDuration = Metric.timer("consola_webhook_delivery_duration", {
-  description: "Time to verify, log, and enqueue one webhook request.",
+export const webhookDeliveryDuration = Metric.timer('consola_webhook_delivery_duration', {
+  description: 'Time to verify, log, and enqueue one webhook request.',
 });
 
-export const webhookHeldDelay = Metric.timer("consola_webhook_held_delay", {
+export const webhookHeldDelay = Metric.timer('consola_webhook_held_delay', {
   description:
-    "Time between the relay receiving a webhook request and the environment handling it.",
+    'Time between the relay receiving a webhook request and the environment handling it.',
 });
 
-export const webhookRunsTotal = Metric.counter("consola_webhook_runs_total", {
-  description: "Runs started from webhook deliveries, by outcome.",
+export const webhookRunsTotal = Metric.counter('consola_webhook_runs_total', {
+  description: 'Runs started from webhook deliveries, by outcome.',
   incremental: true,
 });
 
-export const secretRequestsTotal = Metric.counter("consola_secret_requests_total", {
-  description: "Secrets agents asked users for, by how each request ended.",
+export const secretRequestsTotal = Metric.counter('consola_secret_requests_total', {
+  description: 'Secrets agents asked users for, by how each request ended.',
   incremental: true,
 });
 
-export const secretRefsConsumedTotal = Metric.counter("consola_secret_refs_consumed_total", {
-  description: "Secret refs tools tried to use, by result.",
+export const secretRefsConsumedTotal = Metric.counter('consola_secret_refs_consumed_total', {
+  description: 'Secret refs tools tried to use, by result.',
   incremental: true,
 });
 
@@ -173,7 +176,7 @@ const recordMetrics =
   ) {
     const duration = Duration.nanos((yield* Clock.monotonicTimeNanos) - startedAt);
     const baseAttributes =
-      typeof options.attributes === "function" ? options.attributes() : (options.attributes ?? {});
+      typeof options.attributes === 'function' ? options.attributes() : (options.attributes ?? {});
 
     if (options.timer) {
       yield* Metric.update(

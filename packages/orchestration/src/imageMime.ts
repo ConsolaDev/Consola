@@ -1,33 +1,33 @@
-import * as Option from "effect/Option";
-import * as Mime from "effect/http/Mime";
+import * as Option from 'effect/Option';
+import * as Mime from 'effect/http/Mime';
 
 const IMAGE_EXTENSION_BY_MIME_TYPE: Record<string, string> = {
-  "image/avif": ".avif",
-  "image/bmp": ".bmp",
-  "image/gif": ".gif",
-  "image/heic": ".heic",
-  "image/heif": ".heif",
-  "image/jpeg": ".jpg",
-  "image/jpg": ".jpg",
-  "image/png": ".png",
-  "image/svg+xml": ".svg",
-  "image/tiff": ".tiff",
-  "image/webp": ".webp",
+  'image/avif': '.avif',
+  'image/bmp': '.bmp',
+  'image/gif': '.gif',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/svg+xml': '.svg',
+  'image/tiff': '.tiff',
+  'image/webp': '.webp',
 };
 
 export const SAFE_IMAGE_FILE_EXTENSIONS = new Set([
-  ".avif",
-  ".bmp",
-  ".gif",
-  ".heic",
-  ".heif",
-  ".ico",
-  ".jpeg",
-  ".jpg",
-  ".png",
-  ".svg",
-  ".tiff",
-  ".webp",
+  '.avif',
+  '.bmp',
+  '.gif',
+  '.heic',
+  '.heif',
+  '.ico',
+  '.jpeg',
+  '.jpg',
+  '.png',
+  '.svg',
+  '.tiff',
+  '.webp',
 ]);
 
 function isBase64Char(code: number): boolean {
@@ -50,15 +50,15 @@ export function parseBase64DataUrl(
   dataUrl: string,
 ): { readonly mimeType: string; readonly base64: string } | null {
   const trimmed = dataUrl.trim();
-  if (trimmed.slice(0, 5).toLowerCase() !== "data:") return null;
+  if (trimmed.slice(0, 5).toLowerCase() !== 'data:') return null;
 
-  const commaIndex = trimmed.indexOf(",");
+  const commaIndex = trimmed.indexOf(',');
   if (commaIndex === -1) return null;
   const header = trimmed.slice(5, commaIndex);
   if (header.length === 0) return null;
 
-  const headerParts: Array<string> = [];
-  for (const part of header.split(";")) {
+  const headerParts: string[] = [];
+  for (const part of header.split(';')) {
     const partTrimmed = part.trim();
     if (partTrimmed.length > 0) {
       headerParts.push(partTrimmed);
@@ -68,7 +68,7 @@ export function parseBase64DataUrl(
     return null;
   }
   const trailingToken = headerParts.at(-1)?.toLowerCase();
-  if (trailingToken !== "base64") {
+  if (trailingToken !== 'base64') {
     return null;
   }
 
@@ -76,7 +76,7 @@ export function parseBase64DataUrl(
   if (!mimeType) return null;
 
   const payload = trimmed.slice(commaIndex + 1);
-  const runs: Array<string> = [];
+  const runs: string[] = [];
   let runStart = -1;
   for (let index = 0; index < payload.length; index += 1) {
     const code = payload.charCodeAt(index);
@@ -93,9 +93,9 @@ export function parseBase64DataUrl(
   if (runStart !== -1) {
     runs.push(payload.slice(runStart));
   }
-  const base64 = runs.length === 1 ? runs[0]! : runs.join("");
+  const base64 = runs.length === 1 ? runs[0]! : runs.join('');
   if (base64.length === 0 || base64.length % 4 !== 0) return null;
-  const firstPad = base64.indexOf("=");
+  const firstPad = base64.indexOf('=');
   if (firstPad !== -1) {
     // Node silently truncates at the first =; allow only one or two trailing padding characters.
     if (base64.length - firstPad > 2) return null;
@@ -121,12 +121,12 @@ export function inferImageExtension(input: { mimeType: string; fileName?: string
     return fromMimeExtension.value;
   }
 
-  const fileName = input.fileName?.trim() ?? "";
+  const fileName = input.fileName?.trim() ?? '';
   const extensionMatch = /\.([a-z0-9]{1,8})$/i.exec(fileName);
-  const fileNameExtension = extensionMatch ? `.${extensionMatch[1]!.toLowerCase()}` : "";
+  const fileNameExtension = extensionMatch ? `.${extensionMatch[1]!.toLowerCase()}` : '';
   if (SAFE_IMAGE_FILE_EXTENSIONS.has(fileNameExtension)) {
     return fileNameExtension;
   }
 
-  return ".bin";
+  return '.bin';
 }

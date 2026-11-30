@@ -1,15 +1,15 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 export class WorkspaceRootNotExistsError extends Schema.TaggedError<WorkspaceRootNotExistsError>()(
-  "WorkspaceRootNotExistsError",
+  'WorkspaceRootNotExistsError',
   {
     workspaceRoot: Schema.String,
     normalizedWorkspaceRoot: Schema.String,
@@ -21,7 +21,7 @@ export class WorkspaceRootNotExistsError extends Schema.TaggedError<WorkspaceRoo
 }
 
 export class WorkspaceRootCreateFailedError extends Schema.TaggedError<WorkspaceRootCreateFailedError>()(
-  "WorkspaceRootCreateFailedError",
+  'WorkspaceRootCreateFailedError',
   {
     workspaceRoot: Schema.String,
     normalizedWorkspaceRoot: Schema.String,
@@ -34,11 +34,11 @@ export class WorkspaceRootCreateFailedError extends Schema.TaggedError<Workspace
 }
 
 export class WorkspaceRootStatFailedError extends Schema.TaggedError<WorkspaceRootStatFailedError>()(
-  "WorkspaceRootStatFailedError",
+  'WorkspaceRootStatFailedError',
   {
     workspaceRoot: Schema.String,
     normalizedWorkspaceRoot: Schema.String,
-    phase: Schema.Literals(["validate-existing", "verify-created"]),
+    phase: Schema.Literals(['validate-existing', 'verify-created']),
     cause: Schema.Defect(),
   },
 ) {
@@ -48,7 +48,7 @@ export class WorkspaceRootStatFailedError extends Schema.TaggedError<WorkspaceRo
 }
 
 export class WorkspaceRootNotDirectoryError extends Schema.TaggedError<WorkspaceRootNotDirectoryError>()(
-  "WorkspaceRootNotDirectoryError",
+  'WorkspaceRootNotDirectoryError',
   {
     workspaceRoot: Schema.String,
     normalizedWorkspaceRoot: Schema.String,
@@ -60,7 +60,7 @@ export class WorkspaceRootNotDirectoryError extends Schema.TaggedError<Workspace
 }
 
 export class WorkspacePathOutsideRootError extends Schema.TaggedError<WorkspacePathOutsideRootError>()(
-  "WorkspacePathOutsideRootError",
+  'WorkspacePathOutsideRootError',
   {
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
@@ -101,21 +101,21 @@ export class WorkspacePaths extends Context.Service<
       WorkspacePathOutsideRootError
     >;
   }
->()("@consola/orchestration/workspace/WorkspacePaths") {}
+>()('@consola/orchestration/workspace/WorkspacePaths') {}
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const statWorkspaceRoot = Effect.fn("WorkspacePaths.statWorkspaceRoot")(function* (
+  const statWorkspaceRoot = Effect.fn('WorkspacePaths.statWorkspaceRoot')(function* (
     workspaceRoot: string,
     normalizedWorkspaceRoot: string,
-    phase: WorkspaceRootStatFailedError["phase"],
+    phase: WorkspaceRootStatFailedError['phase'],
   ) {
     return yield* fileSystem.stat(normalizedWorkspaceRoot).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
-          cause.reason._tag === "NotFound"
+          cause.reason._tag === 'NotFound'
             ? Effect.succeed(null)
             : Effect.fail(
                 new WorkspaceRootStatFailedError({
@@ -130,8 +130,8 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const normalizeWorkspaceRoot: WorkspacePaths["Service"]["normalizeWorkspaceRoot"] = Effect.fn(
-    "WorkspacePaths.normalizeWorkspaceRoot",
+  const normalizeWorkspaceRoot: WorkspacePaths['Service']['normalizeWorkspaceRoot'] = Effect.fn(
+    'WorkspacePaths.normalizeWorkspaceRoot',
   )(function* (workspaceRoot, options) {
     const normalizedWorkspaceRoot = path.resolve(
       expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory),
@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
     let workspaceStat = yield* statWorkspaceRoot(
       workspaceRoot,
       normalizedWorkspaceRoot,
-      "validate-existing",
+      'validate-existing',
     );
     if (!workspaceStat && options?.createIfMissing) {
       yield* fileSystem.makeDirectory(normalizedWorkspaceRoot, { recursive: true }).pipe(
@@ -155,7 +155,7 @@ const make = Effect.gen(function* () {
       workspaceStat = yield* statWorkspaceRoot(
         workspaceRoot,
         normalizedWorkspaceRoot,
-        "verify-created",
+        'verify-created',
       );
     }
     if (!workspaceStat) {
@@ -164,7 +164,7 @@ const make = Effect.gen(function* () {
         normalizedWorkspaceRoot,
       });
     }
-    if (workspaceStat.type !== "Directory") {
+    if (workspaceStat.type !== 'Directory') {
       return yield* new WorkspaceRootNotDirectoryError({
         workspaceRoot,
         normalizedWorkspaceRoot,
@@ -173,8 +173,8 @@ const make = Effect.gen(function* () {
     return normalizedWorkspaceRoot;
   });
 
-  const resolveRelativePathWithinRoot: WorkspacePaths["Service"]["resolveRelativePathWithinRoot"] =
-    Effect.fn("WorkspacePaths.resolveRelativePathWithinRoot")(function* (input) {
+  const resolveRelativePathWithinRoot: WorkspacePaths['Service']['resolveRelativePathWithinRoot'] =
+    Effect.fn('WorkspacePaths.resolveRelativePathWithinRoot')(function* (input) {
       if (path.isAbsolute(input.relativePath)) {
         return yield* new WorkspacePathOutsideRootError({
           workspaceRoot: input.workspaceRoot,
@@ -186,12 +186,12 @@ const make = Effect.gen(function* () {
       // Only the host separator becomes `/`: on POSIX `\` is a file name character.
       const relativeToRoot = path
         .relative(input.workspaceRoot, absolutePath)
-        .replaceAll(path.sep, "/");
+        .replaceAll(path.sep, '/');
       if (
         relativeToRoot.length === 0 ||
-        relativeToRoot === "." ||
-        relativeToRoot.startsWith("../") ||
-        relativeToRoot === ".." ||
+        relativeToRoot === '.' ||
+        relativeToRoot.startsWith('../') ||
+        relativeToRoot === '..' ||
         path.isAbsolute(relativeToRoot)
       ) {
         return yield* new WorkspacePathOutsideRootError({

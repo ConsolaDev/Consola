@@ -24,7 +24,7 @@
  *   document's. How long to wait for that answer is the frame's to decide: this module keeps no
  *   timer.
  */
-import { MCP_APP_DOCUMENT_MESSAGE } from "@consola/conversation/mcpApp";
+import { MCP_APP_DOCUMENT_MESSAGE } from '@consola/conversation/mcpApp';
 
 /** At most this many of a frame's messages wait for their document's confirmation. */
 const MAX_UNCONFIRMED_MESSAGES = 256;
@@ -38,7 +38,7 @@ export interface McpAppFrameWindow {
 export interface McpAppFrameMessage {
   readonly source: unknown;
   readonly data: unknown;
-  readonly ports: ReadonlyArray<McpAppDocumentPort>;
+  readonly ports: readonly McpAppDocumentPort[];
 }
 
 /** The document's private port, as the link uses it. */
@@ -66,15 +66,13 @@ interface DocumentLink {
 const documentLinks = new WeakMap<McpAppFrameWindow, DocumentLink>();
 
 const isDocumentMessage = (data: unknown): boolean =>
-  typeof data === "object" &&
-  data !== null &&
-  Reflect.get(data, "t3") === MCP_APP_DOCUMENT_MESSAGE;
+  typeof data === 'object' && data !== null && Reflect.get(data, 't3') === MCP_APP_DOCUMENT_MESSAGE;
 
 const probeOf = (data: unknown): unknown =>
-  typeof data === "object" && data !== null ? Reflect.get(data, "alive") : undefined;
+  typeof data === 'object' && data !== null ? Reflect.get(data, 'alive') : undefined;
 
 const isLeftNotice = (data: unknown): boolean =>
-  typeof data === "object" && data !== null && Reflect.get(data, "left") === true;
+  typeof data === 'object' && data !== null && Reflect.get(data, 'left') === true;
 
 export interface McpAppDocumentLink {
   /** Takes one message the page's window received; anything not from the frame is ignored. */
@@ -91,7 +89,7 @@ export interface McpAppDocumentLink {
    * Where the link stands: `waiting` for the frame's first message, `linked` to its document,
    * `missing` once that message was not the document's port, or `left` once the document said so.
    */
-  readonly status: () => "waiting" | "linked" | "missing" | "left";
+  readonly status: () => 'waiting' | 'linked' | 'missing' | 'left';
 }
 
 /**
@@ -148,7 +146,7 @@ export function attachMcpAppDocumentLink(
             return;
           }
           const id = probeOf(reply.data);
-          if (typeof id !== "number") return;
+          if (typeof id !== 'number') return;
           const answered = current.checks.get(id);
           if (answered !== undefined) {
             current.checks.delete(id);
@@ -175,12 +173,12 @@ export function attachMcpAppDocumentLink(
     },
     status: () =>
       current.left
-        ? "left"
+        ? 'left'
         : current.link === false
-          ? "missing"
+          ? 'missing'
           : current.link === null
-            ? "waiting"
-            : "linked",
+            ? 'waiting'
+            : 'linked',
     confirmDocument: (answered) => {
       if (current.link === false || current.left) return () => undefined;
       if (current.checks.size >= MAX_UNCONFIRMED_MESSAGES) return () => undefined;

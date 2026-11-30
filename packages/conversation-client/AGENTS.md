@@ -21,6 +21,12 @@ with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
+Desktop main follows each conversation open on the machine host over it too, headless, in Node,
+on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
+for main's CommonJS), for attention, snoozes, usage limits and names. It keeps only what those
+read of each thread (`followThread`'s `retain`), since it follows every open conversation for as
+long as Consola runs. The one command it sends is a conductor's prompt, queued behind whatever
+runs (`startThreadTurn`, `creationSource: 'mcp'`); it never answers a request or stops a turn.
 `@consola/cloud-session-e2e` drives a cloud session end to end through it as a
 page does (the built cloud app's pass and record routes, the session gateway, a
 runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
@@ -264,7 +270,12 @@ structs ignore the rest of t3's `ServerConfig`).
 stream item with t3's reducer, and marks the thread `live` at the host's
 completion marker; an unreadable chunk asks for a snapshot next. Once the
 supervisor's session is gone the thread is `reconnecting` (its projection
-kept) until the next session subscribes again. A host serves
+kept) until the next session subscribes again. `followThread(threadId, {
+retain })` keeps only what `retain` answers of each projection an item makes,
+and applies the next item to that: a follower that reads a few facts rather
+than drawing the thread (desktop main's) keeps a few entities, not every turn.
+The reducer upserts each entity whole, so a dropped one comes back with its
+next update. A host serves
 its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
@@ -432,7 +443,8 @@ fork drops or what a browser bundle may not hold:
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
   host's replay session, below), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
-  stored record's every state, on the test clock), `gateway.test.ts` (through
+  stored record's every state, on the test clock), `state/thread.test.ts`
+  (`followThread`'s `retain`), `gateway.test.ts` (through
   the session gateway, below), `connection/messagePort.test.ts`,
   `connection/host.test.ts`, `connection/pass.test.ts` and
   `connection/address.test.ts` (the driver's pass and address, on the test
@@ -632,7 +644,8 @@ host's. The typecheck reads the host's test modules, and through them
 `@consola/runner-protocol`'s build, which Turborepo builds first.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Biome, Oxlint and
-CodeQL skip it, as they skip the other forks, until 42.52 (CON-220) brings
-the forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
+rules t3's code has a backlog of warn in the forks alone, each with its
+Linear issue beside it (`oxlint.config.mts`, `FORKS`).

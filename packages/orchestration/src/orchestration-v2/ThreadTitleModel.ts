@@ -2,12 +2,12 @@ import type {
   ModelSelection,
   OrchestrationV2AppThread,
   ProviderDriverKind,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-} from "@consola/harness-core";
-import * as Context from "effect/Context";
+} from '@consola/harness-core';
+import * as Context from 'effect/Context';
 
 /** What title generation knows of a thread when it asks for the thread's own title model. */
 export interface ThreadTitleModelInput {
@@ -58,11 +58,11 @@ export const ON_THREAD_INSTANCE: ThreadTitleModelShape = {
           model:
             DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[driver] ??
             DEFAULT_MODEL_BY_PROVIDER[driver] ??
-            "default",
+            'default',
         },
 };
 
 export class ThreadTitleModel extends Context.Reference<ThreadTitleModelShape>(
-  "@consola/orchestration/orchestration-v2/ThreadTitleModel",
+  '@consola/orchestration/orchestration-v2/ThreadTitleModel',
   { defaultValue: () => NO_THREAD_TITLE_MODEL },
 ) {}

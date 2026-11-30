@@ -1,15 +1,15 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Effect's File.Info has no ctime, which the cache fingerprint needs.
-import * as NodeFSP from "node:fs/promises";
-import { pipe } from "effect/Function";
+import * as NodeFSP from 'node:fs/promises';
+import { pipe } from 'effect/Function';
 
-import type { UsageRecord } from "@consola/harness-core/server/usage";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import type { UsageRecord } from '@consola/harness-core/server/usage';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 type FieldValue = number | bigint | Uint8Array;
 type Fields = Map<number, FieldValue[]>;
@@ -22,33 +22,33 @@ function fields(bytes: Uint8Array): Fields {
     for (let shift = 0n; shift < 70n; shift += 7n) {
       const byte = bytes[offset++];
       if (byte === undefined || (shift === 63n && byte > 1)) {
-        throw new Error("Invalid Antigravity protobuf varint");
+        throw new Error('Invalid Antigravity protobuf varint');
       }
       value |= BigInt(byte & 127) << shift;
       if (byte < 128) {
         return value > BigInt(Number.MAX_SAFE_INTEGER) ? value : Number(value);
       }
     }
-    throw new Error("Invalid Antigravity protobuf varint");
+    throw new Error('Invalid Antigravity protobuf varint');
   };
   while (offset < bytes.length) {
     const tag = varint();
-    if (typeof tag !== "number") throw new Error("Invalid protobuf field");
+    if (typeof tag !== 'number') throw new Error('Invalid protobuf field');
     const number = Math.floor(tag / 8);
     const wire = tag % 8;
-    if (number === 0) throw new Error("Invalid protobuf field");
+    if (number === 0) throw new Error('Invalid protobuf field');
     let value: FieldValue;
     if (wire === 0) {
       value = varint();
     } else if (wire === 1 || wire === 5 || wire === 2) {
       const length = wire === 2 ? varint() : wire === 1 ? 8 : 4;
-      if (typeof length !== "number") throw new Error("Invalid protobuf field length");
-      if (length > bytes.length - offset) throw new Error("Truncated protobuf field");
+      if (typeof length !== 'number') throw new Error('Invalid protobuf field length');
+      if (length > bytes.length - offset) throw new Error('Truncated protobuf field');
       value = bytes.subarray(offset, offset + length);
       offset += length;
       if (wire !== 2) continue;
     } else {
-      throw new Error("Unsupported protobuf wire type");
+      throw new Error('Unsupported protobuf wire type');
     }
     const entries = result.get(number) ?? [];
     entries.push(value);
@@ -59,7 +59,7 @@ function fields(bytes: Uint8Array): Fields {
 
 const numberAt = (value: Fields, key: number) => {
   const entry = value.get(key)?.[0];
-  return typeof entry === "number" ? entry : 0;
+  return typeof entry === 'number' ? entry : 0;
 };
 const bytesAt = (value: Fields, key: number) => {
   const entry = value.get(key)?.[0];
@@ -71,7 +71,7 @@ const nested = (value: Fields, key: number) => {
 };
 const textAt = (value: Fields, key: number) => {
   const bytes = bytesAt(value, key);
-  return bytes === undefined ? "" : new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+  return bytes === undefined ? '' : new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
 };
 const timestamp = (value: Fields) => {
   const seconds = numberAt(value, 1);
@@ -81,81 +81,81 @@ const timestamp = (value: Fields) => {
 // Offline fallback for records without names. New names are learned from the scanned metadata.
 // Cross-checked against ccusage's Antigravity parser and mrexodia/agent-cost-dashboard.
 const MODEL_IDS: Record<number, string> = {
-  246: "gemini-2.5-pro",
-  312: "gemini-2.5-flash",
-  313: "gemini-2.5-flash-thinking",
-  329: "gemini-2.5-flash-thinking",
-  330: "gemini-2.5-flash-lite",
-  281: "claude-sonnet-4",
-  282: "claude-sonnet-4",
-  290: "claude-opus-4",
-  291: "claude-opus-4",
-  333: "claude-sonnet-4-5",
-  334: "claude-sonnet-4-5",
-  340: "claude-haiku-4-5",
-  341: "claude-haiku-4-5",
-  342: "gpt-oss-120b-medium",
-  1026: "claude-opus-4-6",
-  1035: "claude-sonnet-4-6",
-  1016: "gemini-3.1-pro",
-  1036: "gemini-3.1-pro",
-  1037: "gemini-3.1-pro",
-  1018: "gemini-3-flash-preview",
-  1084: "gemini-3-flash-preview",
-  1047: "gemini-3-flash-preview",
-  1020: "gemini-3.5-flash-medium",
-  1021: "gemini-3.1-flash-image",
-  1050: "gemini-3.1-flash-lite",
-  1071: "gemini-3.6-flash-high",
-  1072: "gemini-3.6-flash-medium",
-  1073: "gemini-3.6-flash-low",
-  1132: "gemini-3.5-flash-high",
-  1133: "gemini-3.5-flash-high",
-  1187: "gemini-3.5-flash-extra-low",
-  1196: "gemini-3.6-flash",
-  1266: "gemini-3.6-flash",
-  1298: "gemini-3.7-flash-high",
-  1299: "gemini-3.7-flash-medium",
-  1300: "gemini-3.7-flash-low",
-  1301: "gemini-3.7-flash-tiered",
-  1318: "gemini-3.8-flash-high",
-  1319: "gemini-3.8-flash-medium",
-  1320: "gemini-3.8-flash-low",
-  1322: "gemini-3.8-flash-tiered",
-  1402: "claude-opus-5-5",
-  1417: "gemini-4-argon",
-  1418: "gemini-4-argon",
-  1419: "gemini-4-argon",
-  1427: "gemini-4-carbon",
-  1437: "gemini-4-carbon",
-  1525: "gemini-4-hydrogen",
-  1526: "gemini-4-hydrogen",
-  1527: "gemini-4-hydrogen",
-  1532: "gemini-4-neon",
-  1533: "gemini-4-neon",
-  1537: "gemini-pro-orchestrator-neon",
-  1667: "gemini-pro-orchestrator",
-  1669: "gemini-4-hydrogen-orchestrator",
+  246: 'gemini-2.5-pro',
+  312: 'gemini-2.5-flash',
+  313: 'gemini-2.5-flash-thinking',
+  329: 'gemini-2.5-flash-thinking',
+  330: 'gemini-2.5-flash-lite',
+  281: 'claude-sonnet-4',
+  282: 'claude-sonnet-4',
+  290: 'claude-opus-4',
+  291: 'claude-opus-4',
+  333: 'claude-sonnet-4-5',
+  334: 'claude-sonnet-4-5',
+  340: 'claude-haiku-4-5',
+  341: 'claude-haiku-4-5',
+  342: 'gpt-oss-120b-medium',
+  1026: 'claude-opus-4-6',
+  1035: 'claude-sonnet-4-6',
+  1016: 'gemini-3.1-pro',
+  1036: 'gemini-3.1-pro',
+  1037: 'gemini-3.1-pro',
+  1018: 'gemini-3-flash-preview',
+  1084: 'gemini-3-flash-preview',
+  1047: 'gemini-3-flash-preview',
+  1020: 'gemini-3.5-flash-medium',
+  1021: 'gemini-3.1-flash-image',
+  1050: 'gemini-3.1-flash-lite',
+  1071: 'gemini-3.6-flash-high',
+  1072: 'gemini-3.6-flash-medium',
+  1073: 'gemini-3.6-flash-low',
+  1132: 'gemini-3.5-flash-high',
+  1133: 'gemini-3.5-flash-high',
+  1187: 'gemini-3.5-flash-extra-low',
+  1196: 'gemini-3.6-flash',
+  1266: 'gemini-3.6-flash',
+  1298: 'gemini-3.7-flash-high',
+  1299: 'gemini-3.7-flash-medium',
+  1300: 'gemini-3.7-flash-low',
+  1301: 'gemini-3.7-flash-tiered',
+  1318: 'gemini-3.8-flash-high',
+  1319: 'gemini-3.8-flash-medium',
+  1320: 'gemini-3.8-flash-low',
+  1322: 'gemini-3.8-flash-tiered',
+  1402: 'claude-opus-5-5',
+  1417: 'gemini-4-argon',
+  1418: 'gemini-4-argon',
+  1419: 'gemini-4-argon',
+  1427: 'gemini-4-carbon',
+  1437: 'gemini-4-carbon',
+  1525: 'gemini-4-hydrogen',
+  1526: 'gemini-4-hydrogen',
+  1527: 'gemini-4-hydrogen',
+  1532: 'gemini-4-neon',
+  1533: 'gemini-4-neon',
+  1537: 'gemini-pro-orchestrator-neon',
+  1667: 'gemini-pro-orchestrator',
+  1669: 'gemini-4-hydrogen-orchestrator',
 };
 
 // Effort and routing variants share the base model's price.
 export const antigravityRateModel = (model: string) => {
   const base = model.replace(
     /-(?:extra-low|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r)$/,
-    "",
+    '',
   );
   return /^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/.test(model)
-    ? "gemini-3.5-flash"
-    : model === "gemini-3.7-flash-safety-le"
-      ? "gemini-3.7-flash"
-      : model === "gemini-pro-orchestrator-neon"
-        ? "gemini-4-neon"
-        : model === "gemini-pro-orchestrator-g1-pro"
-          ? "gemini-4-argon"
-          : model === "gemini-pro-orchestrator"
-            ? "gemini-4-carbon"
-            : base === "gemini-3-flash"
-              ? "gemini-3-flash-preview"
+    ? 'gemini-3.5-flash'
+    : model === 'gemini-3.7-flash-safety-le'
+      ? 'gemini-3.7-flash'
+      : model === 'gemini-pro-orchestrator-neon'
+        ? 'gemini-4-neon'
+        : model === 'gemini-pro-orchestrator-g1-pro'
+          ? 'gemini-4-argon'
+          : model === 'gemini-pro-orchestrator'
+            ? 'gemini-4-carbon'
+            : base === 'gemini-3-flash'
+              ? 'gemini-3-flash-preview'
               : base;
 };
 
@@ -168,16 +168,16 @@ function modelName(name: string): string {
   if (name) {
     const normalized = name
       .toLowerCase()
-      .replace(/\s*\(([^)]*)\)\s*$/, "-$1")
-      .replace(/\s+/g, "-");
-    if (normalized.startsWith("claude-")) {
+      .replace(/\s*\(([^)]*)\)\s*$/, '-$1')
+      .replaceAll(/\s+/g, '-');
+    if (normalized.startsWith('claude-')) {
       return normalized
-        .replace(/^claude-(\d+(?:\.\d+)?)-(sonnet|opus|haiku)/, "claude-$2-$1")
-        .replaceAll(".", "-");
+        .replace(/^claude-(\d+(?:\.\d+)?)-(sonnet|opus|haiku)/, 'claude-$2-$1')
+        .replaceAll('.', '-');
     }
     return normalized;
   }
-  return "";
+  return '';
 }
 
 function isConcreteModel(model: string): boolean {
@@ -195,8 +195,9 @@ function rememberModel(models: Map<number, string | null>, id: number, model: st
     (previous === null ||
       model === null ||
       antigravityRateModel(previous) !== antigravityRateModel(model))
-  )
+  ) {
     models.set(id, null);
+  }
 }
 
 interface Metadata {
@@ -209,7 +210,7 @@ interface Metadata {
 function metadata(bytes: Uint8Array, step: boolean): Metadata {
   const root = fields(bytes);
   if (!step && bytesAt(root, 1) === undefined) {
-    throw new Error("Missing Antigravity generation metadata");
+    throw new Error('Missing Antigravity generation metadata');
   }
   const data = step ? root : nested(root, 1);
   const model = step ? nested(data, 24) : data;
@@ -218,14 +219,14 @@ function metadata(bytes: Uint8Array, step: boolean): Metadata {
   const primaryUsage = usage === undefined ? undefined : fields(usage.slice());
   const usages = primaryUsage === undefined ? [] : [primaryUsage];
   for (const retry of data.get(step ? 28 : 17) ?? []) {
-    if (!(retry instanceof Uint8Array)) throw new Error("Invalid retry metadata");
+    if (!(retry instanceof Uint8Array)) throw new Error('Invalid retry metadata');
     const retryUsage = bytesAt(fields(retry), 2);
     if (retryUsage !== undefined) usages.push(fields(retryUsage.slice()));
   }
   const names = [textAt(model, step ? 12 : 19), textAt(model, step ? 8 : 21)].map(modelName);
   return {
     model:
-      names.find(isConcreteModel) ?? names.find((name) => name && !/^model[_-]/.test(name)) ?? "",
+      names.find(isConcreteModel) ?? names.find((name) => name && !/^model[_-]/.test(name)) ?? '',
     modelId:
       numberAt(model, step ? 1 : 3) || (primaryUsage === undefined ? 0 : numberAt(primaryUsage, 1)),
     timestampMs: step
@@ -236,7 +237,7 @@ function metadata(bytes: Uint8Array, step: boolean): Metadata {
 }
 
 function blob(value: unknown): Uint8Array {
-  if (!(value instanceof Uint8Array)) throw new Error("Invalid Antigravity metadata blob");
+  if (!(value instanceof Uint8Array)) throw new Error('Invalid Antigravity metadata blob');
   return value;
 }
 
@@ -249,7 +250,7 @@ interface UsageCandidate {
 }
 
 class AntigravityDatabaseDecodeError extends Schema.TaggedError<AntigravityDatabaseDecodeError>()(
-  "AntigravityDatabaseDecodeError",
+  'AntigravityDatabaseDecodeError',
   { path: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
@@ -261,7 +262,7 @@ class AntigravityDatabaseDecodeError extends Schema.TaggedError<AntigravityDatab
 const GENERATION_PAGE_ROWS = 1;
 const STEP_PAGE_ROWS = 64;
 
-const readDatabase = Effect.fn("readDatabase")(function* (
+const readDatabase = Effect.fn('readDatabase')(function* (
   path: string,
   sessionId: string,
   fallbackTimestamp: number,
@@ -272,7 +273,7 @@ const readDatabase = Effect.fn("readDatabase")(function* (
       try: evaluate,
       catch: (cause) => new AntigravityDatabaseDecodeError({ path, cause }),
     });
-  yield* sql.unsafe("PRAGMA busy_timeout = 100");
+  yield* sql.unsafe('PRAGMA busy_timeout = 100');
   return yield* Effect.gen(function* () {
     const tables = new Set(
       (yield* sql.unsafe<{ readonly name: unknown }>(
@@ -280,7 +281,7 @@ const readDatabase = Effect.fn("readDatabase")(function* (
       )).map((row) => row.name),
     );
     // Not a conversation store, e.g. agy's conversation_summaries.db index.
-    if (!tables.has("gen_metadata") && !tables.has("steps")) return null;
+    if (!tables.has('gen_metadata') && !tables.has('steps')) return null;
     // Seek by rowid regardless of indexes; idx normally aliases rowid, but sort for layouts where it does not.
     const readMetadata = Effect.fnUntraced(function* (
       query: string,
@@ -301,37 +302,37 @@ const readDatabase = Effect.fn("readDatabase")(function* (
           // Filter outside SQL to bound scans to one page, including rows without metadata.
           if (step && row.data === null) continue;
           const idx = row.idx;
-          if (typeof idx !== "number") {
+          if (typeof idx !== 'number') {
             return yield* new AntigravityDatabaseDecodeError({ path });
           }
           entries.push({ idx, entry: yield* decode(() => metadata(blob(row.data), step)) });
         }
         if (rows.length < pageRows) break;
-        after = rows[rows.length - 1]!.row_id;
+        after = rows.at(-1)!.row_id;
         yield* Effect.yieldNow;
       }
       return entries.sort((a, b) => a.idx - b.idx);
     });
-    const generations = tables.has("gen_metadata")
+    const generations = tables.has('gen_metadata')
       ? yield* readMetadata(
-          "SELECT rowid AS row_id, idx, data FROM gen_metadata WHERE rowid > ? ORDER BY rowid LIMIT ?",
+          'SELECT rowid AS row_id, idx, data FROM gen_metadata WHERE rowid > ? ORDER BY rowid LIMIT ?',
           GENERATION_PAGE_ROWS,
           false,
         )
       : [];
     let trajectoryTimestamp: number | null = null;
-    if (tables.has("trajectory_metadata_blob")) {
+    if (tables.has('trajectory_metadata_blob')) {
       for (const row of yield* sql.unsafe<{ readonly data: unknown }>(
-        "SELECT data FROM trajectory_metadata_blob",
+        'SELECT data FROM trajectory_metadata_blob',
       )) {
         trajectoryTimestamp ??= yield* decode(() =>
           pipe(blob(row.data), fields, (message) => nested(message, 2), timestamp),
         );
       }
     }
-    const steps = tables.has("steps")
+    const steps = tables.has('steps')
       ? yield* readMetadata(
-          "SELECT rowid AS row_id, idx, metadata AS data FROM steps WHERE rowid > ? ORDER BY rowid LIMIT ?",
+          'SELECT rowid AS row_id, idx, metadata AS data FROM steps WHERE rowid > ? ORDER BY rowid LIMIT ?',
           STEP_PAGE_ROWS,
           true,
         )
@@ -339,8 +340,9 @@ const readDatabase = Effect.fn("readDatabase")(function* (
     return yield* decode(() => {
       const models = new Map<number, string | null>();
       for (const { entry } of [...generations, ...steps]) {
-        if (entry.modelId > 0 && isConcreteModel(entry.model))
+        if (entry.modelId > 0 && isConcreteModel(entry.model)) {
           rememberModel(models, entry.modelId, entry.model);
+        }
       }
       return {
         candidates: usageCandidates(
@@ -366,13 +368,13 @@ function usageCandidates(
   const records: UsageCandidate[] = [];
   const generationModels = new Map(generations.map(({ idx, entry }) => [idx, entry]));
   for (const [source, entries] of [
-    ["step", steps],
-    ["generation", generations],
+    ['step', steps],
+    ['generation', generations],
   ] as const) {
     for (const [index, { idx, entry }] of entries.entries()) {
       for (const [usageIndex, usage] of entry.usages.entries()) {
         const modelId = numberAt(usage, 1) || entry.modelId;
-        const generation = source === "step" ? generationModels.get(idx) : undefined;
+        const generation = source === 'step' ? generationModels.get(idx) : undefined;
         // A retry can use a different model than its enclosing generation or step.
         const matches = (metadata: Metadata) => modelId === 0 || metadata.modelId === modelId;
         const model =
@@ -380,7 +382,7 @@ function usageCandidates(
             ? entry.model
             : generation && matches(generation)
               ? generation.model
-              : "";
+              : '';
         const outputTokens = Math.max(numberAt(usage, 3), numberAt(usage, 9) + numberAt(usage, 10));
         const totals = {
           uncachedInputTokens: numberAt(usage, 2),
@@ -395,20 +397,21 @@ function usageCandidates(
             totals.cacheCreationTokens +
             outputTokens ===
           0
-        )
+        ) {
           continue;
+        }
         const keys = ([11, 12, 7] as const).flatMap((key) => {
           const id = textAt(usage, key);
           return id ? [`antigravity:${key}:${id}`] : [];
         });
         const record: UsageRecord = {
-          provider: "antigravity",
+          provider: 'antigravity',
           sessionId,
           timestampMs: entry.timestampMs ?? trajectoryTimestamp ?? fallbackTimestamp,
           model,
           totals,
           reportedCostUsd: null,
-          speed: "standard",
+          speed: 'standard',
           dedupeKey: keys[0] ?? `antigravity:${sessionId}:${source}:${index}:${usageIndex}`,
         };
         records.push({
@@ -432,7 +435,7 @@ interface CachedDatabase {
 /** Fingerprint canonical DB/WAL paths by size, mtime and ctime; WAL holds new rows, and ctime catches restored mtimes. */
 export const makeAntigravityUsageCache = () => new Map<string, CachedDatabase>();
 
-export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* (
+export const readAntigravityUsage = Effect.fn('readAntigravityUsage')(function* (
   conversationsDirectories: string | readonly string[],
   sinceMs: number,
   cache?: Map<string, CachedDatabase>,
@@ -440,13 +443,13 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
   const fileSystem = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const roots =
-    typeof conversationsDirectories === "string"
+    typeof conversationsDirectories === 'string'
       ? [conversationsDirectories]
       : conversationsDirectories;
   const files: Array<{ root: string; path: string; records: UsageRecord[] }> = [];
   const errors: string[] = [];
   const models = new Map<number, string | null>();
-  const pending: Array<{ data: NonNullable<CachedDatabase["data"]>; fileIndex: number }> = [];
+  const pending: Array<{ data: NonNullable<CachedDatabase['data']>; fileIndex: number }> = [];
   const identities = new Map<string, number>();
   const groups: Array<
     UsageCandidate & { parent: number; size: number; owner: number; fileIndex: number }
@@ -513,7 +516,7 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
     }
   };
   const visited = new Set<string>();
-  const readFile = Effect.fn("readAntigravityUsage.readFile")(function* (path: string) {
+  const readFile = Effect.fn('readAntigravityUsage.readFile')(function* (path: string) {
     const canonical = yield* fileSystem.realPath(path);
     if (visited.has(canonical)) return null;
     visited.add(canonical);
@@ -526,23 +529,23 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
       );
     const { stat, part } = yield* fingerprintOf(path);
     const wal = yield* fingerprintOf(`${path}-wal`).pipe(Effect.option);
-    const fingerprint = `${part}/${wal._tag === "Some" ? wal.value.part : "-"}`;
+    const fingerprint = `${part}/${wal._tag === 'Some' ? wal.value.part : '-'}`;
     const cached = cache?.get(canonical);
     if (cached?.fingerprint === fingerprint) return cached.data;
-    const data = yield* readDatabase(path, pathService.basename(path, ".db"), stat.mtimeMs).pipe(
+    const data = yield* readDatabase(path, pathService.basename(path, '.db'), stat.mtimeMs).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: path, readonly: true })),
     );
     cache?.set(canonical, { fingerprint, data });
     return data;
   });
-  const walk = Effect.fn("antigravityUsageReader.walk")(function* (
+  const walk = Effect.fn('antigravityUsageReader.walk')(function* (
     directory: string,
     root: string,
   ): Effect.fn.Return<void> {
     const names = yield* fileSystem.readDirectory(directory).pipe(
       Effect.catchTags({
         PlatformError: (cause) => {
-          if (cause.reason._tag !== "NotFound") errors.push(directory);
+          if (cause.reason._tag !== 'NotFound') errors.push(directory);
           return Effect.succeed(null);
         },
       }),
@@ -554,14 +557,14 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
       // Like a directory listing's entry types: symlinks are neither files nor directories.
       const isLink = Exit.isSuccess(yield* Effect.exit(fileSystem.readLink(path)));
       const type = isLink
-        ? "SymbolicLink"
+        ? 'SymbolicLink'
         : yield* fileSystem.stat(path).pipe(
             Effect.map((info) => info.type),
             Effect.orElseSucceed(() => null),
           );
-      if (type === "Directory") {
+      if (type === 'Directory') {
         yield* walk(path, root);
-      } else if ((type === "File" || type === null) && name.endsWith(".db")) {
+      } else if ((type === 'File' || type === null) && name.endsWith('.db')) {
         const data = yield* readFile(path).pipe(
           Effect.catch(() => {
             errors.push(path);
@@ -587,11 +590,11 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
       const learned = models.get(candidate.modelId);
       const fallback = learned === null ? undefined : MODEL_IDS[candidate.modelId];
       const model =
-        (candidate.modelQuality === 4 ? candidate.record.model : "") ||
+        (candidate.modelQuality === 4 ? candidate.record.model : '') ||
         learned ||
         fallback ||
         candidate.record.model ||
-        (candidate.modelId > 0 ? `antigravity-model-${candidate.modelId}` : "antigravity-unknown");
+        (candidate.modelId > 0 ? `antigravity-model-${candidate.modelId}` : 'antigravity-unknown');
       append(
         {
           ...candidate,

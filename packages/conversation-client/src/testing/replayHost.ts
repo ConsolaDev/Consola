@@ -11,14 +11,7 @@
  * this machine's home and no config folder, so no CLI of the developer's can run.
  */
 import { spawn } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -152,7 +145,8 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (
   const { port, pass } = yield* Effect.promise(() => started).pipe(
     Effect.timeoutOrElse({
       duration: START_TIMEOUT_MS,
-      orElse: () => Effect.die(new Error(`The host did not start in time.\n${stderr.slice(-4000)}`)),
+      orElse: () =>
+        Effect.die(new Error(`The host did not start in time.\n${stderr.slice(-4000)}`)),
     }),
   );
   const host: ReplayHost = {

@@ -1,25 +1,21 @@
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
 import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   ServerAuthSessionMethod,
-} from "@t3tools/contracts";
-import { AuthSessionId } from "@consola/conversation";
+} from '@t3tools/contracts';
+import { AuthSessionId } from '@consola/conversation';
 
-import {
-  type AuthSessionRepositoryError,
-  PersistenceDecodeError,
-  type PersistenceErrorCorrelation,
-  PersistenceSqlError,
-} from "./Errors.ts";
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { AuthSessionRepositoryError, PersistenceErrorCorrelation } from './Errors.ts';
 
 export const AuthSessionClientMetadataRecord = Schema.Struct({
   label: Schema.NullOr(Schema.String),
@@ -116,7 +112,7 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
     readonly createReplacingActive: (
       input: CreateReplacingActiveAuthSessionInput,
-    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<readonly AuthSessionId[], AuthSessionRepositoryError>;
     readonly createIfAbsent: (
       input: CreateAuthSessionInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
@@ -125,7 +121,7 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<AuthSessionRecord>, AuthSessionRepositoryError>;
     readonly listActive: (
       input: ListActiveAuthSessionsInput,
-    ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<readonly AuthSessionRecord[], AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
@@ -135,7 +131,7 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
     readonly revokeAllExcept: (
       input: RevokeOtherAuthSessionsInput,
-    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<readonly AuthSessionId[], AuthSessionRepositoryError>;
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
@@ -144,9 +140,9 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<string>, AuthSessionRepositoryError>;
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
-    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<readonly AuthSessionId[], AuthSessionRepositoryError>;
   }
->()("@consola/orchestration/persistence/AuthSessions/AuthSessionRepository") {}
+>()('@consola/orchestration/persistence/AuthSessions/AuthSessionRepository') {}
 
 const AuthSessionDbRow = Schema.Struct({
   sessionId: AuthSessionId,
@@ -156,7 +152,7 @@ const AuthSessionDbRow = Schema.Struct({
   clientLabel: Schema.NullOr(Schema.String),
   clientIpAddress: Schema.NullOr(Schema.String),
   clientUserAgent: Schema.NullOr(Schema.String),
-  clientDeviceType: Schema.Literals(["desktop", "mobile", "tablet", "bot", "unknown"]),
+  clientDeviceType: Schema.Literals(['desktop', 'mobile', 'tablet', 'bot', 'unknown']),
   clientOs: Schema.NullOr(Schema.String),
   clientBrowser: Schema.NullOr(Schema.String),
   issuedAt: Schema.DateTimeUtcFromString,
@@ -333,7 +329,7 @@ export const make = Effect.gen(function* () {
           revoked_at AS "revokedAt"
         FROM auth_sessions
         WHERE revoked_at IS NULL
-          AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+          AND (expires_at > ${now} OR ${sql.in('session_id', connectedSessionIds)})
         ORDER BY issued_at DESC, session_id DESC
       `,
   });
@@ -415,18 +411,18 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const create: AuthSessionRepository["Service"]["create"] = (input) =>
+  const create: AuthSessionRepository['Service']['create'] = (input) =>
     createSessionRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.create:query",
-          "AuthSessionRepository.create:encodeRequest",
+          'AuthSessionRepository.create:query',
+          'AuthSessionRepository.create:encodeRequest',
           { sessionId: input.sessionId },
         ),
       ),
     );
 
-  const createReplacingActive: AuthSessionRepository["Service"]["createReplacingActive"] = (
+  const createReplacingActive: AuthSessionRepository['Service']['createReplacingActive'] = (
     input,
   ) =>
     sql
@@ -442,31 +438,31 @@ export const make = Effect.gen(function* () {
       .pipe(
         Effect.mapError(
           toPersistenceSqlOrDecodeError(
-            "AuthSessionRepository.createReplacingActive:query",
-            "AuthSessionRepository.createReplacingActive:encodeRequest",
+            'AuthSessionRepository.createReplacingActive:query',
+            'AuthSessionRepository.createReplacingActive:encodeRequest',
             { sessionId: input.session.sessionId },
           ),
         ),
       );
 
-  const createIfAbsent: AuthSessionRepository["Service"]["createIfAbsent"] = (input) =>
+  const createIfAbsent: AuthSessionRepository['Service']['createIfAbsent'] = (input) =>
     createSessionRowIfAbsent(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.createIfAbsent:query",
-          "AuthSessionRepository.createIfAbsent:encodeRequest",
+          'AuthSessionRepository.createIfAbsent:query',
+          'AuthSessionRepository.createIfAbsent:encodeRequest',
           { sessionId: input.sessionId },
         ),
       ),
     );
 
-  const getById: AuthSessionRepository["Service"]["getById"] = (input) =>
+  const getById: AuthSessionRepository['Service']['getById'] = (input) =>
     getSessionRowById(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.getById:query",
-          "AuthSessionRepository.getById:decodeRow",
+          'AuthSessionRepository.getById:query',
+          'AuthSessionRepository.getById:decodeRow',
           { sessionId: input.sessionId },
         ),
       ),
@@ -477,7 +473,7 @@ export const make = Effect.gen(function* () {
             decodeAuthSessionDbRow(row).pipe(
               Effect.mapError((cause) =>
                 PersistenceDecodeError.fromSchemaError(
-                  "AuthSessionRepository.getById:decodeRow",
+                  'AuthSessionRepository.getById:decodeRow',
                   cause,
                   { sessionId: input.sessionId },
                 ),
@@ -488,13 +484,13 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const listActive: AuthSessionRepository["Service"]["listActive"] = (input) =>
+  const listActive: AuthSessionRepository['Service']['listActive'] = (input) =>
     listActiveSessionRows(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.listActive:query",
-          "AuthSessionRepository.listActive:decodeRows",
+          'AuthSessionRepository.listActive:query',
+          'AuthSessionRepository.listActive:decodeRows',
         ),
       ),
       Effect.flatMap((rows) =>
@@ -502,7 +498,7 @@ export const make = Effect.gen(function* () {
           decodeAuthSessionDbRow(row).pipe(
             Effect.mapError((cause) =>
               PersistenceDecodeError.fromSchemaError(
-                "AuthSessionRepository.listActive:decodeRows",
+                'AuthSessionRepository.listActive:decodeRows',
                 cause,
                 { sessionId: row.sessionId },
               ),
@@ -513,74 +509,74 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const revoke: AuthSessionRepository["Service"]["revoke"] = (input) =>
+  const revoke: AuthSessionRepository['Service']['revoke'] = (input) =>
     revokeSessionRows(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.revoke:query",
-          "AuthSessionRepository.revoke:decodeRows",
+          'AuthSessionRepository.revoke:query',
+          'AuthSessionRepository.revoke:decodeRows',
           { sessionId: input.sessionId },
         ),
       ),
       Effect.map((rows) => rows.length > 0),
     );
 
-  const extend: AuthSessionRepository["Service"]["extend"] = (input) =>
+  const extend: AuthSessionRepository['Service']['extend'] = (input) =>
     extendSessionRows(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.extend:query",
-          "AuthSessionRepository.extend:decodeRows",
+          'AuthSessionRepository.extend:query',
+          'AuthSessionRepository.extend:decodeRows',
           { sessionId: input.sessionId },
         ),
       ),
       Effect.map((rows) => rows.length > 0),
     );
 
-  const revokeAllExcept: AuthSessionRepository["Service"]["revokeAllExcept"] = (input) =>
+  const revokeAllExcept: AuthSessionRepository['Service']['revokeAllExcept'] = (input) =>
     revokeOtherSessionRows(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.revokeAllExcept:query",
-          "AuthSessionRepository.revokeAllExcept:decodeRows",
+          'AuthSessionRepository.revokeAllExcept:query',
+          'AuthSessionRepository.revokeAllExcept:decodeRows',
           { currentSessionId: input.currentSessionId },
         ),
       ),
       Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
-  const setLastConnectedAt: AuthSessionRepository["Service"]["setLastConnectedAt"] = (input) =>
+  const setLastConnectedAt: AuthSessionRepository['Service']['setLastConnectedAt'] = (input) =>
     setLastConnectedAtRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.setLastConnectedAt:query",
-          "AuthSessionRepository.setLastConnectedAt:encodeRequest",
+          'AuthSessionRepository.setLastConnectedAt:query',
+          'AuthSessionRepository.setLastConnectedAt:encodeRequest',
           { sessionId: input.sessionId },
         ),
       ),
     );
 
-  const getProofKeyThumbprint: AuthSessionRepository["Service"]["getProofKeyThumbprint"] = (
+  const getProofKeyThumbprint: AuthSessionRepository['Service']['getProofKeyThumbprint'] = (
     input,
   ) =>
     proofKeyThumbprintRows(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.getProofKeyThumbprint:query",
-          "AuthSessionRepository.getProofKeyThumbprint:decodeRows",
+          'AuthSessionRepository.getProofKeyThumbprint:query',
+          'AuthSessionRepository.getProofKeyThumbprint:decodeRows',
           { sessionId: input.sessionId },
         ),
       ),
       Effect.map((rows) => Option.fromNullishOr(rows[0]?.proofKeyThumbprint)),
     );
 
-  const revokeByProofKey: AuthSessionRepository["Service"]["revokeByProofKey"] = (input) =>
+  const revokeByProofKey: AuthSessionRepository['Service']['revokeByProofKey'] = (input) =>
     revokeByProofKeyRows(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.revokeByProofKey:query",
-          "AuthSessionRepository.revokeByProofKey:decodeRows",
+          'AuthSessionRepository.revokeByProofKey:query',
+          'AuthSessionRepository.revokeByProofKey:decodeRows',
         ),
       ),
       Effect.map((rows) => rows.map((row) => row.sessionId)),
@@ -598,7 +594,7 @@ export const make = Effect.gen(function* () {
     setLastConnectedAt,
     getProofKeyThumbprint,
     revokeByProofKey,
-  } satisfies AuthSessionRepository["Service"];
+  } satisfies AuthSessionRepository['Service'];
 });
 
 export const layer = Layer.effect(AuthSessionRepository, make);

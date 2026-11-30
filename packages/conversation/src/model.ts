@@ -1,7 +1,7 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { TrimmedNonEmptyString } from './baseSchemas.ts';
 
 export const ProviderOptionSelectionValue = Schema.Union([TrimmedNonEmptyString, Schema.Boolean]);
 export type ProviderOptionSelectionValue = typeof ProviderOptionSelectionValue.Type;
@@ -32,15 +32,15 @@ export type ProviderOptionSelections = typeof ProviderOptionSelections.Type;
 
 function coerceLegacyOptionsObjectToArray(
   record: Record<string, unknown>,
-): ReadonlyArray<ProviderOptionSelection> {
-  const entries: Array<ProviderOptionSelection> = [];
+): readonly ProviderOptionSelection[] {
+  const entries: ProviderOptionSelection[] = [];
   for (const [rawKey, rawValue] of Object.entries(record)) {
-    const id = typeof rawKey === "string" ? rawKey.trim() : "";
+    const id = typeof rawKey === 'string' ? rawKey.trim() : '';
     if (id.length === 0) continue;
-    if (typeof rawValue === "string") {
+    if (typeof rawValue === 'string') {
       const trimmed = rawValue.trim();
       if (trimmed.length > 0) entries.push({ id, value: trimmed });
-    } else if (typeof rawValue === "boolean") {
+    } else if (typeof rawValue === 'boolean') {
       entries.push({ id, value: rawValue });
     }
   }
@@ -48,7 +48,7 @@ function coerceLegacyOptionsObjectToArray(
 }
 
 function canonicalSelectionsToLegacyObject(
-  selections: ReadonlyArray<ProviderOptionSelection>,
+  selections: readonly ProviderOptionSelection[],
 ): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {};
   for (const { id, value } of selections) {

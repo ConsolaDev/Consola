@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
@@ -10,7 +10,7 @@ import {
   OPENCODE2_RESTART_PROMPT,
   OPENCODE2_RESTART_RECALL_PROMPT,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertOpenCode2ResumeAfterRestartOutput(
   result: OrchestratorV2ScenarioResult,
@@ -20,7 +20,7 @@ export function assertOpenCode2ResumeAfterRestartOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["interrupted", "completed"],
+    runStatuses: ['interrupted', 'completed'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -31,16 +31,16 @@ export function assertOpenCode2ResumeAfterRestartOutput(
   ]);
   const [first, second] = projection.runs;
   const shell = projection.turnItems.find(
-    (item) => item.type === "command_execution" && item.runId === first?.id,
+    (item) => item.type === 'command_execution' && item.runId === first?.id,
   );
-  assert.deepInclude(shell, { status: "failed", input: "sleep 25 && echo RESUMED" });
+  assert.deepInclude(shell, { status: 'failed', input: 'sleep 25 && echo RESUMED' });
   assert.deepEqual(
     projection.providerTurns.map((turn) => turn.status),
-    ["interrupted", "completed"],
+    ['interrupted', 'completed'],
   );
   const reply = projection.turnItems.find(
-    (item) => item.type === "assistant_message" && item.runId === second?.id,
+    (item) => item.type === 'assistant_message' && item.runId === second?.id,
   );
-  assert.include(reply?.type === "assistant_message" ? reply.text : "", "sleep 25");
+  assert.include(reply?.type === 'assistant_message' ? reply.text : '', 'sleep 25');
   assert.lengthOf(projection.providerThreads, 1);
 }

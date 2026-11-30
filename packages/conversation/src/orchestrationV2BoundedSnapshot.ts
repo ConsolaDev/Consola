@@ -1,15 +1,15 @@
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadProjection,
-} from "./orchestrationV2.ts";
+} from './orchestrationV2.ts';
 
-import { restoreSnapshotBodies } from "./orchestrationV2DedupedBodies.ts";
+import { restoreSnapshotBodies } from './orchestrationV2DedupedBodies.ts';
 
 function isLocalTimelineRow(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread">,
+  projection: Pick<OrchestrationV2ThreadProjection, 'thread'>,
   row: OrchestrationV2ProjectedTurnItem,
 ): boolean {
-  return row.visibility === "local" || row.sourceThreadId === projection.thread.id;
+  return row.visibility === 'local' || row.sourceThreadId === projection.thread.id;
 }
 
 export function omitLocalVisibleTurnItems(

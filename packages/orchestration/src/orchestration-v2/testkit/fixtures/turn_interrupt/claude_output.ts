@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
@@ -10,42 +10,42 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   TURN_INTERRUPT_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertTurnInterruptClaudeOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assert.equal(transcript.provider, "claudeAgent");
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["interrupted"] });
+  assert.equal(transcript.provider, 'claudeAgent');
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['interrupted'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertTurnItemTypes(projection, [
-    "user_message",
-    "run_interrupt_request",
-    "run_interrupt_result",
+    'user_message',
+    'run_interrupt_request',
+    'run_interrupt_result',
   ]);
   assertUserMessagesInclude(projection, [TURN_INTERRUPT_PROMPT]);
 
   const interruptRequest = projection.turnItems.find(
-    (item) => item.type === "run_interrupt_request",
+    (item) => item.type === 'run_interrupt_request',
   );
-  const interruptResult = projection.turnItems.find((item) => item.type === "run_interrupt_result");
+  const interruptResult = projection.turnItems.find((item) => item.type === 'run_interrupt_result');
   assert.isDefined(interruptRequest);
   assert.isDefined(interruptResult);
-  assert.equal(interruptRequest.status, "completed");
-  assert.equal(interruptResult.status, "interrupted");
+  assert.equal(interruptRequest.status, 'completed');
+  assert.equal(interruptResult.status, 'interrupted');
   assert.equal(interruptResult.parentItemId, interruptRequest.id);
   assert.deepEqual(
     projection.attempts.map((attempt) => attempt.status),
-    ["interrupted"],
+    ['interrupted'],
   );
   assert.deepEqual(
     projection.nodes.map((node) => node.status),
-    ["interrupted"],
+    ['interrupted'],
   );
-  assert.equal(projection.providerThreads[0]?.status, "idle");
-  assert.equal(projection.providerTurns[0]?.status, "interrupted");
+  assert.equal(projection.providerThreads[0]?.status, 'idle');
+  assert.equal(projection.providerTurns[0]?.status, 'interrupted');
 }

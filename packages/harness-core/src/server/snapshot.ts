@@ -1,9 +1,9 @@
-import type * as Effect from "effect/Effect";
-import type * as Stream from "effect/Stream";
-import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";
-import type { ProviderUsageLimitsUpdate } from "../providerUsageLimits.ts";
-import type { ServerProvider } from "../serverProvider.ts";
-import type { ServerSettingsError } from "../settings.ts";
+import type * as Effect from 'effect/Effect';
+import type * as Stream from 'effect/Stream';
+import type { ProviderMaintenanceCapabilities } from './maintenance.ts';
+import type { ProviderUsageLimitsUpdate } from '../providerUsageLimits.ts';
+import type { ServerProvider } from '../serverProvider.ts';
+import type { ServerSettingsError } from '../settings.ts';
 
 /** authLabel names the plan, for drivers whose usage report carries it. */
 export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {

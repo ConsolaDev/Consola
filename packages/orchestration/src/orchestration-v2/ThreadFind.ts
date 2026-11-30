@@ -1,48 +1,50 @@
 import {
   OrchestrationV2TurnItemJson,
-  type OrchestrationV2ProjectedTurnItem,
   OrchestrationV2SearchThreadInput,
-  type OrchestrationV2SearchThreadResult,
-  type OrchestrationV2TurnItem,
   ThreadId,
   TurnItemId,
-} from "@consola/conversation";
-import { searchableMessageSegments, searchablePlanSegments } from "@t3tools/shared/threadFindText";
-import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
-import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@consola/harness-core/shared/toolOutput";
-import * as Cache from "effect/Cache";
-import * as Data from "effect/Data";
-import * as Effect from "effect/Effect";
-import * as RcRef from "effect/RcRef";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as SqlClient from "effect/sql/SqlClient";
+} from '@consola/conversation';
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2SearchThreadResult,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
+import { searchableMessageSegments, searchablePlanSegments } from '@t3tools/shared/threadFindText';
+import { countThreadSearchOccurrences } from '@t3tools/shared/threadSearch';
 import {
-  ProjectionStoreReadError,
-  ProjectionStoreThreadNotFoundError,
-  type ProjectionStoreV2Error,
-} from "./ProjectionStore.ts";
+  htmlRenderFromToolItem,
+  mcpAppFromToolItem,
+} from '@consola/harness-core/shared/toolOutput';
+import * as Cache from 'effect/Cache';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as RcRef from 'effect/RcRef';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as SqlClient from 'effect/sql/SqlClient';
+import { ProjectionStoreReadError, ProjectionStoreThreadNotFoundError } from './ProjectionStore.ts';
+import type { ProjectionStoreV2Error } from './ProjectionStore.ts';
 
 interface FindRow {
   readonly position: number;
-  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly visibility: OrchestrationV2ProjectedTurnItem['visibility'];
   readonly sourceThreadId: ThreadId;
   readonly sourceItemId: TurnItemId;
 }
 interface FindPayload extends FindRow {
   readonly payload: string;
   readonly entryId: string;
-  readonly runId: OrchestrationV2TurnItem["runId"];
-  readonly type: OrchestrationV2TurnItem["type"];
+  readonly runId: OrchestrationV2TurnItem['runId'];
+  readonly type: OrchestrationV2TurnItem['type'];
   readonly emptyText: boolean;
 }
 interface FindDocument extends FindRow {
   readonly entryId: string;
-  readonly runId: OrchestrationV2TurnItem["runId"];
+  readonly runId: OrchestrationV2TurnItem['runId'];
   readonly count: number;
 }
-interface RenderedDocument extends Omit<FindDocument, "count"> {
+interface RenderedDocument extends Omit<FindDocument, 'count'> {
   readonly segments: readonly string[];
   readonly sourceLength: number;
 }
@@ -67,31 +69,31 @@ interface RenderedSnapshot {
 }
 class TextKey extends Data.Class<{
   text: string;
-  role: "user" | "assistant" | "plan";
+  role: 'user' | 'assistant' | 'plan';
   streaming: boolean;
   hasContext: boolean;
   cwd: string | undefined;
-  skills: NonNullable<OrchestrationV2SearchThreadInput["skills"]>;
-  theme: OrchestrationV2SearchThreadInput["theme"];
+  skills: NonNullable<OrchestrationV2SearchThreadInput['skills']>;
+  theme: OrchestrationV2SearchThreadInput['theme'];
 }> {}
 
 function textKey(
   item: OrchestrationV2TurnItem,
   cwd: string | undefined,
-  skills: TextKey["skills"],
-  theme: TextKey["theme"],
+  skills: TextKey['skills'],
+  theme: TextKey['theme'],
 ) {
   return new TextKey({
     text:
-      item.type === "proposed_plan"
+      item.type === 'proposed_plan'
         ? item.markdown
-        : item.type === "user_message" || item.type === "assistant_message"
+        : item.type === 'user_message' || item.type === 'assistant_message'
           ? item.text
-          : "",
+          : '',
     role:
-      item.type === "proposed_plan" ? "plan" : item.type === "user_message" ? "user" : "assistant",
-    streaming: item.type === "assistant_message" && item.streaming,
-    hasContext: item.type === "user_message" && item.context !== undefined,
+      item.type === 'proposed_plan' ? 'plan' : item.type === 'user_message' ? 'user' : 'assistant',
+    streaming: item.type === 'assistant_message' && item.streaming,
+    hasContext: item.type === 'user_message' && item.context !== undefined,
     cwd,
     skills,
     theme,
@@ -99,7 +101,7 @@ function textKey(
 }
 
 function parseText(key: TextKey): readonly string[] {
-  return key.role === "plan"
+  return key.role === 'plan'
     ? searchablePlanSegments(key.text, key.cwd, key.theme)
     : (searchableMessageSegments(
         {
@@ -121,7 +123,7 @@ function documentFor(row: OrchestrationV2ProjectedTurnItem, count: number): Find
     sourceThreadId: row.sourceThreadId,
     sourceItemId: row.sourceItemId,
     entryId:
-      row.item.type === "user_message" || row.item.type === "assistant_message"
+      row.item.type === 'user_message' || row.item.type === 'assistant_message'
         ? row.item.messageId
         : row.item.id,
     runId: row.item.runId,
@@ -135,7 +137,7 @@ function countSegments(segments: readonly string[], query: string) {
 
 function selectMatch(
   documents: readonly FindDocument[],
-  input: Pick<OrchestrationV2SearchThreadInput, "index" | "start" | "offset">,
+  input: Pick<OrchestrationV2SearchThreadInput, 'index' | 'start' | 'offset'>,
 ) {
   const totalMatches = documents.reduce((sum, doc) => sum + doc.count, 0);
   let requestedIndex = input.index ?? 0;
@@ -195,11 +197,13 @@ function resultForSelection(
   };
 }
 
-export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
+export const makeThreadFind = Effect.fn('makeThreadFind')(function* (
   readIndex: (threadId: ThreadId) => Effect.Effect<
-    readonly (Omit<FindRow, "position"> & {
-      readonly item: Pick<OrchestrationV2TurnItem, "type" | "runId">;
-    })[],
+    ReadonlyArray<
+      Omit<FindRow, 'position'> & {
+        readonly item: Pick<OrchestrationV2TurnItem, 'type' | 'runId'>;
+      }
+    >,
     ProjectionStoreV2Error
   >,
 ) {
@@ -223,7 +227,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
   const isSnapshotError = Schema.is(
     Schema.Union([ProjectionStoreReadError, ProjectionStoreThreadNotFoundError]),
   );
-  const load = Effect.fn("ThreadFind.load")(function* (
+  const load = Effect.fn('ThreadFind.load')(function* (
     threadId: ThreadId,
     rows: readonly FindRow[],
   ) {
@@ -236,8 +240,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       turn_item_id: string;
       payload_json: string;
       entry_id: string;
-      run_id: OrchestrationV2TurnItem["runId"];
-      item_type: OrchestrationV2TurnItem["type"];
+      run_id: OrchestrationV2TurnItem['runId'];
+      item_type: OrchestrationV2TurnItem['type'];
       empty_text: number | null;
     }>`
       SELECT item.thread_id, item.turn_item_id, item.payload_json,
@@ -253,6 +257,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
     const byThread = new Map<string, Map<string, (typeof payloads)[number]>>();
     for (const row of payloads) {
       let items = byThread.get(row.thread_id);
+      // biome-ignore lint/suspicious/noAssignInExpressions: creates the entry on first use
       if (!items) byThread.set(row.thread_id, (items = new Map()));
       items.set(row.turn_item_id, row);
     }
@@ -284,9 +289,9 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       scans: Effect.sync((): CompletedScans => new Map()),
       rendered: Effect.sync((): RenderedSnapshot => ({ current: undefined })),
     }),
-    idleTimeToLive: "1 minute",
+    idleTimeToLive: '1 minute',
   });
-  const readRevision = Effect.fn("ThreadFind.readRevision")(function* (
+  const readRevision = Effect.fn('ThreadFind.readRevision')(function* (
     threadIds: readonly ThreadId[],
   ) {
     const sources = yield* encodeThreadIds(threadIds);
@@ -308,7 +313,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
     `;
     return revision[0]?.sequence ?? 0;
   });
-  const snapshot = Effect.fn("ThreadFind.snapshot")(
+  const snapshot = Effect.fn('ThreadFind.snapshot')(
     function* (
       input: OrchestrationV2SearchThreadInput,
       scans: CompletedScans,
@@ -362,7 +367,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       const candidates = index
         .map((row, position) => ({ ...row, position }))
         .filter((row) =>
-          ["user_message", "assistant_message", "proposed_plan", "user_input_request"].includes(
+          ['user_message', 'assistant_message', 'proposed_plan', 'user_input_request'].includes(
             row.item.type,
           ),
         );
@@ -377,7 +382,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       // Only runs with an empty reply can hide its fallback, so other tool payloads stay unread.
       const emptyReplyRunIds = new Set(
         payloads.flatMap((row) =>
-          row.type === "assistant_message" && row.emptyText && row.runId !== null
+          row.type === 'assistant_message' && row.emptyText && row.runId !== null
             ? [row.runId]
             : [],
         ),
@@ -387,7 +392,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           .map((row, position) => ({ ...row, position }))
           .filter(
             (row) =>
-              row.item.type === "dynamic_tool" &&
+              row.item.type === 'dynamic_tool' &&
               row.item.runId !== null &&
               emptyReplyRunIds.has(row.item.runId),
           ),
@@ -422,44 +427,46 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             ),
           );
         // Answers rendered inside question cards must not appear as separate matches.
-        const foldedAnswerRunIds = new Map<string, OrchestrationV2TurnItem["runId"]>();
+        const foldedAnswerRunIds = new Map<string, OrchestrationV2TurnItem['runId']>();
         for (const payload of payloads) {
-          if (payload.type !== "user_input_request") continue;
+          if (payload.type !== 'user_input_request') continue;
           const { item } = yield* decode(payload);
-          if (item.type === "user_input_request" && item.questionAnswer)
+          if (item.type === 'user_input_request' && item.questionAnswer) {
             foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
+          }
         }
         // The timeline hides an empty reply's fallback when its run shows an HTML render or MCP app.
-        const embeddedResultRunIds = new Set<OrchestrationV2TurnItem["runId"]>();
+        const embeddedResultRunIds = new Set<OrchestrationV2TurnItem['runId']>();
         for (const payload of toolPayloads) {
           const { item } = yield* decode(payload);
           if (
-            item.type === "dynamic_tool" &&
-            ((item.status === "completed" && htmlRenderFromToolItem(item)) ||
+            item.type === 'dynamic_tool' &&
+            ((item.status === 'completed' && htmlRenderFromToolItem(item)) ||
               mcpAppFromToolItem(item))
-          )
+          ) {
             embeddedResultRunIds.add(item.runId);
+          }
         }
         const rows =
           data.rendered ??
           payloads.filter(
             (row) =>
-              row.type !== "user_input_request" &&
-              !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
+              row.type !== 'user_input_request' &&
+              !(row.type === 'user_message' && foldedAnswerRunIds.get(row.entryId) === row.runId),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {
           const cached = documents.get(row.position);
           if (cached) return cached;
           let rendered: RenderedDocument;
-          if ("segments" in row) {
+          if ('segments' in row) {
             rendered = row;
           } else {
             const decoded = yield* decode(row);
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
             const segments =
-              decoded.item.type === "assistant_message" &&
-              decoded.item.text === "" &&
+              decoded.item.type === 'assistant_message' &&
+              decoded.item.text === '' &&
               embeddedResultRunIds.has(decoded.item.runId)
                 ? []
                 : yield* Cache.get(
@@ -502,8 +509,9 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           }
           return resultForSelection(selectMatch(ordered, input), ordered, sequence);
         });
-        if (input.index !== undefined || (input.offset ?? 0) !== 0)
+        if (input.index !== undefined || (input.offset ?? 0) !== 0) {
           return Stream.fromEffect(finish);
+        }
         const anchor = Math.max(
           0,
           rows.findIndex((row) => row.entryId === input.start?.entryId),
@@ -535,7 +543,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
     searchThread: (input: OrchestrationV2SearchThreadInput) =>
       searchThreadStream(input).pipe(
         Stream.runCollect,
-        Effect.map((results) => results[results.length - 1]!),
+        Effect.map((results) => results.at(-1)!),
       ),
   };
 });

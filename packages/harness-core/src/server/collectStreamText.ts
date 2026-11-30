@@ -1,6 +1,6 @@
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import * as NodeBuffer from "node:buffer";
+import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
+import * as NodeBuffer from 'node:buffer';
 
 export interface CollectedUint8StreamText {
   readonly text: string;
@@ -11,8 +11,8 @@ export interface CollectedUint8StreamText {
 
 export const decodeUtf8 = (
   bytes: Uint8Array,
-): Pick<CollectedUint8StreamText, "text" | "invalidUtf8"> => ({
-  text: Buffer.from(bytes).toString("utf8"),
+): Pick<CollectedUint8StreamText, 'text' | 'invalidUtf8'> => ({
+  text: Buffer.from(bytes).toString('utf8'),
   invalidUtf8: !NodeBuffer.isUtf8(bytes),
 });
 
@@ -73,7 +73,7 @@ export const collectUint8StreamText = <E>(
   collectUint8StreamChunks(input).pipe(
     Effect.map(({ chunks, bytes, truncated }) => {
       const decoded = decodeUtf8(Buffer.concat(chunks, bytes));
-      const marker = input.truncatedMarker ?? "";
+      const marker = input.truncatedMarker ?? '';
       return {
         text: truncated ? decoded.text + marker : decoded.text,
         bytes,

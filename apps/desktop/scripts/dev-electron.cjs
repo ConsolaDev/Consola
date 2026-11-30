@@ -61,15 +61,16 @@ function log(message) {
 /**
  * Whether a compiled file is code the running app can load.
  *
- * Only `.js` counts: declarations and source maps accompany every emit and
- * change nothing about what runs. Compiled tests (`*.test.js`,
+ * Only `.js` counts, and `.cjs` (the conversation follower's bundle, which
+ * `dev:follower` rebuilds): declarations and source maps accompany every emit
+ * and change nothing about what runs. Compiled tests (`*.test.js`,
  * `*.test-helpers.js`) are excluded too — tsconfig.main.json emits them next to
  * the app because that is how they get typechecked, but Electron never loads
  * them, so writing a test must not relaunch the app on top of whatever the
  * developer is doing.
  */
 function isRuntimeOutput(fileName) {
-  return fileName.endsWith('.js') && !/\.test[.-]/.test(fileName);
+  return (fileName.endsWith('.js') || fileName.endsWith('.cjs')) && !/\.test[.-]/.test(fileName);
 }
 
 /** Every runtime file under the watched build output, in a stable order. */

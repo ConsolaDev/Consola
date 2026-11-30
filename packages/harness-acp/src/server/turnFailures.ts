@@ -2,12 +2,15 @@
 // turn start (`orchestration-v2/ProviderTurnStartService.ts`); the orchestration names no harness
 // (42.14), so the host hands this in, from the ACP harnesses it registers, as part of its
 // `ProviderTurnFailures`.
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import * as Schema from "effect/Schema";
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import * as Schema from 'effect/Schema';
 
 // An ACP agent that restarted under a loaded thread reloads its session when the turn starts,
 // before any prompt.
-const NATIVE_SESSION_LOAD_METHODS: ReadonlySet<unknown> = new Set(["session/load", "session/resume"]);
+const NATIVE_SESSION_LOAD_METHODS: ReadonlySet<unknown> = new Set([
+  'session/load',
+  'session/resume',
+]);
 
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 

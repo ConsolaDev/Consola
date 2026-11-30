@@ -4,27 +4,29 @@ import {
   makeProviderSettingsSchema,
   secretSetting,
   SettingsSecretValue,
-  type ProviderSettingsFormAnnotation,
-  type ProviderSettingsFormOption,
-} from "@consola/harness-core";
-import { TrimmedString } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import type {
+  ProviderSettingsFormAnnotation,
+  ProviderSettingsFormOption,
+} from '@consola/harness-core';
+import { TrimmedString } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const ANTIGRAVITY_AUTH_METHODS = [
-  { value: "oauth-personal", label: "Google account" },
-  { value: "oauth-business", label: "Gemini Enterprise" },
-  { value: "gemini-api-key", label: "Gemini API key" },
-  { value: "agent-platform", label: "Agent Platform (Vertex AI)" },
-] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
+  { value: 'oauth-personal', label: 'Google account' },
+  { value: 'oauth-business', label: 'Gemini Enterprise' },
+  { value: 'gemini-api-key', label: 'Gemini API key' },
+  { value: 'agent-platform', label: 'Agent Platform (Vertex AI)' },
+] as const satisfies readonly ProviderSettingsFormOption[];
 export const AntigravityAuthMethod = Schema.Literals(
   ANTIGRAVITY_AUTH_METHODS.map((method) => method.value),
 );
 export type AntigravityAuthMethod = typeof AntigravityAuthMethod.Type;
 const antigravityGcpFieldVisibility = {
-  field: "authMethod",
-  values: ["oauth-business", "agent-platform"],
-} satisfies ProviderSettingsFormAnnotation["visibleWhen"];
+  field: 'authMethod',
+  values: ['oauth-business', 'agent-platform'],
+} satisfies ProviderSettingsFormAnnotation['visibleWhen'];
 
 export const AntigravitySettings = makeProviderSettingsSchema(
   {
@@ -33,63 +35,63 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     authMethod: AntigravityAuthMethod.pipe(
-      Schema.withDecodingDefault(Effect.succeed("oauth-personal" as const)),
+      Schema.withDecodingDefault(Effect.succeed('oauth-personal' as const)),
       Schema.annotateKey({
-        title: "Sign-in method",
+        title: 'Sign-in method',
         description:
-          "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+          'Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.',
         providerSettingsForm: {
-          control: "select",
+          control: 'select',
           options: ANTIGRAVITY_AUTH_METHODS,
-          clearWhenEmpty: "omit",
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
     apiKey: SettingsSecretValue.pipe(
       secretSetting,
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "API key",
-        description: "Gemini or Vertex AI express key. Stored separately on the host.",
+        title: 'API key',
+        description: 'Gemini or Vertex AI express key. Stored separately on the host.',
         providerSettingsForm: {
-          control: "password",
-          placeholder: "Optional",
-          clearWhenEmpty: "omit",
-          visibleWhen: { field: "authMethod", values: ["gemini-api-key", "agent-platform"] },
+          control: 'password',
+          placeholder: 'Optional',
+          clearWhenEmpty: 'omit',
+          visibleWhen: { field: 'authMethod', values: ['gemini-api-key', 'agent-platform'] },
         },
       }),
     ),
     gcpProject: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "GCP project",
+        title: 'GCP project',
         description:
-          "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
+          'Required for Gemini Enterprise. Agent Platform uses it when no API key is set.',
         providerSettingsForm: {
-          placeholder: "my-project-id",
-          clearWhenEmpty: "omit",
+          placeholder: 'my-project-id',
+          clearWhenEmpty: 'omit',
           visibleWhen: antigravityGcpFieldVisibility,
         },
       }),
     ),
     gcpLocation: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "GCP location",
-        description: "Region for Gemini Enterprise or Agent Platform.",
+        title: 'GCP location',
+        description: 'Region for Gemini Enterprise or Agent Platform.',
         providerSettingsForm: {
-          placeholder: "us-central1",
-          clearWhenEmpty: "omit",
+          placeholder: 'us-central1',
+          clearWhenEmpty: 'omit',
           visibleWhen: antigravityGcpFieldVisibility,
         },
       }),
     ),
     binaryPath: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Custom ACP executable. Leave empty to select automatically.",
-        providerSettingsForm: { placeholder: "Automatic", clearWhenEmpty: "persist" },
+        title: 'Binary path',
+        description: 'Custom ACP executable. Leave empty to select automatically.',
+        providerSettingsForm: { placeholder: 'Automatic', clearWhenEmpty: 'persist' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -97,6 +99,6 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
+  { order: ['authMethod', 'apiKey', 'gcpProject', 'gcpLocation', 'binaryPath'] },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;

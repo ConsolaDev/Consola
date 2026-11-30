@@ -1,4 +1,4 @@
-import {
+import type {
   ContextTransferId,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
@@ -9,13 +9,13 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import { ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import type * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 
 export interface ThreadForkPlanV2 {
   readonly targetThread: OrchestrationV2AppThread;
@@ -23,7 +23,7 @@ export interface ThreadForkPlanV2 {
 }
 
 export class ThreadForkPlanError extends Schema.TaggedError<ThreadForkPlanError>()(
-  "ThreadForkPlanError",
+  'ThreadForkPlanError',
   {
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
@@ -32,25 +32,25 @@ export class ThreadForkPlanError extends Schema.TaggedError<ThreadForkPlanError>
 ) {}
 
 /** waiting means provider-finished with checkpoint capture pending. */
-export function isForkableSourceRunStatus(status: OrchestrationV2Run["status"]): boolean {
+export function isForkableSourceRunStatus(status: OrchestrationV2Run['status']): boolean {
   return (
-    status === "completed" ||
-    status === "waiting" ||
-    status === "failed" ||
-    status === "interrupted" ||
-    status === "cancelled"
+    status === 'completed' ||
+    status === 'waiting' ||
+    status === 'failed' ||
+    status === 'interrupted' ||
+    status === 'cancelled'
   );
 }
 
 export function forkableSourceRunStatusError(
-  run: Pick<OrchestrationV2Run, "id" | "status">,
+  run: Pick<OrchestrationV2Run, 'id' | 'status'>,
 ): string {
   return `Fork source run ${run.id} is ${run.status}; in-progress and rolled-back runs cannot be forked.`;
 }
 
 export interface ThreadForkServiceV2Shape {
   readonly plan: (input: {
-    readonly sourceProjection: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly sourceProjection: Pick<OrchestrationV2ThreadProjection, 'thread'>;
     /** Null only for a side chat whose parent has no stable run yet. */
     readonly sourceRun: OrchestrationV2Run | null;
     readonly sourceProviderThread: OrchestrationV2ProviderThread | undefined;
@@ -69,27 +69,27 @@ export interface ThreadForkServiceV2Shape {
 export class ThreadForkServiceV2 extends Context.Service<
   ThreadForkServiceV2,
   ThreadForkServiceV2Shape
->()("@consola/orchestration/orchestration-v2/ThreadForkService/ThreadForkServiceV2") {}
+>()('@consola/orchestration/orchestration-v2/ThreadForkService/ThreadForkServiceV2') {}
 
 export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
   ThreadForkServiceV2,
   ThreadForkServiceV2.of({
-    plan: Effect.fn("ThreadForkService.plan")(function* (input) {
+    plan: Effect.fn('ThreadForkService.plan')(function* (input) {
       const { sourceRun } = input;
       const sourceLineage = input.sourceProjection.thread.lineage;
       // A task a linked environment delegated here is a subagent of a remote thread.
       if (
         input.sideChat &&
         (sourceLineage.sideChat ||
-          sourceLineage.relationshipToParent === "subagent" ||
+          sourceLineage.relationshipToParent === 'subagent' ||
           input.sourceProjection.thread.delegatedFrom !== undefined)
       ) {
         return yield* new ThreadForkPlanError({
           sourceThreadId: input.sourceProjection.thread.id,
           targetThreadId: input.targetThreadId,
           cause: sourceLineage.sideChat
-            ? "A side chat cannot start another side chat."
-            : "A subagent cannot start a side chat.",
+            ? 'A side chat cannot start another side chat.'
+            : 'A subagent cannot start a side chat.',
         });
       }
       if (sourceRun !== null && !isForkableSourceRunStatus(sourceRun.status)) {
@@ -122,14 +122,14 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,
-          relationshipToParent: "fork",
+          relationshipToParent: 'fork',
           rootThreadId: input.sourceProjection.thread.lineage.rootThreadId,
           ...(input.sideChat ? { sideChat: true } : {}),
         },
         forkedFrom:
           sourceRun === null
             ? null
-            : { type: "run", threadId: input.sourceProjection.thread.id, runId: sourceRun.id },
+            : { type: 'run', threadId: input.sourceProjection.thread.id, runId: sourceRun.id },
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
         archivedAt: null,
@@ -151,7 +151,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       };
       const transfer: OrchestrationV2ContextTransfer = {
         id: input.transferId,
-        type: "fork",
+        type: 'fork',
         sourceThreadId: input.sourceProjection.thread.id,
         targetThreadId: input.targetThreadId,
         sourcePoint: input.canonicalSourcePoint,
@@ -160,19 +160,19 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           sourceRun?.providerInstanceId ?? input.sourceProjection.thread.providerInstanceId,
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
-          (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&
-          input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
+          (sourceRun?.status === 'completed' || sourceRun?.status === 'waiting') &&
+          input.sourceProviderThread?.nativeThreadRef?.strength === 'strong'
             ? input.sourceTokenUsage
             : undefined,
         targetProviderInstanceId: null,
         targetRunId: null,
-        status: "pending",
+        status: 'pending',
         resolution: null,
         createdBy: input.createdBy,
         error:
-          input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
+          input.sourceProviderThread?.nativeThreadRef?.strength === 'strong'
             ? null
-            : "Source provider thread does not expose a strong native thread ref.",
+            : 'Source provider thread does not expose a strong native thread ref.',
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
         consumedAt: null,

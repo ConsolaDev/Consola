@@ -1,44 +1,44 @@
-import { type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type { ExecutionEnvironmentDescriptor } from '@t3tools/contracts';
 import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { ServerEnvironmentIdentity } from "@consola/harness-core/server/ServerEnvironment";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { ServerEnvironmentIdentity } from '@consola/harness-core/server/ServerEnvironment';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import packageJson from "../../package.json" with { type: "json" };
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { resolveServerInstallation } from "../cli/invocation.ts";
-import { readAgentActivityPublishingActive } from "../cloud/config.ts";
-import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
-import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
-import * as ServerConfig from "../config.ts";
-import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
-import * as ProcessRunner from "@consola/harness-core/server/processRunner";
-import { isSpeechPlatformSupported } from "../speech/platform.ts";
-import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
-import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
+import packageJson from '../../package.json' with { type: 'json' };
+import * as ServerSecretStore from '../auth/ServerSecretStore.ts';
+import { resolveServerInstallation } from '../cli/invocation.ts';
+import { readAgentActivityPublishingActive } from '../cloud/config.ts';
+import { resolveServerSelfUpdateCapability } from '../cloud/selfUpdate.ts';
+import { resolveServiceLauncherMode } from '../cloud/serviceLauncherClient.ts';
+import * as ServerConfig from '../config.ts';
+import { databaseMigrationHead } from '../persistence/databaseMigrationHead.ts';
+import * as ProcessRunner from '@consola/harness-core/server/processRunner';
+import { isSpeechPlatformSupported } from '../speech/platform.ts';
+import { resolveServerEnvironmentLabel } from './ServerEnvironmentLabel.ts';
+import { detectServerEnvironmentMachineKind } from './ServerEnvironmentMachine.ts';
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
-  "ServerEnvironmentIdPersistenceError",
+  'ServerEnvironmentIdPersistenceError',
   {
-    operation: Schema.Literals(["check", "read", "write", "initialize"]),
+    operation: Schema.Literals(['check', 'read', 'write', 'initialize']),
     environmentIdPath: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    if (this.operation === "initialize") {
+    if (this.operation === 'initialize') {
       return `Server environment ID file is missing or empty after initialization at '${this.environmentIdPath}'.`;
     }
     return `Server environment ID ${this.operation} failed at '${this.environmentIdPath}'.`;
@@ -51,34 +51,34 @@ export class ServerEnvironment extends Context.Service<
     readonly getEnvironmentId: Effect.Effect<EnvironmentId>;
     readonly getDescriptor: Effect.Effect<ExecutionEnvironmentDescriptor>;
   }
->()("@consola/orchestration/environment/ServerEnvironment") {}
+>()('@consola/orchestration/environment/ServerEnvironment') {}
 
 // The identity's port is harness-core's: Codex's sign-in reads it. This file fills it (`layerIdentity`).
 export { ServerEnvironmentIdentity };
 
-function platformOs(platform: NodeJS.Platform): ExecutionEnvironmentDescriptor["platform"]["os"] {
+function platformOs(platform: NodeJS.Platform): ExecutionEnvironmentDescriptor['platform']['os'] {
   switch (platform) {
-    case "darwin":
-      return "darwin";
-    case "linux":
-      return "linux";
-    case "win32":
-      return "windows";
+    case 'darwin':
+      return 'darwin';
+    case 'linux':
+      return 'linux';
+    case 'win32':
+      return 'windows';
     default:
-      return "unknown";
+      return 'unknown';
   }
 }
 
 function platformArch(
   architecture: NodeJS.Architecture,
-): ExecutionEnvironmentDescriptor["platform"]["arch"] {
+): ExecutionEnvironmentDescriptor['platform']['arch'] {
   switch (architecture) {
-    case "arm64":
-      return "arm64";
-    case "x64":
-      return "x64";
+    case 'arm64':
+      return 'arm64';
+    case 'x64':
+      return 'x64';
     default:
-      return "other";
+      return 'other';
   }
 }
 
@@ -92,7 +92,7 @@ const makeIdentity = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ServerEnvironmentIdPersistenceError({
-            operation: "check",
+            operation: 'check',
             environmentIdPath: serverConfig.environmentIdPath,
             cause,
           }),
@@ -107,7 +107,7 @@ const makeIdentity = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new ServerEnvironmentIdPersistenceError({
-            operation: "read",
+            operation: 'read',
             environmentIdPath: serverConfig.environmentIdPath,
             cause,
           }),
@@ -117,25 +117,25 @@ const makeIdentity = Effect.gen(function* () {
     return raw.length > 0 ? raw : null;
   });
 
-  const persistEnvironmentId = Effect.fn("ServerEnvironmentIdentity.persistEnvironmentId")(
-    function* (value: string, mode: "create" | "recover") {
+  const persistEnvironmentId = Effect.fn('ServerEnvironmentIdentity.persistEnvironmentId')(
+    function* (value: string, mode: 'create' | 'recover') {
       const destinationPath =
-        mode === "recover"
+        mode === 'recover'
           ? `${serverConfig.environmentIdPath}.recovery`
           : serverConfig.environmentIdPath;
       const tempPath = yield* fileSystem.makeTempFileScoped({
         directory: serverConfig.stateDir,
-        prefix: ".environment-id-",
+        prefix: '.environment-id-',
       });
       yield* fileSystem.writeFileString(tempPath, `${value}\n`);
       // Publish the completed file without replacing an ID created by another process.
       yield* fileSystem.link(tempPath, destinationPath).pipe(
         Effect.catchIf(
-          (cause) => cause.reason._tag === "AlreadyExists",
+          (cause) => cause.reason._tag === 'AlreadyExists',
           () => Effect.void,
         ),
       );
-      if (mode === "recover") {
+      if (mode === 'recover') {
         // Keep the recovery ID so delayed initializers also publish the same winner.
         yield* fileSystem.remove(tempPath);
         yield* fileSystem.copyFile(destinationPath, tempPath);
@@ -146,7 +146,7 @@ const makeIdentity = Effect.gen(function* () {
     Effect.mapError(
       (cause) =>
         new ServerEnvironmentIdPersistenceError({
-          operation: "write",
+          operation: 'write',
           environmentIdPath: serverConfig.environmentIdPath,
           cause,
         }),
@@ -160,15 +160,15 @@ const makeIdentity = Effect.gen(function* () {
     }
 
     const generated = yield* random.uuidV4();
-    yield* persistEnvironmentId(generated, "create");
+    yield* persistEnvironmentId(generated, 'create');
     let winner = yield* readPersistedEnvironmentId;
     if (winner === null) {
-      yield* persistEnvironmentId(generated, "recover");
+      yield* persistEnvironmentId(generated, 'recover');
       winner = yield* readPersistedEnvironmentId;
     }
     if (winner === null) {
       return yield* new ServerEnvironmentIdPersistenceError({
-        operation: "initialize",
+        operation: 'initialize',
         environmentIdPath: serverConfig.environmentIdPath,
       });
     }
@@ -189,20 +189,20 @@ export const make = Effect.gen(function* () {
   const identity = yield* ServerEnvironmentIdentity;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
-  const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
+  const hostLibc = hostPlatform === 'linux' ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
   const label = yield* resolveServerEnvironmentLabel({ cwdBaseName });
   const machine = yield* detectServerEnvironmentMachineKind();
   const launcher = yield* resolveServiceLauncherMode();
   const serverSelfUpdate = resolveServerSelfUpdateCapability({
-    desktopManaged: serverConfig.mode === "desktop",
+    desktopManaged: serverConfig.mode === 'desktop',
     launcherManaged: launcher.managed,
   });
   const serverInstallation = serverSelfUpdate === null ? yield* resolveServerInstallation : null;
   // The desktop reports whether it can install updates; requests travel over its control fd.
   const desktopAppUpdate =
-    serverSelfUpdate === "desktop-managed" &&
+    serverSelfUpdate === 'desktop-managed' &&
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
 
@@ -245,7 +245,7 @@ export const make = Effect.gen(function* () {
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,
-      ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
+      ...(hostPlatform === 'darwin' ? { fastWorktreeCheckout: true } : {}),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
@@ -273,7 +273,7 @@ export const make = Effect.gen(function* () {
       threadPullRequestLinking: true,
       serverResolvedCommandContext: true,
       threadStop: true,
-      ...(hostPlatform === "win32" ? {} : { localServerStop: true }),
+      ...(hostPlatform === 'win32' ? {} : { localServerStop: true }),
       previewTunnelSetting: true,
       environmentIcon: true,
       projectCloneTracking: true,
@@ -289,10 +289,10 @@ export const make = Effect.gen(function* () {
       cloudVoiceTranscription: true,
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
-      ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
+      ...(serverSelfUpdate === 'boot-service' || desktopAppUpdate
         ? { serverSelfUpdateProgress: true }
         : {}),
-      ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
+      ...(serverSelfUpdate === 'boot-service' ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
       peerLinks: true,
@@ -337,7 +337,7 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.uninterruptible);
   const agentActivityPublishing = startRead.pipe(
-    Effect.flatMap((read) => Deferred.await(read).pipe(Effect.timeoutOption("1 second"))),
+    Effect.flatMap((read) => Deferred.await(read).pipe(Effect.timeoutOption('1 second'))),
     Effect.map(Option.getOrElse(() => lastAgentActivityPublishing)),
   );
 

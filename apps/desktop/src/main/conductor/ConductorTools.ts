@@ -28,8 +28,12 @@ export interface ConductorToolsDeps {
     workspaceId: string,
     fields: NewSessionFields & { initialPrompt?: string },
   ): Promise<Session>;
-  /** Enqueue on the session's guarded FIFO. False when no live terminal. */
-  queuePrompt(instanceId: string, prompt: string): boolean;
+  /**
+   * Enqueue on the session's guarded FIFO, or a conversation's queue. False when it has no live
+   * terminal, or is a conversation not open on the machine host. A conversation answers once its
+   * host has taken the prompt, and rejects, in words, when it did not.
+   */
+  queuePrompt(instanceId: string, prompt: string): boolean | Promise<boolean>;
   getStatus(instanceId: string): ConductorSessionStatus;
 }
 
@@ -162,10 +166,10 @@ export class ConductorTools {
     return { sessionId: spawned.id, instanceId: spawned.instanceId };
   }
 
-  public handleSendPrompt(
+  public async handleSendPrompt(
     conductorSessionId: string,
     args: { sessionId: string; prompt: string },
-  ): { queued: true } {
+  ): Promise<{ queued: true }> {
     const { workspace, groupId } = this.resolveConductor(conductorSessionId);
     // First, whatever its group or terminal (slice 3-B, review M7): a step's
     // session is the run's, and what it is told comes from its run.
@@ -174,8 +178,10 @@ export class ConductorTools {
     const target = this.groupMembers(workspace, groupId).find((s) => s.id === args.sessionId);
     if (!target) throw new Error(`Session ${args.sessionId} is not in your group.`);
 
-    if (!this.deps.queuePrompt(target.instanceId, args.prompt)) {
-      throw new Error(`Session ${args.sessionId} has no live terminal; prompt not delivered.`);
+    if (!(await this.deps.queuePrompt(target.instanceId, args.prompt))) {
+      throw new Error(
+        `Session ${args.sessionId} has no live terminal or open conversation; prompt not delivered.`,
+      );
     }
     return { queued: true };
   }

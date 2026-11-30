@@ -1,16 +1,16 @@
-import { assert, describe, it } from "@effect/vitest";
-import * as Tracer from "effect/Tracer";
-import * as Effect from "effect/Effect";
-import * as Predicate from "effect/Predicate";
+import { assert, describe, it } from '@effect/vitest';
+import * as Tracer from 'effect/Tracer';
+import * as Effect from 'effect/Effect';
+import * as Predicate from 'effect/Predicate';
 
-import type { ProviderReplayTranscript } from "@consola/conversation";
-import { materializeReplayTranscriptWorkspace } from "@consola/harness-testing/replayTranscript";
-import { CodexOrchestratorReplayHarness } from "./CodexOrchestratorReplayHarness.ts";
+import type { ProviderReplayTranscript } from '@consola/conversation';
+import { materializeReplayTranscriptWorkspace } from '@consola/harness-testing/replayTranscript';
+import { CodexOrchestratorReplayHarness } from './CodexOrchestratorReplayHarness.ts';
 import {
   findReplayFixture,
   itRunsReplayFixtures,
   runReplayFixture,
-} from "./ProviderReplayFixtures.ts";
+} from './ProviderReplayFixtures.ts';
 
 /** A transcript borrowed from another scenario names the thread after that scenario's title. */
 const renameRecordedThread =
@@ -18,9 +18,9 @@ const renameRecordedThread =
   (transcript: ProviderReplayTranscript): ProviderReplayTranscript => ({
     ...transcript,
     entries: transcript.entries.map((entry) =>
-      entry.type === "expect_outbound" &&
+      entry.type === 'expect_outbound' &&
       Predicate.isObject(entry.frame) &&
-      entry.frame.method === "thread/name/set" &&
+      entry.frame.method === 'thread/name/set' &&
       Predicate.isObject(entry.frame.params) &&
       entry.frame.params.name === `Replay fixture: ${recordedScenario}`
         ? {
@@ -34,8 +34,8 @@ const renameRecordedThread =
     ),
   });
 
-describe("Codex replay fixtures", () => {
-  itRunsReplayFixtures("codex", (input) =>
+describe('Codex replay fixtures', () => {
+  itRunsReplayFixtures('codex', (input) =>
     runReplayFixture({
       ...input,
       harness: CodexOrchestratorReplayHarness,
@@ -52,10 +52,10 @@ describe("Codex replay fixtures", () => {
     }),
   );
 
-  it.effect.each([true, false])("records prompt delivery after Stop (received: %s)", (received) =>
+  it.effect.each([true, false])('records prompt delivery after Stop (received: %s)', (received) =>
     Effect.gen(function* () {
-      const fixture = findReplayFixture("turn_interrupt")!;
-      const driver = fixture.providers.find((provider) => provider.driver === "codex")!;
+      const fixture = findReplayFixture('turn_interrupt')!;
+      const driver = fixture.providers.find((provider) => provider.driver === 'codex')!;
       const result = yield* runReplayFixture({
         fixtureName: fixture.name,
         buildInput: fixture.buildInput,
@@ -69,8 +69,8 @@ describe("Codex replay fixtures", () => {
           entries: transcript.entries.filter(
             (entry) =>
               received ||
-              entry.type !== "emit_inbound" ||
-              (entry.label !== "item/started" && entry.label !== "item/completed"),
+              entry.type !== 'emit_inbound' ||
+              (entry.label !== 'item/started' && entry.label !== 'item/completed'),
           ),
         }),
       });
@@ -81,11 +81,11 @@ describe("Codex replay fixtures", () => {
 });
 
 it.effect(
-  "persists recorded Codex snapshots through provider transactions in the real run consumer",
+  'persists recorded Codex snapshots through provider transactions in the real run consumer',
   () =>
     Effect.gen(function* () {
-      const fixture = findReplayFixture("multi_turn")!;
-      const driver = fixture.providers.find((provider) => provider.driver === "codex")!;
+      const fixture = findReplayFixture('multi_turn')!;
+      const driver = fixture.providers.find((provider) => provider.driver === 'codex')!;
       const writes: number[] = [];
       const tracer = Tracer.make({
         span(options) {
@@ -93,8 +93,8 @@ it.effect(
           const end = span.end.bind(span);
           span.end = (time, exit) => {
             end(time, exit);
-            if (span.name === "orchestrationV2.EventSink.providerBatch") {
-              writes.push(Number(span.attributes.get("orchestration_v2.batch_writes")));
+            if (span.name === 'orchestrationV2.EventSink.providerBatch') {
+              writes.push(Number(span.attributes.get('orchestration_v2.batch_writes')));
             }
           };
           return span;

@@ -1,8 +1,8 @@
-import { EnvironmentId } from "@consola/conversation";
-import * as Schema from "effect/Schema";
+import { EnvironmentId } from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
-import { MarkedText } from "../errors/translatable.ts";
-import type { HostEnvironmentDescriptor } from "../rpc/hostWire.ts";
+import { MarkedText } from '../errors/translatable.ts';
+import type { HostEnvironmentDescriptor } from '../rpc/hostWire.ts';
 
 /**
  * The host a conversation's client connects to: one session's host, reached over the transport
@@ -11,7 +11,7 @@ import type { HostEnvironmentDescriptor } from "../rpc/hostWire.ts";
  * conversation has one host and one way there, so its target names only that host.
  */
 export class HostConnectionTarget extends Schema.TaggedClass<HostConnectionTarget>()(
-  "HostConnectionTarget",
+  'HostConnectionTarget',
   {
     environmentId: EnvironmentId,
     label: Schema.String,
@@ -26,28 +26,28 @@ export class HostConnectionTarget extends Schema.TaggedClass<HostConnectionTarge
 
 export type ConnectionTarget = HostConnectionTarget;
 
-export type NetworkStatus = "unknown" | "offline" | "online";
+export type NetworkStatus = 'unknown' | 'offline' | 'online';
 
 export const ConnectionTransientReason = Schema.Literals([
-  "network",
-  "timeout",
-  "transport",
-  "endpoint-unavailable",
-  "remote-unavailable",
-  "session-pending",
+  'network',
+  'timeout',
+  'transport',
+  'endpoint-unavailable',
+  'remote-unavailable',
+  'session-pending',
 ]);
 export type ConnectionTransientReason = typeof ConnectionTransientReason.Type;
 
 export const ConnectionBlockedReason = Schema.Literals([
-  "authentication",
-  "configuration",
-  "permission",
-  "unsupported",
+  'authentication',
+  'configuration',
+  'permission',
+  'unsupported',
 ]);
 export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 
 /** A part of the path to a host: this device, or the host itself. */
-export const ConnectionHop = Schema.Literals(["device", "server"]);
+export const ConnectionHop = Schema.Literals(['device', 'server']);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
 /** Where a failure happened, when the code that saw it knows. */
@@ -57,7 +57,7 @@ const ConnectionFailureFields = {
 };
 
 export class ConnectionTransientError extends Schema.TaggedError<ConnectionTransientError>()(
-  "ConnectionTransientError",
+  'ConnectionTransientError',
   {
     reason: ConnectionTransientReason,
     detail: Schema.String,
@@ -72,7 +72,7 @@ export class ConnectionTransientError extends Schema.TaggedError<ConnectionTrans
 }
 
 export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlockedError>()(
-  "ConnectionBlockedError",
+  'ConnectionBlockedError',
   {
     reason: ConnectionBlockedReason,
     detail: Schema.String,
@@ -100,14 +100,14 @@ export interface PreparedConnection {
 }
 
 export type SupervisorConnectionPhase =
-  | "available"
-  | "offline"
-  | "connecting"
-  | "backoff"
-  | "connected"
-  | "blocked";
+  | 'available'
+  | 'offline'
+  | 'connecting'
+  | 'backoff'
+  | 'connected'
+  | 'blocked';
 
-export type ConnectionAttemptStage = "preparing" | "opening" | "synchronizing";
+export type ConnectionAttemptStage = 'preparing' | 'opening' | 'synchronizing';
 
 export interface SupervisorConnectionState {
   readonly desired: boolean;
@@ -120,28 +120,28 @@ export interface SupervisorConnectionState {
   readonly retryAt: number | null;
 }
 
-export type ConnectionProjectionPhase = "disconnected" | "synchronizing" | "ready";
+export type ConnectionProjectionPhase = 'disconnected' | 'synchronizing' | 'ready';
 
 export function connectionProjectionPhase(
   state: SupervisorConnectionState,
 ): ConnectionProjectionPhase {
   switch (state.phase) {
-    case "connecting":
-      return "synchronizing";
-    case "connected":
-      return "ready";
-    case "available":
-    case "offline":
-    case "backoff":
-    case "blocked":
-      return "disconnected";
+    case 'connecting':
+      return 'synchronizing';
+    case 'connected':
+      return 'ready';
+    case 'available':
+    case 'offline':
+    case 'backoff':
+    case 'blocked':
+      return 'disconnected';
   }
 }
 
 export const AVAILABLE_CONNECTION_STATE: SupervisorConnectionState = Object.freeze({
   desired: false,
-  network: "unknown",
-  phase: "available",
+  network: 'unknown',
+  phase: 'available',
   stage: null,
   attempt: 0,
   generation: 0,

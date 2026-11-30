@@ -1,6 +1,6 @@
-import { secretSettingsFields } from "@consola/harness-core";
-import type { ProviderClientDefinition } from "@consola/harness-core/client";
-import * as Context from "effect/Context";
+import { secretSettingsFields } from '@consola/harness-core';
+import type { ProviderClientDefinition } from '@consola/harness-core/client';
+import * as Context from 'effect/Context';
 
 /**
  * A harness's settings form, as its client entry defines it (`claudeClient`, `codexClient`, …):
@@ -10,7 +10,7 @@ import * as Context from "effect/Context";
  */
 export type ProviderSettingsForm = Pick<
   ProviderClientDefinition,
-  "driverKind" | "label" | "settingsSchema" | "hasDefaultInstance"
+  'driverKind' | 'label' | 'settingsSchema' | 'hasDefaultInstance'
 > & {
   /**
    * A secret field and the field naming the address it is sent to (OpenCode's `serverPassword`,
@@ -27,16 +27,19 @@ export type ProviderSettingsForm = Pick<
  * A driver with no form here has no secret fields and is unknown to a policy, so a host must hand
  * in a form for every driver it registers (the host's tests check it does).
  */
-export class ProviderSettingsCatalog extends Context.Reference<ReadonlyArray<ProviderSettingsForm>>(
-  "@consola/orchestration/provider/ProviderSettingsCatalog",
+export class ProviderSettingsCatalog extends Context.Reference<readonly ProviderSettingsForm[]>(
+  '@consola/orchestration/provider/ProviderSettingsCatalog',
   { defaultValue: () => [] },
 ) {}
 
 /** Each driver's secret field and the field naming where it is sent, by driver kind. */
-export type ProviderSecretDestinations = ReadonlyMap<string, readonly [secret: string, url: string]>;
+export type ProviderSecretDestinations = ReadonlyMap<
+  string,
+  readonly [secret: string, url: string]
+>;
 
 export const providerSecretDestinationsOf = (
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): ProviderSecretDestinations =>
   new Map(
     catalog.flatMap((form) =>
@@ -47,10 +50,10 @@ export const providerSecretDestinationsOf = (
   );
 
 /** Each driver's secret settings fields, by driver kind. */
-export type ProviderSecretFields = ReadonlyMap<string, ReadonlyArray<string>>;
+export type ProviderSecretFields = ReadonlyMap<string, readonly string[]>;
 
 export const providerSecretFieldsOf = (
-  catalog: ReadonlyArray<ProviderSettingsForm>,
+  catalog: readonly ProviderSettingsForm[],
 ): ProviderSecretFields =>
   new Map(
     catalog.map((form) => [form.driverKind, secretSettingsFields(form.settingsSchema)] as const),

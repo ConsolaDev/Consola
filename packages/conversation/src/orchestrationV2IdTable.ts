@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import * as SchemaGetter from "effect/SchemaGetter";
+import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
 
 /**
  * Opt-in wire form: on each record (top-level array element, top-level object, or `item`), values
@@ -9,14 +9,14 @@ import * as SchemaGetter from "effect/SchemaGetter";
 type JsonObject = { [key: string]: unknown };
 
 const isObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const isIdKey = (key: string) => key === "id" || key.endsWith("Id");
-const isIdListKey = (key: string) => key.endsWith("Ids");
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isIdKey = (key: string) => key === 'id' || key.endsWith('Id');
+const isIdListKey = (key: string) => key.endsWith('Ids');
 
 function internRecordIds(container: JsonObject, ids: Array<string | number>): JsonObject {
   const index = new Map<string | number, number>();
   const ref = (value: unknown) => {
-    if (typeof value !== "string" && typeof value !== "number") return value;
+    if (typeof value !== 'string' && typeof value !== 'number') return value;
     let position = index.get(value);
     if (position === undefined) {
       position = ids.length;
@@ -34,7 +34,7 @@ function internRecordIds(container: JsonObject, ids: Array<string | number>): Js
         ? ref(value)
         : isIdListKey(key) && Array.isArray(value)
           ? value.map(ref)
-          : key === "item" && isObject(value)
+          : key === 'item' && isObject(value)
             ? internRecord(value)
             : value;
     }
@@ -53,20 +53,20 @@ function internRecordIds(container: JsonObject, ids: Array<string | number>): Js
 }
 
 // Mutates freshly parsed JSON in place; the client owns it and this avoids a copy.
-function expandRecordIds(container: JsonObject, ids: ReadonlyArray<unknown>): void {
+function expandRecordIds(container: JsonObject, ids: readonly unknown[]): void {
   const expandRecord = (record: JsonObject) => {
     for (const key in record) {
       const value = record[key];
-      if (typeof value === "number") {
+      if (typeof value === 'number') {
         if (isIdKey(key)) record[key] = ids[value];
       } else if (Array.isArray(value)) {
         if (isIdListKey(key)) {
           for (let i = 0; i < value.length; i++) {
             const entry = value[i];
-            if (typeof entry === "number") value[i] = ids[entry];
+            if (typeof entry === 'number') value[i] = ids[entry];
           }
         }
-      } else if (key === "item" && isObject(value)) {
+      } else if (key === 'item' && isObject(value)) {
         expandRecord(value);
       }
     }
@@ -103,7 +103,7 @@ export const withRecordIdTable = <S extends Schema.Top>(
       decode: SchemaGetter.transform((raw: unknown): Encoded => {
         if (!isObject(raw) || !Array.isArray(raw.ids)) return raw as Encoded;
         // Consumed on the parsed object itself, so decoding it again is a no-op.
-        const ids: ReadonlyArray<unknown> = raw.ids;
+        const ids: readonly unknown[] = raw.ids;
         delete raw.ids;
         const key = container(raw);
         const target = key === null ? raw : key === undefined ? undefined : raw[key];

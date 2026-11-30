@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -8,7 +8,7 @@ export default Effect.gen(function* () {
     PRAGMA table_info(auth_sessions)
   `;
 
-  if (!sessionColumns.some((column) => column.name === "last_connected_at")) {
+  if (!sessionColumns.some((column) => column.name === 'last_connected_at')) {
     yield* sql`
       ALTER TABLE auth_sessions
       ADD COLUMN last_connected_at TEXT

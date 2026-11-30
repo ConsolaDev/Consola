@@ -22,60 +22,60 @@ import {
   conversationRecordHead,
   readConversationRecordFrame,
   sealConversationRecord,
-} from "@consola/runner-protocol";
+} from '@consola/runner-protocol';
 import type {
   ConversationRecordAppDocument,
   ConversationRecordCutOff,
   ConversationRecordFrame,
   ConversationRecordJson,
-} from "@consola/runner-protocol";
-import * as Predicate from "effect/Predicate";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
+} from '@consola/runner-protocol';
+import * as Predicate from 'effect/Predicate';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
 
-import { CommandId } from "./baseSchemas.ts";
-import { OrchestrationV2StoredEvent, OrchestrationV2ThreadStreamItem } from "./orchestrationV2.ts";
+import { CommandId } from './baseSchemas.ts';
+import { OrchestrationV2StoredEvent, OrchestrationV2ThreadStreamItem } from './orchestrationV2.ts';
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
-} from "./orchestrationV2.ts";
+} from './orchestrationV2.ts';
 
 export {
   CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   CONVERSATION_RECORD_CUT_OFF_REASONS,
   CONVERSATION_RECORD_FORMAT,
   CONVERSATION_RECORD_VERSION,
-} from "@consola/runner-protocol";
+} from '@consola/runner-protocol';
 export type {
   ConversationRecordAppDocument,
   ConversationRecordCutOff,
   ConversationRecordJson,
   DroppedAppDocument,
-} from "@consola/runner-protocol";
+} from '@consola/runner-protocol';
 
 /** One of a record's events, as its reader gives it. */
 export type ConversationRecordEvent =
   | {
-      readonly kind: "event";
+      readonly kind: 'event';
       readonly sequence: number;
       readonly commandId: CommandId | null;
       readonly event: OrchestrationV2DomainEvent;
     }
   /** An event, or a turn item, of a type this reader does not know: skipped, as the wire skips it. */
-  | { readonly kind: "unknown-event"; readonly sequence: number; readonly eventType: string };
+  | { readonly kind: 'unknown-event'; readonly sequence: number; readonly eventType: string };
 
 /**
  * A record as its reader gives it: the frame as runner-protocol reads it (times as ISO strings,
  * the documents it kept and the ones it left out), and the events decoded.
  */
-export interface ConversationRecord extends Omit<ConversationRecordFrame, "events"> {
+export interface ConversationRecord extends Omit<ConversationRecordFrame, 'events'> {
   /**
    * The thread's stored events, in sequence order: the first is the thread's creation
    * (`thread.created`), and a sequence only grows (the host's store numbers every thread's events
    * together, so they need not be consecutive).
    */
-  readonly events: ReadonlyArray<ConversationRecordEvent>;
+  readonly events: readonly ConversationRecordEvent[];
 }
 
 /** What a writer hands `encodeConversationRecord`: the frame's values and the stored events. */
@@ -84,8 +84,8 @@ export interface ConversationRecordInput {
   /** A UTC time in ISO form. */
   readonly startedAt: string;
   /** The session's own thread's events, as `ThreadHandle.events(after)` gives them. */
-  readonly events: ReadonlyArray<OrchestrationV2StoredEvent>;
-  readonly appDocuments?: ReadonlyArray<ConversationRecordAppDocument>;
+  readonly events: readonly OrchestrationV2StoredEvent[];
+  readonly appDocuments?: readonly ConversationRecordAppDocument[];
   /** A UTC time in ISO form. */
   readonly endedAt: string;
   readonly cutOff: ConversationRecordCutOff | null;
@@ -122,11 +122,11 @@ function pathOf(prefix: string, path: ReadonlyArray<PropertyKey | { readonly key
   let rendered = prefix;
   for (const segment of path) {
     const key = Predicate.isObject(segment) ? segment.key : segment;
-    if (typeof key === "number") {
+    if (typeof key === 'number') {
       rendered += `[${key}]`;
     } else {
       const name = capped(String(key), KEY_MAX);
-      rendered += rendered === "" ? name : `.${name}`;
+      rendered += rendered === '' ? name : `.${name}`;
     }
   }
   return rendered;
@@ -149,7 +149,7 @@ function issueReason(prefix: string, error: Schema.SchemaError): string {
   return `\`${field}\`: ${capped(deepest.message, MESSAGE_MAX)}`;
 }
 
-const STORED_EVENT_FIELDS = ["sequence", "commandId", "event"] as const;
+const STORED_EVENT_FIELDS = ['sequence', 'commandId', 'event'] as const;
 
 type ReadEvent =
   | { readonly ok: true; readonly value: ConversationRecordEvent }
@@ -161,25 +161,25 @@ function decodeEvent(raw: Record<string, unknown>, at: string, threadId: string)
   if (Result.isFailure(commandId)) {
     return { ok: false, reason: issueReason(`${at}.commandId`, commandId.failure) };
   }
-  const item = decodeStreamItem({ kind: "event", sequence: raw.sequence, event: raw.event });
+  const item = decodeStreamItem({ kind: 'event', sequence: raw.sequence, event: raw.event });
   if (Result.isFailure(item)) return { ok: false, reason: issueReason(at, item.failure) };
   const decoded = item.success;
   // The event decodes as the wire's `event` item, so it is that or an unknown one.
-  if (decoded.kind === "unknown-event") {
+  if (decoded.kind === 'unknown-event') {
     const rawThread = Predicate.isObject(raw.event) ? raw.event.threadId : undefined;
     if (rawThread !== threadId) {
       return { ok: false, reason: `\`${at}.event.threadId\` is not the record's thread` };
     }
     return { ok: true, value: decoded };
   }
-  if (decoded.kind !== "event") return { ok: false, reason: `\`${at}\` is not a stored event` };
+  if (decoded.kind !== 'event') return { ok: false, reason: `\`${at}\` is not a stored event` };
   if (decoded.event.threadId !== threadId) {
     return { ok: false, reason: `\`${at}.event.threadId\` is not the record's thread` };
   }
   return {
     ok: true,
     value: {
-      kind: "event",
+      kind: 'event',
       sequence: decoded.sequence,
       commandId: commandId.success,
       event: decoded.event,
@@ -233,14 +233,14 @@ export function readConversationRecord(value: unknown): ConversationRecordRead {
     }
     if (
       index === 0 &&
-      (event.value.kind !== "event" || event.value.event.type !== "thread.created")
+      (event.value.kind !== 'event' || event.value.event.type !== 'thread.created')
     ) {
       return { ok: false, reason: "`events[0]` is not the thread's creation (`thread.created`)" };
     }
     events.push(event.value);
   }
   if (events.length === 0 && cutOff === null) {
-    return { ok: false, reason: "`events` is empty, but `cutOff` says the record is whole" };
+    return { ok: false, reason: '`events` is empty, but `cutOff` says the record is whole' };
   }
   return { ok: true, value: { ...frame.value, events } };
 }
@@ -277,7 +277,7 @@ export function encodeConversationRecord(input: ConversationRecordInput): Conver
 
 /** The thread as its creation leaves it: what a client joining right then is sent. */
 function createdThread(
-  created: Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
+  created: Extract<OrchestrationV2DomainEvent, { readonly type: 'thread.created' }>,
 ): OrchestrationV2ThreadProjection {
   return {
     thread: created.payload,
@@ -309,20 +309,21 @@ function createdThread(
  */
 export function conversationRecordStream(
   record: ConversationRecord,
-): ReadonlyArray<OrchestrationV2ThreadStreamItem> {
+): readonly OrchestrationV2ThreadStreamItem[] {
   const [first, ...rest] = record.events;
-  if (first?.kind !== "event" || first.event.type !== "thread.created") return [];
+  if (first?.kind !== 'event' || first.event.type !== 'thread.created') return [];
   const snapshot: OrchestrationV2ThreadStreamItem = {
-    kind: "snapshot",
+    kind: 'snapshot',
     snapshotSequence: first.sequence,
     projection: createdThread(first.event),
   };
   return [
     snapshot,
-    ...rest.map((stored): OrchestrationV2ThreadStreamItem =>
-      stored.kind === "event"
-        ? { kind: "event", sequence: stored.sequence, event: stored.event }
-        : stored,
+    ...rest.map(
+      (stored): OrchestrationV2ThreadStreamItem =>
+        stored.kind === 'event'
+          ? { kind: 'event', sequence: stored.sequence, event: stored.event }
+          : stored,
     ),
   ];
 }

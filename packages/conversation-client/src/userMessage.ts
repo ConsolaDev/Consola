@@ -1,34 +1,32 @@
-import {
-  type ChatAttachment,
-  type ChatFileAttachment,
-  type GuestMessageAttribution,
-  type McpAppMessageAttribution,
-  type OrchestrationMessageContext,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2IdleCompaction,
-  type OrchestrationV2UserMessageInputIntent,
-  ScheduledTaskId,
-} from "@consola/conversation";
-import { replaceComposerContextReferences } from "./shared/composerContextReferences.ts";
-import {
-  isAttachmentOnlyBootstrapPrompt,
-} from "@consola/harness-core/shared/composerContextReferences";
-import { filePreviewKind } from "./shared/filePreview.ts";
-import { imageMimeType } from "./shared/image.ts";
-import { videoMimeType } from "@consola/harness-core/shared/video";
-import { msg } from "./i18n.ts";
+import { ScheduledTaskId } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  ChatFileAttachment,
+  GuestMessageAttribution,
+  McpAppMessageAttribution,
+  OrchestrationMessageContext,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2IdleCompaction,
+  OrchestrationV2UserMessageInputIntent,
+} from '@consola/conversation';
+import { replaceComposerContextReferences } from './shared/composerContextReferences.ts';
+import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';
+import { filePreviewKind } from './shared/filePreview.ts';
+import { imageMimeType } from './shared/image.ts';
+import { videoMimeType } from '@consola/harness-core/shared/video';
+import { msg } from './i18n.ts';
 
 /** The working row while Consola's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
-  beforeCacheExpires: msg("Compacting before the cache expires…"),
-  onReturn: msg("Compacting…"),
+  beforeCacheExpires: msg('Compacting before the cache expires…'),
+  onReturn: msg('Compacting…'),
 } satisfies Record<OrchestrationV2IdleCompaction, string>;
 
 /** Leads the finished compaction's token counts, in place of "Context compacted". */
 export const IDLE_COMPACTION_TITLES = {
-  beforeCacheExpires: msg("Auto-compacted before cache expiry"),
-  onReturn: msg("Context compacted before sending"),
+  beforeCacheExpires: msg('Auto-compacted before cache expiry'),
+  onReturn: msg('Context compacted before sending'),
 } satisfies Record<OrchestrationV2IdleCompaction, string>;
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
@@ -36,28 +34,28 @@ const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:schedu
 
 export function resolveUserMessageFileCards(message: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly attachments: readonly ChatAttachment[];
   readonly context?: OrchestrationMessageContext | undefined;
-}): ReadonlyArray<ChatFileAttachment> | null {
+}): readonly ChatFileAttachment[] | null {
   const files = message.attachments.filter(
     (attachment): attachment is ChatFileAttachment =>
-      attachment.type === "file" &&
+      attachment.type === 'file' &&
       imageMimeType(attachment) === null &&
       videoMimeType(attachment) === null &&
-      filePreviewKind(attachment) !== "audio",
+      filePreviewKind(attachment) !== 'audio',
   );
   if (files.length === 0 || files.length !== message.attachments.length) return null;
   const fileIds = new Set(files.map((file) => file.id));
   const remaining = replaceComposerContextReferences(message.text, (reference) => {
     const record = message.context?.records.find((item) => item.contextId === reference.contextId);
-    return reference.kind === "file" &&
-      record?.kind === "file" &&
-      "attachmentId" in record &&
+    return reference.kind === 'file' &&
+      record?.kind === 'file' &&
+      'attachmentId' in record &&
       fileIds.has(record.attachmentId)
-      ? ""
+      ? ''
       : reference.label || reference.kind;
   });
-  return remaining.trim() === "" ? files : null;
+  return remaining.trim() === '' ? files : null;
 }
 
 export function resolveUserMessagePresentation(message: {
@@ -75,28 +73,28 @@ export function resolveUserMessagePresentation(message: {
     | undefined;
 }): {
   readonly text: string;
-  readonly attribution: "automation" | "agent" | "t3code" | "guest" | "app" | null;
+  readonly attribution: 'automation' | 'agent' | 't3code' | 'guest' | 'app' | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
   /** Set when `attribution` is "app": the MCP app whose words these are. */
   readonly app?: McpAppMessageAttribution;
 } {
-  if (message.role !== "user") {
+  if (message.role !== 'user') {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
   }
   // An MCP app's message (`context.app`) is the app's words, which the person let through: it is
   // never shown as the person's own (`@consola/conversation`'s `McpAppMessageAttribution`).
   const app = message.context?.app;
   if (app !== undefined) {
-    return { text: message.text, attribution: "app", scheduledTaskId: undefined, app };
+    return { text: message.text, attribution: 'app', scheduledTaskId: undefined, app };
   }
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;
   if (guest !== undefined) {
     return {
       text: guest.text,
-      attribution: "guest",
+      attribution: 'guest',
       scheduledTaskId: undefined,
       guestName: guest.name,
     };
@@ -104,30 +102,30 @@ export function resolveUserMessagePresentation(message: {
   if (message.scheduledTaskId !== undefined) {
     return {
       text: message.text,
-      attribution: "automation",
+      attribution: 'automation',
       scheduledTaskId: message.scheduledTaskId,
     };
   }
   const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(message.text);
   const legacyTaskId = legacyPrefix
-    ? LEGACY_AUTOMATION_MESSAGE_ID.exec(message.id ?? "")?.[1]
+    ? LEGACY_AUTOMATION_MESSAGE_ID.exec(message.id ?? '')?.[1]
     : undefined;
-  if (legacyPrefix !== null && (legacyTaskId !== undefined || message.createdBy === "agent")) {
+  if (legacyPrefix !== null && (legacyTaskId !== undefined || message.createdBy === 'agent')) {
     return {
       text: message.text.slice(legacyPrefix[0].length),
-      attribution: "automation",
+      attribution: 'automation',
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: isAttachmentOnlyBootstrapPrompt(message.text) ? '' : message.text,
     attribution:
-      message.createdBy !== "agent"
+      message.createdBy !== 'agent'
         ? null
-        : message.creationSource === "server"
-          ? "t3code"
-          : "agent",
+        : message.creationSource === 'server'
+          ? 't3code'
+          : 'agent',
     scheduledTaskId: undefined,
   };
 }
@@ -142,9 +140,9 @@ export function resolveUserMessageGrouping(
   next: GroupableUserMessage | undefined,
 ) {
   const isOwnMessage = (value: GroupableUserMessage | undefined) =>
-    value?.role === "user" && resolveUserMessagePresentation(value).attribution === null;
+    value?.role === 'user' && resolveUserMessagePresentation(value).attribution === null;
   const isSteer = (value: GroupableUserMessage | undefined) =>
-    value?.inputIntent === "steer" || value?.inputIntent === "promoted_queued_to_steer";
+    value?.inputIntent === 'steer' || value?.inputIntent === 'promoted_queued_to_steer';
   const groupedWithPrevious = isOwnMessage(message) && isOwnMessage(previous);
   return {
     groupedWithPrevious,

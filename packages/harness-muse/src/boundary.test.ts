@@ -268,7 +268,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -402,7 +403,10 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
   it("the client entry points load only the client side, harness-core's contract side, the wire and effect's listed modules", () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -532,9 +536,7 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
         `client.ts uses ${name}`,
       ]);
     }
-    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual(
-      [],
-    );
+    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual([]);
   });
 
   it('the checker lets the server side and tests reach the machine', () => {

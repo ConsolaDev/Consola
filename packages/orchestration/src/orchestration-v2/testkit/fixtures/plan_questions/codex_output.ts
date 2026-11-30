@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAllRuntimeRequestsResolved,
   assertAssistantTextIncludes,
@@ -16,25 +16,25 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   PLAN_QUESTIONS_PROMPT,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertPlanQuestionsOutputBase(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertRunOrdinals(projection, [1]);
-  assertExecutionNodeKinds(projection, ["root_turn", "user_input_request", "assistant_message"]);
+  assertExecutionNodeKinds(projection, ['root_turn', 'user_input_request', 'assistant_message']);
   assertRuntimeRequestCounts(projection, { total: 1, resolved: 1 });
-  assertRuntimeRequestKinds(projection, ["user_input"]);
+  assertRuntimeRequestKinds(projection, ['user_input']);
   assertAllRuntimeRequestsResolved(projection);
-  assertTurnItemTypes(projection, ["user_message", "user_input_request", "assistant_message"]);
+  assertTurnItemTypes(projection, ['user_message', 'user_input_request', 'assistant_message']);
   assertUserMessagesInclude(projection, [PLAN_QUESTIONS_PROMPT]);
-  assertAssistantTextIncludes(projection, "plan questions fixture complete");
+  assertAssistantTextIncludes(projection, 'plan questions fixture complete');
 }
 
 function assertPlanQuestionId(
@@ -43,7 +43,7 @@ function assertPlanQuestionId(
   questionId: string,
 ) {
   const projection = projectionFor(result, transcript.scenario);
-  const requestItem = projection.turnItems.find((item) => item.type === "user_input_request");
+  const requestItem = projection.turnItems.find((item) => item.type === 'user_input_request');
   assert.isDefined(requestItem);
   assert.equal(requestItem?.questions[0]?.id, questionId);
 }
@@ -53,7 +53,7 @@ export function assertPlanQuestionsOutput(
   transcript: ProviderReplayTranscript,
 ) {
   assertPlanQuestionsOutputBase(result, transcript);
-  assertPlanQuestionId(result, transcript, "schema_vs_ui_flexibility");
+  assertPlanQuestionId(result, transcript, 'schema_vs_ui_flexibility');
 }
 
 export function assertCodexPlanQuestionsOutput(
@@ -61,5 +61,5 @@ export function assertCodexPlanQuestionsOutput(
   transcript: ProviderReplayTranscript,
 ) {
   assertPlanQuestionsOutputBase(result, transcript);
-  assertPlanQuestionId(result, transcript, "schema_preference");
+  assertPlanQuestionId(result, transcript, 'schema_preference');
 }

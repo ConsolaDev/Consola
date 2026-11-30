@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 /** Role-bearing credentials and sessions cannot safely receive new capabilities implicitly. */
 export default Effect.gen(function* () {

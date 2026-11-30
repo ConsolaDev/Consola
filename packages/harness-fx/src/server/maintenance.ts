@@ -1,7 +1,7 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 
 import {
   homebrewOwnershipFromCommandPath,
@@ -11,21 +11,21 @@ import {
   resolveHomebrewProviderMaintenance,
   resolveMacPortsOwner,
   resolveMiseProviderMaintenance,
-  type ProviderMaintenanceCapabilitiesResolver,
-} from "@consola/harness-core/server/maintenanceResolver";
-import { FX_DRIVER_KIND } from "./acpSupport.ts";
+} from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilitiesResolver } from '@consola/harness-core/server/maintenanceResolver';
+import { FX_DRIVER_KIND } from './acpSupport.ts';
 
 /** The stable release `fx upgrade` and fx's setup script install. */
-const FX_LATEST_RELEASE_URL = "https://releases.fx.sh/latest.txt";
+const FX_LATEST_RELEASE_URL = 'https://releases.fx.sh/latest.txt';
 
-export const fetchLatestFxVersion = Effect.fn("fetchLatestFxVersion")(function* () {
+export const fetchLatestFxVersion = Effect.fn('fetchLatestFxVersion')(function* () {
   const client = yield* HttpClient.HttpClient;
   return yield* client.execute(HttpClientRequest.get(FX_LATEST_RELEASE_URL)).pipe(
     Effect.flatMap((response) =>
-      response.status >= 200 && response.status < 300 ? response.text : Effect.succeed(""),
+      response.status >= 200 && response.status < 300 ? response.text : Effect.succeed(''),
     ),
     Effect.map((body) => body.trim().match(/^v?(\d+\.\d+\.\d+)$/)?.[1] ?? null),
-    Effect.timeout(4_000),
+    Effect.timeout(4000),
     Effect.orElseSucceed(() => null),
   );
 });
@@ -34,12 +34,12 @@ export const fetchLatestFxVersion = Effect.fn("fetchLatestFxVersion")(function* 
 export const makeFxMaintenance = (
   lookupLatestVersion: Effect.Effect<string | null>,
 ): ProviderMaintenanceCapabilitiesResolver => ({
-  resolve: Effect.fn("FxMaintenance.resolve")(function* (context) {
+  resolve: Effect.fn('FxMaintenance.resolve')(function* (context) {
     const input = { provider: FX_DRIVER_KIND, packageName: null };
     const manualOnly = makeManualOnlyProviderMaintenanceCapabilities(input);
     if (
       context === null ||
-      (context.platform === "darwin" && Number.parseInt(yield* HostProcess.KernelRelease, 10) < 24)
+      (context.platform === 'darwin' && Number.parseInt(yield* HostProcess.KernelRelease, 10) < 24)
     ) {
       return manualOnly;
     }
@@ -67,13 +67,13 @@ export const makeFxMaintenance = (
     }
     const homebrew = homebrewOwnershipFromCommandPath(context.realCommandPath);
     if (homebrew) {
-      if (homebrew.kind !== "formula" || homebrew.name !== "fx-agent") return manualOnly;
+      if (homebrew.kind !== 'formula' || homebrew.name !== 'fx-agent') return manualOnly;
       return (yield* resolveHomebrewProviderMaintenance(input, homebrew, context)) ?? manualOnly;
     }
     return makeProviderMaintenanceCapabilities({
       ...input,
       updateExecutable: context.resolvedCommandPath,
-      updateArgs: ["upgrade"],
+      updateArgs: ['upgrade'],
       updateLockKey: `fx:${context.realCommandPath}`,
       platform: context.platform,
       env: context.env,

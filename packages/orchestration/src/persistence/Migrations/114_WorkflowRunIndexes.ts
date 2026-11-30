@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 // A webhook that skips most of what it brings leaves tens of thousands of runs. The runs list, its
 // badge counts and the sweep must not read every one of them on each look.

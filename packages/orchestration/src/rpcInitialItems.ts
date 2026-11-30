@@ -1,8 +1,8 @@
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 
-export function rpcInitialItems<A>(items: ReadonlyArray<A>): Stream.Stream<A> {
-  let pending: ReadonlyArray<A> | undefined = items;
+export function rpcInitialItems<A>(items: readonly A[]): Stream.Stream<A> {
+  let pending: readonly A[] | undefined = items;
   return Stream.unwrap(
     Effect.sync(() => {
       const initial = pending;

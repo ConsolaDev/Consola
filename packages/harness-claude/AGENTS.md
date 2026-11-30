@@ -288,14 +288,16 @@ pnpm --filter @consola/harness-claude typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 The tests need no `claude` on the PATH and no Claude login (fake CLIs, mocked
-SDK calls and replays). On macOS two `ClaudeSkills.test.ts` cases fail, as they
-did in the lifted server: one compares paths under `/var`, which macOS resolves
-to `/private/var`, and one makes `pstack` and `PSTACK` folders, which a
-case-insensitive volume refuses; CI runs on Linux.
+SDK calls and replays). They pass on macOS too (since 42.52, CON-220): the
+`ClaudeSkills.test.ts` case that compares paths works in the temporary folder's
+real path (macOS reaches it through the `/var` → `/private/var` link), and the
+one that makes `pstack` and `PSTACK` folders, which a case-insensitive volume
+takes for one, runs on Linux only.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
 (`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; the lifted server
-depends on it, so a change to it runs CI's `vendor` job too. Biome, Oxlint and
-CodeQL skip the package, as they skip `vendor/`, until 42.52 (CON-220) brings
-the forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+depends on it, so a change to it runs CI's `vendor` job too. Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
+rules t3's code has a backlog of warn in the forks alone, each with its Linear
+issue beside it (`oxlint.config.mts`, `FORKS`).

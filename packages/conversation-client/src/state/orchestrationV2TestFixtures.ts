@@ -4,48 +4,50 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
+} from '@consola/conversation';
+import type {
+  OrchestrationProjectShell,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
 
-export const v2Now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
-const v2ProjectId = ProjectId.make("project-v2");
-export const v2ThreadId = ThreadId.make("thread-v2");
-const v2ProviderInstanceId = ProviderInstanceId.make("codex");
+export const v2Now = DateTime.makeUnsafe('2026-06-20T00:00:00.000Z');
+const v2ProjectId = ProjectId.make('project-v2');
+export const v2ThreadId = ThreadId.make('thread-v2');
+const v2ProviderInstanceId = ProviderInstanceId.make('codex');
 
 export const v2Project: OrchestrationProjectShell = {
   id: v2ProjectId,
-  title: "Project",
-  workspaceRoot: "/workspace/project",
+  title: 'Project',
+  workspaceRoot: '/workspace/project',
   repositoryIdentity: null,
   defaultModelSelection: null,
   scripts: [],
-  createdAt: "2026-06-20T00:00:00.000Z",
-  updatedAt: "2026-06-20T00:00:00.000Z",
+  createdAt: '2026-06-20T00:00:00.000Z',
+  updatedAt: '2026-06-20T00:00:00.000Z',
 };
 
 export const v2ThreadShell: OrchestrationV2ThreadShell = {
   id: v2ThreadId,
   projectId: v2ProjectId,
-  title: "Thread",
+  title: 'Thread',
   providerInstanceId: v2ProviderInstanceId,
-  modelSelection: { instanceId: v2ProviderInstanceId, model: "gpt-5.4" },
-  runtimeMode: "full-access",
-  interactionMode: "default",
+  modelSelection: { instanceId: v2ProviderInstanceId, model: 'gpt-5.4' },
+  runtimeMode: 'full-access',
+  interactionMode: 'default',
   branch: null,
   worktreePath: null,
   activeProviderThreadId: null,
   lineage: { rootThreadId: v2ThreadId, parentThreadId: null, relationshipToParent: null },
   forkedFrom: null,
-  createdBy: "user",
-  creationSource: "web",
+  createdBy: 'user',
+  creationSource: 'web',
   latestRunId: null,
   activeRunId: null,
-  status: "idle",
+  status: 'idle',
   pendingRuntimeRequest: null,
   latestVisibleMessage: null,
   latestUserMessageAt: null,
@@ -109,7 +111,7 @@ export function v2MessageRow(text: string, ordinal: number): OrchestrationV2Proj
   const itemId = TurnItemId.make(text);
   return {
     position: 0,
-    visibility: "local",
+    visibility: 'local',
     sourceThreadId: v2ThreadId,
     sourceItemId: itemId,
     item: {
@@ -122,16 +124,16 @@ export function v2MessageRow(text: string, ordinal: number): OrchestrationV2Proj
       nativeItemRef: null,
       parentItemId: null,
       ordinal,
-      status: "completed",
+      status: 'completed',
       title: null,
       startedAt: v2Now,
       completedAt: v2Now,
       updatedAt: v2Now,
-      type: "user_message",
-      createdBy: "user",
-      creationSource: "web",
+      type: 'user_message',
+      createdBy: 'user',
+      creationSource: 'web',
       messageId: MessageId.make(text),
-      inputIntent: "turn_start",
+      inputIntent: 'turn_start',
       text,
       attachments: [],
     },

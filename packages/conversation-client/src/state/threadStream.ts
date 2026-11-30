@@ -1,9 +1,10 @@
-import type { OrchestrationV2ThreadHistoryPage } from "@consola/conversation";
-import type { ThreadStreamState } from "@consola/conversation/orchestrationV2Projection";
+import type { OrchestrationV2ThreadHistoryPage } from '@consola/conversation';
+import type { ThreadStreamState } from '@consola/conversation/orchestrationV2Projection';
+
 import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
-} from "./threadHistoryMerge.ts";
+} from './threadHistoryMerge.ts';
 
 /**
  * The stream's fold (`applyThreadStreamItem`) is the wire's, `@consola/conversation`'s, beside the
@@ -13,7 +14,7 @@ export {
   applyThreadStreamItem,
   initialThreadStreamState,
   type ThreadStreamState,
-} from "@consola/conversation/orchestrationV2Projection";
+} from '@consola/conversation/orchestrationV2Projection';
 
 /** Merges a page of older turns, fetched from `cursor`, in front, as in the owner's view. */
 export function applyThreadHistoryPage(
@@ -29,7 +30,7 @@ export function applyThreadHistoryPage(
 /** Adds older timeline rows and their subagent records, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
-  history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
+  history: Pick<OrchestrationV2ThreadHistoryPage, 'items' | 'subagents'>,
   nextCursor: string | null,
 ): ThreadStreamState {
   if (state.projection === null) return state;

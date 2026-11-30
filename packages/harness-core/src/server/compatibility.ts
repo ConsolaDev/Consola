@@ -1,7 +1,7 @@
-import type { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import { ProviderSetupError } from "../providerSetup.ts";
-import type { ServerProviderCompatibilityAdvisory } from "../serverProvider.ts";
+import type { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import { ProviderSetupError } from '../providerSetup.ts';
+import type { ServerProviderCompatibilityAdvisory } from '../serverProvider.ts';
 
 /** Rates a detected provider version against the host's compatibility policy. */
 export type ProviderCompatibilityLookup = (
@@ -18,9 +18,9 @@ export function brokenVersionDetail(input: {
   readonly advisory: ServerProviderCompatibilityAdvisory | undefined;
   readonly action?: string;
 }): string | undefined {
-  if (input.advisory?.status !== "broken") return undefined;
+  if (input.advisory?.status !== 'broken') return undefined;
   const target =
-    input.advisory.recommendedVersion ?? input.advisory.recommendedRange ?? "a newer version";
+    input.advisory.recommendedVersion ?? input.advisory.recommendedRange ?? 'a newer version';
   return `${input.name} ${input.version} does not work with this Consola release. ${input.action ?? `Update ${input.name}`} to ${target}, then retry.`;
 }
 
@@ -35,5 +35,5 @@ export function brokenRuntimeError(input: {
   const detail = brokenVersionDetail(input);
   return detail === undefined
     ? undefined
-    : new ProviderSetupError({ instanceId: input.instanceId, operation: "runtime", detail });
+    : new ProviderSetupError({ instanceId: input.instanceId, operation: 'runtime', detail });
 }
