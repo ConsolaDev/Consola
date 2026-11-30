@@ -8,23 +8,24 @@ const LIVE_CONVERSATION = path('../desktop/src/renderer/services/sessionConversa
 /** The demo's stand-in for it: recorded threads, with no host and no socket. */
 const DEMO_CONVERSATION = path('./demo/conversation/sessionConversation.ts');
 
+/** The renderer's conversation pane, which the stand-in feeds: by its file, wherever it moves. */
+const CONVERSATION_PANE = /\/ConversationPane\.tsx$/;
+
 /**
  * The demo has no machine host, so a conversation session's pane draws a recorded thread: every
  * import of the renderer's `services/sessionConversation.ts` resolves to the demo's stand-in,
  * which hands the same pane (`ConversationPane`, conversation-ui's timeline and composer) a
- * projection it holds in memory. The rest of the renderer is the app's own. A build in which no
- * import was replaced fails, so a renderer that moves the module cannot ship a demo that opens a
- * connection; one whose pane imports something the stand-in does not export fails to bundle.
+ * projection it holds in memory. The rest of the renderer is the app's own. A bundle that holds
+ * the pane when no import was replaced fails, so a renderer that moves the module cannot ship a
+ * demo that opens a connection; one whose pane imports something the stand-in does not export
+ * fails to bundle. The check waits for the bundle, so a build of something else (another plugin's
+ * test, through this config) is not this plugin's to fail, and a guard placed first fails first.
  */
 function demoConversations() {
-  let building = false;
   let replaced = false;
   return {
     name: 'consola-demo-conversations',
     enforce: 'pre',
-    configResolved(config) {
-      building = config.command === 'build';
-    },
     async resolveId(source, importer, options) {
       if (importer === undefined || !/\/sessionConversation(\.ts)?$/.test(source)) return null;
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
@@ -32,11 +33,15 @@ function demoConversations() {
       replaced = true;
       return DEMO_CONVERSATION;
     },
-    buildEnd(error) {
-      if (building && error === undefined && !replaced) {
-        this.error(
-          `The demo replaced no import of ${LIVE_CONVERSATION}: its conversations would try to reach a machine host.`,
-        );
+    generateBundle(_options, bundle) {
+      if (replaced) return;
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        if (Object.keys(chunk.modules).some((id) => CONVERSATION_PANE.test(id))) {
+          this.error(
+            `${chunk.fileName} holds the conversation pane, and the demo replaced no import of ${LIVE_CONVERSATION}: its conversations would try to reach a machine host.`,
+          );
+        }
       }
     },
   };
