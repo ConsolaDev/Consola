@@ -573,7 +573,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   appearances read; and a replayed fixture's conversation is drawn from a host.
   MCP apps (`apps/McpAppFrame.browser.test.tsx`), served by the tests' server
   of app documents (`testing/appDocuments.ts`, on loopback, answered with
-  `mcpAppDocumentResponse`) over a runner that records each command, each app
+  `mcpAppDocumentResponse`; a test registers its app with it first, through
+  the config's `appDocument` command, and the server serves it at an address
+  it chose, `/doc/<id>`, so nothing of a request's address becomes a
+  document) over a runner that records each command, each app
   written to try something (`testing/apps.ts`): it reads none of the page's
   cookies, storage or DOM, its origin is opaque, its fetch, popup and page
   navigation go nowhere; another frame and the page posting as it (its own port
@@ -587,9 +590,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   message over the bridge's cap is refused; an app that leaves its page is
   stopped, after a second load, as it leaves (its document and the next both
   holding their loads open, so only its notice can stop it), and with no
-  notice (the server leaves it out, `leaveNotice=off`) once the next document
-  has loaded and the first does not answer, while an app that stays is kept
-  past that check; and no
+  notice (the server leaves it out of an app registered with
+  `leaveNotice: 'off'`) once the next document has loaded and the first does
+  not answer, while an app that stays is kept past that check; and no
   address, the page's own origin or a `data:` document is a plain row. A
   replayed app (`apps/McpAppReplay.browser.test.tsx`): Claude's tool with a
   `ui://` document is captured, saved, served from where it was saved, drawn,
