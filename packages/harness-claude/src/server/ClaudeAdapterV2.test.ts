@@ -986,6 +986,25 @@ describe("ClaudeAdapterV2 Consola tool instructions", () => {
     assert.include(text, "Use `delegate_task`");
   });
 
+  it("leaves the orchestration's instructions out for a server that does not serve its tools", () => {
+    const appsOnly = (
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus-5-5",
+        },
+        nativeThreadId: "native-thread-claude-apps",
+        resume: false,
+        cwd: "/workspace",
+        mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+        orchestrationToolsAvailable: false,
+        environment: {},
+      }).systemPrompt as { readonly append?: string }
+    ).append;
+    assert.notInclude(appsOnly ?? "", "delegate_task");
+    assert.include(append({ mcp: true, deviceToolsAvailable: false }), "Use `delegate_task`");
+  });
+
   it("leaves the device block out without device access or without Consola tools", () => {
     assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## Consola devices");
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## Consola devices");

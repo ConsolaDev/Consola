@@ -26,7 +26,9 @@ import * as Schema from 'effect/Schema';
 import { layerComposition } from '../runtime/orchestration.ts';
 import type { CompositionOptions } from '../runtime/orchestration.ts';
 import type * as Scope from 'effect/Scope';
+import { consolaToolServer, makeConsolaMcp, SESSION_CAPABILITIES } from '../runtime/consolaMcp.ts';
 import { listenMachineHost } from './adapters/machineServer.ts';
+import { listenMachineMcp } from './adapters/mcpListener.ts';
 import { prepareStateFolder } from './adapters/stateFolder.ts';
 import { machineComposition, makeMachineSessions } from './runtime/machineSessions.ts';
 import type { MachineSessions, MachineStartFailed } from './runtime/machineSessions.ts';
@@ -91,20 +93,47 @@ export const parseMachineArgs = (
   });
 
 /**
+ * How the machine host runs beyond its arguments: `consolaApps: false` gives its sessions' CLIs no
+ * MCP server of Consola's (`testing/replayMachine.ts`: a recorded fixture holds none).
+ */
+export type MachineOptions = { readonly consolaApps?: boolean };
+
+/**
  * The machine host for `argv` over `sessionsFor`'s sessions (`makeMachineSessions` over
- * `layerComposition` in production): its sessions, its socket, the ready line, then serving until interrupted.
+ * `layerComposition` in production): Consola's MCP server on its loopback port
+ * (`adapters/mcpListener.ts`, every session's provider sessions handed it as `t3-code`), its
+ * sessions, its socket, the ready line, then serving until interrupted.
  */
 export const machineCommand = (
   argv: readonly string[],
   sessionsFor: (
     options: CompositionOptions,
   ) => Effect.Effect<MachineSessions, MachineStartFailed, Scope.Scope>,
+  options?: MachineOptions,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
       const args = yield* parseMachineArgs(argv);
       yield* prepareStateFolder(args.stateDir);
-      const sessions = yield* sessionsFor(machineComposition(args.stateDir));
+      const composition = machineComposition(args.stateDir);
+      let sessions: MachineSessions | undefined;
+      let mcpLayer: CompositionOptions['mcp'];
+      if (options?.consolaApps ?? true) {
+        // Listening before any session opens: every credential waits for the port.
+        const mcp = yield* makeConsolaMcp(SESSION_CAPABILITIES);
+        const listening = yield* listenMachineMcp(
+          consolaToolServer({
+            mcp,
+            // The thread is the session's (its id the session's): its checkout is its folder.
+            folderOf: (threadId) => sessions?.get(threadId)?.cwd ?? null,
+          }),
+        );
+        yield* mcp.setPort(listening.port);
+        mcpLayer = mcp.layer;
+      }
+      sessions = yield* sessionsFor(
+        mcpLayer === undefined ? composition : { ...composition, mcp: mcpLayer },
+      );
       yield* listenMachineHost({ socketPath: args.socketPath, sessions });
       yield* Effect.sync(() => process.stdout.write(readyLine(args.socketPath)));
       if (args.endWithStdin) yield* Effect.sync(stopWhenStdinEnds);

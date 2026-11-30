@@ -1,14 +1,19 @@
 /**
- * An agent run's tools over MCP's Streamable HTTP (`POST /mcp`, as a stateless tool server), on the
- * host's own port: the endpoint t3's adapters hand each of the run's threads as t3's `t3-code` MCP
- * server (`runtime/agentRunMcp.ts`), with a bearer token of the thread's own.
+ * Consola's MCP server over MCP's Streamable HTTP (`POST /mcp`, as a stateless server), on a port
+ * of the host's: the endpoint t3's adapters hand each provider session as t3's `t3-code` MCP
+ * server (`runtime/consolaMcp.ts`), with a bearer token of its thread's own. The session host
+ * serves it on its own port (an agent run's tools beside Consola's app tools); the machine host on
+ * a loopback port of its own, which serves nothing else (`machine/bin.ts`).
  *
- * A sandbox's port is reachable from outside, so nothing here works without a token: a method
- * other than `POST` is `405`, a missing or wrong token `401`, both before the body is read. The
- * token says which thread is calling (compared in constant time, `threadForToken`), and is never
- * logged or echoed. Each JSON-RPC message is answered as `core/mcpProtocol.ts` reads it; a body of
- * notifications alone is `202` with nothing in it, and no stream is ever opened (`GET` is `405`, as
- * MCP lets a server that offers none answer).
+ * A port can be reachable by more than the CLI it was issued to (a sandbox's from outside, a
+ * Mac's from any program or page on it), so nothing here works without a token, and nothing a
+ * browser sends gets that far: a method other than `POST` is `405`; a request carrying an `Origin`
+ * (a page's: the CLI sends none) or naming another `Host` than the endpoint was issued with
+ * (`127.0.0.1:<port>`, so a name rebound to loopback is refused) is `403`; a missing or wrong
+ * token `401`; all before the body is read. The token says which thread is calling (compared in
+ * constant time), and is never logged or echoed. Each JSON-RPC message is answered as
+ * `core/mcpProtocol.ts` reads it; a body of notifications alone is `202` with nothing in it, and no
+ * stream is ever opened (`GET` is `405`, as MCP lets a server that offers none answer). No CORS.
  */
 import * as ByteSize from 'effect/ByteSize';
 import * as Effect from 'effect/Effect';
@@ -19,17 +24,20 @@ import type { ThreadId } from '@consola/conversation';
 import {
   callToolResult,
   initializeResult,
+  listResourcesResult,
+  listResourceTemplatesResult,
   listToolsResult,
   mcpError,
   pingResult,
   readMcpMessage,
+  readResourceResult,
   unknownMethod,
 } from '../core/mcpProtocol.ts';
-import type { AgentRunSession } from '../runtime/agentRunSession.ts';
+import type { McpToolServer } from '../runtime/consolaMcp.ts';
 
-export { MCP_PATH } from '../runtime/agentRunMcp.ts';
+export { MCP_PATH } from '../runtime/consolaMcp.ts';
 
-/** The largest request body `/mcp` reads: a tool call's brief, with room to spare. */
+/** The largest request body `/mcp` reads: a tool call's brief or artifact, with room to spare. */
 const MCP_BODY_MAX = ByteSize.mebibytes(4);
 
 /** The token in an `Authorization: Bearer <token>` header, or `''`. */
@@ -39,6 +47,18 @@ const bearerToken = (request: HttpServerRequest.HttpServerRequest): string => {
   return match?.[1]?.trim() ?? '';
 };
 
+/**
+ * Whether a request comes the way the endpoint was issued: no `Origin` (only a page sends one),
+ * and the `Host` the endpoint names, once the port is known.
+ */
+const fromTheIssuedEndpoint = (
+  request: HttpServerRequest.HttpServerRequest,
+  expectedHost: string | null,
+): boolean =>
+  request.headers.origin === undefined &&
+  expectedHost !== null &&
+  (request.headers.host ?? '').toLowerCase() === expectedHost;
+
 const jsonAnswer = (body: unknown, status = 200) =>
   HttpServerResponse.text(JSON.stringify(body), {
     status,
@@ -47,7 +67,7 @@ const jsonAnswer = (body: unknown, status = 200) =>
 
 /** One JSON-RPC message's answer, or null for a notification or a reply. */
 const answerOne = (
-  agentRun: AgentRunSession,
+  server: McpToolServer,
   caller: ThreadId,
   message: unknown,
 ): Effect.Effect<unknown> => {
@@ -64,9 +84,17 @@ const answerOne = (
     case 'ping':
       return Effect.succeed(pingResult(request.id));
     case 'list-tools':
-      return Effect.succeed(listToolsResult(request.id, agentRun.tools));
+      return Effect.succeed(listToolsResult(request.id, server.tools));
+    case 'list-resources':
+      return Effect.succeed(listResourcesResult(request.id, server.resources));
+    case 'list-resource-templates':
+      return Effect.succeed(listResourceTemplatesResult(request.id));
+    case 'read-resource':
+      return Effect.succeed(
+        readResourceResult(request.id, request.uri, server.readResource(request.uri)),
+      );
     case 'call-tool':
-      return agentRun
+      return server
         .callTool(caller, request.name, request.arguments)
         .pipe(Effect.map((answer) => callToolResult(request.id, answer)));
   }
@@ -83,16 +111,19 @@ const parseJson = (
 };
 
 /**
- * Answers one request to `/mcp` for an agent run: the method and the token first, then the body.
- * A failure of the host's own is logged (no token in it) and answered `500`.
+ * Answers one request to `/mcp`: the method, where it comes from and the token first, then the
+ * body. A failure of the host's own is logged (no token in it) and answered `500`.
  */
 export const serveMcp = Effect.fn('serveMcp')(
-  function* (agentRun: AgentRunSession) {
+  function* (server: McpToolServer) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     if (request.method !== 'POST') {
       return HttpServerResponse.empty({ status: 405, headers: { allow: 'POST' } });
     }
-    const caller = agentRun.threadForToken(bearerToken(request));
+    if (!fromTheIssuedEndpoint(request, server.expectedHost())) {
+      return HttpServerResponse.empty({ status: 403 });
+    }
+    const caller = server.threadForToken(bearerToken(request));
     if (caller === null) return HttpServerResponse.empty({ status: 401 });
     const body = yield* request.text.pipe(
       Effect.provideService(HttpIncomingMessage.MaxBodySize, MCP_BODY_MAX),
@@ -104,13 +135,13 @@ export const serveMcp = Effect.fn('serveMcp')(
     const batch = Array.isArray(parsed.value);
     const messages: readonly unknown[] = batch ? (parsed.value as unknown[]) : [parsed.value];
     const answers = (yield* Effect.forEach(messages, (message) =>
-      answerOne(agentRun, caller, message),
+      answerOne(server, caller, message),
     )).filter((answer) => answer !== null);
     if (answers.length === 0) return HttpServerResponse.empty({ status: 202 });
     return jsonAnswer(batch ? answers : answers[0]);
   },
   Effect.catchCause((cause) =>
-    Effect.logError('The agent run’s /mcp request failed; answered 500.', cause).pipe(
+    Effect.logError('A /mcp request failed; answered 500.', cause).pipe(
       Effect.as(HttpServerResponse.empty({ status: 500 })),
     ),
   ),

@@ -92,7 +92,7 @@ const afterEachOpen = (
           return handle;
         }),
         openWith: Effect.fn('ThreadRuntime.openWithForTests')(function* <
-          A extends ThreadRuntime.ChildThreads,
+          A extends ThreadRuntime.ChildThreads | null,
         >(spec: SessionSpec, addition: ThreadRuntime.SessionAddition<A>) {
           const session = yield* opened.openWith(spec, addition);
           yield* after(session.handle, spec);
@@ -132,22 +132,26 @@ runHostProcess(
     const { transcript, cwd } = yield* loadReplay(fixture);
     const replayed = mcpApp === undefined ? transcript : withMcpAppCapabilities(transcript);
     return yield* withStateDir((stateDir) =>
-      sessionCommand([...argv, '--cwd', cwd, '--state-dir', stateDir], (options) => {
-        const runtime = ThreadRuntime.layerForTests(options, {
-          drivers: [
-            replayClaudeDriver(
-              paced(replayed),
-              [],
-              mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
-              cutShort,
-            ),
-          ],
-          ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
-          ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
-        });
-        const kept = recordFile === undefined ? runtime : withRecordKept(runtime, recordFile);
-        return stopHangsForTests ? withHangingStop(kept) : kept;
-      }),
+      sessionCommand(
+        [...argv, '--cwd', cwd, '--state-dir', stateDir],
+        (options) => {
+          const runtime = ThreadRuntime.layerForTests(options, {
+            drivers: [
+              replayClaudeDriver(
+                paced(replayed),
+                [],
+                mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                cutShort,
+              ),
+            ],
+            ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
+            ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
+          });
+          const kept = recordFile === undefined ? runtime : withRecordKept(runtime, recordFile);
+          return stopHangsForTests ? withHangingStop(kept) : kept;
+        },
+        { consolaApps: false },
+      ),
     );
   }).pipe(Effect.scoped),
 );

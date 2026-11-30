@@ -1,20 +1,32 @@
 import type { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
+import type { SessionSpec } from '../../core/sessionSpec.ts';
 import type { SessionHostSpec } from '../core/sessionHostSpec.ts';
 import { openAgentRun } from './agentRun.ts';
 import type { AgentRunHandle } from './agentRun.ts';
-import { makeAgentRunMcp } from './agentRunMcp.ts';
-import type { AgentRunMcp } from './agentRunMcp.ts';
+import {
+  AGENT_RUN_CAPABILITIES,
+  consolaToolServer,
+  makeConsolaMcp,
+  SESSION_CAPABILITIES,
+} from '../../runtime/consolaMcp.ts';
+import type { ConsolaMcp, McpToolServer } from '../../runtime/consolaMcp.ts';
 import { ThreadRuntime } from '../../runtime/threadRuntime.ts';
 import type { ThreadHandle, ThreadRuntimeError } from '../../runtime/threadRuntime.ts';
 
-/** An agent run's handle, with its MCP credentials' port and tokens (`agentRunMcp.ts`). */
-export type AgentRunSession = AgentRunHandle & Pick<AgentRunMcp, 'setPort' | 'threadForToken'>;
+/** An agent run's handle (`agentRun.ts`). */
+export type AgentRunSession = AgentRunHandle;
+
+/** Consola's MCP server for a session's threads (`/mcp`, `adapters/mcpHttp.ts`), and its port's setter. */
+export type SessionMcp = {
+  readonly server: McpToolServer;
+  readonly setPort: ConsolaMcp['setPort'];
+};
 
 /**
- * A session as the session host runs it: the core's handle, and its agent run, if it is one,
- * whose dispatched agents are the handle's children.
+ * A session as the session host runs it: the core's handle, its agent run, if it is one, whose
+ * dispatched agents are the handle's children, and Consola's MCP server, if it has one.
  */
 export type SessionHandle = ThreadHandle & {
   /**
@@ -22,6 +34,12 @@ export type SessionHandle = ThreadHandle & {
    * tools over MCP and its report (`agentRun.ts`). Null for every other session.
    */
   readonly agentRun: AgentRunSession | null;
+  /**
+   * Consola's MCP server its threads' CLIs reach at `/mcp` (Consola's app tools, and an agent run's
+   * tools beside them), or null for a session whose harness is given none (`CONSOLA_APP_HARNESSES`)
+   * or a replay's, which keeps the stand-in.
+   */
+  readonly mcp: SessionMcp | null;
 };
 
 /**
@@ -31,20 +49,47 @@ export type SessionHandle = ThreadHandle & {
  */
 export const AGENT_RUN_RUNTIME_MODE: RuntimeMode = 'full-access';
 
+/**
+ * The harnesses an interactive session gives Consola's MCP server: the two whose adapters draw an
+ * MCP app (Claude's and Codex's). An agent run gives it whatever its harness, for its tools.
+ */
+export const CONSOLA_APP_HARNESSES: ReadonlySet<SessionSpec['harness']> = new Set([
+  'claude',
+  'codex',
+]);
+
+/** Which of a session's threads get Consola's MCP server: an agent run's, and every other's. */
+type McpChoice = { readonly agentRunMcp: boolean; readonly consolaApps: boolean };
+
 const open = (
   spec: SessionHostSpec,
-  agentRunMcp: boolean,
+  choice: McpChoice,
 ): Effect.Effect<SessionHandle, ThreadRuntimeError, ThreadRuntime | Scope.Scope> =>
   Effect.gen(function* () {
     const runtime = yield* ThreadRuntime;
     const run = spec.agentRun;
+    // Every thread of a session is in the session's folder: its own and an agent run's agents'.
+    const folderOf = () => spec.cwd;
     if (run === undefined) {
-      const handle = yield* runtime.open(spec);
-      const session: SessionHandle = { ...handle, agentRun: null };
+      if (!choice.consolaApps || !CONSOLA_APP_HARNESSES.has(spec.harness)) {
+        const handle = yield* runtime.open(spec);
+        const session: SessionHandle = { ...handle, agentRun: null, mcp: null };
+        return session;
+      }
+      const mcp = yield* makeConsolaMcp(SESSION_CAPABILITIES);
+      const { handle } = yield* runtime.openWith(spec, {
+        mcp: mcp.layer,
+        open: () => Effect.succeed(null),
+      });
+      const session: SessionHandle = {
+        ...handle,
+        agentRun: null,
+        mcp: { server: consolaToolServer({ mcp, folderOf }), setPort: mcp.setPort },
+      };
       return session;
     }
-    // An agent run's provider sessions get the host's `/mcp` server; every other keeps none.
-    const mcp = agentRunMcp ? yield* makeAgentRunMcp : undefined;
+    // An agent run's provider sessions get the host's `/mcp` server with its tools.
+    const mcp = choice.agentRunMcp ? yield* makeConsolaMcp(AGENT_RUN_CAPABILITIES) : undefined;
     const { handle, added } = yield* runtime.openWith(spec, {
       runtimeMode: AGENT_RUN_RUNTIME_MODE,
       ...(mcp === undefined ? {} : { mcp: mcp.layer }),
@@ -58,33 +103,41 @@ const open = (
           orchestrator: thread.orchestrator,
           providers: thread.providers,
           commandOutput: thread.commandOutput,
-        }).pipe(
-          Effect.map(
-            (agentRun): AgentRunSession => ({
-              ...agentRun,
-              // With the MCP stand-in (a replay's), no credential is ever issued or found.
-              setPort: mcp?.setPort ?? (() => Effect.void),
-              threadForToken: mcp?.threadForToken ?? (() => null),
-            }),
-          ),
-        ),
+        }),
     });
-    const session: SessionHandle = { ...handle, agentRun: added };
+    const session: SessionHandle = {
+      ...handle,
+      agentRun: added,
+      mcp:
+        mcp === undefined
+          ? null
+          : {
+              server: consolaToolServer({
+                mcp,
+                folderOf,
+                extra: { tools: added.tools, callTool: added.callTool },
+              }),
+              setPort: mcp.setPort,
+            },
+    };
     return session;
   });
 
 /**
  * Opens the session host's session on the thread runtime in the caller's scope: the core's
- * session, and for an agent run its run, added to it (`ThreadRuntime.openWith`).
+ * session, with Consola's MCP server for its threads, and for an agent run its run, added to it
+ * (`ThreadRuntime.openWith`). `consolaApps: false` gives a session that is no agent run no MCP
+ * server (`testing/replaySession.ts`: a recorded fixture holds no MCP server in its first frame);
+ * an agent run always has one, for its tools.
  */
-export const openSession = (spec: SessionHostSpec) => open(spec, true);
+export const openSession = (spec: SessionHostSpec, options?: { readonly consolaApps?: boolean }) =>
+  open(spec, { agentRunMcp: true, consolaApps: options?.consolaApps ?? true });
 
 /**
- * `openSession`, for tests only: `agentRunMcp: false` keeps the MCP stand-in for an agent run, as
- * for any other session, since a recorded fixture holds no MCP server in its first frame, so a
- * replay of an agent run must start without one.
+ * `openSession`, for tests only: `agentRunMcp: false` keeps the MCP stand-in for an agent run too,
+ * as a replay of one opened here must start without an MCP server its recording lacks.
  */
 export const openSessionForTests = (
   spec: SessionHostSpec,
-  seam: { readonly agentRunMcp?: boolean },
-) => open(spec, seam.agentRunMcp ?? true);
+  seam: { readonly agentRunMcp?: boolean; readonly consolaApps?: boolean },
+) => open(spec, { agentRunMcp: seam.agentRunMcp ?? true, consolaApps: seam.consolaApps ?? true });

@@ -2642,6 +2642,12 @@ export function makeClaudeQueryOptions(input: {
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's Consola MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
+  /**
+   * The thread's Consola MCP session serves the orchestration's tools (`delegate_task`, ...), so
+   * their instructions are added. Absent, it does: t3's own server always serves them; a session
+   * whose capabilities leave `orchestration` out (the Consola host's app tools alone) does not.
+   */
+  readonly orchestrationToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -2813,7 +2819,7 @@ export function makeClaudeQueryOptions(input: {
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
-          (input.mcpServers === undefined
+          (input.mcpServers === undefined || input.orchestrationToolsAvailable === false
             ? ""
             : CONSOLA_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
@@ -9631,9 +9637,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             readonly output: ClaudeNativeToolOutput;
           }) {
             const { liveQuery, toolCall } = input;
+            // Consola's own server (`t3-code`) is read too: its app tools draw an app (42.47).
             if (
               !toolCall.toolName.startsWith("mcp__") ||
-              toolCall.toolName.startsWith("mcp__t3-code__") ||
               !claudeSupportsMcpApps(liveQuery.capabilities)
             ) {
               return undefined;
@@ -14427,6 +14433,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            orchestrationToolsAvailable:
+              mcpSession?.capabilities === undefined ||
+              mcpSession.capabilities.has("orchestration"),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}

@@ -307,7 +307,7 @@ describe('the host bundle', () => {
     // The host's own files, as the metafile names them (from the package's folder).
     const own = Object.keys(meta.inputs).filter((input) => input.startsWith('src/'));
     // The session program: its entry, its wiring and its rings (the pass, the lines on stdout,
-    // the idle exit, agent runs with their `/mcp` and follow-ups)...
+    // the idle exit, agent runs with their follow-ups)...
     expect(own).toEqual(
       expect.arrayContaining([
         'src/session/main.ts',
@@ -316,7 +316,6 @@ describe('the host bundle', () => {
         'src/session/core/idle.ts',
         'src/session/adapters/sessionServer.ts',
         'src/session/adapters/stdoutEvents.ts',
-        'src/session/adapters/mcpHttp.ts',
         'src/session/adapters/followUpHttp.ts',
         'src/session/runtime/agentRun.ts',
       ]),
@@ -327,6 +326,10 @@ describe('the host bundle', () => {
         'src/core/commandPolicy.ts',
         'src/runtime/threadRuntime.ts',
         'src/adapters/rpcServer.ts',
+        // Consola's MCP server (`/mcp`) and its app tools, which every session serves.
+        'src/core/consolaApps.ts',
+        'src/runtime/consolaMcp.ts',
+        'src/adapters/mcpHttp.ts',
       ]),
     );
     // ...and nothing else: no machine program (`src/machine/`, which has its own entry and

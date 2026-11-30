@@ -502,7 +502,7 @@ export class ThreadRuntime extends Context.Service<
       spec: SessionSpec,
     ) => Effect.Effect<ThreadHandle, ThreadRuntimeError, Scope.Scope>;
     /** `open`, with what a program adds to the session (`SessionAddition`). */
-    readonly openWith: <A extends ChildThreads>(
+    readonly openWith: <A extends ChildThreads | null>(
       spec: SessionSpec,
       addition: SessionAddition<A>,
     ) => Effect.Effect<OpenedSession<A>, ThreadRuntimeError, Scope.Scope>;
