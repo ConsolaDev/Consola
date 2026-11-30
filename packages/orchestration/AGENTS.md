@@ -171,7 +171,11 @@ orchestration was the last to import it, so `vendor/t3code/packages` is empty:
   test kit stayed with t3: `sourceControl/sourceControlDefinitions.ts`
   registers no driver and GitHub's definition alone, so no host offers a
   forge's pull request views or actions, and every other forge's remote reads
-  as an unknown host. The feature flags only that registry read went too.
+  as an unknown host. Nor does a thread's title read a pull request or issue
+  that the message it is made from links to: title generation still asks the
+  registry (`textGeneration/ThreadTitleLinks.ts`), which resolves no link with
+  no driver, where t3's GitHub driver added the linked item's title and body
+  to the prompt. The feature flags only that registry read went too.
 - **Secrets.** `secret-provider-core`'s resolver and its types moved here
   (`secrets/core/`); `secrets/secretProviderDefinitions.ts` registers no
   provider. Consola keeps secrets as names each runner binds, so 1Password
