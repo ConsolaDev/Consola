@@ -72,7 +72,8 @@ const withReportedReplay = <A, E>(
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
-        const handle = yield* openSession(spec);
+        // A recording holds no MCP server, so the replay starts without Consola's.
+        const handle = yield* openSession(spec, { consolaApps: false });
         const lines: HostLine[] = [];
         const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
         yield* reportSession(handle, (line) => Effect.sync(() => lines.push(line)), said).pipe(

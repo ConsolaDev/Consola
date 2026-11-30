@@ -6,6 +6,8 @@ export const PI_CONSOLA_MCP_EXTENSION_FILENAME = 'pi-consola-mcp-extension.ts';
 
 export const CONSOLA_MCP_URL_ENV = 'CONSOLA_MCP_URL';
 export const CONSOLA_MCP_BEARER_ENV = 'CONSOLA_MCP_BEARER_TOKEN';
+/** Set when the session's server serves t3's orchestration tools, whose instructions Pi is then given. */
+export const CONSOLA_MCP_ORCHESTRATION_ENV = 'CONSOLA_MCP_ORCHESTRATION';
 export const CONSOLA_PI_RUNTIME_MODE_ENV = 'CONSOLA_PI_RUNTIME_MODE';
 export const CONSOLA_PI_MCP_EXTENSION_PATH_ENV = 'CONSOLA_PI_MCP_EXTENSION_PATH';
 export const PI_CONSOLA_SERVICE_TIER_COMMAND = 'consola-service-tier';
@@ -22,6 +24,7 @@ import { Type } from "typebox";
 
 const URL_ENV = ${JSON.stringify(CONSOLA_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(CONSOLA_MCP_BEARER_ENV)};
+const ORCHESTRATION_ENV = ${JSON.stringify(CONSOLA_MCP_ORCHESTRATION_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(CONSOLA_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(CONSOLA_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(CONSOLA_ORCHESTRATION_INSTRUCTIONS.trim())};
@@ -556,6 +559,8 @@ export default async function consolaMcpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
+    // A server of Consola's apps alone serves none of the tools these instructions name.
+    if (env(ORCHESTRATION_ENV) !== "1") return undefined;
     const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {

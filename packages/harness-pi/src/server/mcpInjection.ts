@@ -2,11 +2,13 @@ import { tokenizeCliArgs } from '@consola/harness-core/shared/cliArgs';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 
+import { servesOrchestration } from '@consola/harness-core/server/mcpSession';
 import type { McpProviderSessionConfig } from '@consola/harness-core/server/mcpSession';
 import {
   PI_CONSOLA_MCP_EXTENSION_FILENAME,
   PI_CONSOLA_MCP_EXTENSION_SOURCE,
   CONSOLA_MCP_BEARER_ENV,
+  CONSOLA_MCP_ORCHESTRATION_ENV,
   CONSOLA_MCP_URL_ENV,
   CONSOLA_PI_RUNTIME_MODE_ENV,
   CONSOLA_PI_MCP_EXTENSION_PATH_ENV,
@@ -296,6 +298,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this Consola session; discard inherited server/parent credentials.
   delete environment[CONSOLA_MCP_URL_ENV];
   delete environment[CONSOLA_MCP_BEARER_ENV];
+  delete environment[CONSOLA_MCP_ORCHESTRATION_ENV];
   delete environment[CONSOLA_PI_MCP_EXTENSION_PATH_ENV];
 
   return {
@@ -317,6 +320,9 @@ export function buildPiRpcLaunch(input: {
             [CONSOLA_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),
+            ...(servesOrchestration(input.mcpSession)
+              ? { [CONSOLA_MCP_ORCHESTRATION_ENV]: '1' }
+              : {}),
           }
         : {}),
     },

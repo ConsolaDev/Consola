@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { parseGrepOutput } from './grepOutput.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('parseGrepOutput', () => {
   it("reads OpenCode's grep output", () => {
@@ -141,5 +142,20 @@ describe('parseGrepOutput', () => {
       { fileName: 'a.ts', line: 1, preview: 'hit' },
       { fileName: '.', preview },
     ]);
+  });
+
+  it('splits an inline match at the first `:line:` after the path', () => {
+    expect(parseGrepOutput('a:b:c:12:text:3:more', '.')).toEqual([
+      { fileName: 'a:b:c', line: 12, preview: 'text:3:more' },
+    ]);
+  });
+
+  it('reads no inline match from a line with a carriage return in it', () => {
+    expect(parseGrepOutput('a.ts:1:x\ry', '.')).toBeUndefined();
+  });
+
+  it('takes time in proportion to a long line that is no match', () => {
+    const line = `!:0:${':0:a'.repeat(LONG)}\r`;
+    expectQuick(() => expect(parseGrepOutput(`${line}\n${line}`, '.')).toBeUndefined());
   });
 });

@@ -20,6 +20,22 @@ import {
   readMcpAppReference,
 } from './mcpApp.ts';
 
+/**
+ * The code of each script the bootstraps write, in order: each opens with `<script>` and closes
+ * with the first `</script>` after it, as the bootstraps write them.
+ */
+function bootstrapScripts(html: string): string[] {
+  const scripts: string[] = [];
+  let open = html.indexOf('<script>');
+  while (open !== -1) {
+    const close = html.indexOf('</script>', open);
+    if (close === -1) break;
+    scripts.push(html.slice(open + '<script>'.length, close));
+    open = html.indexOf('<script>', close);
+  }
+  return scripts;
+}
+
 describe('mcpAppContentSecurityPolicy', () => {
   it("blocks the network and T3's own origin when the app declares nothing", () => {
     const policy = mcpAppContentSecurityPolicy(undefined);
@@ -191,8 +207,8 @@ describe('tool metadata', () => {
 describe('MCP App cookie bootstrap', () => {
   const vendor = `<script>document.cookie.split(";");document.cookie="analytics=1";document.root="rendered";</script>`;
   const execute = (html: string, document: object) => {
-    for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-      NodeVM.runInNewContext(script[1]!, { document });
+    for (const script of bootstrapScripts(html)) {
+      NodeVM.runInNewContext(script, { document });
     }
   };
 
@@ -285,6 +301,30 @@ describe('mcpAppDocumentResponse', () => {
     const anywhere = mcpAppDocumentResponse({ html: saved, csp: undefined });
     expect(anywhere.headers['Content-Security-Policy']).not.toContain('frame-ancestors');
   });
+
+  it('writes the same bootstraps whatever the document holds, and the document after them', () => {
+    const plain = mcpAppDocumentResponse({ html: '<!doctype html><p>app</p>', csp: undefined });
+    const bootstraps = plain.body.slice(0, plain.body.indexOf('<p>app</p>'));
+    expect(bootstrapScripts(bootstraps)).toHaveLength(3);
+    for (const hostile of [
+      '</script><script>alert(1)</script>',
+      '<!--<script>',
+      '"\u2028\u2029${x}`\\',
+      `<p>${MCP_APP_DOCUMENT_MESSAGE}</p><SCRIPT>top.location="https://example.test"</SCRIPT>`,
+    ]) {
+      const html = `<!doctype html>${hostile}`;
+      expect(mcpAppDocumentResponse({ html, csp: undefined }).body).toBe(`${bootstraps}${hostile}`);
+    }
+  });
+
+  it('names the colour scheme parameter and the document message by their values', () => {
+    expect(injectMcpAppThemeBootstrap('')).toContain(
+      `.get(${JSON.stringify(MCP_APP_COLOR_SCHEME_PARAM)})`,
+    );
+    expect(injectMcpAppDocumentBootstrap('')).toContain(
+      `{t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)}}`,
+    );
+  });
 });
 
 describe('quoteMcpAppText', () => {
@@ -345,8 +385,8 @@ describe('MCP App document bootstrap', () => {
     };
     const ports = { port1: new FakePort(), port2: new FakePort() };
     const html = injectMcpAppDocumentBootstrap('<!doctype html><p>app</p>');
-    for (const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-      NodeVM.runInNewContext(script[1]!, {
+    for (const script of bootstrapScripts(html)) {
+      NodeVM.runInNewContext(script, {
         window,
         MessageChannel: function MessageChannel() {
           return ports;

@@ -85,13 +85,53 @@ export function isJsonToolText(text: string): boolean {
     .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
 }
 
-// Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
-const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
+// A string's opening quote, or a number and its mantissa. Scan only parsed JSON: every string closes.
+const QUOTE_OR_NUMBER = /"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
 
-/** Keep raw JSON when numbers are unsafe integers, overflow, or underflow to zero. */
+const isLineTerminator = (char: string | undefined): boolean =>
+  char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029';
+
+/**
+ * Where the JSON string whose characters start at `from` closes, as `"(?:[^"\\]|\\.)*"` reads
+ * one (a backslash escapes any character but a line terminator): the index of its closing quote,
+ * or, for a string that never closes, `{ stop }`, where reading it stopped.
+ */
+function closingQuote(json: string, from: number): number | { readonly stop: number } {
+  let index = from;
+  while (index < json.length) {
+    const char = json[index];
+    if (char === '"') return index;
+    if (char !== '\\') {
+      index += 1;
+    } else if (index + 1 < json.length && !isLineTerminator(json[index + 1])) {
+      index += 2;
+    } else {
+      return { stop: index };
+    }
+  }
+  return { stop: index };
+}
+
+/**
+ * Keep raw JSON when numbers are unsafe integers, overflow, or underflow to zero. Strings are
+ * skipped whole, so the numbers inside them are not read: the tokens
+ * `/"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g` finds, without its time in the square
+ * of a long string that never closes.
+ */
 function hasLossyJsonNumber(json: string): boolean {
-  for (const [token, mantissa] of json.matchAll(JSON_STRING_OR_NUMBER)) {
-    if (mantissa === undefined) continue;
+  const tokens = new RegExp(QUOTE_OR_NUMBER);
+  // A quote before this index is escaped inside a string that never closes, so it opens none.
+  let unclosedUntil = 0;
+  for (let match = tokens.exec(json); match !== null; match = tokens.exec(json)) {
+    const [token, mantissa] = match;
+    if (mantissa === undefined) {
+      if (match.index >= unclosedUntil) {
+        const close = closingQuote(json, match.index + 1);
+        if (typeof close === 'number') tokens.lastIndex = close + 1;
+        else unclosedUntil = close.stop;
+      }
+      continue;
+    }
     const value = Number(token);
     if (
       !Number.isFinite(value) ||

@@ -1,6 +1,7 @@
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { compareSemverVersions } from './semver.ts';
+import { trimEndMatching } from './textScan.ts';
 
 const CLI_RELEASE_REPOSITORY = 'pingdotgg/t3code';
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
@@ -47,13 +48,15 @@ export function cliReleaseDownloadBaseUrl(
   version: string,
   baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
 ): string {
-  return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, '')}/v${version}`;
+  return `${trimEndMatching(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL, /\//)}/v${version}`;
 }
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
 export function releaseAssetUrl(baseUrl: string, ...segments: readonly string[]): string {
   const url = new URL(baseUrl);
-  url.pathname = [url.pathname.replace(/\/+$/, ''), ...segments.map(encodeURIComponent)].join('/');
+  url.pathname = [trimEndMatching(url.pathname, /\//), ...segments.map(encodeURIComponent)].join(
+    '/',
+  );
   return url.toString();
 }
 

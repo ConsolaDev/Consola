@@ -18,6 +18,12 @@ import {
 
 const CLAUDE_WEB_SEARCH_QUERY = 'FIFA World Cup 2026 ticket pricing';
 
+/** Whether a result is on FIFA's own site: its host is fifa.com or one under it. */
+function onFifaSite(url: string | undefined): boolean {
+  const host = url === undefined ? undefined : URL.parse(url)?.hostname;
+  return host === 'fifa.com' || (host?.endsWith('.fifa.com') ?? false);
+}
+
 export function assertClaudeWebSearchOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
@@ -52,7 +58,7 @@ export function assertClaudeWebSearchOutput(
   assert.include(webSearch.patterns ?? [], CLAUDE_WEB_SEARCH_QUERY);
   assert.isAtLeast(webSearch.results?.length ?? 0, 1);
   assert.isTrue(
-    webSearch.results?.some((entry) => entry.url?.includes('fifa.com')) ?? false,
+    webSearch.results?.some((entry) => onFifaSite(entry.url)) ?? false,
     'Claude web search should project structured result URLs',
   );
 }

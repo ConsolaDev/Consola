@@ -84,6 +84,20 @@ describe('Pi orchestration prompt section', () => {
     }
   });
 
+  it("gives no guidance for a server that serves none of t3's tools", async () => {
+    const bridge = await loadMcpBridge({ orchestration: false });
+    const sections: Record<string, string> = {};
+    const hook = bridge.handlers.get('before_agent_start')!;
+    assert.isUndefined(await hook({ systemPrompt: 'base' }, { ui: { notify: assert.fail } }));
+    assert.isUndefined(
+      await hook(
+        { systemPrompt: 'base', systemPromptOptions: { sections } },
+        { ui: { notify: assert.fail } },
+      ),
+    );
+    assert.deepEqual(sections, {});
+  });
+
   it('sets the guidance section on Pi builds with prompt sections', async () => {
     const bridge = await loadMcpBridge();
     const sections: Record<string, string> = {};

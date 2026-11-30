@@ -1678,6 +1678,45 @@ describe('extractMcpToolCallIdentity', () => {
     ).toEqual({ server: 't3-code', tool: 'delegate_task', input: { task: 'x' } });
   });
 
+  it('reads a fallback command from its first call after white space, a quote or `=`', () => {
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'exec-2',
+      kind: 'execute',
+      title: 'Ran command',
+      status: 'in_progress',
+    });
+    const identity = (command: string) =>
+      extractMcpToolCallIdentity(toolCall, { embeddedTerminalCommands: [command] });
+
+    expect(
+      identity(
+        'node xacp-mcp-call delegate_task {} && node acp-mcp-call delegate_task {"task":"y"}',
+      ),
+    ).toEqual({ server: 't3-code', tool: 'delegate_task', input: { task: 'y' } });
+    expect(identity("CMD='acp-mcp-call' delegate_task \t\n")).toEqual({
+      server: 't3-code',
+      tool: 'delegate_task',
+    });
+    expect(identity('acp-mcp-call delegate_task {"task":"x"}\necho done')).toBeUndefined();
+    expect(identity('acp-mcp-call delegate_task/x {}')).toBeUndefined();
+  });
+
+  it('reads a long command and a long tool name in time in proportion to them', () => {
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'exec-3',
+      kind: 'execute',
+      title: `mcp__a__${'a__a'.repeat(100_000)}\nx`,
+      status: 'in_progress',
+    });
+    const command = `acp-mcp-call\t-\t${'\t\t'.repeat(100_000)}a\nb`;
+    // Each took seconds or longer as the expression it replaced; now milliseconds.
+    const start = process.hrtime.bigint();
+    extractMcpToolCallIdentity(toolCall, { embeddedTerminalCommands: [command] });
+    expect(Number(process.hrtime.bigint() - start) / 1e6).toBeLessThan(1000);
+  });
+
   it('recovers Consola identity from pi-acp title-only fallback execs', () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: 'tool_call',

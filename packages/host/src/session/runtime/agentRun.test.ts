@@ -187,6 +187,7 @@ const waitUntil = (done: () => boolean, what: string | (() => string)) =>
 
 const answered = (answer: ToolAnswer) => {
   if (answer.isError) throw new Error(`a tool error: ${answer.text}`);
+  if (!('value' in answer)) throw new Error('an answer with its own text');
   return answer.value;
 };
 

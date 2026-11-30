@@ -409,7 +409,10 @@ Consola's window, and it can show text someone else wrote.
   `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
   `update-model-context`, `send-message`, and `drawn-call`: the row that drew
   the app read whole once its tool has ended, since the thread's projection
-  leaves the tool's result out, which the frame hands the app), imported as a
+  leaves the tool's result out, which the frame hands the app; the frame keeps
+  the call as last known and hands it to its bridge as the bridge is made, since
+  the bridge is made only once the document's address comes, which can be after
+  the result: 42.47, CON-215), imported as a
   type, and the app's
   runner runs it with `mcpAppCommand`, as the composer's commands run. The host
   serves only an app of its session's thread, reaches only that app's own
@@ -570,7 +573,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   appearances read; and a replayed fixture's conversation is drawn from a host.
   MCP apps (`apps/McpAppFrame.browser.test.tsx`), served by the tests' server
   of app documents (`testing/appDocuments.ts`, on loopback, answered with
-  `mcpAppDocumentResponse`) over a runner that records each command, each app
+  `mcpAppDocumentResponse`; a test registers its app with it first, through
+  the config's `appDocument` command, and the server serves it at an address
+  it chose, `/doc/<id>`, so nothing of a request's address becomes a
+  document) over a runner that records each command, each app
   written to try something (`testing/apps.ts`): it reads none of the page's
   cookies, storage or DOM, its origin is opaque, its fetch, popup and page
   navigation go nowhere; another frame and the page posting as it (its own port
@@ -584,9 +590,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   message over the bridge's cap is refused; an app that leaves its page is
   stopped, after a second load, as it leaves (its document and the next both
   holding their loads open, so only its notice can stop it), and with no
-  notice (the server leaves it out, `leaveNotice=off`) once the next document
-  has loaded and the first does not answer, while an app that stays is kept
-  past that check; and no
+  notice (the server leaves it out of an app registered with
+  `leaveNotice: 'off'`) once the next document has loaded and the first does
+  not answer, while an app that stays is kept past that check; and no
   address, the page's own origin or a `data:` document is a plain row. A
   replayed app (`apps/McpAppReplay.browser.test.tsx`): Claude's tool with a
   `ui://` document is captured, saved, served from where it was saved, drawn,

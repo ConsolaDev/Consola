@@ -2,19 +2,19 @@
  * The session host's server: the core's (`rpcServer.ts`) behind a session pass. A client is let in
  * by a pass the cell signed for this session (`passVerifier.ts`), sent as the bearer token of t3's
  * calls before the socket, and opens the socket with a one-time ticket issued for it
- * (`socketTickets.ts`), never with the pass; the socket closes at the pass's `exp`. An agent run
- * adds its two routes: its tools for its threads' CLIs (`/mcp`, `mcpHttp.ts`) and a person's
- * follow-ups from the cell (`followUpHttp.ts`).
+ * (`socketTickets.ts`), never with the pass; the socket closes at the pass's `exp`. A session
+ * with Consola's MCP server serves it to its threads' CLIs (`/mcp`, the core's `mcpHttp.ts`), and
+ * an agent run adds a person's follow-ups from the cell (`followUpHttp.ts`).
  */
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import { isLoopback } from '../core/bind.ts';
 import type { PassLifetime } from '../core/pass.ts';
-import type { AgentRunSession } from '../runtime/agentRunSession.ts';
+import type { AgentRunSession, SessionMcp } from '../runtime/agentRunSession.ts';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
-import { MCP_PATH, serveMcp } from './mcpHttp.ts';
+import { MCP_PATH, serveMcp } from '../../adapters/mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
 import type { PassKeyInvalid } from './passVerifier.ts';
 import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
@@ -41,8 +41,14 @@ export interface SessionServerOptions {
    * anywhere else.
    */
   readonly dev?: boolean;
-  /** The session, and its agent run if it is one (`agentRunSession.ts`). */
-  readonly runtime: ThreadHandle & { readonly agentRun?: AgentRunSession | null };
+  /**
+   * The session, its agent run if it is one, and Consola's MCP server if it has one
+   * (`agentRunSession.ts`).
+   */
+  readonly runtime: ThreadHandle & {
+    readonly agentRun?: AgentRunSession | null;
+    readonly mcp?: SessionMcp | null;
+  };
 }
 
 /**
@@ -121,6 +127,7 @@ export const sessionHostAccess = (
       );
     const tickets = makeSocketTickets();
     const agentRun = options.runtime.agentRun ?? null;
+    const mcp = options.runtime.mcp ?? null;
     const session = sessionHostServed(options);
     const access: HostAccess = {
       auth: SESSION_HOST_AUTH,
@@ -149,13 +156,13 @@ export const sessionHostAccess = (
               };
         }),
       redactedUrlParams: CREDENTIAL_URL_PARAMS,
-      // An agent run's tools, for its threads' CLIs alone: a thread's token, never a pass, and no
-      // CORS (`mcpHttp.ts`); and a person's follow-up for its orchestrator, from the cell: a pass,
-      // and no CORS (`followUpHttp.ts`). Every other session has neither: they are the `404` of an
-      // unknown path.
+      // Consola's MCP server (its app tools, and an agent run's tools), for its threads' CLIs
+      // alone: a thread's token, never a pass, and no CORS (`mcpHttp.ts`); and an agent run's
+      // person's follow-up for its orchestrator, from the cell: a pass, and no CORS
+      // (`followUpHttp.ts`). A session without either has it as the `404` of an unknown path.
       route: (url) => {
+        if (url.pathname === MCP_PATH) return mcp === null ? null : serveMcp(mcp.server);
         if (agentRun === null) return null;
-        if (url.pathname === MCP_PATH) return serveMcp(agentRun);
         if (url.pathname === FOLLOW_UP_PATH) {
           return serveFollowUp(agentRun, verify, options.sessionId);
         }

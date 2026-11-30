@@ -15,6 +15,7 @@
     "src/testing/hostSession.ts",
     "src/testing/sendFixtureMessage.ts",
     "src/testing/appDocuments.ts",
+    "src/testing/appDocumentRegistry.ts",
     "src/testing/replayApp.ts",
     "src/boundary.test.ts"
   ]

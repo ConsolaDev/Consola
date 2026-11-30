@@ -67,11 +67,10 @@ import * as Stream from 'effect/Stream';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as OpenCode2Client from './OpenCode2Client.ts';
 import * as OpenCode2Server from './OpenCode2Server.ts';
+import { openCodeInstructions } from './instructions.ts';
 import * as OpenCodeRuntime from '../OpenCodeRuntime.ts';
 import { readableProviderErrorMessage } from '../providerErrorMessage.ts';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
-import { buildRuntimeInstructions } from '@consola/harness-core/server/runtimeInstructions';
-import { consolaOrchestrationSystemPrompt } from '@consola/harness-core/server/orchestrationInstructions';
 import { SKILL_MENTION_PATTERN } from '@consola/harness-core/shared/composerInlineTokens';
 import { HTML_RENDER_TOOL_NAME } from '@consola/harness-core/shared/htmlRender';
 import {
@@ -4528,23 +4527,13 @@ export const make = Effect.fn('OpenCode2Adapter.make')(function* (instanceId: Pr
           yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
         }
       }
-      const instructions = [
-        buildRuntimeInstructions({
-          agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? 'off') : 'off',
-          harness: 'OpenCode',
-          model: turnInput.modelSelection.model,
-          runtimePolicy: turnInput.runtimePolicy,
-        }),
-        consolaOrchestrationSystemPrompt(
-          mcpAvailable,
-          mcpSession?.capabilities?.has('device') === true,
-        ),
-        mcpAvailable
-          ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs.'
-          : undefined,
-      ]
-        .filter((part) => part !== undefined && part.length > 0)
-        .join('\n\n');
+      const instructions = openCodeInstructions({
+        mcpAvailable,
+        mcpSession,
+        agentFeedback: turnInput.agentFeedback,
+        model: turnInput.modelSelection.model,
+        runtimePolicy: turnInput.runtimePolicy,
+      });
       if (instructions !== state.instructions) {
         yield* client.session.instructions.entry.put({
           sessionID: Session.ID.make(sessionId),

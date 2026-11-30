@@ -132,7 +132,10 @@ it:
 
 The capture stays here (`captureClaudeMcpApp` in `ClaudeAdapterV2.ts`): an MCP
 tool whose `_meta.ui.resourceUri` names a `ui://` document is read through the
-CLI's own MCP connection (the SDK's `readMcpResource`), and the host saves it
+CLI's own MCP connection (the SDK's `readMcpResource`), Consola's own server's
+(`t3-code`) included, since 42.47 (CON-215: t3 skipped that server's tools, and
+Consola's own app tools are served on it, `packages/host/AGENTS.md`, "Consola's
+MCP server and its apps"), and the host saves it
 (`ProviderHost.snapshotMcpApp`, the orchestration's, with the tool's content
 security policy), its reference going into the tool's output. A host without
 `snapshotMcpApp` draws no app: the tool stays a plain tool row, and the adapter
@@ -143,13 +146,23 @@ harness-core's optional MCP app methods, which the orchestration's
 them for its session's thread, and `@consola/conversation-ui` draws the app).
 Recorded CLIs predate MCP Apps, so a replay answers the CLI's MCP connection
 itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
-status, resource reads, tool calls and permission rules), and `holdOpen`
+status, resource reads, tool calls and permission rules, and `connect`, which
+hears the servers the adapter hands the CLI as a query opens, so a stand-in can
+forward to a real server at that address with that credential), and `holdOpen`
 keeps the CLI's session open after the recording's last frame, as a live CLI
 waits, so an app's calls find it running (`@consola/host`'s
 `testing/mcpAppReplay.ts`). `onOutbound` sees every frame the adapter sends
 the SDK before it is checked against the recording, so a test reads a prompt
 that is not the recording's (`@consola/host`'s machine-host test finds an
 uploaded image's block in it).
+
+A thread's MCP session that names its capabilities and leaves `orchestration`
+out (the Consola host's interactive sessions, whose server serves Consola's
+app tools alone) gets no orchestration instructions in its system prompt
+(`makeClaudeQueryOptions`' `orchestrationToolsAvailable`): t3's instructions
+teach `delegate_task` and the rest, which that server does not have. A session
+with none named (t3's own server) or with `orchestration` (an agent run) gets
+them as before.
 
 ### The Claude Agent SDK
 

@@ -1,3 +1,10 @@
+import {
+  hasLineTerminator,
+  isWhitespace,
+  splitQualifiedMcpToolName,
+  withoutLastWord,
+} from './textScan.ts';
+
 export type ConsolaMcpToolLogo = 't3-code';
 
 export interface ConsolaMcpToolPresentation {
@@ -449,7 +456,34 @@ const CONSOLA_MCP_TOOLS: Readonly<Record<string, ConsolaMcpToolDefinition>> = {
 export const CONSOLA_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(CONSOLA_MCP_TOOLS));
 
 function normalizeConsolaMcpToolLabel(value: string): string {
-  return value.replace(/\s+(?:complete|completed)\s*$/i, '').trim();
+  return withoutLastWord(value, /^(?:complete|completed)$/i).trim();
+}
+
+const NAMESPACE_SERVER = /^(?:t3[-_]code[-_]direct|t3-code|t3_code|t3code)/i;
+
+/**
+ * The tool a name namespaced by t3's server names, `t3code.tool` or `t3-code · tool`:
+ * `/^(?:t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(.+)$/i`, whose white space
+ * after `·` and tool could share a run.
+ */
+function namespacedConsolaMcpTool(label: string): string | undefined {
+  const server = NAMESPACE_SERVER.exec(label);
+  if (server === null) return undefined;
+  let start = server[0].length;
+  const separator = label[start];
+  if (separator === '.' || separator === ':' || separator === '/') {
+    start += 1;
+  } else {
+    while (start < label.length && isWhitespace(label.charAt(start))) start += 1;
+    if (label[start] !== '·') return undefined;
+    const afterDot = start + 1;
+    start = afterDot;
+    while (start < label.length && isWhitespace(label.charAt(start))) start += 1;
+    // With nothing after the white space, the tool is its last character, as the expression gives it back.
+    if (start === label.length && start > afterDot) start -= 1;
+  }
+  const tool = label.slice(start);
+  return tool.length > 0 && !hasLineTerminator(tool) ? tool : undefined;
 }
 
 // Timelines resolve every work row's tool name on each update; names repeat across updates.
@@ -471,23 +505,13 @@ function resolveConsolaMcpToolName(value: string): string | null {
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
 function parseConsolaMcpToolName(value: string): string | null {
   const label = normalizeConsolaMcpToolLabel(value);
-  const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
-  if (mcpMatch?.groups) {
-    const { server, tool } = mcpMatch.groups;
-    return server !== undefined &&
-      tool !== undefined &&
-      T3_CODE_MCP_SERVER_ALIASES.has(server.toLowerCase())
-      ? tool
-      : null;
+  const qualified = splitQualifiedMcpToolName(label);
+  if (qualified !== undefined) {
+    return T3_CODE_MCP_SERVER_ALIASES.has(qualified.server.toLowerCase()) ? qualified.tool : null;
   }
 
-  const namespaceMatch =
-    /^(?<server>t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-      label,
-    );
-  if (namespaceMatch?.groups) {
-    return namespaceMatch.groups.tool ?? null;
-  }
+  const namespaced = namespacedConsolaMcpTool(label);
+  if (namespaced !== undefined) return namespaced;
 
   const prefixed = /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;

@@ -44,6 +44,7 @@ import {
 } from '../../testing/hostClient.ts';
 import type { HostClient } from '../../testing/hostClient.ts';
 import { MCP_APP_REPLAY_FIXTURE } from '../../testing/mcpAppReplay.ts';
+import { ARTIFACT_APP_HTML, CHANGES_APP_HTML } from '../../core/consolaAppDocuments.ts';
 import { APP_DOCUMENTS_SEGMENT, MACHINE_SESSIONS_PATH } from '../core/requests.ts';
 import { sessionClosedReason } from './machineServer.ts';
 
@@ -1254,6 +1255,159 @@ describe('the machine host', () => {
         204,
       );
       await refusedWith('GET', documentPath(drawing, app.attachmentId), 404);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+  it.each([
+    { server: 'a stand-in of its listings and documents', live: false },
+    // The sessions get the host's real server, and the replay's CLI reaches it over HTTP with the
+    // token Claude's adapter was issued: the documents drawn are what `/mcp` answered.
+    { server: "the host's own, on its loopback port", live: true },
+  ])(
+    "draws Consola's own apps: a t3-code tool's ui:// document captured, saved and served with no domain in its policy ($server)",
+    async ({ live }) => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(
+        loadReplay(MCP_APP_REPLAY_FIXTURE).pipe(Scope.provide(scope)),
+      );
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const bin = folder('mh-clis-');
+      const record = join(bin, 'calls.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(bin, record, ['claude']);
+      const harness = {
+        id: 'sprocket',
+        driverId: 'claude',
+        binaryPath: join(bin, 'claude'),
+        configDir: join(machine.home(), '.claude-sprocket'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-consola-apps';
+      // The fixture's two calls become Consola's: the checkout's changes, then a handover.
+      const calls = join(folder('mh-apps-'), 'calls.json');
+      writeFileSync(
+        calls,
+        JSON.stringify({
+          calls: [
+            {
+              tool: 'consola_show_changes',
+              changes: {
+                diff: 'diff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>\n',
+                numstat: '1\t1\tcatalog.ts\0',
+                untracked: '',
+                base: 'HEAD',
+              },
+            },
+            {
+              tool: 'consola_write_artifact',
+              arguments: { content: 'Next: ship the catalog.' },
+            },
+          ],
+        }),
+      );
+      const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE, {
+        CONSOLA_TEST_CONSOLA_APP: calls,
+        ...(live ? { CONSOLA_TEST_CONSOLA_APP_LIVE: '1' } : {}),
+      });
+      expect(
+        (
+          await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+            sessionId,
+            cwd: replay.cwd,
+            harness,
+            model,
+            folderAnswer: 'yes',
+          })
+        ).status,
+      ).toBe(201);
+      const projection = await converse(
+        socketPath,
+        { sessionId, harness: 'claude', cwd: replay.cwd },
+        replay.text,
+        { instanceId: 'harness-sprocket', model } as ModelSelection,
+      );
+      const apps = projection.turnItems.flatMap((item) => {
+        if (item.type !== 'dynamic_tool') return [];
+        const app = mcpAppFromToolItem(item);
+        return app === undefined ? [] : [app];
+      });
+      expect(apps.map((app) => [app.server, app.tool, app.resourceUri])).toEqual([
+        ['t3-code', 'consola_show_changes', 'ui://consola/changes.html'],
+        ['t3-code', 'consola_write_artifact', 'ui://consola/artifact.html'],
+      ]);
+      // Each row read whole, as an app's frame reads it (`drawn-call`): the tool's own result
+      // beside its app, its text for the model and its structure for the app.
+      const appItems = projection.turnItems.filter(
+        (item) => item.type === 'dynamic_tool' && mcpAppFromToolItem(item) !== undefined,
+      );
+      const results = await withSession(socketPath, sessionId, (client) =>
+        Effect.forEach(appItems, (item) =>
+          client.client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+            threadId: ThreadId.make(sessionId),
+            itemId: item.id,
+          }).pipe(
+            Effect.map(({ item: read }) =>
+              read?.type === 'dynamic_tool'
+                ? (read.output as { readonly result?: unknown } | null)?.result
+                : undefined,
+            ),
+          ),
+        ),
+      );
+      expect(results).toEqual([
+        {
+          content: [
+            {
+              type: 'text',
+              text: '1 file changed against HEAD, +1 -1; 0 untracked.\n\ndiff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>',
+            },
+          ],
+          structuredContent: {
+            base: 'HEAD',
+            files: [{ path: 'catalog.ts', added: 1, removed: 1 }],
+            untracked: [],
+            diff: 'diff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>\n',
+            truncated: false,
+          },
+        },
+        {
+          content: [
+            {
+              type: 'text',
+              text: 'Wrote the artifact "handover" (23 bytes). The person sees it drawn in the conversation.',
+            },
+          ],
+          structuredContent: { name: 'handover', bytes: 23, content: 'Next: ship the catalog.' },
+        },
+      ]);
+      for (const [app, html] of [
+        [apps[0], CHANGES_APP_HTML],
+        [apps[1], ARTIFACT_APP_HTML],
+      ] as const) {
+        if (app === undefined) throw new Error('no app');
+        expect(app.csp).toBeUndefined();
+        const served = await fetchRaw(
+          socketPath,
+          'GET',
+          `${MACHINE_SESSIONS_PATH}/${sessionId}/${APP_DOCUMENTS_SEGMENT}/${app.attachmentId}`,
+        );
+        expect(served.status).toBe(200);
+        // Consola's own document, under the strictest policy an app can have.
+        const saved = resolveAttachmentPathById({
+          attachmentsDir: join(stateDir, 'userdata', 'attachments'),
+          attachmentId: app.attachmentId,
+        });
+        if (saved === null) throw new Error('no saved path');
+        expect(readFileSync(saved, 'utf8')).toContain(html.slice('<!doctype html>'.length));
+        expect(served.text).toBe(
+          mcpAppDocumentResponse({ html: readFileSync(saved, 'utf8'), csp: undefined }).body,
+        );
+        expect(served.headers['content-security-policy']).toContain("connect-src 'none'");
+      }
       expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,

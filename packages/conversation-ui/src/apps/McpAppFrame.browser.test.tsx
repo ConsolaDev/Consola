@@ -10,7 +10,7 @@ import { MCP_APP_FRAME_SANDBOX } from '@consola/conversation/mcpApp';
 import type { McpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import type { ReactNode } from 'react';
 import { describe, expect, inject, it } from 'vite-plus/test';
-import { page, userEvent } from 'vite-plus/test/browser';
+import { page, server, userEvent } from 'vite-plus/test/browser';
 
 import { ConversationViewContext } from '../context.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
@@ -26,15 +26,20 @@ import { ASK_ARMING_MS, ASK_COOLDOWN_MS, DOCUMENT_CHECK_MS } from './McpAppFrame
 const provided = inject as unknown as <A>(key: string) => A;
 const { appDocumentsOrigin } = provided<ProvidedAppHost>(APP_HOST_KEY);
 
-const base64Url = (text: string) =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(text)))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+type DocumentCommands = {
+  /** The config's command: registers an app with the tests' server, and answers its address. */
+  appDocument(document: {
+    readonly html: string;
+    readonly csp: object | undefined;
+    readonly leaveNotice: 'off' | undefined;
+  }): Promise<string>;
+};
+const documentCommands = server.commands as unknown as DocumentCommands;
 
 /**
- * Where the tests' server serves `scenario`'s app: with `markup` at the top of its body, under
- * `csp`, and without its bootstrap's notice that it left its page when `leaveNotice` is off.
+ * Where the tests' server serves `scenario`'s app, registered with it first: with `markup` at the
+ * top of its body, under `csp`, and without its bootstrap's notice that it left its page when
+ * `leaveNotice` is off.
  */
 const served = (
   scenario: string,
@@ -43,18 +48,12 @@ const served = (
     readonly csp?: object;
     readonly leaveNotice?: 'off';
   } = {},
-) => {
-  const url = new URL(
-    `${appDocumentsOrigin}/inline/${base64Url(appDocument(scenario, options.markup))}`,
-  );
-  if (options.csp !== undefined) {
-    url.searchParams.set('csp', base64Url(JSON.stringify(options.csp)));
-  }
-  if (options.leaveNotice !== undefined) {
-    url.searchParams.set('leaveNotice', options.leaveNotice);
-  }
-  return url.href;
-};
+): Promise<string> =>
+  documentCommands.appDocument({
+    html: appDocument(scenario, options.markup),
+    csp: options.csp,
+    leaveNotice: options.leaveNotice,
+  });
 
 type ToolInfo = { readonly callable: boolean; readonly readOnly: boolean };
 
@@ -66,7 +65,7 @@ const SPROCKET_TOOLS: Readonly<Record<string, ToolInfo>> = {
 };
 
 /** A runner standing in for the app's host: it records each command and answers it. */
-function fakeHost(documentUrl: string | undefined) {
+function fakeHost(documentUrl: string | undefined, drawn: unknown = null, addressAfterMs = 0) {
   const commands: McpAppCommand[] = [];
   const answer = async (command: McpAppCommand): Promise<unknown> => {
     commands.push(command);
@@ -74,7 +73,7 @@ function fakeHost(documentUrl: string | undefined) {
       case 'tool-info':
         return SPROCKET_TOOLS[command.input.name] ?? { callable: false, readOnly: false };
       case 'drawn-call':
-        return { item: null };
+        return { item: drawn };
       case 'call-tool':
         return { content: [{ type: 'text', text: `ran ${command.input.name}` }] };
       case 'read-resource':
@@ -86,7 +85,11 @@ function fakeHost(documentUrl: string | undefined) {
     }
   };
   const host: ConversationAppHost = {
-    documentUrl: () => documentUrl,
+    // An address that comes late, as main's does on the desktop, mounts the frame after the row.
+    documentUrl: () =>
+      addressAfterMs === 0
+        ? documentUrl
+        : new Promise((resolve) => setTimeout(() => resolve(documentUrl), addressAfterMs)),
     run: answer as McpAppCommandRunner,
     pageOrigin: window.location.origin,
   };
@@ -120,9 +123,15 @@ const appFrame = () => page.getByTitle('The sprocket app');
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Draws the sprocket app with `scenario`, and waits for its host to have initialised it. */
-async function drawApp(scenario: string, options?: Parameters<typeof served>[1]) {
-  const fake = fakeHost(served(scenario, options));
-  const rendered = await render(withApps(fake.host, <TurnItemView item={MCP_APP_TOOL} />), {
+async function drawApp(
+  scenario: string,
+  options?: Parameters<typeof served>[1],
+  item: typeof MCP_APP_TOOL = MCP_APP_TOOL,
+  drawn: unknown = null,
+  addressAfterMs = 0,
+) {
+  const fake = fakeHost(await served(scenario, options), drawn, addressAfterMs);
+  const rendered = await render(withApps(fake.host, <TurnItemView item={item} />), {
     height: 900,
   });
   await fake.said('host: consola');
@@ -168,6 +177,48 @@ describe('an MCP app in its frame', () => {
     localStorage.removeItem('sprocket-secret');
     // biome-ignore lint/suspicious/noDocumentCookie: the test's cookie, removed
     document.cookie = 'sprocket-session=; max-age=0; path=/';
+  });
+
+  it("is handed its tool's input and result, however late its frame's bridge is made", async () => {
+    const { said } = await drawApp(
+      `
+      const { report, onToolResult } = window.__app;
+      onToolResult((result) => report('result', result.content[0].text));
+    `,
+      undefined,
+      MCP_APP_TOOL,
+      null,
+      500,
+    );
+    await said('result: The dashboard');
+  });
+
+  it("is handed its tool's result read whole when the thread's projection left it out", async () => {
+    const { output, ...rest } = MCP_APP_TOOL;
+    const omitted = {
+      ...rest,
+      output: { t3McpApp: (output as { readonly t3McpApp: unknown }).t3McpApp },
+      outputOmitted: true,
+    } as typeof MCP_APP_TOOL;
+    const { said, ran } = await drawApp(
+      `
+      const { report, onToolResult } = window.__app;
+      onToolResult((result) => report('result', result.structuredContent));
+    `,
+      undefined,
+      omitted,
+      {
+        ...omitted,
+        output: {
+          t3McpApp: (output as { readonly t3McpApp: unknown }).t3McpApp,
+          result: { content: [{ type: 'text', text: 'read' }], structuredContent: { rows: 3 } },
+        },
+        outputOmitted: false,
+      },
+      500,
+    );
+    await said('result: {"rows":3}');
+    expect(ran('drawn-call')).toHaveLength(1);
   });
 
   it('hears only its own frame: another frame, and the page itself, cannot speak as the app', async () => {
@@ -375,7 +426,7 @@ describe('an MCP app in its frame', () => {
     await wait(200);
     expect(asked).toEqual(['before']);
     // A new one, which has the document now: the row asks it, and the app is drawn.
-    const sealed = hostWith('sealed', served(''));
+    const sealed = hostWith('sealed', await served(''));
     await rendered.rerender(withApps(sealed, <TurnItemView item={MCP_APP_TOOL} />));
     await fake.said('host: consola');
     expect(asked).toEqual(['before', 'sealed']);
@@ -392,7 +443,7 @@ describe('an MCP app in its frame', () => {
   });
 
   it('stops an app that leaves its page, and draws the plain tool row', async () => {
-    const elsewhere = served(`window.__app.report('second', 'document');`);
+    const elsewhere = await served(`window.__app.report('second', 'document');`);
     const { container } = await drawApp(`
       await new Promise((resolve) => setTimeout(resolve, 500));
       location.href = ${JSON.stringify(elsewhere)};
@@ -420,7 +471,7 @@ describe('an MCP app in its frame', () => {
   it('stops an app that holds its load open and then leaves its page, as it leaves', async () => {
     // The next document holds its load open too, so no load is ever seen: only the first
     // document's notice, as it leaves, can stop the app.
-    const elsewhere = served(`window.__app.report('second', 'document');`, holdsItsLoad);
+    const elsewhere = await served(`window.__app.report('second', 'document');`, holdsItsLoad);
     const { container, reports, said } = await drawApp(leaves(elsewhere), holdsItsLoad);
     await said('leaving: now');
     await expect.element(page.getByText('Its app left its page and was stopped.')).toBeVisible();
@@ -429,7 +480,7 @@ describe('an MCP app in its frame', () => {
   });
 
   it('stops an app that leaves its page with no notice, once the next document has loaded', async () => {
-    const elsewhere = served(`window.__app.report('second', 'document');`);
+    const elsewhere = await served(`window.__app.report('second', 'document');`);
     const { container, reports, said } = await drawApp(leaves(elsewhere), {
       ...holdsItsLoad,
       leaveNotice: 'off',

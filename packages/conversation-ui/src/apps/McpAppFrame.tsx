@@ -290,6 +290,11 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
   const [height, setHeight] = useState(MCP_APP_DEFAULT_HEIGHT);
   const [ask, setAsk] = useState<Ask | null>(null);
   const hostRef = useRef<McpAppHost | null>(null);
+  // The call the app was drawn for, as last known, which a bridge made later is handed at once.
+  const toolCall = useRef<{
+    readonly arguments: unknown;
+    readonly result: McpAppCallToolResult | undefined;
+  }>({ arguments: item.input, result: undefined });
   const linkRef = useRef<McpAppDocumentLink | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const loads = useRef(0);
@@ -469,6 +474,9 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
       },
     });
     hostRef.current = host;
+    // The call may be known before the bridge is made: the frame mounts only once its address
+    // comes, and a result read whole (`drawn-call`) can come first.
+    host.setToolCall(toolCall.current);
 
     const onMessage = (event: MessageEvent) =>
       link.receive({
@@ -541,7 +549,8 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
   }, [projected, ended, item.threadId, item.id]);
   const result = projected ?? stored;
   useEffect(() => {
-    hostRef.current?.setToolCall({ arguments: item.input, result });
+    toolCall.current = { arguments: item.input, result };
+    hostRef.current?.setToolCall(toolCall.current);
   }, [item.input, result]);
 
   // A frame's window outlives its document, so every load is checked: a second load is the app

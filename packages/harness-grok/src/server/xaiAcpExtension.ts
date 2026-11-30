@@ -769,6 +769,27 @@ function structuredTaskIdFromGetOutputTool(toolCall: AcpToolCallState): string |
   );
 }
 
+/**
+ * `text` without each span from `open` to the first `close` after it, as
+ * `text.replaceAll(/<tag>[\s\S]*?<\/tag>/gi, '')` does, read in one pass: that expression read
+ * to the end of the text from every `<tag>` with no close after it. `open` and `close` are global
+ * expressions of their own (`/<tag>/gi`), whose `lastIndex` the scan moves.
+ */
+function withoutTaggedSpans(text: string, open: RegExp, close: RegExp): string {
+  let result = '';
+  let copied = 0;
+  open.lastIndex = 0;
+  for (let opening = open.exec(text); opening !== null; opening = open.exec(text)) {
+    close.lastIndex = opening.index + opening[0].length;
+    const closing = close.exec(text);
+    if (closing === null) break;
+    result += text.slice(copied, opening.index);
+    copied = closing.index + closing[0].length;
+    open.lastIndex = copied;
+  }
+  return result + text.slice(copied);
+}
+
 function resultTaskIdFromGetOutputTool(
   toolCall: AcpToolCallState,
   output: string | undefined,
@@ -796,10 +817,11 @@ function resultFromGetOutputTool(
     nonEmptyString(result?.text) ??
     decodeByteText(result?.output);
   if (structured !== undefined) {
-    const cleaned = structured
-      .replaceAll(/<subagent_meta>[\s\S]*?<\/subagent_meta>/gi, '')
-      .replaceAll(/<subagent_result>[\s\S]*?<\/subagent_result>/gi, '')
-      .trim();
+    const cleaned = withoutTaggedSpans(
+      withoutTaggedSpans(structured, /<subagent_meta>/gi, /<\/subagent_meta>/gi),
+      /<subagent_result>/gi,
+      /<\/subagent_result>/gi,
+    ).trim();
     if (cleaned.length > 0) return cleaned;
     return null;
   }

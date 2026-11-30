@@ -185,6 +185,40 @@ describe('CodexAdapterV2 runtime policy', () => {
     }),
   );
 
+  it.effect("gives t3's context only to a session whose server serves the orchestration", () =>
+    Effect.gen(function* () {
+      const session = (capabilities: ReadonlySet<string> | undefined) => ({
+        environmentId: EnvironmentId.make('environment-codex-apps'),
+        threadId: ThreadId.make('thread-codex-apps'),
+        providerSessionId: 'provider-session-codex-apps',
+        providerInstanceId: ProviderInstanceId.make('codex'),
+        endpoint: 'http://127.0.0.1:1/mcp',
+        authorizationHeader: 'Bearer fixture',
+        browserToolsAvailable: false,
+        ...(capabilities === undefined ? {} : { capabilities }),
+      });
+      const contextKeys = (capabilities: ReadonlySet<string> | undefined) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: 'native-apps',
+          codexInput: [{ type: 'text', text: 'Show me the changes.' }],
+          runtimePolicy: { runtimeMode: 'full-access', interactionMode: 'default', cwd: null },
+          modelSelection: { instanceId: ProviderInstanceId.make('codex'), model: 'gpt-5.4' },
+          ...CodexAdapterV2.codexConsolaToolInputs(session(capabilities)),
+          agentFeedback: 'auto',
+        }).pipe(Effect.map((params) => Object.keys(params.additionalContext ?? {})));
+
+      // Consola's apps alone: no `delegate_task`, `t3_feedback` or other tool it does not serve.
+      assert.deepEqual(yield* contextKeys(new Set(['consola-apps'])), []);
+      // An agent run's server, and t3's own (which states no capabilities), serve them.
+      for (const capabilities of [new Set(['orchestration', 'consola-apps']), undefined]) {
+        const keys = yield* contextKeys(capabilities);
+        assert.include(keys, 't3_code_orchestration_01');
+        assert.include(keys, 't3_code_runtime');
+      }
+      assert.isFalse(CodexAdapterV2.codexConsolaToolInputs(undefined).hasConsolaMcp);
+    }),
+  );
+
   it.effect.each([undefined, false, true])(
     'selects native collaboration modes without prompt overrides with hasConsolaMcp=%s',
     (hasConsolaMcp) =>

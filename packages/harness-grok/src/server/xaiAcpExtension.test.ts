@@ -322,6 +322,33 @@ describe('XAiAcpExtension', () => {
     ]);
   });
 
+  it('drops meta and result blocks in any case, and leaves an unclosed one, quickly', () => {
+    const withOutput = (output: string) => ({
+      toolCallId: 'call-get-text',
+      title: 'get_command_or_subagent_output',
+      status: 'completed' as const,
+      data: {
+        rawInput: { variant: 'TaskOutput', task_ids: ['019f44b0-1b73-7f32-bb1b-1ff696f536e3'] },
+        rawOutput: {
+          type: 'TaskOutput',
+          Result: { task_id: '019f44b0-1b73-7f32-bb1b-1ff696f536e3', status: 'completed', output },
+        },
+      },
+    });
+    expect(
+      extractXAiAcpSubagentUpdate(
+        withOutput(
+          'Found it<SUBAGENT_META>id=1</Subagent_Meta>.<subagent_result>x</subagent_result>',
+        ),
+      )?.result,
+    ).toBe('Found it.');
+    const unclosed = '<subagent_meta>'.repeat(100_000);
+    // The expression this replaced read to the end from every unclosed tag: seconds on this.
+    const start = process.hrtime.bigint();
+    expect(extractXAiAcpSubagentUpdate(withOutput(unclosed))?.result).toBe(unclosed);
+    expect(Number(process.hrtime.bigint() - start) / 1e6).toBeLessThan(1000);
+  });
+
   it('tracks text Monitor ACKs with generic titles and description-only input', () => {
     const toolCall = {
       toolCallId: 'call-mon-generic-text',

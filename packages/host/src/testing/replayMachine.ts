@@ -31,10 +31,14 @@ import {
 } from '../machine/runtime/machineSessions.ts';
 import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
 import {
+  forwardToConsolaServer,
   MCP_APP_REPLAY_FIXTURE,
+  readConsolaAppReplayCalls,
   readReplayMcpApp,
+  replayConsolaApps,
   replayMcpAnswers,
   replayScrapeApp,
+  withConsolaServerAllowed,
   withMcpAppCapabilities,
 } from './mcpAppReplay.ts';
 import {
@@ -52,17 +56,31 @@ const recordOutbound =
     : (frame: unknown) => appendFileSync(outboundFile, `${JSON.stringify(frame)}\n`);
 const [fixture = '', part] = asked.split(':');
 const mcpAppFile = process.env.CONSOLA_TEST_MCP_APP;
+// Consola's own app tools in the MCP app fixture's place (`replayConsolaApps`), when a file names them.
+const consolaAppFile = process.env.CONSOLA_TEST_CONSOLA_APP;
+const consolaApps =
+  consolaAppFile !== undefined && consolaAppFile !== ''
+    ? replayConsolaApps(readConsolaAppReplayCalls(consolaAppFile))
+    : undefined;
+// With it, the sessions get Consola's real MCP server, which the replay's CLI reaches over HTTP
+// (`forwardToConsolaServer`), in place of a stand-in.
+const liveConsolaServer =
+  consolaApps !== undefined && process.env.CONSOLA_TEST_CONSOLA_APP_LIVE === '1';
 const mcpApp =
-  mcpAppFile !== undefined && mcpAppFile !== ''
-    ? readReplayMcpApp(mcpAppFile)
-    : fixture === MCP_APP_REPLAY_FIXTURE
-      ? replayScrapeApp()
-      : undefined;
+  consolaApps !== undefined
+    ? consolaApps.app
+    : mcpAppFile !== undefined && mcpAppFile !== ''
+      ? readReplayMcpApp(mcpAppFile)
+      : fixture === MCP_APP_REPLAY_FIXTURE
+        ? replayScrapeApp()
+        : undefined;
 const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
   fixture === 'none'
-    ? machineCommand(argv, (options) => makeMachineSessions(layerComposition(options)))
+    ? machineCommand(argv, (options) => makeMachineSessions(layerComposition(options)), {
+        consolaApps: false,
+      })
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
@@ -70,18 +88,27 @@ runMachineProcess(
             part === undefined ? transcript : transcriptPart(transcript, Number(part)),
             paceMs,
           );
-          const played = mcpApp === undefined ? recorded : withMcpAppCapabilities(recorded);
-          return yield* machineCommand(argv, (options) =>
-            makeMachineSessionsForTests(
-              layerCompositionForTests(options, [
-                replayClaudeDriverPerInstance(
-                  played,
-                  recordOutbound,
-                  mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
-                ),
-              ]),
-              mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
-            ),
+          const capable = mcpApp === undefined ? recorded : withMcpAppCapabilities(recorded);
+          const rewritten = consolaApps === undefined ? capable : consolaApps.rewrite(capable);
+          const played = liveConsolaServer ? withConsolaServerAllowed(rewritten) : rewritten;
+          return yield* machineCommand(
+            argv,
+            (options) =>
+              makeMachineSessionsForTests(
+                layerCompositionForTests(options, [
+                  replayClaudeDriverPerInstance(
+                    played,
+                    recordOutbound,
+                    liveConsolaServer
+                      ? forwardToConsolaServer()
+                      : mcpApp === undefined
+                        ? undefined
+                        : replayMcpAnswers(mcpApp),
+                  ),
+                ]),
+                mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
+              ),
+            { consolaApps: liveConsolaServer },
           );
         }),
       ),
