@@ -1259,9 +1259,14 @@ describe('the machine host', () => {
     },
     TEST_TIMEOUT_MS,
   );
-  it(
-    "draws Consola's own apps: a t3-code tool's ui:// document captured, saved and served with no domain in its policy",
-    async () => {
+  it.each([
+    { server: 'a stand-in of its listings and documents', live: false },
+    // The sessions get the host's real server, and the replay's CLI reaches it over HTTP with the
+    // token Claude's adapter was issued: the documents drawn are what `/mcp` answered.
+    { server: "the host's own, on its loopback port", live: true },
+  ])(
+    "draws Consola's own apps: a t3-code tool's ui:// document captured, saved and served with no domain in its policy ($server)",
+    async ({ live }) => {
       const scope = await Effect.runPromise(Scope.make());
       onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
       const replay = await Effect.runPromise(
@@ -1306,6 +1311,7 @@ describe('the machine host', () => {
       );
       const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE, {
         CONSOLA_TEST_CONSOLA_APP: calls,
+        ...(live ? { CONSOLA_TEST_CONSOLA_APP_LIVE: '1' } : {}),
       });
       expect(
         (

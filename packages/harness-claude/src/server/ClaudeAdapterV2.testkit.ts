@@ -553,7 +553,15 @@ export type ClaudeReplayMcp = Partial<
     ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
     'mcpServerStatus' | 'readMcpResource' | 'callMcpTool' | 'listPermissionRules'
   >
->;
+> & {
+  /**
+   * Hears the MCP servers the adapter hands the CLI as each query opens, so a test's server can
+   * reach a real one at the address, and with the credential, the adapter was given.
+   */
+  readonly connect?: (
+    servers: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput['options']['mcpServers'],
+  ) => void;
+};
 
 function makeReplayQueryRunner(
   transcript: ClaudeAgentSdkReplayTranscript,
@@ -889,6 +897,7 @@ function makeReplayQueryRunner(
   return {
     open: (input) => {
       assertNextOutboundFrame(makeClaudeQueryOpenFrame(input));
+      replayOptions.mcp?.connect?.(input.options.mcpServers);
       return {
         messages: Stream.fromAsyncIterable(replayMessagesWithGateCleanup(input.options), (cause) =>
           replayQueryRunnerError(transcript, cause),

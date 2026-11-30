@@ -146,7 +146,9 @@ harness-core's optional MCP app methods, which the orchestration's
 them for its session's thread, and `@consola/conversation-ui` draws the app).
 Recorded CLIs predate MCP Apps, so a replay answers the CLI's MCP connection
 itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
-status, resource reads, tool calls and permission rules), and `holdOpen`
+status, resource reads, tool calls and permission rules, and `connect`, which
+hears the servers the adapter hands the CLI as a query opens, so a stand-in can
+forward to a real server at that address with that credential), and `holdOpen`
 keeps the CLI's session open after the recording's last frame, as a live CLI
 waits, so an app's calls find it running (`@consola/host`'s
 `testing/mcpAppReplay.ts`). `onOutbound` sees every frame the adapter sends

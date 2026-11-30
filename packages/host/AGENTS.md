@@ -163,7 +163,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
   (`showChangesAnswer`, `writeArtifactAnswer`) and served by a stand-in with Consola's real
   listings and documents, so Claude's adapter captures a `t3-code` tool's app; `replayMachine.ts`
   reads the calls from the file `CONSOLA_TEST_CONSOLA_APP` names (`{ "calls": [...] }`), which the
-  desktop's `consola-apps.spec.ts` and the machine host's test hand it. `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
+  desktop's `consola-apps.spec.ts` and the machine host's test hand it, and with
+  `CONSOLA_TEST_CONSOLA_APP_LIVE=1` serves them from the host's real server
+  (`forwardToConsolaServer`; "Consola's MCP server and its apps"). `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
   over the socket, as `@consola/conversation-client`'s `sendAppMessage` does,
   against a `simple` replay whose recorded prompt is replaced by the exact
   text Claude must be offered (the line naming the app, then the app's words
@@ -1707,10 +1709,19 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   environment (`CONSOLA_MCP_BEARER_TOKEN`), which its own commands inherit. The person's own
   programs can read any of these, as they can read the host's memory: the token keeps out other
   accounts and pages, not the person's user.
-- **Replays keep the stand-in**: a recording holds no MCP server, so `testing/replaySession.ts` and
-  `testing/replayMachine.ts` run with `consolaApps: false` (`SessionOptions`, `MachineOptions`).
-  Consola's apps are replayed as a stand-in server instead (`testing/mcpAppReplay.ts`,
-  `replayConsolaApps`, below).
+- **A credential waits for the port, within bounds.** `ConsolaMcp.issue` waits for `setPort`, which
+  a host calls as it listens, for `PORT_WAIT` (30 s) at most; past it the provider session fails
+  in words (the host never listened for `/mcp`) rather than hanging. A test that opens a session
+  without serving `/mcp` (`session/adapters/stdoutEvents.test.ts`) turns the server off.
+- **Replays, with the server off or on**: a recording holds no MCP server, so
+  `testing/replaySession.ts` and `testing/replayMachine.ts` run with `consolaApps: false`
+  (`SessionOptions`, `MachineOptions`), and Consola's apps are replayed as a stand-in server
+  (`testing/mcpAppReplay.ts`, `replayConsolaApps`, below). With `CONSOLA_TEST_CONSOLA_APP_LIVE=1`
+  beside the calls, `replayMachine.ts` turns the real server on instead: the recorded open
+  pre-approves its tools (`withConsolaServerAllowed`), and the replay's CLI reaches it over HTTP
+  at the endpoint and with the token Claude's adapter was handed (`forwardToConsolaServer`, over
+  the replay kit's `connect`), so the listings and the documents an app is drawn from are the
+  loopback port's `/mcp`'s. The machine host's test runs the apps case both ways.
 - **Tests**: `core/consolaApps.test.ts` (the listings, the documents, the answers),
   `adapters/mcpHttp.test.ts` (the endpoint: refusals before the body, `Origin` and `Host`, the
   cap on requests in flight, the resources, the answers), `runtime/checkoutChanges.test.ts` (a real checkout: staged, unstaged,
@@ -1722,8 +1733,10 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   changes of its session's checkout, refusals, every other path `404`, a revoked token),
   `session/adapters/mcpRoute.test.ts` (the session host's route) and
   `machine/adapters/machineServer.test.ts` (over the MCP app fixture with its calls made
-  Consola's: both apps captured from `t3-code`, saved, served with no domain in their policy, and
-  each row read whole with its tool's result).
+  Consola's, from a stand-in and from the host's own server on its loopback port: both apps
+  captured from `t3-code`, saved, served with no domain in their policy, and each row read whole
+  with its tool's result) and `runtime/consolaMcp.test.ts` (a credential's bounded wait for the
+  port).
 
 ## The runner
 

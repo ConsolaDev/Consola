@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A test's stand-in server is read from a file.
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - A test's stand-in server is read from a file; a replay's CLI reaches the real one as a CLI does, with fetch.
 /**
  * A replay of an MCP app, for tests only (42.42, CON-210). Recorded CLIs predate MCP Apps, so a
  * replay stands in for the MCP server its recording reached: t3's `claude_mcp_tool_presentation`
@@ -311,3 +311,100 @@ export const replayConsolaApps = (
   },
   rewrite: (transcript) => withConsolaCalls(transcript, calls),
 });
+
+/** The tool pattern Claude's adapter pre-approves Consola's server's tools with, once it has one. */
+const CONSOLA_TOOLS_ALLOWED = `mcp__${CONSOLA_REPLAY_SERVER}__*`;
+
+/**
+ * `transcript` as its CLI is opened once the thread has Consola's real server: the recorded open
+ * pre-approves the server's tools too, as Claude's adapter does for a session with one.
+ */
+export const withConsolaServerAllowed = (transcript: ReplayTranscript): ReplayTranscript => ({
+  ...transcript,
+  entries: transcript.entries.map((entry) => {
+    if (entry.type !== 'expect_outbound' || !isObject(entry.frame)) return entry;
+    const frame = entry.frame;
+    if (frame.type !== 'query.open' || !isObject(frame.options)) return entry;
+    const allowed = Array.isArray(frame.options.allowedTools) ? frame.options.allowedTools : [];
+    const options = { ...frame.options, allowedTools: [...allowed, CONSOLA_TOOLS_ALLOWED] };
+    return { ...entry, frame: { ...frame, options } };
+  }),
+});
+
+type ConsolaEndpoint = { readonly url: string; readonly authorization: string };
+
+/** One JSON-RPC request to Consola's `/mcp`, as a CLI sends it: its result, or a thrown error. */
+async function askConsolaServer(
+  endpoint: ConsolaEndpoint | undefined,
+  id: number,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (endpoint === undefined) {
+    throw new Error(`Claude's adapter handed the replay's CLI no ${CONSOLA_REPLAY_SERVER}.`);
+  }
+  const response = await fetch(endpoint.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: endpoint.authorization },
+    body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+  });
+  if (response.status !== 200) {
+    throw new Error(`Consola's server answered ${method} with ${response.status}.`);
+  }
+  const answer = (await response.json()) as { readonly result?: unknown; readonly error?: unknown };
+  if (!isObject(answer.result)) {
+    throw new Error(`Consola's server answered ${method} with ${JSON.stringify(answer.error)}.`);
+  }
+  return answer.result;
+}
+
+/**
+ * The replay's CLI reaching Consola's real server (a test's replay with `consolaApps` on): its MCP
+ * connection is the endpoint and bearer header Claude's adapter hands it (`connect`), and every
+ * request goes there over HTTP, so the listings, the documents an app is drawn from and any
+ * call are the host's own `/mcp`'s, behind its token, `Host` and `Origin` checks.
+ */
+export const forwardToConsolaServer = (): ClaudeReplayMcp => {
+  let endpoint: ConsolaEndpoint | undefined;
+  let id = 0;
+  const ask = (method: string, params: Record<string, unknown> = {}) =>
+    Effect.promise(() => {
+      id += 1;
+      return askConsolaServer(endpoint, id, method, params);
+    });
+  return {
+    connect: (servers) => {
+      const server = servers?.[CONSOLA_REPLAY_SERVER];
+      if (server === undefined || !('url' in server)) return;
+      const headers: Record<string, string> = 'headers' in server ? (server.headers ?? {}) : {};
+      endpoint = { url: server.url, authorization: headers.Authorization ?? '' };
+    },
+    mcpServerStatus: ask('tools/list').pipe(
+      Effect.map((result) => {
+        const tools = Array.isArray(result.tools) ? result.tools.filter(isObject) : [];
+        return [
+          {
+            name: CONSOLA_REPLAY_SERVER,
+            status: 'connected',
+            tools: tools.map((tool) => ({
+              name: tool.name,
+              ...(tool._meta === undefined ? {} : { _meta: tool._meta }),
+            })),
+          },
+        ] as unknown as Effect.Success<NonNullable<ClaudeReplayMcp['mcpServerStatus']>>;
+      }),
+    ),
+    readMcpResource: ({ uri }) =>
+      ask('resources/read', { uri }).pipe(
+        Effect.map((result) => ({
+          contents: Array.isArray(result.contents) ? result.contents : [],
+        })),
+      ),
+    callMcpTool: ({ tool, arguments: args }) =>
+      ask('tools/call', {
+        name: tool.slice(`mcp__${CONSOLA_REPLAY_SERVER}__`.length),
+        arguments: args,
+      }),
+    listPermissionRules: Effect.succeed([]),
+  };
+};

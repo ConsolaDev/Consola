@@ -31,12 +31,14 @@ import {
 } from '../machine/runtime/machineSessions.ts';
 import { layerComposition, layerCompositionForTests } from '../runtime/orchestration.ts';
 import {
+  forwardToConsolaServer,
   MCP_APP_REPLAY_FIXTURE,
   readConsolaAppReplayCalls,
   readReplayMcpApp,
   replayConsolaApps,
   replayMcpAnswers,
   replayScrapeApp,
+  withConsolaServerAllowed,
   withMcpAppCapabilities,
 } from './mcpAppReplay.ts';
 import {
@@ -60,6 +62,10 @@ const consolaApps =
   consolaAppFile !== undefined && consolaAppFile !== ''
     ? replayConsolaApps(readConsolaAppReplayCalls(consolaAppFile))
     : undefined;
+// With it, the sessions get Consola's real MCP server, which the replay's CLI reaches over HTTP
+// (`forwardToConsolaServer`), in place of a stand-in.
+const liveConsolaServer =
+  consolaApps !== undefined && process.env.CONSOLA_TEST_CONSOLA_APP_LIVE === '1';
 const mcpApp =
   consolaApps !== undefined
     ? consolaApps.app
@@ -83,7 +89,8 @@ runMachineProcess(
             paceMs,
           );
           const capable = mcpApp === undefined ? recorded : withMcpAppCapabilities(recorded);
-          const played = consolaApps === undefined ? capable : consolaApps.rewrite(capable);
+          const rewritten = consolaApps === undefined ? capable : consolaApps.rewrite(capable);
+          const played = liveConsolaServer ? withConsolaServerAllowed(rewritten) : rewritten;
           return yield* machineCommand(
             argv,
             (options) =>
@@ -92,12 +99,16 @@ runMachineProcess(
                   replayClaudeDriverPerInstance(
                     played,
                     recordOutbound,
-                    mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                    liveConsolaServer
+                      ? forwardToConsolaServer()
+                      : mcpApp === undefined
+                        ? undefined
+                        : replayMcpAnswers(mcpApp),
                   ),
                 ]),
                 mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
               ),
-            { consolaApps: false },
+            { consolaApps: liveConsolaServer },
           );
         }),
       ),

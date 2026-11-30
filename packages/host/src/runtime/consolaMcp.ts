@@ -5,6 +5,7 @@ import type { ThreadId } from '@consola/conversation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type * as McpInvocationContext from '@consola/orchestration/mcp/McpInvocationContext.ts';
@@ -84,6 +85,14 @@ type Credential = {
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
 };
 
+/**
+ * How long a credential waits for the port `/mcp` is served on. A host sets it as it listens,
+ * within moments of opening its sessions; one that never does (a test that opens a session and
+ * serves nothing) fails the provider session in words rather than hanging it.
+ */
+export const PORT_WAIT = Duration.seconds(30);
+const PORT_WAIT_WORDS = '30 seconds';
+
 const hashOf = (token: string): Buffer => createHash('sha256').update(token, 'utf8').digest();
 
 /** Consola's MCP credentials, each saying it serves `capabilities` (`AGENT_RUN_CAPABILITIES`, ...). */
@@ -113,7 +122,17 @@ export const makeConsolaMcp = Effect.fn('makeConsolaMcp')(function* (
 
   const registry = McpSessionRegistry.McpSessionRegistry.of({
     issue: Effect.fn('ConsolaMcp.issue')(function* (request) {
-      const listening = yield* Deferred.await(port);
+      const listening = yield* Deferred.await(port).pipe(
+        Effect.timeoutOrElse({
+          duration: PORT_WAIT,
+          orElse: () =>
+            Effect.die(
+              new Error(
+                `Consola's MCP server has no port ${PORT_WAIT_WORDS} after a session asked for its credentials: the host never listened for /mcp (setPort was not called).`,
+              ),
+            ),
+        }),
+      );
       const token = randomBytes(32).toString('base64url');
       const providerSessionId = randomUUID();
       // What was asked, so t3's check of a live credential (`ProviderSessionManager`) finds it
