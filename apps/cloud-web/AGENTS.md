@@ -96,7 +96,13 @@ The app is built in layers, and imports point inward only.
   the sentences, `scopeRefusalWords` and `linkPageView`; see "Sandbox
   links") and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
-  `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
+  `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`) and its
+  refusal to be framed (`FRAME_REFUSAL_HEADERS`: `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY`, which work only as headers, so Vite's dev server and
+  preview send them, `build/viteConfig.test.ts`, and so must whatever serves the
+  built page, whose configuration this repository does not hold: a sandbox
+  link's page, which an agent writes, must never draw the signed-in app under
+  it and time a person's press on its "Share with your workspace"); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
