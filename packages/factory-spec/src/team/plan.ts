@@ -263,6 +263,17 @@ export function planAgentRun(
   });
 }
 
+/**
+ * What the orchestrator ends a turn with, as its whole final message, when a plain reply in a
+ * Slack thread (not addressed to the bot) is not for it or needs nothing from it: Consola then
+ * posts nothing in the thread. Offered only for a plain reply, never for a mention or a direct
+ * message, which always get an answer.
+ */
+export const SLACK_NO_REPLY = '[no reply]';
+
+/** What a run started or followed by a plain reply is told: it may stay quiet. */
+export const SLACK_PLAIN_REPLY_RULE = `It was a plain reply in the thread, not addressed to the bot: people may be talking to each other there. If it is not for you or needs nothing from you, end your turn with exactly \`${SLACK_NO_REPLY}\` as your whole final message, and Consola posts nothing in the thread.`;
+
 /** How a request came to the factory's bot, as the prompt says it. */
 const SLACK_HOW: Record<SlackRequest['kind'], string> = {
   mention: "by mentioning the factory's bot in Slack",
@@ -357,6 +368,7 @@ export function planSlackRequest(
           : [`- Repository: \`${repository}\`, checked out on its default branch.`]),
       ].join('\n'),
       ...threadContext(request.thread),
+      ...(request.kind === 'reply' ? [SLACK_PLAIN_REPLY_RULE] : []),
       ...(text === ''
         ? ['Their message has no text.']
         : [

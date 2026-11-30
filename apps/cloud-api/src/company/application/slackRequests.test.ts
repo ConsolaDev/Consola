@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
@@ -29,6 +29,7 @@ import {
 } from './slack.test-helpers.js';
 import type { FakeSlack } from './slack.test-helpers.js';
 import { readRun } from './runs.js';
+import { SLACK_REPLY_FOLLOW_UP_AUTHOR } from '../domain/slackRequests.js';
 import { handleSlackEvent } from './slackRequests.js';
 import { slackStatusMemory } from './slackStatus.js';
 import type { SlackStatusMemory } from './slackStatus.js';
@@ -833,7 +834,7 @@ describe('a reply in the thread of an open request', () => {
       {
         key: 'slack:C0CATALOG:1795000050.000100',
         text: 'also check the cart page',
-        authorLabel: 'a teammate in Slack',
+        authorLabel: SLACK_REPLY_FOLLOW_UP_AUTHOR,
       },
     ]);
     expect(slack.calls.map((call) => [call.method, call.args])).toEqual([
@@ -841,7 +842,7 @@ describe('a reply in the thread of an open request', () => {
     ]);
     expect((await createSlackStores(db).requests.ofSession('session-1'))?.taken).toEqual([
       '1795000000.000100',
-      '1795000050.000100',
+      '1795000050.000100:reply',
     ]);
   });
 
@@ -1058,7 +1059,7 @@ describe('a reply in the thread of an open request', () => {
     expect(await requests.ofSession('session-1')).toMatchObject({
       turn: 0,
       posted: 'done',
-      taken: ['1795000000.000100', '1795000050.000100'],
+      taken: ['1795000000.000100', '1795000050.000100:reply'],
     });
     expect(starts).toHaveLength(1);
   });
@@ -1138,6 +1139,29 @@ describe('a reply in the thread of an open request', () => {
     ]);
     const found = await createDrizzleStores(db).runs.get('sprocket', 'session-2');
     expect(found?.run.triggerDetail).toBe('slack_reply');
+  });
+
+  it('lets only a plain reply stay quiet: a mention is never offered the marker', async () => {
+    // The request a mention started, and a mention that follows it up, offer no marker.
+    expect(starts[0]?.[1].agentRun?.prompt).not.toContain(SLACK_NO_REPLY);
+    await hostUp();
+    expect(await handle(replyInThread())).toMatchObject({ answer: 'delivered' });
+    expect(hostSent.at(-1)?.followUp.authorLabel).toBe('a teammate in Slack');
+    // A plain reply that starts a new run is offered it, and its message is kept as a reply's.
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'running', {
+      status: 'stopped',
+      endedAt: NOW + 60,
+    });
+    expect(await handle(plainReply({ ts: '1795000070.000100' }))).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+      `end your turn with exactly \`${SLACK_NO_REPLY}\` as your whole final message`,
+    );
+    expect((await createSlackStores(db).requests.ofSession('session-2'))?.taken).toEqual([
+      '1795000070.000100:reply',
+    ]);
   });
 
   it('starts it without the thread when Slack will not give it, logging the code', async () => {

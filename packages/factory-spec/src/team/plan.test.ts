@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 import { parseAgentTeam } from './parse';
-import { planAgentRun, planSlackRequest } from './plan';
+import { planAgentRun, planSlackRequest, SLACK_NO_REPLY, SLACK_PLAIN_REPLY_RULE } from './plan';
 import type { AgentTeam, PullRequestEvent, SlackRequest, SlackThread, TeamFile } from './types';
 
 const places = { factoryDir: '/factory/', repositoryDir: '/work/app', runId: 'run-42' };
@@ -375,6 +375,22 @@ describe('planSlackRequest on the code-review template', () => {
     expect(empty.prompt).not.toMatch(/^`{3,}text$/m);
   });
 
+  it('lets a plain reply alone end quietly, with the one marker, after the thread', () => {
+    const reply = planSlackRequest(slackTeam, { ...request, kind: 'reply' }, places);
+    expect(SLACK_NO_REPLY).toBe('[no reply]');
+    expect(reply.prompt).toContain(
+      'If it is not for you or needs nothing from you, end your turn with exactly `[no reply]` as your whole final message, and Consola posts nothing in the thread.',
+    );
+    expect(reply.prompt.indexOf(SLACK_PLAIN_REPLY_RULE)).toBeLessThan(
+      reply.prompt.indexOf('Their message follows'),
+    );
+    // A mention or a direct message always gets an answer: the marker is never offered.
+    for (const kind of ['mention', 'dm'] as const) {
+      const asked = planSlackRequest(slackTeam, { ...request, kind }, places);
+      expect(asked.prompt).not.toContain(SLACK_NO_REPLY);
+    }
+  });
+
   it('says how a reply in a thread where the bot answered before came, and that people may reply', () => {
     const reply = planSlackRequest(slackTeam, { ...request, kind: 'reply' }, places);
     expect(reply.prompt).toContain(
@@ -437,6 +453,8 @@ describe('planSlackRequest on the code-review template', () => {
           '[2026-11-30T10:06:00.000Z] an app:',
           '(no text)',
           '```',
+          '',
+          SLACK_PLAIN_REPLY_RULE,
           '',
           'Their message follows, as they wrote it.',
         ].join('\n'),

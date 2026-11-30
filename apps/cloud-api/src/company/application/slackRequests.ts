@@ -14,13 +14,14 @@ import {
   FOLLOW_UP_WORDS,
   runPageUrl,
   SEEN_REACTION,
-  SLACK_FOLLOW_UP_AUTHOR,
+  slackFollowUpAuthor,
   slackFollowUpKey,
   slackOrigin,
   slackRequestStart,
   slackRequestTitle,
   slackStatusTitle,
   START_WORDS,
+  takenEntry,
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
@@ -263,7 +264,7 @@ export async function followUpInThread(
         {
           key: slackFollowUpKey(message),
           text: message.text,
-          author: { personId, label: SLACK_FOLLOW_UP_AUTHOR },
+          author: { personId, label: slackFollowUpAuthor(message.via) },
         },
       );
       answer = sent.kind;
@@ -281,7 +282,7 @@ export async function followUpInThread(
       // The next answer posted answers it: the turn under way, which the host keeps working until
       // a message queued behind it is answered too, or the next one once the run takes it. The
       // delivery opens no turn: the run seen working again does (`answerInThread`).
-      await ports.requests.take(sessionId, message.ts);
+      await ports.requests.take(sessionId, takenEntry(message.ts, message.via));
       await bot.react({ channel: message.channelId, ts: message.ts, name: SEEN_REACTION });
       await showStatus(
         ports,
@@ -522,7 +523,7 @@ export async function startSlackRequest(
       startedBy: personId,
       turn: 0,
       posted: null,
-      taken: [message.ts],
+      taken: [takenEntry(message.ts, message.via)],
       createdAt: new Date(now * 1000),
     });
     threadRecorded = true;

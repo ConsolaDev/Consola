@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentRunReport } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
@@ -7,7 +7,12 @@ import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import type { Factory } from '../domain/factory.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
-import { SLACK_MARKDOWN_MAX, SLACK_TEXT_MAX, SUMMARY_CUT } from '../domain/slackRequests.js';
+import {
+  SLACK_MARKDOWN_MAX,
+  SLACK_TEXT_MAX,
+  SUMMARY_CUT,
+  takenEntry,
+} from '../domain/slackRequests.js';
 import { keepingRunsInStep } from './agentRuns.js';
 import { applyRunnerUpdate, stopSession } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -512,6 +517,57 @@ describe("a request's turns", () => {
     await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
     expect(slack.of('reactions.add')).toEqual([]);
     expect((await requests().ofSession('session-1'))?.taken).toEqual([MESSAGE]);
+  });
+});
+
+describe('a quiet turn', () => {
+  const MESSAGE = '1795000000.000100';
+  const REPLY = '1795000050.000100';
+  const requests = () => createSlackStores(db).requests;
+
+  it("says nothing for a plain reply's turn the run found was not for it, and takes 👀 off", async () => {
+    // The request's turn is a plain reply's, as a new run a plain reply starts holds.
+    await requests().release('session-1', [MESSAGE]);
+    await requests().take('session-1', takenEntry(REPLY, 'reply'));
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: `${SLACK_NO_REPLY}\n` } });
+    expect(posted()).toEqual([]);
+    expect(slack.of('reactions.remove').map((call) => call.args)).toEqual([
+      { channel: 'C0CATALOG', timestamp: REPLY, name: 'eyes' },
+    ]);
+    expect(slack.of('reactions.add')).toEqual([]);
+    // It counts as answered: nothing posts it later, the host's stop included.
+    expect(await requests().ofSession('session-1')).toMatchObject({ posted: 'done', taken: [] });
+    await runnerSays({ status: 'stopped' });
+    expect(posted()).toEqual([]);
+  });
+
+  it('says nothing for a live run that found a plain reply after its answer was not for it', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await requests().take('session-1', takenEntry(REPLY, 'reply'));
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: SLACK_NO_REPLY } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.']);
+    expect(
+      slack.calls
+        .filter((call) => call.method.startsWith('reactions.'))
+        .map((call) => [call.method, call.args.timestamp, call.args.name]),
+    ).toEqual([
+      ['reactions.remove', MESSAGE, 'eyes'],
+      ['reactions.add', MESSAGE, 'white_check_mark'],
+      ['reactions.remove', REPLY, 'eyes'],
+    ]);
+    expect(await requests().ofSession('session-1')).toMatchObject({ turn: 1, posted: 'done' });
+  });
+
+  it('answers a mention that comes back with the marker anyway, as any answer', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: SLACK_NO_REPLY } });
+    expect(posted()).toEqual([
+      { text: SLACK_NO_REPLY, blocks: [{ type: 'markdown', text: SLACK_NO_REPLY }] },
+    ]);
+    expect(slack.of('reactions.add').map((call) => call.args.name)).toEqual(['white_check_mark']);
   });
 });
 

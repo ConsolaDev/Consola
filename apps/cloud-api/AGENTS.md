@@ -1872,6 +1872,25 @@ thread"). Slack is on only with
   summary, which says so with it; and when it failed or was cancelled, "The
   run stopped: <why, in words>. <link>". No Slack token or tool goes into the
   sandbox.
+- **A plain reply wakes the bot, which may stay quiet.** A plain reply in a
+  thread whose sessions have all ended still starts a new run there (told the
+  thread), and one in a live run's thread still goes to it, but it may not be
+  for the bot: people talk to each other in threads. So a turn a plain reply
+  starts or continues is told it may end with exactly `SLACK_NO_REPLY`
+  (`[no reply]`, factory-spec's, defined once), as its whole final message,
+  when the message is not for it or needs nothing from it: a new run in
+  factory-spec's prompt (`SLACK_PLAIN_REPLY_RULE`, for `kind: 'reply'`
+  alone), a live run in its follow-up's author label
+  (`SLACK_REPLY_FOLLOW_UP_AUTHOR`, within the protocol's 100 characters,
+  which the host writes outside the fence). A mention or a direct message is
+  never offered it, and always gets an answer. Each message taken keeps
+  whether a plain reply took it (`takenEntry`: `<ts>:reply` in
+  `slack_request.taken`). A done turn whose answer is exactly the marker,
+  trimmed, and every message of which was a plain reply (`isQuietTurn`), is
+  answered with nothing: no post and no link, 👀 taken off its messages with
+  nothing in its place, Slack's own status `active`, and the turn counted as
+  answered (`markPosted`), so nothing posts it later. A turn that took a
+  mention or a direct message posts the marker as it came.
 - **Showing that the bot works**, in two layers (`application/slackStatus.ts`).
   Reactions, for every app: 👀 on each message Consola took (`slack_request.taken`,
   their timestamps), which a turn's posted answer replaces with ✅ (done) or ❌

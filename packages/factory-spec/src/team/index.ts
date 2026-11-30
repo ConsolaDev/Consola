@@ -1,6 +1,6 @@
 export { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 export { hasAgentTeam, parseAgentTeam } from './parse';
-export { planAgentRun, planSlackRequest } from './plan';
+export { planAgentRun, planSlackRequest, SLACK_NO_REPLY, SLACK_PLAIN_REPLY_RULE } from './plan';
 export { matchPullRequestAutomations, pullRequestEventOf } from './pullRequest';
 export type {
   AgentRunPlaces,

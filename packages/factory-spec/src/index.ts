@@ -236,6 +236,8 @@ export {
   parseAgentTeam,
   planAgentRun,
   planSlackRequest,
+  SLACK_NO_REPLY,
+  SLACK_PLAIN_REPLY_RULE,
   pullRequestEventOf,
   type AgentRunPlaces,
   type AgentRunPlan,

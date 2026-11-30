@@ -4,6 +4,7 @@ import type { SlackPosted, SlackRequestThread } from '../domain/slack.js';
 import { isInstalled } from '../domain/slackEvents.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
 import {
+  isQuietTurn,
   opensTurn,
   reportsRunActive,
   runPageUrl,
@@ -112,6 +113,16 @@ export async function answerInThread(
     const speaker = await speakerOf(ports, thread, `is ${state}`);
     if (speaker === null) return null;
     const { app, bot } = speaker;
+    if (state === 'done' && isQuietTurn(session, thread.taken)) {
+      // Plain replies the run found were not for it: nothing is said, and 👀 goes.
+      await markAnswered(bot, thread.channelId, thread.taken, 'quiet');
+      await ports.requests.release(sessionId, thread.taken);
+      await showStatus(ports, app, bot, place, 'active');
+      ports.report(
+        `Said nothing in Slack for run ${sessionId}'s turn ${thread.turn}: it was not for the bot.`,
+      );
+      return null;
+    }
     const answer = slackAnswerFor(state, session, runPageUrl(ports.publicUrl, sessionId));
     const posted = await bot.post({
       channel: thread.channelId,

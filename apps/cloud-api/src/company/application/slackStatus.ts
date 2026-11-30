@@ -1,6 +1,6 @@
 import { hasNativeStatus } from '../domain/slack.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
-import { ANSWERED_REACTION, SEEN_REACTION } from '../domain/slackRequests.js';
+import { ANSWERED_REACTION, readTaken, SEEN_REACTION } from '../domain/slackRequests.js';
 import type { Clock } from './ports.js';
 import type { Bot } from './slackBot.js';
 import type { SlackAgentStatus } from './slackPorts.js';
@@ -115,10 +115,12 @@ export async function markAnswered(
   bot: Bot,
   channel: string,
   taken: readonly string[],
-  state: keyof typeof ANSWERED_REACTION,
+  state: keyof typeof ANSWERED_REACTION | 'quiet',
 ): Promise<void> {
-  for (const ts of taken) {
+  for (const entry of taken) {
+    const { ts } = readTaken(entry);
     await bot.unreact({ channel, ts, name: SEEN_REACTION });
-    await bot.react({ channel, ts, name: ANSWERED_REACTION[state] });
+    // A quiet turn's messages were not for the bot: 👀 goes, and nothing takes its place.
+    if (state !== 'quiet') await bot.react({ channel, ts, name: ANSWERED_REACTION[state] });
   }
 }

@@ -4,7 +4,7 @@
 // "Cloud · Design: Slack as a Connection (CON-144)",
 // https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b235f62bdf94
 
-import { planSlackRequest } from '@consola/factory-spec';
+import { planSlackRequest, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentTeam, SlackRequest as PlannedSlackRequest } from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
@@ -18,7 +18,7 @@ import { TITLE_MAX } from './run.js';
 import { SLACK_LINK_LIFETIME_SECONDS } from './slack.js';
 import type { SlackPosted } from './slack.js';
 import { firstLineOf } from './slackEvents.js';
-import type { SlackMessage } from './slackEvents.js';
+import type { SlackMessage, SlackVia } from './slackEvents.js';
 
 /** A run's page in the web app (`#/runs/<id>`), on the web app's address (`PUBLIC_URL`). */
 export function runPageUrl(publicUrl: string, runId: string): string {
@@ -87,6 +87,50 @@ export function slackStatusTitle(text: string): string {
 
 /** Who wrote a follow-up from Slack, as its orchestrator is told: a label, never a name. */
 export const SLACK_FOLLOW_UP_AUTHOR = 'a teammate in Slack';
+
+/**
+ * Who wrote a plain reply in the thread, as its orchestrator is told: the label, saying it may not
+ * be for the bot, and the one way to stay quiet (`SLACK_NO_REPLY`). It is all a live run is told
+ * of it beside the fenced text, so it holds the rule itself, within the protocol's 100 characters.
+ */
+export const SLACK_REPLY_FOLLOW_UP_AUTHOR = `${SLACK_FOLLOW_UP_AUTHOR}, in a plain reply: if not for you, end with exactly ${SLACK_NO_REPLY}`;
+
+/** The label a follow-up's author gets: a plain reply's says it may stay unanswered. */
+export function slackFollowUpAuthor(via: SlackVia): string {
+  return via === 'reply' ? SLACK_REPLY_FOLLOW_UP_AUTHOR : SLACK_FOLLOW_UP_AUTHOR;
+}
+
+/** What follows a message's timestamp in `slack_request.taken` when a plain reply took it. */
+const TAKEN_BY_REPLY = ':reply';
+
+/**
+ * A message a request took, as `slack_request.taken` keeps it: its timestamp, and whether a plain
+ * reply took it, which a turn's quiet answer needs (`isQuietTurn`).
+ */
+export function takenEntry(ts: string, via: SlackVia): string {
+  return via === 'reply' ? `${ts}${TAKEN_BY_REPLY}` : ts;
+}
+
+/** A taken message's timestamp, and whether a plain reply took it. */
+export function readTaken(entry: string): { ts: string; reply: boolean } {
+  return entry.endsWith(TAKEN_BY_REPLY)
+    ? { ts: entry.slice(0, -TAKEN_BY_REPLY.length), reply: true }
+    : { ts: entry, reply: false };
+}
+
+/**
+ * Whether a done turn is a quiet one, which Consola answers with nothing in the thread: its
+ * answer is exactly the marker (`SLACK_NO_REPLY`, trimmed), and every message it took was a plain
+ * reply, which alone is offered the marker. A mention or a direct message always gets an answer:
+ * a turn that took one posts the marker as it came.
+ */
+export function isQuietTurn(session: CloudSession, taken: readonly string[]): boolean {
+  return (
+    session.agentRun?.summary?.trim() === SLACK_NO_REPLY &&
+    taken.length > 0 &&
+    taken.every((entry) => readTaken(entry).reply)
+  );
+}
 
 /**
  * A follow-up's key for a message in a request's thread: the message's channel and timestamp,

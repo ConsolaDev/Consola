@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES, parseAgentTeam } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, SLACK_NO_REPLY } from '@consola/factory-spec';
 import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
 import type { CloudSession } from './cloudSession.js';
@@ -6,6 +6,11 @@ import { followUpBody } from './followUp.js';
 import type { SlackMessage } from './slackEvents.js';
 import {
   factoryPageUrl,
+  isQuietTurn,
+  readTaken,
+  slackFollowUpAuthor,
+  SLACK_REPLY_FOLLOW_UP_AUTHOR,
+  takenEntry,
   opensTurn,
   reportsRunActive,
   runPageUrl,
@@ -93,6 +98,45 @@ const session = (over: Partial<CloudSession>): CloudSession => ({
   origin: null,
   agentRun: null,
   ...over,
+});
+
+describe('a quiet turn', () => {
+  const done = (summary: string) => session({ agentRun: { state: 'done', summary } });
+
+  it("keeps which messages a plain reply took, beside each one's timestamp", () => {
+    expect(takenEntry('1795000050.000100', 'reply')).toBe('1795000050.000100:reply');
+    expect(takenEntry('1795000050.000100', 'mention')).toBe('1795000050.000100');
+    expect(readTaken('1795000050.000100:reply')).toEqual({ ts: '1795000050.000100', reply: true });
+    expect(readTaken('1795000050.000100')).toEqual({ ts: '1795000050.000100', reply: false });
+  });
+
+  it('is one whose answer is the marker and whose every message was a plain reply', () => {
+    const reply = takenEntry('1.1', 'reply');
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [reply])).toBe(true);
+    expect(isQuietTurn(done(`  ${SLACK_NO_REPLY}\n`), [reply, takenEntry('2.2', 'reply')])).toBe(
+      true,
+    );
+    // A mention or a direct message always gets an answer, the marker as it came.
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [reply, takenEntry('2.2', 'mention')])).toBe(false);
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [takenEntry('2.2', 'dm')])).toBe(false);
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [])).toBe(false);
+    expect(isQuietTurn(done(`${SLACK_NO_REPLY} Thanks!`), [reply])).toBe(false);
+  });
+
+  it("tells a live run of a plain reply in its author's label, which the host reads", () => {
+    expect(slackFollowUpAuthor('mention')).toBe(SLACK_FOLLOW_UP_AUTHOR);
+    expect(slackFollowUpAuthor('dm')).toBe(SLACK_FOLLOW_UP_AUTHOR);
+    expect(slackFollowUpAuthor('reply')).toBe(
+      'a teammate in Slack, in a plain reply: if not for you, end with exactly [no reply]',
+    );
+    expect(
+      followUpBody({
+        key: 'slack:C0CATALOG:1.1',
+        text: 'lunch?',
+        author: { personId: 'person-fay', label: SLACK_REPLY_FOLLOW_UP_AUTHOR },
+      }).ok,
+    ).toBe(true);
+  });
 });
 
 describe("a request's turns", () => {
