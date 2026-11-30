@@ -474,8 +474,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
   shade off a dark page, white on a light one) with a `--gray-a4` outline and
   a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
   a theme of radius "none"). The text is borderless and transparent inside it;
-  the card shows the keyboard in the text (a `--focus-8` outline and a halo),
-  so the text draws no outline of its own. The text grows with what is typed
+  the card shows the keyboard in the text by darkening its outline
+  (`--gray-a8`, no ring, as t3's card does), so the text draws no outline of
+  its own. The text grows with what is typed
   (`field-sizing: content`) from two lines to `40vh`.
 - The card's buttons are Radix `IconButton`s, 32px and round: Send and Queue
   solid in the accent, Stop solid red, Attach a grey ghost. Radix draws a

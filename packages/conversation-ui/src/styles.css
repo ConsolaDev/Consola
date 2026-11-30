@@ -643,12 +643,10 @@
   box-shadow: var(--cui-composer-shadow);
 }
 
+/* The keyboard in the text: the outline only darkens, as t3's card does, with no ring around it. */
 .consola-conversation .cui-composer-card:has(.cui-composer-input:focus) {
-  border-color: var(--focus-8);
-  box-shadow:
-    0 0 0 3px var(--focus-a4),
-    var(--cui-composer-shadow);
-  /* Drawn only where the system forces its own colours, which drop the shadow. */
+  border-color: var(--gray-a8);
+  /* Drawn only where the system forces its own colours, which keep no border colour change. */
   outline: 1px solid transparent;
 }
 
