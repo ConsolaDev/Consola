@@ -78,7 +78,11 @@ update applies to the draft the app holds then. Without `draft`, a remount
 starts empty. An app that puts text into a draft it holds (the desktop pastes
 a Fix, a code selection or a page's screenshot into a conversation's box)
 changes it with `typed(text)`, the update the box makes as the person types,
-so the last refusal is no longer said.
+so the last refusal is no longer said. While a message sent from the box is on
+its way (`messageOnItsWay`: from the send until the host took or refused it),
+the app keeps that text apart and adds it once the host has answered: the
+host's confirmation empties the box only of the very text it sent, so text
+added meanwhile would leave the sent message in the box, to be sent twice.
 
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default
@@ -543,7 +547,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   previews), a link's host, the rows and the composer's facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
-  provider cannot take live is answered, a recovered question included).
+  provider cannot take live is answered, a recovered question included), and
+  when a draft's message is on its way (from its send until it is taken or
+  refused, not again as the person retypes it).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app without an app host is a plain

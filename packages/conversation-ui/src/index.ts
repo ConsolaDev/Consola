@@ -38,6 +38,7 @@ export {
   type DraftUpdate,
   EMPTY_DRAFT,
   isEmptyDraft,
+  messageOnItsWay,
   tooLong,
   typed,
   type UnconfirmedMessage,

@@ -39,4 +39,50 @@ describe("a session's composer draft", () => {
     expect(composerDraftOf('s-4').unconfirmed?.reason).toBeNull();
     keepSessionsOf(new Set());
   });
+
+  it('keeps a paste apart while a message is on its way, so the sent text is not left to resend', () => {
+    const sending: UnconfirmedMessage = {
+      text: 'Fix the flaky test',
+      attachmentIds: [],
+      command: {} as UnconfirmedMessage['command'],
+      reason: null,
+    };
+    // As the composer sends: the box keeps the text, read-only, while the host has not answered.
+    const send = (sessionId: string) =>
+      updateComposerDraft(sessionId, (draft) => ({
+        ...draft,
+        text: 'Fix the flaky test',
+        unconfirmed: { ...sending, onItsWay: true },
+      }));
+
+    send('s-5');
+    pasteIntoComposerDraft('s-5', '@src/catalog.ts (line 4)');
+    pasteIntoComposerDraft('s-5', 'Read the CI log first.');
+    expect(composerDraftOf('s-5').text).toBe('Fix the flaky test');
+    // The host took it (the composer's `confirmed`): the box empties, then takes what was pasted.
+    updateComposerDraft('s-5', (draft) => ({ ...draft, text: '', unconfirmed: null }));
+    expect(composerDraftOf('s-5')).toMatchObject({
+      text: '@src/catalog.ts (line 4) Read the CI log first.',
+      unconfirmed: null,
+    });
+
+    send('s-6');
+    pasteIntoComposerDraft('s-6', 'Read the CI log first.');
+    // The host refused it (the composer's `refused`): the paste joins the refused text, which is
+    // then a new message.
+    updateComposerDraft('s-6', (draft) => ({
+      ...draft,
+      unconfirmed: { ...sending, reason: 'Refused.', onItsWay: false },
+    }));
+    expect(composerDraftOf('s-6').text).toBe('Fix the flaky test Read the CI log first.');
+    expect(composerDraftOf('s-6').unconfirmed?.reason).toBeNull();
+
+    // A paste held for a session that is deleted goes with it.
+    send('s-7');
+    pasteIntoComposerDraft('s-7', 'Never shown.');
+    keepSessionsOf(new Set());
+    updateComposerDraft('s-7', (draft) => ({ ...draft, text: '', unconfirmed: null }));
+    expect(composerDraftOf('s-7').text).toBe('');
+    keepSessionsOf(new Set());
+  });
 });
