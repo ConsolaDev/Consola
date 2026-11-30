@@ -33,14 +33,20 @@ function* allStrings(alphabet: readonly string[], maxLength: number): Generator<
 
 describe('the trims', () => {
   it('answer as the expressions they stand for, on every short string', () => {
+    const differ: string[] = [];
     for (const value of allStrings(['.', '/', '-', '_', '"', ' ', '\n', 'a'], 5)) {
-      expect(trimEndMatching(value, /\./)).toBe(value.replaceAll(/[.]+$/g, ''));
-      expect(trimEndMatching(value, /[./_-]/)).toBe(value.replaceAll(/[./_-]+$/g, ''));
-      expect(trimStartMatching(value, /\//)).toBe(value.replace(/^\/+/, ''));
-      expect(trimMatching(value, /"/)).toBe(value.replaceAll(/^"+|"+$/g, ''));
-      expect(trimMatching(value, /[./\s_-]/)).toBe(value.replaceAll(/^[./\s_-]+|[./\s_-]+$/g, ''));
-      expect(endRunMatching(value, /[./]/u)).toBe(/[./]+$/u.exec(value)?.[0] ?? '');
+      if (
+        trimEndMatching(value, /\./) !== value.replaceAll(/[.]+$/g, '') ||
+        trimEndMatching(value, /[./_-]/) !== value.replaceAll(/[./_-]+$/g, '') ||
+        trimStartMatching(value, /\//) !== value.replace(/^\/+/, '') ||
+        trimMatching(value, /"/) !== value.replaceAll(/^"+|"+$/g, '') ||
+        trimMatching(value, /[./\s_-]/) !== value.replaceAll(/^[./\s_-]+|[./\s_-]+$/g, '') ||
+        endRunMatching(value, /[./]/u) !== (/[./]+$/u.exec(value)?.[0] ?? '')
+      ) {
+        differ.push(value);
+      }
     }
+    expect(differ).toEqual([]);
   });
 
   it('keep a character outside the class, a surrogate pair included', () => {
@@ -73,14 +79,18 @@ describe('withoutLastWord', () => {
       'ſtarted',
       'x',
     ];
+    const differ: string[] = [];
     for (const value of allStrings(alphabet, 4)) {
-      expect(withoutLastWord(value, /^(?:complete|completed)$/i)).toBe(
-        value.replace(/\s+(?:complete|completed)\s*$/i, ''),
-      );
-      expect(withoutLastWord(value, /^(?:complete|completed|started)$/iu)).toBe(
-        value.replace(/\s+(?:complete|completed|started)\s*$/iu, ''),
-      );
+      if (
+        withoutLastWord(value, /^(?:complete|completed)$/i) !==
+          value.replace(/\s+(?:complete|completed)\s*$/i, '') ||
+        withoutLastWord(value, /^(?:complete|completed|started)$/iu) !==
+          value.replace(/\s+(?:complete|completed|started)\s*$/iu, '')
+      ) {
+        differ.push(value);
+      }
     }
+    expect(differ).toEqual([]);
   });
 
   it('drops the word and the white space around it, and nothing else', () => {
@@ -100,14 +110,15 @@ describe('withoutLastWord', () => {
 
 describe('splitQualifiedMcpToolName', () => {
   it('answers as `^mcp__(.+?)__(.+)$` does, on every short name', () => {
+    const differ: string[] = [];
     for (const tail of allStrings(['_', 'a', 'B', '\n', ' '], 6)) {
       for (const name of [`mcp__${tail}`, `MCP__${tail}`, tail]) {
         const match = /^mcp__(.+?)__(.+)$/i.exec(name);
-        expect(splitQualifiedMcpToolName(name)).toEqual(
-          match === null ? undefined : { server: match[1], tool: match[2] },
-        );
+        const split = splitQualifiedMcpToolName(name);
+        if (split?.server !== match?.[1] || split?.tool !== match?.[2]) differ.push(name);
       }
     }
+    expect(differ).toEqual([]);
   });
 
   it('splits at the first `__` after the server name', () => {

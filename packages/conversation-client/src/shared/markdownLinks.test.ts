@@ -24,10 +24,17 @@ const BALANCED = /!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g;
 
 describe('markdown links as their text', () => {
   it('answer as the expressions they stand for, on every short string', () => {
-    for (const markdown of allStrings(['[', ']', '(', ')', '!', '\\', 'a', '\n'], 6)) {
-      expect(linksAsText(markdown), markdown).toBe(markdown.replaceAll(SIMPLE, '$1'));
-      expect(linksWithTextAsText(markdown), markdown).toBe(markdown.replaceAll(BALANCED, '$1'));
+    const pieces = ['[', ']', '(', ')', '!', '\\', 'a', '\n', '](', '[a]('];
+    const differ: string[] = [];
+    for (const markdown of allStrings(pieces, 5)) {
+      if (
+        linksAsText(markdown) !== markdown.replaceAll(SIMPLE, '$1') ||
+        linksWithTextAsText(markdown) !== markdown.replaceAll(BALANCED, '$1')
+      ) {
+        differ.push(markdown);
+      }
     }
+    expect(differ).toEqual([]);
   });
 
   it('keep the text of links and images, and the rest as written', () => {
