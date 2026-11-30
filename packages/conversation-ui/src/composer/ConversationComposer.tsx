@@ -36,6 +36,12 @@
  *   message's frame. An image shows as a thumbnail from a `blob:` URL of its own file, which opens
  *   the lightbox. A drop counts anywhere in the `ConversationDropArea` around the composer
  *   (`dropArea.tsx`), else on its card; while files are dragged over, the card says it takes them.
+ * - **Menus** (CON-262, `menus.tsx`), where the app hands them in (`menus`): `/` lists t3's own
+ *   commands and the harness's for the session's folder, `$` its skills and `@` its files, as
+ *   t3's chat did; a pick writes `/name `, `$name ` or a file link, shown as a chip behind the
+ *   text (`chips.tsx`). `/model` opens the model picker in the box's row, and `/clear` (chosen, or
+ *   sent alone) arms a fresh context: a banner says the next message starts one, with an undo,
+ *   and that message carries `freshContext: true`. `/side` and `/btw` wait for side chats.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:
@@ -46,6 +52,11 @@ import type {
   OrchestrationV2ThreadProjection,
   ThreadId,
 } from '@consola/conversation';
+import {
+  isClearComposerCommand,
+  isSkillReloadCommand,
+  replaceTextRange,
+} from '@consola/conversation-client/composer-menu';
 import type { StartThreadTurnInput } from '@consola/conversation-client/operations';
 import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
@@ -62,11 +73,14 @@ import type {
 } from 'react';
 
 import { attachFiles, ComposerAttachments } from './attachments.tsx';
+import { ComposerChips } from './chips.tsx';
 import {
+  armedFresh,
   attached,
   carriesAttachments,
   confirmed,
   detached,
+  disarmedFresh,
   EMPTY_DRAFT,
   refused,
   sent,
@@ -81,6 +95,8 @@ import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
+import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
+import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
@@ -92,6 +108,11 @@ export const ENDED_LINE =
 
 /** Which keys send: the message box's description, read by a screen reader and never drawn. */
 export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
+
+/** t3's banner while `/clear` is armed, and its undo, which keeps the current session. */
+export const FRESH_SESSION_TITLE = 'Your next message starts a fresh session';
+export const FRESH_SESSION_DESCRIPTION = "The agent won't see earlier messages in this thread.";
+export const KEEP_SESSION_WORDS = 'Keep the current session';
 
 export interface ConversationComposerProps {
   /** The thread the session's host serves (`ConversationState.threadId`). */
@@ -132,6 +153,11 @@ export interface ConversationComposerProps {
    * them: what they choose reaches it as `modelSelection`.
    */
   readonly controls?: ReactNode | undefined;
+  /**
+   * The `/`, `$` and `@` menus (CON-262): what the session's folder offers and the `@` search,
+   * which the app reads through `conversation-client`. Without it, no menu opens.
+   */
+  readonly menus?: ComposerMenusSource | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -297,6 +323,7 @@ export function ConversationComposer({
   autoFocus = false,
   allowAttachments = false,
   controls,
+  menus: menusSource,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -323,6 +350,49 @@ export function ConversationComposer({
   const focusBox = useCallback(() => box.current?.focus(), []);
   // Read as it mounts only: a later change of `autoFocus` takes nothing.
   const focusOnMount = useRef(autoFocus);
+  const chipsScroller = useRef<HTMLDivElement>(null);
+  // Where the caret goes once a pick's text is drawn.
+  const caretAfter = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const caret = caretAfter.current;
+    if (caret === null || box.current === null) return;
+    caretAfter.current = null;
+    box.current.setSelectionRange(caret, caret);
+  });
+  // `/model` opens the model picker the app put in the box's row, which registers here.
+  const openModelPicker = useRef<(() => void) | null>(null);
+  const modelPickerOpener = useMemo<ComposerModelPickerOpener>(
+    () => ({
+      register(opensPicker) {
+        openModelPicker.current = opensPicker;
+        return () => {
+          if (openModelPicker.current === opensPicker) openModelPicker.current = null;
+        };
+      },
+    }),
+    [],
+  );
+  const hasMessages = (projection?.messages.length ?? 0) > 0;
+  // t3's fresh session: the host has it and the thread has messages (`/clear` typed alone arms
+  // it), and its command is offered while no approval or question waits.
+  const freshAvailable = menusSource?.freshContext === true && hasMessages;
+  const menus = useComposerMenus({
+    source: menusSource,
+    text: draft.text,
+    hasAttachments: draft.attachments.length > 0,
+    freshSession: freshAvailable && facts.requests.length === 0,
+    box,
+    replace: (rangeStart, rangeEnd, replacement) => {
+      const next = replaceTextRange(draft.text, rangeStart, rangeEnd, replacement);
+      caretAfter.current = next.cursor;
+      changeDraft(typed(next.text));
+      box.current?.focus();
+    },
+    onCommand: (command) => {
+      if (command === 'model') openModelPicker.current?.();
+      else changeDraft(armedFresh);
+    },
+  });
 
   useEffect(() => {
     // The person asked for the composer: it takes the keyboard once, as it mounts.
@@ -394,6 +464,8 @@ export function ConversationComposer({
     const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
     if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
+    // `/clear` armed it: the harness starts a new context in the same thread.
+    if (freshAvailable && draft.freshContext === true) command = { ...command, freshContext: true };
     return {
       text: body,
       attachmentIds: attachments.map((attachment) => attachment.uploadId),
@@ -416,6 +488,11 @@ export function ConversationComposer({
       setLengthRefused(true);
       return;
     }
+    // `/clear` sent alone arms a fresh context instead of being sent (t3's `useComposerSend`).
+    if (freshAvailable && attachments.length === 0 && isClearComposerCommand(text)) {
+      changeDraft((current) => armedFresh(typed('')(current)));
+      return;
+    }
     // The same text and attachments again, unconfirmed, are the same message: the very command,
     // its ids included.
     const sending = resending && draft.unconfirmed !== null ? draft.unconfirmed : messageFor(text);
@@ -423,8 +500,11 @@ export function ConversationComposer({
     const settle = changeDraft;
     settle(sent(sending));
     const outcome = await message.send({ type: 'send-message', input: sending.command });
-    if (outcome.sent) settle(confirmed(sending));
-    else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
+    if (outcome.sent) {
+      settle(confirmed(sending));
+      // The agent reloads its skills on these; the menus' list of them is kept apart (t3).
+      if (isSkillReloadCommand(sending.text)) menusSource?.reloadCatalog?.();
+    } else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -436,6 +516,11 @@ export function ConversationComposer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // The input method's Enter picks a character; it sends nothing.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // An open menu's keys are the menu's: move, pick, or dismiss it.
+    if (menus.onKeyDown(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void submit();
@@ -456,6 +541,11 @@ export function ConversationComposer({
   };
 
   const refusal = draft.unconfirmed?.reason ?? null;
+  // An approval's answer goes to the approval; the armed session waits for the next message.
+  const freshBanner =
+    draft.freshContext === true &&
+    freshAvailable &&
+    !facts.requests.some((request) => request.kind === 'approval');
 
   return (
     <div className="consola-conversation cui-composer" data-composer="live">
@@ -506,6 +596,26 @@ export function ConversationComposer({
           </ol>
         </section>
       )}
+      {freshBanner ? (
+        <section aria-label="Fresh session" className="cui-composer-fresh" role="status">
+          <div className="cui-composer-fresh-text">
+            <strong>{FRESH_SESSION_TITLE}</strong>
+            <span>{FRESH_SESSION_DESCRIPTION}</span>
+          </div>
+          <Button
+            color="gray"
+            onClick={() => {
+              changeDraft(disarmedFresh);
+              focusBox();
+            }}
+            size="1"
+            type="button"
+            variant="soft"
+          >
+            {KEEP_SESSION_WORDS}
+          </Button>
+        </section>
+      ) : null}
       <form
         {...(area === null ? ownDropHandlers : {})}
         aria-busy={message.busy}
@@ -522,6 +632,7 @@ export function ConversationComposer({
               </span>
             </div>
           ) : null}
+          <ComposerMenu menus={menus} />
           {allowAttachments ? (
             <ComposerAttachments
               attachments={attachments}
@@ -533,22 +644,39 @@ export function ConversationComposer({
               }}
             />
           ) : null}
-          <textarea
-            aria-describedby={hintId}
-            aria-label={ariaLabel}
-            className="cui-composer-input"
-            onChange={(event) => {
-              changeDraft(typed(event.currentTarget.value));
-              setLengthRefused(false);
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
-            readOnly={message.busy}
-            ref={box}
-            rows={2}
-            value={draft.text}
-          />
+          <div className="cui-composer-field">
+            <ComposerChips scroller={chipsScroller} text={draft.text} />
+            <textarea
+              aria-activedescendant={menus.optionId}
+              aria-controls={menus.shown && menus.menu.items.length > 0 ? menus.listId : undefined}
+              aria-describedby={hintId}
+              aria-label={ariaLabel}
+              className="cui-composer-input"
+              onChange={(event) => {
+                const { value, selectionStart } = event.currentTarget;
+                changeDraft(typed(value));
+                setLengthRefused(false);
+                menus.edited(value, selectionStart);
+              }}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              onScroll={(event) => {
+                if (chipsScroller.current !== null) {
+                  chipsScroller.current.scrollTop = event.currentTarget.scrollTop;
+                }
+              }}
+              onSelect={(event) => {
+                menus.caretMoved(event.currentTarget.value, event.currentTarget.selectionStart);
+              }}
+              placeholder={
+                facts.running ? 'Queue a message for after this turn' : 'Write a message'
+              }
+              readOnly={message.busy}
+              ref={box}
+              rows={2}
+              value={draft.text}
+            />
+          </div>
           <span className="cui-visually-hidden" id={hintId}>
             {KEYS_HINT}
           </span>
@@ -598,7 +726,9 @@ export function ConversationComposer({
               </>
             ) : null}
             {controls === undefined ? null : (
-              <div className="cui-composer-controls">{controls}</div>
+              <ComposerModelPickerContext.Provider value={modelPickerOpener}>
+                <div className="cui-composer-controls">{controls}</div>
+              </ComposerModelPickerContext.Provider>
             )}
             {/* While a turn runs, the box's Queue shows only once there is something to queue. */}
             {facts.running && !hasContent ? null : (

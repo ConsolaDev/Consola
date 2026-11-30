@@ -20,6 +20,7 @@ import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
+import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
@@ -56,6 +57,11 @@ export interface ConversationTimelineProps {
    * read them (`ConversationSandboxLinks`, 42.49, CON-217). Without it, that tool is a plain row.
    */
   readonly sandboxLinks?: ConversationSandboxLinks | undefined;
+  /**
+   * The skills the thread's harness lists for the session's folder (the composer's catalog): a
+   * `$skill` of a person's message that names one is drawn as a chip (CON-262).
+   */
+  readonly skills?: readonly InlineSkill[] | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -82,6 +88,7 @@ export function ConversationTimeline({
   attachmentPreviewUrl,
   appHost,
   sandboxLinks,
+  skills,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(() => timelineRows(projection), [projection]);
@@ -92,8 +99,8 @@ export function ConversationTimeline({
     [originsKey],
   );
   const settings = useMemo<ConversationViewSettings>(
-    () => ({ imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks }),
-    [imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks],
+    () => ({ imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks, skills }),
+    [imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks, skills],
   );
 
   const scroller = useRef<HTMLElement>(null);

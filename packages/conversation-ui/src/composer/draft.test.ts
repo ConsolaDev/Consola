@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { confirmed, EMPTY_DRAFT, messageOnItsWay, refused, sent, typed } from './draft.ts';
+import {
+  armedFresh,
+  confirmed,
+  disarmedFresh,
+  EMPTY_DRAFT,
+  isEmptyDraft,
+  messageOnItsWay,
+  refused,
+  sent,
+  typed,
+} from './draft.ts';
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 
 const message = (commandId: string): UnconfirmedMessage => ({
@@ -38,5 +48,26 @@ describe('messageOnItsWay', () => {
     expect(messageOnItsWay(retyped)).toBe(false);
     // Sent again, the same command is on its way again.
     expect(messageOnItsWay(apply(retyped, sent(sending)))).toBe(true);
+  });
+});
+
+describe("`/clear`'s arm (t3's fresh session)", () => {
+  const fresh = (commandId: string): UnconfirmedMessage => ({
+    ...message(commandId),
+    command: { commandId, freshContext: true } as unknown as UnconfirmedMessage['command'],
+  });
+
+  it('keeps an armed draft, which the undo lets go', () => {
+    expect(isEmptyDraft(apply(EMPTY_DRAFT, armedFresh))).toBe(false);
+    expect(isEmptyDraft(apply(EMPTY_DRAFT, armedFresh, disarmedFresh))).toBe(true);
+  });
+
+  it('is spent by the message that carried it, and kept when made while a message was on its way', () => {
+    const carried = fresh('c-3');
+    const spent = apply(EMPTY_DRAFT, armedFresh, typed('Fix the flaky test'), sent(carried));
+    expect(apply(spent, confirmed(carried)).freshContext).toBeUndefined();
+    const plain = message('c-4');
+    const later = apply(EMPTY_DRAFT, typed('Fix the flaky test'), sent(plain), armedFresh);
+    expect(apply(later, confirmed(plain)).freshContext).toBe(true);
   });
 });

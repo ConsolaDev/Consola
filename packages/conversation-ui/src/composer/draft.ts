@@ -58,6 +58,11 @@ export interface ComposerDraft {
   /** The files attached to the message, in the order they were attached. */
   readonly attachments: readonly ComposerAttachment[];
   readonly unconfirmed: UnconfirmedMessage | null;
+  /**
+   * `/clear` armed it (CON-262, t3's fresh session): the next message is sent with
+   * `freshContext: true`, so the harness starts a new context in the same thread.
+   */
+  readonly freshContext?: true;
 }
 
 export type DraftUpdate = (current: ComposerDraft) => ComposerDraft;
@@ -66,7 +71,19 @@ export const EMPTY_DRAFT: ComposerDraft = { text: '', attachments: [], unconfirm
 
 /** Whether `draft` holds nothing: no text, no attachment and no message on its way. */
 export const isEmptyDraft = (draft: ComposerDraft): boolean =>
-  draft.text === '' && draft.attachments.length === 0 && draft.unconfirmed === null;
+  draft.text === '' &&
+  draft.attachments.length === 0 &&
+  draft.unconfirmed === null &&
+  draft.freshContext !== true;
+
+/** `/clear`, chosen or sent alone: the next message starts a fresh context (t3's arm). */
+export const armedFresh: DraftUpdate = (current) => ({ ...current, freshContext: true });
+
+/** The banner's undo: the next message goes on in the current context. */
+export const disarmedFresh: DraftUpdate = (current) => {
+  const { freshContext: _armed, ...rest } = current;
+  return rest;
+};
 
 /** The last refusal is no longer said, once the person changed what they will send. */
 const unsaid = (unconfirmed: UnconfirmedMessage | null) =>
@@ -134,6 +151,10 @@ export const confirmed =
       text: current.text.trim() === sending.text ? '' : current.text,
       attachments: current.attachments.filter((attachment) => !sentIds.has(attachment.uploadId)),
       unconfirmed: null,
+      // The arm a message carried is spent; one made while it was on its way is the next one's.
+      ...(current.freshContext === true && sending.command.freshContext !== true
+        ? { freshContext: true as const }
+        : {}),
     };
   };
 

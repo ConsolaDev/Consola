@@ -1,6 +1,9 @@
 /** What people and agents say: messages, thinking, plans, to-do lists and notifications. */
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
+import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import { useMemo } from 'react';
+
 import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
@@ -48,7 +51,12 @@ const SENDERS: Partial<Record<ItemOf<'user_message'>['createdBy'], string>> = {
   system: 'Sent by Consola',
 };
 
+const NO_SKILLS: readonly InlineSkill[] = [];
+
 export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'> }) {
+  // The person's skills and file links as chips, as the composer drew them (CON-262).
+  const { skills = NO_SKILLS } = useConversationView();
+  const chips = useMemo(() => ({ skills }), [skills]);
   // An MCP app's message (`context.app`) is the app's words, which the person let through: it is
   // never drawn as the person's own.
   const app = item.context?.app;
@@ -59,10 +67,10 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
         {sender === undefined ? null : <div className="cui-item-detail">{sender}</div>}
         {item.workflowScript === true ? (
           <Disclosure summary="A workflow's script">
-            <Markdown text={item.text} />
+            <Markdown chips={chips} text={item.text} />
           </Disclosure>
         ) : (
-          <Markdown text={item.text} />
+          <Markdown chips={chips} text={item.text} />
         )}
         <Attachments attachments={item.attachments} />
         {item.status === 'failed' ? <StatusBadge status="failed" /> : null}

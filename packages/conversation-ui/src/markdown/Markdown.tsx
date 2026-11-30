@@ -6,7 +6,7 @@
  * React elements (`react-markdown`), never an HTML string set on the page.
  */
 import type { Element, ElementContent } from 'hast';
-import { memo, useMemo } from 'react';
+import { createContext, createElement, memo, useContext, useMemo } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, ExtraProps, Options } from 'react-markdown';
@@ -14,6 +14,8 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 
+import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
+import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
 import { linkHostHint } from './linkHost.ts';
@@ -193,14 +195,54 @@ const COMPONENTS: Components = {
   table: MarkdownTable,
 };
 
+/** The skills a user message's chips name, for the elements that draw them. */
+const NO_CHIP_SKILLS: MarkdownChips['skills'] = [];
+const MarkdownChipsContext = createContext<MarkdownChips['skills']>(NO_CHIP_SKILLS);
+
+/** A file link the composer's `@` menu wrote is a chip naming its file, never a link (CON-262). */
+function ChipLink(props: LinkProps) {
+  const path = fileChipOf(props.href, textOf(props.node).trim());
+  return path === null ? (
+    <MarkdownLink {...props} />
+  ) : (
+    <FileChip label={props.children} path={path} />
+  );
+}
+
+/** A paragraph, list item, cell or heading whose text draws the message's skills as chips. */
+function SkillChipParent({ node, children, ...rest }: ComponentProps<'p'> & ExtraProps) {
+  const skills = useContext(MarkdownChipsContext);
+  return createElement(node?.tagName ?? 'p', rest, withSkillChips(children, skills));
+}
+
+/** The components of a person's message: its skills and the files it links as chips. */
+const CHIP_COMPONENTS: Components = {
+  ...COMPONENTS,
+  a: ChipLink,
+  p: SkillChipParent,
+  // A list item's and a cell's own attributes are passed on as they came.
+  li: SkillChipParent as NonNullable<Components['li']>,
+  td: SkillChipParent as NonNullable<Components['td']>,
+  th: SkillChipParent as NonNullable<Components['th']>,
+  h1: SkillChipParent,
+  h2: SkillChipParent,
+  h3: SkillChipParent,
+  h4: SkillChipParent,
+  h5: SkillChipParent,
+  h6: SkillChipParent,
+};
+
 export interface MarkdownProps {
   /** The item's text: untrusted, whoever wrote it. */
   readonly text: string;
   readonly className?: string;
+  /** Draws the composer's chips (a person's message): its skills and the files it links. */
+  readonly chips?: MarkdownChips | undefined;
 }
 
-function MarkdownView({ text, className }: MarkdownProps): ReactNode {
+function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
   const { imagePolicy } = useConversationView();
+  const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
   const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
     () => [
       rehypeRaw,
@@ -210,16 +252,18 @@ function MarkdownView({ text, className }: MarkdownProps): ReactNode {
     [imagePolicy],
   );
   return (
-    <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
-      <ReactMarkdown
-        components={COMPONENTS}
-        rehypePlugins={rehypePlugins}
-        remarkPlugins={REMARK_PLUGINS}
-        remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+    <MarkdownChipsContext.Provider value={chips?.skills ?? NO_CHIP_SKILLS}>
+      <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
+        <ReactMarkdown
+          components={components}
+          rehypePlugins={rehypePlugins}
+          remarkPlugins={REMARK_PLUGINS}
+          remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
+    </MarkdownChipsContext.Provider>
   );
 }
 

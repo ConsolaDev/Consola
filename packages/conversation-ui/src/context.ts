@@ -1,3 +1,4 @@
+import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
@@ -26,6 +27,11 @@ export interface ConversationViewSettings {
    * a plain row.
    */
   readonly sandboxLinks?: ConversationSandboxLinks | undefined;
+  /**
+   * The skills the thread's harness lists (CON-262): a `$skill` of a person's message that names
+   * one is drawn as a chip. Without it, only file links are.
+   */
+  readonly skills?: readonly InlineSkill[] | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

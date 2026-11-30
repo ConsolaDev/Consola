@@ -30,12 +30,24 @@ export {
   ConversationComposer,
   type ConversationComposerProps,
   ENDED_LINE,
+  FRESH_SESSION_DESCRIPTION,
+  FRESH_SESSION_TITLE,
+  KEEP_SESSION_WORDS,
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
+export {
+  ComposerMenu,
+  ComposerModelPickerContext,
+  type ComposerModelPickerOpener,
+  type ComposerMenusSource,
+} from './composer/menus.tsx';
+export { ComposerChips, FileChip, SkillChip } from './composer/chips.tsx';
 export {
   type ComposerAttachment,
   type ComposerDraft,
   type DraftUpdate,
+  armedFresh,
+  disarmedFresh,
   EMPTY_DRAFT,
   isEmptyDraft,
   messageOnItsWay,

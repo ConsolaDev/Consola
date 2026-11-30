@@ -41,6 +41,7 @@ import '@consola/conversation-ui/styles.css';
       error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
+      skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -53,6 +54,7 @@ import '@consola/conversation-ui/styles.css';
       onDraftChange={(update) => setDraftOf(sessionId, update)}
       allowAttachments                  // default false: only where the host stores uploads
       controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
+      menus={menus}                     // optional: the `/`, `$` and `@` menus ("The menus")
       autoFocus={personAskedForIt}      // default false
     />
   </ConversationDropArea>
@@ -280,7 +282,8 @@ run that carries it (`QueuedMessage`).
   "Stop". The keys are not drawn: they are the text's description
   (`KEYS_HINT`, `aria-describedby`), for a screen reader. Its placeholder
   says only what the box does ("Write a message", "Queue a message for after
-  this turn"): it offers no `@` files, skills or `/` commands.
+  this turn"); the `/`, `$` and `@` menus open on their word ("The menus",
+  below).
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
   `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
@@ -423,10 +426,72 @@ run that carries it (`QueuedMessage`).
   offers them), editing a queued message or making it a steer (the host
   offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
   Remove it and write it again), `@`
-  mentions (a session's host serves its one
+  mentions of threads, machines or models (a session's host serves its one
   thread, so a thread mention names nothing it knows, and the model is the
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
-  `modelSelection`), and steering a running turn.
+  `modelSelection`; `@` lists the session folder's files), t3's `#` pull
+  requests, `/side` and `/btw` (side chats, CON-262's second phase: the menu
+  lists them once the app hands in `sideChat`, which no host offers yet), and
+  steering a running turn.
+
+## The menus
+
+`composer/menus.tsx` (CON-262): t3's chat's `/`, `$` and `@` menus, which an
+app turns on by handing the composer `menus` (`ComposerMenusSource`). What they
+list and do is `conversation-client`'s (`./composer-menu`: t3's trigger
+rules, scores, labels, words and inserted text); the view draws them and keeps
+the keys.
+
+```tsx
+const menus: ComposerMenusSource = {
+  provider: thread.provider.driver,          // each row's id, as t3's
+  catalog,                                   // conversation-client's composer catalog, as it changes
+  checkCatalog: () => run(keeper.check),     // looks again as the person types in a menu
+  reloadCatalog: () => run(keeper.reload),   // after `/reload-skills` or `/reload-plugins` is sent
+  searchPaths: (query, signal) => runtime.runPromise(searchComposerPaths(query), { signal }),
+  freshContext: config.environment.capabilities?.freshContext === true,
+};
+```
+
+- **Which word opens which**: `/` the commands (not for a path such as
+  `/usr/bin`), `$` the skills (not for money, `$5`, `$10k`, `€9.99`), `@` the
+  files. Typing opens the menu of the word at the caret, moving the caret only
+  closes it, and Escape dismisses it until another word is typed (t3 knows a
+  word by where it starts, so the same word growing stays closed).
+- **`/`** lists `/model`, `/clear` (only once the thread has messages, no
+  request waits and the host has `freshContext`; it hides the harness's own
+  `/clear`), the harness's commands for the session's folder (only at the very
+  start of a message; `/compact` only standing alone) and its skills as
+  `/skill:name`. Anywhere else `/` lists skills alone. **`$`** lists the
+  skills a person may run, once each, with their source's badge. **`@`** lists
+  the folder's files and folders, each by its name with its folder beside it,
+  searched by the app as the word changes (the client waits 120 ms; an older
+  search is aborted), a bare `@` too.
+- **Keys**: ↑ and ↓ move round the rows, Enter or Tab picks the highlighted
+  row, else the first, Escape closes; a click picks (the press keeps the
+  keyboard in the box), the pointer highlights. The box keeps the keyboard and
+  names the highlighted row (`aria-activedescendant`, the rows a `listbox`),
+  which scrolls into view. With no rows, the menu says t3's words: "Searching
+  workspace skills..." while the folder is scanned, "No matching command.",
+  "No skills found. Try / to browse provider commands." and "No matching files
+  or folders.".
+- **A pick** writes `/name `, `$name ` or a Markdown link to the file
+  (`[name](relative/path) `), swallowing one space already after the word, and
+  leaves the caret after it. `/model` removes its word and opens the model
+  picker drawn in `controls` (`ModelPicker` registers with
+  `ComposerModelPickerContext`). `/clear`, chosen or sent alone, arms a fresh
+  context (`ComposerDraft.freshContext`, so it outlives a remount with the
+  draft): a banner says "Your next message starts a fresh session", with "Keep
+  the current session" to undo it, and the next message carries
+  `freshContext: true`, so the harness starts a new context in the same
+  thread, the earlier messages still drawn. A message that carried the arm
+  spends it.
+- **Chips** (`composer/chips.tsx`): in the box, a backdrop laid out as the text
+  is draws a chip under each `$skill` and file link followed by a space
+  (`collectComposerInlineTokens`), the text itself still a `<textarea>`'s; in a
+  person's sent message, a file link is a chip naming its file (its path the
+  title, never a link) and a `$skill` the harness lists (the timeline's
+  `skills`) a chip naming the skill. On the wire both stay plain text.
 
 ## The model picker
 
@@ -929,6 +994,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   keeps it on a pressed answer, and gets it back when Stop or an answered
   request goes; an ended or stored conversation shows only the line; both
   appearances read.
+  The menus (`composer/menus.browser.test.tsx`): `/` lists t3's own commands,
+  the harness's and skills, narrows, moves with the arrows, picks with Enter,
+  lists skills alone past a message's start, closes with Escape until another
+  word, opens for no path; t3's words while scanned and with none; `$` lists
+  skills with their badges, Tab picks the first and its chip is drawn; money
+  opens nothing; `@` searches as the word changes and a click writes the link,
+  the keyboard after it; `/model` opens the picker in the row; `/clear` arms,
+  undoes, arms when sent alone and the next message carries `freshContext`;
+  `/clear` offered only once there are messages; a sent message's chips.
   The model picker (`modelPicker/ModelPicker.browser.test.tsx`, at a desktop's
   width): the chip names the model and its level, and none for a model with
   none or left to its default; the panel opens above it with the search box

@@ -25,9 +25,10 @@
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import { Popover } from '@radix-ui/themes';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 
+import { ComposerModelPickerContext } from '../composer/menus.tsx';
 import { CheckGlyph, ChevronGlyph, ProviderMark, SearchGlyph, StarGlyph } from './marks.tsx';
 import {
   currentLevel,
@@ -119,6 +120,9 @@ export function ModelPicker({
   shortcutModifier = '⌘',
 }: ModelPickerProps) {
   const [panelOpen, setPanelOpen] = useState(false);
+  // The composer's `/model` opens the panel (CON-262), when the picker is in its row.
+  const composer = useContext(ComposerModelPickerContext);
+  useEffect(() => composer?.register(() => setPanelOpen(true)), [composer]);
   const current = rowOf(providers, selection);
   const provider =
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
