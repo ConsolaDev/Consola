@@ -137,7 +137,7 @@ import {
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import { resolveCodexLaunchArgs } from './codexLaunchArgs.ts';
 import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
-import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import * as McpProviderSession from '@consola/harness-core/server/mcpSession';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import {
   MCP_APP_EXTENSION_ID,
@@ -908,6 +908,25 @@ function codexCyberAccess(
     .find((candidate) => candidate.slug === model)
     ?.capabilities?.optionDescriptors?.find((candidate) => candidate.id === 'cyberAccessProgram');
   return descriptor?.type === 'select' ? { defaultProgram: descriptor.currentValue } : undefined;
+}
+
+/**
+ * What a turn's instructions may name of Consola's MCP server. t3's context (the orchestration's
+ * sections, the runtime notes with `t3_feedback`, the browser's) goes only to a session whose
+ * server serves t3's tools: never to one of Consola's apps alone.
+ */
+export function codexConsolaToolInputs(
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+): {
+  readonly hasConsolaMcp: boolean;
+  readonly browserToolsAvailable: boolean;
+  readonly deviceToolsAvailable: boolean;
+} {
+  return {
+    hasConsolaMcp: McpProviderSession.servesOrchestration(mcpSession),
+    browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
+    deviceToolsAvailable: mcpSession?.capabilities?.has('device') ?? false,
+  };
 }
 
 export const buildCodexTurnStartParams = Effect.fn('CodexAdapterV2.buildCodexTurnStartParams')(
@@ -8212,10 +8231,8 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               codexInput,
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
-              hasConsolaMcp: mcpSession !== undefined,
+              ...codexConsolaToolInputs(mcpSession),
               agentFeedback: turnInput.agentFeedback ?? 'off',
-              browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
-              deviceToolsAvailable: mcpSession?.capabilities?.has('device') ?? false,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),

@@ -1008,10 +1008,13 @@ describe('ClaudeAdapterV2 Consola tool instructions', () => {
         cwd: '/workspace',
         mcpServers: { 't3-code': { type: 'http' as const, url: 'http://127.0.0.1/mcp' } },
         orchestrationToolsAvailable: false,
+        agentFeedback: 'auto',
         environment: {},
       }).systemPrompt as { readonly append?: string }
     ).append;
     assert.notInclude(appsOnly ?? '', 'delegate_task');
+    assert.notInclude(appsOnly ?? '', 't3_background_wait');
+    assert.notInclude(appsOnly ?? '', 't3_feedback');
     assert.include(append({ mcp: true, deviceToolsAvailable: false }), 'Use `delegate_task`');
   });
 

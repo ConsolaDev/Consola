@@ -38,6 +38,19 @@ export interface McpProviderSessionConfig {
   readonly hasPendingWake?: Effect.Effect<boolean>;
 }
 
+/**
+ * Whether a session's MCP server serves t3's orchestration tools (`delegate_task`,
+ * `t3_background_wait`, `link_pull_request`, ...), so instructions that name them may be given.
+ * t3's own server states no capabilities and serves them all. Consola's states what it serves,
+ * and only an agent run's says `orchestration`: every other session's serves Consola's apps alone.
+ */
+export function servesOrchestration(
+  config: Pick<McpProviderSessionConfig, 'capabilities'> | undefined,
+): boolean {
+  if (config === undefined) return false;
+  return config.capabilities === undefined || config.capabilities.has('orchestration');
+}
+
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,
   config: Pick<McpProviderSessionConfig, 'agentDeviceEnvironment'> | undefined,

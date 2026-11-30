@@ -239,6 +239,7 @@ import {
   normalizeMcpText,
 } from '@consola/harness-core/server/mcpToolPresentation';
 import type * as McpProviderSession from '@consola/harness-core/server/mcpSession';
+import { servesOrchestration } from '@consola/harness-core/server/mcpSession';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import {
@@ -2757,7 +2758,11 @@ export function makeClaudeQueryOptions(input: {
           },
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
-  const agentFeedback = input.mcpServers === undefined ? 'off' : (input.agentFeedback ?? 'off');
+  // `t3_feedback` is one of t3's tools, which a server of Consola's apps alone does not serve.
+  const agentFeedback =
+    input.mcpServers === undefined || input.orchestrationToolsAvailable === false
+      ? 'off'
+      : (input.agentFeedback ?? 'off');
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Consola names threads; a supplied title skips Claude's redundant naming request.
@@ -14451,9 +14456,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
             deviceToolsAvailable: mcpSession?.capabilities?.has('device') === true,
-            orchestrationToolsAvailable:
-              mcpSession?.capabilities === undefined ||
-              mcpSession.capabilities.has('orchestration'),
+            orchestrationToolsAvailable: servesOrchestration(mcpSession),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}

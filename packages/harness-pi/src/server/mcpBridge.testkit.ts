@@ -63,6 +63,8 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly inputSchema?: Record<string, unknown>;
+    /** False for a server of Consola's apps alone, which serves none of t3's tools. */
+    readonly orchestration?: boolean;
   } = {},
 ) {
   const handlers = new Map<string, AgentStartHook>();
@@ -107,6 +109,7 @@ export async function loadMcpBridge(
         CONSOLA_MCP_BEARER_TOKEN: 'fixture-token',
         CONSOLA_PI_MCP_EXTENSION_PATH: '/fixture/pi-consola-extension.ts',
         CONSOLA_PI_RUNTIME_MODE: options.runtimeMode,
+        ...(options.orchestration === false ? {} : { CONSOLA_MCP_ORCHESTRATION: '1' }),
       },
     },
     AbortSignal,
