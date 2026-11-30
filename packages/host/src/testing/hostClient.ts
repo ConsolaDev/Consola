@@ -7,6 +7,7 @@ import {
 } from '@consola/conversation';
 import type { ServerConfig } from '@consola/orchestration/serverWire.ts';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -192,3 +193,19 @@ export const connectAttachmentUploads = Effect.fn('connectAttachmentUploads')(fu
 /** `connectAttachmentUploads` on one session of a machine host, over its Unix socket. */
 export const connectMachineUploads = (socketPath: string, sessionId: string) =>
   connectAttachmentUploads(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's `sideChats.subscribe` (`@consola/conversation/sideChats`, Consola's
+ * own beside t3's group), on a socket of its own.
+ */
+export const connectSideChats = Effect.fn('connectSideChats')(function* (
+  url: string,
+  webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
+) {
+  const context = yield* Layer.build(layerProtocol(url, webSockets));
+  return yield* RpcClient.make(SideChatsRpcGroup).pipe(Effect.provideContext(context));
+});
+
+/** `connectSideChats` on one session of a machine host, over its Unix socket. */
+export const connectMachineSideChats = (socketPath: string, sessionId: string) =>
+  connectSideChats(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);

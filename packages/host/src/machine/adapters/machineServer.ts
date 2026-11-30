@@ -77,7 +77,11 @@ const view = (session: MachineSession): OpenSessionView => ({
 const served = (session: MachineSession): ServedSession => ({
   sessionId: session.sessionId,
   // On the Mac the host names the machine: nothing reaches it but the person's own user.
-  environment: hostEnvironment({ sessionId: session.sessionId, namesMachine: true }),
+  environment: hostEnvironment({
+    sessionId: session.sessionId,
+    namesMachine: true,
+    sideChats: session.handle.sideChats !== null,
+  }),
   runtime: session.handle,
 });
 

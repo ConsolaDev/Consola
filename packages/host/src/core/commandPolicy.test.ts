@@ -4,6 +4,8 @@ import {
   decideCommand,
   decideQueuedRun,
   decideRuntimeModeChange,
+  decideSideChatDelete,
+  decideSideChatFork,
   MACHINE_HOST_COMMANDS,
   hostRefusalWords,
   NO_LONGER_QUEUED,
@@ -13,6 +15,7 @@ import {
   hostMessageId,
   OFFERED_COMMANDS,
   otherInstanceNamed,
+  SIDE_CHAT_COMMANDS,
 } from './commandPolicy.ts';
 
 describe('decideCommand', () => {
@@ -225,5 +228,45 @@ describe('claimsHostId', () => {
     ['no message id', { commandId: 'command:session-sprocket:interrupt-1' }],
   ])('leaves %s alone', (_, command) => {
     expect(claimsHostId(command)).toBe(false);
+  });
+});
+
+describe('side chats', () => {
+  const fork = {
+    sourceThreadId: 'session-sprocket',
+    targetThreadId: 'session-sprocket-side-1',
+    sourcePoint: { type: 'latest_stable' },
+    sideChat: true,
+  };
+
+  it('offers a fork and a delete only beside a program’s list, never in it', () => {
+    expect([...SIDE_CHAT_COMMANDS]).toEqual(['thread.fork', 'thread.delete']);
+    for (const type of SIDE_CHAT_COMMANDS) {
+      expect(OFFERED_COMMANDS.has(type)).toBe(false);
+      expect(MACHINE_HOST_COMMANDS.has(type)).toBe(false);
+    }
+  });
+
+  it('starts a side chat of the session’s own thread at its last settled point', () => {
+    expect(decideSideChatFork(fork, 'session-sprocket')).toBe('run');
+  });
+
+  it.each([
+    ['a plain fork', { ...fork, sideChat: false }],
+    ['a fork with no side chat named', { ...fork, sideChat: undefined }],
+    ['another session’s thread', { ...fork, sourceThreadId: 'session-other' }],
+    ['a run’s point', { ...fork, sourcePoint: { type: 'run' } }],
+    ['a checkpoint', { ...fork, sourcePoint: { type: 'checkpoint' } }],
+    ['a target under the host’s prefix', { ...fork, targetThreadId: `${HOST_ID_PREFIX}thread:x` }],
+  ])('refuses %s, in words', (_, command) => {
+    const decision = decideSideChatFork(command, 'session-sprocket');
+    expect(decision).not.toBe('run');
+    expect(decision.length).toBeGreaterThan(0);
+  });
+
+  it('deletes only what holds no message yet', () => {
+    expect(decideSideChatDelete({ onlyIfUnused: true })).toBe('run');
+    expect(decideSideChatDelete({ onlyIfUnused: false })).not.toBe('run');
+    expect(decideSideChatDelete({})).not.toBe('run');
   });
 });

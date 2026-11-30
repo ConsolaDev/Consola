@@ -94,7 +94,10 @@ names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
   exports the same names as before.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
   has no counterpart of; `attachmentUpload.ts` and its test (CON-232, "An
-  attachment's upload", below); and the frame cap in `socketFrameParts.ts`
+  attachment's upload", below); `sideChats.ts` (CON-262: `sideChats.subscribe`,
+  the session's side chats as its host lists them, which t3's client read from
+  its shell; `SideChatsRpcGroup`, merged beside the thread's as the upload's
+  is); and the frame cap in `socketFrameParts.ts`
   (42.26, CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
   `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
@@ -129,6 +132,8 @@ package never imports it. What the orchestration used of the rest of
 - `@consola/conversation/conversationRecord`: the record's envelope, an entry
   point of its own, so the barrel stays what `contracts` exported.
 - `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
+  point of its own for the same reason.
+- `@consola/conversation/sideChats`: a session's side chats (CON-262), an entry
   point of its own for the same reason.
 - `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
   wire names it (42.49, CON-217, Consola's own, with no import):

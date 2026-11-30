@@ -447,6 +447,7 @@ type ThreadHandle = {
   closed: Effect<void>; // completes once the session's scope closes; dispatch is refused from then on
   stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
+  sideChats: SideChats | null; // the session's side chats (CON-262), null for an agent run's session
 };
 
 type ThreadServerView = {
@@ -552,6 +553,36 @@ type ThreadServerView = {
   "The shared core"): an agent run's dispatched agents. A client may read one,
   read-only (`readableThread`: its snapshot and events); no command reaches one
   from a client. `null` for a session `open` opened, with nothing added.
+- `sideChats` (CON-262) are the side chats `/side` and `/btw` start: threads
+  t3 forked from the session's thread as side chats (`thread.fork` with
+  `sideChat: true`, at its last settled point), which inherit its project,
+  folder, instance (on the machine host `harness-<id>` or `nofolder-<id>`, so
+  the person's folder answer holds) and access mode. A thread is one when the
+  record says so as it is asked (`lineage.sideChat`, its parent the session's
+  thread, not deleted: `getThreadShell`), never because a client named it, so
+  a host restarted over its record serves them again and nothing else
+  (another session's thread or side chat, an agent's) reads as one. A client
+  reads one as it reads the session's thread (`readable`: its snapshot read
+  then, and its events after it), reads its items whole (`turnItem`), runs its
+  MCP apps' requests, uploads for it, and sends it the program's commands,
+  each check that reads a thread reading the side chat's own (`dispatch`).
+  `list` and `changes` are them in the order they were started (from the
+  thread's context transfers, as the orchestrator's `liveSideChatIds` reads
+  them), listed again after a thread is created or one of them is deleted or
+  renamed (`sideChats.subscribe`, below). With side chats, `dispatch` also
+  offers `SIDE_CHAT_COMMANDS`: `thread.fork` only as a side chat of the
+  session's own thread from `latest_stable` into an id not under the host's
+  prefix (`decideSideChatFork`), and `thread.delete` only `onlyIfUnused` and
+  only of one of them, never the session's own thread
+  (`decideSideChatDelete`), each other refused with `SideChatRefused` in
+  words; a command naming any other thread is `ThreadNotServed`. `null` for a
+  session a program added threads to (an agent run's, whose threads are the
+  host's and whose children stay read-only). A session never opens on a thread
+  forked from another (`openSessionIn` refuses one the record holds with a
+  parent), so a side chat's id is never served as a session. The machine host
+  lets a closed session's side chats' provider sessions go with its own; the
+  session host's record holds the session's own thread alone, so an ended
+  cloud session's record carries no side chat.
 
 ## The WebSocket server
 
@@ -679,7 +710,12 @@ port does not close an idle chat.
   lists, over t3's workspace index, `WorkspaceEntries`, which the composition
   composes, `ThreadServerView.searchEntries`; any other folder is t3's
   `ProjectSearchEntriesError`, saying `This host searches only its session’s
-  folder.`). Nothing else of t3's `projects.*` is served: no content search,
+  folder.`), and Consola's own `sideChats.subscribe`
+  (`@consola/conversation/sideChats`, CON-262: the session's side chats, then
+  the list again as it changes, `ThreadHandle.sideChats`; none for a session
+  that offers none), which a client finds them by, since t3's client read
+  them from its shell, which the host no longer serves. Nothing else of t3's
+  `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
   what an app may reach. Consola's own, beside t3's group, is
@@ -688,7 +724,9 @@ port does not close an idle chat.
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is
   served (and, read-only, an agent run's dispatched agents' threads, "Agent
-  runs"): another thread id is t3's typed not-found error. A
+  runs", and, read and written, the session's side chats,
+  `ThreadHandle.sideChats`): another thread id is t3's typed not-found error,
+  and a command naming one is refused (`ThreadNotServed`). A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
   `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
   except where t3's words for the queue's commands name what Consola does not
@@ -710,8 +748,10 @@ port does not close an idle chat.
   session id, it advertises no optional capability but `freshContext` (a
   message sent with `freshContext: true` starts a new provider session in the
   same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
-  carries it to the orchestration as it is): what the host does not serve, a
-  client does not offer. Its auth descriptor is its access's (the session
+  carries it to the orchestration as it is) and, where the session offers
+  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`; an agent
+  run's session does not): what the host does not serve, a client does not
+  offer. Its auth descriptor is its access's (the session
   host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
@@ -2049,8 +2089,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   title is asked of no other instance. An open writes no title model into t3's settings
   (`OpenPolicy.textModel` `none`): the composition's is no one session's. A session whose
   thread's event stream ends is closed. Closing a session closes its handle first (`closed`: no command is taken, a dispatch
-  under way is waited for, its sockets close), then lets its provider sessions go (t3's `detach`,
-  which ends a CLI no other thread uses), read from the record; its thread stays in the record.
+  under way is waited for, its sockets close), then lets its provider sessions go, and its side
+  chats' (CON-262; so a no to the folder question closes them with their session), (t3's `detach`,
+  which ends a CLI no other thread uses), read from the record; its thread stays in the record,
+  and so do its side chats, which a reopen serves again.
   Stopping the process closes every session, then the composition.
 - **The record on disk.** t3's SQLite file, `<state-dir>/userdata/statev2.sqlite` (the
   orchestration's `SqlitePersistence.layerConfig`, migrated as t3's server opens it), beside t3's
@@ -2221,8 +2263,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   answers it, with its tool's policy, and a `404` for another session's thread, an id no row
   names and a closed session (`machine/runtime/appDocuments.test.ts`: a row naming another
   thread's document, an upload or an image of its own, refused); the state
-  folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
-  bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
+  folder's modes, its fresh settings and its lock; a session's side chats (CON-262: one started on
+  its own socket, on its `nofolder-<id>` instance, listed and read there, and none listed, read,
+  written, started or deleted from another session's socket; served again after a restart, and
+  never opened as a session of its own); and the refusals (a harness it does not run, a bad body,
+  a chunked one past the cap). `runtime/threadRuntime.test.ts` holds the side chats' rules (a
+  start listed and served, a message to it alone, a used one kept; every other fork refused; an
+  unused one deleted and nothing else; none in a session a program added threads to) and
+  `core/commandPolicy.test.ts` the decisions. That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the

@@ -634,15 +634,20 @@ describe('the session host, served over the core (listenSessionHost)', () => {
   it.each(['0.0.0.0', '::', '10.0.0.5', 'sandbox.sprocket.test'])(
     'names no platform or version in its unauthenticated descriptor when bound to %s',
     (host) => {
-      const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', host });
+      const environment = sessionHostEnvironment({
+        sessionId: 'session-sprocket-env',
+        host,
+        sideChats: true,
+      });
       expect(environment.platform).toEqual({ os: 'unknown', arch: 'other' });
       expect(environment.serverVersion).toBe(GENERIC_SERVER_VERSION);
       expect(environment.serverVersion).not.toBe(HOST_VERSION);
-      // What a client needs is still there.
+      // What a client needs is still there, side chats among it.
       expect(environment).toMatchObject({
         environmentId: 'session-sprocket-env',
         label: 'Consola host',
         orchestrationProtocolVersion: 2,
+        capabilities: { freshContext: true, sideChats: true },
       });
     },
   );
@@ -652,7 +657,11 @@ describe('the session host, served over the core (listenSessionHost)', () => {
     ['localhost', { host: 'localhost' }],
     ['a dev host', { host: '127.0.0.1', dev: true }],
   ])('names its platform and version on %s', (_name, bind) => {
-    const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
+    const environment = sessionHostEnvironment({
+      sessionId: 'session-sprocket-env',
+      ...bind,
+      sideChats: false,
+    });
     expect(environment.serverVersion).toBe(HOST_VERSION);
     expect(environment.platform.os).toBe(
       process.platform === 'darwin'

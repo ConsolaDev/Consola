@@ -12,10 +12,12 @@ import type {
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
+import type { SessionSideChat } from '@consola/conversation/sideChats';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -42,11 +44,14 @@ import {
   claimsHostId,
   decideCommand,
   decideRuntimeModeChange,
+  decideSideChatDelete,
+  decideSideChatFork,
   otherInstanceNamed,
   decideQueuedRun,
   HOST_ID_PREFIX,
   OFFERED_COMMANDS,
   RUNTIME_MODE_WAITS_FOR_TURN,
+  SIDE_CHAT_COMMANDS,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
@@ -114,14 +119,19 @@ export type ThreadHandle = {
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
   /**
    * Runs one of the commands the session's program offers (`decideCommand` over
-   * `OpenPolicy.commands`); refuses every other, and one that takes an id the host keeps for its
-   * own (`claimsHostId`), a removal or start of a queued run whose message is not a person's
+   * `OpenPolicy.commands`, with `SIDE_CHAT_COMMANDS` where the session offers side chats) on the
+   * session's thread or one of its side chats (`sideChats`); refuses every other, one that names
+   * another thread (`ThreadNotServed`), a fork that is not a side chat of the session's thread
+   * (`decideSideChatFork`) and a delete of anything but an unused side chat
+   * (`decideSideChatDelete`, `SideChatRefused`), one that takes an id the host keeps for its own
+   * (`claimsHostId`), a removal or start of a queued run whose message is not a person's
    * (`decideQueuedRun`, `QueuedRunRefused`), a change of the access mode that would end a turn
    * under way (`decideRuntimeModeChange`, `RuntimeModeChangeRefused`), one that names a provider
    * instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and every
-   * command once the session is closed (`SessionClosed`). Answers t3's dispatch result: the
-   * sequence the command's events were stored at (a command id already accepted is not run
-   * again, and answers its first sequence).
+   * command once the session is closed (`SessionClosed`). Each check that reads a thread reads
+   * the thread the command names. Answers t3's dispatch result: the sequence the command's events
+   * were stored at (a command id already accepted is not run again, and answers its first
+   * sequence).
    */
   dispatch(
     command: OrchestrationV2Command,
@@ -129,6 +139,8 @@ export type ThreadHandle = {
     { readonly sequence: number },
     | NotOfferedError
     | HostIdRefused
+    | ThreadNotServed
+    | SideChatRefused
     | QueuedRunRefused
     | RuntimeModeChangeRefused
     | InstanceRefused
@@ -199,6 +211,39 @@ export type ThreadHandle = {
    * and its dispatched agents. Null for a session nothing was added to.
    */
   readonly children: ChildThreads | null;
+  /**
+   * The side chats `/side` and `/btw` started from the session's thread (CON-262), which its
+   * clients may read and write as they do the session's own thread: null for a session that
+   * offers none (one a program added threads to, such as an agent run, whose threads stay the
+   * host's).
+   */
+  readonly sideChats: SideChats | null;
+};
+
+/**
+ * The session's side chats (`ThreadHandle.sideChats`): threads the record says t3 forked from the
+ * session's thread as side chats (`lineage.sideChat`, its parent the session's thread) and has not
+ * deleted. Each is read from the record whenever it is asked for, so a host restarted over its
+ * record finds them again, and nothing else, another session's thread or side chat included, ever
+ * reads as one.
+ */
+export type SideChats = {
+  /** Them now, oldest first. */
+  readonly list: Effect.Effect<readonly SessionSideChat[], ThreadRuntimeError>;
+  /** Them now, then again each time a side chat is started, deleted or renamed. */
+  readonly changes: Stream.Stream<readonly SessionSideChat[]>;
+  /** Whether `threadId` is one of them now. */
+  has(threadId: ThreadId): Effect.Effect<boolean, ThreadRuntimeError>;
+  /** One of them, as a client reads it (its snapshot read now), or undefined for any other id. */
+  readable(threadId: ThreadId): Effect.Effect<ReadableThread | undefined, ThreadRuntimeError>;
+  /**
+   * One of a side chat's items read whole (`ThreadHandle.turnItem`'s, for the side chat), or null
+   * for an item it has not, or a thread that is not one of them.
+   */
+  turnItem(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+  ): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
 };
 
 /**
@@ -330,7 +375,14 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
   'ThreadRuntimeError',
   {
     sessionId: Schema.String,
-    operation: Schema.Literals(['open', 'dispatch', 'events', 'read an item', 'stop']),
+    operation: Schema.Literals([
+      'open',
+      'dispatch',
+      'events',
+      'read an item',
+      'read its side chats',
+      'stop',
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -354,6 +406,33 @@ export class NotOfferedError extends Schema.TaggedError<NotOfferedError>()('NotO
 }) {
   override get message(): string {
     return `This host does not offer ${this.commandType}.`;
+  }
+}
+
+/**
+ * A client's command names a thread that is neither the session's nor one of its side chats
+ * (`ThreadHandle.sideChats`): another session's, an agent run's dispatched agent's (which a
+ * client reads alone), or none.
+ */
+export class ThreadNotServed extends Schema.TaggedError<ThreadNotServed>()('ThreadNotServed', {
+  commandType: Schema.String,
+  threadId: Schema.String,
+}) {
+  override get message(): string {
+    return `This host runs its session’s thread and its side chats, not ${this.threadId}.`;
+  }
+}
+
+/**
+ * A client's `thread.fork` or `thread.delete` that is not a side chat's start or the removal of
+ * an unused one (`decideSideChatFork`, `decideSideChatDelete`), in the host's words.
+ */
+export class SideChatRefused extends Schema.TaggedError<SideChatRefused>()('SideChatRefused', {
+  commandType: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return this.reason;
   }
 }
 
@@ -544,6 +623,141 @@ export interface OpenPolicy {
   readonly endEventsAfter?: number;
 }
 
+/** Two lists of side chats say the same. */
+const sameSideChats = (a: readonly SessionSideChat[], b: readonly SessionSideChat[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (chat, index) =>
+      chat.threadId === b[index]?.threadId &&
+      chat.title === b[index]?.title &&
+      chat.createdAt === b[index]?.createdAt,
+  );
+
+/** The events that can change which side chats a session has, or what one is called. */
+const SIDE_CHAT_LIST_EVENTS: ReadonlySet<string> = new Set([
+  'thread.created',
+  'thread.deleted',
+  'thread.metadata-updated',
+]);
+
+/**
+ * The session's side chats (`SideChats`), followed in the caller's scope: listed from the record
+ * as the session opens, then listed again whenever a thread is created, or one of them is
+ * deleted or renamed. Whether a thread is one of them is asked of the record each time, never of
+ * the list, which a client only reads.
+ */
+const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
+  orchestrator: Orchestrator.OrchestratorV2['Service'],
+  threadId: ThreadId,
+  failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
+) {
+  const reading = failed('read its side chats');
+  // A thread is one of them when t3 forked it from the session's thread as a side chat and has
+  // not deleted it (`getThreadShell` answers null for a deleted thread).
+  const sideChatOf = (id: ThreadId) =>
+    orchestrator.getThreadShell(id).pipe(
+      Effect.map((shell) =>
+        shell !== null &&
+        shell.lineage.sideChat === true &&
+        shell.lineage.parentThreadId === threadId
+          ? shell
+          : null,
+      ),
+      Effect.mapError(reading),
+    );
+  // t3 keeps a thread's forks among its context transfers (the orchestrator's own
+  // `liveSideChatIds` reads them so), in the order they were made.
+  const listSideChats = Effect.gen(function* () {
+    const { contextTransfers } = yield* orchestrator
+      .getThreadRecords(threadId, ['contextTransfers'])
+      .pipe(Effect.mapError(reading));
+    const seen = new Set<string>();
+    const listed: SessionSideChat[] = [];
+    for (const transfer of contextTransfers) {
+      if (transfer.type !== 'fork' || transfer.sourceThreadId !== threadId) continue;
+      if (seen.has(transfer.targetThreadId)) continue;
+      seen.add(transfer.targetThreadId);
+      const shell = yield* sideChatOf(transfer.targetThreadId);
+      if (shell === null) continue;
+      listed.push({
+        threadId: shell.id,
+        title: shell.title,
+        createdAt: DateTime.formatIso(shell.createdAt),
+      });
+    }
+    return listed;
+  });
+
+  // Read before the list, so an event stored meanwhile is past it and lists them again.
+  const lastListedAt = yield* orchestrator
+    .getThreadEventSequence(threadId)
+    .pipe(Effect.orElseSucceed(() => 0));
+  const listed = yield* SubscriptionRef.make(yield* listSideChats);
+  let listedIds: ReadonlySet<string> = new Set((yield* SubscriptionRef.get(listed)).map(byId));
+  const listAgain = Effect.gen(function* () {
+    const next = yield* listSideChats;
+    listedIds = new Set(next.map(byId));
+    if (!sameSideChats(yield* SubscriptionRef.get(listed), next)) {
+      yield* SubscriptionRef.set(listed, next);
+    }
+  });
+  yield* orchestrator.streamStoredEvents.pipe(
+    Stream.filter(
+      ({ sequence, event }) =>
+        sequence > lastListedAt &&
+        SIDE_CHAT_LIST_EVENTS.has(event.type) &&
+        'threadId' in event &&
+        event.threadId !== threadId &&
+        (event.type === 'thread.created' || listedIds.has(event.threadId)),
+    ),
+    Stream.runForEachArray(() =>
+      listAgain.pipe(
+        Effect.catchCause((cause) => Effect.logError('Listing the side chats failed.', cause)),
+      ),
+    ),
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) => Effect.logError('Following the side chats failed.', cause),
+    ),
+    toStderr,
+    Effect.forkScoped,
+  );
+
+  const sideChats: SideChats = {
+    list: listSideChats,
+    changes: SubscriptionRef.changes(listed),
+    has: (id) => Effect.map(sideChatOf(id), (shell) => shell !== null),
+    readable: Effect.fn('SideChats.readable')(function* (id) {
+      const shell = yield* sideChatOf(id);
+      if (shell === null) return undefined;
+      // Read together: the live events after this sequence continue this snapshot.
+      const read = yield* orchestrator.getThreadSnapshot(shell.id).pipe(Effect.mapError(reading));
+      const readable: ReadableThread = {
+        snapshot: () => read.projection,
+        snapshotSequence: () => read.snapshotSequence,
+        events: (afterSequence) =>
+          orchestrator
+            .streamStoredEventsFrom({
+              threadId: shell.id,
+              ...(afterSequence === undefined ? {} : { afterSequence }),
+            })
+            .pipe(Stream.mapError(failed('events'))),
+      };
+      return readable;
+    }),
+    turnItem: Effect.fn('SideChats.turnItem')(function* (id, itemId) {
+      if ((yield* sideChatOf(id)) === null) return null;
+      const item = yield* orchestrator
+        .getTurnItem({ threadId: id, itemId })
+        .pipe(Effect.mapError(failed('read an item')));
+      return item === null ? null : projectTurnItemForDetail(item);
+    }),
+  };
+  return sideChats;
+});
+
+const byId = (chat: SessionSideChat): string => chat.threadId;
+
 /**
  * Opens a session on a built composition in the caller's scope: points the composition's text
  * model at the session's provider where the composition is the session's alone
@@ -578,6 +792,13 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   const recorded = yield* orchestrator
     .getThreadShell(threadId)
     .pipe(Effect.mapError(failed('open')));
+  // A session's thread is a thread of its own, never one forked from another (a side chat, whose
+  // id a client chose): opened as a session, a side chat would be served as another session's.
+  if (recorded !== null && recorded.lineage.parentThreadId !== null) {
+    return yield* failed('open')(
+      `Thread ${sessionId} was forked from another thread, so it is not a session's own.`,
+    );
+  }
   const folderProject =
     recorded === null
       ? yield* projects.getByWorkspaceRoot(spec.cwd).pipe(Effect.mapError(failed('open')))
@@ -689,6 +910,13 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     .pipe(Effect.mapError(failed('open')), toStderr);
   const children: ChildThreads | null = added;
 
+  // The session's side chats (CON-262), for a session nothing was added to: an agent run's threads
+  // are the host's, and its children read-only.
+  const sideChats = added === null ? yield* followSideChats(orchestrator, threadId, failed) : null;
+  // A side chat's start and the removal of an unused one join the program's commands.
+  const offered: ReadonlySet<string> =
+    sideChats === null ? policy.commands : new Set([...policy.commands, ...SIDE_CHAT_COMMANDS]);
+
   const threadEvents = (afterSequence?: number) =>
     orchestrator
       .streamStoredEventsFrom({
@@ -730,11 +958,37 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     snapshots: () => SubscriptionRef.changes(projections),
     events: threadEvents,
     dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
-      if (decideCommand(command.type, policy.commands) === 'not-offered') {
+      if (decideCommand(command.type, offered) === 'not-offered') {
         return yield* new NotOfferedError({ commandType: command.type });
       }
       if (claimsHostId(command)) {
         return yield* new HostIdRefused({ commandType: command.type });
+      }
+      // The thread the command acts on: the session's, or one of its side chats, read from the
+      // record now. A fork names the thread it forks, which must be the session's.
+      let target: ThreadId = threadId;
+      if (command.type === 'thread.fork') {
+        const decision = decideSideChatFork(command, threadId);
+        if (decision !== 'run') {
+          return yield* new SideChatRefused({ commandType: command.type, reason: decision });
+        }
+      } else if ('threadId' in command && command.threadId !== threadId) {
+        if (sideChats === null || !(yield* sideChats.has(command.threadId))) {
+          return yield* new ThreadNotServed({
+            commandType: command.type,
+            threadId: command.threadId,
+          });
+        }
+        target = command.threadId;
+      }
+      if (command.type === 'thread.delete') {
+        const decision =
+          target === threadId
+            ? 'This host never deletes its session’s own thread.'
+            : decideSideChatDelete(command);
+        if (decision !== 'run') {
+          return yield* new SideChatRefused({ commandType: command.type, reason: decision });
+        }
       }
       const other = otherInstanceNamed(command, modelSelection.instanceId);
       if (other !== null) {
@@ -750,7 +1004,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
           if (command.type === 'queued-run.cancel' || command.type === 'queued-run.start') {
             // Read now, not from `snapshot()`, which may not hold a run the client just saw queued.
             const { projection } = yield* orchestrator
-              .getThreadSnapshot(threadId)
+              .getThreadSnapshot(target)
               .pipe(Effect.mapError(failed('dispatch')));
             const run = projection.runs.find((candidate) => candidate.id === command.runId);
             const message = projection.messages.find(
@@ -771,7 +1025,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
           if (command.type === 'thread.runtime-mode.set') {
             // Read now, not from `snapshot()`, which may not hold a turn that just started.
             const { projection } = yield* orchestrator
-              .getThreadSnapshot(threadId)
+              .getThreadSnapshot(target)
               .pipe(Effect.mapError(failed('dispatch')));
             if (
               decideRuntimeModeChange({
@@ -836,6 +1090,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     closed: Deferred.await(closed),
     stop,
     children,
+    sideChats,
   };
   const opened: OpenedSession<A> = { handle, added };
   return opened;

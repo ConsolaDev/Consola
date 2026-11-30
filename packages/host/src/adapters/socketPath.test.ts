@@ -44,7 +44,11 @@ const folder = (): string => {
 /** A session no call reaches: these tests open sockets and read nothing. */
 const session: ServedSession = {
   sessionId: 'session-sprocket-socket',
-  environment: hostEnvironment({ sessionId: 'session-sprocket-socket', namesMachine: true }),
+  environment: hostEnvironment({
+    sessionId: 'session-sprocket-socket',
+    namesMachine: true,
+    sideChats: false,
+  }),
   runtime: {} as ThreadHandle,
 };
 

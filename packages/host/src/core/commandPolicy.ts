@@ -27,6 +27,59 @@ export const MACHINE_HOST_COMMANDS: ReadonlySet<string> = new Set([
   'thread.runtime-mode.set',
 ]);
 
+/**
+ * What a session that offers side chats adds to its program's list (CON-262): forking the
+ * session's thread into a side chat (`thread.fork`, `decideSideChatFork`) and deleting one that
+ * holds nothing yet (`thread.delete`, `decideSideChatDelete`), which is how `/side` and `/btw`
+ * start one and clean up after a start that failed. Every other command a client sends a side
+ * chat is one of the program's own list, as for the session's thread.
+ */
+export const SIDE_CHAT_COMMANDS: ReadonlySet<string> = new Set(['thread.fork', 'thread.delete']);
+
+/** What of a client's `thread.fork` decides whether it starts a side chat (`decideSideChatFork`). */
+export interface SideChatFork {
+  readonly sourceThreadId: string;
+  readonly targetThreadId: string;
+  readonly sourcePoint: { readonly type: string };
+  readonly sideChat?: boolean | undefined;
+}
+
+/**
+ * Whether a client's `thread.fork` starts a side chat of the session's own thread
+ * (`sessionThreadId`), as t3's `/side` forks one (`forkSideChat`): `sideChat: true`, from the
+ * session's thread, at its last settled point (`latest_stable`), into a thread whose id is not
+ * one the host keeps for its own. Any other fork (another thread's, a plain fork that would be
+ * listed as a thread of its own, one from a run or a checkpoint) is not offered: the answer says
+ * why, in words.
+ */
+export function decideSideChatFork(fork: SideChatFork, sessionThreadId: string): 'run' | string {
+  if (fork.sideChat !== true) return 'This host forks a thread only into a side chat.';
+  if (fork.sourceThreadId !== sessionThreadId) {
+    return 'This host starts side chats of its session’s own thread alone.';
+  }
+  if (fork.sourcePoint.type !== 'latest_stable') {
+    return 'A side chat starts from the thread’s last settled point.';
+  }
+  if (fork.targetThreadId.startsWith(HOST_ID_PREFIX)) {
+    return `This host keeps ids that start with ${HOST_ID_PREFIX} for its own threads.`;
+  }
+  return 'run';
+}
+
+/**
+ * Whether a client's `thread.delete` may run: only `onlyIfUnused`, which t3 checks under the
+ * thread's lock, so a side chat that got a message or a run since the client looked stays. Which
+ * thread it names (a side chat of the session, never the session's own) is checked against the
+ * record (`ThreadHandle.dispatch`).
+ */
+export function decideSideChatDelete(command: {
+  readonly onlyIfUnused?: boolean | undefined;
+}): 'run' | string {
+  return command.onlyIfUnused === true
+    ? 'run'
+    : 'This host deletes only a side chat that holds no message yet.';
+}
+
 /** Whether a client's command is one `offered` (a program's list: the session host's by default). */
 export function decideCommand(
   type: string,

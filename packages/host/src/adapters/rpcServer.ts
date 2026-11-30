@@ -42,6 +42,7 @@ import {
   AttachmentUploadRpcGroup,
 } from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
+import { SIDE_CHATS_WS_METHODS, SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
@@ -91,7 +92,7 @@ import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol
 import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
-import type { ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { ReadableThread, ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
 import { prepareSocketPath, sealSocket } from './socketPath.ts';
@@ -102,8 +103,12 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * `@consola/conversation-ui` draws over, in the cloud web app and the desktop):
  *
  * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`: the thread and its
- *   commands (`decideCommand` offers four) (conversation-client `state/thread.ts`,
- *   `operations/commands.ts`).
+ *   commands (`decideCommand` over the program's list) (conversation-client `state/thread.ts`,
+ *   `operations/commands.ts`), and the same for each of the session's side chats (CON-262,
+ *   `ThreadHandle.sideChats`: a thread t3 forked from the session's as a side chat, read from the
+ *   record), with `thread.fork` to start one from the session's thread alone and `thread.delete`
+ *   to remove an unused one (conversation-client `operations/sideChat.ts`). An agent run's
+ *   dispatched agents' threads are read, never written.
  * - `subscribeServerConfig`: the client's session (`rpc/session.ts`) subscribes as it connects
  *   and is ready only once its first snapshot arrives; it carries the host's provider list.
  * - `server.probe`: the session's liveness check (`rpc/session.ts`).
@@ -127,6 +132,10 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * - `projects.searchEntries`: the files and folders of the session's own folder, which the
  *   composer's `@` menu lists (CON-262; conversation-client `state/composerCatalog.ts`), over t3's
  *   workspace index (`ThreadServerView.searchEntries`). Any other folder is refused.
+ * - `sideChats.subscribe`: Consola's own (`@consola/conversation/sideChats`, CON-262): the
+ *   session's side chats, then the list again each time it changes (conversation-client
+ *   `state/sideChats.ts`), which a client finds them by: t3's client read them from its shell,
+ *   which the host no longer serves (CON-222). A session that offers none lists none.
  *
  * t3's client called two more, which the host served until no client called them (42.55,
  * CON-223, removed it) and refuses like any other since (CON-222):
@@ -147,6 +156,7 @@ export const SERVED_METHODS = [
   ATTACHMENT_UPLOAD_WS_METHODS.upload,
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.projectsSearchEntries,
+  SIDE_CHATS_WS_METHODS.subscribe,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -309,8 +319,8 @@ export const HOST_VERSION = '0.0.0';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-/** t3's `WsRpcGroup`, with Consola's upload beside it. */
-const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup);
+/** t3's `WsRpcGroup`, with Consola's upload and the session's side chats beside it. */
+const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup).merge(SideChatsRpcGroup);
 
 type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -371,9 +381,10 @@ export const GENERIC_SERVER_VERSION = 'unknown';
 /**
  * The host as a t3 environment: one per session, so the session id is its environment id (the
  * id a client checks the config against). It advertises no optional capability but the one every
- * protocol-2 server sends and `freshContext` (a message sent with `freshContext: true` starts a
- * new provider session in the same thread, which the composer's `/clear` arms: CON-262): what it
- * does not serve, a client does not offer.
+ * protocol-2 server sends, `freshContext` (a message sent with `freshContext: true` starts a
+ * new provider session in the same thread, which the composer's `/clear` arms: CON-262) and,
+ * where the session offers them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what
+ * it does not serve, a client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
@@ -385,6 +396,8 @@ export const hostEnvironment = (options: {
   readonly sessionId: string;
   /** Whether it names this machine's platform and the host's version (on loopback, say). */
   readonly namesMachine: boolean;
+  /** Whether the session offers side chats (`ThreadHandle.sideChats`): `/side` and `/btw`. */
+  readonly sideChats: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
   return {
@@ -393,7 +406,12 @@ export const hostEnvironment = (options: {
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
     serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-    capabilities: { repositoryIdentity: false, inlineMessageContext: true, freshContext: true },
+    capabilities: {
+      repositoryIdentity: false,
+      inlineMessageContext: true,
+      freshContext: true,
+      ...(options.sideChats ? { sideChats: true } : {}),
+    },
   };
 };
 
@@ -600,13 +618,34 @@ const layerHandlers = (
           ...(cause === undefined ? {} : { cause }),
         });
 
+      // The thread a client may read by id: the session's, an agent run's dispatched agent's
+      // (read-only), or one of the session's side chats, read from the record now.
+      const servedThread = Effect.fn('host.servedThread')(function* (id: ThreadId) {
+        const own = readableThread(runtime, sessionId, id);
+        if (own !== undefined) return own;
+        if (runtime.sideChats === null) return undefined;
+        return yield* runtime.sideChats
+          .readable(id)
+          .pipe(Effect.orElseSucceed((): ReadableThread | undefined => undefined));
+      });
+
+      // The thread an MCP app's request or an item's read may reach: the session's own, or one of
+      // its side chats (whose MCP apps a side chat's provider sessions ran).
+      const ownOrSideChat = (id: ThreadId) =>
+        id === threadId
+          ? Effect.succeed(true)
+          : runtime.sideChats === null
+            ? Effect.succeed(false)
+            : runtime.sideChats.has(id).pipe(Effect.orElseSucceed(() => false));
+
       // t3's `ws.ts` `subscribeOrchestrationV2Thread`, over the session's handle (or, for an agent
-      // run, a dispatched agent's thread, read-only): a snapshot and the live events after its
-      // sequence, or a replay of what followed a client's cursor.
+      // run, a dispatched agent's thread, read-only, or one of the session's side chats): a
+      // snapshot and the live events after its sequence, or a replay of what followed a client's
+      // cursor.
       const subscribeThread = (input: OrchestrationV2SubscribeThreadInput) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const thread = readableThread(runtime, sessionId, input.threadId);
+            const thread = yield* servedThread(input.threadId);
             if (thread === undefined) {
               return Stream.fail(
                 new OrchestrationV2GetThreadProjectionError({
@@ -713,9 +752,7 @@ const layerHandlers = (
             message,
             ...(cause === undefined ? {} : { cause }),
           });
-        if ('threadId' in command && command.threadId !== threadId) {
-          return Effect.fail(refused(`This host runs one thread, not ${command.threadId}.`));
-        }
+        // Which thread it may name (the session's, or one of its side chats) is the handle's.
         return runtime
           .dispatch(
             withCreationProvenance(command, {
@@ -729,6 +766,8 @@ const layerHandlers = (
               if (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
+                error._tag === 'ThreadNotServed' ||
+                error._tag === 'SideChatRefused' ||
                 error._tag === 'QueuedRunRefused' ||
                 error._tag === 'RuntimeModeChangeRefused' ||
                 error._tag === 'InstanceRefused' ||
@@ -763,27 +802,37 @@ const layerHandlers = (
         input: { readonly threadId: ThreadId; readonly conversationThreadId?: ThreadId },
         request: () => Effect.Effect<A, McpAppRequestError>,
       ): Effect.Effect<A, McpAppRequestError> =>
-        input.threadId === threadId &&
-        (input.conversationThreadId === undefined || input.conversationThreadId === threadId)
-          ? request()
-          : Effect.fail(new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }));
+        Effect.flatMap(ownOrSideChat(input.threadId), (served) =>
+          served &&
+          (input.conversationThreadId === undefined ||
+            input.conversationThreadId === input.threadId)
+            ? request()
+            : Effect.fail(
+                new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }),
+              ),
+        );
 
       const served = ServedRpcGroup.of({
-        // t3's `ws.ts` handler, for the session's own thread alone.
+        // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
-          input.threadId === threadId
-            ? runtime.turnItem(input.itemId).pipe(
-                Effect.map((item) => ({ item })),
-                Effect.mapError((cause) =>
-                  projectionError(`Failed to read item ${input.itemId}`, cause),
+          Effect.flatMap(ownOrSideChat(input.threadId), (served) =>
+            !served
+              ? Effect.fail(
+                  new OrchestrationV2GetThreadProjectionError({
+                    threadId: input.threadId,
+                    message: `This host serves one thread, not ${input.threadId}.`,
+                  }),
+                )
+              : (input.threadId === threadId || runtime.sideChats === null
+                  ? runtime.turnItem(input.itemId)
+                  : runtime.sideChats.turnItem(input.threadId, input.itemId)
+                ).pipe(
+                  Effect.map((item) => ({ item })),
+                  Effect.mapError((cause) =>
+                    projectionError(`Failed to read item ${input.itemId}`, cause),
+                  ),
                 ),
-              )
-            : Effect.fail(
-                new OrchestrationV2GetThreadProjectionError({
-                  threadId: input.threadId,
-                  message: `This host serves one thread, not ${input.threadId}.`,
-                }),
-              ),
+          ),
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
         [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>
@@ -829,15 +878,25 @@ const layerHandlers = (
             input,
           ),
         // An attachment's chunks, for the session's own thread alone.
+        // For the session's thread or one of its side chats: a message to a side chat names
+        // what was uploaded for it.
         [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
-          chunk.threadId === threadId
-            ? runtime.attachments.receive(chunk)
-            : Effect.fail(
-                new AttachmentUploadError({
-                  reason: 'not-this-thread',
-                  message: `This host runs one thread, not ${chunk.threadId}.`,
-                }),
-              ),
+          Effect.flatMap(ownOrSideChat(chunk.threadId), (served) =>
+            served
+              ? runtime.attachments.receive(chunk)
+              : Effect.fail(
+                  new AttachmentUploadError({
+                    reason: 'not-this-thread',
+                    message: `This host runs one thread, not ${chunk.threadId}.`,
+                  }),
+                ),
+          ),
+        // Consola's own: the session's side chats, then the list each time it changes; none for a
+        // session that offers none.
+        [SIDE_CHATS_WS_METHODS.subscribe]: () =>
+          runtime.sideChats === null
+            ? Stream.make({ sideChats: [] })
+            : Stream.map(runtime.sideChats.changes, (sideChats) => ({ sideChats })),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
