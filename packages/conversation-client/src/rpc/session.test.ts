@@ -766,7 +766,13 @@ describe('RpcSessionFactory', () => {
       yield* Fiber.join(readyFiber);
 
       // t3's other members are dropped, and a provider this client cannot read is skipped.
-      expect(yield* session.initialConfig).toEqual({ ...HOST_CONFIG, providers: [PROVIDER] });
+      // The environment's capabilities are read as far as a conversation reads them: none of
+      // these is `freshContext`.
+      expect(yield* session.initialConfig).toEqual({
+        ...HOST_CONFIG,
+        environment: { ...HOST_CONFIG.environment, capabilities: {} },
+        providers: [PROVIDER],
+      });
     }),
   );
 });
