@@ -285,18 +285,41 @@ a link's origin:
 1. **The address.** Its label is read with the protocol's `sandboxLinkOfLabel`
    (`domain/sandboxLinks.ts`' `sandboxLinkOfHost`); a host under the links'
    name that names no link is 404, and nothing is asked of anyone.
-2. **A first visit** (`?consola_link_grant=`): `GET` or `HEAD` alone (405), its
+2. **Who sent it** (`mayReachLink`), before anything else. Every link's origin
+   is one site with every other's (`*.links.<domain>` is one site unless it is
+   on the Public Suffix List, and `*.links.localhost` always is), so
+   `SameSite=Lax` lets one link's page send another link's cookie: a page an
+   agent in one session wrote could post, as the person, to another session's
+   link (theirs, or a teammate's they were shared), and read the answer where
+   that server allows it. So a request goes on only when:
+   - the browser says it came from the link's own origin or from no page
+     (`Sec-Fetch-Site` `same-origin` or `none`), or sends no fetch metadata at
+     all, as an older browser does;
+   - it is a visit: a `GET` or `HEAD` navigation (`Sec-Fetch-Mode: navigate`),
+     which takes the person to the page and is the page's to answer;
+   - or it was sent from a link of the same session, by its `Origin`, or by
+     its `Referer` when it has none (a frontend on one port calling its own
+     server on another).
+
+   Everything else (another session's page, another site, the web app, a
+   sender hidden by `Origin: null` or no referrer) is 403, logged by the
+   session's id and port alone, and reaches nothing.
+3. **A first visit** (`?consola_link_grant=`): `GET` or `HEAD` alone (405), its
    grant checked offline (`adapters/pass`'s `createLinkGrantVerifier`, EdDSA
    alone, `readLinkGrant`), then `judgeLinkGrant`: its `sid` and `port` the
    address's, `exp <= now` expired, the pass's skew for `iat` only. Any refusal
-   is 401, and the API is not asked. Then the API is asked whether the grant's
+   is 401, and the API is not asked. A grant is taken once (`usedGrants`, by
+   its signature, kept until it would expire, at most `LINK_USED_GRANTS_MAX`
+   live ones, past which a visit is 429 rather than a used grant forgotten): the
+   same grant again is 401, so one a log or a leak kept opens nothing. Several
+   gateways do not share what they took. Then the API is asked whether the grant's
    person may open the link now (404 if not, 503 while it does not answer),
    and the visit is answered `303` to the same place without the grant (a path
    of the same origin, never `//…`, `withoutGrant`), with `Set-Cookie:
    __Host-consola-link=…; Path=/; Max-Age=3600; HttpOnly; Secure;
    SameSite=Lax`, `no-store` and `no-referrer`. The grant never reaches the
    page or the sandbox.
-3. **The cookie** (`LINK_COOKIE`, `__Host-consola-link`): `__Host-`, so the
+4. **The cookie** (`LINK_COOKIE`, `__Host-consola-link`): `__Host-`, so the
    browser takes it only `Secure`, on `/`, with no `Domain`, and no other host
    can set one for this one; `HttpOnly`, so the page's script never reads it;
    `Lax`, so a visit from the web app's page carries it. Its value is
@@ -312,18 +335,18 @@ a link's origin:
    (`grantPage`: `<WEB_URL>/#/links/<session id>/<port>`), which asks the API
    for a grant for whoever is signed in there and comes back with it;
    anything else is 401.
-4. **Bounds**: each person's requests through links, across them all
+5. **Bounds**: each person's requests through links, across them all
    (`LINK_REQUESTS_PER_SECOND` 50, `LINK_REQUEST_BURST` 200: a page's scripts
    and images; 429 past them), and a request's body (`LINK_BODY_MAX_BYTES`,
    8 MiB; 413).
-5. **The API's word**, for the cookie's person, live (the fourth ask, above),
+6. **The API's word**, for the cookie's person, live (the fourth ask, above),
    kept a little per link and person (`linkRouteBook`): a route for
    `LINK_ROUTE_FRESH_MS` (10 s), so a page's many requests ask once and a
    person removed, a link narrowed or a session ended is shut out within that;
    a refusal for `LINK_REFUSED_FOR_MS` (5 s); one lookup per link and person at
    a time; at most `LINK_ROUTES_MAX` held. A refusal is 404 and takes the
    cookie away (`Max-Age=0`); no answer is 503.
-6. **Forwarding** to the link's address (the path joined as text and checked to
+7. **Forwarding** to the link's address (the path joined as text and checked to
    stay at that origin), with the browser's end-to-end headers and cookies but
    the gateway's own, and the sandbox's headers added (`towardLink`); never a
    hop's, a proxy's (`x-forwarded-*`) or the browser's `accept-encoding`. So
@@ -333,22 +356,48 @@ a link's origin:
    server's (`server`, `via`, `alt-svc`) and the provider's (`e2b-*`,
    `x-e2b-*`); its `Set-Cookie`s each as a header of its own (the Node adapter
    writes `getSetCookie()`), less any that names the gateway's cookie, in any
-   case, or carries a `Domain` (which would set it for every link's host); and
-   an absolute `Location` on the sandbox's own origin as the same path on the
-   link's, so the sandbox's address never reaches the browser. Nothing
-   answering on the port is the gateway's 502. No CORS header is added.
+   case, has no name (sent back as its value alone, `=__Host-consola-link=x`
+   would read as the gateway's), or carries a `Domain` (which would set it for
+   every link's host); and an absolute `Location` on the sandbox's own origin
+   as the same path on the link's, so the sandbox's address never reaches the
+   browser. Nothing answering on the port is the gateway's 502. No CORS header
+   is added.
+8. **An answer still streaming** (a server's events, a long poll) is watched
+   (`watched`): every `LINK_ROUTE_FRESH_MS` the link is looked up again for its
+   person (step 6, so the API is asked once the last answer is stale), and the
+   answer ends, cut off, once they may no longer open it (removed, the link
+   narrowed, the session ended); while the API does not answer it goes on, as a
+   socket does. The check runs on the `Timers` port (the composition's runtime
+   timers, a test's own), and stops when the answer ends either way.
 
 **Not yet**: a WebSocket through a link (a dev server's hot reload) is refused
-(404) at a link's origin; the page loads, and reloads by hand. Left for a
-later issue.
+(404) at a link's origin; the page loads, and reloads by hand (CON-261).
 
-**In production** the links' host belongs on a registrable domain of its own,
-listed as a public suffix, as user content is served: a link's page may set
-cookies on its own origin, and its script could set one for every link's host
-(`Domain=`) only where the browser lets a page set a cookie for its parent
-domain; the gateway already drops such a `Set-Cookie` from the sandbox's
-answers. It needs a wildcard DNS name and certificate (`*.links.<domain>`),
-and any access log in front of it must drop `?consola_link_grant=`.
+**A separate site is required, not advised.** The links' host must be on a
+registrable domain of its own, or a name on the Public Suffix List, and never
+share a site with the web app or the API (`*.links.consola.dev` beside
+`app.consola.dev` would). The reason: a link's page is the agent's, and its
+script can set a cookie for its parent domain (`document.cookie = '…;
+Domain=…'`), which the gateway's `Set-Cookie` filter cannot see. On a site
+shared with the web app, such a page could shadow Better Auth's session cookie
+(its name has no `__Host-` prefix), so the person would be signed in as
+someone else (a login CSRF), or flood the web app's domain with cookies until
+it answers no request; and the web app's `SameSite=Lax` cookies would go with
+its requests and frames. On a public suffix, a page sets cookies only for its
+own host. Without it, every link is still one site with every other (step 2
+is what stops one link's page from acting on another's). The config refuses
+the plain mistakes it can see (a links host under or above the sessions' or
+the app origins', or holding the web app's host), but not a shared registrable
+domain, which needs the Public Suffix List. It also needs a wildcard DNS name
+and certificate (`*.links.<domain>`), and any access log in front of it must
+drop `?consola_link_grant=`.
+
+**In development**, `*.links.localhost` is one site with the web app's
+`localhost:5175`: fine on a developer's machine, never a deployment. The
+gateway's cookie is `Secure` on `http://`, which Chrome and Firefox take on
+`localhost` and its subdomains; Safari does not, so a link opened in Safari in
+development is sent to the web app for a grant again and again. Use another
+browser locally.
 
 ## What is never logged or forwarded
 
@@ -524,7 +573,19 @@ route), 503 while it does not answer, expired after its hour; 502 when nothing
 answers; no cookie sent to the web app's page on a visit, 401 otherwise, a
 forged cookie no cookie; each person's bounds; a host under the links' name
 that names no link 404, and a socket there refused; and a session's address
-never serving a link. `domain/sandboxLinks.test.ts` holds the rules alone.
+never serving a link. Who sent a request: the link's own page, no page and a
+visit (a `GET` navigation from anywhere) reach the sandbox; another session's
+page posting to the link as the person (a form, a fetch, an image read by its
+`Referer`, `Origin: null`, no referrer at all), another site and the web app
+are 403 and reach nothing; a page of the same session on another port reaches
+it, by `Origin` or `Referer`; another site's script takes no grant, which stays
+good for the visit. A grant opens the link once: the same grant again is 401,
+the API not asked. An answer still streaming (a server's events), on timers of
+the test's, goes on while the link stays open to its person and is cut off once
+the API says no more; an answer that ends by itself is no longer watched.
+`domain/sandboxLinks.test.ts` holds the rules alone (`mayReachLink`, a cookie
+with no name dropped); `config.test.ts` refuses a links host under or above the
+sessions' or app origins', or holding the web app's.
 
 `src/appDocumentFrame.test.ts` loads a saved document in a real browser
 (Playwright's Chromium; `pnpm --filter @consola/session-gateway setup:browser`

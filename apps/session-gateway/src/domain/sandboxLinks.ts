@@ -193,9 +193,57 @@ export function withoutLinkCookie(header: string | null): string | null {
 export function keptSetCookies(cookies: readonly string[]): string[] {
   return cookies.filter((cookie) => {
     const [pair = '', ...attributes] = cookie.split(';');
-    if (isGatewayCookie(nameOf(pair))) return false;
+    const name = nameOf(pair);
+    // A cookie with no name is sent back as its value alone, which can read as `name=value`: one
+    // of `=__Host-consola-link=x` comes back looking like the gateway's.
+    if (name === '' || isGatewayCookie(name)) return false;
     return !attributes.some((attribute) => nameOf(attribute).toLowerCase() === 'domain');
   });
+}
+
+/**
+ * The origin a request says it was sent from: its `Origin`, or, with none, its `Referer`'s. Null
+ * when neither names an http or https origin (`Origin: null`, an opaque one, included).
+ */
+function senderOf(headers: Headers): URL | null {
+  const origin = headers.get('origin');
+  const text = origin ?? headers.get('referer');
+  if (text === null || text === 'null') return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a request may reach `link` with the gateway's cookie on it. Every link's origin is one
+ * site with every other's (`*.links.<domain>`, unless that is on the Public Suffix List), so
+ * `SameSite=Lax` lets one link's page send another link's cookie: a page of one session's sandbox
+ * could post, as the person, to another session's link. So a request goes on only when the browser
+ * says it came from the link's own origin or from no page at all (`Sec-Fetch-Site` `same-origin`
+ * or `none`, or no fetch metadata, as an older browser sends), when it is a visit (a `GET` or
+ * `HEAD` navigation, which carries the person to the page and is the page's to answer), or when
+ * it was sent from a link of the same session (a page on one port calling its own server on
+ * another, by `Origin`, or by `Referer` without one). Everything else, a page of another session
+ * included, is refused before anything reaches a sandbox.
+ */
+export function mayReachLink(
+  method: string,
+  headers: Headers,
+  link: SandboxLinkAddress,
+  suffix: string,
+): boolean {
+  const site = headers.get('sec-fetch-site');
+  if (site === null || site === 'same-origin' || site === 'none') return true;
+  if ((method === 'GET' || method === 'HEAD') && headers.get('sec-fetch-mode') === 'navigate') {
+    return true;
+  }
+  const sender = senderOf(headers);
+  if (sender === null) return false;
+  const from = sandboxLinkOfHost(sender.hostname, suffix);
+  return from !== null && from.sessionId === link.sessionId;
 }
 
 /** Headers a hop or a proxy sets, never the browser's to send on. */

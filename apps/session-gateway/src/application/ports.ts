@@ -147,6 +147,16 @@ export interface Clock {
 }
 
 /**
+ * Runs something later, for what the core watches over time: a sandbox link's answer still being
+ * relayed, which is ended once its person may no longer open the link (42.49, CON-217). The
+ * composition's runs on the runtime's timers; a test's runs when the test says.
+ */
+export interface Timers {
+  /** Runs `run` once, `ms` from now; the answer cancels it. */
+  after(ms: number, run: () => void): () => void;
+}
+
+/**
  * Where the gateway says what it did: ids, statuses and reasons, never a pass, a ticket, a
  * sandbox's headers or the gateway's secret.
  */

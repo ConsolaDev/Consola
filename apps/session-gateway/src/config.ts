@@ -55,6 +55,14 @@ export class ConfigError extends Error {
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
 const MIN_SECRET_LENGTH = 32;
 
+/**
+ * Whether two hosts' suffixes (each starting with a dot) are one or one sits under the other: a
+ * host under both would be read as either's, so one of them would never be reached.
+ */
+function nests(suffix: string, other: string | null): boolean {
+  return other !== null && (suffix.endsWith(other) || other.endsWith(suffix));
+}
+
 /** An http(s) origin with no path, query or hash beyond a single `/`, returned without it. */
 function originOf(value: string): string | null {
   let url: URL;
@@ -157,9 +165,13 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
       problems.push(
         `SANDBOX_LINKS_URL: must be the API’s SANDBOX_LINKS_URL, an http or https origin whose host starts with ${SANDBOX_LINK_PLACEHOLDER}., such as http://${SANDBOX_LINK_PLACEHOLDER}.links.localhost:3200`,
       );
-    } else if (linksSuffix === hostSuffix || linksSuffix === documentsSuffix) {
+    } else if (nests(linksSuffix, hostSuffix) || nests(linksSuffix, documentsSuffix)) {
       problems.push(
-        'SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL: sandbox links need origins of their own',
+        'SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL, neither under nor above theirs: sandbox links need origins of their own',
+      );
+    } else if (webOrigin !== null && `.${new URL(webOrigin).hostname}`.endsWith(linksSuffix)) {
+      problems.push(
+        'SANDBOX_LINKS_URL: must not hold the web app’s host (WEB_URL) under it: a link’s page is the sandbox’s, never the web app’s',
       );
     } else if (webOrigin !== null) {
       links = { template: linksTemplate, hostSuffix: linksSuffix, webOrigin };

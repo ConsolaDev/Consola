@@ -134,3 +134,11 @@ export const LINK_REFUSED_FOR_MS = 5000;
 
 /** The most of those answers held at once, the oldest dropped first. */
 export const LINK_ROUTES_MAX = 10_000;
+
+/**
+ * The most first-visit grants the gateway remembers as used at once: a grant opens its link once,
+ * and is remembered until it would have expired anyway (a minute at most). Past this many live
+ * ones, a new visit is refused (429) rather than a used grant forgotten early, which would let it
+ * be replayed.
+ */
+export const LINK_USED_GRANTS_MAX = 4096;

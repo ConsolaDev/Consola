@@ -14,12 +14,21 @@ import {
 import { fetchUpstream } from './adapters/upstream/upstream.js';
 import { createGateway } from './application/gateway.js';
 import type { Gateway, GatewaySettings } from './application/gateway.js';
-import type { Clock, Log } from './application/ports.js';
+import type { Clock, Log, Timers } from './application/ports.js';
 import type { GatewayConfig } from './config.js';
 import { SOCKET_CHECK_EVERY_MS } from './domain/limits.js';
 
 /** The machine's clock. */
 export const systemClock: Clock = { nowMs: () => Date.now() };
+
+/** The runtime's timers, none of which keeps the process alive. */
+export const systemTimers: Timers = {
+  after(ms, run) {
+    const timer = setTimeout(run, ms);
+    timer.unref?.();
+    return () => clearTimeout(timer);
+  },
+};
 
 /** A running gateway: the port it listens on, and how to stop it. */
 export type RunningGateway = {
@@ -39,6 +48,7 @@ export async function startGateway(
   options: {
     log?: Log;
     clock?: Clock;
+    timers?: Timers;
     checkEveryMs?: number;
     settings?: Omit<GatewaySettings, 'hostSuffix'>;
   } = {},
@@ -57,6 +67,7 @@ export async function startGateway(
       linkGrants: await createLinkGrantVerifier(config.passPublicKey),
       cookies: await createLinkCookies(config.secret),
       clock,
+      timers: options.timers ?? systemTimers,
       log,
     },
     {

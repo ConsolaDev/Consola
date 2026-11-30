@@ -149,6 +149,11 @@ export function linkRefused(): Response {
   return documentAnswer(401, 'This link needs a grant of its own, and this one is not.');
 }
 
+/** A request another site's page sent, which never carries a link's cookie on (`mayReachLink`). */
+export function linkForbidden(): Response {
+  return documentAnswer(403, 'This link takes requests from its own pages alone.');
+}
+
 /** A grant is taken by a visit alone. */
 export function linkMethodRefused(): Response {
   return documentAnswer(405, 'A link is opened by visiting it.', { allow: 'GET, HEAD' });

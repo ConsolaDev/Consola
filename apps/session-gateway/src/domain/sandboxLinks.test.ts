@@ -19,6 +19,7 @@ import {
   linkCookieClaims,
   linkCookieValues,
   linkLocation,
+  mayReachLink,
   readLinkCookieClaims,
   readLinkGrant,
   sandboxLinkOfHost,
@@ -30,7 +31,9 @@ import {
 import { hostSuffixOf } from './sessionHost.js';
 
 const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
-const LINK = { sessionId: SESSION, port: 5173 };
+const OTHER = '7c1f0a52-3b8e-4d61-9a2f-5e4c3b2a1d0f';
+const PORT = 5173;
+const LINK = { sessionId: SESSION, port: PORT };
 const NOW = 1_800_000_000;
 const SANDBOX = 'https://5173-sbx.e2b.app';
 
@@ -182,8 +185,63 @@ describe("what crosses a link's way", () => {
         '__HOST-Consola-Link=forged',
         'everywhere=1; Domain=links.localhost; Path=/',
         'also=1; Path=/;  domain =.localhost',
+        // No name: sent back as `__Host-consola-link=x`, which reads as the gateway's.
+        `=${LINK_COOKIE}=x; Path=/`,
+        ' =nameless',
       ]),
     ).toEqual(['preview=1; Path=/']);
+  });
+
+  describe('mayReachLink', () => {
+    const link = { sessionId: SESSION, port: PORT };
+    const suffix = '.links.localhost';
+    const from = (headers: Record<string, string>, method = 'GET') =>
+      mayReachLink(method, new Headers(headers), link, suffix);
+
+    it('lets the link’s own page, no page, and a browser that sends no fetch metadata through', () => {
+      expect(from({})).toBe(true);
+      expect(from({ 'sec-fetch-site': 'same-origin' }, 'POST')).toBe(true);
+      expect(from({ 'sec-fetch-site': 'none' })).toBe(true);
+    });
+
+    it('lets a visit through from anywhere, but only a GET or HEAD one', () => {
+      expect(from({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).toBe(true);
+      expect(from({ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }, 'HEAD')).toBe(
+        true,
+      );
+      expect(from({ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }, 'POST')).toBe(
+        false,
+      );
+    });
+
+    it('lets a page of the same session through, by `Origin`, or by `Referer` without one', () => {
+      const sameSession = `http://${SESSION}-3000.links.localhost:3200`;
+      expect(from({ 'sec-fetch-site': 'same-site', origin: sameSession }, 'POST')).toBe(true);
+      expect(from({ 'sec-fetch-site': 'same-site', referer: `${sameSession}/a?b` })).toBe(true);
+    });
+
+    it('refuses everything else: another session’s page, another site, a hidden sender', () => {
+      const another = `http://${OTHER}-${PORT}.links.localhost:3200`;
+      const refused: Array<Record<string, string>> = [
+        { 'sec-fetch-site': 'same-site', origin: another },
+        { 'sec-fetch-site': 'same-site', referer: `${another}/` },
+        // An `Origin` is read before a `Referer`, which could say otherwise.
+        {
+          'sec-fetch-site': 'same-site',
+          origin: another,
+          referer: `http://${SESSION}-1.links.localhost/`,
+        },
+        { 'sec-fetch-site': 'same-site', origin: 'null' },
+        { 'sec-fetch-site': 'same-site' },
+        { 'sec-fetch-site': 'cross-site', origin: 'http://localhost:5175' },
+        { 'sec-fetch-site': 'same-site', origin: 'http://links.localhost' },
+        { 'sec-fetch-site': 'same-site', origin: `file://${SESSION}-1.links.localhost` },
+        { 'sec-fetch-site': 'same-site', origin: 'not a url' },
+      ];
+      for (const headers of refused) {
+        expect(from(headers, 'POST'), JSON.stringify(headers)).toBe(false);
+      }
+    });
   });
 
   it("puts a redirect to the sandbox's own address on the link's, and leaves others", () => {

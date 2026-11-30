@@ -129,6 +129,9 @@ describe('loadConfig', () => {
     for (const taken of [
       'http://{link}.sessions.localhost:3200',
       'http://{link}.apps.localhost:3200',
+      // Under or above a suffix of theirs: a host would be read as one or the other.
+      'http://{link}.localhost:3200',
+      'http://{link}.x.sessions.localhost:3200',
     ]) {
       expect(
         problemsOf({
@@ -139,6 +142,14 @@ describe('loadConfig', () => {
         }),
       ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must name another host/)]);
     }
+    // The web app's host is never a link's.
+    expect(
+      problemsOf({
+        ...valid,
+        SANDBOX_LINKS_URL: 'https://{link}.links.sprocket.test',
+        WEB_URL: 'https://app.links.sprocket.test',
+      }),
+    ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must not hold the web app/)]);
   });
 
   it('needs the secret, and a key with no private part', () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { startGateway } from './compose.js';
 import type { RunningGateway } from './compose.js';
+import type { Timers } from './application/ports.js';
 import { loadConfig } from './config.js';
 import { LINK_COOKIE } from './domain/sandboxLinks.js';
 import { GATEWAY_SECRET, startFakeApi } from './testing/fakeApi.js';
@@ -60,6 +61,12 @@ async function startDevServer(): Promise<{ url: string; heard: Heard[]; close():
         response.writeHead(204).end();
         return;
       }
+      if (request.url === '/events') {
+        // A stream a page keeps open (a server's events): one event, then nothing, never ending.
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write('data: one\n\n');
+        return;
+      }
       response.writeHead(200, {
         'content-type': 'text/html',
         server: 'vite',
@@ -93,7 +100,7 @@ let gateway: RunningGateway;
 let logged: string[];
 let nowMs: number;
 
-const start = (burst = 1000) =>
+const start = (burst = 1000, timers?: Timers) =>
   startGateway(
     loadConfig({
       GATEWAY_SECRET,
@@ -107,6 +114,7 @@ const start = (burst = 1000) =>
     {
       log: (line) => logged.push(line),
       clock: { nowMs: () => nowMs },
+      ...(timers === undefined ? {} : { timers }),
       settings: { links: { hostSuffix: '.links.localhost', webOrigin: WEB_URL, burst } },
     },
   );
@@ -433,5 +441,235 @@ describe('bounds and addresses', () => {
     expect(atSession.status).toBe(404);
     expect(dev.heard).toEqual([]);
     expect(host.heard).toEqual([]);
+  });
+});
+
+describe('who sent a request (fetch metadata, `Origin`, `Referer`)', () => {
+  /** A page of another session's link, on the same site as every link. */
+  const ANOTHER_SESSIONS_PAGE = `http://${OTHER}-3000.links.localhost:3200`;
+  /** A page of this session's link on another port: its frontend calling its own server. */
+  const SAME_SESSIONS_PAGE = `http://${SESSION}-3000.links.localhost:3200`;
+
+  it('lets the link’s own page, no page and a visit reach the sandbox', async () => {
+    const cookie = await visit();
+    const allowed: Array<Record<string, string>> = [
+      {},
+      { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' },
+      { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' },
+      { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
+      { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' },
+    ];
+    for (const sent of allowed) {
+      const answer = await ask('GET', '/page', { headers: { cookie, ...sent } });
+      expect(answer.status, JSON.stringify(sent)).toBe(200);
+    }
+    expect(dev.heard).toHaveLength(5);
+  });
+
+  it('refuses another session’s page posting to the link, as the person, and reaches nothing', async () => {
+    const cookie = await visit();
+    const attacks: Array<{ method: string; headers: Record<string, string> }> = [
+      // A form the other page submits: a navigation, but a POST.
+      {
+        method: 'POST',
+        headers: {
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'navigate',
+          origin: ANOTHER_SESSIONS_PAGE,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+      },
+      // Its script's fetch.
+      {
+        method: 'POST',
+        headers: {
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'cors',
+          origin: ANOTHER_SESSIONS_PAGE,
+          'content-type': 'application/json',
+        },
+      },
+      // Its image or script, which carries no `Origin`: read from its `Referer`.
+      {
+        method: 'GET',
+        headers: {
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'no-cors',
+          referer: `${ANOTHER_SESSIONS_PAGE}/steal.html`,
+        },
+      },
+      // A fetch that hides where it came from: an opaque origin, or no referrer at all.
+      {
+        method: 'GET',
+        headers: { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', origin: 'null' },
+      },
+      { method: 'GET', headers: { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' } },
+      // Another site altogether, the web app included.
+      {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors', origin: WEB_URL },
+      },
+    ];
+    for (const attack of attacks) {
+      const answer = await ask(attack.method, '/api/delete-everything', {
+        headers: { cookie, ...attack.headers },
+        ...(attack.method === 'POST' ? { body: 'all=1' } : {}),
+      });
+      expect(answer.status, JSON.stringify(attack)).toBe(403);
+      expect(answer.body.trim()).toBe('This link takes requests from its own pages alone.');
+    }
+    expect(dev.heard).toEqual([]);
+    expect(logged.join('\n')).toMatch(/a request from another site's page was refused/);
+  });
+
+  it('lets a page of the same session, on another port, call the link', async () => {
+    const cookie = await visit();
+    const answer = await ask('POST', '/api/save', {
+      headers: {
+        cookie,
+        'sec-fetch-site': 'same-site',
+        'sec-fetch-mode': 'cors',
+        origin: SAME_SESSIONS_PAGE,
+      },
+      body: '{}',
+    });
+    expect(answer.status).toBe(200);
+    expect(dev.heard.map((heard) => heard.path)).toEqual(['/api/save']);
+    // Without an `Origin`, its `Referer` says the same.
+    const image = await ask('GET', '/logo.png', {
+      headers: {
+        cookie,
+        'sec-fetch-site': 'same-site',
+        'sec-fetch-mode': 'no-cors',
+        referer: `${SAME_SESSIONS_PAGE}/`,
+      },
+    });
+    expect(image.status).toBe(200);
+  });
+
+  it('takes no grant from another site’s script, so the grant stays good for the visit', async () => {
+    const grant = await signLinkGrant(keys, {
+      sessionId: SESSION,
+      port: PORT,
+      issuedAt: Math.floor(nowMs / 1000),
+    });
+    const fetched = await ask('GET', grantPath(grant), {
+      headers: {
+        'sec-fetch-site': 'same-site',
+        'sec-fetch-mode': 'cors',
+        origin: ANOTHER_SESSIONS_PAGE,
+      },
+    });
+    expect(fetched.status).toBe(403);
+    expect(api.asked.links).toEqual([]);
+    const visited = await ask('GET', grantPath(grant), {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
+    });
+    expect(visited.status).toBe(303);
+  });
+});
+
+describe('a grant, once used', () => {
+  it('opens the link once: the same grant again is refused, the API not asked', async () => {
+    const grant = await signLinkGrant(keys, {
+      sessionId: SESSION,
+      port: PORT,
+      issuedAt: Math.floor(nowMs / 1000),
+    });
+    expect((await ask('GET', grantPath(grant))).status).toBe(303);
+    const asked = api.asked.links.length;
+    const again = await ask('GET', grantPath(grant, '/other'));
+    expect(again.status).toBe(401);
+    expect(again.headers['set-cookie']).toBeUndefined();
+    expect(api.asked.links).toHaveLength(asked);
+    // Past its minute it is refused for its age, and is no longer kept.
+    nowMs += 61_000;
+    expect((await ask('GET', grantPath(grant))).status).toBe(401);
+  });
+});
+
+describe('an answer still streaming', () => {
+  /** Timers the test runs itself: each `after` waits in `due` until the test calls it. */
+  const testTimers = () => {
+    const due: Array<() => void> = [];
+    const timers: Timers = {
+      after(_ms, run) {
+        due.push(run);
+        return () => {
+          const at = due.indexOf(run);
+          if (at !== -1) due.splice(at, 1);
+        };
+      },
+    };
+    return { due, timers };
+  };
+
+  /** A request whose answer stays open: its first chunk, and a promise of its end. */
+  function openStream(cookie: string): Promise<{ first: string; ended: Promise<string> }> {
+    return new Promise((resolve, reject) => {
+      const outgoing = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: gateway.port,
+          method: 'GET',
+          path: '/events',
+          headers: { host: `${LINK}:3200`, cookie },
+        },
+        (incoming) => {
+          const ended = new Promise<string>((done) => {
+            incoming.on('end', () => done('end'));
+            incoming.on('aborted', () => done('aborted'));
+            incoming.on('error', () => done('error'));
+            incoming.on('close', () => done('close'));
+          });
+          incoming.once('data', (chunk: Buffer) =>
+            resolve({ first: chunk.toString('utf8'), ended }),
+          );
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('is cut off once its person may no longer open the link, and kept while they may', async () => {
+    const { due, timers } = testTimers();
+    await gateway.close();
+    gateway = await start(1000, timers);
+    const cookie = await visit();
+    const stream = await openStream(cookie);
+    expect(stream.first).toContain('data: one');
+    expect(due).toHaveLength(1);
+
+    // The next check, past the route's freshness: still open, so it goes on, checked again later.
+    nowMs += 11_000;
+    due.shift()?.();
+    await settle();
+    expect(due).toHaveLength(1);
+    let over = false;
+    void stream.ended.then(() => {
+      over = true;
+    });
+    await settle();
+    expect(over).toBe(false);
+
+    // The person loses the link (narrowed, removed, or the session ended): the answer ends.
+    api.opens = () => false;
+    nowMs += 11_000;
+    due.shift()?.();
+    expect(await stream.ended).not.toBe('end');
+    expect(due).toEqual([]);
+  });
+
+  it('stops being watched once it ends by itself', async () => {
+    const { due, timers } = testTimers();
+    await gateway.close();
+    gateway = await start(1000, timers);
+    const cookie = await visit();
+    expect((await ask('GET', '/page', { headers: { cookie } })).status).toBe(200);
+    await settle();
+    expect(due).toEqual([]);
   });
 });

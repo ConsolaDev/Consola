@@ -35,6 +35,7 @@ import type {
   SandboxLinks,
   SessionApi,
   SocketCheck,
+  Timers,
   Upstream,
 } from './ports.js';
 import { routeBook } from './routeBook.js';
@@ -58,6 +59,8 @@ export type GatewayPorts = {
   /** The gateway's own cookie on a link's origin. */
   cookies: LinkCookies;
   clock: Clock;
+  /** When a link's answer still being relayed is checked again. */
+  timers: Timers;
   log: Log;
 };
 
