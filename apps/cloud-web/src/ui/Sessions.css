@@ -456,13 +456,11 @@
   min-height: 0;
 }
 
+/* The composer's card brings its own room, and is as wide as the timeline's messages. */
 .session-composer {
   flex: none;
   box-sizing: border-box;
   width: 100%;
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 8px 16px 16px;
 }
 
 .session-model {
