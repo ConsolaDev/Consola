@@ -351,7 +351,9 @@ sockets may stay open, answered from `member` live;
 `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`, an ended
 session's saved MCP app document, the copy the runner carried out with its
 record, for the person a grant names, answered only while they still see the
-session, from `member` live), checks every request's
+session, from `member` live; `GET /api/gateway/sessions/{sessionId}/links/{port}`,
+a sandbox link's address and headers, for a person who may open it now, below),
+checks every request's
 pass itself, offline, with the public half of the pass key, forwards the
 bytes with the sandbox's headers added, and closes within seconds a socket
 whose session ended or whose person lost access. It also serves those saved
@@ -373,6 +375,31 @@ sandbox's own address, which no browser can reach. A pass says which it names
 (`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
 an address the pass says is the gateway's that does not name the session is
 refused before the pass is sent.
+
+A cloud session's agent can ask for a link to a server it runs in its sandbox
+(a dev server, a preview) with Consola's `consola_sandbox_link` tool (42.49,
+CON-217; `runner-protocol`'s "Sandbox links"). The tool takes a port and
+nothing else, and only a session a person started on the session host offers
+it (not an agent run, not the machine host, whose servers are on the person's
+own loopback). The host prints a `sandbox-link` line, the runner exposes the
+port and reports its address and credential, and the API keeps the link
+(`cloud_session_link`, the credential sealed under `SESSION_SECRETS_KEY`) for
+the session's person. The conversation shows a card of Consola's own in the
+tool's row (`conversation-ui`'s "Sandbox links"), never an MCP app frame: a
+live session draws none, and the card's facts (the link, who may open it, when
+it ends) and its choice to share it with the workspace come from the API and
+the person, never from the sandbox. A link is the gateway's, on an origin of
+its own (`SANDBOX_LINKS_URL`, `<session id>-<port>.links.<domain>`), neither
+the web app's, a session's address nor an app origin: a person's first visit
+carries a minute's grant the API signs (`POST
+/api/cloud-sessions/{sessionId}/links/{port}/address`, a `typ` and `aud` of
+its own), which the gateway trades for an HttpOnly cookie of its own; every
+request after asks the API, cached for seconds, whether that person may still
+open it (the session's person, or anyone in its workspace once that person
+shared it, and nobody once the session ends), and the sandbox's credential is
+added there, never handed to the browser. Only the person shares wider, on the
+card (`PUT …/links/{port}/scope`, behind the origin check); no agent can.
+WebSockets through a link are not served yet (CON-261).
 
 A cloud run's agents reach the MCP servers their factory connects only
 through the relay (`apps/relay`, its own `AGENTS.md`), the gateway's mirror:
