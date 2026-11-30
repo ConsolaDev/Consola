@@ -8,5 +8,5 @@
     "types": ["node"],
     "lib": ["ESNext", "esnext.disposable"]
   },
-  "include": ["src", "scripts", "schema", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"]
 }
