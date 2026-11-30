@@ -50,9 +50,8 @@ export const preferencesBridge = {
   },
 
   /** The access mode the person last chose in a conversation's switcher: new ones open in it. */
-  setConversationRuntimeMode: async (
-    mode: Preferences['conversationRuntimeMode'],
-  ): Promise<void> => {
+  // It takes the wire's mode, so the modes main keeps (`ConversationRuntimeMode`) must hold each.
+  setConversationRuntimeMode: async (mode: RuntimeMode): Promise<void> => {
     await getAPI()?.setConversationRuntimeMode(mode);
   },
 
