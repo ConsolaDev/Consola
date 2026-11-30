@@ -21,11 +21,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation`, each by its name or an entry point, never a path inside it: no
- * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness,
- * nothing from `vendor/t3code`. Tests and their kits (`*.test.ts`, `*.testkit.ts`,
- * `*.fixture.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
- * `devDependencies`, its SDKs and Node's builtins by any name; no file leaves `src/`, and no
- * source file imports test code. Every Effect key it declares starts with the package's name.
+ * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness. Tests
+ * and their kits (`*.test.ts`, `*.testkit.ts`, `*.fixture.ts`, `testing/`) may also import
+ * `@consola/harness-testing`, the package's `devDependencies`, its SDKs and Node's builtins by any
+ * name; no file leaves `src/`, and no source file imports test code. Every Effect key it declares
+ * starts with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -441,7 +441,7 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
     ['server/usageLimits.ts', 'node:sqlite', true],
     ['server/usageLimits.ts', 'fs', false],
     ['server.ts', './server/driver.ts', true],
-    // Never another workspace package, a path inside an allowed one, t3's copy or another SDK.
+    // Never another workspace package, a path inside an allowed one, t3's packages or another SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],

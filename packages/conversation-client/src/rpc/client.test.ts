@@ -1,8 +1,8 @@
 /**
  * t3's `client-runtime` `rpc/client.test.ts`, for the fork's requests and subscriptions over the
  * supervisor's current session. Its methods are the conversation's (`subscribeThread`,
- * `subscribeShell`, `searchThreadStream`), in place of t3's terminal metadata and server lifecycle
- * streams. Left behind with what they test: finite streaming commands (`runStream`) and the VCS
+ * `searchThreadStream`) and the host's config (`subscribeServerConfig`), in place of t3's terminal
+ * metadata and server lifecycle streams. Left behind with what they test: finite streaming commands (`runStream`) and the VCS
  * branch helpers. The last cases are the fork's own, for what t3's file does not check.
  */
 import {
@@ -99,14 +99,14 @@ describe('environment RPC', () => {
       const subscriptions: string[] = [];
       const subscriptionChanges = yield* Queue.make<void>();
       const firstClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('first');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.never;
         },
       } as unknown as WsRpcProtocolClient;
       const secondClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('second');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.never;
@@ -124,10 +124,7 @@ describe('environment RPC', () => {
         }
       });
 
-      const subscriptionFiber = yield* subscribe(
-        ORCHESTRATION_V2_WS_METHODS.subscribeShell,
-        {},
-      ).pipe(
+      const subscriptionFiber = yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
         Stream.runDrain,
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         Effect.forkChild,
@@ -220,14 +217,14 @@ describe('environment RPC', () => {
       const subscriptions: string[] = [];
       const subscriptionChanges = yield* Queue.make<void>();
       const firstClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('first');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.fail(lostSocket());
         },
       } as unknown as WsRpcProtocolClient;
       const secondClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('second');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.never;
@@ -235,10 +232,7 @@ describe('environment RPC', () => {
       } as unknown as WsRpcProtocolClient;
       const { activeSession, retryCount, supervisor } = yield* makeHarness();
 
-      const subscriptionFiber = yield* subscribe(
-        ORCHESTRATION_V2_WS_METHODS.subscribeShell,
-        {},
-      ).pipe(
+      const subscriptionFiber = yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
         Stream.runDrain,
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         Effect.forkChild,
@@ -389,12 +383,12 @@ describe('environment RPC', () => {
     Effect.gen(function* () {
       const domainError = new Error('thread subscription rejected');
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fail(domainError),
+        [HOST_WS_METHODS.subscribeServerConfig]: () => Stream.fail(domainError),
       } as unknown as WsRpcProtocolClient;
       const { activeSession, retryCount, supervisor } = yield* makeHarness();
 
       yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
-      const error = yield* subscribe(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {}).pipe(
+      const error = yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
         Stream.runDrain,
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         Effect.flip,
@@ -413,14 +407,14 @@ describe('environment RPC', () => {
       const observedFailures: Error[] = [];
       const failureObserved = yield* Deferred.make<void>();
       const firstClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('first');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.fail(domainError);
         },
       } as unknown as WsRpcProtocolClient;
       const secondClient = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+        [HOST_WS_METHODS.subscribeServerConfig]: () => {
           subscriptions.push('second');
           Queue.offerUnsafe(subscriptionChanges, undefined);
           return Stream.never;
@@ -430,7 +424,7 @@ describe('environment RPC', () => {
 
       yield* SubscriptionRef.set(activeSession, Option.some(session(firstClient)));
       const subscriptionFiber = yield* subscribe(
-        ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+        HOST_WS_METHODS.subscribeServerConfig,
         {},
         {
           onExpectedFailure: (cause) =>
@@ -472,13 +466,13 @@ describe('environment RPC', () => {
         const defectObserved = yield* Deferred.make<void>();
         const resubscribed = yield* Deferred.make<void>();
         const firstClient = {
-          [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+          [HOST_WS_METHODS.subscribeServerConfig]: () => {
             streams += 1;
             return where === 'stream' ? Stream.die(defect) : Stream.never;
           },
         } as unknown as WsRpcProtocolClient;
         const secondClient = {
-          [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => {
+          [HOST_WS_METHODS.subscribeServerConfig]: () => {
             Deferred.doneUnsafe(resubscribed, Effect.void);
             return Stream.never;
           },
@@ -487,7 +481,7 @@ describe('environment RPC', () => {
 
         yield* SubscriptionRef.set(activeSession, Option.some(session(firstClient)));
         const subscriptionFiber = yield* subscribeDynamicWithSession(
-          ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+          HOST_WS_METHODS.subscribeServerConfig,
           () =>
             Effect.suspend(() => {
               inputs += 1;

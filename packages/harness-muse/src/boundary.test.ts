@@ -20,11 +20,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation` (each by its name or an entry point it exports, never a path inside it),
- * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points;
- * so no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing from
- * `vendor/t3code`, nothing outside `src/`. A source file imports no test code. Every Effect key it
- * declares starts with the package's name. Tests (and `testing/`, their setup) may reach the
- * machine and import the package's `devDependencies`.
+ * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points; so
+ * no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing outside
+ * `src/`. A source file imports no test code. Every Effect key it declares starts with the
+ * package's name. Tests (and `testing/`, their setup) may reach the machine and import the
+ * package's `devDependencies`.
  */
 
 const SRC = import.meta.dirname;
@@ -503,7 +503,7 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
     ['server/driver.ts', '@effect/platform-node/NodeServices', false],
     ['server/driver.ts', '@cursor/sdk', false],
     ['server/driver.ts', 'jose', false],
-    // No side reaches another workspace package, t3's copy, test code or out of src/.
+    // No side reaches another workspace package, t3's packages, test code or out of src/.
     ['server/adapter.ts', '@t3tools/contracts', false],
     ['server/adapter.ts', '@t3tools/shared/orchestrationTiming', false],
     ['server/driver.ts', '@consola/harness-cursor/server', false],

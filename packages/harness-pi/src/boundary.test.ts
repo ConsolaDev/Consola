@@ -23,11 +23,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation`, each by its name or an entry point, never a path inside it: no
- * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness,
- * nothing from `vendor/t3code`. Tests and their kits (`*.test.ts`, `*.testkit.ts`,
- * `*.fixture.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
- * `devDependencies` and Node's builtins by any name; no file leaves `src/`, and no source file
- * imports test code. Every Effect key it declares starts with the package's name.
+ * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness. Tests
+ * and their kits (`*.test.ts`, `*.testkit.ts`, `*.fixture.ts`, `testing/`) may also import
+ * `@consola/harness-testing`, the package's `devDependencies` and Node's builtins by any name; no
+ * file leaves `src/`, and no source file imports test code. Every Effect key it declares starts
+ * with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -448,7 +448,7 @@ describe("the package is Pi's harness, over harness-core and the wire", () => {
     // Pi has no SDK: the extension's imports are never this package's.
     ['server/mcpExtensionSource.ts', '@earendil-works/pi-coding-agent', false],
     ['server/mcpExtensionSource.ts', 'typebox', false],
-    // Never another workspace package, a path inside an allowed one, t3's copy or an SDK.
+    // Never another workspace package, a path inside an allowed one, t3's packages or an SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/usage.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],

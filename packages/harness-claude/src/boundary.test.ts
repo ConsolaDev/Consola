@@ -12,9 +12,9 @@ import { describe, expect, it } from 'vite-plus/test';
  * - Its source files import only `@consola/harness-core` and `@consola/conversation` among
  *   workspace packages (each by its name or an entry point, never a path inside it), the Claude
  *   Agent SDK, what its files run (`effect`, the Node platform, `diff`, `yaml`), Node's builtins by
- *   their `node:` names, and its own files: no `@t3tools/*`, no `t3/…` (the lifted server), nothing
- *   under `vendor/t3code`, no other harness, no orchestration. Where it reached into the server,
- *   it asks harness-core's ports (`ProviderHost`) or reads harness-core's helpers.
+ *   their `node:` names, and its own files: no `@t3tools/*`, no `t3/…` (the lifted server), no
+ *   other harness, no orchestration. Where it reached into the server, it asks harness-core's ports
+ *   (`ProviderHost`) or reads harness-core's helpers.
  * - Its browser side (`client.ts`, `settings.ts`, `claudeCompaction.ts`) imports only
  *   harness-core's contract side, the wire, `effect`'s modules that do no I/O
  *   (`CLIENT_EFFECT_MODULES`) and its other browser-side files: no Node module, no SDK, nothing of
@@ -329,10 +329,10 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
     ['server/ClaudeAdapterV2.ts', 'node:child_process', true],
     ['server/ClaudeAdapterV2.ts', 'child_process', false],
     ['server/ClaudeAdapterV2.ts', '../claudeCompaction.ts', true],
-    // Never t3's server or its copied packages, another harness, the orchestration or a path
-    // inside an allowed package.
+    // Never t3's server or its packages, another harness, the orchestration or a path inside
+    // an allowed package.
     ['server/ClaudeAdapterV2.ts', '@consola/orchestration/config.ts', false],
-    ['server/ClaudeAdapterV2.ts', '../../../vendor/t3code/apps/server/src/config.ts', false],
+    ['server/ClaudeAdapterV2.ts', '../../../orchestration/src/config.ts', false],
     ['server/ClaudeAdapterV2.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.ts', '@t3tools/shared/claudeCompaction', false],
     ['server/ClaudeAdapterV2.ts', '@t3tools/provider-acp/server/AcpSessionRuntime', false],
@@ -377,11 +377,7 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
       '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts',
       false,
     ],
-    [
-      'server/ClaudeAdapterV2.test.ts',
-      '../../../../vendor/t3code/apps/server/src/config.ts',
-      false,
-    ],
+    ['server/ClaudeAdapterV2.test.ts', '../../../../packages/orchestration/src/config.ts', false],
     ['server/ClaudeAdapterV2.test.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.test.ts', 'jose', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {

@@ -1,4 +1,4 @@
-// Consola's file (vendor/t3code/UPSTREAM.md, "Forked out of this folder", harness-claude): the
+// Consola's file (42.11, when Claude was forked into `@consola/harness-claude`): the
 // orchestration's replay harness for Claude. Claude's own half, the transcript and the adapter
 // that plays it, is `@consola/harness-claude/testing`'s (`ClaudeReplayHarness`); this puts that
 // adapter in a provider registry the orchestrator runs, on a host with this server's attachment

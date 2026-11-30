@@ -565,7 +565,7 @@ describe('the package is a contract: it does no I/O and imports only effect and 
     ['rpc.ts', '@consola/sandbox', false],
     ['rpc.ts', './orchestrationV2.test.ts', false],
     ['rpc.ts', '../package.json', false],
-    ['rpc.ts', '../../../vendor/t3code/packages/contracts/src/index.ts', false],
+    ['rpc.ts', '../../../packages/orchestration/src/contracts/index.ts', false],
     ['rpc.test.ts', 'vite-plus/test', true],
     ['rpc.test.ts', '@effect/vitest', true],
     ['rpc.test.ts', 'node:vm', true],

@@ -136,7 +136,7 @@ describe('refusedImport and refusedFile', () => {
     }
   });
 
-  it('refuse the SDKs, the programs and the copy of t3, subpaths included', () => {
+  it('refuse the SDKs and the programs, subpaths included', () => {
     for (const source of [
       '@anthropic-ai/claude-agent-sdk/sdk.mjs',
       '@anthropic-ai/claude-agent-sdk/browser',
@@ -144,14 +144,12 @@ describe('refusedImport and refusedFile', () => {
       '@cursor/sdk-darwin-arm64',
       '@consola/orchestration',
       '@consola/runner/bin',
-      '@t3tools/shared/markdownHast',
       'child_process',
     ]) {
       expect(refusedImport(source), source).not.toBeNull();
     }
     expect(refusedFile('/r/packages/harness-codex/src/server/CodexAdapterV2.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/testing.ts')).toBe(true);
-    expect(refusedFile('/r/vendor/t3code/packages/shared/src/x.ts')).toBe(true);
     expect(refusedFile('/r/packages/orchestration/src/serverSettings.ts')).toBe(true);
     expect(refusedFile('/r/packages/host/src/testing/replay.ts')).toBe(true);
     expect(refusedFile('/r/node_modules/@cursor/sdk-darwin-arm64/index.js')).toBe(true);

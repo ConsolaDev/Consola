@@ -62,7 +62,7 @@ describe('a request’s kind', () => {
     expect(kindOf('OPTIONS', '/anything')).toBe('preflight');
     expect(kindOf('GET', '/.well-known/consola/environment')).toBe('descriptor');
     expect(kindOf('POST', '/.well-known/consola/environment')).toBe('with-pass');
-    expect(kindOf('GET', '/api/auth/session')).toBe('with-pass');
+    expect(kindOf('POST', '/api/auth/websocket-ticket/rpc')).toBe('with-pass');
     expect(kindOf('GET', '/ws')).toBe('with-pass');
     expect(kindOf('GET', '/mcp')).toBe('with-pass');
   });

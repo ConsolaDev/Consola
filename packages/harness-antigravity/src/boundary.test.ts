@@ -21,13 +21,12 @@ import { describe, expect, it } from 'vite-plus/test';
  *   `effect`, Node's builtins by their `node:` names and the three libraries it lists
  *   (`SERVER_LIBRARIES`). Antigravity has no SDK: it speaks ACP to the `agy` CLI.
  *
- * No file, tests included, imports another workspace package than those four, each by its name
- * or an entry point, never a path inside it: no `@t3tools/*` package (t3's contracts or shared),
- * no file of the lifted server (`t3`, or a path into `vendor/t3code`), no other harness. Tests
- * and their kits (`*.test.ts`, `*.testkit.ts`, `testing/`) may also import
- * `@consola/harness-testing`, the package's `devDependencies` and Node's builtins by any name;
- * no file leaves `src/`, and no source file imports test code. Every Effect key it declares
- * starts with the package's name.
+ * No file, tests included, imports another workspace package than those four, each by its name or
+ * an entry point, never a path inside it: no `@t3tools/*` package (t3's contracts or shared), no
+ * file of the lifted server (`t3`), no other harness. Tests and their kits (`*.test.ts`,
+ * `*.testkit.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
+ * `devDependencies` and Node's builtins by any name; no file leaves `src/`, and no source file
+ * imports test code. Every Effect key it declares starts with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -482,7 +481,7 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     ['server/AntigravityTurnOutcome.ts', 'sqlite', false],
     ['server/AntigravityDriver.ts', '../settings.ts', true],
     ['server.ts', './server/AntigravityDriver.ts', true],
-    // Never t3's copy, the lifted server, another harness or workspace package, a path inside
+    // Never t3's packages, the lifted server, another harness or workspace package, a path inside
     // an allowed one, or an SDK.
     ['server/AntigravityAcpSupport.ts', '@t3tools/contracts', false],
     ['server/AntigravityDriver.ts', '@t3tools/shared/HostProcess', false],
@@ -492,11 +491,7 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
       false,
     ],
     ['server/AntigravityInstallation.ts', '@consola/orchestration/config.ts', false],
-    [
-      'server/AntigravityAcpSupport.ts',
-      '../../../../vendor/t3code/apps/server/src/mcp/McpToolExposure.ts',
-      false,
-    ],
+    ['server/AntigravityAcpSupport.ts', '../../../../packages/orchestration/src/config.ts', false],
     ['server/AntigravityDriver.ts', '@t3tools/provider-acp-registry/server', false],
     ['server/AntigravityDriver.ts', '@consola/harness-grok/server', false],
     ['server/AntigravityDriver.ts', '@consola/codex-protocol/client', false],

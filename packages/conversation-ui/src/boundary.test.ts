@@ -23,10 +23,10 @@ import { describe, expect, it } from 'vite-plus/test';
  * - the view libraries in `VIEW_LIBRARIES` (React, Radix Themes, the Markdown pipeline, the
  *   virtualizer).
  *
- * So nothing of `orchestration`, the host, the runner, `vendor/t3code` (no `@t3tools/*`), no
- * `node:` builtin and no SDK. A file names no global that reaches the
- * network, storage or another page (`MACHINE_GLOBALS`), never sets HTML from a string
- * (`HTML_SINKS`), and a link that opens apart from the page says `rel="noopener noreferrer"`.
+ * So nothing of `orchestration`, the host or the runner, no `node:` builtin and no SDK. A file
+ * names no global that reaches the network, storage or another page (`MACHINE_GLOBALS`), never
+ * sets HTML from a string (`HTML_SINKS`), and a link that opens apart from the page says
+ * `rel="noopener noreferrer"`.
  * What each entry point reaches keeps the rule and holds no test code (`*.test.*`, `testing/`).
  * Tests and `testing/` may reach the machine and the package's `devDependencies`.
  */
@@ -313,12 +313,11 @@ describe("conversation-ui's boundary", () => {
     }
   });
 
-  it('refuses what would reach a server, a host or the copy of t3', () => {
+  it('refuses what would reach a server or a host', () => {
     for (const specifier of [
       '@consola/orchestration',
       '@consola/host',
       '@consola/runner',
-      '@t3tools/contracts',
       '@consola/harness-claude/server',
       '@consola/harness-codex/testing',
       '@consola/harness-core/server/AgentScope',
@@ -330,7 +329,6 @@ describe("conversation-ui's boundary", () => {
       'node:fs',
       'fs',
       'effect/socket/Socket',
-      '../../../vendor/t3code/packages/shared/src/markdownHast.ts',
       '../../runner/src/index.ts',
     ]) {
       expect(refusal('index.ts', specifier), specifier).not.toBeNull();
