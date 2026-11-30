@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import {
-  type ComposerDraft,
-  confirmed,
-  EMPTY_DRAFT,
-  messageOnItsWay,
-  refused,
-  sent,
-  typed,
-  type UnconfirmedMessage,
-} from './draft.ts';
+import { confirmed, EMPTY_DRAFT, messageOnItsWay, refused, sent, typed } from './draft.ts';
+import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 
 const message = (commandId: string): UnconfirmedMessage => ({
   text: 'Fix the flaky test',
@@ -18,7 +10,7 @@ const message = (commandId: string): UnconfirmedMessage => ({
   reason: null,
 });
 
-const apply = (draft: ComposerDraft, ...updates: ((current: ComposerDraft) => ComposerDraft)[]) =>
+const apply = (draft: ComposerDraft, ...updates: DraftUpdate[]) =>
   updates.reduce((current, update) => update(current), draft);
 
 describe('messageOnItsWay', () => {
