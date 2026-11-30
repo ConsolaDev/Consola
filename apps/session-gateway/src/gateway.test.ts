@@ -193,7 +193,7 @@ const closeOf = (socket: WebSocket) =>
 
 describe('a request', () => {
   it('for the descriptor goes through with no pass, with the sandbox’s credential added, and back without the hop’s or the provider’s headers', async () => {
-    const answer = await ask('GET', '/.well-known/t3/environment', {
+    const answer = await ask('GET', '/.well-known/consola/environment', {
       headers: { cookie: 'consola=1', 'x-forwarded-for': '203.0.113.7' },
     });
     expect(answer.status).toBe(200);
@@ -302,7 +302,7 @@ describe('a request', () => {
       // Another session's tag on this one's id.
       `${SESSION}-${addressOf(OTHER).split('.')[0]?.slice(-20)}.sessions.localhost`,
     ]) {
-      const answer = await ask('GET', '/.well-known/t3/environment', { address });
+      const answer = await ask('GET', '/.well-known/consola/environment', { address });
       expect([address, answer.status]).toEqual([address, 404]);
     }
     expect(api.asked.routes).toEqual([]);
@@ -311,12 +311,12 @@ describe('a request', () => {
 
   it('for a session the API does not know is 404, asked once while it is kept unknown', async () => {
     const unknown = addressOf(OTHER);
-    expect((await ask('GET', '/.well-known/t3/environment', { address: unknown })).status).toBe(
-      404,
-    );
-    expect((await ask('GET', '/.well-known/t3/environment', { address: unknown })).status).toBe(
-      404,
-    );
+    expect(
+      (await ask('GET', '/.well-known/consola/environment', { address: unknown })).status,
+    ).toBe(404);
+    expect(
+      (await ask('GET', '/.well-known/consola/environment', { address: unknown })).status,
+    ).toBe(404);
     expect(api.asked.routes).toEqual([OTHER]);
   });
 
@@ -333,12 +333,12 @@ describe('a request', () => {
     const statuses = new Set<number>();
     for (let n = 0; n < 100; n += 1) {
       const address = `${String(n).padStart(8, '0')}-made-up-0123456789abcdef0123.sessions.localhost`;
-      statuses.add((await ask('GET', '/.well-known/t3/environment', { address })).status);
+      statuses.add((await ask('GET', '/.well-known/consola/environment', { address })).status);
     }
     expect(statuses).toEqual(new Set([404]));
     expect(api.asked.routes).toEqual([]);
     // The real session's chat starts as ever: its descriptor first, with no pass, then a ticket.
-    expect((await ask('GET', '/.well-known/t3/environment')).status).toBe(200);
+    expect((await ask('GET', '/.well-known/consola/environment')).status).toBe(200);
     await openSocket(pass);
     expect(api.asked.routes).toEqual([SESSION]);
   });
@@ -388,7 +388,7 @@ describe('a request', () => {
   });
 
   it('reaches the host while the API is down, with the route already held', async () => {
-    expect((await ask('GET', '/.well-known/t3/environment')).status).toBe(200);
+    expect((await ask('GET', '/.well-known/consola/environment')).status).toBe(200);
     await api.stop();
     const pass = await signPass(keys, { sessionId: SESSION });
     expect((await ask('GET', '/api/auth/session', { headers: bearer(pass) })).status).toBe(200);
@@ -639,7 +639,7 @@ describe("an ended session's saved app document", () => {
       401,
     );
     // A path that names no document, the host's own paths among them.
-    for (const path of ['/', `/${ATTACHMENT}/x`, '/.well-known/t3/environment']) {
+    for (const path of ['/', `/${ATTACHMENT}/x`, '/.well-known/consola/environment']) {
       const answer = await ask('GET', `${path}?grant=${encodeURIComponent(grant)}`, {
         address: APP_ADDRESS,
       });

@@ -618,7 +618,7 @@ in chunks before the message that names them, CON-232) and answers approvals and
 questions as the client's commands through a runner the app hands in, opening no connection
 itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
-t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and t3's names (until 42.51, CON-219), is
+t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and, since 42.51 (CON-219), Consola's names, is
 checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
 Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on what
 came out of t3:
@@ -665,6 +665,48 @@ A fork leaves `vendor/t3code/` for `packages/<name>` under `@consola/<name>`, st
 t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and renames its Effect
 service keys to start with its package name (effect-tsgo's `deterministicKeys`). Every importer,
 in the copy too, imports the new name, and `UPSTREAM.md`'s "Forked out of this folder" lists it.
+Its other t3 names are Consola's since 42.51 (CON-219): identifiers and constants
+(`CONSOLA_MCP_TOOLS`, `HOST_VERSION`, …), file names, the variables the forks both set and read
+(`CONSOLA_THREAD_ID`, …), temporary folders' prefixes (`consola-…`), metrics, messages
+("Consola", never "T3 Code"), the notes before a message the person did not write
+(`[Consola: …]`), the client name a CLI is told and the host's environment route
+(`/.well-known/consola/environment`; the host also answers t3's, `/.well-known/t3/environment`,
+for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of these reasons:
+
+- **Something outside the forks reads it.** The copy shares it in the same process (the
+  variables `T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`,
+  `T3CODE_RELEASE_BASE_URL`, `T3CODE_VERSION`, and those `t3.json`'s scripts get, such as
+  `T3_PROJECT_ROOT`); a client of t3's reads it on the wire (`t3McpApp` beside an app's tool
+  result, the `<t3_context>` envelope, the credential owner `"t3"`, the
+  `x-t3-orchestration-protocol` header and the MCP route's other headers, such as
+  `t3-mode-limit`; the `t3-color-scheme` parameter and `t3-mcp-app-document` message of an MCP
+  app's document, which the host builds and a page deployed apart frames); or t3's own services
+  define it (its model manifest's `t3CodeRange`, rated against the orchestration's `version`,
+  `0.1.13`, t3's release, which the version a CLI is told stays at too, and Codex's originator,
+  `"T3 Code"`, which Codex's backend tailors the model catalog to, until a catalog read under
+  "Consola" is checked).
+- **A record or a model depends on it.** The MCP server t3's adapters give an agent (`t3-code`,
+  `t3_code`) and its tools (`t3_thread_send`, `delegate_task`, …): models are taught the names,
+  threads store them in their tool rows, the presentation reads them back, and factory-spec's
+  team prompt names `t3_thread_send`. Renaming them is a follow-up that serves new names and
+  reads the old (the desktop's own server is already `consola`, so the forks' constants for
+  t3's are `T3_CODE_MCP_SERVER` and the like). The same holds for
+  harness-acp's option ids (`_t3/session-mode`, `_t3/empty`), stored in model selections;
+  `refs/t3/orchestration-v2/checkpoints`, which a thread's checkpoints are found by; t3's
+  project files in a repository (`t3.json`, `.t3code/vcs.json`, the git setting
+  `branch.<name>.t3-merge-base-ref`); the links a message's text holds (`t3-context:`,
+  `t3-citation:`) and the tool content kind `_t3_unknown`; and Antigravity's
+  `.t3-rule-copies.json` and `t3-runtime-modes.json` in a profile folder.
+- **It is t3's own product, which the plan leaves behind.** The orchestration's `cloud/`,
+  `cli/`, `device/`, `desktopUpdate/`, `telemetry/` and `serviceLauncher.ts` name t3's
+  services (t3.codes, its install script, its `t3` CLI, its launchd and systemd units, its
+  telemetry), as does `~/.t3`, t3's own state folder when none is given (both hosts give one).
+- **It names t3, not Consola.** t3's `LICENSE` and copyright, `UPSTREAM.md`, attribution in
+  comments ("t3's `ws.ts`"), the boundary tests' rules about the copy (`T3_COPY`,
+  `@t3tools/*`), t3's client in the host's tests (`testing/t3Client.ts`), the copy's own
+  imports (`@t3tools/*`, cut by 42.54, CON-222), and recordings made on t3's machines
+  (`/home/replay-user/t3code/…`).
+
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
 job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
@@ -700,14 +742,18 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, and the person's folder answers
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, and an MCP app's document address
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
 `window.*API` the app declares, less the few in `Unprovided` that the renderer
 checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
-`pnpm --filter @consola/website typecheck` is what notices.
+`pnpm --filter @consola/website typecheck` is what notices. Vercel builds
+the site from the files `.vercelignore` uploads alone, so a workspace package
+the renderer starts to bundle (or a file such a package's build reads) is
+uploaded there too; CI's Website job builds the site from that upload
+(`tools/vercel-upload.mjs`), so it fails until it is.
 
 The demo has no machine host, so its conversation sessions draw recorded
 threads. Its Vite config (`demoConversations`) resolves every import of the
@@ -905,10 +951,66 @@ socket is running any binary as the person, so:
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
   `img-src`, which adds only `blob:` for the composer's previews of the
-  person's own files); attachments are on (the host stores uploads); MCP
-  apps draw as plain tool rows until main serves their documents (42.43).
+  person's own files); attachments are on (the host stores uploads); an MCP
+  app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.
+- **An MCP app's document is main's to serve (42.43, CON-211).** It is
+  untrusted HTML, which the machine host saved for the session's thread
+  (`userdata/attachments` in its state folder, shared by every session), and
+  the host has no port. So the pane hands the timeline an app host
+  (`ConversationPane`'s `appHostOf`) whose `documentUrl` asks main for an
+  address each time an app's frame opens (`conversation:app-document-address`,
+  by the session and the attachment id its tool row names, never a path),
+  whose commands run through the conversation (`runAppCommand`,
+  `mcpAppCommand`), and whose `pageOrigin` is the page's. Main
+  (`machineHost/appDocuments.ts`) gives an address only to a window that
+  holds the session's workspace and has its conversation open (a port main
+  relays to it, `ConversationService.isOpenIn`), for a document the host has
+  for that thread: `consola-app://<label>/<attachment id>?grant=<64 hex>`, on
+  `MCP_APP_DOCUMENT_SCHEME`, a privileged standard and secure scheme
+  registered in `index.ts` and handled on the windows' own session alone (the
+  in-app browser's partitions do not handle it), one origin per session
+  (`appDocumentLabel`, a hash of its id), and a grant of
+  `APP_DOCUMENT_GRANT_MS` (a minute) for that session's document. The grant
+  is a bearer token within its minute, checked for liveness on each load:
+  Electron's handler cannot tell who loads an address, so whoever loads it
+  in that minute gets the document, and every load checks the grant names
+  its origin and path and that the window it was made for still has the
+  session open, then asks the host again
+  (`GET /machine/sessions/<host id>/app-documents/<attachment id>`, which
+  answers only a document a tool row of that session's thread names and
+  whose id is one the orchestration saved for that thread, never another
+  thread's, an image or an upload, as
+  `mcpAppDocumentResponse` answers it: the bootstraps, the frame's sandbox and
+  the policy the tool declared). Main serves the body, that policy (refused
+  unless it starts with the sandbox) and `APP_DOCUMENT_HEADERS`, nothing else:
+  no `frame-ancestors` (the `file://` page cannot be named in one) and no
+  CORS. The frame is `conversation-ui`'s, sandboxed without
+  `allow-same-origin`, so every document runs at an opaque origin of its own
+  (no cookie, storage or DOM of the page's or another document's, its own
+  session's included), with no popup and no top navigation; the preload does
+  not run in it, and `guardedIpc` refuses a subframe besides. The page's
+  policy lets frames load `consola-app:` alone (`frame-src` in
+  `renderer/index.html`), and that is what holds an app's frame to the
+  scheme: Chromium checks the page's `frame-src` on every navigation of the
+  child frame, one the frame starts itself (a link, its own `location`) and
+  every redirect included, so a move anywhere else (`http(s)`, `data:`,
+  `blob:`, a redirect off the scheme) fails with `ERR_BLOCKED_BY_CSP` before
+  a request is made (seen on Electron 43). It is load-bearing: widening
+  `frame-src` would let any app put any web page in its frame
+  (`renderer/pagePolicy.test.ts` fails if it allows more, and
+  `mcp-app.spec.ts` sees the page's policy refuse an app's link out, with no
+  request made). A move it
+  lets through, to another `consola-app:` address, is refused unless its
+  grant was made for that address; main adds no navigation guard of its own.
+  Either way the view stops an app that leaves its page and takes the frame
+  away. Nothing in the
+  renderer listens to the page's messages but `conversationBridge`, which
+  checks `event.source`; any listener added must too, since an app can post
+  to the window. Apps open no link yet (`openLink` is not given).
+  `mcp-app.spec.ts` draws one in the real app over the host's MCP app
+  replay.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -953,6 +1055,12 @@ socket is running any binary as the person, so:
   conversation, still called New Session, rather than delete it as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
+  `mcp-app.spec.ts` runs the same host over its MCP app replay
+  (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
+  probe: drawn from main's scheme at an opaque origin, it reads no cookie,
+  storage, page or bridge, opens no popup and does not move the window; main
+  serves it with its tool's policy, on the windows' session alone; and a
+  link off its document stops it.
 
 ### Pages Live in One Place
 
@@ -2101,7 +2209,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, and the person's answer to a folder question
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

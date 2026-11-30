@@ -12,7 +12,7 @@
  */
 
 /** The environment's descriptor, which t3 serves to anyone. */
-export const DESCRIPTOR_PATH = '/.well-known/t3/environment';
+export const DESCRIPTOR_PATH = '/.well-known/consola/environment';
 /** The host's socket, opened with a ticket in `TICKET_PARAM`. */
 export const SOCKET_PATH = '/ws';
 /** Where t3's client asks for a socket ticket, with the pass as its bearer token. */

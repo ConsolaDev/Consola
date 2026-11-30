@@ -85,7 +85,7 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
     input text and a list of the wire's `ChatAttachment`, as harness-acp's
     `buildAttachmentPrompt` hands them.
   - The server's `package.json` version, sent as the ACP client's version: a
-    constant, `T3_CODE_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
+    constant, `CONSOLA_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
     t3's client name.
   - `mcp/McpToolExposure.ts`'s two tool names: `TOOL_SEARCH` and `TOOL_CALL`,
     now `@consola/harness-core/server/mcpSession`'s.
@@ -110,8 +110,16 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
   and `@consola/harness-antigravity/server/AntigravityUsage` (t3's
   `t3/provider/AntigravityInstallation` and `t3/provider/Drivers/AntigravityUsage`).
 
-Names, tags, error classes, log labels and the client name sent to `agy`
-(`t3-code`) are t3's until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, log labels,
+messages, temporary folders' prefixes and the client name sent to `agy`
+(`consola`, "Consola"; its version, `CONSOLA_CLIENT_VERSION`, stays t3's
+`0.1.13`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
+"Vendored t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold. So does `.t3-rule-copies.json`, the list of rules it copied into a
+profile folder, which an instance's earlier copies are found by, and
+`t3-runtime-modes.json` beside it, the runtime modes `agy` last offered, which
+the next start reads.
 
 ### The tests
 

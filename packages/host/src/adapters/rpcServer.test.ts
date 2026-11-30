@@ -108,7 +108,7 @@ import {
   NOT_OFFERED_BY_HOST,
   SERVED_METHODS,
   GENERIC_SERVER_VERSION,
-  T3_SERVER_VERSION,
+  HOST_VERSION,
   withProviderStatusDeltas,
 } from './rpcServer.ts';
 
@@ -492,10 +492,13 @@ const runTheTurn = (handle: ThreadHandle, prompt: OrchestrationV2Command) =>
 const userMessages = (handle: ThreadHandle) =>
   handle.snapshot().turnItems.filter((item) => item.type === 'user_message');
 
-it("names t3's server version, the orchestration's (packages/orchestration/package.json)", () => {
-  const serverPackage = new URL('../../../orchestration/package.json', import.meta.url);
-  const { version } = JSON.parse(readFileSync(serverPackage, 'utf8')) as { version: string };
-  expect(T3_SERVER_VERSION).toBe(version);
+it("names the host's own version (packages/host/package.json), not t3's server's", () => {
+  const hostPackage = new URL('../../package.json', import.meta.url);
+  const { version } = JSON.parse(readFileSync(hostPackage, 'utf8')) as { version: string };
+  expect(HOST_VERSION).toBe(version);
+  const orchestrationPackage = new URL('../../../orchestration/package.json', import.meta.url);
+  const t3 = JSON.parse(readFileSync(orchestrationPackage, 'utf8')) as { version: string };
+  expect(HOST_VERSION).not.toBe(t3.version);
 });
 
 describe('the session host, served over the core (listenSessionHost)', () => {
@@ -527,7 +530,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
       const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', host });
       expect(environment.platform).toEqual({ os: 'unknown', arch: 'other' });
       expect(environment.serverVersion).toBe(GENERIC_SERVER_VERSION);
-      expect(environment.serverVersion).not.toBe(T3_SERVER_VERSION);
+      expect(environment.serverVersion).not.toBe(HOST_VERSION);
       // What a client needs is still there.
       expect(environment).toMatchObject({
         environmentId: 'session-sprocket-env',
@@ -541,9 +544,9 @@ describe('the session host, served over the core (listenSessionHost)', () => {
     ['a loopback bind', { host: '127.0.0.1' }],
     ['localhost', { host: 'localhost' }],
     ['a dev host', { host: '127.0.0.1', dev: true }],
-  ])('names its platform and t3 version on %s', (_name, bind) => {
+  ])('names its platform and version on %s', (_name, bind) => {
     const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
-    expect(environment.serverVersion).toBe(T3_SERVER_VERSION);
+    expect(environment.serverVersion).toBe(HOST_VERSION);
     expect(environment.platform.os).toBe(
       process.platform === 'darwin'
         ? 'darwin'

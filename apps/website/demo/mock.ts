@@ -967,6 +967,8 @@ export function installMock() {
       status: 'refused',
       reason: 'The demo runs no conversations.',
     }),
+    // No conversation runs, so no app document is served.
+    appDocumentAddress: async () => null,
   };
   // The demo has no secrets: no automation names one, and nothing is bound.
   const secretsAPI: Window['secretsAPI'] = {

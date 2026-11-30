@@ -198,8 +198,15 @@ service; the manifest's fallback to its bundled Codex policy
 answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) took them with the
 orchestration (`packages/orchestration/src/`, at the same paths).
 
-Names, file names and temporary folders' prefixes are t3's (`T3 Code` as
-Codex's client name, `t3-…`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
+temporary folders' prefixes (`consola-…`) and Codex's client name (`Consola`, at
+t3's version, `CODEX_CLIENT_VERSION`), which the orchestration's Codex
+recordings now hold too. What keeps t3's name keeps it for a reason (root
+`AGENTS.md`, "Vendored t3code"): above all the MCP server t3's adapters give an
+agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught
+and records hold. Its originator (`CODEX_ORIGINATOR`) stays t3's, "T3 Code":
+Codex's backend tailors the model catalog to the originator, and no catalog read
+under "Consola" has been checked yet.
 
 ## Toolchain and checks
 

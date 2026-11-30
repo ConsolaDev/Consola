@@ -90,7 +90,7 @@ const writesPerSelection = (
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-grok-effort-" });
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "consola-grok-effort-" });
     const requestLogPath = path.join(directory, "requests.ndjson");
     yield* fileSystem.writeFileString(requestLogPath, "");
     const agentPath = yield* path.fromFileUrl(
@@ -111,7 +111,7 @@ const writesPerSelection = (
                 command: process.execPath,
                 args: [agentPath],
                 cwd: runtimeInput.cwd,
-                env: { ...agentEnvironment, T3_ACP_REQUEST_LOG_PATH: requestLogPath },
+                env: { ...agentEnvironment, CONSOLA_ACP_REQUEST_LOG_PATH: requestLogPath },
               },
               authMethodId: "cached_token",
             }),
@@ -219,7 +219,7 @@ describe("Grok reasoning effort", () => {
 
   it.live("protocol 1 carries the selected effort on session/set_model", () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* writesPerSelection(selections, { T3_GROK_MOCK_PROTOCOL: "1" }), [
+      assert.deepEqual(yield* writesPerSelection(selections, { CONSOLA_GROK_MOCK_PROTOCOL: "1" }), [
         ["set_model grok-4.6 effort=low"],
         ["set_model grok-4.6 effort=high"],
         [],
@@ -232,7 +232,7 @@ describe("Grok reasoning effort", () => {
 
   it.live("newer protocols write the session's own reasoning_effort option", () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* writesPerSelection(selections, { T3_GROK_MOCK_PROTOCOL: "2" }), [
+      assert.deepEqual(yield* writesPerSelection(selections, { CONSOLA_GROK_MOCK_PROTOCOL: "2" }), [
         ["set_config_option reasoning_effort=low"],
         ["set_config_option reasoning_effort=high"],
         [],
@@ -248,15 +248,15 @@ describe("Grok reasoning effort", () => {
       const refused = [select("grok-4.6-fast", "low")];
       assert.deepEqual(
         yield* writesPerSelection(refused, {
-          T3_GROK_MOCK_PROTOCOL: "1",
-          T3_GROK_MOCK_REJECT_EFFORT: "low",
+          CONSOLA_GROK_MOCK_PROTOCOL: "1",
+          CONSOLA_GROK_MOCK_REJECT_EFFORT: "low",
         }),
         [["set_model grok-4.6-fast effort=low", "set_model grok-4.6-fast"]],
       );
       assert.deepEqual(
         yield* writesPerSelection(refused, {
-          T3_GROK_MOCK_PROTOCOL: "2",
-          T3_GROK_MOCK_REJECT_EFFORT: "low",
+          CONSOLA_GROK_MOCK_PROTOCOL: "2",
+          CONSOLA_GROK_MOCK_REJECT_EFFORT: "low",
         }),
         [["set_config_option model=grok-4.6-fast", "set_config_option reasoning_effort=low"]],
       );

@@ -165,10 +165,17 @@ jobs:
       # bridge it lacks.
       - name: Typecheck
         run: pnpm --filter @consola/website typecheck
-      # No pull request waits on Vercel's deploy, so this is the build that
-      # catches a broken site before it merges.
-      - name: Build
-        run: pnpm --filter @consola/website build
+      # No pull request waits on Vercel's deploy, and one that touches only the
+      # desktop or a package its renderer bundles gets no preview, so this is
+      # the build that catches a broken site before it merges: Vercel's, from
+      # the files `.vercelignore` uploads alone, installed and built with
+      # vercel.json's commands (on the workspace's own pnpm, the same version).
+      - name: Build as Vercel does
+        run: |
+          node tools/vercel-upload.mjs "$RUNNER_TEMP/vercel"
+          cd "$RUNNER_TEMP/vercel"
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @consola/website build
       - name: Install Chromium
         run: pnpm --filter @consola/website exec playwright install --with-deps chromium
       - name: Test

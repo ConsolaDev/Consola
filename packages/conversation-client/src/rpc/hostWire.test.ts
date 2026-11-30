@@ -100,7 +100,7 @@ describe("the host's answers, read with hostWire's schemas", () => {
           Effect.promise(() => fetchJson(host.httpBaseUrl, path, init));
 
         // Its descriptor, asked with no pass.
-        const descriptor = yield* ask("/.well-known/t3/environment");
+        const descriptor = yield* ask("/.well-known/consola/environment");
         expect(descriptor.status).toBe(200);
         const read = decodeDescriptor(descriptor.body);
         expect(read.environmentId).toBe(sessionId);

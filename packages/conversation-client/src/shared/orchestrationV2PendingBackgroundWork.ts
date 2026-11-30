@@ -8,7 +8,7 @@ import type {
 } from "@consola/conversation";
 import { isOrchestrationV2WorkActive } from "@consola/conversation";
 import * as Predicate from "effect/Predicate";
-import { resolveT3McpToolId } from "@consola/harness-core/shared/t3McpToolPresentation";
+import { resolveConsolaMcpToolId } from "@consola/harness-core/shared/consolaMcpToolPresentation";
 import type {
   PendingBackgroundWorkTask,
 } from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
@@ -70,7 +70,7 @@ export function deriveBlockedOnThreadWait(input: {
       continue;
     }
     if (item.type !== "dynamic_tool") return false;
-    const tool = resolveT3McpToolId(item.toolName);
+    const tool = resolveConsolaMcpToolId(item.toolName);
     if (
       tool !== "t3_thread_wait" &&
       !(

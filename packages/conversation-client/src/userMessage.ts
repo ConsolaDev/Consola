@@ -19,7 +19,7 @@ import { imageMimeType } from "./shared/image.ts";
 import { videoMimeType } from "@consola/harness-core/shared/video";
 import { msg } from "./i18n.ts";
 
-/** The working row while T3 Code's own compaction runs. */
+/** The working row while Consola's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
   beforeCacheExpires: msg("Compacting before the cache expires…"),
   onReturn: msg("Compacting…"),

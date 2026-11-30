@@ -90,7 +90,7 @@ There is no root export; import the narrowest subpath, as in t3.
   folded as a terminal shows it), `./user-message` (a sent message's file
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
-  summary types), `./t3ToolSummary`: the presentation helpers a view draws a
+  summary types), `./consolaToolSummary`: the presentation helpers a view draws a
   timeline with.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
@@ -146,7 +146,7 @@ case, `gateway: true`) or a sandbox's own:
   names the host by its label, never the address, which may carry a
   credential.
 - **Each attempt** reads the host's descriptor with no pass (`GET
-  /.well-known/t3/environment`: a host that serves another session, or another
+  /.well-known/consola/environment`: a host that serves another session, or another
   orchestration protocol, is refused before any pass is sent), asks for a
   socket ticket with the pass (`POST /api/auth/websocket-ticket/rpc`,
   `Authorization: Bearer`), and opens `/ws` with the ticket alone (`wsTicket`),
@@ -389,8 +389,8 @@ fork drops or what a browser bundle may not hold:
 - **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
   names itself `consola`, offers downloads only when it is handed a
   `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
-  `itemDetail`, `presentation`, `scrollAnchor`, `t3ToolSentences`,
-  `toolPresentation`, `userInput`), `t3ToolSummary.ts`, `providerClients.ts`,
+  `itemDetail`, `presentation`, `scrollAnchor`, `consolaToolSentences`,
+  `toolPresentation`, `userInput`), `consolaToolSummary.ts`, `providerClients.ts`,
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
   `state/threadHistoryMerge.ts`, `state/pendingUserInput.ts`,
   `state/turnItemPresentation.ts`, `state/orchestrationV2TestFixtures.ts`,
@@ -478,8 +478,12 @@ fork drops or what a browser bundle may not hold:
   render clock), and the pull request, issue, review and source-control
   helpers only t3's views use.
 - **Changed:** every Effect key starts with `@consola/conversation-client/`
-  (t3's with `@t3tools/client-runtime/`). t3's other names stay until 42.51
-  (CON-219).
+  (t3's with `@t3tools/client-runtime/`). 42.51 (CON-219) gave t3's
+  other names in it Consola's (`consolaToolSummary.ts`, `work-log/consolaToolSentences.ts`,
+  `summarizeConsolaToolCalls`, …), and the descriptor's route is Consola's
+  (`/.well-known/consola/environment`). What keeps t3's name keeps it for a
+  reason (root `AGENTS.md`, "Vendored t3code"): the MCP tools' names it
+  presents (`t3_thread_send`, …) and the wire's field names.
 
 ## The rule
 

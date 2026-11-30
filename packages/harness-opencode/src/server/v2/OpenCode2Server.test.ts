@@ -195,7 +195,7 @@ describe("OpenCode2Server external server", () => {
 });
 
 describe("OpenCode2Server passwords", () => {
-  it("hands the spawned server only the T3 password", () => {
+  it("hands the spawned server only the Consola password", () => {
     const password = Redacted.make("t3-generated");
     const environment = OpenCode2Server.serverEnvironment(
       { PATH: "/bin", OPENCODE_SERVER_PASSWORD: "ambient", OPENCODE_PASSWORD: "ambient" },
@@ -228,7 +228,7 @@ describe("OpenCode2Server spawned server", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const platform = yield* HostProcess.Platform;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode2-fake-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode2-fake-" });
       const isWindows = platform === "win32";
       const binaryPath = path.join(directory, isWindows ? "opencode.cmd" : "opencode");
       const scriptPath = path.join(directory, "opencode.mjs");

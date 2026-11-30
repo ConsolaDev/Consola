@@ -66,7 +66,7 @@ export async function startFakeHost(): Promise<FakeHost> {
         response.end(JSON.stringify(value));
       };
       const path = (request.url ?? '').split('?')[0];
-      if (request.method === 'GET' && path === '/.well-known/t3/environment') {
+      if (request.method === 'GET' && path === '/.well-known/consola/environment') {
         json(
           200,
           { environmentId: 'session-1', label: 'Consola host' },
