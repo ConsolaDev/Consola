@@ -79,7 +79,7 @@ jobs:
       - name: Closed-source SDKs
         run: node .github/scripts/check-closed-source-sdks.mjs
       - name: Repository scripts' tests
-        run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs'
+        run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs' 'tools/*/*.test.mjs'
 
   # Fails a pull request that adds or updates a dependency with a known
   # vulnerability. Licences are checked by `lint`, from the installed tree.
