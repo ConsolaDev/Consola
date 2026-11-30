@@ -99,12 +99,10 @@ function remember(memory: SlackStatusMemory, sessionId: string, now: number): vo
   memory.processingAt.delete(sessionId);
   memory.processingAt.set(sessionId, now);
   if (memory.processingAt.size <= PROCESSING_REMEMBERED_MAX) return;
+  // Oldest first: past the most kept, or past the hour Slack keeps `processing`, it goes.
   for (const [id, at] of memory.processingAt) {
-    if (
-      memory.processingAt.size <= PROCESSING_REMEMBERED_MAX &&
-      now - at < PROCESSING_LASTS_SECONDS
-    )
-      break;
+    const fresh = now - at < PROCESSING_LASTS_SECONDS;
+    if (memory.processingAt.size <= PROCESSING_REMEMBERED_MAX && fresh) break;
     memory.processingAt.delete(id);
   }
 }
