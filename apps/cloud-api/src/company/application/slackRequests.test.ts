@@ -946,12 +946,25 @@ describe('a reply in the thread of an open request', () => {
   it('starts a new request in the thread when the host there runs it no more', async () => {
     await hostUp();
     hostAnswer = 'not-here';
+    slack.holdThread([
+      { ts: '1795000000.000100', userId: 'U0FAY', subtype: null, text: '<@U0BOT> price it' },
+      { ts: '1795000020.000100', userId: 'U0BOT', subtype: null, text: 'Priced it in euros.' },
+    ]);
     expect(await handle(replyInThread())).toMatchObject({
       kind: 'started',
       session: { id: 'session-2', origin: { message: { threadTs: '1795000000.000100' } } },
     });
     expect(hostSent).toHaveLength(1);
     expect(slack.of('chat.postEphemeral')).toEqual([]);
+    // Told what the thread said, and no second "On it": the thread's first post linked a run.
+    expect(slack.of('conversations.replies')).toHaveLength(1);
+    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+      "<@U0BOT> (this factory's bot):\nPriced it in euros.",
+    );
+    expect(slack.of('chat.postMessage')).toEqual([]);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
+      '1795000050.000100',
+    ]);
     expect(lines).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: not_running.`,
     );
