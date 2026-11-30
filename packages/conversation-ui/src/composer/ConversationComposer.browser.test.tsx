@@ -227,9 +227,15 @@ const textFile = (name: string, text: string) => new File([text], name, { type: 
 const pickerIn = (container: HTMLElement) =>
   container.querySelector<HTMLInputElement>('input[type="file"]');
 
+/** The files attached, in order: a thumbnail draws no name, so its button's is read. */
 const attachedNames = (container: HTMLElement) =>
-  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment-name')].map(
-    (name) => name.textContent,
+  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment')].map(
+    (item) =>
+      item.querySelector('.cui-attachment-name')?.textContent ??
+      item
+        .querySelector('.cui-attachment-thumbnail')
+        ?.getAttribute('aria-label')
+        ?.slice('Preview '.length),
   );
 
 /** Files as a page hands them over in a paste or a drop. */
@@ -256,7 +262,9 @@ describe('attachments', () => {
     const previews = [...container.querySelectorAll<HTMLImageElement>('.cui-composer img')];
     expect(previews).toHaveLength(1);
     expect(previews[0]?.src.startsWith('blob:')).toBe(true);
-    expect(container.textContent).toContain('64 bytes');
+    // The image is a thumbnail with no text of its own; the file a tile with its name and size.
+    expect(container.textContent).not.toContain('catalog-portal.png');
+    expect(container.textContent).toContain('notes.txt8 bytes');
 
     await userEvent.fill(boxIn(container), 'What do these say?');
     await userEvent.keyboard('{Enter}');

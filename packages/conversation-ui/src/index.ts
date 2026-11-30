@@ -44,6 +44,7 @@ export {
   type UnconfirmedMessage,
 } from './composer/draft.ts';
 export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
+export { LIGHTBOX_TITLE, lightboxCaption } from './attachments/Lightbox.tsx';
 export {
   type Answerable,
   type ComposerFacts,
