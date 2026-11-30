@@ -457,7 +457,7 @@ describe('who sent a request (fetch metadata, `Origin`, `Referer`)', () => {
       { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' },
       { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' },
       { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
-      { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' },
+      { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
     ];
     for (const sent of allowed) {
       const answer = await ask('GET', '/page', { headers: { cookie, ...sent } });
@@ -496,6 +496,16 @@ describe('who sent a request (fetch metadata, `Origin`, `Referer`)', () => {
           'sec-fetch-site': 'same-site',
           'sec-fetch-mode': 'no-cors',
           referer: `${ANOTHER_SESSIONS_PAGE}/steal.html`,
+        },
+      },
+      // Its frame of the link, which could lay the other page over the link's.
+      {
+        method: 'GET',
+        headers: {
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': 'iframe',
+          referer: `${ANOTHER_SESSIONS_PAGE}/`,
         },
       },
       // A fetch that hides where it came from: an opaque origin, or no referrer at all.

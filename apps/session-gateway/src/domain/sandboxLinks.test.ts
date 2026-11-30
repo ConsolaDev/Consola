@@ -204,14 +204,41 @@ describe("what crosses a link's way", () => {
       expect(from({ 'sec-fetch-site': 'none' })).toBe(true);
     });
 
-    it('lets a visit through from anywhere, but only a GET or HEAD one', () => {
+    it('lets a visit through from anywhere, but only a GET or HEAD one of the window itself', () => {
       expect(from({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).toBe(true);
+      expect(
+        from({
+          'sec-fetch-site': 'cross-site',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': 'document',
+        }),
+      ).toBe(true);
       expect(from({ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }, 'HEAD')).toBe(
         true,
       );
       expect(from({ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }, 'POST')).toBe(
         false,
       );
+      // Another session's page framing the link: a navigation, but of a frame.
+      const another = `http://${OTHER}-${PORT}.links.localhost:3200`;
+      for (const dest of ['iframe', 'frame', 'embed', 'object']) {
+        const framed = {
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': dest,
+        };
+        expect(from(framed), dest).toBe(false);
+        expect(from({ ...framed, referer: `${another}/` }), dest).toBe(false);
+      }
+      // The same session's page on another port may frame it.
+      expect(
+        from({
+          'sec-fetch-site': 'same-site',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': 'iframe',
+          referer: `http://${SESSION}-3000.links.localhost:3200/`,
+        }),
+      ).toBe(true);
     });
 
     it('lets a page of the same session through, by `Origin`, or by `Referer` without one', () => {

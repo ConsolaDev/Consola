@@ -295,11 +295,14 @@ a link's origin:
    - the browser says it came from the link's own origin or from no page
      (`Sec-Fetch-Site` `same-origin` or `none`), or sends no fetch metadata at
      all, as an older browser does;
-   - it is a visit: a `GET` or `HEAD` navigation (`Sec-Fetch-Mode: navigate`),
-     which takes the person to the page and is the page's to answer;
+   - it is a top-level visit: a `GET` or `HEAD` navigation of the window
+     itself (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`), which
+     takes the person to the page and is the page's to answer; never a frame,
+     in which another link's page could lay its own over the link's and time
+     the person's press;
    - or it was sent from a link of the same session, by its `Origin`, or by
-     its `Referer` when it has none (a frontend on one port calling its own
-     server on another).
+     its `Referer` when it has none (a frontend on one port calling, or
+     framing, its own server on another).
 
    Everything else (another session's page, another site, the web app, a
    sender hidden by `Origin: null` or no referrer) is 403, logged by the
@@ -574,10 +577,10 @@ answers; no cookie sent to the web app's page on a visit, 401 otherwise, a
 forged cookie no cookie; each person's bounds; a host under the links' name
 that names no link 404, and a socket there refused; and a session's address
 never serving a link. Who sent a request: the link's own page, no page and a
-visit (a `GET` navigation from anywhere) reach the sandbox; another session's
-page posting to the link as the person (a form, a fetch, an image read by its
-`Referer`, `Origin: null`, no referrer at all), another site and the web app
-are 403 and reach nothing; a page of the same session on another port reaches
+visit (a top-level `GET` navigation from anywhere) reach the sandbox; another
+session's page posting to the link as the person (a form, a fetch, an image
+read by its `Referer`, its frame of the link, `Origin: null`, no referrer at
+all), another site and the web app are 403 and reach nothing; a page of the same session on another port reaches
 it, by `Origin` or `Referer`; another site's script takes no grant, which stays
 good for the visit. A grant opens the link once: the same grant again is 401,
 the API not asked. An answer still streaming (a server's events), on timers of

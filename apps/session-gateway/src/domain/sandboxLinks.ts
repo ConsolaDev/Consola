@@ -223,11 +223,13 @@ function senderOf(headers: Headers): URL | null {
  * `SameSite=Lax` lets one link's page send another link's cookie: a page of one session's sandbox
  * could post, as the person, to another session's link. So a request goes on only when the browser
  * says it came from the link's own origin or from no page at all (`Sec-Fetch-Site` `same-origin`
- * or `none`, or no fetch metadata, as an older browser sends), when it is a visit (a `GET` or
- * `HEAD` navigation, which carries the person to the page and is the page's to answer), or when
- * it was sent from a link of the same session (a page on one port calling its own server on
- * another, by `Origin`, or by `Referer` without one). Everything else, a page of another session
- * included, is refused before anything reaches a sandbox.
+ * or `none`, or no fetch metadata, as an older browser sends), when it is a top-level visit (a
+ * `GET` or `HEAD` navigation of the window itself, `Sec-Fetch-Dest: document`, which carries the
+ * person to the page and is the page's to answer; never a frame, in which another link's page
+ * could lay its own over the link's and time the person's press), or when it was sent from a link
+ * of the same session (a page on one port calling, or framing, its own server on another, by
+ * `Origin`, or by `Referer` without one). Everything else, a page of another session included, is
+ * refused before anything reaches a sandbox.
  */
 export function mayReachLink(
   method: string,
@@ -237,7 +239,12 @@ export function mayReachLink(
 ): boolean {
   const site = headers.get('sec-fetch-site');
   if (site === null || site === 'same-origin' || site === 'none') return true;
-  if ((method === 'GET' || method === 'HEAD') && headers.get('sec-fetch-mode') === 'navigate') {
+  const topLevel = (headers.get('sec-fetch-dest') ?? 'document') === 'document';
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    headers.get('sec-fetch-mode') === 'navigate' &&
+    topLevel
+  ) {
     return true;
   }
   const sender = senderOf(headers);
