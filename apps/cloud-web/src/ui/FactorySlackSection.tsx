@@ -38,6 +38,7 @@ import {
   messageForSlackResult,
   messagesForCredentialsAnswer,
   messagesForCredentialsProblems,
+  NATIVE_STATUS_HINT,
   NEEDS_REINSTALL,
   SLACK_APP_UNAVAILABLE,
   SLACK_ASK_HINT,
@@ -585,6 +586,12 @@ function Installed({
             <CopyButton text={inviteCommand(app.handle)} label="Copy" />
           </div>
           <p className="factory-slack-quiet">{LINKING_HINT}</p>
+          {!app.nativeStatus && (
+            <div className="factory-slack-row">
+              <span className="factory-slack-quiet">{NATIVE_STATUS_HINT}</span>
+              {app.canManage && <CopyButton text={manifestText(app)} label="Copy the manifest" />}
+            </div>
+          )}
         </>
       )}
       {app.canManage && (

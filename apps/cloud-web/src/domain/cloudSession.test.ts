@@ -450,6 +450,9 @@ describe('an agent run', () => {
       url: slack.message.permalink,
     });
     expect(originFacts({ ...slack, via: 'dm' })).toMatchObject({ via: 'Direct message in Slack' });
+    expect(originFacts({ ...slack, via: 'reply' })).toMatchObject({
+      via: 'Reply in a Slack thread',
+    });
     // A way of asking a newer API names is still from Slack.
     const newer = { ...slack, via: 'reaction' } as unknown as SlackOrigin;
     expect(originFacts(newer)).toMatchObject({ kind: 'slack', via: 'From Slack' });

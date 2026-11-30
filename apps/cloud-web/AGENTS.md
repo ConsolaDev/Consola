@@ -697,10 +697,11 @@ the factory's orchestrator; the automations it starts are its children.
 - **A request from Slack** (CON-144) says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
-  `slack_dm`) and `startedBy` is the linked person. The run's domain reads an
-  item's kind as any word (`itemKindOf`), so `slackSourceOf` finds Slack by
-  either sign: the row's tag is Slack's mark and "Slack", the info panel's
-  row "Mentioned in Slack" or "Direct message in Slack" with Open in Slack,
+  `slack_dm`, `slack_reply`) and `startedBy` is the linked person. The run's
+  domain reads an item's kind as any word (`itemKindOf`), so `slackSourceOf`
+  finds Slack by either sign: the row's tag is Slack's mark and "Slack", the
+  info panel's row "Mentioned in Slack", "Direct message in Slack" or "Reply in
+  a Slack thread" with Open in Slack,
   and the header's link opens the message. Its Conversation tab opens with the
   same line (`conversationSlackSource`: the session's origin once read, else
   the run's record), which names the repository it works in once the session
@@ -710,7 +711,8 @@ the factory's orchestrator; the automations it starts are its children.
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
   `item`) or by a request from Slack (`kind: 'slack'`: its factory, its
-  orchestrator, `via` (`mention` or `dm`) and its message, with no `item`).
+  orchestrator, `via` (`mention`, `dm` or `reply`) and its message, with no
+  `item`).
   Every reader goes through `originFacts`, which branches on `kind`;
   `AgentRunFacts` says an automation's run as before and a Slack request as
   "Mentioned in Slack to <factory>" with Open in Slack. Only `agent` is read
@@ -1429,7 +1431,11 @@ plainly (`not-configured`).
   (`goToSlack`, only on Slack's address). Once installed: `/invite @handle`
   with Copy, and Disconnect, which asks first, in place, and links the app's
   page in Slack, where it is deleted. An app Slack no longer accepts
-  (`needs_reinstall`) says so, with Add to Slack again. Only owners and admins
+  (`needs_reinstall`) says so, with Add to Slack again. An app Slack did not
+  grant `assistant:write` (`nativeStatus` false: made from an older manifest)
+  says once that it shows it works with reactions alone, and how to update its
+  manifest in Slack and add it again (`NATIVE_STATUS_HINT`), with Copy the
+  manifest for owners and admins. Only owners and admins
   (`canManage`) see the controls; a member sees the state and who to ask.
 - **How "Add to Slack" ended** comes back as `?slack=<result>` before the
   factory's settings (or Connections, with no factory), from the API's

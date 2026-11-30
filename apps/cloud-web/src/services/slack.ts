@@ -53,6 +53,7 @@ export function isSlackApp(value: unknown): value is SlackApp {
     isTextOrNull(value.appSettingsUrl) &&
     (team === null || (isObject(team) && isText(team.id) && isText(team.name))) &&
     isTextOrNull(value.installedAt) &&
+    typeof value.nativeStatus === 'boolean' &&
     isObject(setup) &&
     isObject(setup.manifest) &&
     isText(setup.createAppUrl) &&

@@ -29,6 +29,7 @@ const app: SlackApp = {
   appSettingsUrl: null,
   team: null,
   installedAt: null,
+  nativeStatus: false,
   setup: {
     manifest: {
       display_information: { name: 'Code review' },
@@ -39,6 +40,7 @@ const app: SlackApp = {
           messages_tab_read_only_enabled: false,
         },
         bot_user: { display_name: 'code-review', always_online: false },
+        agent_view: { agent_description: "The Code review factory's bot in Consola." },
       },
       oauth_config: {
         redirect_urls: ['https://cloud.sprocket.example/api/slack/oauth/callback'],
