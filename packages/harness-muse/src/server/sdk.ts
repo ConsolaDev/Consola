@@ -1,22 +1,18 @@
 // @effect-diagnostics globalTimers:off
 // The SDK owns process shutdown; native deadlines cover initialize before an Effect resource exists.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.realPath is Node's JS realpath; museCanonicalPath needs the native one.
-import * as NodeFSP from "node:fs/promises";
+import * as NodeFSP from 'node:fs/promises';
 
-import {
-  spawnMspConnection,
-  type Connection,
-  type ProcessExit,
-  type SpawnedMspConnection,
-} from "@muse-code/sdk";
-import type { RuntimeMode } from "@consola/conversation";
-import { envTrampoline, supportsEnvChdir } from "@consola/harness-core/server/envTrampoline";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import { spawnMspConnection } from '@muse-code/sdk';
+import type { Connection, ProcessExit, SpawnedMspConnection } from '@muse-code/sdk';
+import type { RuntimeMode } from '@consola/conversation';
+import { envTrampoline, supportsEnvChdir } from '@consola/harness-core/server/envTrampoline';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-export class MuseSdkError extends Schema.TaggedError<MuseSdkError>()("MuseSdkError", {
+export class MuseSdkError extends Schema.TaggedError<MuseSdkError>()('MuseSdkError', {
   operation: Schema.String,
   cause: Schema.Defect(),
 }) {
@@ -28,29 +24,29 @@ export class MuseSdkError extends Schema.TaggedError<MuseSdkError>()("MuseSdkErr
 export interface MuseSdkHost {
   readonly connection: Pick<
     Connection,
-    | "command"
-    | "request"
-    | "mintCommandId"
-    | "onNotification"
-    | "onServerRequest"
-    | "onProtocolError"
-    | "closed"
+    | 'command'
+    | 'request'
+    | 'mintCommandId'
+    | 'onNotification'
+    | 'onServerRequest'
+    | 'onProtocolError'
+    | 'closed'
   >;
-  readonly initializeResult: Pick<SpawnedMspConnection["initializeResult"], "grantedCapabilities"> &
-    Partial<Pick<SpawnedMspConnection["initializeResult"], "museHome">>;
+  readonly initializeResult: Pick<SpawnedMspConnection['initializeResult'], 'grantedCapabilities'> &
+    Partial<Pick<SpawnedMspConnection['initializeResult'], 'museHome'>>;
   readonly exited: Promise<ProcessExit>;
-  readonly stderrTail?: () => ReadonlyArray<string>;
+  readonly stderrTail?: () => readonly string[];
   readonly close: () => Promise<void>;
 }
 
 export interface MuseLaunch {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
 }
 
 export interface MuseSdkHostOptions {
   readonly binaryPath: string;
-  readonly launchArgs?: ReadonlyArray<string>;
+  readonly launchArgs?: readonly string[];
   readonly launch?: MuseLaunch;
   readonly cwd?: string;
   readonly environment?: NodeJS.ProcessEnv;
@@ -69,35 +65,35 @@ export function makeMuseEnvironment(
   return {
     ...Object.fromEntries(
       Object.keys(environment)
-        .filter((key) => key.toUpperCase() !== "META_API_KEY")
+        .filter((key) => key.toUpperCase() !== 'META_API_KEY')
         .map((key) => [key, environment[key]]),
     ),
-    MUSE_NO_AUTO_UPDATE: "1",
+    MUSE_NO_AUTO_UPDATE: '1',
   };
 }
 
 export function museVerbatimPath(path: string): string {
-  if (path.startsWith("\\\\?\\")) return path;
-  return path.startsWith("\\\\") ? `\\\\?\\UNC\\${path.slice(2)}` : `\\\\?\\${path}`;
+  if (path.startsWith('\\\\?\\')) return path;
+  return path.startsWith(String.raw`\\`) ? `\\\\?\\UNC\\${path.slice(2)}` : `\\\\?\\${path}`;
 }
 
 // Native realpath corrects filesystem case as well as resolving symlinks.
-export const museCanonicalPath = Effect.fn("museCanonicalPath")(function* (path: string) {
+export const museCanonicalPath = Effect.fn('museCanonicalPath')(function* (path: string) {
   return yield* Effect.tryPromise({
     try: () => NodeFSP.realpath(path),
-    catch: (cause) => new MuseSdkError({ operation: "realpath", cause }),
+    catch: (cause) => new MuseSdkError({ operation: 'realpath', cause }),
   }).pipe(Effect.orElseSucceed(() => path));
 });
 
 // Windows turn roots need verbatim form; launch cmd.exe with the plain canonical path.
-export const museWorkspaceRoot = Effect.fn("museWorkspaceRoot")(function* (path: string) {
-  if ((yield* HostProcess.Platform) !== "win32") return yield* museCanonicalPath(path);
+export const museWorkspaceRoot = Effect.fn('museWorkspaceRoot')(function* (path: string) {
+  if ((yield* HostProcess.Platform) !== 'win32') return yield* museCanonicalPath(path);
   const canonical = yield* Effect.tryPromise({
     try: () => NodeFSP.realpath(path),
-    catch: (cause) => new MuseSdkError({ operation: "realpath", cause }),
+    catch: (cause) => new MuseSdkError({ operation: 'realpath', cause }),
   }).pipe(
     // A verbatim path takes `/` literally, so an unresolved root needs Windows separators.
-    Effect.orElseSucceed(() => path.replaceAll("/", "\\")),
+    Effect.orElseSucceed(() => path.replaceAll('/', '\\')),
   );
   return museVerbatimPath(canonical);
 });
@@ -110,57 +106,57 @@ function windowsEnvironmentValue(environment: NodeJS.ProcessEnv, name: string) {
 }
 
 /** Resolve Windows launchers with PATHEXT and run .cmd/.bat under cmd.exe; SDK spawn has no shell. */
-export const museLaunch = Effect.fn("museLaunch")(function* (
+export const museLaunch = Effect.fn('museLaunch')(function* (
   binaryPath: string,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<MuseLaunch> {
-  if ((yield* HostProcess.Platform) !== "win32") return { command: binaryPath, args: [] };
+  if ((yield* HostProcess.Platform) !== 'win32') return { command: binaryPath, args: [] };
   const env = environment ?? (yield* HostProcess.Environment);
   const resolveExecutable = yield* SpawnExecutableResolution;
   const resolved =
-    (yield* Effect.promise(async () => resolveExecutable(binaryPath, "win32", env))) ?? binaryPath;
+    (yield* Effect.promise(async () => resolveExecutable(binaryPath, 'win32', env))) ?? binaryPath;
   if (!/\.(?:cmd|bat)$/i.test(resolved)) return { command: resolved, args: [] };
-  const systemRoot = windowsEnvironmentValue(env, "SystemRoot");
+  const systemRoot = windowsEnvironmentValue(env, 'SystemRoot');
   return {
     command:
-      windowsEnvironmentValue(env, "ComSpec") ??
-      (systemRoot ? `${systemRoot}\\System32\\cmd.exe` : "cmd.exe"),
+      windowsEnvironmentValue(env, 'ComSpec') ??
+      (systemRoot ? `${systemRoot}\\System32\\cmd.exe` : 'cmd.exe'),
     // /d prevents AutoRun stdout; bare @ preserves quoted paths that cmd /c would unquote.
     args: [
-      "/d",
-      "/c",
-      ...(/\s/.test(resolved) ? ["@", resolved] : [resolved.replace(/[()&<>@^|]/g, "^$&")]),
+      '/d',
+      '/c',
+      ...(/\s/.test(resolved) ? ['@', resolved] : [resolved.replaceAll(/[()&<>@^|]/g, '^$&')]),
     ],
   };
 });
 
 export function museApprovalMode(runtimeMode: RuntimeMode) {
-  return runtimeMode === "full-access" ? "allowAll" : "promptUnmatched";
+  return runtimeMode === 'full-access' ? 'allowAll' : 'promptUnmatched';
 }
 
 // Select explicitly; Muse defaults may let an AI reviewer decide approvals.
 export function musePermissionProfile(runtimeMode: RuntimeMode) {
-  return runtimeMode === "full-access" ? ":unrestricted" : ":ask-me";
+  return runtimeMode === 'full-access' ? ':unrestricted' : ':ask-me';
 }
 
 export function museServeArgs(
-  options: Pick<MuseSdkHostOptions, "readOnly" | "sessionLogging" | "runtimeMode">,
+  options: Pick<MuseSdkHostOptions, 'readOnly' | 'sessionLogging' | 'runtimeMode'>,
 ) {
-  const args = ["serve"];
+  const args = ['serve'];
   if (options.readOnly) {
-    args.push("--disable-shell", "--disable-write");
-    if (options.sessionLogging !== true) args.push("--no-session-log");
+    args.push('--disable-shell', '--disable-write');
+    if (options.sessionLogging !== true) args.push('--no-session-log');
   } else {
-    args.push("--trust-workspace");
-    if (options.runtimeMode === "full-access") args.push("--disable-sandbox");
+    args.push('--trust-workspace');
+    if (options.runtimeMode === 'full-access') args.push('--disable-sandbox');
   }
   return args;
 }
 
 export function museInitializeParams(readOnly = false) {
   return {
-    clientInfo: { name: "consola", title: "Consola", version: "1" },
-    capabilities: { requestedCapabilities: readOnly ? [] : ["sessionMcp"] },
+    clientInfo: { name: 'consola', title: 'Consola', version: '1' },
+    capabilities: { requestedCapabilities: readOnly ? [] : ['sessionMcp'] },
   };
 }
 
@@ -181,21 +177,22 @@ export async function createMuseSdkHost(
   });
   let closePromise: Promise<void> | undefined;
   const close = () => {
-    options.signal?.removeEventListener("abort", onAbort);
+    options.signal?.removeEventListener('abort', onAbort);
+    // biome-ignore lint/suspicious/noAssignInExpressions: closes once, however often it is asked
     return (closePromise ??= handshake.close().then(() => undefined));
   };
   let rejectStartup: (reason: unknown) => void = () => {};
   const onAbort = () => {
-    rejectStartup(options.signal?.reason ?? new Error("Muse SDK startup aborted."));
+    rejectStartup(options.signal?.reason ?? new Error('Muse SDK startup aborted.'));
     void close().catch(() => {});
   };
   const interrupted = new Promise<never>((_resolve, reject) => {
     rejectStartup = reject;
   });
-  options.signal?.addEventListener("abort", onAbort, { once: true });
+  options.signal?.addEventListener('abort', onAbort, { once: true });
   if (options.signal?.aborted) onAbort();
   const timer = setTimeout(
-    () => rejectStartup(new Error("Muse SDK initialization timed out.")),
+    () => rejectStartup(new Error('Muse SDK initialization timed out.')),
     options.startupTimeoutMs ?? 20_000,
   );
   timer.unref();
@@ -205,7 +202,7 @@ export async function createMuseSdkHost(
       interrupted,
     ]);
     if (host.initializeResult.schema?.version !== 1) {
-      throw new Error("Muse SDK returned an unsupported protocol envelope version.");
+      throw new Error('Muse SDK returned an unsupported protocol envelope version.');
     }
     // Fingerprint warnings permit additive schema changes; successful initialization proves readiness.
     return {
@@ -224,15 +221,15 @@ export async function createMuseSdkHost(
 }
 
 /** Cancellation waits for native shutdown before callers release startup resources. */
-export const createMuseSdkHostEffect = Effect.fn("createMuseSdkHostEffect")(function* (
-  options: Omit<MuseSdkHostOptions, "signal">,
+export const createMuseSdkHostEffect = Effect.fn('createMuseSdkHostEffect')(function* (
+  options: Omit<MuseSdkHostOptions, 'signal'>,
   createHost: typeof createMuseSdkHost = createMuseSdkHost,
 ) {
   const native = options.launch ?? (yield* museLaunch(options.binaryPath, options.environment));
   // The Muse SDK hands libuv the cwd and the PATH search, which freeze the server while a
   // mount under either hangs; `env` does both in the child.
   const throughEnv =
-    (yield* HostProcess.Platform) === "linux" && (yield* Effect.promise(supportsEnvChdir))
+    (yield* HostProcess.Platform) === 'linux' && (yield* Effect.promise(supportsEnvChdir))
       ? envTrampoline(native.command, native.args, options.cwd)
       : undefined;
   const { cwd: _enteredByEnv, ...withoutCwd } = options;
@@ -246,7 +243,7 @@ export const createMuseSdkHostEffect = Effect.fn("createMuseSdkHostEffect")(func
       startup = createHost({ ...hostOptions, signal });
       return startup;
     },
-    catch: (cause) => new MuseSdkError({ operation: "start", cause }),
+    catch: (cause) => new MuseSdkError({ operation: 'start', cause }),
   }).pipe(
     Effect.onInterrupt(() =>
       Effect.promise(async () => {

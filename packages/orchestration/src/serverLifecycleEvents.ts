@@ -1,20 +1,20 @@
-import type { ServerLifecycleStreamEvent } from "@t3tools/contracts";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
+import type { ServerLifecycleStreamEvent } from '@t3tools/contracts';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Stream from 'effect/Stream';
 
 type LifecycleEventInput =
-  | Omit<Extract<ServerLifecycleStreamEvent, { type: "welcome" }>, "sequence">
-  | Omit<Extract<ServerLifecycleStreamEvent, { type: "ready" }>, "sequence">
-  | Omit<Extract<ServerLifecycleStreamEvent, { type: "legacyThreadMigration" }>, "sequence">;
+  | Omit<Extract<ServerLifecycleStreamEvent, { type: 'welcome' }>, 'sequence'>
+  | Omit<Extract<ServerLifecycleStreamEvent, { type: 'ready' }>, 'sequence'>
+  | Omit<Extract<ServerLifecycleStreamEvent, { type: 'legacyThreadMigration' }>, 'sequence'>;
 
 interface SnapshotState {
   readonly sequence: number;
-  readonly events: ReadonlyArray<ServerLifecycleStreamEvent>;
+  readonly events: readonly ServerLifecycleStreamEvent[];
 }
 
 export class ServerLifecycleEvents extends Context.Service<
@@ -26,7 +26,7 @@ export class ServerLifecycleEvents extends Context.Service<
     /** Completes once the first ready event is published. */
     readonly awaitReady: Effect.Effect<void>;
   }
->()("@consola/orchestration/serverLifecycleEvents") {}
+>()('@consola/orchestration/serverLifecycleEvents') {}
 
 const make = Effect.gen(function* () {
   const pubsub = yield* PubSub.unbounded<ServerLifecycleStreamEvent>();
@@ -52,7 +52,7 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.tap((event) => PubSub.publish(pubsub, event)),
         Effect.tap((event) =>
-          event.type === "ready" ? Deferred.succeed(ready, undefined) : Effect.void,
+          event.type === 'ready' ? Deferred.succeed(ready, undefined) : Effect.void,
         ),
       ),
     snapshot: Ref.get(state),
@@ -60,7 +60,7 @@ const make = Effect.gen(function* () {
     get stream() {
       return Stream.fromPubSub(pubsub);
     },
-  } satisfies ServerLifecycleEvents["Service"];
+  } satisfies ServerLifecycleEvents['Service'];
 });
 
 export const layer = Layer.effect(ServerLifecycleEvents, make);

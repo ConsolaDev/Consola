@@ -1,8 +1,8 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@consola/conversation";
-import * as Schema from "effect/Schema";
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
 export class ProviderDriverError extends Schema.TaggedError<ProviderDriverError>()(
-  "ProviderDriverError",
+  'ProviderDriverError',
   {
     driver: ProviderDriverKind,
     instanceId: ProviderInstanceId,
@@ -16,9 +16,9 @@ export class ProviderDriverError extends Schema.TaggedError<ProviderDriverError>
 }
 
 export class ProviderCredentialError extends Schema.TaggedError<ProviderCredentialError>()(
-  "ProviderCredentialError",
+  'ProviderCredentialError',
   {
-    operation: Schema.Literals(["get", "set", "remove"]),
+    operation: Schema.Literals(['get', 'set', 'remove']),
     cause: Schema.Defect(),
   },
 ) {

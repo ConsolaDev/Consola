@@ -1,26 +1,27 @@
-import { isProviderDriverKind } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { antigravityClient } from "@consola/harness-antigravity/client";
-import { codexClient } from "@consola/harness-codex/client";
-import { acpRegistryClient } from "@consola/harness-acp-registry/client";
-import { claudeClient } from "@consola/harness-claude/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@consola/harness-core/client";
-import { modelShortName } from "@consola/harness-core/modelShortName";
-import { cursorClient } from "@consola/harness-cursor/client";
-import { fxClient } from "@consola/harness-fx/client";
-import { grokClient } from "@consola/harness-grok/client";
-import { kiroClient } from "@consola/harness-kiro/client";
-import { openCodeClient } from "@consola/harness-opencode/client";
-import { museClient } from "@consola/harness-muse/client";
-import { piClient } from "@consola/harness-pi/client";
+import { isProviderDriverKind } from '@consola/harness-core';
+import type { ProviderDriverKind } from '@consola/conversation';
+import { antigravityClient } from '@consola/harness-antigravity/client';
+import { codexClient } from '@consola/harness-codex/client';
+import { acpRegistryClient } from '@consola/harness-acp-registry/client';
+import { claudeClient } from '@consola/harness-claude/client';
+import { makeProviderClientRegistry } from '@consola/harness-core/client';
+import type { ProviderIcon } from '@consola/harness-core/client';
+import { modelShortName } from '@consola/harness-core/modelShortName';
+import { cursorClient } from '@consola/harness-cursor/client';
+import { fxClient } from '@consola/harness-fx/client';
+import { grokClient } from '@consola/harness-grok/client';
+import { kiroClient } from '@consola/harness-kiro/client';
+import { openCodeClient } from '@consola/harness-opencode/client';
+import { museClient } from '@consola/harness-muse/client';
+import { piClient } from '@consola/harness-pi/client';
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
-  viewBox: "0 0 1024 730",
-  fill: { light: "#03080A", dark: "#FCFCFE" },
+  viewBox: '0 0 1024 730',
+  fill: { light: '#03080A', dark: '#FCFCFE' },
   paths: [
     {
-      d: "M795.893 0C915.776 0 1012.95 97.9963 1012.95 218.88C1012.95 339.764 915.776 437.76 795.893 437.76L1011.2 654.869C1038.55 682.447 1019.18 729.6 980.504 729.6H361.77C161.97 729.6 0 566.273 0 364.8C0 163.327 161.97 0 361.77 0L795.893 0ZM361.77 145.92C241.89 145.92 144.708 243.916 144.708 364.8C144.708 485.684 241.89 583.68 361.77 583.68C481.649 583.68 578.831 485.684 578.831 364.8C578.831 243.916 481.649 145.92 361.77 145.92Z",
+      d: 'M795.893 0C915.776 0 1012.95 97.9963 1012.95 218.88C1012.95 339.764 915.776 437.76 795.893 437.76L1011.2 654.869C1038.55 682.447 1019.18 729.6 980.504 729.6H361.77C161.97 729.6 0 566.273 0 364.8C0 163.327 161.97 0 361.77 0L795.893 0ZM361.77 145.92C241.89 145.92 144.708 243.916 144.708 364.8C144.708 485.684 241.89 583.68 361.77 583.68C481.649 583.68 578.831 485.684 578.831 364.8C578.831 243.916 481.649 145.92 361.77 145.92Z',
     },
   ],
 };

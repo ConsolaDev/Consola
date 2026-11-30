@@ -1,16 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off - one synchronous probe at module load, outside any Effect runtime.
 // A copy of shared's testing/symlinks.ts: forked tests take it from here
 // (`@consola/harness-testing/symlinks`), never from shared.
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
+import * as NodeFS from 'node:fs';
+import * as NodeOS from 'node:os';
+import * as NodePath from 'node:path';
 
 /** Skip symlink fixtures when unsupported; Windows requires Developer Mode or elevation. */
 export const symlinksSupported: boolean = (() => {
   let directory: string | undefined;
   try {
-    directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "consola-symlink-probe-"));
-    NodeFS.symlinkSync(NodePath.join(directory, "target"), NodePath.join(directory, "link"));
+    directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), 'consola-symlink-probe-'));
+    NodeFS.symlinkSync(NodePath.join(directory, 'target'), NodePath.join(directory, 'link'));
     return true;
   } catch {
     return false;

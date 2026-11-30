@@ -1,11 +1,11 @@
-import * as Effect from "effect/Effect";
-import * as Duration from "effect/Duration";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import { CustomModelSetting } from "./model.ts";
-import { ProviderInstanceConfig } from "./providerInstance.ts";
-import { ProviderInstanceId, TrimmedNonEmptyString, TrimmedString } from "@consola/conversation";
+import * as Effect from 'effect/Effect';
+import * as Duration from 'effect/Duration';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { CustomModelSetting } from './model.ts';
+import { ProviderInstanceConfig } from './providerInstance.ts';
+import { ProviderInstanceId, TrimmedNonEmptyString, TrimmedString } from '@consola/conversation';
 
 export const ModelFavorite = Schema.Struct({
   provider: ProviderInstanceId,
@@ -32,7 +32,7 @@ export const makeBinaryPathSetting = (fallback: string) =>
     Schema.withDecodingDefault(Effect.succeed(fallback)),
   );
 
-export type ProviderSettingsFormControl = "text" | "password" | "textarea" | "switch" | "select";
+export type ProviderSettingsFormControl = 'text' | 'password' | 'textarea' | 'switch' | 'select';
 
 export interface ProviderSettingsFormOption {
   readonly value: string;
@@ -43,18 +43,16 @@ export interface ProviderSettingsFormAnnotation {
   readonly control?: ProviderSettingsFormControl | undefined;
   readonly placeholder?: string | undefined;
   readonly hidden?: boolean | undefined;
-  readonly clearWhenEmpty?: "omit" | "persist" | undefined;
+  readonly clearWhenEmpty?: 'omit' | 'persist' | undefined;
 
-  readonly options?: ReadonlyArray<ProviderSettingsFormOption> | undefined;
+  readonly options?: readonly ProviderSettingsFormOption[] | undefined;
   /** Shows the field only while the named select field holds one of these values. */
-  readonly visibleWhen?:
-    | { readonly field: string; readonly values: ReadonlyArray<string> }
-    | undefined;
+  readonly visibleWhen?: { readonly field: string; readonly values: readonly string[] } | undefined;
 }
 
 export function secretSettingsFields(schema: {
   readonly fields: Readonly<Record<string, Schema.Top>>;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   return Object.entries(schema.fields).flatMap(([field, fieldSchema]) => {
     return isSecretSetting(fieldSchema) ? [field] : [];
   });
@@ -64,7 +62,7 @@ export interface ProviderSettingsFormSchemaAnnotation {
   readonly order?: readonly string[] | undefined;
 }
 
-declare module "effect/Schema" {
+declare module 'effect/Schema' {
   namespace Annotations {
     interface Annotations {
       /** Store this credential separately and expose only whether it is configured to clients. */
@@ -77,7 +75,7 @@ declare module "effect/Schema" {
   }
 }
 
-export function secretSetting<S extends Schema.Top>(schema: S): S["Rebuild"] {
+export function secretSetting<S extends Schema.Top>(schema: S): S['Rebuild'] {
   return schema.annotateKey({ settingsSecret: true });
 }
 
@@ -86,14 +84,13 @@ export function isSecretSetting(schema: Schema.Top): boolean {
   const annotations = Schema.resolveAnnotationsKey(schema) ?? Schema.resolveAnnotations(schema);
   return (
     annotations?.settingsSecret === true ||
-    annotations?.providerSettingsForm?.control === "password"
+    annotations?.providerSettingsForm?.control === 'password'
   );
 }
 
-export type ProviderSettingsOrder<Fields extends Schema.Struct.Fields> = readonly Extract<
-  keyof Fields,
-  string
->[];
+export type ProviderSettingsOrder<Fields extends Schema.Struct.Fields> = ReadonlyArray<
+  Extract<keyof Fields, string>
+>;
 
 export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
@@ -111,48 +108,48 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
 
 export const CodexSettings = makeProviderSettingsSchema(
   {
-    setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
+    setupMode: Schema.optionalKey(Schema.Literals(['managed', 'existing'])).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("codex").pipe(
+    binaryPath: makeBinaryPathSetting('codex').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Codex binary used by this instance.",
-        providerSettingsForm: { placeholder: "codex", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the Codex binary used by this instance.',
+        providerSettingsForm: { placeholder: 'codex', clearWhenEmpty: 'omit' },
       }),
     ),
     homePath: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "CODEX_HOME path",
-        description: "Custom Codex home and config directory.",
+        title: 'CODEX_HOME path',
+        description: 'Custom Codex home and config directory.',
         providerSettingsForm: {
-          placeholder: "~/.codex",
-          clearWhenEmpty: "omit",
+          placeholder: '~/.codex',
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
     shadowHomePath: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Shadow home path",
+        title: 'Shadow home path',
         description:
-          "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
+          'Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.',
         providerSettingsForm: {
-          placeholder: "~/.codex-t3/personal",
-          clearWhenEmpty: "omit",
+          placeholder: '~/.codex-t3/personal',
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
     launchArgs: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Launch arguments",
-        description: "Additional CLI arguments passed to codex app-server on session start.",
+        title: 'Launch arguments',
+        description: 'Additional CLI arguments passed to codex app-server on session start.',
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -161,7 +158,7 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ['binaryPath', 'homePath', 'shadowHomePath', 'launchArgs'],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -169,13 +166,13 @@ export type CodexSettings = typeof CodexSettings.Type;
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
 
 /** One of Claude Code's own setting sources: the user's settings, the folder's, the folder's local ones. */
-export const ClaudeSettingSource = Schema.Literals(["user", "project", "local"]);
+export const ClaudeSettingSource = Schema.Literals(['user', 'project', 'local']);
 export type ClaudeSettingSource = typeof ClaudeSettingSource.Type;
 
 export const IDLE_COMPACTION_MODES = [
-  { value: "onReturn", label: "When you return" },
-  { value: "beforeCacheExpires", label: "Before the cache expires (beta)" },
-  { value: "off", label: "Never" },
+  { value: 'onReturn', label: 'When you return' },
+  { value: 'beforeCacheExpires', label: 'Before the cache expires (beta)' },
+  { value: 'off', label: 'Never' },
 ] as const;
 
 export const IdleCompactionMode = Schema.Literals(IDLE_COMPACTION_MODES.map((mode) => mode.value));
@@ -186,7 +183,7 @@ export type IdleCompactionMode = typeof IdleCompactionMode.Type;
 export const LegacyCompactIdleThreads = Schema.Union([Schema.Boolean, IdleCompactionMode]);
 
 const INSTANCE_IDLE_COMPACTION_MODES = [
-  { value: "default", label: "Use default" },
+  { value: 'default', label: 'Use default' },
   ...IDLE_COMPACTION_MODES,
 ] as const;
 const InstanceIdleCompaction = Schema.Literals(
@@ -199,20 +196,20 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("claude").pipe(
+    binaryPath: makeBinaryPathSetting('claude').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Claude binary used by this instance.",
-        providerSettingsForm: { placeholder: "claude", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the Claude binary used by this instance.',
+        providerSettingsForm: { placeholder: 'claude', clearWhenEmpty: 'omit' },
       }),
     ),
     homePath: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "CLAUDE_CONFIG_DIR path",
+        title: 'CLAUDE_CONFIG_DIR path',
         description:
-          "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",
-        providerSettingsForm: { placeholder: "~/.claude", clearWhenEmpty: "omit" },
+          'Custom Claude home and config directory. Keeps .claude.json and .claude separate.',
+        providerSettingsForm: { placeholder: '~/.claude', clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -220,40 +217,40 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     launchArgs: Schema.String.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Launch arguments",
-        description: "Additional CLI arguments passed on session start.",
+        title: 'Launch arguments',
+        description: 'Additional CLI arguments passed on session start.',
         providerSettingsForm: {
-          placeholder: "e.g. --chrome",
-          clearWhenEmpty: "omit",
+          placeholder: 'e.g. --chrome',
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
     autoCompactWindow: TrimmedString.check(
       Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
     ).pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Auto-compact after",
+        title: 'Auto-compact after',
         description:
           "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
         providerSettingsForm: {
-          placeholder: "e.g. 300000",
-          clearWhenEmpty: "omit",
+          placeholder: 'e.g. 300000',
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
     idleCompaction: InstanceIdleCompaction.pipe(
-      Schema.withDecodingDefault(Effect.succeed("default" as const)),
+      Schema.withDecodingDefault(Effect.succeed('default' as const)),
       Schema.annotateKey({
-        title: "Compact idle threads",
+        title: 'Compact idle threads',
         description:
-          "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
+          'When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.',
         providerSettingsForm: {
-          control: "select",
+          control: 'select',
           options: INSTANCE_IDLE_COMPACTION_MODES,
-          clearWhenEmpty: "omit",
+          clearWhenEmpty: 'omit',
         },
       }),
     ),
@@ -269,12 +266,12 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: ['binaryPath', 'homePath', 'autoCompactWindow', 'idleCompaction', 'launchArgs'],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
 
-export const BranchNamingMode = Schema.Literals(["static", "semantic", "custom"]);
+export const BranchNamingMode = Schema.Literals(['static', 'semantic', 'custom']);
 export type BranchNamingMode = typeof BranchNamingMode.Type;
 
 export interface BranchNamingOptions {
@@ -287,18 +284,18 @@ export const DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL = Duration.seconds(30);
 export const DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL = Duration.minutes(5);
 
 export const BackgroundActivityProfile = Schema.Literals([
-  "balanced",
-  "performance",
-  "battery-saver",
+  'balanced',
+  'performance',
+  'battery-saver',
 ]);
 export type BackgroundActivityProfile = typeof BackgroundActivityProfile.Type;
-export const DEFAULT_BACKGROUND_ACTIVITY_PROFILE: BackgroundActivityProfile = "balanced";
+export const DEFAULT_BACKGROUND_ACTIVITY_PROFILE: BackgroundActivityProfile = 'balanced';
 
 export const BackgroundActivityProfileSelection = Schema.Literals([
-  "balanced",
-  "performance",
-  "battery-saver",
-  "custom",
+  'balanced',
+  'performance',
+  'battery-saver',
+  'custom',
 ]);
 export type BackgroundActivityProfileSelection = typeof BackgroundActivityProfileSelection.Type;
 
@@ -325,7 +322,7 @@ export const BackgroundActivitySettings = Schema.Struct({
 export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 
 /** `on-request`: agents report only when the user asks. `auto`: they also report on their own. */
-export const AgentFeedbackMode = Schema.Literals(["off", "on-request", "auto"]);
+export const AgentFeedbackMode = Schema.Literals(['off', 'on-request', 'auto']);
 export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
 
 /**
@@ -368,22 +365,25 @@ export const ProviderHostSettings = Schema.Struct({
 });
 export type ProviderHostSettings = typeof ProviderHostSettings.Type;
 
-type IdleCompactionSettings = Pick<ProviderHostSettings, "compactIdleThreads" | "idleCompaction">;
+type IdleCompactionSettings = Pick<ProviderHostSettings, 'compactIdleThreads' | 'idleCompaction'>;
 
 /** The environment-wide idle compaction mode, from whichever field the settings carry. */
 export const globalIdleCompaction = (settings: IdleCompactionSettings): IdleCompactionMode =>
   settings.idleCompaction ??
-  (typeof settings.compactIdleThreads === "string"
+  (typeof settings.compactIdleThreads === 'string'
     ? settings.compactIdleThreads
     : settings.compactIdleThreads
-      ? "beforeCacheExpires"
-      : "onReturn");
+      ? 'beforeCacheExpires'
+      : 'onReturn');
 
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 
 /** An instance's idle compaction mode: its own setting, else the environment's. */
 export const resolveIdleCompaction = (
-  settings: Pick<ProviderHostSettings, "providerInstances" | "compactIdleThreads" | "idleCompaction">,
+  settings: Pick<
+    ProviderHostSettings,
+    'providerInstances' | 'compactIdleThreads' | 'idleCompaction'
+  >,
   instanceId: ProviderInstanceId,
 ): IdleCompactionMode => {
   const instance = Object.hasOwn(settings.providerInstances, instanceId)
@@ -391,9 +391,9 @@ export const resolveIdleCompaction = (
     : undefined;
   const override = decodeClaudeSettings(instance?.config ?? {}).pipe(
     Option.map((config) => config.idleCompaction),
-    Option.getOrElse(() => "default" as const),
+    Option.getOrElse(() => 'default' as const),
   );
-  return override === "default" ? globalIdleCompaction(settings) : override;
+  return override === 'default' ? globalIdleCompaction(settings) : override;
 };
 
 export const DEFAULT_PROVIDER_HOST_SETTINGS: ProviderHostSettings = Schema.decodeSync(
@@ -401,30 +401,30 @@ export const DEFAULT_PROVIDER_HOST_SETTINGS: ProviderHostSettings = Schema.decod
 )({});
 
 export const ServerSettingsOperation = Schema.Literals([
-  "normalize",
-  "check-exists",
-  "create-provider-instance",
-  "read-file",
-  "read-provider-history",
-  "read-project-settings",
-  "read-secret",
-  "remove-secret",
-  "remove-stale-secret",
-  "write-secret",
-  "write-secret-provider",
-  "write-file",
-  "prepare-directory",
-  "write-managed-setting",
-  "use-disallowed-provider",
+  'normalize',
+  'check-exists',
+  'create-provider-instance',
+  'read-file',
+  'read-provider-history',
+  'read-project-settings',
+  'read-secret',
+  'remove-secret',
+  'remove-stale-secret',
+  'write-secret',
+  'write-secret-provider',
+  'write-file',
+  'prepare-directory',
+  'write-managed-setting',
+  'use-disallowed-provider',
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
 /** Why a provider the administrator's policy leaves out cannot be used. */
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
-  `${organization === undefined ? "Your organization" : `${organization}'s`} policy does not allow the ${label} provider.`;
+  `${organization === undefined ? 'Your organization' : `${organization}'s`} policy does not allow the ${label} provider.`;
 
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
-  "ServerSettingsError",
+  'ServerSettingsError',
   {
     settingsPath: Schema.String,
     operation: ServerSettingsOperation,
@@ -439,20 +439,20 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
-    if (this.operation === "write-managed-setting") {
-      return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
+    if (this.operation === 'write-managed-setting') {
+      return `${this.managedSetting ?? 'This setting'} is managed by ${this.managedBy ?? 'your organization'} and cannot be changed.`;
     }
-    if (this.operation === "use-disallowed-provider") {
+    if (this.operation === 'use-disallowed-provider') {
       return disallowedProviderMessage(
         this.managedBy,
-        this.providerLabel ?? this.providerInstanceId ?? "this",
+        this.providerLabel ?? this.providerInstanceId ?? 'this',
       );
     }
     const provider =
-      this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
+      this.providerInstanceId === undefined ? '' : ` for provider ${this.providerInstanceId}`;
     const variable =
       this.environmentVariable === undefined
-        ? ""
+        ? ''
         : ` and environment variable ${this.environmentVariable}`;
     return `Server settings ${this.operation} failed${provider}${variable} at ${this.settingsPath}.`;
   }

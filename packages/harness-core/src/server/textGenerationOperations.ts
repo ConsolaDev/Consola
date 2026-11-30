@@ -1,22 +1,22 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { type ChatAttachment, type ModelSelection } from "@consola/conversation";
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import type { ChatAttachment, ModelSelection } from '@consola/conversation';
+import type { ProviderTextGeneration } from './textGeneration.ts';
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
-} from "./textGenerationPrompts.ts";
+} from './textGenerationPrompts.ts';
 import {
   sanitizeCommitSubject,
   sanitizePrTitle,
   sanitizeThreadTitle,
-} from "./textGenerationUtils.ts";
-import { TextGenerationError } from "../git.ts";
-import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "../shared/git.ts";
-import { extractJsonObject } from "../shared/schemaJson.ts";
+} from './textGenerationUtils.ts';
+import { TextGenerationError } from '../git.ts';
+import { formatGeneratedBranchName, sanitizeFeatureBranchName } from '../shared/git.ts';
+import { extractJsonObject } from '../shared/schemaJson.ts';
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
@@ -28,7 +28,7 @@ export interface Request<S extends Schema.Top> {
   readonly prompt: string;
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
-  readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments?: readonly ChatAttachment[] | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?:
     | {
@@ -49,7 +49,7 @@ export const investigationUnsupported = (operation: Operation, provider: string)
 
 export type Runner = <S extends Schema.Top>(
   request: Request<S>,
-) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
+) => Effect.Effect<S['Type'], TextGenerationError, S['DecodingServices']>;
 
 export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
@@ -59,7 +59,7 @@ export const withoutInvestigation =
       : run(request);
 
 export const decodeJsonReply = <S extends Schema.Top>(
-  request: Pick<Request<S>, "operation" | "outputSchema">,
+  request: Pick<Request<S>, 'operation' | 'outputSchema'>,
   provider: string,
   text: string,
 ) => {
@@ -79,10 +79,10 @@ export const decodeJsonReply = <S extends Schema.Top>(
 export const generatedThreadTitle = (raw: string) => {
   const title = sanitizeThreadTitle(raw);
   // Some models echo the output schema's key instead of a title.
-  return title.toLowerCase() === "title"
+  return title.toLowerCase() === 'title'
     ? Effect.fail(
         new TextGenerationError({
-          operation: "generateThreadTitle",
+          operation: 'generateThreadTitle',
           detail: 'The model returned the placeholder title "title".',
         }),
       )
@@ -90,11 +90,11 @@ export const generatedThreadTitle = (raw: string) => {
 };
 
 export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
-  const generateCommitMessage: ProviderTextGeneration["generateCommitMessage"] = Effect.fn(
+  const generateCommitMessage: ProviderTextGeneration['generateCommitMessage'] = Effect.fn(
     `${name}.generateCommitMessage`,
   )(function* (input) {
     const generated = yield* run({
-      operation: "generateCommitMessage",
+      operation: 'generateCommitMessage',
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       ...buildCommitMessagePrompt({
@@ -108,17 +108,17 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     return {
       subject: sanitizeCommitSubject(generated.subject),
       body: generated.body.trim(),
-      ...("branch" in generated && typeof generated.branch === "string"
+      ...('branch' in generated && typeof generated.branch === 'string'
         ? { branch: sanitizeFeatureBranchName(generated.branch) }
         : {}),
     };
   });
 
-  const generatePrContent: ProviderTextGeneration["generatePrContent"] = Effect.fn(
+  const generatePrContent: ProviderTextGeneration['generatePrContent'] = Effect.fn(
     `${name}.generatePrContent`,
   )(function* (input) {
     const generated = yield* run({
-      operation: "generatePrContent",
+      operation: 'generatePrContent',
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       ...buildPrContentPrompt({
@@ -136,11 +136,11 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     return { title: sanitizePrTitle(generated.title), body: generated.body.trim() };
   });
 
-  const generateBranchName: ProviderTextGeneration["generateBranchName"] = Effect.fn(
+  const generateBranchName: ProviderTextGeneration['generateBranchName'] = Effect.fn(
     `${name}.generateBranchName`,
   )(function* (input) {
     const generated = yield* run({
-      operation: "generateBranchName",
+      operation: 'generateBranchName',
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       attachments: input.attachments,
@@ -153,11 +153,11 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     return { branch: formatGeneratedBranchName(generated.branch, input.naming) };
   });
 
-  const generateThreadTitle: ProviderTextGeneration["generateThreadTitle"] = Effect.fn(
+  const generateThreadTitle: ProviderTextGeneration['generateThreadTitle'] = Effect.fn(
     `${name}.generateThreadTitle`,
   )(function* (input) {
     const generated = yield* run({
-      operation: "generateThreadTitle",
+      operation: 'generateThreadTitle',
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       attachments: input.attachments,
@@ -177,10 +177,10 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     };
   });
 
-  const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
+  const generateTranscriptionPostProcessing: ProviderTextGeneration['generateTranscriptionPostProcessing'] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
-        operation: "generateTranscriptionPostProcessing",
+        operation: 'generateTranscriptionPostProcessing',
         cwd: input.cwd,
         prompt: input.prompt,
         outputSchema: TranscriptionPostProcessingOutput,
@@ -188,11 +188,11 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       });
     });
 
-  const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
+  const generateReviewGuide: ProviderTextGeneration['generateReviewGuide'] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
     return yield* run({
-      operation: "generateReviewGuide",
+      operation: 'generateReviewGuide',
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.projectCwd },

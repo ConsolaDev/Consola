@@ -1,15 +1,15 @@
-import * as Cache from "effect/Cache";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
+import * as Cache from 'effect/Cache';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
 
-import { createMuseSdkHostEffect, MuseSdkError } from "./sdk.ts";
+import { createMuseSdkHostEffect, MuseSdkError } from './sdk.ts';
 
 export class MuseUsageHome extends Context.Service<
   MuseUsageHome,
@@ -21,23 +21,23 @@ export class MuseUsageHome extends Context.Service<
       readonly awaitRefresh: boolean;
     }) => Effect.Effect<Option.Option<string | undefined>>;
   }
->()("@consola/harness-muse/server/MuseUsageHome") {}
+>()('@consola/harness-muse/server/MuseUsageHome') {}
 
 const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const cache = yield* Cache.makeWith(
-    Effect.fn("MuseUsageHome.initialize")(function* (input: {
+    Effect.fn('MuseUsageHome.initialize')(function* (input: {
       readonly binaryPath: string;
       readonly environment: NodeJS.ProcessEnv;
     }) {
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const host = yield* Effect.acquireRelease(
-            createMuseSdkHostEffect({ ...input, readOnly: true, startupTimeoutMs: 5_000 }),
+            createMuseSdkHostEffect({ ...input, readOnly: true, startupTimeoutMs: 5000 }),
             (host) =>
               Effect.tryPromise({
                 try: () => host.close(),
-                catch: (cause) => new MuseSdkError({ operation: "close", cause }),
+                catch: (cause) => new MuseSdkError({ operation: 'close', cause }),
               }).pipe(Effect.ignore),
             { interruptible: true },
           );
@@ -52,7 +52,7 @@ const make = Effect.gen(function* () {
         Exit.isSuccess(exit) && exit.value ? Duration.infinity : Duration.seconds(30),
     },
   );
-  const resolve: MuseUsageHome["Service"]["resolve"] = Effect.fn("MuseUsageHome.resolve")(
+  const resolve: MuseUsageHome['Service']['resolve'] = Effect.fn('MuseUsageHome.resolve')(
     function* ({ binaryPath, environment, awaitRefresh }) {
       // Cache keys compare structurally. Omitted and undefined variables both
       // disappear from the child process environment and must share an entry.

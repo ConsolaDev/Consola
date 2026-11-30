@@ -1,6 +1,6 @@
-import { legacyThreadPullRequestKey } from "./legacyThreadPullRequestKey.ts";
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import { legacyThreadPullRequestKey } from './legacyThreadPullRequestKey.ts';
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 interface LegacyLinkedThreadRow {
   readonly threadId: string;
@@ -17,11 +17,11 @@ interface LegacyLinkedPullRequest {
 function parseLegacyLinkedPullRequest(json: string): LegacyLinkedPullRequest | null {
   try {
     const value: unknown = JSON.parse(json);
-    if (typeof value !== "object" || value === null) return null;
+    if (typeof value !== 'object' || value === null) return null;
     const { repository, number, url } = value as Record<string, unknown>;
-    if (typeof repository !== "string" || repository.trim().length === 0) return null;
-    if (typeof number !== "number" || !Number.isInteger(number) || number < 1) return null;
-    if (typeof url !== "string" || url.trim().length === 0) return null;
+    if (typeof repository !== 'string' || repository.trim().length === 0) return null;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < 1) return null;
+    if (typeof url !== 'string' || url.trim().length === 0) return null;
     return { repository, number, url };
   } catch {
     return null;

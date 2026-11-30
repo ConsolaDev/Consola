@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
@@ -14,28 +14,28 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   WEB_SEARCH_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
-const WEB_SEARCH_QUERY = "FIFA World Cup 2026 ticket prices official";
+const WEB_SEARCH_QUERY = 'FIFA World Cup 2026 ticket prices official';
 
 export function assertWebSearchOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
-  assertExecutionNodeKinds(projection, ["root_turn", "tool_call", "assistant_message"]);
-  assertConversationMessageRoles(projection, ["user", "assistant", "assistant"]);
-  assertTurnItemTypes(projection, ["user_message", "web_search", "assistant_message"]);
+  assertExecutionNodeKinds(projection, ['root_turn', 'tool_call', 'assistant_message']);
+  assertConversationMessageRoles(projection, ['user', 'assistant', 'assistant']);
+  assertTurnItemTypes(projection, ['user_message', 'web_search', 'assistant_message']);
   assertRuntimeRequestCounts(projection, { total: 0 });
   assertUserMessagesInclude(projection, [WEB_SEARCH_PROMPT]);
-  assertAssistantTextIncludes(projection, "web search fixture complete");
+  assertAssistantTextIncludes(projection, 'web search fixture complete');
 
-  const webSearchItems = projection.turnItems.filter((item) => item.type === "web_search");
+  const webSearchItems = projection.turnItems.filter((item) => item.type === 'web_search');
   assert.lengthOf(webSearchItems, 1);
-  assert.equal(webSearchItems[0]?.status, "completed");
+  assert.equal(webSearchItems[0]?.status, 'completed');
   assert.deepEqual(webSearchItems[0]?.patterns, [WEB_SEARCH_QUERY]);
 }

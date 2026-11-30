@@ -1,15 +1,15 @@
-import type { ChatAttachment, ThreadId } from "@consola/conversation";
-import type { McpAppReference } from "@consola/conversation/mcpApp";
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
-import type * as PlatformError from "effect/PlatformError";
-import type * as Scope from "effect/Scope";
-import type * as Stream from "effect/Stream";
-import type { ProviderCompatibilityLookup } from "./compatibility.ts";
-import type { ProviderCredentialError } from "./errors.ts";
-import type { BackgroundScope } from "../background.ts";
-import type { ProviderHostSettings, ServerSettingsError } from "../settings.ts";
+import type { ChatAttachment, ThreadId } from '@consola/conversation';
+import type { McpAppReference } from '@consola/conversation/mcpApp';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import type * as Option from 'effect/Option';
+import type * as PlatformError from 'effect/PlatformError';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
+import type { ProviderCompatibilityLookup } from './compatibility.ts';
+import type { ProviderCredentialError } from './errors.ts';
+import type { BackgroundScope } from '../background.ts';
+import type { ProviderHostSettings, ServerSettingsError } from '../settings.ts';
 
 export interface ProviderHostPaths {
   readonly cwd: string;
@@ -25,7 +25,7 @@ export interface ProviderHostPaths {
  * one of them starts stays attributed to its thread (`trackAgent`) after the shell that launched
  * it exits or the agent settles.
  */
-export const AGENT_THREAD_ENV = "CONSOLA_THREAD_ID";
+export const AGENT_THREAD_ENV = 'CONSOLA_THREAD_ID';
 
 /** An MCP tool's `ui://` document, as a harness read it through the CLI's own MCP connection. */
 export interface McpAppSnapshotInput {
@@ -34,7 +34,7 @@ export interface McpAppSnapshotInput {
   readonly tool: string;
   readonly resourceUri: string;
   /** The `contents` of the server's `resources/read` answer, as the CLI returned them. */
-  readonly contents: ReadonlyArray<unknown>;
+  readonly contents: readonly unknown[];
 }
 
 /** One process in the host's process table, with the start time that tells a reused pid apart. */
@@ -56,7 +56,7 @@ export interface AgentCommandStopWatcher {
 
 export interface ProviderCredentials {
   /** Instances whose bindings are equal share these credentials. */
-  readonly binding: { readonly owner: "t3"; readonly key: string };
+  readonly binding: { readonly owner: 't3'; readonly key: string };
   readonly get: Effect.Effect<Option.Option<Uint8Array>, ProviderCredentialError>;
   readonly set: (credentials: Uint8Array) => Effect.Effect<void, ProviderCredentialError>;
   readonly remove: Effect.Effect<void, ProviderCredentialError>;
@@ -101,7 +101,7 @@ export class ProviderHost extends Context.Service<
      * Every process on the machine, from a native monitor that reads them faster than `ps`, where
      * the host has one (t3's desktop resource monitor, on macOS). Absent, a harness reads `ps`.
      */
-    readonly processIdentities?: Effect.Effect<ReadonlyArray<ProviderHostProcess>, unknown>;
+    readonly processIdentities?: Effect.Effect<readonly ProviderHostProcess[], unknown>;
     /**
      * Removes a document `snapshotMcpApp` saved, by its attachment id, when the tool row it was
      * saved for settled before the harness could attach it (Codex's capture). Nothing to remove is
@@ -135,4 +135,4 @@ export class ProviderHost extends Context.Service<
     /** A driver declares its minimum version in the policy and asks here, not in a constant. */
     readonly compatibility: ProviderCompatibilityLookup;
   }
->()("@consola/harness-core/server/ProviderHost") {}
+>()('@consola/harness-core/server/ProviderHost') {}

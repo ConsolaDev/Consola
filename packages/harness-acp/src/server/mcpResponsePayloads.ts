@@ -1,6 +1,6 @@
 // @effect-diagnostics globalJsonInEffect:off
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 
 const SSE_EVENT_SEPARATOR = /(?:\r\n|\r(?!\n)|\n){2}/u;
 // A separator is at most four characters, so one that a new chunk completes starts within the
@@ -10,9 +10,9 @@ const SEPARATOR_OVERLAP = 3;
 function sseEventData(rawEvent: string): string {
   return rawEvent
     .split(/\r\n|\r|\n/u)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice("data:".length).trimStart())
-    .join("\n");
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice('data:'.length).trimStart())
+    .join('\n');
 }
 
 async function* sseDataLines(
@@ -20,7 +20,7 @@ async function* sseDataLines(
 ): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let eventParts: string[] = [];
-  let unscanned = "";
+  let unscanned = '';
   while (true) {
     const { done, value } = await reader.read();
     if (done) return;
@@ -28,7 +28,7 @@ async function* sseDataLines(
     let separator = SSE_EVENT_SEPARATOR.exec(text);
     while (separator !== null) {
       eventParts.push(text.slice(0, separator.index));
-      const data = sseEventData(eventParts.join(""));
+      const data = sseEventData(eventParts.join(''));
       eventParts = [];
       text = text.slice(separator.index + separator[0].length);
       if (data.length > 0) yield data;
@@ -42,7 +42,7 @@ async function* sseDataLines(
 
 async function readText(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
   const decoder = new TextDecoder();
-  let text = "";
+  let text = '';
   while (true) {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
@@ -76,8 +76,8 @@ export function responsePayloads<E>(
   }
   const body = response.body;
   if (body === null) return Stream.empty;
-  const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]!.trim();
-  if (mediaType.toLowerCase() === "text/event-stream") {
+  const mediaType = (response.headers.get('content-type') ?? '').split(';', 1)[0]!.trim();
+  if (mediaType.toLowerCase() === 'text/event-stream') {
     return Stream.unwrap(
       scopedReader(body).pipe(
         Effect.map((reader) => Stream.fromAsyncIterable(sseDataLines(reader), onError)),

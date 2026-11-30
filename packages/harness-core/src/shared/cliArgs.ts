@@ -9,12 +9,12 @@ export interface ParseCliArgsOptions {
   readonly valueFlags?: readonly string[];
 }
 
-export function tokenizeCliArgs(args?: string): ReadonlyArray<string> {
+export function tokenizeCliArgs(args?: string): readonly string[] {
   const input = args;
   if (!input) return [];
 
   const tokens: string[] = [];
-  let current = "";
+  let current = '';
   let quote: "'" | '"' | undefined;
   let quoted = false;
 
@@ -26,9 +26,9 @@ export function tokenizeCliArgs(args?: string): ReadonlyArray<string> {
       if (char === quote) {
         quote = undefined;
         quoted = true;
-      } else if (char === "\\" && quote === '"') {
+      } else if (char === '\\' && quote === '"') {
         const next = input[index + 1];
-        if (next !== undefined && ['"', "\\", "$", "`"].includes(next)) {
+        if (next !== undefined && ['"', '\\', '$', '`'].includes(next)) {
           current += next;
           index++;
         } else {
@@ -46,10 +46,10 @@ export function tokenizeCliArgs(args?: string): ReadonlyArray<string> {
     } else if (/[ \t\n\r\f\v]/.test(char)) {
       if (current || quoted) {
         tokens.push(current);
-        current = "";
+        current = '';
         quoted = false;
       }
-    } else if (char === "\\") {
+    } else if (char === '\\') {
       const next = input[index + 1];
       if (next !== undefined && /[\s'"]/.test(next)) {
         current += next;
@@ -70,7 +70,7 @@ export function parseCliArgs(
   args: string | readonly string[],
   options?: ParseCliArgsOptions,
 ): ParsedCliArgs {
-  const tokens = typeof args === "string" ? tokenizeCliArgs(args) : Array.from(args);
+  const tokens = typeof args === 'string' ? tokenizeCliArgs(args) : Array.from(args);
   const booleanSet = options?.booleanFlags ? new Set(options.booleanFlags) : undefined;
   const valueSet = options?.valueFlags ? new Set(options.valueFlags) : undefined;
 
@@ -80,15 +80,15 @@ export function parseCliArgs(
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;
 
-    if (token === "--") {
+    if (token === '--') {
       positionals.push(...tokens.slice(i + 1));
       break;
     }
 
-    if (token.startsWith("--")) {
+    if (token.startsWith('--')) {
       const rest = token.slice(2);
 
-      const eqIndex = rest.indexOf("=");
+      const eqIndex = rest.indexOf('=');
       if (eqIndex !== -1) {
         flags[rest.slice(0, eqIndex)] = rest.slice(eqIndex + 1);
         continue;
@@ -100,7 +100,7 @@ export function parseCliArgs(
       }
 
       const next = tokens[i + 1];
-      if (next !== undefined && (valueSet?.has(rest) || !next.startsWith("--"))) {
+      if (next !== undefined && (valueSet?.has(rest) || !next.startsWith('--'))) {
         flags[rest] = next;
         i++;
       } else {

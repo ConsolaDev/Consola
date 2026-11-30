@@ -1,10 +1,10 @@
-import * as NodeUtil from "node:util";
+import * as NodeUtil from 'node:util';
 
-import { type ProjectSettingsOverrides } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
+import type { ProjectSettingsOverrides } from '@t3tools/contracts';
+import * as Effect from 'effect/Effect';
 
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as Settings from "../serverSettings.ts";
+import * as ProjectStore from '../orchestration-v2/ProjectStore.ts';
+import * as Settings from '../serverSettings.ts';
 
 export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
   // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
@@ -40,6 +40,6 @@ export const sweep = Effect.gen(function* () {
 }).pipe(
   Effect.asVoid,
   Effect.catchCause((cause) =>
-    Effect.logWarning("Failed to sweep orphaned project settings overrides.", cause),
+    Effect.logWarning('Failed to sweep orphaned project settings overrides.', cause),
   ),
 );

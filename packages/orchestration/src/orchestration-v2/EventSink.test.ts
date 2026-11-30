@@ -1,4 +1,4 @@
-import { assert, it } from "@effect/vitest";
+import { assert, it } from '@effect/vitest';
 import {
   CommandId,
   EventId,
@@ -6,17 +6,17 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationV2AppThread,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as Layer from "effect/Layer";
+} from '@consola/conversation';
+import type { OrchestrationV2AppThread } from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as Layer from 'effect/Layer';
 
-import * as Sqlite from "../persistence/Sqlite.ts";
-import * as EventSink from "./EventSink.ts";
-import * as EventStore from "./EventStore.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+import * as Sqlite from '../persistence/Sqlite.ts';
+import * as EventSink from './EventSink.ts';
+import * as EventStore from './EventStore.ts';
+import * as ProjectionStore from './ProjectionStore.ts';
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(
@@ -28,24 +28,24 @@ const layer = EventSink.layer.pipe(
   Layer.provide(Sqlite.layerMemory),
 );
 
-it.effect("rejects a planned fork whose source was deleted before it committed", () =>
+it.effect('rejects a planned fork whose source was deleted before it committed', () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
-    const sourceId = ThreadId.make("fork-source");
-    const targetId = ThreadId.make("fork-target");
-    const providerInstanceId = ProviderInstanceId.make("codex");
+    const sourceId = ThreadId.make('fork-source');
+    const targetId = ThreadId.make('fork-target');
+    const providerInstanceId = ProviderInstanceId.make('codex');
     const source: OrchestrationV2AppThread = {
       id: sourceId,
-      projectId: ProjectId.make("project"),
-      title: "Source",
-      createdBy: "user",
-      creationSource: "web",
+      projectId: ProjectId.make('project'),
+      title: 'Source',
+      createdBy: 'user',
+      creationSource: 'web',
       providerInstanceId,
-      modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
+      modelSelection: { instanceId: providerInstanceId, model: 'gpt-5' },
+      runtimeMode: 'full-access',
+      interactionMode: 'default',
       branch: null,
       worktreePath: null,
       activeProviderThreadId: null,
@@ -64,8 +64,8 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
     yield* sink.write({
       events: [
         {
-          id: EventId.make("source-created"),
-          type: "thread.created",
+          id: EventId.make('source-created'),
+          type: 'thread.created',
           threadId: sourceId,
           occurredAt: now,
           payload: source,
@@ -73,21 +73,21 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
       ],
     });
     const plannedFork = {
-      commandId: CommandId.make("fork"),
-      commandType: "thread.fork",
+      commandId: CommandId.make('fork'),
+      commandType: 'thread.fork',
       threadId: targetId,
       acceptedAt: now,
       effects: [],
       events: [
         {
-          id: EventId.make("fork-created"),
-          type: "thread.created" as const,
+          id: EventId.make('fork-created'),
+          type: 'thread.created' as const,
           threadId: targetId,
           occurredAt: now,
           payload: {
             ...source,
             id: targetId,
-            forkedFrom: { type: "run" as const, threadId: sourceId, runId: RunId.make("run") },
+            forkedFrom: { type: 'run' as const, threadId: sourceId, runId: RunId.make('run') },
           },
         },
       ],
@@ -95,8 +95,8 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
     yield* sink.write({
       events: [
         {
-          id: EventId.make("source-deleted"),
-          type: "thread.deleted",
+          id: EventId.make('source-deleted'),
+          type: 'thread.deleted',
           threadId: sourceId,
           occurredAt: now,
           payload: { ...source, deletedAt: now },
@@ -104,7 +104,7 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
       ],
     });
     const rejected = yield* sink.commitCommand(plannedFork);
-    assert.equal(rejected.receipt.status, "rejected");
+    assert.equal(rejected.receipt.status, 'rejected');
     assert.isFalse(rejected.committed);
     const replayed = yield* sink.commitCommand(plannedFork);
     assert.deepEqual(replayed.receipt, rejected.receipt);

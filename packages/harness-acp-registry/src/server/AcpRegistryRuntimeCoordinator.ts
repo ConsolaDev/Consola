@@ -1,21 +1,21 @@
-import {
-  type AcpRegistryAcceptUrlAuthInput,
-  type AcpRegistryUrlAuthAction,
-} from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+import type {
+  AcpRegistryAcceptUrlAuthInput,
+  AcpRegistryUrlAuthAction,
+} from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
-import type { AcpRegistryAvailableCommands, AcpRegistryLiveConfiguration } from "./probe.ts";
+import type { AcpRegistryAvailableCommands, AcpRegistryLiveConfiguration } from './probe.ts';
 
 interface AvailableCommandsUpdate {
   readonly instanceId: ProviderInstanceId;
@@ -120,7 +120,7 @@ export class AcpRegistryRuntimeCoordinator extends Context.Service<
       onUpdate: (action: AcpRegistryUrlAuthAction | null) => Effect.Effect<void>,
     ) => Effect.Effect<void>;
   }
->()("@consola/harness-acp-registry/server/AcpRegistryRuntimeCoordinator") {}
+>()('@consola/harness-acp-registry/server/AcpRegistryRuntimeCoordinator') {}
 
 const make = Effect.gen(function* () {
   const foregroundStarts = yield* PubSub.unbounded<string>();
@@ -141,7 +141,7 @@ const make = Effect.gen(function* () {
   const urlAuthActionPermit = yield* Semaphore.make(1);
   const sessionMutationPermit = yield* Semaphore.make(1);
 
-  const withForegroundStartup: AcpRegistryRuntimeCoordinator["Service"]["withForegroundStartup"] = (
+  const withForegroundStartup: AcpRegistryRuntimeCoordinator['Service']['withForegroundStartup'] = (
     agentId,
     effect,
   ) =>
@@ -162,7 +162,7 @@ const make = Effect.gen(function* () {
         }),
     );
 
-  const runBackgroundProbe: AcpRegistryRuntimeCoordinator["Service"]["runBackgroundProbe"] = (
+  const runBackgroundProbe: AcpRegistryRuntimeCoordinator['Service']['runBackgroundProbe'] = (
     agentId,
     effect,
   ) =>
@@ -182,11 +182,11 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const withSessionMutation: AcpRegistryRuntimeCoordinator["Service"]["withSessionMutation"] = (
+  const withSessionMutation: AcpRegistryRuntimeCoordinator['Service']['withSessionMutation'] = (
     effect,
   ) => sessionMutationPermit.withPermit(effect);
 
-  const clearAvailableCommands: AcpRegistryRuntimeCoordinator["Service"]["clearAvailableCommands"] =
+  const clearAvailableCommands: AcpRegistryRuntimeCoordinator['Service']['clearAvailableCommands'] =
     (instanceId) =>
       Ref.update(availableCommandsByInstance, (current) => {
         const next = new Map(current);
@@ -194,7 +194,7 @@ const make = Effect.gen(function* () {
         return next;
       });
 
-  const publishAvailableCommands: AcpRegistryRuntimeCoordinator["Service"]["publishAvailableCommands"] =
+  const publishAvailableCommands: AcpRegistryRuntimeCoordinator['Service']['publishAvailableCommands'] =
     (instanceId, commands) =>
       Ref.update(availableCommandsByInstance, (current) => {
         const next = new Map(current);
@@ -210,12 +210,12 @@ const make = Effect.gen(function* () {
         Effect.asVoid,
       );
 
-  const getAvailableCommands: AcpRegistryRuntimeCoordinator["Service"]["getAvailableCommands"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.getAvailableCommands")(function* (instanceId) {
+  const getAvailableCommands: AcpRegistryRuntimeCoordinator['Service']['getAvailableCommands'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.getAvailableCommands')(function* (instanceId) {
       return Option.fromNullishOr((yield* Ref.get(availableCommandsByInstance)).get(instanceId));
     });
 
-  const watchAvailableCommands: AcpRegistryRuntimeCoordinator["Service"]["watchAvailableCommands"] =
+  const watchAvailableCommands: AcpRegistryRuntimeCoordinator['Service']['watchAvailableCommands'] =
     (instanceId, onUpdate) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -232,7 +232,7 @@ const make = Effect.gen(function* () {
         }),
       );
 
-  const clearLiveConfiguration: AcpRegistryRuntimeCoordinator["Service"]["clearLiveConfiguration"] =
+  const clearLiveConfiguration: AcpRegistryRuntimeCoordinator['Service']['clearLiveConfiguration'] =
     (instanceId) =>
       Ref.update(liveConfigurations, (current) => {
         if (!current.entries.has(instanceId)) return current;
@@ -241,8 +241,8 @@ const make = Effect.gen(function* () {
         return { ...current, entries };
       });
 
-  const clearLiveConfigurationIfRevision: AcpRegistryRuntimeCoordinator["Service"]["clearLiveConfigurationIfRevision"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.clearLiveConfigurationIfRevision")(
+  const clearLiveConfigurationIfRevision: AcpRegistryRuntimeCoordinator['Service']['clearLiveConfigurationIfRevision'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.clearLiveConfigurationIfRevision')(
       function* (instanceId, revision) {
         return yield* Ref.modify(liveConfigurations, (current) => {
           const entry = current.entries.get(instanceId);
@@ -255,7 +255,7 @@ const make = Effect.gen(function* () {
       },
     );
 
-  const publishLiveConfiguration: AcpRegistryRuntimeCoordinator["Service"]["publishLiveConfiguration"] =
+  const publishLiveConfiguration: AcpRegistryRuntimeCoordinator['Service']['publishLiveConfiguration'] =
     (instanceId, configuration) =>
       Ref.modify(liveConfigurations, (current) => {
         const revision = current.nextRevision + 1;
@@ -273,8 +273,8 @@ const make = Effect.gen(function* () {
         Effect.asVoid,
       );
 
-  const getLiveConfigurationWithRevision: AcpRegistryRuntimeCoordinator["Service"]["getLiveConfigurationWithRevision"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.getLiveConfigurationWithRevision")(
+  const getLiveConfigurationWithRevision: AcpRegistryRuntimeCoordinator['Service']['getLiveConfigurationWithRevision'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.getLiveConfigurationWithRevision')(
       function* (instanceId) {
         const entry = (yield* Ref.get(liveConfigurations)).entries.get(instanceId);
         return entry === undefined
@@ -283,12 +283,12 @@ const make = Effect.gen(function* () {
       },
     );
 
-  const getLiveConfiguration: AcpRegistryRuntimeCoordinator["Service"]["getLiveConfiguration"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.getLiveConfiguration")(function* (instanceId) {
+  const getLiveConfiguration: AcpRegistryRuntimeCoordinator['Service']['getLiveConfiguration'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.getLiveConfiguration')(function* (instanceId) {
       return (yield* getLiveConfigurationWithRevision(instanceId)).configuration;
     });
 
-  const watchLiveConfiguration: AcpRegistryRuntimeCoordinator["Service"]["watchLiveConfiguration"] =
+  const watchLiveConfiguration: AcpRegistryRuntimeCoordinator['Service']['watchLiveConfiguration'] =
     (instanceId, onUpdate, options) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -316,8 +316,8 @@ const make = Effect.gen(function* () {
     action: AcpRegistryUrlAuthAction | null,
   ) => PubSub.publish(urlAuthActionUpdates, { instanceId, action }).pipe(Effect.asVoid);
 
-  const requestUrlAuthentication: AcpRegistryRuntimeCoordinator["Service"]["requestUrlAuthentication"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.requestUrlAuthentication")(
+  const requestUrlAuthentication: AcpRegistryRuntimeCoordinator['Service']['requestUrlAuthentication'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.requestUrlAuthentication')(
       function* (instanceId, action) {
         const consent = yield* Deferred.make<boolean>();
         const createdAt = yield* DateTime.now;
@@ -364,8 +364,8 @@ const make = Effect.gen(function* () {
       },
     );
 
-  const acceptUrlAuthentication: AcpRegistryRuntimeCoordinator["Service"]["acceptUrlAuthentication"] =
-    Effect.fn("AcpRegistryRuntimeCoordinator.acceptUrlAuthentication")(function* (input) {
+  const acceptUrlAuthentication: AcpRegistryRuntimeCoordinator['Service']['acceptUrlAuthentication'] =
+    Effect.fn('AcpRegistryRuntimeCoordinator.acceptUrlAuthentication')(function* (input) {
       const pending = (yield* Ref.get(pendingUrlAuthActions)).get(input.instanceId);
       if (pending?.action.elicitationId !== input.elicitationId) return false;
       if (DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, pending.expiresAt)) {
@@ -375,13 +375,13 @@ const make = Effect.gen(function* () {
       return yield* Deferred.succeed(pending.consent, true);
     });
 
-  const getUrlAuthAction: AcpRegistryRuntimeCoordinator["Service"]["getUrlAuthAction"] = Effect.fn(
-    "AcpRegistryRuntimeCoordinator.getUrlAuthAction",
+  const getUrlAuthAction: AcpRegistryRuntimeCoordinator['Service']['getUrlAuthAction'] = Effect.fn(
+    'AcpRegistryRuntimeCoordinator.getUrlAuthAction',
   )(function* (instanceId) {
     return Option.fromNullishOr((yield* Ref.get(pendingUrlAuthActions)).get(instanceId)?.action);
   });
 
-  const watchUrlAuthAction: AcpRegistryRuntimeCoordinator["Service"]["watchUrlAuthAction"] = (
+  const watchUrlAuthAction: AcpRegistryRuntimeCoordinator['Service']['watchUrlAuthAction'] = (
     instanceId,
     onUpdate,
   ) =>

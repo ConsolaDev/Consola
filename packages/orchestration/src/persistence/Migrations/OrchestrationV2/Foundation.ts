@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 // Legacy NOT NULL provider columns remain write-through shadows; V2 reads explicit driver/instance columns.
 export default Effect.gen(function* () {

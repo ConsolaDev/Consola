@@ -1,21 +1,21 @@
-import { ModelSelection } from "@consola/conversation";
-import type { UsageSpeed } from "@consola/harness-core/server/usage";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import { ModelSelection } from '@consola/conversation';
+import type { UsageSpeed } from '@consola/harness-core/server/usage';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import { getCodexServiceTierOptionValue } from "./codexModelOptions.ts";
+import { getCodexServiceTierOptionValue } from './codexModelOptions.ts';
 
 export class CodexUsageHistoryReadError extends Schema.TaggedError<CodexUsageHistoryReadError>()(
-  "CodexUsageHistoryReadError",
+  'CodexUsageHistoryReadError',
   { requestedTurnCount: Schema.Number, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read historical Codex usage tiers.";
+    return 'Could not read historical Codex usage tiers.';
   }
 }
 
@@ -38,11 +38,11 @@ export class CodexUsageHistory extends Context.Service<
       CodexUsageHistoryReadError
     >;
   }
->()("@consola/harness-codex/server/CodexUsageHistory") {}
+>()('@consola/harness-codex/server/CodexUsageHistory') {}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const resolve = Effect.fn("CodexUsageHistory.resolve")(function* (
+  const resolve = Effect.fn('CodexUsageHistory.resolve')(function* (
     requests: readonly CodexUsageHistoryRequest[],
   ) {
     const resolved = new Map<CodexUsageHistoryRequest, UsageSpeed>();
@@ -101,15 +101,16 @@ const make = Effect.gen(function* () {
       if (Option.isNone(selection) || selection.value.model !== request.model) continue;
       if (
         selection.value.options?.some(
-          (option) => option.id === "serviceTier" && typeof option.value !== "string",
+          (option) => option.id === 'serviceTier' && typeof option.value !== 'string',
         )
-      )
+      ) {
         continue;
+      }
       const tier = getCodexServiceTierOptionValue(selection.value);
-      if (tier === "fast" || tier === "priority") resolved.set(request, "fast");
-      else if (tier === "ultrafast") resolved.set(request, "ultrafast");
-      else if (tier === undefined || tier === "default" || tier === "standard") {
-        resolved.set(request, "standard");
+      if (tier === 'fast' || tier === 'priority') resolved.set(request, 'fast');
+      else if (tier === 'ultrafast') resolved.set(request, 'ultrafast');
+      else if (tier === undefined || tier === 'default' || tier === 'standard') {
+        resolved.set(request, 'standard');
       }
     }
     return resolved;

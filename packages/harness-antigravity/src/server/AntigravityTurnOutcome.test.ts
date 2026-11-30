@@ -1,14 +1,14 @@
-import * as NodeSqlite from "node:sqlite";
+import * as NodeSqlite from 'node:sqlite';
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
-import type { OrchestrationV2ProviderFailure } from "@consola/conversation";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
+import type { OrchestrationV2ProviderFailure } from '@consola/conversation';
 
-import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import { watchAntigravityPromptOutcome } from './AntigravityTurnOutcome.ts';
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
@@ -25,43 +25,43 @@ const errorPayload = (error: string) =>
   ]);
 // An unparsable reset timestamp must not hide the reset delay, nor a retry delay outrank it.
 const QUOTA_ERROR = errorPayload(
-  "Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s] map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s quotaResetTimeStamp:soon] reason:QUOTA_EXHAUSTED]]",
+  'Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s] map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s quotaResetTimeStamp:soon] reason:QUOTA_EXHAUSTED]]',
 );
 const RATE_LIMIT_ERROR = errorPayload(
-  "Error 429, Message: Resource has been exhausted (e.g. check quota)., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com reason:RATE_LIMIT_EXCEEDED] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s]]",
+  'Error 429, Message: Resource has been exhausted (e.g. check quota)., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com reason:RATE_LIMIT_EXCEEDED] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s]]',
 );
 const RETIRED_QUOTA_ERROR = errorPayload(
-  "Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s quotaResetTimeStamp:2026-11-09T01:05:00Z] reason:QUOTA_EXHAUSTED]]",
+  'Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s quotaResetTimeStamp:2026-11-09T01:05:00Z] reason:QUOTA_EXHAUSTED]]',
 );
 const INVALID_ARGUMENT_ERROR = errorPayload(
-  "Error 400, Message: Request contains an invalid argument., Status: INVALID_ARGUMENT, Details: []",
+  'Error 400, Message: Request contains an invalid argument., Status: INVALID_ARGUMENT, Details: []',
 );
 // The harness renders a gateway failure with its HTTP status line in place of a gRPC status.
 const BAD_GATEWAY_ERROR = Buffer.concat([
   errorPayload(
-    "Error 502, Message: Bad Gateway: Failed to connect to backend API, Status: 502 Bad Gateway, Details: []",
+    'Error 502, Message: Bad Gateway: Failed to connect to backend API, Status: 502 Bad Gateway, Details: []',
   ),
-  Buffer.from("\nThe model is currently unreachable."),
+  Buffer.from('\nThe model is currently unreachable.'),
 ]);
 const VERIFICATION_URL =
-  "https://accounts.google.com/v3/signin/continue?plt=fixture&flowName=GlifWebSignIn";
+  'https://accounts.google.com/v3/signin/continue?plt=fixture&flowName=GlifWebSignIn';
 const CLASSIC_VERIFICATION_URL =
-  "https://accounts.google.com/signin/continue?sarp=1&scc=1&plt=fixture&flowName=GlifWebSignIn";
+  'https://accounts.google.com/signin/continue?sarp=1&scc=1&plt=fixture&flowName=GlifWebSignIn';
 const verificationError = (url: string | undefined, compact = false) => {
   const response = {
     error: {
       code: 403,
       details: [
-        { "@type": "type.googleapis.com/google.rpc.Help", links: [] },
+        { '@type': 'type.googleapis.com/google.rpc.Help', links: [] },
         {
-          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-          domain: "cloudcode-pa.googleapis.com",
+          '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+          domain: 'cloudcode-pa.googleapis.com',
           metadata: { validation_url: url },
-          reason: "VALIDATION_REQUIRED",
+          reason: 'VALIDATION_REQUIRED',
         },
       ],
-      message: "Verify your account to continue.",
-      status: "PERMISSION_DENIED",
+      message: 'Verify your account to continue.',
+      status: 'PERMISSION_DENIED',
     },
   };
   const body = compact ? JSON.stringify(response) : JSON.stringify(response, null, 2);
@@ -77,7 +77,7 @@ const INVALID_SIGNATURE_ERROR = errorPayload(
   'Error 400, Message: {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block"}}, Status: INVALID_ARGUMENT, Details: []',
 );
 const NOT_FOUND_ERROR = errorPayload(
-  "Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []",
+  'Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []',
 );
 // Antigravity 1.5 with a Google account writes "STATUS (code NNN): message", then the HTTP body.
 const STATUS_NOT_FOUND_ERROR = Buffer.concat([
@@ -90,35 +90,35 @@ const STATUS_NOT_FOUND_ERROR = Buffer.concat([
 const STATUS_QUOTA_ERROR = Buffer.concat([
   Buffer.from([0x12, 0x6e]),
   Buffer.from(
-    "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
+    'RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.',
   ),
 ]);
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
-  "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
+  'Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.',
 );
 const reusable = (failure: OrchestrationV2ProviderFailure) =>
-  ({ failure, threadDisposition: "reusable" }) as const;
-const failureOf = <A>(outcome: A | "completed") =>
-  outcome === "completed" ? assert.fail("expected no completed outcome") : outcome;
+  ({ failure, threadDisposition: 'reusable' }) as const;
+const failureOf = <A>(outcome: A | 'completed') =>
+  outcome === 'completed' ? assert.fail('expected no completed outcome') : outcome;
 
-describe("watchAntigravityPromptOutcome", () => {
-  it.effect("fails only turns whose own steps end in an upstream error", () =>
+describe('watchAntigravityPromptOutcome', () => {
+  it.effect('fails only turns whose own steps end in an upstream error', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const profileDirectory = yield* fs.makeTempDirectoryScoped();
-      const sessionId = "e6aba774-5472-4277-b6ee-27b2e05570a7";
-      const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+      const sessionId = 'e6aba774-5472-4277-b6ee-27b2e05570a7';
+      const conversations = path.join(profileDirectory, 'antigravity-acp', 'conversations');
       yield* fs.makeDirectory(conversations, { recursive: true });
       let nextIndex = 0;
       const appendSteps = (steps: ReadonlyArray<readonly [number, Uint8Array]>) => {
         const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
         try {
           database.exec(
-            "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+            'CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)',
           );
-          const insert = database.prepare("INSERT INTO steps VALUES (?, ?, ?)");
+          const insert = database.prepare('INSERT INTO steps VALUES (?, ?, ?)');
           for (const [type, payload] of steps) insert.run(nextIndex++, type, payload);
         } finally {
           database.close();
@@ -126,7 +126,7 @@ describe("watchAntigravityPromptOutcome", () => {
       };
       const turn = (
         steps: ReadonlyArray<readonly [number, Uint8Array]>,
-        result: EffectAcpSchema.PromptResponse = { stopReason: "end_turn" },
+        result: EffectAcpSchema.PromptResponse = { stopReason: 'end_turn' },
         options?: { readonly retired?: boolean },
       ) =>
         Effect.gen(function* () {
@@ -134,8 +134,8 @@ describe("watchAntigravityPromptOutcome", () => {
           appendSteps(steps);
           return failureOf(yield* check(result, options));
         });
-      const input = Buffer.from("Run the fixture.");
-      const reply = Buffer.from("FIXTURE_OK");
+      const input = Buffer.from('Run the fixture.');
+      const reply = Buffer.from('FIXTURE_OK');
 
       // The first prompt creates the session log.
       assert.isUndefined(
@@ -150,11 +150,11 @@ describe("watchAntigravityPromptOutcome", () => {
           [ERROR_MESSAGE, QUOTA_ERROR],
         ]),
         reusable({
-          class: "usage_limit",
-          message: "You have reached your Antigravity quota for this period.",
-          code: "RESOURCE_EXHAUSTED",
+          class: 'usage_limit',
+          message: 'You have reached your Antigravity quota for this period.',
+          code: 'RESOURCE_EXHAUSTED',
           retryable: true,
-          resetAt: "1970-01-01T01:00:00.000Z",
+          resetAt: '1970-01-01T01:00:00.000Z',
         }),
       );
       assert.deepInclude(
@@ -162,7 +162,7 @@ describe("watchAntigravityPromptOutcome", () => {
           [USER_INPUT, input],
           [ERROR_MESSAGE, STATUS_QUOTA_ERROR],
         ]))?.failure,
-        { class: "usage_limit", resetAt: "1970-01-01T00:04:42.000Z" },
+        { class: 'usage_limit', resetAt: '1970-01-01T00:04:42.000Z' },
       );
       // The earlier error step is outside this turn.
       assert.isUndefined(
@@ -172,7 +172,7 @@ describe("watchAntigravityPromptOutcome", () => {
             [PLANNER_RESPONSE, QUOTED_NOTICE],
           ],
           {
-            stopReason: "end_turn",
+            stopReason: 'end_turn',
             usage: { inputTokens: 42, outputTokens: 3, totalTokens: 54 },
           },
         ),
@@ -183,11 +183,11 @@ describe("watchAntigravityPromptOutcome", () => {
           [ERROR_MESSAGE, RATE_LIMIT_ERROR],
         ]),
         reusable({
-          class: "usage_limit",
-          message: "Resource has been exhausted (e.g. check quota).",
-          code: "RESOURCE_EXHAUSTED",
+          class: 'usage_limit',
+          message: 'Resource has been exhausted (e.g. check quota).',
+          code: 'RESOURCE_EXHAUSTED',
           retryable: true,
-          resetAt: "1970-01-01T00:00:42.000Z",
+          resetAt: '1970-01-01T00:00:42.000Z',
         }),
       );
       assert.deepEqual(
@@ -196,9 +196,9 @@ describe("watchAntigravityPromptOutcome", () => {
           [ERROR_MESSAGE, INVALID_ARGUMENT_ERROR],
         ]),
         reusable({
-          class: "provider_error",
-          message: "Request contains an invalid argument.",
-          code: "INVALID_ARGUMENT",
+          class: 'provider_error',
+          message: 'Request contains an invalid argument.',
+          code: 'INVALID_ARGUMENT',
           retryable: false,
         }),
       );
@@ -208,8 +208,8 @@ describe("watchAntigravityPromptOutcome", () => {
           [ERROR_MESSAGE, BAD_GATEWAY_ERROR],
         ]))?.failure,
         {
-          class: "provider_error",
-          message: "Bad Gateway: Failed to connect to backend API",
+          class: 'provider_error',
+          message: 'Bad Gateway: Failed to connect to backend API',
           retryable: true,
         },
       );
@@ -234,7 +234,7 @@ describe("watchAntigravityPromptOutcome", () => {
           undefined,
           { retired: true },
         ))?.failure.resetAt,
-        "2026-11-09T01:05:00.000Z",
+        '2026-11-09T01:05:00.000Z',
       );
       // A 404 after the turn already reached the model is a transient edge error, not a bad model.
       for (const error of [NOT_FOUND_ERROR, STATUS_NOT_FOUND_ERROR]) {
@@ -247,12 +247,12 @@ describe("watchAntigravityPromptOutcome", () => {
           ]),
           {
             ...reusable({
-              class: "provider_error",
-              message: "Requested entity was not found.",
-              code: "NOT_FOUND",
+              class: 'provider_error',
+              message: 'Requested entity was not found.',
+              code: 'NOT_FOUND',
               retryable: true,
             }),
-            resumeWith: "continue",
+            resumeWith: 'continue',
           },
         );
       }
@@ -271,11 +271,11 @@ describe("watchAntigravityPromptOutcome", () => {
         [CLASSIC_VERIFICATION_URL, true, true],
         [undefined, false, false],
         [
-          "https://accounts.google.com.example.invalid/v3/signin/continue?plt=fixture",
+          'https://accounts.google.com.example.invalid/v3/signin/continue?plt=fixture',
           false,
           false,
         ],
-        ["https://accounts.google.com/v3/signin/continue?plt=fixture\u0007", false, false],
+        ['https://accounts.google.com/v3/signin/continue?plt=fixture\u0007', false, false],
       ] as const) {
         assert.deepEqual(
           yield* turn([
@@ -283,9 +283,9 @@ describe("watchAntigravityPromptOutcome", () => {
             [ERROR_MESSAGE, verificationError(url, compact)],
           ]),
           reusable({
-            class: "permission_error",
-            message: "Verify your Google account, then retry this turn.",
-            code: "VALIDATION_REQUIRED",
+            class: 'permission_error',
+            message: 'Verify your Google account, then retry this turn.',
+            code: 'VALIDATION_REQUIRED',
             retryable: false,
             ...(accepted && url !== undefined ? { verificationUrl: url } : {}),
           }),
@@ -298,8 +298,8 @@ describe("watchAntigravityPromptOutcome", () => {
           [USER_INPUT, input],
           [ERROR_MESSAGE, error],
         ]);
-        assert.equal(outcome?.failure.code, "INVALID_THINKING_SIGNATURE");
-        assert.equal(outcome?.threadDisposition, "broken");
+        assert.equal(outcome?.failure.code, 'INVALID_THINKING_SIGNATURE');
+        assert.equal(outcome?.threadDisposition, 'broken');
       }
       // A completed tool keeps its usage, and the turn still fails.
       assert.equal(
@@ -311,11 +311,11 @@ describe("watchAntigravityPromptOutcome", () => {
             [ERROR_MESSAGE, QUOTA_ERROR],
           ],
           {
-            stopReason: "end_turn",
+            stopReason: 'end_turn',
             usage: { inputTokens: 40, outputTokens: 5, totalTokens: 45 },
           },
         ))?.failure.class,
-        "usage_limit",
+        'usage_limit',
       );
       assert.isUndefined(
         yield* turn([
@@ -325,11 +325,11 @@ describe("watchAntigravityPromptOutcome", () => {
       );
       // The agent maps the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
       assert.deepEqual(
-        yield* turn([], { stopReason: "refusal" }),
+        yield* turn([], { stopReason: 'refusal' }),
         reusable({
-          class: "usage_limit",
-          message: "You have reached your Antigravity quota for this period.",
-          code: "QUOTA_EXHAUSTED",
+          class: 'usage_limit',
+          message: 'You have reached your Antigravity quota for this period.',
+          code: 'QUOTA_EXHAUSTED',
           retryable: true,
         }),
       );
@@ -341,18 +341,18 @@ describe("watchAntigravityPromptOutcome", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const profileDirectory = yield* fs.makeTempDirectoryScoped();
-      const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+      const conversations = path.join(profileDirectory, 'antigravity-acp', 'conversations');
       yield* fs.makeDirectory(conversations, { recursive: true });
-      const own = "e6aba774-5472-4277-b6ee-27b2e05570a7";
-      const peer = "0d9c2b4e-1111-4222-8333-944455556666";
+      const own = 'e6aba774-5472-4277-b6ee-27b2e05570a7';
+      const peer = '0d9c2b4e-1111-4222-8333-944455556666';
       const append = (sessionId: string, type: number, payload: Uint8Array) => {
         const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
         try {
           database.exec(
-            "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+            'CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)',
           );
           database
-            .prepare("INSERT INTO steps (step_type, step_payload) VALUES (?, ?)")
+            .prepare('INSERT INTO steps (step_type, step_payload) VALUES (?, ?)')
             .run(type, payload);
         } finally {
           database.close();
@@ -360,30 +360,30 @@ describe("watchAntigravityPromptOutcome", () => {
       };
 
       // own.db links to a peer session; the peer's new error step is not this turn's.
-      append(peer, USER_INPUT, Buffer.from("peer"));
+      append(peer, USER_INPUT, Buffer.from('peer'));
       yield* fs.symlink(
         path.join(conversations, `${peer}.db`),
         path.join(conversations, `${own}.db`),
       );
       const linked = yield* watchAntigravityPromptOutcome(profileDirectory, own);
       append(peer, ERROR_MESSAGE, QUOTA_ERROR);
-      assert.isUndefined(yield* linked({ stopReason: "end_turn" }));
+      assert.isUndefined(yield* linked({ stopReason: 'end_turn' }));
       assert.equal(
-        failureOf(yield* linked({ stopReason: "refusal" }))?.failure.class,
-        "usage_limit",
+        failureOf(yield* linked({ stopReason: 'refusal' }))?.failure.class,
+        'usage_limit',
       );
 
       // An unreadable log gives no evidence, but the agent's typed refusal still fails the turn.
       yield* fs.remove(path.join(conversations, `${own}.db`));
-      yield* fs.writeFileString(path.join(conversations, `${own}.db`), "not a database");
+      yield* fs.writeFileString(path.join(conversations, `${own}.db`), 'not a database');
       const corrupt = yield* watchAntigravityPromptOutcome(profileDirectory, own);
-      assert.isUndefined(yield* corrupt({ stopReason: "end_turn" }));
+      assert.isUndefined(yield* corrupt({ stopReason: 'end_turn' }));
       assert.deepEqual(
-        yield* corrupt({ stopReason: "refusal" }),
+        yield* corrupt({ stopReason: 'refusal' }),
         reusable({
-          class: "usage_limit",
-          message: "You have reached your Antigravity quota for this period.",
-          code: "QUOTA_EXHAUSTED",
+          class: 'usage_limit',
+          message: 'You have reached your Antigravity quota for this period.',
+          code: 'QUOTA_EXHAUSTED',
           retryable: true,
         }),
       );

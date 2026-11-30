@@ -1,25 +1,27 @@
-import { type ServerProvider } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { compareSemverVersions } from "@consola/harness-core/shared/semver";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { compareSemverVersions } from '@consola/harness-core/shared/semver';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeManualOnlyProviderMaintenanceCapabilities,
   makeProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilitiesResolver,
   resolveMiseProviderMaintenance,
-} from "@consola/harness-core/server/maintenanceResolver";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import { parseGenericCliVersion } from "@consola/harness-core/server/snapshotProbe";
+} from '@consola/harness-core/server/maintenanceResolver';
+import type {
+  ProviderMaintenanceCapabilities,
+  ProviderMaintenanceCapabilitiesResolver,
+} from '@consola/harness-core/server/maintenanceResolver';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import { parseGenericCliVersion } from '@consola/harness-core/server/snapshotProbe';
 
-const DRIVER = ProviderDriverKind.make("muse");
-const MUSE_CHANNELS = new Set(["muse-stable", "muse-canary"]);
+const DRIVER = ProviderDriverKind.make('muse');
+const MUSE_CHANNELS = new Set(['muse-stable', 'muse-canary']);
 const ChannelManifest = Schema.Struct({
   version: Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+-R\d+(?:\.\d+)?$/)),
 });
@@ -29,7 +31,7 @@ export function parseMuseVersion(output: string): string | null {
 }
 
 function comparableMuseVersion(version: string): string {
-  return version.replace(/-R(\d+)(?:\.(\d+))?$/, "-release.$1.$2").replace(/\.$/, ".0");
+  return version.replace(/-R(\d+)(?:\.(\d+))?$/, '-release.$1.$2').replace(/\.$/, '.0');
 }
 
 const MUSE_REVISION = /-R\d+(?:\.\d+)?$/;
@@ -37,52 +39,52 @@ const MUSE_REVISION = /-R\d+(?:\.\d+)?$/;
 export const compareMuseVersions = (current: string, latest: string) =>
   MUSE_REVISION.test(current) === MUSE_REVISION.test(latest)
     ? compareSemverVersions(comparableMuseVersion(current), comparableMuseVersion(latest))
-    : compareSemverVersions(current.replace(MUSE_REVISION, ""), latest.replace(MUSE_REVISION, ""));
+    : compareSemverVersions(current.replace(MUSE_REVISION, ''), latest.replace(MUSE_REVISION, ''));
 
 /**
  * Mise upgrades a binary it installed. Otherwise only the official launcher owns
  * an update channel; a standalone binary cannot update itself.
  */
 export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
-  resolve: Effect.fn("MuseMaintenance.resolve")(function* (context) {
+  resolve: Effect.fn('MuseMaintenance.resolve')(function* (context) {
     const manual = {
       ...makeManualOnlyProviderMaintenanceCapabilities({ provider: DRIVER, packageName: null }),
       compareVersions: compareMuseVersions,
     };
-    if (!context || context.platform === "win32") return manual;
+    if (!context || context.platform === 'win32') return manual;
     const mise = yield* resolveMiseProviderMaintenance(
       { provider: DRIVER, packageName: null },
-      { tool: "muse" },
+      { tool: 'muse' },
       context,
     );
     if (mise) return { ...mise, compareVersions: compareMuseVersions };
     const fs = yield* FileSystem.FileSystem;
     const isLauncher = yield* Effect.gen(function* () {
       const stat = yield* fs.stat(context.realCommandPath);
-      if (Number(stat.size) > 128 * 1_024) return false;
+      if (Number(stat.size) > 128 * 1024) return false;
       const source = yield* fs.readFileString(context.realCommandPath);
-      return source.includes("muse-code/launcher-") && source.includes("MUSE_SYNC_UPDATE");
+      return source.includes('muse-code/launcher-') && source.includes('MUSE_SYNC_UPDATE');
     }).pipe(Effect.orElseSucceed(() => false));
     if (!isLauncher) return manual;
     // The launcher has no `update` subcommand. Its documented launch environment
     // forces a synchronous refresh of this executable's own installation.
     const updateEnv = {
       ...(context.env.MUSE_CHANNEL ? { MUSE_CHANNEL: context.env.MUSE_CHANNEL } : {}),
-      MUSE_NO_AUTO_UPDATE: "0",
-      MUSE_SYNC_UPDATE: "1",
-      MUSE_UPDATE_INTERVAL_SECONDS: "0",
+      MUSE_NO_AUTO_UPDATE: '0',
+      MUSE_SYNC_UPDATE: '1',
+      MUSE_UPDATE_INTERVAL_SECONDS: '0',
     };
     return {
       ...makeProviderMaintenanceCapabilities({
         provider: DRIVER,
         packageName: null,
         updateExecutable: context.resolvedCommandPath,
-        updateArgs: ["--version"],
+        updateArgs: ['--version'],
         updateCommand: [
           ...Object.entries(updateEnv).map(([key, value]) => `${key}=${shellQuote(value)}`),
           shellQuote(context.resolvedCommandPath),
-          "--version",
-        ].join(" "),
+          '--version',
+        ].join(' '),
         updateLockKey: `muse:${context.realCommandPath}`,
         platform: context.platform,
         env: { ...context.env, ...updateEnv },
@@ -93,14 +95,14 @@ export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
 };
 
 function shellQuote(word: string) {
-  return /^[\w./:@=-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+  return /^[\w./:@=-]+$/.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`;
 }
 
-export const latestMuseVersion = Effect.fn("latestMuseVersion")(function* (
+export const latestMuseVersion = Effect.fn('latestMuseVersion')(function* (
   environment: NodeJS.ProcessEnv,
   options?: { readonly fresh?: boolean },
 ) {
-  const channel = environment.MUSE_CHANNEL || "muse-stable";
+  const channel = environment.MUSE_CHANNEL || 'muse-stable';
   if (!MUSE_CHANNELS.has(channel)) return null;
   const channelUrl = `https://api.meta.ai/muse-code/channels/${channel}`;
   const client = yield* HttpClient.HttpClient;
@@ -116,14 +118,14 @@ export const latestMuseVersion = Effect.fn("latestMuseVersion")(function* (
             )
           : Effect.succeed(null),
       ),
-      Effect.timeout(4_000),
+      Effect.timeout(4000),
       Effect.orElseSucceed(() => null),
     ),
     options,
   );
 });
 
-export const enrichMuseSnapshot = Effect.fn("enrichMuseSnapshot")(function* (input: {
+export const enrichMuseSnapshot = Effect.fn('enrichMuseSnapshot')(function* (input: {
   readonly snapshot: ServerProvider;
   readonly maintenanceCapabilities: ProviderMaintenanceCapabilities;
   readonly enableProviderUpdateChecks: boolean;

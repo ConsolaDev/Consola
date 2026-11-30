@@ -1,12 +1,12 @@
-import * as Effect from "effect/Effect";
-import * as FiberSet from "effect/FiberSet";
-import * as Ref from "effect/Ref";
-import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import * as Effect from 'effect/Effect';
+import * as FiberSet from 'effect/FiberSet';
+import * as Ref from 'effect/Ref';
+import type * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
 
 export interface KeyedLock<Key> {
   readonly withLock: <A, E, R>(key: Key, effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly activeKeys: Effect.Effect<ReadonlyArray<Key>>;
+  readonly activeKeys: Effect.Effect<readonly Key[]>;
 }
 
 interface LockEntry {
@@ -17,7 +17,7 @@ interface LockEntry {
 /**
  * Not reentrant: taking a key while already holding it deadlocks.
  */
-export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Return<
+export const make = Effect.fn('KeyedLock.make')(function* <Key>(): Effect.fn.Return<
   KeyedLock<Key>
 > {
   const locks = yield* Ref.make<ReadonlyMap<Key, LockEntry>>(new Map());
@@ -70,7 +70,7 @@ export interface KeyedRunner<Key> {
  * later effects. The forked fiber starts immediately, so it queues on the key's FIFO semaphore
  * before `run` returns; that keeps each key's effects in `run` order.
  */
-export const makeRunner = Effect.fn("KeyedLock.makeRunner")(function* <Key>(): Effect.fn.Return<
+export const makeRunner = Effect.fn('KeyedLock.makeRunner')(function* <Key>(): Effect.fn.Return<
   KeyedRunner<Key>,
   never,
   Scope.Scope

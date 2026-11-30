@@ -1,8 +1,8 @@
-import { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@consola/conversation";
-import { legacyThreadPullRequestKey } from "./legacyThreadPullRequestKey.ts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import { ThreadLinkedPullRequest, ThreadPullRequestLink } from '@consola/conversation';
+import { legacyThreadPullRequestKey } from './legacyThreadPullRequestKey.ts';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 const decodeLegacyLink = Schema.decodeEffect(Schema.fromJsonString(ThreadLinkedPullRequest));
 const encodeLinks = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ThreadPullRequestLink)));
@@ -12,7 +12,7 @@ const linksJson = Effect.fnUntraced(function* (linkedPullRequestJson: string, li
     {
       ...legacyThreadPullRequestKey(linked),
       url: linked.url,
-      source: "manual",
+      source: 'manual',
       linkedAt,
       snapshot: null,
       stack: null,
@@ -23,7 +23,7 @@ const linksJson = Effect.fnUntraced(function* (linkedPullRequestJson: string, li
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const pageSize = 500;
-  let afterThreadId = "";
+  let afterThreadId = '';
   while (true) {
     const rows = yield* sql<{
       readonly thread_id: string;

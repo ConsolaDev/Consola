@@ -1,28 +1,28 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
   assertNoExtraAppRunsForProviderChildren,
   assertSemanticProjectionIntegrity,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
-const OUTER_TASK_ID = "a457ca677bc1ecd82";
-const NESTED_TASK_ID = "aac1d7a2af5371c7d";
-const SUBAGENT_MODEL = "claude-haiku-4-5";
+const OUTER_TASK_ID = 'a457ca677bc1ecd82';
+const NESTED_TASK_ID = 'aac1d7a2af5371c7d';
+const SUBAGENT_MODEL = 'claude-haiku-4-5';
 
 export function assertClaudeNestedSubagentModelOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertNoExtraAppRunsForProviderChildren({ projection, expectedAppRuns: 1 });
-  assertAssistantTextIncludes(projection, "NESTED_LEAF_OK");
+  assertAssistantTextIncludes(projection, 'NESTED_LEAF_OK');
   assert.lengthOf(result.shellSnapshot.threads, 3);
 
   const rootNodeId = projection.runs[0]?.rootNodeId;
@@ -30,7 +30,7 @@ export function assertClaudeNestedSubagentModelOutput(
   const byTask = (taskId: string) => {
     const subagent = projection.subagents.find((agent) => agent.nativeTaskRef?.nativeId === taskId);
     assert.isDefined(subagent, `missing subagent for task ${taskId}`);
-    assert.equal(subagent.status, "completed");
+    assert.equal(subagent.status, 'completed');
     return subagent;
   };
   const outer = byTask(OUTER_TASK_ID);
@@ -39,7 +39,7 @@ export function assertClaudeNestedSubagentModelOutput(
   assert.equal(outer.parentNodeId, rootNodeId);
   assert.equal(outer.model, SUBAGENT_MODEL);
 
-  assert.equal(nested.parentNodeId, outer.id, "a nested subagent hangs off its owner");
+  assert.equal(nested.parentNodeId, outer.id, 'a nested subagent hangs off its owner');
   assert.equal(nested.model, SUBAGENT_MODEL, "a nested subagent runs on its owner's model");
   const subagentSelection = { instanceId: outer.providerInstanceId, model: SUBAGENT_MODEL };
   assert.deepEqual(outer.modelSelection, subagentSelection);
@@ -48,10 +48,10 @@ export function assertClaudeNestedSubagentModelOutput(
   assert.isDefined(nestedNode);
   assert.equal(nestedNode.parentNodeId, outer.id);
   assert.equal(nestedNode.rootNodeId, rootNodeId);
-  assert.include(nested.result ?? "", "NESTED_LEAF_OK");
+  assert.include(nested.result ?? '', 'NESTED_LEAF_OK');
 
   if (nested.childThreadId === null) {
-    throw new Error("nested subagent is missing its child thread");
+    throw new Error('nested subagent is missing its child thread');
   }
   const nestedChild = result.projections.get(nested.childThreadId);
   assert.isDefined(nestedChild);
@@ -60,12 +60,12 @@ export function assertClaudeNestedSubagentModelOutput(
   // The result counts only the root; the process ledger adds both subagents' work once.
   assert.lengthOf(projection.providerTurns, 1);
   assert.deepInclude(projection.providerTurns[0]?.turnTokenUsage, {
-    usageStatus: "complete",
+    usageStatus: 'complete',
     hasSubagents: true,
     inputTokens: 74_167,
     outputTokens: 236,
     reasoningTokens: 30,
-    models: ["claude-sonnet-4-6"],
+    models: ['claude-sonnet-4-6'],
     otherUsage: { inputTokens: 87_409, outputTokens: 335 },
   });
 }

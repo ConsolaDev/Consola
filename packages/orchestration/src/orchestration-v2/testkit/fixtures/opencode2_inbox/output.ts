@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
@@ -14,7 +14,7 @@ import {
   OPENCODE2_STEER_PROMPT,
   OPENCODE2_STEER_TEXT,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertOpenCode2InboxOutput(
   result: OrchestratorV2ScenarioResult,
@@ -25,7 +25,7 @@ export function assertOpenCode2InboxOutput(
     transcript,
     runCount: 3,
     providerTurnCountAtLeast: 2,
-    runStatuses: ["completed", "completed", "cancelled"],
+    runStatuses: ['completed', 'completed', 'cancelled'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -35,11 +35,11 @@ export function assertOpenCode2InboxOutput(
     OPENCODE2_STEER_TEXT,
     OPENCODE2_QUEUED_PROMPT,
   ]);
-  assertUserMessageInputIntents(projection, ["turn_start", "steer", "queued_turn"]);
-  assertAssistantTextIncludes(projection, "STEERED");
-  assertAssistantTextIncludes(projection, "QUEUED_B");
+  assertUserMessageInputIntents(projection, ['turn_start', 'steer', 'queued_turn']);
+  assertAssistantTextIncludes(projection, 'STEERED');
+  assertAssistantTextIncludes(projection, 'QUEUED_B');
   assert.notInclude(
-    projection.turnItems.flatMap((item) => (item.type === "user_message" ? [item.text] : [])),
+    projection.turnItems.flatMap((item) => (item.type === 'user_message' ? [item.text] : [])),
     OPENCODE2_CANCELLED_PROMPT,
   );
 
@@ -48,16 +48,16 @@ export function assertOpenCode2InboxOutput(
     projection.providerTurns.filter((turn) => turn.runAttemptId === run?.activeAttemptId);
   assert.deepEqual(
     [turnOf(first).map((turn) => turn.status), turnOf(queued).map((turn) => turn.status)],
-    [["completed"], ["completed"]],
+    [['completed'], ['completed']],
   );
   const steered = projection.turnItems.find(
-    (item) => item.type === "assistant_message" && item.text.includes("STEERED"),
+    (item) => item.type === 'assistant_message' && item.text.includes('STEERED'),
   );
   assert.equal(steered?.runId, first?.id);
-  const shell = projection.turnItems.find((item) => item.type === "command_execution");
-  assert.deepEqual([shell?.status, shell?.runId], ["completed", first?.id]);
+  const shell = projection.turnItems.find((item) => item.type === 'command_execution');
+  assert.deepEqual([shell?.status, shell?.runId], ['completed', first?.id]);
 
   for (const turn of [...turnOf(first), ...turnOf(queued)]) {
-    assert.match(turn.nativeTurnRef?.nativeId ?? "", /^msg_t3_turn_/);
+    assert.match(turn.nativeTurnRef?.nativeId ?? '', /^msg_t3_turn_/);
   }
 }

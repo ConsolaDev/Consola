@@ -1,29 +1,29 @@
-import {
-  ProviderOptionDescriptor,
-  type ProviderHostSettings,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as Equal from "effect/Equal";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import { ProviderOptionDescriptor } from '@consola/harness-core';
+import type {
+  ProviderHostSettings,
+  ServerProvider,
+  ServerProviderModel,
+} from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as Equal from 'effect/Equal';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import type { AcpRegistrySettings } from "../settings.ts";
-import type { AcpRegistryLiveConfiguration } from "./probe.ts";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import type { AcpRegistrySettings } from '../settings.ts';
+import type { AcpRegistryLiveConfiguration } from './probe.ts';
 
 /** The options an ACP agent reports for one model only (thought_level, model_config), by model. */
 export type AcpRegistryLearnedModelOptions = ReadonlyMap<
   string,
-  ReadonlyArray<ProviderOptionDescriptor>
+  readonly ProviderOptionDescriptor[]
 >;
 
 const decodeStored = Schema.decodeUnknownEffect(
@@ -36,7 +36,7 @@ const decodeStored = Schema.decodeUnknownEffect(
   ),
 );
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const hash = Effect.fn("AcpRegistryLearnedModelOptions.hash")(function* (value: unknown) {
+const hash = Effect.fn('AcpRegistryLearnedModelOptions.hash')(function* (value: unknown) {
   const crypto = yield* Digest.Digest;
   const json = yield* encodeJson(value).pipe(Effect.orDie);
   const digest = yield* crypto
@@ -58,7 +58,7 @@ interface LearnedState {
  * Live sessions replace an entry; discovery only fills models nothing has reported yet.
  */
 export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
-  "makeAcpRegistryLearnedModelOptionsStore",
+  'makeAcpRegistryLearnedModelOptionsStore',
 )(function* (input: {
   readonly cacheDir: string;
   readonly instanceId: ProviderInstanceId;
@@ -101,7 +101,7 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
-      Effect.tapError(() => Effect.logWarning("Could not save ACP model options.")),
+      Effect.tapError(() => Effect.logWarning('Could not save ACP model options.')),
       Effect.ignore,
     );
   const update = (next: (current: LearnedState) => LearnedState) =>
@@ -127,14 +127,14 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
       }),
     learn: (
       modelId: string,
-      options: ReadonlyArray<ProviderOptionDescriptor>,
-      source: "live" | "discovered",
+      options: readonly ProviderOptionDescriptor[],
+      source: 'live' | 'discovered',
     ) =>
       update((current) => {
         const existing = current.models.get(modelId);
         if (
           existing !== undefined &&
-          (source === "discovered" || Equal.equals(existing, options))
+          (source === 'discovered' || Equal.equals(existing, options))
         ) {
           return current;
         }
@@ -147,9 +147,7 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
 /** The model-specific options a session reported for its current model. */
 export function acpRegistryCurrentModelOptions(
   configuration: AcpRegistryLiveConfiguration,
-):
-  | { readonly modelId: string; readonly options: ReadonlyArray<ProviderOptionDescriptor> }
-  | undefined {
+): { readonly modelId: string; readonly options: readonly ProviderOptionDescriptor[] } | undefined {
   // An empty report without a model select is a placeholder, not a statement about the model.
   if (
     configuration.currentModelId === null ||
@@ -192,14 +190,14 @@ export function withAcpRegistryLearnedModelOptions(
  * user's model order, then the agent's. Models that advertise their levels are skipped.
  */
 export function acpRegistryModelsToDiscover(input: {
-  readonly provider: Pick<ServerProvider, "instanceId" | "models">;
-  readonly settings: Pick<ProviderHostSettings, "favorites" | "providerModelPreferences">;
+  readonly provider: Pick<ServerProvider, 'instanceId' | 'models'>;
+  readonly settings: Pick<ProviderHostSettings, 'favorites' | 'providerModelPreferences'>;
   readonly learned: AcpRegistryLearnedModelOptions;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   const { provider, settings, learned } = input;
   const preferences = settings.providerModelPreferences?.[provider.instanceId];
   const hidden = new Set(preferences?.hiddenModels ?? []);
-  const rank = (slugs: ReadonlyArray<string>) =>
+  const rank = (slugs: readonly string[]) =>
     new Map(slugs.map((slug, index) => [slug, index] as const));
   const favoriteRank = rank(
     (settings.favorites ?? [])
@@ -218,7 +216,7 @@ export function acpRegistryModelsToDiscover(input: {
         !hidden.has(model.slug) &&
         !learned.has(model.slug) &&
         !(model.capabilities?.optionDescriptors ?? []).some(
-          (option) => option.type === "select" && option.role === "reasoning",
+          (option) => option.type === 'select' && option.role === 'reasoning',
         ),
     )
     .map((model) => model.slug)

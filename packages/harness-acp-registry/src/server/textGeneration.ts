@@ -1,46 +1,44 @@
-import { TextGenerationError } from "@consola/harness-core";
-import { readCustomModelEntries } from "@consola/harness-core/shared/model";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as FileSystem from "effect/FileSystem";
-import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { TextGenerationError } from '@consola/harness-core';
+import { readCustomModelEntries } from '@consola/harness-core/shared/model';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as FileSystem from 'effect/FileSystem';
+import * as Effect from 'effect/Effect';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
-import { findModelConfigOption } from "@consola/harness-acp/server/runtimeModel";
-import { flattenSelectChoices } from "@consola/harness-acp/server/sessionConfig";
+import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
+import { findModelConfigOption } from '@consola/harness-acp/server/runtimeModel';
+import { flattenSelectChoices } from '@consola/harness-acp/server/sessionConfig';
 
-import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import {
-  makeAcpRegistryManagementRuntime,
-  type AcpRegistryConfigurationProbeInput,
-} from "./probe.ts";
+import * as AcpRegistrySupport from './AcpRegistrySupport.ts';
+import { makeAcpRegistryManagementRuntime } from './probe.ts';
+import type { AcpRegistryConfigurationProbeInput } from './probe.ts';
 
-const TIMEOUT = "3 minutes";
+const TIMEOUT = '3 minutes';
 const isTextGenerationError = Schema.is(TextGenerationError);
 
-export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneration.make")(function* (
-  input: Omit<AcpRegistryConfigurationProbeInput, "cwd">,
+export const makeAcpRegistryTextGeneration = Effect.fn('AcpRegistryTextGeneration.make')(function* (
+  input: Omit<AcpRegistryConfigurationProbeInput, 'cwd'>,
 ) {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
-  const run: TextGenerationOperations.Runner = Effect.fn("AcpRegistryTextGeneration.run")(
+  const run: TextGenerationOperations.Runner = Effect.fn('AcpRegistryTextGeneration.run')(
     function* (request) {
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "consola-acp-text-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-acp-text-' });
       const runtime = yield* makeAcpRegistryManagementRuntime({ ...input, cwd });
-      const output = yield* Ref.make("");
+      const output = yield* Ref.make('');
       yield* runtime.handleSessionUpdate(({ update }) => {
-        if (update.sessionUpdate === "agent_message" && update.content != null) {
+        if (update.sessionUpdate === 'agent_message' && update.content != null) {
           return Ref.set(
             output,
-            update.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
+            update.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
           );
         }
-        if (update.sessionUpdate !== "agent_message_chunk" || update.content.type !== "text") {
+        if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') {
           return Effect.void;
         }
         const chunk = update.content.text;
@@ -48,17 +46,17 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
       });
       // A hidden session must never act on the checkout.
       yield* runtime.handleRequestPermission(() =>
-        Effect.succeed({ outcome: { outcome: "cancelled" } } as const),
+        Effect.succeed({ outcome: { outcome: 'cancelled' } } as const),
       );
       const started = yield* runtime.start();
       yield* Effect.addFinalizer(() =>
         runtime
           .deleteSession(started.sessionId)
-          .pipe(Effect.interruptible, Effect.timeout("5 seconds"), Effect.ignore),
+          .pipe(Effect.interruptible, Effect.timeout('5 seconds'), Effect.ignore),
       );
       const model = request.modelSelection.model;
       const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
-      if (model.length > 0 && model !== "default" && modelOption?.currentValue !== model) {
+      if (model.length > 0 && model !== 'default' && modelOption?.currentValue !== model) {
         const modelState = started.sessionSetupResult.models;
         const isCustomModel = readCustomModelEntries(input.settings.customModels).some(
           (entry) => entry.slug === model,
@@ -80,15 +78,15 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
           yield* runtime.setSessionModel(model);
         }
       }
-      yield* runtime.prompt({ prompt: [{ type: "text", text: request.prompt }] });
+      yield* runtime.prompt({ prompt: [{ type: 'text', text: request.prompt }] });
       const text = (yield* Ref.get(output)).trim();
       if (text.length === 0) {
         return yield* new TextGenerationError({
           operation: request.operation,
-          detail: "The ACP agent returned no text.",
+          detail: 'The ACP agent returned no text.',
         });
       }
-      return yield* TextGenerationOperations.decodeJsonReply(request, "ACP agent", text);
+      return yield* TextGenerationOperations.decodeJsonReply(request, 'ACP agent', text);
     },
     (effect, request) =>
       effect.pipe(
@@ -99,7 +97,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
             Effect.fail(
               new TextGenerationError({
                 operation: request.operation,
-                detail: "The ACP agent did not answer in time.",
+                detail: 'The ACP agent did not answer in time.',
               }),
             ),
         }),
@@ -108,7 +106,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
             ? cause
             : new TextGenerationError({
                 operation: request.operation,
-                detail: "The ACP text generation request failed.",
+                detail: 'The ACP text generation request failed.',
                 cause,
               }),
         ),
@@ -119,7 +117,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
       ),
   );
   return TextGenerationOperations.fromRunner(
-    "AcpRegistryTextGeneration",
-    TextGenerationOperations.withoutInvestigation("ACP Registry", run),
+    'AcpRegistryTextGeneration',
+    TextGenerationOperations.withoutInvestigation('ACP Registry', run),
   ) satisfies ProviderTextGeneration;
 });

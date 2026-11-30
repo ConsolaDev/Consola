@@ -3,57 +3,54 @@
  * `ExpoApi.graphql` are the ones eas-cli's `simulator:*` commands send; their
  * client is generated from `schema/expo.graphql` (`vp run generate`).
  */
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
-import {
-  GraphQLClient,
-  GraphQLClientError,
-  GraphQLMiddleware,
-  GraphQLProtocol,
-} from "effect/graphql";
-import { HttpClient } from "effect/http";
-import * as Headers from "effect/http/Headers";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
+import type { GraphQLClientError } from 'effect/graphql';
+import { GraphQLClient, GraphQLMiddleware, GraphQLProtocol } from 'effect/graphql';
+import { HttpClient } from 'effect/http';
+import * as Headers from 'effect/http/Headers';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
-import { ExpoApiGraphQLGroup, type T3EasSimulatorSession } from "./ExpoApi.graphql.ts";
-import type { DeviceRunSessionStatus } from "../../schema/expo.graphql.ts";
+import { ExpoApiGraphQLGroup } from './ExpoApi.graphql.ts';
+import type { T3EasSimulatorSession } from './ExpoApi.graphql.ts';
+import type { DeviceRunSessionStatus } from '../../schema/expo.graphql.ts';
 
-const EXPO_GRAPHQL_URL = "https://api.expo.dev/graphql";
-const REQUEST_TIMEOUT = "30 seconds";
+const EXPO_GRAPHQL_URL = 'https://api.expo.dev/graphql';
+const REQUEST_TIMEOUT = '30 seconds';
 
-export type ExpoCredentialSource = "settings" | "env" | "eas-login";
+export type ExpoCredentialSource = 'settings' | 'env' | 'eas-login';
 
 export interface ExpoCredential {
   readonly source: ExpoCredentialSource;
   readonly header: {
-    readonly name: "authorization" | "expo-session";
+    readonly name: 'authorization' | 'expo-session';
     readonly value: Redacted.Redacted<string>;
   };
 }
 
 export class ExpoNotSignedInError extends Schema.TaggedError<ExpoNotSignedInError>()(
-  "ExpoNotSignedInError",
+  'ExpoNotSignedInError',
   {},
 ) {
   override get message(): string {
-    return "No Expo credential on the server: save an access token for this host, set EXPO_TOKEN, or run `eas login`.";
+    return 'No Expo credential on the server: save an access token for this host, set EXPO_TOKEN, or run `eas login`.';
   }
 }
 
 const CREDENTIAL_SOURCE_NAMES: Record<ExpoCredentialSource, string> = {
-  settings: "The access token saved for this host",
-  env: "EXPO_TOKEN",
-  "eas-login": "The eas login session",
+  settings: 'The access token saved for this host',
+  env: 'EXPO_TOKEN',
+  'eas-login': 'The eas login session',
 };
 
 export class ExpoInvalidCredentialError extends Schema.TaggedError<ExpoInvalidCredentialError>()(
-  "ExpoInvalidCredentialError",
-  { source: Schema.Literals(["settings", "env", "eas-login"]) },
+  'ExpoInvalidCredentialError',
+  { source: Schema.Literals(['settings', 'env', 'eas-login']) },
 ) {
   override get message(): string {
     return `${CREDENTIAL_SOURCE_NAMES[this.source]} is not a usable Expo credential. Replace it.`;
@@ -67,7 +64,7 @@ export class ExpoInvalidCredentialError extends Schema.TaggedError<ExpoInvalidCr
  */
 const credential = (
   source: ExpoCredentialSource,
-  header: ExpoCredential["header"]["name"],
+  header: ExpoCredential['header']['name'],
   value: string,
 ) =>
   /^[\x21-\x7e]+$/.test(value)
@@ -75,12 +72,12 @@ const credential = (
         source,
         header: {
           name: header,
-          value: Redacted.make(header === "authorization" ? `Bearer ${value}` : value),
+          value: Redacted.make(header === 'authorization' ? `Bearer ${value}` : value),
         },
       } satisfies ExpoCredential)
     : Effect.fail(new ExpoInvalidCredentialError({ source }));
 
-export class ExpoApiError extends Schema.TaggedError<ExpoApiError>()("ExpoApiError", {
+export class ExpoApiError extends Schema.TaggedError<ExpoApiError>()('ExpoApiError', {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
   /**
@@ -92,7 +89,7 @@ export class ExpoApiError extends Schema.TaggedError<ExpoApiError>()("ExpoApiErr
   status: Schema.optional(Schema.Int),
 }) {
   override get message(): string {
-    return `Expo could not ${this.operation}${this.detail ? `: ${this.detail}` : "."}`;
+    return `Expo could not ${this.operation}${this.detail ? `: ${this.detail}` : '.'}`;
   }
 }
 
@@ -109,22 +106,22 @@ const ExpoState = Schema.fromJsonString(
 const decodeExpoState = Schema.decodeUnknownOption(ExpoState);
 
 /** A token saved for the host, then EXPO_TOKEN, then the `eas login` session. */
-export const resolveExpoCredential = Effect.fn("ExpoApi.resolveExpoCredential")(function* (
+export const resolveExpoCredential = Effect.fn('ExpoApi.resolveExpoCredential')(function* (
   savedToken: string,
 ) {
   const saved = savedToken.trim();
-  if (saved !== "") return yield* credential("settings", "authorization", saved);
+  if (saved !== '') return yield* credential('settings', 'authorization', saved);
   const fromEnv = (yield* HostProcess.Environment).EXPO_TOKEN?.trim();
-  if (fromEnv) return yield* credential("env", "authorization", fromEnv);
+  if (fromEnv) return yield* credential('env', 'authorization', fromEnv);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const statePath = path.join(yield* HostProcess.HomeDirectory, ".expo", "state.json");
+  const statePath = path.join(yield* HostProcess.HomeDirectory, '.expo', 'state.json');
   const state = yield* fs.readFileString(statePath).pipe(Effect.option);
   const secret = Option.flatMap(state, decodeExpoState).pipe(
     Option.flatMap((value) => Option.fromNullishOr(value.auth?.sessionSecret?.trim() || null)),
   );
   if (Option.isNone(secret)) return yield* new ExpoNotSignedInError();
-  return yield* credential("eas-login", "expo-session", secret.value);
+  return yield* credential('eas-login', 'expo-session', secret.value);
 });
 
 export type EasSessionStatus = DeviceRunSessionStatus;
@@ -146,14 +143,16 @@ export interface EasApp {
 
 export interface CreateEasSessionInput {
   readonly appId: string;
-  readonly platform: "ios" | "android";
+  readonly platform: 'ios' | 'android';
   readonly name: string;
   readonly maxRunTimeMinutes: number;
   readonly maxIdleTimeMinutes: number;
 }
 
 /** Sends every operation with the resolved credential. */
-class ExpoAuth extends GraphQLMiddleware.Service<ExpoAuth>()("@consola/orchestration/server/device/ExpoApi/ExpoAuth") {}
+class ExpoAuth extends GraphQLMiddleware.Service<ExpoAuth>()(
+  '@consola/orchestration/server/device/ExpoApi/ExpoAuth',
+) {}
 
 const ExpoGroup = ExpoApiGraphQLGroup.middleware(ExpoAuth);
 
@@ -169,34 +168,34 @@ const toExpoApiError = (
 ): ExpoApiError => {
   const reason = error.reason;
   const status =
-    reason._tag === "TransportError" || reason._tag === "ResponseError" ? reason.status : undefined;
+    reason._tag === 'TransportError' || reason._tag === 'ResponseError' ? reason.status : undefined;
   // Expo user errors have `errorType: "USER"`, no `isTransient`, and null data (eas-cli's rule).
   // Apollo's `code` is unreliable: Expo also uses INTERNAL_SERVER_ERROR for user errors.
   // GraphQL errors at 5xx, beside data, or caused by Expo may follow a request that ran.
-  const errors = reason._tag === "ResponseError" ? reason.errors : [];
+  const errors = reason._tag === 'ResponseError' ? reason.errors : [];
   const fault = errors.some(
     ({ extensions }) =>
       extensions?.isTransient === true ||
-      (extensions?.errorType !== undefined && extensions.errorType !== "USER") ||
-      extensions?.errorCode === "INTERNAL_SERVER_ERROR",
+      (extensions?.errorType !== undefined && extensions.errorType !== 'USER') ||
+      extensions?.errorCode === 'INTERNAL_SERVER_ERROR',
   );
   const usersFault =
-    errors.length > 0 && errors.every(({ extensions }) => extensions?.errorType === "USER");
+    errors.length > 0 && errors.every(({ extensions }) => extensions?.errorType === 'USER');
   const uncertain =
-    reason._tag === "ResponseError" &&
+    reason._tag === 'ResponseError' &&
     (fault || (reason.data !== undefined && !(reason.data === null && usersFault)));
   const rejected =
-    reason._tag === "EncodeError" ||
+    reason._tag === 'EncodeError' ||
     (status !== undefined &&
       status < 500 &&
       !uncertain &&
-      (status >= 400 || reason._tag === "ResponseError"));
+      (status >= 400 || reason._tag === 'ResponseError'));
   // Expo's own messages are the reason the user acts on, but nothing promises
   // they never echo a request: the credential is cut out, and they are bounded.
   const secret = Redacted.value(credential.header.value);
-  const token = secret.replace(/^Bearer /, "");
+  const token = secret.replace(/^Bearer /, '');
   const scrub = (text: string) =>
-    text.replaceAll(secret, "[redacted]").replaceAll(token, "[redacted]").slice(0, 300);
+    text.replaceAll(secret, '[redacted]').replaceAll(token, '[redacted]').slice(0, 300);
   const failure = (detail: string) =>
     new ExpoApiError({
       operation,
@@ -205,32 +204,32 @@ const toExpoApiError = (
       ...(status !== undefined ? { status } : {}),
     });
   if (status === 401 || status === 403) {
-    const what = credential.source === "eas-login" ? "eas login session" : "access token";
+    const what = credential.source === 'eas-login' ? 'eas login session' : 'access token';
     return failure(`the ${what} was rejected (HTTP ${status})`);
   }
   switch (reason._tag) {
-    case "ResponseError":
-      return failure(reason.errors.map((graphQlError) => graphQlError.message).join("; "));
-    case "TransportError":
+    case 'ResponseError':
+      return failure(reason.errors.map((graphQlError) => graphQlError.message).join('; '));
+    case 'TransportError':
       return failure(
         status === undefined ? "Expo's API is unreachable" : `unexpected response (HTTP ${status})`,
       );
-    case "EncodeError":
-      return failure("the request could not be encoded");
+    case 'EncodeError':
+      return failure('the request could not be encoded');
     default:
-      return failure("unexpected response");
+      return failure('unexpected response');
   }
 };
 
 const toSession = (
-  session: T3EasSimulatorSession.Result["deviceRunSessions"]["byId"],
+  session: T3EasSimulatorSession.Result['deviceRunSessions']['byId'],
 ): EasSession => {
   const remote = session.remoteConfig;
   return {
     id: session.id,
     status: session.status,
     endpoints:
-      remote?.__typename === "AgentDeviceRunSessionRemoteConfig"
+      remote?.__typename === 'AgentDeviceRunSessionRemoteConfig'
         ? {
             agentDevice: {
               url: remote.agentDeviceRemoteSessionUrl,
@@ -287,20 +286,20 @@ export const makeExpoApi = (http: HttpClient.HttpClient, credential: ExpoCredent
 
   return {
     credential,
-    viewer: call("read the signed-in account", (expo) => expo.T3ExpoViewer()).pipe(
+    viewer: call('read the signed-in account', (expo) => expo.T3ExpoViewer()).pipe(
       Effect.flatMap(({ meActor }) =>
         meActor === null
           ? Effect.fail(
               new ExpoApiError({
-                operation: "read the signed-in account",
-                detail: "no account is signed in",
+                operation: 'read the signed-in account',
+                detail: 'no account is signed in',
               }),
             )
           : Effect.succeed({
               name:
-                "username" in meActor
+                'username' in meActor
                   ? meActor.username
-                  : "firstName" in meActor
+                  : 'firstName' in meActor
                     ? (meActor.firstName ?? meActor.__typename)
                     : meActor.__typename,
               apps: meActor.accounts.flatMap((account) =>
@@ -310,35 +309,35 @@ export const makeExpoApi = (http: HttpClient.HttpClient, credential: ExpoCredent
       ),
     ),
     create: (input: CreateEasSessionInput) =>
-      call("start a simulator session", (expo) =>
+      call('start a simulator session', (expo) =>
         expo.T3CreateEasSimulatorSession({
           input: {
             appId: input.appId,
-            platform: input.platform === "ios" ? "IOS" : "ANDROID",
-            type: "AGENT_DEVICE",
+            platform: input.platform === 'ios' ? 'IOS' : 'ANDROID',
+            type: 'AGENT_DEVICE',
             name: input.name,
             maxRunTimeMinutes: input.maxRunTimeMinutes,
             maxIdleTimeMinutes: input.maxIdleTimeMinutes,
             // Expo only issues the preview host's API URL when preview access is configured.
-            corsOrigins: ["http://localhost"],
+            corsOrigins: ['http://localhost'],
           },
         }),
       ).pipe(Effect.map(({ deviceRunSession }) => deviceRunSession.createDeviceRunSession.id)),
     session: (id: string) =>
-      call("read a simulator session", (expo) => expo.T3EasSimulatorSession({ id })).pipe(
+      call('read a simulator session', (expo) => expo.T3EasSimulatorSession({ id })).pipe(
         Effect.map(({ deviceRunSessions }) => toSession(deviceRunSessions.byId)),
       ),
     activeSessions: (appId: string) =>
-      call("list simulator sessions", (expo) =>
+      call('list simulator sessions', (expo) =>
         expo.T3ActiveEasSimulatorSessions({
           appId,
-          filter: { statuses: ["NEW", "QUEUED", "STARTING", "IN_PROGRESS"] },
+          filter: { statuses: ['NEW', 'QUEUED', 'STARTING', 'IN_PROGRESS'] },
         }),
       ).pipe(
         Effect.map(({ app }) => app.byId.deviceRunSessionsPaginated.edges.map(({ node }) => node)),
       ),
     stop: (id: string) =>
-      call("stop a simulator session", (expo) => expo.T3StopEasSimulatorSession({ id })).pipe(
+      call('stop a simulator session', (expo) => expo.T3StopEasSimulatorSession({ id })).pipe(
         Effect.map(({ deviceRunSession }) => deviceRunSession.ensureDeviceRunSessionStopped.status),
       ),
   };

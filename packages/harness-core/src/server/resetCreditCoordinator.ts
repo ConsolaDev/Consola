@@ -1,14 +1,14 @@
 /** Instances sharing a login directory share credits; serialize redemptions on that directory. */
-import type { ProviderConsumeResetCreditOutcome } from "../providerUsageLimits.ts";
-import type { ServerProvider } from "../serverProvider.ts";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import type * as PlatformError from "effect/PlatformError";
-import * as Ref from "effect/Ref";
-import * as Schedule from "effect/Schedule";
-import * as Semaphore from "effect/Semaphore";
+import type { ProviderConsumeResetCreditOutcome } from '../providerUsageLimits.ts';
+import type { ServerProvider } from '../serverProvider.ts';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import type * as PlatformError from 'effect/PlatformError';
+import * as Ref from 'effect/Ref';
+import * as Schedule from 'effect/Schedule';
+import * as Semaphore from 'effect/Semaphore';
 
 interface AccountRedemptionState {
   readonly lock: Semaphore.Semaphore;
@@ -25,7 +25,7 @@ export class ResetCreditCoordinator extends Context.Service<
       isSettled?: (error: E) => boolean,
     ) => Effect.Effect<ProviderConsumeResetCreditOutcome, E | PlatformError.PlatformError, R>;
   }
->()("@consola/harness-core/server/resetCreditCoordinator") {}
+>()('@consola/harness-core/server/resetCreditCoordinator') {}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -33,7 +33,7 @@ export const make = Effect.gen(function* () {
   const statesRef = yield* Ref.make<ReadonlyMap<string, AccountRedemptionState>>(new Map());
 
   // Create account locks atomically so concurrent first redemptions cannot use separate locks.
-  const stateFor = Effect.fn("ResetCreditCoordinator.stateFor")(function* (accountKey: string) {
+  const stateFor = Effect.fn('ResetCreditCoordinator.stateFor')(function* (accountKey: string) {
     const existing = (yield* Ref.get(statesRef)).get(accountKey);
     if (existing) return existing;
     const candidate = {
@@ -49,8 +49,8 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const redeem: ResetCreditCoordinator["Service"]["redeem"] = Effect.fn(
-    "resetCreditCoordinator.redeem",
+  const redeem: ResetCreditCoordinator['Service']['redeem'] = Effect.fn(
+    'resetCreditCoordinator.redeem',
   )(function* (accountKey, consume, isSettled) {
     const state = yield* stateFor(accountKey);
     return yield* state.lock.withPermits(1)(
@@ -69,17 +69,17 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return { redeem } satisfies ResetCreditCoordinator["Service"];
+  return { redeem } satisfies ResetCreditCoordinator['Service'];
 });
 
-type UsageSnapshot = Pick<ServerProvider, "usageLimits">;
+type UsageSnapshot = Pick<ServerProvider, 'usageLimits'>;
 
 /**
  * Re-probe after a redemption; true once a `reset` shows fresh limits. A failed
  * usage read republishes the pre-redemption windows, which are known stale after
  * a reset, so retry briefly instead of leaving them until the periodic check.
  */
-export const refreshAfterRedemption = Effect.fn("resetCreditCoordinator.refreshAfterRedemption")(
+export const refreshAfterRedemption = Effect.fn('resetCreditCoordinator.refreshAfterRedemption')(
   function* <R>(input: {
     readonly outcome: ProviderConsumeResetCreditOutcome;
     readonly getSnapshot: Effect.Effect<UsageSnapshot>;
@@ -87,16 +87,16 @@ export const refreshAfterRedemption = Effect.fn("resetCreditCoordinator.refreshA
   }) {
     const before = (yield* input.getSnapshot).usageLimits?.checkedAt;
     const confirmed = ({ usageLimits }: UsageSnapshot) =>
-      input.outcome !== "reset" ||
+      input.outcome !== 'reset' ||
       (usageLimits !== undefined &&
         usageLimits.checkedAt !== before &&
-        usageLimits.unavailable?.reason !== "probeFailed");
+        usageLimits.unavailable?.reason !== 'probeFailed');
     return yield* input.refresh.pipe(
       Effect.map(confirmed),
       Effect.repeat({
         until: (ok) => ok,
         times: 3,
-        schedule: Schedule.exponential("1 second"),
+        schedule: Schedule.exponential('1 second'),
       }),
     );
   },

@@ -1,14 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off - worker threads and Node streams implement the platform spawner boundary.
-import * as NodeEvents from "node:events";
-import type * as NodeChildProcess from "node:child_process";
-import * as NodeStream from "node:stream";
-import * as NodeWorkerThreads from "node:worker_threads";
-import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import { supportsEnvChdir } from "@consola/harness-core/server/envTrampoline";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
+import * as NodeEvents from 'node:events';
+import type * as NodeChildProcess from 'node:child_process';
+import * as NodeStream from 'node:stream';
+import * as NodeWorkerThreads from 'node:worker_threads';
+import * as NodeChildProcessSpawner from '@effect/platform-node-shared/NodeChildProcessSpawner';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import { supportsEnvChdir } from '@consola/harness-core/server/envTrampoline';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -18,17 +18,17 @@ const MAX_IDLE_WORKERS = 1;
 
 type ToWorker =
   | {
-      readonly type: "spawn";
+      readonly type: 'spawn';
       readonly id: number;
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
       readonly options: NodeChildProcess.SpawnOptions;
     }
-  | { readonly type: "write"; readonly id: number; readonly fd: number; readonly data: Uint8Array }
-  | { readonly type: "end"; readonly id: number; readonly fd: number }
-  | { readonly type: "flow"; readonly id: number; readonly fd: number; readonly paused: boolean }
-  | { readonly type: "destroy"; readonly id: number; readonly fd: number }
-  | { readonly type: "kill"; readonly id: number; readonly signal: NodeJS.Signals | number };
+  | { readonly type: 'write'; readonly id: number; readonly fd: number; readonly data: Uint8Array }
+  | { readonly type: 'end'; readonly id: number; readonly fd: number }
+  | { readonly type: 'flow'; readonly id: number; readonly fd: number; readonly paused: boolean }
+  | { readonly type: 'destroy'; readonly id: number; readonly fd: number }
+  | { readonly type: 'kill'; readonly id: number; readonly signal: NodeJS.Signals | number };
 
 interface SerializedError {
   readonly message: string;
@@ -36,30 +36,30 @@ interface SerializedError {
 }
 
 type FromWorker =
-  | { readonly type: "spawn"; readonly id: number; readonly pid: number | undefined }
-  | { readonly type: "error"; readonly id: number; readonly error: SerializedError }
-  | { readonly type: "data"; readonly id: number; readonly fd: number; readonly data: Uint8Array }
+  | { readonly type: 'spawn'; readonly id: number; readonly pid: number | undefined }
+  | { readonly type: 'error'; readonly id: number; readonly error: SerializedError }
+  | { readonly type: 'data'; readonly id: number; readonly fd: number; readonly data: Uint8Array }
   | {
-      readonly type: "written";
+      readonly type: 'written';
       readonly id: number;
       readonly fd: number;
       readonly error?: SerializedError;
     }
-  | { readonly type: "eof"; readonly id: number; readonly fd: number }
-  | { readonly type: "finished"; readonly id: number; readonly fd: number }
+  | { readonly type: 'eof'; readonly id: number; readonly fd: number }
+  | { readonly type: 'finished'; readonly id: number; readonly fd: number }
   | {
-      readonly type: "stream-error";
+      readonly type: 'stream-error';
       readonly id: number;
       readonly fd: number;
       readonly error: SerializedError;
     }
   | {
-      readonly type: "exit";
+      readonly type: 'exit';
       readonly id: number;
       readonly code: number | null;
       readonly signal: NodeJS.Signals | null;
     }
-  | { readonly type: "close"; readonly id: number };
+  | { readonly type: 'close'; readonly id: number };
 
 // Windows makes a child's stdio pipes inheritable for the length of its CreateProcess, so a child
 // another worker launches meanwhile inherits them and holds the first child's output open. Every
@@ -190,12 +190,12 @@ class WorkerChild
   readonly worker: SpawnWorker;
   readonly id: number;
 
-  constructor(worker: SpawnWorker, id: number, stdio: ReadonlyArray<unknown>) {
+  constructor(worker: SpawnWorker, id: number, stdio: readonly unknown[]) {
     super();
     this.worker = worker;
     this.id = id;
     stdio.forEach((option, fd) => {
-      if (option !== "pipe" && option !== "overlapped") return;
+      if (option !== 'pipe' && option !== 'overlapped') return;
       const stream = this.#relay(fd);
       this.stdio[fd] = stream;
       if (fd === 0) this.stdin = stream as NodeStream.Writable;
@@ -206,8 +206,9 @@ class WorkerChild
 
   #relay(fd: number): NodeStream.Readable | NodeStream.Writable {
     const read = () => {
-      if (this.#paused.delete(fd))
-        this.worker.post({ type: "flow", id: this.id, fd, paused: false });
+      if (this.#paused.delete(fd)) {
+        this.worker.post({ type: 'flow', id: this.id, fd, paused: false });
+      }
     };
     const write = (
       chunk: Buffer,
@@ -215,22 +216,22 @@ class WorkerChild
       callback: (error?: Error | null) => void,
     ) => {
       if (this.worker.closed) {
-        callback(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+        callback(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
         return;
       }
       const pending = this.#writes.get(fd) ?? [];
       pending.push(callback);
       this.#writes.set(fd, pending);
       const data = new Uint8Array(chunk);
-      this.worker.post({ type: "write", id: this.id, fd, data }, [data.buffer]);
+      this.worker.post({ type: 'write', id: this.id, fd, data }, [data.buffer]);
     };
     const final = (callback: (error?: Error | null) => void) => {
       this.#finals.set(fd, callback);
-      this.worker.post({ type: "end", id: this.id, fd });
+      this.worker.post({ type: 'end', id: this.id, fd });
     };
     // A caller that destroys its end closes the child pipe, as it would with a real pipe.
     const destroy = (error: Error | null, callback: (error?: Error | null) => void) => {
-      if (!this.exited) this.worker.post({ type: "destroy", id: this.id, fd });
+      if (!this.exited) this.worker.post({ type: 'destroy', id: this.id, fd });
       callback(error);
     };
     if (fd === 0) return new NodeStream.Writable({ write, final, destroy });
@@ -240,16 +241,16 @@ class WorkerChild
 
   onData(fd: number, data: Uint8Array): void {
     const stream = this.stdio[fd];
-    if (!stream || !("push" in stream)) return;
+    if (!stream || !('push' in stream)) return;
     if (!stream.push(toBuffer(data)) && !this.#paused.has(fd)) {
       this.#paused.add(fd);
-      this.worker.post({ type: "flow", id: this.id, fd, paused: true });
+      this.worker.post({ type: 'flow', id: this.id, fd, paused: true });
     }
   }
 
   onEof(fd: number): void {
     const stream = this.stdio[fd];
-    if (stream && "push" in stream) stream.push(null);
+    if (stream && 'push' in stream) stream.push(null);
   }
 
   onFinished(fd: number): void {
@@ -267,11 +268,11 @@ class WorkerChild
     this.stdio[fd]?.destroy(toError(error));
   }
 
-  kill(signal: NodeJS.Signals | number = "SIGTERM"): boolean {
+  kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
     if (this.exited) return false;
     this.killed = true;
     if (this.killsTree && this.pid !== undefined) this.worker.pool.killTree(this.pid, () => {});
-    else this.worker.post({ type: "kill", id: this.id, signal });
+    else this.worker.post({ type: 'kill', id: this.id, signal });
     return true;
   }
 
@@ -291,17 +292,17 @@ class WorkerChild
     this.exitCode = code;
     this.signalCode = signal;
     // Node destroys stdin on exit; the Effect sink may already have removed its error listener.
-    this.stdin?.on("error", () => {});
+    this.stdin?.on('error', () => {});
     this.stdin?.destroy();
-    this.emit("exit", code, signal);
+    this.emit('exit', code, signal);
   }
 
   /** The worker is gone: end output so readers finish, and let the exit report the kill. */
   abandon(): void {
     // Not destroy(error): Effect leaves an unread stderr's pipe without an error listener.
     for (const stream of this.stdio) {
-      if (stream && "push" in stream && !stream.readableEnded) stream.push(null);
-      else if (stream && !("push" in stream)) stream.destroy();
+      if (stream && 'push' in stream && !stream.readableEnded) stream.push(null);
+      else if (stream && !('push' in stream)) stream.destroy();
     }
   }
 }
@@ -320,28 +321,28 @@ class SpawnWorker {
     this.pool = pool;
     this.worker = new NodeWorkerThreads.Worker(workerSource, {
       eval: true,
-      workerData: { lock: pool.platform === "win32" ? windowsSpawnLock : undefined },
+      workerData: { lock: pool.platform === 'win32' ? windowsSpawnLock : undefined },
     });
     this.threadId = this.worker.threadId;
-    this.worker.on("message", (message: FromWorker) => this.onMessage(message));
-    this.worker.on("error", (error) => this.fail(error));
-    this.worker.on("exit", () => this.fail(new Error("The process launcher thread exited.")));
+    this.worker.on('message', (message: FromWorker) => this.onMessage(message));
+    this.worker.on('error', (error) => this.fail(error));
+    this.worker.on('exit', () => this.fail(new Error('The process launcher thread exited.')));
     this.worker.unref();
   }
 
-  post(message: ToWorker, transfer?: ReadonlyArray<ArrayBuffer>): void {
+  post(message: ToWorker, transfer?: readonly ArrayBuffer[]): void {
     if (!this.closed) this.worker.postMessage(message, transfer);
   }
 
   spawn(
     id: number,
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: NodeChildProcess.SpawnOptions,
   ): WorkerChild {
     const io = options.stdio;
     const stdio =
-      typeof io === "string" || io === undefined ? [io ?? "pipe", io ?? "pipe", io ?? "pipe"] : io;
+      typeof io === 'string' || io === undefined ? [io ?? 'pipe', io ?? 'pipe', io ?? 'pipe'] : io;
     const child = new WorkerChild(this, id, stdio);
     // An AbortSignal cannot cross to the worker, so this thread kills on abort as Node would.
     const { signal, ...rest } = options;
@@ -349,15 +350,15 @@ class SpawnWorker {
       const abort = () => child.kill();
       if (signal.aborted) queueMicrotask(abort);
       else {
-        signal.addEventListener("abort", abort, { once: true });
-        child.once("exit", () => signal.removeEventListener("abort", abort));
+        signal.addEventListener('abort', abort, { once: true });
+        child.once('exit', () => signal.removeEventListener('abort', abort));
       }
     }
     this.children.set(id, child);
     this.launching++;
     this.syncRef();
     this.post({
-      type: "spawn",
+      type: 'spawn',
       id,
       command,
       args: [...args],
@@ -379,40 +380,40 @@ class SpawnWorker {
     const child = this.children.get(message.id);
     if (child === undefined) return;
     switch (message.type) {
-      case "spawn":
+      case 'spawn':
         this.launching--;
         child.spawned = true;
         child.pid = message.pid;
-        child.emit("spawn");
+        child.emit('spawn');
         break;
-      case "error":
+      case 'error':
         if (!child.spawned) {
           this.launching--;
           child.exited = true;
           this.release(child);
         }
-        child.emit("error", toError(message.error));
+        child.emit('error', toError(message.error));
         break;
-      case "data":
+      case 'data':
         child.onData(message.fd, message.data);
         break;
-      case "written":
+      case 'written':
         child.onWritten(message.fd, message.error);
         break;
-      case "eof":
+      case 'eof':
         child.onEof(message.fd);
         break;
-      case "finished":
+      case 'finished':
         child.onFinished(message.fd);
         break;
-      case "stream-error":
+      case 'stream-error':
         child.onStreamError(message.fd, message.error);
         break;
-      case "exit":
+      case 'exit':
         child.exit(message.code, message.signal);
         break;
-      case "close":
-        child.emit("close", child.exitCode, child.signalCode);
+      case 'close':
+        child.emit('close', child.exitCode, child.signalCode);
         this.release(child);
         break;
     }
@@ -434,12 +435,12 @@ class SpawnWorker {
       }
       if (!child.spawned) {
         child.exited = true;
-        child.emit("error", error);
+        child.emit('error', error);
         continue;
       }
       // The worker owned the only handle, so try to end the whole tree before reporting the exit.
       const finish = () => {
-        child.exit(null, "SIGKILL");
+        child.exit(null, 'SIGKILL');
         child.abandon();
       };
       if (child.pid === undefined) finish();
@@ -472,7 +473,7 @@ class SpawnWorkerPool {
 
   readonly spawn = (
     command: string,
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     options: NodeChildProcess.SpawnOptions,
   ) => {
     const workers = [...this.workers];
@@ -490,10 +491,10 @@ class SpawnWorkerPool {
   killTree(pid: number, done: () => void): void {
     const killPid = () => {
       try {
-        process.kill(pid, "SIGKILL");
+        process.kill(pid, 'SIGKILL');
       } catch {}
     };
-    if (this.platform !== "win32") {
+    if (this.platform !== 'win32') {
       killPid();
       done();
       return;
@@ -507,15 +508,15 @@ class SpawnWorkerPool {
       done();
     };
     this.spawn(
-      windowsSystem32Path(process.env, "taskkill.exe"),
-      ["/pid", String(pid), "/T", "/F"],
+      windowsSystem32Path(process.env, 'taskkill.exe'),
+      ['/pid', String(pid), '/T', '/F'],
       {
-        stdio: "ignore",
+        stdio: 'ignore',
         windowsHide: true,
       },
     )
-      .on("error", () => finish(false))
-      .on("exit", (code) => finish(code === 0));
+      .on('error', () => finish(false))
+      .on('exit', (code) => finish(code === 0));
   }
 
   #add(): SpawnWorker {
@@ -542,12 +543,13 @@ let sharedPool: SpawnWorkerPool | undefined;
 /** A piped `child_process.spawn` for Windows launches outside Effect's spawner. */
 export const spawnPiped = (
   command: string,
-  args: ReadonlyArray<string>,
-  options: Omit<NodeChildProcess.SpawnOptions, "stdio">,
+  args: readonly string[],
+  options: Omit<NodeChildProcess.SpawnOptions, 'stdio'>,
 ) => {
-  const child = (sharedPool ??= new SpawnWorkerPool("win32")).spawn(command, args, {
+  // biome-ignore lint/suspicious/noAssignInExpressions: starts the shared pool on first use
+  const child = (sharedPool ??= new SpawnWorkerPool('win32')).spawn(command, args, {
     ...options,
-    stdio: ["pipe", "pipe", "pipe"],
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   // Windows has no process groups: ending only the CLI leaves its background shells running.
   child.killsTree = true;
@@ -573,8 +575,8 @@ export const layer = Layer.unwrap(
 export const layerServer = Layer.unwrap(
   Effect.gen(function* () {
     const platform = yield* HostProcess.Platform;
-    if (platform === "win32") return layer;
-    if (platform === "linux" && !(yield* Effect.promise(supportsEnvChdir))) return layer;
+    if (platform === 'win32') return layer;
+    if (platform === 'linux' && !(yield* Effect.promise(supportsEnvChdir))) return layer;
     return NodeChildProcessSpawner.layer;
   }),
 );

@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
@@ -10,7 +10,7 @@ import {
   OPENCODE2_REVERT_FIRST_PROMPT,
   OPENCODE2_REVERT_SECOND_PROMPT,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertOpenCode2RevertOutput(
   result: OrchestratorV2ScenarioResult,
@@ -20,7 +20,7 @@ export function assertOpenCode2RevertOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "rolled_back"],
+    runStatuses: ['completed', 'rolled_back'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);

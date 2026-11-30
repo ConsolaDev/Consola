@@ -633,8 +633,8 @@ questions as the client's commands through a runner the app hands in, opening no
 itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler builds it);
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and, since 42.51 (CON-219), Consola's names, is
-checked in CI's per-package matrix rather than the `vendor` job, and is left out of Biome,
-Oxlint and CodeQL, as `vendor/` is, until 42.52 (CON-220). Two Consola packages build on what
+checked in CI's per-package matrix rather than the `vendor` job, and, since 42.52 (CON-220),
+by Biome, Oxlint and CodeQL like Consola's own code. Two Consola packages build on what
 came out of t3:
 `packages/host` (`@consola/host`, AGPL), on the forks alone at run time (its tests also use t3's
 `@t3tools/client-runtime`, a devDependency), one package with two programs over a shared core
@@ -722,7 +722,18 @@ for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of 
   (`/home/replay-user/t3code/…`).
 
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
-job check it, but Biome, Oxlint and CodeQL skip it until 42.52 (CON-220). Beside
+job check it, and since 42.52 (CON-220) Biome, Oxlint and CodeQL read it like Consola's own
+code: Biome formats it, Oxlint lints it with the repository's rules, and the rules t3's code has
+a backlog of (`!` assertions, `Reflect.get`, `any`, empty blocks) warn in the forks alone, each
+with its Linear issue beside it in `oxlint.config.mts` (`FORKS`). Only the generated code stays
+out: the protocol clients' `src/_generated` (formatted by their generator, compared byte for byte
+by `generate:check`) and the orchestration's two Expo GraphQL modules. A branch cut before the
+forks were formatted merges by taking its side in each conflicting hunk of a fork file, then
+running `tools/format-forks/format-forks.mjs` (Biome's formatting and Oxlint's fixes for the
+rules CON-220 fixed by machine, reading the forks from `FORKS`) and `pnpm run lint`; its
+README says how. Taking its side reverts CON-220's Mac fixes to four of t3's tests
+(`f56c409d`) wherever the branch touched them, unseen by CI, which runs them on Linux:
+re-apply them. Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
 `harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse`, `harness-cursor`,
 `harness-claude` and `harness-codex` (above), the forks so far are the two generated protocol clients,

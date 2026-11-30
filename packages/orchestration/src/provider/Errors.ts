@@ -1,7 +1,7 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 export class ProviderInstanceNotFoundError extends Schema.TaggedError<ProviderInstanceNotFoundError>()(
-  "ProviderInstanceNotFoundError",
+  'ProviderInstanceNotFoundError',
   {
     instanceId: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -12,10 +12,10 @@ export class ProviderInstanceNotFoundError extends Schema.TaggedError<ProviderIn
   }
 }
 
-export { ProviderDriverError } from "@consola/harness-core/server/errors";
+export { ProviderDriverError } from '@consola/harness-core/server/errors';
 
 export class ProviderWorkspaceMissingError extends Schema.TaggedError<ProviderWorkspaceMissingError>()(
-  "ProviderWorkspaceMissingError",
+  'ProviderWorkspaceMissingError',
   {
     threadId: Schema.String,
     cwd: Schema.String,

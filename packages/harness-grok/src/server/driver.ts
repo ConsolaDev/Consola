@@ -1,62 +1,60 @@
-import { ProviderDriverKind } from "@consola/conversation";
-import { GrokSettings } from "../settings.ts";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { ProviderDriverKind } from '@consola/conversation';
+import { GrokSettings } from '../settings.ts';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import { makeGrokTextGeneration } from "./textGeneration.ts";
-import { GrokAdapterV2Driver, type GrokAdapterV2DriverEnv } from "./adapter.ts";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import type * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import { makeGrokTextGeneration } from './textGeneration.ts';
+import { GrokAdapterV2Driver } from './adapter.ts';
+import type { GrokAdapterV2DriverEnv } from './adapter.ts';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
   enrichGrokSnapshot,
-} from "./status.ts";
-import { grokUsageReader } from "./usage.ts";
-import { needsUsageAccessLimits } from "@consola/harness-core/server/usageLimits";
-import { readGrokAccount } from "./usageLimits.ts";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { discoverGrokSkills } from "./skills.ts";
+} from './status.ts';
+import { grokUsageReader } from './usage.ts';
+import { needsUsageAccessLimits } from '@consola/harness-core/server/usageLimits';
+import { readGrokAccount } from './usageLimits.ts';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { discoverGrokSkills } from './skills.ts';
 import {
   homebrewOwnershipFromCommandPath,
   isNixStoreCommandPath,
   makeCachedProviderMaintenanceResolution,
   makeManualOnlyProviderMaintenanceCapabilities,
   makeProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilitiesResolver,
   resolveHomebrewProviderMaintenance,
   resolveMiseProviderMaintenance,
   resolveProviderMaintenanceCapabilitiesEffect,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilitiesResolver } from '@consola/harness-core/server/maintenanceResolver';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
+} from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
-const DRIVER_KIND = ProviderDriverKind.make("grok");
+const DRIVER_KIND = ProviderDriverKind.make('grok');
 // npm latest matches the stable channel installed by grok update.
-const GROK_NPM_PACKAGE = "@xai-official/grok";
+const GROK_NPM_PACKAGE = '@xai-official/grok';
 // npm 12 blocks the postinstall that moves the new binary in, yet exits 0, so allow it by env.
 // Mise and Homebrew casks upgrade through their manager; `grok update` would install a second
 // copy, so a cask its brew cannot vouch for stays manual, as does a Nix store install.
 const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
-  resolve: Effect.fn("resolveGrokMaintenance")(function* (context) {
+  resolve: Effect.fn('resolveGrokMaintenance')(function* (context) {
     if (!context) {
       return makeManualOnlyProviderMaintenanceCapabilities({
         provider: DRIVER_KIND,
@@ -65,7 +63,7 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
     }
     const mise = yield* resolveMiseProviderMaintenance(
       { provider: DRIVER_KIND, packageName: GROK_NPM_PACKAGE },
-      { tool: "grok" },
+      { tool: 'grok' },
       context,
     );
     if (mise) return mise;
@@ -78,7 +76,7 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
     }
     const homebrew = homebrewOwnershipFromCommandPath(context.realCommandPath);
     // Only a cask is Grok's: a formula keg such as `node` holding an npm global is not.
-    if (homebrew?.kind === "cask") {
+    if (homebrew?.kind === 'cask') {
       return (
         (yield* resolveHomebrewProviderMaintenance(
           { provider: DRIVER_KIND, packageName: GROK_NPM_PACKAGE },
@@ -102,20 +100,20 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
     // instance sets another: `<home>/bin/grok` links into `<home>/downloads`, or on Windows is a copy
     // beside it. Only an install script creates `downloads`, so a bare `bin/grok` elsewhere is not one.
     const isScriptInstall =
-      (installDirName === "downloads" && name.startsWith("grok-")) ||
-      (installDirName === "bin" &&
+      (installDirName === 'downloads' && name.startsWith('grok-')) ||
+      (installDirName === 'bin' &&
         (/^grok-\d/.test(name) ||
-          ((name === "grok" || name === "grok.exe") &&
+          ((name === 'grok' || name === 'grok.exe') &&
             (yield* fileSystem
-              .exists(path.join(home, "downloads"))
+              .exists(path.join(home, 'downloads'))
               .pipe(Effect.orElseSucceed(() => false))))));
     const scriptHome = isScriptInstall ? { GROK_HOME: home } : {};
     return makeProviderMaintenanceCapabilities({
       provider: DRIVER_KIND,
       packageName: GROK_NPM_PACKAGE,
       updateExecutable: context.resolvedCommandPath,
-      updateArgs: ["update"],
-      updateLockKey: "grok",
+      updateArgs: ['update'],
+      updateLockKey: 'grok',
       platform: context.platform,
       env: {
         ...context.env,
@@ -143,13 +141,13 @@ export type GrokDriverEnv =
 export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Grok",
+    displayName: 'Grok',
     supportsMultipleInstances: true,
   },
   configSchema: GrokSettings,
   defaultConfig: (): GrokSettings => decodeGrokSettings({}),
   usage: grokUsageReader,
-  create: Effect.fn("GrokDriver.create")(function* ({
+  create: Effect.fn('GrokDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -183,7 +181,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
       resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
-        npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
+        npmCacheDir: path.join(host.paths.providerStatusCacheDir, 'npm'),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -203,7 +201,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Grok orchestration adapter.",
+            detail: 'Failed to build Grok orchestration adapter.',
             cause,
           }),
       ),
@@ -216,7 +214,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
           !(
             effectiveConfig.enabled &&
             snapshot.installed &&
-            snapshot.auth.status === "authenticated"
+            snapshot.auth.status === 'authenticated'
           ),
         // readGrokAccount opens Grok's auth.json, so it waits for usage access.
         (snapshot) =>
@@ -264,7 +262,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       // Each check starts the Grok CLI four times. A ready instance is rechecked on refresh or a
       // settings change; only an unhealthy one keeps polling until it recovers.
-      refreshOnInterval: (snapshot) => snapshot.status !== "ready",
+      refreshOnInterval: (snapshot) => snapshot.status !== 'ready',
       initialSnapshot: (settings) =>
         buildInitialGrokProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
@@ -288,7 +286,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv, Path.Path> 
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Grok snapshot.",
+            detail: 'Failed to build Grok snapshot.',
             cause,
           }),
       ),

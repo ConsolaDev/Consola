@@ -1,5 +1,5 @@
-const RECHECK_MIN_MS = 30 * 60 * 1_000;
-const RECHECK_MAX_MS = 24 * 60 * 60 * 1_000;
+const RECHECK_MIN_MS = 30 * 60 * 1000;
+const RECHECK_MAX_MS = 24 * 60 * 60 * 1000;
 const RECHECK_IDLE_DIVISOR = 12;
 const RECHECKS_PER_SWEEP = 4;
 

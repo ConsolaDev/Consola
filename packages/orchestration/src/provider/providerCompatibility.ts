@@ -1,12 +1,10 @@
-import {
-  ServerProviderCompatibilityStatus,
-  type ServerProvider,
-  type ServerProviderCompatibilityAdvisory,
-} from "@consola/harness-core";
-import { TrimmedNonEmptyString, type ProviderDriverKind } from "@consola/conversation";
-import { satisfiesSemverRange } from "@consola/harness-core/shared/semver";
-import * as Schema from "effect/Schema";
-import packageJson from "../../package.json" with { type: "json" };
+import { ServerProviderCompatibilityStatus } from '@consola/harness-core';
+import type { ServerProvider, ServerProviderCompatibilityAdvisory } from '@consola/harness-core';
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import type { ProviderDriverKind } from '@consola/conversation';
+import { satisfiesSemverRange } from '@consola/harness-core/shared/semver';
+import * as Schema from 'effect/Schema';
+import packageJson from '../../package.json' with { type: 'json' };
 
 const StableVersion = TrimmedNonEmptyString.pipe(
   Schema.check(Schema.makeFilter((value) => /^\d+\.\d+\.\d+$/.test(value))),
@@ -14,7 +12,7 @@ const StableVersion = TrimmedNonEmptyString.pipe(
 const VersionRange = TrimmedNonEmptyString.pipe(
   Schema.check(
     Schema.makeFilter((value) =>
-      value.split("||").every((group) => {
+      value.split('||').every((group) => {
         const tokens = group.trim().split(/\s+/);
         return tokens.every((token) => /^(?:\^|>=|>|<=|<|=)?v?\d+(?:\.\d+){0,2}$/.test(token));
       }),
@@ -23,7 +21,7 @@ const VersionRange = TrimmedNonEmptyString.pipe(
 );
 const compilePattern = (pattern: string) => {
   try {
-    return new RegExp(pattern, "u");
+    return new RegExp(pattern, 'u');
   } catch {
     return undefined;
   }
@@ -57,17 +55,17 @@ export const ProviderCompatibilityPolicy = Policy.pipe(
           (policy.recommendedRange === undefined ||
             satisfiesSemverRange(version, policy.recommendedRange)) &&
           policy.ranges.find((entry) => satisfiesSemverRange(version, entry.range))?.status ===
-            "supported"
+            'supported'
         );
       },
-      { expected: "a recommended version in a supported range" },
+      { expected: 'a recommended version in a supported range' },
     ),
   ),
 );
 export type ProviderCompatibilityPolicy = typeof ProviderCompatibilityPolicy.Type;
 
 export function resolveProviderCompatibility(
-  policies: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
+  policies: readonly ProviderCompatibilityPolicy[] | undefined,
   driver: ProviderDriverKind,
   version: string | null,
   t3CodeVersion = packageJson.version,
@@ -76,22 +74,22 @@ export function resolveProviderCompatibility(
     (entry) => entry.driver === driver && satisfiesSemverRange(t3CodeVersion, entry.t3CodeRange),
   );
   if (!policy) return undefined;
-  const unprefixed = version?.replace(/^v/, "");
+  const unprefixed = version?.replace(/^v/, '');
   // Without a pattern, build hashes, revisions and prereleases stay unknown.
   const pattern = policy.versionPattern ? compilePattern(policy.versionPattern) : undefined;
   const stable = (pattern && unprefixed?.match(pattern)?.[1]) || unprefixed;
   const status =
     stable && /^\d+\.\d+\.\d+$/.test(stable)
       ? (policy.ranges.find((entry) => satisfiesSemverRange(stable, entry.range))?.status ??
-        "unknown")
-      : "unknown";
+        'unknown')
+      : 'unknown';
   const message =
-    status === "broken"
-      ? "This provider version is known to be incompatible with this Consola release."
-      : status === "unsupported"
-        ? "This provider version is outside the supported range for this Consola release."
-        : status === "graceful"
-          ? "This provider version has limited compatibility with this Consola release."
+    status === 'broken'
+      ? 'This provider version is known to be incompatible with this Consola release.'
+      : status === 'unsupported'
+        ? 'This provider version is outside the supported range for this Consola release.'
+        : status === 'graceful'
+          ? 'This provider version has limited compatibility with this Consola release.'
           : null;
   const recommendedVersion = policy.recommendedVersion ?? null;
   const recommendedRange = policy.recommendedRange ?? null;
@@ -106,12 +104,12 @@ export function resolveProviderCompatibility(
 
 // The adapter registry imports it from here; Codex and Antigravity, now packages of their own,
 // from harness-core.
-export { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
+export { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 
 export function applyProviderCompatibility(
   snapshot: ServerProvider,
-  policies: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
-  fallback: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
+  policies: readonly ProviderCompatibilityPolicy[] | undefined,
+  fallback: readonly ProviderCompatibilityPolicy[] | undefined,
 ): ServerProvider {
   const { compatibilityAdvisory: _previous, ...base } = snapshot;
   if (!snapshot.enabled || !snapshot.installed) return base;
@@ -124,9 +122,9 @@ export function applyProviderCompatibility(
   const updateCommand = snapshot.versionAdvisory?.updateCommand;
   // The maintenance resolver emits this command only for confirmed Homebrew installs.
   const needsHomebrewRefresh =
-    updateCommand?.startsWith("brew upgrade ") &&
-    (advisory?.status === "unsupported" || advisory?.status === "broken") &&
-    (latestAdvisory?.status === "unsupported" || latestAdvisory?.status === "broken");
+    updateCommand?.startsWith('brew upgrade ') &&
+    (advisory?.status === 'unsupported' || advisory?.status === 'broken') &&
+    (latestAdvisory?.status === 'unsupported' || latestAdvisory?.status === 'broken');
   return advisory
     ? {
         ...base,

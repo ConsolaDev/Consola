@@ -1,8 +1,8 @@
 // Occurrence indices are fetch-local; replace entire refetched ranges to prevent key collisions.
-import { cursorRateModel } from "./accountUsage.ts";
-import type { UsageRecord } from "@consola/harness-core/server/usage";
+import { cursorRateModel } from './accountUsage.ts';
+import type { UsageRecord } from '@consola/harness-core/server/usage';
 
-export type CursorCredentialSource = { readonly kind: "apiKey"; readonly apiKey: string };
+export type CursorCredentialSource = { readonly kind: 'apiKey'; readonly apiKey: string };
 
 export const CURSOR_ACCOUNT_TTL_MS = 60 * 1000;
 
@@ -110,7 +110,7 @@ export function mergeCursorFetch(
 }
 
 /** Versioned files isolate caches for different server versions sharing a state directory. */
-export const CURSOR_ACCOUNT_CACHE_FILE_NAME = "usage-cursor-account-cache-v2.json";
+export const CURSOR_ACCOUNT_CACHE_FILE_NAME = 'usage-cursor-account-cache-v2.json';
 const CURSOR_ACCOUNT_CACHE_VERSION = 2;
 
 type SerializedRecord = readonly [
@@ -169,12 +169,12 @@ export function encodeCursorAccountCaches(caches: ReadonlyMap<string, CursorAcco
 }
 
 const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
+  typeof value === 'number' && Number.isFinite(value);
 
 /** Drop a malformed account whole; surviving records would leave gaps in a range marked complete. */
 export function decodeCursorAccountCaches(document: unknown): Map<string, CursorAccountCache> {
   const caches = new Map<string, CursorAccountCache>();
-  if (typeof document !== "object" || document === null) return caches;
+  if (typeof document !== 'object' || document === null) return caches;
   const root = document as {
     readonly version?: unknown;
     readonly strings?: unknown;
@@ -184,14 +184,14 @@ export function decodeCursorAccountCaches(document: unknown): Map<string, Cursor
   if (
     root.version !== CURSOR_ACCOUNT_CACHE_VERSION ||
     !Array.isArray(strings) ||
-    !strings.every((value): value is string => typeof value === "string") ||
-    typeof root.accounts !== "object" ||
+    !strings.every((value): value is string => typeof value === 'string') ||
+    typeof root.accounts !== 'object' ||
     root.accounts === null
   ) {
     return caches;
   }
   const stringAt = (index: unknown): string | undefined =>
-    typeof index === "number" ? strings[index] : undefined;
+    typeof index === 'number' ? strings[index] : undefined;
 
   const decodeRecord = (row: unknown): UsageRecord | null => {
     if (!Array.isArray(row)) return null;
@@ -217,12 +217,12 @@ export function decodeCursorAccountCaches(document: unknown): Map<string, Cursor
       !isFiniteNumber(creation) ||
       !isFiniteNumber(output) ||
       (cost !== null && !isFiniteNumber(cost)) ||
-      (key !== null && typeof key !== "string")
+      (key !== null && typeof key !== 'string')
     ) {
       return null;
     }
     return {
-      provider: "cursor",
+      provider: 'cursor',
       timestampMs,
       model,
       rateModel: cursorRateModel(model),
@@ -235,16 +235,16 @@ export function decodeCursorAccountCaches(document: unknown): Map<string, Cursor
         reasoningTokens: 0,
       },
       reportedCostUsd: cost,
-      speed: "standard",
+      speed: 'standard',
       dedupeKey: key,
     };
   };
 
   for (const [credentialKey, raw] of Object.entries(root.accounts)) {
-    if (typeof raw !== "object" || raw === null) continue;
+    if (typeof raw !== 'object' || raw === null) continue;
     const account = raw as Partial<Record<keyof SerializedAccount, unknown>>;
     if (
-      typeof account.accountKey !== "string" ||
+      typeof account.accountKey !== 'string' ||
       !isFiniteNumber(account.sinceMs) ||
       !isFiniteNumber(account.untilMs) ||
       !isFiniteNumber(account.fetchedAtMs) ||

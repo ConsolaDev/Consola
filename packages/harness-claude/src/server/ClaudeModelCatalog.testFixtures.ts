@@ -1,36 +1,36 @@
-import type { ClaudeModelCatalog } from "./ClaudeModelCatalog.ts";
+import type { ClaudeModelCatalog } from './ClaudeModelCatalog.ts';
 
-export const SYNTHETIC_CLAUDE_CAPABLE_MODEL = "claude-synthetic-capable";
-export const SYNTHETIC_CLAUDE_COLLIDING_ALIAS = "synthetic-collision";
-export const SYNTHETIC_CLAUDE_STANDARD_MODEL = "claude-synthetic-standard";
-const SYNTHETIC_CLAUDE_THINKING_MODEL = "claude-synthetic-thinking";
+export const SYNTHETIC_CLAUDE_CAPABLE_MODEL = 'claude-synthetic-capable';
+export const SYNTHETIC_CLAUDE_COLLIDING_ALIAS = 'synthetic-collision';
+export const SYNTHETIC_CLAUDE_STANDARD_MODEL = 'claude-synthetic-standard';
+const SYNTHETIC_CLAUDE_THINKING_MODEL = 'claude-synthetic-thinking';
 
 const effort = {
-  id: "effort",
-  label: "Reasoning",
-  type: "select" as const,
+  id: 'effort',
+  label: 'Reasoning',
+  type: 'select' as const,
   options: [
-    { id: "low", label: "Low" },
-    { id: "high", label: "High", isDefault: true },
-    { id: "max", label: "Max" },
-    { id: "ultrathink", label: "Ultrathink" },
+    { id: 'low', label: 'Low' },
+    { id: 'high', label: 'High', isDefault: true },
+    { id: 'max', label: 'Max' },
+    { id: 'ultrathink', label: 'Ultrathink' },
   ],
-  promptInjectedValues: ["ultrathink"],
+  promptInjectedValues: ['ultrathink'],
 };
 
 const contextWindow = {
-  id: "contextWindow",
-  label: "Context Window",
-  type: "select" as const,
+  id: 'contextWindow',
+  label: 'Context Window',
+  type: 'select' as const,
   options: [
-    { id: "standard", label: "Standard" },
-    { id: "expanded", label: "Expanded", isDefault: true },
+    { id: 'standard', label: 'Standard' },
+    { id: 'expanded', label: 'Expanded', isDefault: true },
   ],
 };
 
 const runtime = {
   effortMap: { ultrathink: null },
-  modelSuffixes: { contextWindow: { expanded: "[expanded]" } },
+  modelSuffixes: { contextWindow: { expanded: '[expanded]' } },
   contextWindowTokens: { standard: 200_000, expanded: 1_000_000 },
 };
 
@@ -39,13 +39,13 @@ export const SYNTHETIC_CLAUDE_MODEL_CATALOG: ClaudeModelCatalog = {
     {
       model: {
         slug: SYNTHETIC_CLAUDE_CAPABLE_MODEL,
-        name: "Claude Synthetic Capable",
+        name: 'Claude Synthetic Capable',
         aliases: [SYNTHETIC_CLAUDE_COLLIDING_ALIAS],
         isCustom: false,
         capabilities: {
           optionDescriptors: [
             effort,
-            { id: "fastMode", label: "Fast Mode", type: "boolean" },
+            { id: 'fastMode', label: 'Fast Mode', type: 'boolean' },
             contextWindow,
           ],
         },
@@ -56,7 +56,7 @@ export const SYNTHETIC_CLAUDE_MODEL_CATALOG: ClaudeModelCatalog = {
     {
       model: {
         slug: SYNTHETIC_CLAUDE_STANDARD_MODEL,
-        name: "Claude Synthetic Standard",
+        name: 'Claude Synthetic Standard',
         isCustom: false,
         capabilities: {
           optionDescriptors: [effort, contextWindow],
@@ -68,11 +68,11 @@ export const SYNTHETIC_CLAUDE_MODEL_CATALOG: ClaudeModelCatalog = {
     {
       model: {
         slug: SYNTHETIC_CLAUDE_THINKING_MODEL,
-        name: "Claude Synthetic Thinking",
+        name: 'Claude Synthetic Thinking',
         isCustom: false,
         capabilities: {
           optionDescriptors: [
-            { id: "thinking", label: "Thinking", type: "boolean", currentValue: true },
+            { id: 'thinking', label: 'Thinking', type: 'boolean', currentValue: true },
           ],
         },
       },

@@ -1,18 +1,18 @@
-import type { UserInputQuestion } from "@consola/harness-core";
-import type { ProviderUserInputAnswers } from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import type { UserInputQuestion } from '@consola/harness-core';
+import type { ProviderUserInputAnswers } from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 
-export const xAiRateLimitedErrorCode = -32003;
+export const xAiRateLimitedErrorCode = -32_003;
 const completedXAiPromptIdLimit = 128;
 
 const XAiPromptCompleteNotification = Schema.Struct({
@@ -46,18 +46,18 @@ type XAiSessionUpdateNotification = typeof XAiSessionUpdateNotification.Type;
 const decodeXAiSessionUpdateNotification = Schema.decodeUnknownEffect(XAiSessionUpdateNotification);
 
 const xAiSessionNotificationMethods = [
-  "x.ai/session_notification",
-  "_x.ai/session_notification",
-  "_x.ai/session/update",
+  'x.ai/session_notification',
+  '_x.ai/session_notification',
+  '_x.ai/session/update',
 ] as const;
 
-const XAI_TASK_COMPLETED_PROMPT_ID_PREFIX = "task-completed-";
+const XAI_TASK_COMPLETED_PROMPT_ID_PREFIX = 'task-completed-';
 
 export function xAiPromptCompleteFromSessionUpdate(
   notification: XAiSessionUpdateNotification,
 ): XAiPromptCompleteNotification | null {
   const update = notification.update;
-  if (update.sessionUpdate !== "turn_completed") {
+  if (update.sessionUpdate !== 'turn_completed') {
     return null;
   }
   const promptId = nonEmptyString(update.prompt_id) ?? nonEmptyString(update.promptId);
@@ -79,7 +79,7 @@ export function isXAiTaskCompletedWakeNotification(
   notification: EffectAcpSchema.SessionNotification,
 ): boolean {
   const promptId = notification._meta?.promptId;
-  return typeof promptId === "string" && promptId.startsWith(XAI_TASK_COMPLETED_PROMPT_ID_PREFIX);
+  return typeof promptId === 'string' && promptId.startsWith(XAI_TASK_COMPLETED_PROMPT_ID_PREFIX);
 }
 
 interface PendingXAiPromptCompletion {
@@ -96,7 +96,7 @@ export interface XAiAcpSubagentUpdate {
   readonly prompt: string;
   readonly title: string | null;
   readonly model: string | null;
-  readonly status: "running" | "completed" | "failed";
+  readonly status: 'running' | 'completed' | 'failed';
   readonly childSessionId: string | null;
   readonly result: string | null;
   /** Defaults to true; false also projects a normal tool item for hydration. */
@@ -105,38 +105,38 @@ export interface XAiAcpSubagentUpdate {
 
 export interface XAiAcpBackgroundToolMutation {
   readonly taskId: string;
-  readonly status: "running" | "completed" | "failed";
+  readonly status: 'running' | 'completed' | 'failed';
   readonly appendOutput: string;
 }
 
 export interface XAiAcpSubagentEndNotice {
   readonly childSessionId: string;
-  readonly status: "completed" | "failed";
+  readonly status: 'completed' | 'failed';
 }
 
-const XAI_UUID_RE = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const XAI_UUID_RE = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 
 function unknownRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function titleKey(toolCall: AcpToolCallState): string {
-  return (toolCall.title ?? "").trim().toLowerCase();
+  return (toolCall.title ?? '').trim().toLowerCase();
 }
 
 function decodeByteText(value: unknown): string | undefined {
-  if (typeof value === "string") return nonEmptyString(value);
+  if (typeof value === 'string') return nonEmptyString(value);
   if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return undefined;
-  if (!value.every((entry) => typeof entry === "number")) return undefined;
+  if (!value.every((entry) => typeof entry === 'number')) return undefined;
   try {
-    return nonEmptyString(new TextDecoder().decode(Uint8Array.from(value as number[])));
+    return nonEmptyString(new TextDecoder().decode(Uint8Array.from(value)));
   } catch {
     return undefined;
   }
@@ -159,7 +159,7 @@ function xAiToolOutputText(toolCall: AcpToolCallState): string | undefined {
       if (nested !== undefined) return nested;
     }
   }
-  if (typeof toolCall.data.rawOutput === "string") {
+  if (typeof toolCall.data.rawOutput === 'string') {
     return nonEmptyString(toolCall.data.rawOutput);
   }
   const content = toolCall.data.content;
@@ -170,7 +170,7 @@ function xAiToolOutputText(toolCall: AcpToolCallState): string | undefined {
       const nested = unknownRecord(record?.content);
       return nonEmptyString(nested?.text) ?? nonEmptyString(record?.text) ?? [];
     })
-    .join("\n")
+    .join('\n')
     .trim();
   return text.length > 0 ? text : undefined;
 }
@@ -183,9 +183,9 @@ function firstUuidMatch(text: string, pattern: RegExp): string | undefined {
 function extractXAiChildSessionId(output: string | undefined): string | null {
   if (output === undefined) return null;
   return (
-    firstUuidMatch(output, new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*(${XAI_UUID_RE})\\b`, "i")) ??
-    firstUuidMatch(output, new RegExp(`(?:^|\\n)\\s*subagent_id:\\s*(${XAI_UUID_RE})\\b`, "i")) ??
-    firstUuidMatch(output, new RegExp(`===\\s*Task\\s+(${XAI_UUID_RE})\\s*===`, "i")) ??
+    firstUuidMatch(output, new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*(${XAI_UUID_RE})\\b`, 'i')) ??
+    firstUuidMatch(output, new RegExp(`(?:^|\\n)\\s*subagent_id:\\s*(${XAI_UUID_RE})\\b`, 'i')) ??
+    firstUuidMatch(output, new RegExp(`===\\s*Task\\s+(${XAI_UUID_RE})\\s*===`, 'i')) ??
     null
   );
 }
@@ -194,7 +194,7 @@ function isXAiAsyncSpawnAck(output: string | undefined): boolean {
   if (output === undefined) return false;
   if (/subagent started in background/i.test(output)) return true;
   return (
-    new RegExp(`subagent_id:\\s*${XAI_UUID_RE}`, "i").test(output) &&
+    new RegExp(`subagent_id:\\s*${XAI_UUID_RE}`, 'i').test(output) &&
     /get_command_or_subagent_output/i.test(output)
   );
 }
@@ -209,11 +209,11 @@ function isXAiSpawnOrTaskTool(
   rawInput: Record<string, unknown> | undefined,
 ): boolean {
   const title = titleKey(toolCall);
-  if (title === "task" || title === "spawn_subagent" || title.includes("spawn subagent")) {
+  if (title === 'task' || title === 'spawn_subagent' || title.includes('spawn subagent')) {
     return true;
   }
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
-  if (variant === "cursortask" || variant === "task" || variant === "spawn_subagent") {
+  if (variant === 'cursortask' || variant === 'task' || variant === 'spawn_subagent') {
     return true;
   }
   if (nonEmptyString(rawInput?.subagent_type) !== undefined) return true;
@@ -227,31 +227,31 @@ function isXAiGetSubagentOutputTool(
 ): boolean {
   const title = titleKey(toolCall);
   if (
-    title === "get_command_or_subagent_output" ||
-    title.includes("get_command_or_subagent_output") ||
-    title === "wait_commands_or_subagents"
+    title === 'get_command_or_subagent_output' ||
+    title.includes('get_command_or_subagent_output') ||
+    title === 'wait_commands_or_subagents'
   ) {
     return true;
   }
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
-  if (variant === "taskoutput" || variant === "task_output") return true;
+  if (variant === 'taskoutput' || variant === 'task_output') return true;
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   const outputType = nonEmptyString(rawOutput?.type)?.toLowerCase();
-  if (outputType === "taskoutput" || outputType === "task_output") return true;
-  if (title.startsWith("[subagent:") && Array.isArray(rawInput?.task_ids)) return true;
+  if (outputType === 'taskoutput' || outputType === 'task_output') return true;
+  if (title.startsWith('[subagent:') && Array.isArray(rawInput?.task_ids)) return true;
   return false;
 }
 
 export function isXAiMonitorTool(toolCall: AcpToolCallState): boolean {
   const title = titleKey(toolCall);
-  if (title === "monitor" || title.startsWith("monitor ")) return true;
+  if (title === 'monitor' || title.startsWith('monitor ')) return true;
   const rawInput = unknownRecord(toolCall.data.rawInput);
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
-  if (variant === "monitor") return true;
+  if (variant === 'monitor') return true;
   // Start ACK titles can be generic; the structured Monitor envelope remains authoritative.
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   const outputType = nonEmptyString(rawOutput?.type)?.toLowerCase();
-  if (outputType === "monitor") return true;
+  if (outputType === 'monitor') return true;
   // Older clients send plain Text ACKs; these still identify the monitor after title rewrites.
   return isXAiMonitorStartAck(xAiToolOutputText(toolCall));
 }
@@ -262,7 +262,7 @@ export function isXAiMonitorTool(toolCall: AcpToolCallState): boolean {
  */
 export function xAiBackgroundShellTaskId(toolCall: AcpToolCallState): string | undefined {
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
-  return nonEmptyString(rawOutput?.type) === "BackgroundTaskStarted"
+  return nonEmptyString(rawOutput?.type) === 'BackgroundTaskStarted'
     ? nonEmptyString(rawOutput?.task_id)
     : undefined;
 }
@@ -272,7 +272,7 @@ export function extractXAiMonitorTaskId(toolCall: AcpToolCallState): string | un
   if (backgroundShellTaskId !== undefined) return backgroundShellTaskId;
   if (!isXAiMonitorTool(toolCall)) return undefined;
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
-  if (rawOutput !== undefined && nonEmptyString(rawOutput.type)?.toLowerCase() === "monitor") {
+  if (rawOutput !== undefined && nonEmptyString(rawOutput.type)?.toLowerCase() === 'monitor') {
     const structured = nonEmptyString(rawOutput.taskId) ?? nonEmptyString(rawOutput.task_id);
     if (structured !== undefined) return structured;
   }
@@ -280,7 +280,7 @@ export function extractXAiMonitorTaskId(toolCall: AcpToolCallState): string | un
   if (output !== undefined) {
     const fromAck = firstUuidMatch(
       output,
-      new RegExp(`monitor started\\s*\\(\\s*task\\s+(${XAI_UUID_RE})\\b`, "i"),
+      new RegExp(`monitor started\\s*\\(\\s*task\\s+(${XAI_UUID_RE})\\b`, 'i'),
     );
     if (fromAck !== undefined) return fromAck;
   }
@@ -296,7 +296,7 @@ export function extractXAiMonitorTaskId(toolCall: AcpToolCallState): string | un
 export function isXAiPersistentMonitor(toolCall: AcpToolCallState): boolean {
   if (!isXAiMonitorTool(toolCall)) return false;
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
-  if (rawOutput !== undefined && nonEmptyString(rawOutput.type)?.toLowerCase() === "monitor") {
+  if (rawOutput !== undefined && nonEmptyString(rawOutput.type)?.toLowerCase() === 'monitor') {
     return rawOutput.persistent === true;
   }
   const rawInput = unknownRecord(toolCall.data.rawInput);
@@ -305,14 +305,14 @@ export function isXAiPersistentMonitor(toolCall: AcpToolCallState): boolean {
 
 export function extractXAiBackgroundTaskCompletion(toolCall: AcpToolCallState): ReadonlyArray<{
   readonly taskId: string;
-  readonly status: "running" | "completed" | "failed";
+  readonly status: 'running' | 'completed' | 'failed';
   readonly appendOutput: string;
 }> {
   const rawInput = unknownRecord(toolCall.data.rawInput);
   if (!isXAiGetSubagentOutputTool(toolCall, rawInput)) return [];
   const text = xAiToolOutputText(toolCall);
   const status = statusFromGetOutputTool(toolCall, text);
-  const appendOutput = resultFromGetOutputTool(toolCall, text) ?? "";
+  const appendOutput = resultFromGetOutputTool(toolCall, text) ?? '';
   // Prefer the completed identity from the result/header over the request list
   // (one call can poll multiple task_ids).
   // Command task ids can be `call-<uuid>-<index>`; subagent ids stay UUID-only.
@@ -324,7 +324,7 @@ export function extractXAiBackgroundTaskCompletion(toolCall: AcpToolCallState): 
   const requestIds: string[] = [];
   const push = (value: unknown) => {
     const id = nonEmptyString(value);
-    if (id !== undefined && new RegExp(`^${XAI_UUID_RE}$`, "i").test(id)) {
+    if (id !== undefined && new RegExp(`^${XAI_UUID_RE}$`, 'i').test(id)) {
       requestIds.push(id);
     }
   };
@@ -345,20 +345,21 @@ export function extractXAiBackgroundTaskCompletion(toolCall: AcpToolCallState): 
  */
 export function extractXAiKilledBackgroundTasks(toolCall: AcpToolCallState): ReadonlyArray<{
   readonly taskId: string;
-  readonly status: "running" | "completed" | "failed";
+  readonly status: 'running' | 'completed' | 'failed';
   readonly appendOutput: string;
 }> {
   const title = titleKey(toolCall);
   const rawInput = unknownRecord(toolCall.data.rawInput);
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
-  const legacy = title.includes("kill_command_or_subagent") || variant === "kill";
-  if (!legacy && variant !== "killtask" && rawOutput?.type !== "KillTask") return [];
-  if (toolCall.status !== "completed") return [];
+  const legacy = title.includes('kill_command_or_subagent') || variant === 'kill';
+  if (!legacy && variant !== 'killtask' && rawOutput?.type !== 'KillTask') return [];
+  if (toolCall.status !== 'completed') return [];
   // Grok nests the outcome under Result; only a missing, killed or already_exited one ends the task.
   const outcome = rawOutput?.outcome ?? unknownRecord(rawOutput?.Result)?.outcome;
-  if (!legacy && outcome !== undefined && outcome !== "killed" && outcome !== "already_exited")
+  if (!legacy && outcome !== undefined && outcome !== 'killed' && outcome !== 'already_exited') {
     return [];
+  }
   const taskIds: string[] = [];
   const push = (value: unknown) => {
     const id = nonEmptyString(value);
@@ -371,8 +372,8 @@ export function extractXAiKilledBackgroundTasks(toolCall: AcpToolCallState): Rea
   push(rawInput?.taskId);
   return [...new Set(taskIds)].map((taskId) => ({
     taskId,
-    status: "completed" as const,
-    appendOutput: "",
+    status: 'completed' as const,
+    appendOutput: '',
   }));
 }
 
@@ -405,42 +406,42 @@ type XAiTaskLifecycleNotification = typeof XAiTaskLifecycleNotification.Type;
 export interface XAiBackgroundTaskLifecycleMutation {
   readonly sessionId: string;
   readonly taskId: string;
-  readonly status: "running" | "completed" | "failed";
+  readonly status: 'running' | 'completed' | 'failed';
   readonly output?: string;
   readonly report?:
-    | { readonly kind: "command"; readonly label?: string; readonly exitCode?: number }
-    | { readonly kind: "monitor"; readonly label?: string };
+    | { readonly kind: 'command'; readonly label?: string; readonly exitCode?: number }
+    | { readonly kind: 'monitor'; readonly label?: string };
 }
 
 function xAiBackgroundTaskReport(
-  update: XAiTaskLifecycleNotification["update"],
-): XAiBackgroundTaskLifecycleMutation["report"] {
+  update: XAiTaskLifecycleNotification['update'],
+): XAiBackgroundTaskLifecycleMutation['report'] {
   const snapshot = update.task_snapshot;
   const monitorDescription = nonEmptyString(update.monitor_description ?? undefined);
   const displayCommand = nonEmptyString(snapshot?.display_command ?? undefined);
   const isMonitor =
-    snapshot?.kind === "monitor" ||
+    snapshot?.kind === 'monitor' ||
     monitorDescription !== undefined ||
-    displayCommand?.startsWith("[monitor]") === true;
+    displayCommand?.startsWith('[monitor]') === true;
   const isCommand =
-    snapshot?.kind === "bash" || snapshot?.command !== undefined || update.command !== undefined;
+    snapshot?.kind === 'bash' || snapshot?.command !== undefined || update.command !== undefined;
   if (!isMonitor && !isCommand) return undefined;
   const label =
     monitorDescription ??
     nonEmptyString(snapshot?.description ?? undefined) ??
     nonEmptyString(update.description ?? undefined) ??
-    displayCommand?.replace(/^\[monitor\]\s*/, "") ??
+    displayCommand?.replace(/^\[monitor\]\s*/, '') ??
     nonEmptyString(snapshot?.command) ??
     nonEmptyString(update.command);
   const named = label === undefined ? {} : { label };
-  if (isMonitor) return { kind: "monitor", ...named };
+  if (isMonitor) return { kind: 'monitor', ...named };
   const exitCode = snapshot?.exit_code;
-  return { kind: "command", ...named, ...(typeof exitCode === "number" ? { exitCode } : {}) };
+  return { kind: 'command', ...named, ...(typeof exitCode === 'number' ? { exitCode } : {}) };
 }
 
 export function xAiBackgroundTaskLifecycleMutation(
   notification: XAiTaskLifecycleNotification,
-  status: "running" | "completed",
+  status: 'running' | 'completed',
 ): XAiBackgroundTaskLifecycleMutation | null {
   const update = notification.update;
   const taskId =
@@ -455,7 +456,7 @@ export function xAiBackgroundTaskLifecycleMutation(
     sessionId: notification.sessionId,
     taskId,
     status:
-      status === "completed" && typeof exitCode === "number" && exitCode !== 0 ? "failed" : status,
+      status === 'completed' && typeof exitCode === 'number' && exitCode !== 0 ? 'failed' : status,
     ...(output === undefined ? {} : { output }),
     ...(report === undefined ? {} : { report }),
   };
@@ -463,15 +464,15 @@ export function xAiBackgroundTaskLifecycleMutation(
 
 /** Track both x.ai/task_* and legacy _x.ai/task_*; background tasks can survive cancellation. */
 export const registerXAiBackgroundTaskTracking = (
-  runtime: Pick<AcpSessionRuntime.AcpSessionRuntime["Service"], "handleExtNotification">,
+  runtime: Pick<AcpSessionRuntime.AcpSessionRuntime['Service'], 'handleExtNotification'>,
   apply: (mutation: XAiBackgroundTaskLifecycleMutation) => Effect.Effect<void>,
 ): Effect.Effect<void, EffectAcpErrors.AcpError> =>
   Effect.forEach(
     [
-      ["x.ai/task_backgrounded", "running"],
-      ["_x.ai/task_backgrounded", "running"],
-      ["x.ai/task_completed", "completed"],
-      ["_x.ai/task_completed", "completed"],
+      ['x.ai/task_backgrounded', 'running'],
+      ['_x.ai/task_backgrounded', 'running'],
+      ['x.ai/task_completed', 'completed'],
+      ['_x.ai/task_completed', 'completed'],
     ] as const,
     ([method, status]) =>
       runtime.handleExtNotification(method, XAiTaskLifecycleNotification, (notification) => {
@@ -485,7 +486,7 @@ export const registerXAiBackgroundTaskTracking = (
 export interface XAiSubagentFinishedNotice {
   readonly sessionId: string;
   readonly childSessionId: string;
-  readonly status: "completed" | "failed" | "cancelled";
+  readonly status: 'completed' | 'failed' | 'cancelled';
   readonly result: string | null;
 }
 
@@ -494,10 +495,10 @@ export function xAiSubagentFinishedNotice(
 ): XAiSubagentFinishedNotice | null {
   const update = notification.update;
   const childSessionId = nonEmptyString(update.child_session_id);
-  if (update.sessionUpdate !== "subagent_finished" || childSessionId === undefined) return null;
+  if (update.sessionUpdate !== 'subagent_finished' || childSessionId === undefined) return null;
   const status = update.status;
-  if (status !== "completed" && status !== "failed" && status !== "cancelled") return null;
-  const text = status === "completed" ? update.output : update.error;
+  if (status !== 'completed' && status !== 'failed' && status !== 'cancelled') return null;
+  const text = status === 'completed' ? update.output : update.error;
   return {
     sessionId: notification.sessionId,
     childSessionId,
@@ -507,7 +508,7 @@ export function xAiSubagentFinishedNotice(
 }
 
 export const registerXAiSubagentFinished = (
-  runtime: Pick<AcpSessionRuntime.AcpSessionRuntime["Service"], "handleExtNotification">,
+  runtime: Pick<AcpSessionRuntime.AcpSessionRuntime['Service'], 'handleExtNotification'>,
   finish: (notice: XAiSubagentFinishedNotice) => Effect.Effect<void>,
 ): Effect.Effect<void> =>
   Effect.forEach(
@@ -521,8 +522,8 @@ export const registerXAiSubagentFinished = (
   );
 
 function isGenericAcpToolTitle(title: string | undefined): boolean {
-  const key = (title ?? "").trim().toLowerCase();
-  return key.length === 0 || key === "tool" || key === "tool call" || key === "terminal";
+  const key = (title ?? '').trim().toLowerCase();
+  return key.length === 0 || key === 'tool' || key === 'tool call' || key === 'terminal';
 }
 
 function resolveXAiAcpToolTitle(toolCall: AcpToolCallState): string | undefined {
@@ -533,16 +534,16 @@ function resolveXAiAcpToolTitle(toolCall: AcpToolCallState): string | undefined 
   const description = nonEmptyString(rawInput?.description);
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
   if (description !== undefined) {
-    if (variant === "monitor" && !description.toLowerCase().startsWith("monitor")) {
+    if (variant === 'monitor' && !description.toLowerCase().startsWith('monitor')) {
       return `Monitor: ${description}`;
     }
     return description;
   }
-  if (variant === "monitor") return "Monitor";
-  if (variant === "task" || variant === "cursortask" || variant === "spawn_subagent") {
-    return "Task";
+  if (variant === 'monitor') return 'Monitor';
+  if (variant === 'task' || variant === 'cursortask' || variant === 'spawn_subagent') {
+    return 'Task';
   }
-  if (variant === "taskoutput" || variant === "task_output") return "Task output";
+  if (variant === 'taskoutput' || variant === 'task_output') return 'Task output';
   if (variant !== undefined) {
     return variant;
   }
@@ -564,18 +565,18 @@ function resolveXAiAcpToolTitle(toolCall: AcpToolCallState): string | undefined 
 function normalizeXAiMcpToolCall(toolCall: AcpToolCallState): AcpToolCallState {
   const meta = unknownRecord(toolCall.data.meta);
   const rawInput = unknownRecord(toolCall.data.rawInput);
-  const toolName = nonEmptyString(rawInput?.tool_name) ?? "";
-  const separator = toolName.indexOf("__");
+  const toolName = nonEmptyString(rawInput?.tool_name) ?? '';
+  const separator = toolName.indexOf('__');
   const isUseTool =
-    unknownRecord(meta?.["x.ai/tool"])?.name === "use_tool" &&
+    unknownRecord(meta?.['x.ai/tool'])?.name === 'use_tool' &&
     separator > 0 &&
     separator + 2 < toolName.length;
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
-  const result = rawOutput?.type === "MCP" ? unknownRecord(rawOutput.output) : undefined;
+  const result = rawOutput?.type === 'MCP' ? unknownRecord(rawOutput.output) : undefined;
   const text =
-    typeof result?.Error === "string"
+    typeof result?.Error === 'string'
       ? result.Error
-      : typeof result?.OkayOutput === "string"
+      : typeof result?.OkayOutput === 'string'
         ? result.OkayOutput
         : undefined;
   if (!isUseTool && text === undefined) return toolCall;
@@ -597,8 +598,8 @@ function normalizeXAiMcpToolCall(toolCall: AcpToolCallState): AcpToolCallState {
         ? {}
         : {
             rawOutput: {
-              ...(typeof result?.Error === "string" ? { isError: true } : {}),
-              content: [{ type: "text", text }],
+              ...(typeof result?.Error === 'string' ? { isError: true } : {}),
+              content: [{ type: 'text', text }],
             },
           }),
     },
@@ -615,89 +616,89 @@ export function normalizeXAiAcpToolCallState(incoming: AcpToolCallState): AcpToo
 
   const rawOutput = unknownRecord(withTitle.data.rawOutput);
   const outputType = nonEmptyString(rawOutput?.type)?.toLowerCase();
-  const reportedRunning = withTitle.status === "inProgress" || withTitle.status === "pending";
-  if (outputType === "bash" && !reportedRunning) {
+  const reportedRunning = withTitle.status === 'inProgress' || withTitle.status === 'pending';
+  if (outputType === 'bash' && !reportedRunning) {
     // Keep exit-code keys aligned with adapter commandExitCode.
-    const exitCode = ["exit_code", "exitCode", "code"]
+    const exitCode = ['exit_code', 'exitCode', 'code']
       .map((key) => rawOutput?.[key])
-      .find((value) => typeof value === "number" && Number.isInteger(value));
-    if (typeof exitCode === "number") {
+      .find((value) => typeof value === 'number' && Number.isInteger(value));
+    if (typeof exitCode === 'number') {
       if (exitCode === 0 && (xAiToolOutputText(withTitle)?.trim().length ?? 0) === 0) {
-        return { ...withTitle, status: "inProgress" };
+        return { ...withTitle, status: 'inProgress' };
       }
       return {
         ...withTitle,
-        status: exitCode === 0 ? "completed" : "failed",
+        status: exitCode === 0 ? 'completed' : 'failed',
       };
     }
   }
   if (xAiBackgroundShellTaskId(withTitle) !== undefined) {
-    return { ...withTitle, status: "inProgress" };
+    return { ...withTitle, status: 'inProgress' };
   }
   if (!isXAiMonitorTool(withTitle)) {
     return withTitle;
   }
-  if (outputType === "monitor") {
-    return { ...withTitle, status: "inProgress" };
+  if (outputType === 'monitor') {
+    return { ...withTitle, status: 'inProgress' };
   }
   const output = xAiToolOutputText(withTitle);
-  if (withTitle.status === "completed" && isXAiMonitorStartAck(output)) {
-    return { ...withTitle, status: "inProgress" };
+  if (withTitle.status === 'completed' && isXAiMonitorStartAck(output)) {
+    return { ...withTitle, status: 'inProgress' };
   }
   return withTitle;
 }
 
 export function extractXAiAcpBackgroundToolMutation(
   text: string,
-): ReadonlyArray<XAiAcpBackgroundToolMutation> {
+): readonly XAiAcpBackgroundToolMutation[] {
   const mutations: XAiAcpBackgroundToolMutation[] = [];
 
   const eventRe = new RegExp(
     `<monitor-event\\s+task_id=["']?(${XAI_UUID_RE})["']?\\s*>\\s*([\\s\\S]*?)\\s*</monitor-event>`,
-    "gi",
+    'gi',
   );
   for (const eventMatch of text.matchAll(eventRe)) {
     if (eventMatch[1] === undefined) continue;
-    const line = (eventMatch[2] ?? "").trim();
+    const line = (eventMatch[2] ?? '').trim();
     mutations.push({
       taskId: eventMatch[1],
-      status: "running",
-      appendOutput: line.length > 0 ? `${line}\n` : "",
+      status: 'running',
+      appendOutput: line.length > 0 ? `${line}\n` : '',
     });
   }
 
   const batchedRe = new RegExp(
     `<monitor\\s[^>]*task_id=["']?(${XAI_UUID_RE})["']?[^>]*>\\s*([\\s\\S]*?)\\s*</monitor>`,
-    "gi",
+    'gi',
   );
   for (const batchedMatch of text.matchAll(batchedRe)) {
     if (batchedMatch[1] === undefined) continue;
-    const lines = (batchedMatch[2] ?? "").trim();
+    const lines = (batchedMatch[2] ?? '').trim();
     mutations.push({
       taskId: batchedMatch[1],
-      status: "running",
-      appendOutput: lines.length > 0 ? `${lines}\n` : "",
+      status: 'running',
+      appendOutput: lines.length > 0 ? `${lines}\n` : '',
     });
   }
 
-  const endedRe = new RegExp(`Monitor\\s+["']?(${XAI_UUID_RE})["']?\\s+ended`, "gi");
+  const endedRe = new RegExp(`Monitor\\s+["']?(${XAI_UUID_RE})["']?\\s+ended`, 'gi');
   for (const endedMatch of text.matchAll(endedRe)) {
     if (endedMatch[1] === undefined) continue;
     // Only the monitor header describes outcome; output can contain error words without failure.
-    const outcomeClause = (endedMatch[0] ?? "").trim();
+    const outcomeClause = (endedMatch[0] ?? '').trim();
     const afterHeader = text.slice((endedMatch.index ?? 0) + endedMatch[0].length);
-    const outcomeTail = afterHeader.split(/\n/)[0] ?? "";
+    const outcomeTail = afterHeader.split(/\n/)[0] ?? '';
     const outcome = `${outcomeClause}${outcomeTail}`;
-    const summary = text.replace(/<\/?system-reminder>/gi, "").trim();
+    const summary = text.replaceAll(/<\/?system-reminder>/gi, '').trim();
     mutations.push({
       taskId: endedMatch[1],
       status:
         /exited\s*\(\s*code\s*0\s*\)/i.test(outcome) || /ended cleanly/i.test(outcome)
-          ? "completed"
+          ? 'completed'
           : /exited|failed|error|signal/i.test(outcome)
-            ? "failed"
-            : "completed",
-      appendOutput: summary.length > 0 ? `${summary}\n` : "Monitor ended.\n",
+            ? 'failed'
+            : 'completed',
+      appendOutput: summary.length > 0 ? `${summary}\n` : 'Monitor ended.\n',
     });
   }
 
@@ -705,33 +706,33 @@ export function extractXAiAcpBackgroundToolMutation(
 }
 
 function stripLeadingBalancedParenGroup(text: string): string {
-  const trimmed = text.replace(/^\s+/, "");
-  if (!trimmed.startsWith("(")) return trimmed;
+  const trimmed = text.replace(/^\s+/, '');
+  if (!trimmed.startsWith('(')) return trimmed;
   let depth = 0;
   for (let index = 0; index < trimmed.length; index += 1) {
     const char = trimmed[index];
-    if (char === "(") depth += 1;
-    else if (char === ")") {
+    if (char === '(') depth += 1;
+    else if (char === ')') {
       depth -= 1;
-      if (depth === 0) return trimmed.slice(index + 1).replace(/^\s+/, "");
+      if (depth === 0) return trimmed.slice(index + 1).replace(/^\s+/, '');
     }
   }
   return trimmed;
 }
 
 export function extractXAiAcpSubagentEndNotice(text: string): XAiAcpSubagentEndNotice | undefined {
-  const match = text.match(new RegExp(`Background subagent\\s+["']?(${XAI_UUID_RE})["']?`, "i"));
+  const match = text.match(new RegExp(`Background subagent\\s+["']?(${XAI_UUID_RE})["']?`, 'i'));
   if (match?.[1] === undefined) return undefined;
   // Skip balanced descriptor parentheses so nested titles cannot supply false outcome verbs.
   const tail = stripLeadingBalancedParenGroup(text.slice((match.index ?? 0) + match[0].length));
   if (/completed successfully/i.test(tail)) {
-    return { childSessionId: match[1], status: "completed" };
+    return { childSessionId: match[1], status: 'completed' };
   }
   if (/\b(failed|errored|error|crashed|cancelled|canceled|interrupted|timed out)\b/i.test(tail)) {
-    return { childSessionId: match[1], status: "failed" };
+    return { childSessionId: match[1], status: 'failed' };
   }
   if (/\b(completed|finished|ended)\b/i.test(tail)) {
-    return { childSessionId: match[1], status: "completed" };
+    return { childSessionId: match[1], status: 'completed' };
   }
   return undefined;
 }
@@ -739,11 +740,11 @@ export function extractXAiAcpSubagentEndNotice(text: string): XAiAcpSubagentEndN
 function taskIdsFromGetOutputTool(
   toolCall: AcpToolCallState,
   rawInput: Record<string, unknown> | undefined,
-): ReadonlyArray<string> {
+): readonly string[] {
   const ids: string[] = [];
   const push = (value: unknown) => {
     const text = nonEmptyString(value);
-    if (text !== undefined && new RegExp(`^${XAI_UUID_RE}$`, "i").test(text)) {
+    if (text !== undefined && new RegExp(`^${XAI_UUID_RE}$`, 'i').test(text)) {
       ids.push(text);
     }
   };
@@ -773,13 +774,13 @@ function resultTaskIdFromGetOutputTool(
   output: string | undefined,
 ): string | undefined {
   const structured = structuredTaskIdFromGetOutputTool(toolCall);
-  if (structured !== undefined && new RegExp(`^${XAI_UUID_RE}$`, "i").test(structured)) {
+  if (structured !== undefined && new RegExp(`^${XAI_UUID_RE}$`, 'i').test(structured)) {
     return structured;
   }
   if (output === undefined) return undefined;
   const taskHeader = firstUuidMatch(
     output,
-    new RegExp(`===\\s*Task\\s+(${XAI_UUID_RE})\\s*===`, "i"),
+    new RegExp(`===\\s*Task\\s+(${XAI_UUID_RE})\\s*===`, 'i'),
   );
   return taskHeader;
 }
@@ -796,8 +797,8 @@ function resultFromGetOutputTool(
     decodeByteText(result?.output);
   if (structured !== undefined) {
     const cleaned = structured
-      .replace(/<subagent_meta>[\s\S]*?<\/subagent_meta>/gi, "")
-      .replace(/<subagent_result>[\s\S]*?<\/subagent_result>/gi, "")
+      .replaceAll(/<subagent_meta>[\s\S]*?<\/subagent_meta>/gi, '')
+      .replaceAll(/<subagent_result>[\s\S]*?<\/subagent_result>/gi, '')
       .trim();
     if (cleaned.length > 0) return cleaned;
     return null;
@@ -811,30 +812,30 @@ function resultFromGetOutputTool(
 function statusFromGetOutputTool(
   toolCall: AcpToolCallState,
   output: string | undefined,
-): "running" | "completed" | "failed" {
-  if (toolCall.status === "failed") return "failed";
+): 'running' | 'completed' | 'failed' {
+  if (toolCall.status === 'failed') return 'failed';
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   const result = unknownRecord(rawOutput?.Result) ?? unknownRecord(rawOutput?.result);
   const structuredStatus = nonEmptyString(result?.status)?.toLowerCase();
-  if (structuredStatus === "completed" || structuredStatus === "success") return "completed";
-  if (structuredStatus === "failed" || structuredStatus === "error") return "failed";
-  if (structuredStatus === "running" || structuredStatus === "pending") return "running";
-  if (typeof result?.exit_code === "number") {
-    return result.exit_code === 0 ? "completed" : "failed";
+  if (structuredStatus === 'completed' || structuredStatus === 'success') return 'completed';
+  if (structuredStatus === 'failed' || structuredStatus === 'error') return 'failed';
+  if (structuredStatus === 'running' || structuredStatus === 'pending') return 'running';
+  if (typeof result?.exit_code === 'number') {
+    return result.exit_code === 0 ? 'completed' : 'failed';
   }
   if (output !== undefined) {
     if (/Status:\s*failed/i.test(output) || /Exit Code:\s*-?(?!0\b)\d+/i.test(output)) {
-      return "failed";
+      return 'failed';
     }
     if (/Status:\s*completed/i.test(output) || /Status:\s*success/i.test(output)) {
-      return "completed";
+      return 'completed';
     }
     if (/Status:\s*running/i.test(output) || /Status:\s*pending/i.test(output)) {
-      return "running";
+      return 'running';
     }
   }
   // A completed poll RPC does not end its task without task-level status or exit code.
-  return "running";
+  return 'running';
 }
 
 /** Spawn ACKs return immediately; keep subagents running until a child or hydration terminal. */
@@ -848,7 +849,7 @@ export function extractXAiAcpSubagentUpdate(
     const structuredTaskId = structuredTaskIdFromGetOutputTool(toolCall);
     if (
       structuredTaskId !== undefined &&
-      !new RegExp(`^${XAI_UUID_RE}$`, "i").test(structuredTaskId)
+      !new RegExp(`^${XAI_UUID_RE}$`, 'i').test(structuredTaskId)
     ) {
       return undefined;
     }
@@ -860,7 +861,7 @@ export function extractXAiAcpSubagentUpdate(
     if (childSessionId === null) return undefined;
     return {
       nativeTaskId: toolCall.toolCallId,
-      prompt: "",
+      prompt: '',
       title: null,
       model: null,
       status: statusFromGetOutputTool(toolCall, output),
@@ -876,27 +877,30 @@ export function extractXAiAcpSubagentUpdate(
   const asyncSpawnAck = isXAiAsyncSpawnAck(output);
   const legacyResult =
     output
-      ?.replace(new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, "gi"), "\n")
-      .replace(
-        new RegExp(`(?:^|\\n)\\s*subagent_id:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, "gi"),
-        "\n",
+      ?.replaceAll(
+        new RegExp(`(?:^|\\n)\\s*Agent ID:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, 'gi'),
+        '\n',
+      )
+      .replaceAll(
+        new RegExp(`(?:^|\\n)\\s*subagent_id:\\s*${XAI_UUID_RE}[^\\n]*(?:\\n|$)`, 'gi'),
+        '\n',
       )
       .trim() || null;
 
-  let status: "running" | "completed" | "failed";
-  if (toolCall.status === "failed") {
-    status = "failed";
+  let status: 'running' | 'completed' | 'failed';
+  if (toolCall.status === 'failed') {
+    status = 'failed';
   } else if (asyncSpawnAck) {
-    status = "running";
-  } else if (toolCall.status === "completed") {
-    status = "completed";
+    status = 'running';
+  } else if (toolCall.status === 'completed') {
+    status = 'completed';
   } else {
-    status = "running";
+    status = 'running';
   }
 
   return {
     nativeTaskId: toolCall.toolCallId,
-    prompt: nonEmptyString(rawInput?.prompt) ?? "",
+    prompt: nonEmptyString(rawInput?.prompt) ?? '',
     title: nonEmptyString(rawInput?.description) ?? null,
     model: nonEmptyString(rawInput?.model) ?? null,
     status,
@@ -924,11 +928,11 @@ const XAiAskUserQuestionParams = Schema.Struct({
   sessionId: Schema.String,
   toolCallId: Schema.String,
   questions: Schema.Array(XAiAskUserQuestion),
-  mode: Schema.Literals(["default", "plan"]),
+  mode: Schema.Literals(['default', 'plan']),
 });
 
 const XAiWrappedAskUserQuestionParams = Schema.Struct({
-  method: Schema.Literals(["x.ai/ask_user_question", "_x.ai/ask_user_question"]),
+  method: Schema.Literals(['x.ai/ask_user_question', '_x.ai/ask_user_question']),
   params: XAiAskUserQuestionParams,
 });
 
@@ -947,7 +951,7 @@ const XAiExitPlanModeParams = Schema.Struct({
 });
 
 const XAiWrappedExitPlanModeParams = Schema.Struct({
-  method: Schema.Literals(["x.ai/exit_plan_mode", "_x.ai/exit_plan_mode"]),
+  method: Schema.Literals(['x.ai/exit_plan_mode', '_x.ai/exit_plan_mode']),
   params: XAiExitPlanModeParams,
 });
 
@@ -960,18 +964,18 @@ type XAiExitPlanModeRequestParams = typeof XAiExitPlanModeParams.Type;
 type XAiExitPlanModeRequest = typeof XAiExitPlanModeRequest.Type;
 
 function unwrapExitPlanModeParams(params: XAiExitPlanModeRequest): XAiExitPlanModeRequestParams {
-  return "params" in params ? params.params : params;
+  return 'params' in params ? params.params : params;
 }
 
 export const XAI_EMPTY_PLAN_MARKDOWN =
-  "# No plan written yet\n\n(The agent exited plan mode without writing a plan.)";
+  '# No plan written yet\n\n(The agent exited plan mode without writing a plan.)';
 
 export function extractXAiExitPlanMarkdown(
   params: XAiExitPlanModeRequest,
   fallback?: string | null,
 ): string {
   const content = unwrapExitPlanModeParams(params).planContent;
-  const fromRequest = typeof content === "string" ? trimmed(content) : undefined;
+  const fromRequest = typeof content === 'string' ? trimmed(content) : undefined;
   if (fromRequest) {
     return fromRequest;
   }
@@ -982,7 +986,7 @@ export function extractXAiExitPlanMarkdown(
   return XAI_EMPTY_PLAN_MARKDOWN;
 }
 
-export type XAiExitPlanModeOutcome = "approved" | "abandoned" | "request_changes";
+export type XAiExitPlanModeOutcome = 'approved' | 'abandoned' | 'request_changes';
 
 export interface XAiExitPlanModeResponse {
   readonly outcome: XAiExitPlanModeOutcome;
@@ -992,7 +996,7 @@ export interface XAiExitPlanModeResponse {
 /** Abandon the native approval gate after Consola captures the plan; implementation uses Consola UI. */
 export function makeXAiExitPlanModeCapturedResponse(feedback?: string): XAiExitPlanModeResponse {
   return {
-    outcome: "abandoned",
+    outcome: 'abandoned',
     feedback:
       feedback ??
       "The client captured your proposed plan. Stop here and wait for the user's feedback or implementation request in a later turn.",
@@ -1000,11 +1004,11 @@ export function makeXAiExitPlanModeCapturedResponse(feedback?: string): XAiExitP
 }
 
 function normalizeFsPath(value: string): string {
-  return value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  return value.trim().replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
 function pathHasTraversalSegment(normalized: string): boolean {
-  return normalized.split("/").includes("..");
+  return normalized.split('/').includes('..');
 }
 
 function addGrokSessionPrefix(
@@ -1029,12 +1033,12 @@ function grokPlanSessionPrefixes(host: GrokPlanPathHost): ReadonlySet<string> {
   const { environment } = host;
   const prefixes = new Set<string>();
   addGrokSessionPrefix(prefixes, host.homeDirectory, true);
-  addGrokSessionPrefix(prefixes, "~", true);
-  addGrokSessionPrefix(prefixes, environment.HOME ?? "", true);
-  addGrokSessionPrefix(prefixes, environment.USERPROFILE ?? "", true);
+  addGrokSessionPrefix(prefixes, '~', true);
+  addGrokSessionPrefix(prefixes, environment.HOME ?? '', true);
+  addGrokSessionPrefix(prefixes, environment.USERPROFILE ?? '', true);
   // ACP mock and isolated Grok spawns use a HOME that is not the server process home.
-  addGrokSessionPrefix(prefixes, "/tmp/mock-home", true);
-  const grokHome = environment.GROK_HOME ?? "";
+  addGrokSessionPrefix(prefixes, '/tmp/mock-home', true);
+  const grokHome = environment.GROK_HOME ?? '';
   addGrokSessionPrefix(prefixes, grokHome, false);
   addGrokSessionPrefix(prefixes, grokHome, true);
   return prefixes;
@@ -1044,22 +1048,22 @@ const CANONICAL_HOME_GROK_SESSION_PATH =
   /^(?:\/home\/[^/]+|\/Users\/[^/]+|[a-zA-Z]:\/Users\/[^/]+)\/\.grok\/sessions\/(?:[^/]+\/)+plan\.md$/;
 const CASE_INSENSITIVE_CANONICAL_HOME_GROK_SESSION_PATH = new RegExp(
   CANONICAL_HOME_GROK_SESSION_PATH.source,
-  "i",
+  'i',
 );
 
 export function isGrokPlanMarkdownPath(
   path: string | undefined | null,
   host: GrokPlanPathHost,
 ): boolean {
-  if (typeof path !== "string") {
+  if (typeof path !== 'string') {
     return false;
   }
-  const normalized = path.trim().replace(/\\/g, "/");
-  const win32 = host.platform === "win32";
+  const normalized = path.trim().replaceAll('\\', '/');
+  const win32 = host.platform === 'win32';
   const haystack = win32 ? normalized.toLowerCase() : normalized;
   if (
     normalized.length === 0 ||
-    !haystack.endsWith("/plan.md") ||
+    !haystack.endsWith('/plan.md') ||
     pathHasTraversalSegment(normalized)
   ) {
     return false;
@@ -1070,7 +1074,7 @@ export function isGrokPlanMarkdownPath(
       continue;
     }
     const rest = haystack.slice(needle.length);
-    if (rest !== "plan.md" && rest.endsWith("plan.md")) {
+    if (rest !== 'plan.md' && rest.endsWith('plan.md')) {
       return true;
     }
   }
@@ -1103,9 +1107,9 @@ export function extractGrokPlanMarkdownFromToolCallData(
   const rawInput = data.rawInput;
   if (isRecord(rawInput)) {
     const filePath =
-      (typeof rawInput.file_path === "string" ? rawInput.file_path : undefined) ??
-      (typeof rawInput.path === "string" ? rawInput.path : undefined);
-    const content = typeof rawInput.content === "string" ? rawInput.content : undefined;
+      (typeof rawInput.file_path === 'string' ? rawInput.file_path : undefined) ??
+      (typeof rawInput.path === 'string' ? rawInput.path : undefined);
+    const content = typeof rawInput.content === 'string' ? rawInput.content : undefined;
     const fromRaw = takePlanText(content, filePath);
     if (fromRaw !== undefined) {
       return fromRaw;
@@ -1115,11 +1119,11 @@ export function extractGrokPlanMarkdownFromToolCallData(
   const content = data.content;
   if (Array.isArray(content)) {
     for (const block of content) {
-      if (!isRecord(block) || block.type !== "diff") {
+      if (!isRecord(block) || block.type !== 'diff') {
         continue;
       }
-      const path = typeof block.path === "string" ? block.path : undefined;
-      const newText = typeof block.newText === "string" ? block.newText : undefined;
+      const path = typeof block.path === 'string' ? block.path : undefined;
+      const newText = typeof block.newText === 'string' ? block.newText : undefined;
       const fromDiff = takePlanText(newText, path);
       if (fromDiff !== undefined) {
         return fromDiff;
@@ -1127,11 +1131,11 @@ export function extractGrokPlanMarkdownFromToolCallData(
     }
   }
 
-  return sawPlanWrite ? "" : undefined;
+  return sawPlanWrite ? '' : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function trimmed(value: string | undefined): string | undefined {
@@ -1142,15 +1146,15 @@ function trimmed(value: string | undefined): string | undefined {
 function unwrapAskUserQuestionParams(
   params: XAiAskUserQuestionRequest,
 ): XAiAskUserQuestionRequestParams {
-  return "params" in params ? params.params : params;
+  return 'params' in params ? params.params : params;
 }
 
 export function extractXAiAskUserQuestions(
   params: XAiAskUserQuestionRequest,
-): ReadonlyArray<UserInputQuestion> {
+): readonly UserInputQuestion[] {
   return unwrapAskUserQuestionParams(params).questions.map((question) => ({
     id: question.id ?? question.question,
-    header: "Question",
+    header: 'Question',
     question: question.question,
     multiSelect: question.multiSelect === true,
     options:
@@ -1159,7 +1163,7 @@ export function extractXAiAskUserQuestions(
             label: option.label,
             description: option.description ?? option.label,
           }))
-        : [{ label: "OK", description: "Continue" }],
+        : [{ label: 'OK', description: 'Continue' }],
   }));
 }
 
@@ -1180,34 +1184,34 @@ interface XAiAskUserQuestionAnnotation {
 }
 
 interface XAiAskUserQuestionAcceptedResponse {
-  readonly outcome: "accepted";
-  readonly answers: Record<string, ReadonlyArray<string>>;
+  readonly outcome: 'accepted';
+  readonly answers: Record<string, readonly string[]>;
   readonly annotations?: Record<string, XAiAskUserQuestionAnnotation>;
 }
 
 interface XAiAskUserQuestionCancelledResponse {
-  readonly outcome: "cancelled";
+  readonly outcome: 'cancelled';
 }
 
 interface NormalizedXAiAnswer {
   readonly questionText: string;
-  readonly selectedLabels: ReadonlyArray<string>;
+  readonly selectedLabels: readonly string[];
   readonly annotation?: XAiAskUserQuestionAnnotation;
 }
 
-function answerValues(answer: unknown): ReadonlyArray<string> {
+function answerValues(answer: unknown): readonly string[] {
   if (Array.isArray(answer)) {
     return answer.flatMap((entry) => {
-      const text = typeof entry === "string" ? trimmed(entry) : undefined;
+      const text = typeof entry === 'string' ? trimmed(entry) : undefined;
       return text ? [text] : [];
     });
   }
-  const text = typeof answer === "string" ? trimmed(answer) : undefined;
+  const text = typeof answer === 'string' ? trimmed(answer) : undefined;
   return text ? [text] : [];
 }
 
 function normalizeAnswerForXAi(
-  question: XAiAskUserQuestionRequestParams["questions"][number],
+  question: XAiAskUserQuestionRequestParams['questions'][number],
   answer: unknown,
 ): NormalizedXAiAnswer | undefined {
   const values = answerValues(answer);
@@ -1227,26 +1231,27 @@ function normalizeAnswerForXAi(
   const preview =
     question.multiSelect === true
       ? undefined
-      : resolvedValues.map(({ option }) => trimmed(option?.preview)).find((value) => value);
+      : // oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- keeps the string type, which Boolean would widen
+        resolvedValues.map(({ option }) => trimmed(option?.preview)).find((value) => value);
 
   const annotation =
     preview || notes.length > 0
       ? {
           ...(preview ? { preview } : {}),
-          ...(notes.length > 0 ? { notes: notes.join("\n") } : {}),
+          ...(notes.length > 0 ? { notes: notes.join('\n') } : {}),
         }
       : undefined;
 
   return {
     questionText: question.question,
-    selectedLabels: selectedLabels.length > 0 ? selectedLabels : ["Other"],
+    selectedLabels: selectedLabels.length > 0 ? selectedLabels : ['Other'],
     ...(annotation ? { annotation } : {}),
   };
 }
 
 function findQuestionAnswer(
   answers: ProviderUserInputAnswers,
-  question: XAiAskUserQuestionRequestParams["questions"][number],
+  question: XAiAskUserQuestionRequestParams['questions'][number],
 ): unknown {
   const key = question.id ?? question.question;
   return answers[key] ?? answers[question.question];
@@ -1268,7 +1273,7 @@ export function makeXAiAskUserQuestionResponse(
   );
 
   return {
-    outcome: "accepted",
+    outcome: 'accepted',
     answers: Object.fromEntries(
       normalized.map((entry) => [entry.questionText, entry.selectedLabels]),
     ),
@@ -1277,28 +1282,28 @@ export function makeXAiAskUserQuestionResponse(
 }
 
 export function makeXAiAskUserQuestionCancelledResponse(): XAiAskUserQuestionCancelledResponse {
-  return { outcome: "cancelled" };
+  return { outcome: 'cancelled' };
 }
 
 function promptIdFromResponse(response: EffectAcpSchema.PromptResponse): string | undefined {
   const meta = response._meta;
-  if (meta === null || typeof meta !== "object") {
+  if (meta === null || typeof meta !== 'object') {
     return undefined;
   }
   const promptId = meta.promptId ?? meta.requestId;
-  return typeof promptId === "string" && promptId.length > 0 ? promptId : undefined;
+  return typeof promptId === 'string' && promptId.length > 0 ? promptId : undefined;
 }
 
 function normalizeXAiStopReason(value: string | undefined): EffectAcpSchema.StopReason {
   switch (value) {
-    case "cancelled":
-    case "end_turn":
-    case "max_tokens":
-    case "max_turn_requests":
-    case "refusal":
+    case 'cancelled':
+    case 'end_turn':
+    case 'max_tokens':
+    case 'max_turn_requests':
+    case 'refusal':
       return value;
     default:
-      return "end_turn";
+      return 'end_turn';
   }
 }
 
@@ -1326,18 +1331,18 @@ function promptResponseFromXAi(
 function xAiPromptFailure(
   notification: XAiPromptCompleteNotification,
 ): EffectAcpErrors.AcpRequestError | null {
-  if (notification.stopReason === "rate_limit") {
+  if (notification.stopReason === 'rate_limit') {
     return new EffectAcpErrors.AcpRequestError({
       code: xAiRateLimitedErrorCode,
-      errorMessage: "Grok usage limit reached. Try again later.",
+      errorMessage: 'Grok usage limit reached. Try again later.',
     });
   }
-  if (notification.stopReason === "error") {
+  if (notification.stopReason === 'error') {
     const agentResult = nonEmptyString(notification.agentResult);
     return new EffectAcpErrors.AcpRequestError({
-      code: -32603,
-      errorMessage: "Grok ended the turn with an error.",
-      operation: "receive-response",
+      code: -32_603,
+      errorMessage: 'Grok ended the turn with an error.',
+      operation: 'receive-response',
       ...(agentResult === undefined
         ? {}
         : { cause: new XAiPromptFailureText({ message: agentResult }) }),
@@ -1348,12 +1353,12 @@ function xAiPromptFailure(
 
 /** Keep unbounded provider text out of structured attributes; read only at presentation. */
 export class XAiPromptFailureText extends Schema.TaggedError<XAiPromptFailureText>()(
-  "XAiPromptFailureText",
+  'XAiPromptFailureText',
   { message: Schema.String },
 ) {}
 
 const registerXAiPromptCompletionFallback = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   sessionId: string,
   promptId: string,
 ) =>
@@ -1365,17 +1370,17 @@ const registerXAiPromptCompletionFallback = (
   );
 
 const unregisterXAiPromptCompletionFallback = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   deferred: Deferred.Deferred<EffectAcpSchema.PromptResponse, EffectAcpErrors.AcpRequestError>,
 ) => Ref.update(pendingRef, (pending) => pending.filter((entry) => entry.deferred !== deferred));
 
 const abortPendingPromptCompletions = (
-  pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>,
+  pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>,
   sessionId?: string,
 ) =>
   Ref.modify(pendingRef, (pending) => {
     const [toAbort, remaining] = pending.reduce<
-      [ReadonlyArray<PendingXAiPromptCompletion>, ReadonlyArray<PendingXAiPromptCompletion>]
+      [readonly PendingXAiPromptCompletion[], readonly PendingXAiPromptCompletion[]]
     >(
       ([aborting, kept], entry) =>
         sessionId === undefined || entry.sessionId === sessionId
@@ -1395,11 +1400,11 @@ const abortPendingPromptCompletions = (
             promptResponseFromXAi({
               sessionId: entry.sessionId,
               promptId: entry.promptId,
-              stopReason: "cancelled",
+              stopReason: 'cancelled',
               agentResult: null,
             }),
           ),
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       ).pipe(Effect.asVoid),
       remaining,
     ] as const;
@@ -1410,8 +1415,8 @@ const resolveXAiPromptCompletionFallback = ({
   completedPromptIdsRef,
   notification,
 }: {
-  readonly pendingRef: Ref.Ref<ReadonlyArray<PendingXAiPromptCompletion>>;
-  readonly completedPromptIdsRef: Ref.Ref<ReadonlyArray<string>>;
+  readonly pendingRef: Ref.Ref<readonly PendingXAiPromptCompletion[]>;
+  readonly completedPromptIdsRef: Ref.Ref<readonly string[]>;
   readonly notification: XAiPromptCompleteNotification;
 }) =>
   Ref.get(completedPromptIdsRef).pipe(
@@ -1459,7 +1464,7 @@ const resolveXAiPromptCompletionFallback = ({
   );
 
 const rememberCompletedXAiPromptId = (
-  completedPromptIdsRef: Ref.Ref<ReadonlyArray<string>>,
+  completedPromptIdsRef: Ref.Ref<readonly string[]>,
   response: EffectAcpSchema.PromptResponse,
   fallbackPromptId: string,
 ) => {
@@ -1475,8 +1480,8 @@ const rememberCompletedXAiPromptId = (
   });
 };
 
-export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletionRuntime")(
-  function* (runtime: AcpSessionRuntime.AcpSessionRuntime["Service"]) {
+export const makeXAiPromptCompletionRuntime = Effect.fn('makeXAiPromptCompletionRuntime')(
+  function* (runtime: AcpSessionRuntime.AcpSessionRuntime['Service']) {
     // Grok multiplexes session updates on extension methods that permit only one handler.
     const sessionNotificationHandlers = new Map<
       string,
@@ -1487,10 +1492,10 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
       nextPromptFallbackId += 1;
       return `consola-xai-prompt-${nextPromptFallbackId}`;
     });
-    const pendingXAiPromptCompletionsRef = yield* Ref.make<
-      ReadonlyArray<PendingXAiPromptCompletion>
-    >([]);
-    const completedXAiPromptIdsRef = yield* Ref.make<ReadonlyArray<string>>([]);
+    const pendingXAiPromptCompletionsRef = yield* Ref.make<readonly PendingXAiPromptCompletion[]>(
+      [],
+    );
+    const completedXAiPromptIdsRef = yield* Ref.make<readonly string[]>([]);
 
     const settleFromPromptComplete = (notification: XAiPromptCompleteNotification) =>
       resolveXAiPromptCompletionFallback({
@@ -1500,7 +1505,7 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
       }).pipe(Effect.ignore);
 
     yield* Effect.forEach(
-      ["x.ai/session/prompt_complete", "_x.ai/session/prompt_complete"] as const,
+      ['x.ai/session/prompt_complete', '_x.ai/session/prompt_complete'] as const,
       (method) =>
         runtime.handleExtNotification(
           method,
@@ -1539,7 +1544,7 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
                 Schema.decodeUnknownEffect(payload)(params).pipe(
                   Effect.mapError((error) =>
                     EffectAcpErrors.AcpProtocolParseError.fromSchemaError(
-                      "decode-notification-payload",
+                      'decode-notification-payload',
                       method,
                       error,
                     ),
@@ -1549,7 +1554,7 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
               );
             })
           : runtime.handleExtNotification(method, payload, handler),
-      prompt: Effect.fn("xaiAcpExtension.prompt")(function* (payload, promptOptions?) {
+      prompt: Effect.fn('xaiAcpExtension.prompt')(function* (payload, promptOptions?) {
         const started = yield* runtime.start();
         const promptId = yield* allocatePromptFallbackId;
         const fallback = yield* registerXAiPromptCompletionFallback(
@@ -1560,7 +1565,7 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
         const cancelledResponse = promptResponseFromXAi({
           sessionId: started.sessionId,
           promptId: fallback.promptId,
-          stopReason: "cancelled",
+          stopReason: 'cancelled',
           agentResult: null,
         });
         const promptRpcFiber = yield* runtime
@@ -1604,6 +1609,6 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
         yield* abortPendingPromptCompletions(pendingXAiPromptCompletionsRef);
         yield* runtime.cancel;
       }),
-    } satisfies AcpSessionRuntime.AcpSessionRuntime["Service"];
+    } satisfies AcpSessionRuntime.AcpSessionRuntime['Service'];
   },
 );

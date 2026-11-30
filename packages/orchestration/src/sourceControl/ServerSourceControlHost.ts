@@ -1,14 +1,14 @@
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import * as SourceControlHost from '@t3tools/source-control-core/server/SourceControlHost';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
-import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { resolveSourceControlHostSecrets } from "./sourceControlHostSecrets.ts";
+import * as SecretResolverLayer from '../secrets/SecretResolver.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
+import * as VcsDriverRegistry from '../vcs/VcsDriverRegistry.ts';
+import * as VcsProcess from '../vcs/VcsProcess.ts';
+import { resolveSourceControlHostSecrets } from './sourceControlHostSecrets.ts';
 
 export const layer = Layer.effect(
   SourceControlHost.SourceControlHost,

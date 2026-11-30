@@ -1,12 +1,15 @@
-import type { ChatGptHandoffInput, ChatGptHandoffState } from "@consola/harness-core";
-import { ProviderSetupError } from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
-import * as ServerSecretStore from "@consola/harness-core/server/ServerSecretStore";
-import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
-import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
+import type {
+  ChatGptHandoffInput,
+  ChatGptHandoffState,
+  ProviderSetupError,
+} from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Stream from 'effect/Stream';
+import { FetchHttpClient } from 'effect/http';
+import * as ServerSecretStore from '@consola/harness-core/server/ServerSecretStore';
+import * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
+import { makeCodexChatGptAuth } from './CodexChatGptAuth.ts';
 
 export function subscribeChatGptHandoff(
   input: ChatGptHandoffInput,
@@ -18,31 +21,31 @@ export function subscribeChatGptHandoff(
       const bytes = new Map<string, Uint8Array>();
       yield* Effect.addFinalizer(() => Effect.sync(() => bytes.clear()));
       const store = ServerSecretStore.ServerSecretStore.of({
-        get: Effect.fn("ServerSecretStore.get")(function (key) {
+        get: Effect.fn('ServerSecretStore.get')((key) => {
           return Effect.sync(() => Option.fromUndefinedOr(bytes.get(key)));
         }),
-        set: Effect.fn("ServerSecretStore.set")(function (key, value) {
+        set: Effect.fn('ServerSecretStore.set')((key, value) => {
           return Effect.sync(() => {
             bytes.set(key, value);
           });
         }),
-        remove: Effect.fn("ServerSecretStore.remove")(function (key) {
+        remove: Effect.fn('ServerSecretStore.remove')((key) => {
           return Effect.sync(() => {
             bytes.delete(key);
           });
         }),
-        create: Effect.fn("ServerSecretStore.create")(function () {
-          return Effect.die("Handoff does not create persistent secrets.");
+        create: Effect.fn('ServerSecretStore.create')(() => {
+          return Effect.die('Handoff does not create persistent secrets.');
         }),
-        getOrCreateRandom: Effect.fn("ServerSecretStore.getOrCreateRandom")(function () {
-          return Effect.die("Handoff uses the destination environment identity.");
+        getOrCreateRandom: Effect.fn('ServerSecretStore.getOrCreateRandom')(() => {
+          return Effect.die('Handoff uses the destination environment identity.');
         }),
       });
       const auth = yield* makeCodexChatGptAuth({
         ...endpoints,
         instanceId: input.instanceId,
         reconnectProfile: input.profile,
-        telemetryFlow: "primary_handoff",
+        telemetryFlow: 'primary_handoff',
         defaultReturnUrl: input.returnUrl,
       }).pipe(
         Effect.provideService(ServerSecretStore.ServerSecretStore, store),
@@ -54,15 +57,16 @@ export function subscribeChatGptHandoff(
         ),
         Effect.provide(FetchHttpClient.layer),
       );
-      yield* auth.controller.start(owner, Effect.void, "chatgpt", input.returnUrl, "server");
+      yield* auth.controller.start(owner, Effect.void, 'chatgpt', input.returnUrl, 'server');
       return auth.controller.subscribe(owner).pipe(
-        Stream.takeUntil((state) => ["succeeded", "failed", "cancelled"].includes(state.phase)),
-        Stream.mapEffect((state): Effect.Effect<ChatGptHandoffState, ProviderSetupError> =>
-          state.phase === "succeeded"
-            ? auth.exportProfile.pipe(
-                Effect.map((profile) => ({ phase: "finished" as const, profile })),
-              )
-            : Effect.succeed({ phase: "auth" as const, state }),
+        Stream.takeUntil((state) => ['succeeded', 'failed', 'cancelled'].includes(state.phase)),
+        Stream.mapEffect(
+          (state): Effect.Effect<ChatGptHandoffState, ProviderSetupError> =>
+            state.phase === 'succeeded'
+              ? auth.exportProfile.pipe(
+                  Effect.map((profile) => ({ phase: 'finished' as const, profile })),
+                )
+              : Effect.succeed({ phase: 'auth' as const, state }),
         ),
       );
     }),

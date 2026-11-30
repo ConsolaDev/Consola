@@ -1,4 +1,4 @@
-import type { ModelSelection, OrchestrationV2ProviderCapabilities } from "@consola/conversation";
+import type { ModelSelection, OrchestrationV2ProviderCapabilities } from '@consola/conversation';
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;
@@ -7,13 +7,13 @@ export interface ProviderSelectionTransitionInput {
 }
 
 export type ProviderSelectionTransitionPlan =
-  | { readonly type: "apply_on_next_turn" }
-  | { readonly type: "restart_session" }
-  | { readonly type: "create_with_handoff" }
-  | { readonly type: "reject"; readonly reason: string };
+  | { readonly type: 'apply_on_next_turn' }
+  | { readonly type: 'restart_session' }
+  | { readonly type: 'create_with_handoff' }
+  | { readonly type: 'reject'; readonly reason: string };
 
 export function turnScopedSelectionTransition(): ProviderSelectionTransitionPlan {
-  return { type: "apply_on_next_turn" };
+  return { type: 'apply_on_next_turn' };
 }
 
 export function acpSelectionTransition(
@@ -24,9 +24,9 @@ export function acpSelectionTransition(
     !input.sessionCapabilities.sessions.supportsModelSwitchInSession
   ) {
     return {
-      type: "reject",
-      reason: "The active ACP session does not expose a model-switch capability.",
+      type: 'reject',
+      reason: 'The active ACP session does not expose a model-switch capability.',
     };
   }
-  return { type: "apply_on_next_turn" };
+  return { type: 'apply_on_next_turn' };
 }

@@ -1,11 +1,11 @@
-import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from '@t3tools/contracts';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 const UpdateMarker = Schema.fromJsonString(
   Schema.Struct({ startedAt: Schema.Number, expiresAt: Schema.Number }),
@@ -16,7 +16,7 @@ const encodeUpdateMarker = Schema.encodeEffect(UpdateMarker);
  * Makes SSH launches wait for the server that replaces this one instead of starting their own.
  * The server writes it, so it also covers a boot service whose launcher predates its own lock.
  */
-export const publish = Effect.fn("DesktopUpdateMarker.publish")(function* (markerFile: string) {
+export const publish = Effect.fn('DesktopUpdateMarker.publish')(function* (markerFile: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const startedAt = yield* Clock.currentTimeMillis;
   const contents = yield* encodeUpdateMarker({
@@ -38,13 +38,13 @@ export class DesktopUpdateMarker extends Context.Service<
      */
     readonly remainingWait: (markerFile: string) => Effect.Effect<Option.Option<number>>;
   }
->()("@consola/orchestration/desktopUpdate/DesktopUpdateMarker") {}
+>()('@consola/orchestration/desktopUpdate/DesktopUpdateMarker') {}
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
 
-  const remainingWait: DesktopUpdateMarker["Service"]["remainingWait"] = Effect.fn(
-    "DesktopUpdateMarker.remainingWait",
+  const remainingWait: DesktopUpdateMarker['Service']['remainingWait'] = Effect.fn(
+    'DesktopUpdateMarker.remainingWait',
   )(function* (markerFile) {
     const marker = yield* fileSystem
       .readFileString(markerFile)

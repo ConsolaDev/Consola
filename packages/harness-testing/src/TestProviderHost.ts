@@ -1,17 +1,16 @@
-import { DEFAULT_PROVIDER_HOST_SETTINGS, type ProviderHostSettings } from "@consola/harness-core";
-import {
-  noCompatibilityPolicy,
-  type ProviderCompatibilityLookup,
-} from "@consola/harness-core/server/compatibility";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import type { ProviderHostSettings } from '@consola/harness-core';
+import { noCompatibilityPolicy } from '@consola/harness-core/server/compatibility';
+import type { ProviderCompatibilityLookup } from '@consola/harness-core/server/compatibility';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Ref from 'effect/Ref';
+import * as Stream from 'effect/Stream';
 
 export interface TestProviderHostOptions {
   readonly cwd?: string;
@@ -23,7 +22,7 @@ export interface TestProviderHostOptions {
 export class TestProviderHostSettings extends Context.Service<
   TestProviderHostSettings,
   { readonly set: (settings: ProviderHostSettings) => Effect.Effect<void> }
->()("@consola/harness-testing/TestProviderHost/TestProviderHostSettings") {}
+>()('@consola/harness-testing/TestProviderHost/TestProviderHostSettings') {}
 
 export const layer = (
   options: TestProviderHostOptions = {},
@@ -37,11 +36,11 @@ export const layer = (
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const baseDir = yield* fileSystem
-        .makeTempDirectoryScoped({ prefix: "consola-provider-host-" })
+        .makeTempDirectoryScoped({ prefix: 'consola-provider-host-' })
         .pipe(Effect.orDie);
-      const stateDir = path.join(baseDir, "userdata");
-      const providerStatusCacheDir = path.join(baseDir, "caches");
-      const attachmentsDir = path.join(stateDir, "attachments");
+      const stateDir = path.join(baseDir, 'userdata');
+      const providerStatusCacheDir = path.join(baseDir, 'caches');
+      const attachmentsDir = path.join(stateDir, 'attachments');
       for (const directory of [stateDir, providerStatusCacheDir, attachmentsDir]) {
         yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(Effect.orDie);
       }
@@ -62,15 +61,15 @@ export const layer = (
           changes: Stream.empty,
           subscribe: Effect.succeed(Stream.empty),
         },
-        shouldRunBackgroundWork: Effect.fn("ProviderHost.shouldRunBackgroundWork")(function () {
+        shouldRunBackgroundWork: Effect.fn('ProviderHost.shouldRunBackgroundWork')(() => {
           return Effect.succeed(options.runBackgroundWork ?? true);
         }),
         resolveAttachmentPath: (attachment) => path.join(attachmentsDir, attachment.id),
-        credentials: Effect.fn("ProviderHost.credentials")(function (namespace, bindingId) {
+        credentials: Effect.fn('ProviderHost.credentials')((namespace, bindingId) => {
           return Effect.sync(() => {
             const key = `${namespace}:${bindingId}`;
             return {
-              binding: { owner: "t3" as const, key },
+              binding: { owner: 't3' as const, key },
               get: Effect.sync(() => Option.fromUndefinedOr(credentials.get(key))),
               set: (value: Uint8Array) => Effect.sync(() => void credentials.set(key, value)),
               remove: Effect.sync(() => void credentials.delete(key)),

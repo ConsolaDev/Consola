@@ -1,5 +1,5 @@
-import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
-import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
+import { deviceToolMaintenanceScript } from './deviceToolMaintenance.ts';
+import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from './DeviceToolchain.ts';
 
 export const quoteRemoteArg = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
 
@@ -21,7 +21,7 @@ if [ -n "$JAVA_HOME" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 /** Runs on the host and returns host-local paths. */
 export const remoteDeviceScript = (
   owner: string,
-  mode: "probe" | "start" | "agent-start" | "stop-agent" | "stop",
+  mode: 'probe' | 'start' | 'agent-start' | 'stop-agent' | 'stop',
 ) =>
   `
 const owner = ${JSON.stringify(owner)};

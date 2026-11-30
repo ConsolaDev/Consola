@@ -11,12 +11,12 @@ export interface WebhookRequest {
 
 export interface RenderedWebhookPrompt {
   readonly prompt: string;
-  readonly missing: ReadonlyArray<string>;
+  readonly missing: readonly string[];
 }
 
 const CREDENTIAL_NAME =
   /^(authorization|proxy-authorization|cookie|set-cookie|x-t3-relay-.*)$|token|secret|signature|key|password|auth|credential|hmac|jwt|assertion/i;
-const REDACTED = "[redacted]";
+const REDACTED = '[redacted]';
 
 export function redactHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(
@@ -28,20 +28,20 @@ export function redactHeaders(headers: Readonly<Record<string, string>>): Record
 }
 
 export function redactQuery(query: string): string {
-  if (query === "") return query;
+  if (query === '') return query;
   return query
-    .split("&")
+    .split('&')
     .map((part) => {
-      const separator = part.indexOf("=");
+      const separator = part.indexOf('=');
       if (separator === -1) return part;
       const name = part.slice(0, separator);
       let decoded = name;
       try {
-        decoded = decodeURIComponent(name.replaceAll("+", " "));
+        decoded = decodeURIComponent(name.replaceAll('+', ' '));
       } catch {}
       return CREDENTIAL_NAME.test(decoded) ? `${name}=${REDACTED}` : part;
     })
-    .join("&");
+    .join('&');
 }
 
 // Trim after matching so unclosed placeholders cannot backtrack over whitespace partitions.
@@ -52,8 +52,8 @@ const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 const MENTION = /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|t3-context(?=:)|webhook(?=-data)/giu;
 
 function parseBody(request: WebhookRequest): unknown {
-  const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-  if (contentType.includes("application/x-www-form-urlencoded")) {
+  const contentType = (request.headers['content-type'] ?? '').toLowerCase();
+  if (contentType.includes('application/x-www-form-urlencoded')) {
     return Object.fromEntries(new URLSearchParams(request.bodyText));
   }
   // Senders mislabel content types; accept any parseable JSON body.
@@ -72,10 +72,10 @@ const WILDCARD = /^(.*)\[\]$/;
  * empty list, as Go senders such as Forgejo encode one, and on any other
  * non-array it is undefined.
  */
-function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
+function lookup(root: unknown, segments: readonly string[]): unknown {
   let current = root;
   for (const [index, segment] of segments.entries()) {
-    if (current === null || typeof current !== "object") return undefined;
+    if (current === null || typeof current !== 'object') return undefined;
     const wildcard = WILDCARD.exec(segment);
     const key = wildcard ? wildcard[1]! : segment;
     if (!Object.hasOwn(current, key)) return undefined;
@@ -94,8 +94,8 @@ function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
 }
 
 function stringify(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value, null, 2);
 }
 
@@ -105,11 +105,11 @@ function formatWebhookRequest(request: WebhookRequest): string {
   );
   const query = redactQuery(request.query);
   return [
-    `${request.method} ${request.path}${query ? `?${query}` : ""}`,
+    `${request.method} ${request.path}${query ? `?${query}` : ''}`,
     ...headerLines,
-    "",
+    '',
     request.bodyText,
-  ].join("\n");
+  ].join('\n');
 }
 
 /**
@@ -120,25 +120,26 @@ export function webhookExpressionResolver(
   request: WebhookRequest,
 ): (expression: string) => unknown {
   let body: { parsed: unknown } | undefined;
+  // biome-ignore lint/suspicious/noAssignInExpressions: parses the body on first use
   const parsedBody = () => (body ??= { parsed: parseBody(request) }).parsed;
 
   return (expression) => {
-    const [root, ...segments] = expression.split(".");
+    const [root, ...segments] = expression.split('.');
     switch (root) {
-      case "request":
+      case 'request':
         return segments.length === 0 ? formatWebhookRequest(request) : undefined;
-      case "body":
+      case 'body':
         return segments.length === 0 ? request.bodyText : lookup(parsedBody(), segments);
-      case "headers": {
+      case 'headers': {
         if (segments.length === 0) return redactHeaders(request.headers);
-        const name = segments.join(".").toLowerCase();
+        const name = segments.join('.').toLowerCase();
         return Object.hasOwn(request.headers, name) ? request.headers[name] : undefined;
       }
-      case "query": {
+      case 'query': {
         if (segments.length === 0) {
           return Object.fromEntries(new URLSearchParams(redactQuery(request.query)));
         }
-        return new URLSearchParams(request.query).get(segments.join(".")) ?? undefined;
+        return new URLSearchParams(request.query).get(segments.join('.')) ?? undefined;
       }
       default:
         return undefined;
@@ -157,18 +158,18 @@ export function renderWebhookPrompt(
 
   const tag = `webhook-data-${frameId}`;
   let framed = false;
-  const prompt = template.replace(PLACEHOLDER, (_match, rawExpression: string) => {
+  const prompt = template.replaceAll(PLACEHOLDER, (_match, rawExpression: string) => {
     const expression = rawExpression.trim();
     const value = resolve(expression);
     const text = value === undefined || value === null ? undefined : stringify(value);
-    if (text === undefined || (raw && text === "")) {
+    if (text === undefined || (raw && text === '')) {
       if (!missing.includes(expression)) missing.push(expression);
-      return "";
+      return '';
     }
-    if (text === "") return "";
+    if (text === '') return '';
     if (raw) return text;
     framed = true;
-    return `<${tag}>${text.replace(MENTION, "$&\u2060")}</${tag}>`;
+    return `<${tag}>${text.replaceAll(MENTION, '$&\u2060')}</${tag}>`;
   });
   if (!framed) return { prompt, missing };
   return {

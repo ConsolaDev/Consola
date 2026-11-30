@@ -1,16 +1,16 @@
-import type { TextGenerationPolicy } from "@consola/harness-core/server/textGenerationPolicy";
+import type { TextGenerationPolicy } from '@consola/harness-core/server/textGenerationPolicy';
 
 export const conventionalCommitsTextGenerationPolicy: TextGenerationPolicy = {
-  kind: "conventional_commits",
+  kind: 'conventional_commits',
   commitInstructions:
-    "Use Conventional Commits when generating commit subjects. Prefer the narrowest accurate type and include a scope only when it is obvious from the diff. Start the description after the colon with a lowercase word, never a proper noun or acronym, because commitlint rejects a capitalized description.",
+    'Use Conventional Commits when generating commit subjects. Prefer the narrowest accurate type and include a scope only when it is obvious from the diff. Start the description after the colon with a lowercase word, never a proper noun or acronym, because commitlint rejects a capitalized description.',
   changeRequestInstructions:
     "Keep the change request title concise. When the listed commits use Conventional Commits, write the title as a Conventional Commit subject too, for example 'feat(web): add a recorder', with the narrowest accurate type, a scope only when obvious, and a lowercase description. Otherwise do not force Conventional Commit syntax into the title.",
   inferRepositoryConventions: false,
 };
 
 export const repositoryConventionsTextGenerationPolicy: TextGenerationPolicy = {
-  kind: "repo_conventions",
+  kind: 'repo_conventions',
   commitInstructions:
     "Follow the repository's established commit message style when examples are available.",
   changeRequestInstructions:
@@ -19,9 +19,9 @@ export const repositoryConventionsTextGenerationPolicy: TextGenerationPolicy = {
 };
 
 export const customTextGenerationPolicy = (
-  overrides: Omit<Partial<TextGenerationPolicy>, "kind">,
+  overrides: Omit<Partial<TextGenerationPolicy>, 'kind'>,
 ): TextGenerationPolicy => ({
-  kind: "custom",
+  kind: 'custom',
   inferRepositoryConventions: false,
   ...overrides,
 });

@@ -1,56 +1,55 @@
-import {
-  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
-  ServerSelfUpdateError,
-  type ServerSelfUpdateCapability,
-  type ServerSelfUpdateInput,
-  type ServerSelfUpdateProgressEvent,
-  type ServerSelfUpdateProgressStage,
-  type ServerSelfUpdateResult,
-} from "@t3tools/contracts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Config from "effect/Config";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE, ServerSelfUpdateError } from '@t3tools/contracts';
+import type {
+  ServerSelfUpdateCapability,
+  ServerSelfUpdateInput,
+  ServerSelfUpdateProgressEvent,
+  ServerSelfUpdateProgressStage,
+  ServerSelfUpdateResult,
+} from '@t3tools/contracts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Config from 'effect/Config';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
+import { HttpClient } from 'effect/http';
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
   cliReleaseChannelOf,
   crossesReleaseTrack,
-} from "@consola/harness-core/shared/cliRelease";
+} from '@consola/harness-core/shared/cliRelease';
 
-import packageJson from "../../package.json" with { type: "json" };
-import * as ServerConfig from "../config.ts";
-import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
-import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
-import * as ProcessRunner from "@consola/harness-core/server/processRunner";
+import packageJson from '../../package.json' with { type: 'json' };
+import * as ServerConfig from '../config.ts';
+import * as DesktopAppUpdate from '../desktopUpdate/DesktopAppUpdate.ts';
+import * as DesktopUpdateMarker from '../desktopUpdate/DesktopUpdateMarker.ts';
+import { databaseMigrationHead } from '../persistence/databaseMigrationHead.ts';
+import * as ManagedPolicy from '../policy/ManagedPolicy.ts';
+import { managedUpdateMirror, managedUpdateRefusal } from '../policy/managedUpdates.ts';
+import * as ProcessRunner from '@consola/harness-core/server/processRunner';
 import {
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
   pinnedRuntimePaths,
   prunePinnedRuntimes,
-} from "./pinnedRuntime.ts";
-import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
-import { runStagedServicePreflight } from "./servicePreflight.ts";
-import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
-import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
+} from './pinnedRuntime.ts';
+import { bootServiceProgramOf, bootServiceUnitPath } from './bootService.ts';
+import { runStagedServicePreflight } from './servicePreflight.ts';
+import * as ServiceLauncherClient from './serviceLauncherClient.ts';
+import { decodeServiceUnit, isExactServiceVersion } from './serviceProtocol.ts';
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
   readonly launcherManaged: boolean;
 }): ServerSelfUpdateCapability | null {
-  if (input.desktopManaged) return "desktop-managed" as const;
-  return input.launcherManaged ? ("boot-service" as const) : null;
+  if (input.desktopManaged) return 'desktop-managed' as const;
+  return input.launcherManaged ? ('boot-service' as const) : null;
 }
 
 export class ServerSelfUpdate extends Context.Service<
@@ -68,14 +67,14 @@ export class ServerSelfUpdate extends Context.Service<
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
   }
->()("@consola/orchestration/cloud/selfUpdate/ServerSelfUpdate") {}
+>()('@consola/orchestration/cloud/selfUpdate/ServerSelfUpdate') {}
 
 /**
  * A server starting from the runtime its launcher settled on means runtimes left by earlier
  * updates can go. The boot service says so through its IPC context. The SSH launcher and the
  * install script's `t3` start this home's pinned runtime directly, without one.
  */
-export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on_start")(
+export const pruneRuntimesOnStart = Effect.fn('cloud.server_self_update.prune_on_start')(
   function* (input: { readonly baseDir: string; readonly managed: boolean }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -107,7 +106,7 @@ export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on
       references,
     });
     if (removed.length > 0) {
-      yield* Effect.logInfo("Removed unused t3 runtimes.", { versions: removed });
+      yield* Effect.logInfo('Removed unused t3 runtimes.', { versions: removed });
     }
     return removed;
   },
@@ -133,7 +132,7 @@ export function trackSwitchBlockReason(input: {
     : null;
 }
 
-export const make = Effect.fn("cloud.server_self_update.make")(function* () {
+export const make = Effect.fn('cloud.server_self_update.make')(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const desktopAppUpdate = yield* DesktopAppUpdate.DesktopAppUpdate;
   const policy = yield* ManagedPolicy.ManagedPolicy;
@@ -155,7 +154,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   );
 
   const capability: ServerSelfUpdateCapability | null =
-    serverConfig.mode === "desktop" ? "desktop-managed" : launcher.managed ? "boot-service" : null;
+    serverConfig.mode === 'desktop' ? 'desktop-managed' : launcher.managed ? 'boot-service' : null;
   const failWith = (reason: string, cause?: unknown) =>
     cause === undefined
       ? new ServerSelfUpdateError({ reason })
@@ -169,17 +168,17 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
     });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
+  const update: ServerSelfUpdate['Service']['update'] = Effect.fn(
+    'cloud.server_self_update.update',
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
     const policyRefusal = managedUpdateRefusal(
       policy.document,
-      capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
+      capability === 'boot-service' ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
     );
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
-    if (capability === "desktop-managed") {
+    if (capability === 'desktop-managed') {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
@@ -191,14 +190,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         );
       }
       return yield* failWith(
-        "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
+        'This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.',
       );
     }
     // The target must accept the launcher that will run it, which can be older than this server.
     const launcherProtocol = launcher.protocol;
     if (capability === null || launcherProtocol === undefined) {
       return yield* failWith(
-        "Remote updates require the T3 Code background service. Run `t3 service install` on the server machine.",
+        'Remote updates require the T3 Code background service. Run `t3 service install` on the server machine.',
       );
     }
 
@@ -209,11 +208,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
     }
     if (yield* Ref.getAndSet(inFlight, true)) {
-      return yield* failWith("A server update is already in progress.");
+      return yield* failWith('A server update is already in progress.');
     }
 
     return yield* Effect.gen(function* () {
-      yield* reportProgress("downloading");
+      yield* reportProgress('downloading');
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
         version: targetVersion,
@@ -235,7 +234,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
           }),
       }).pipe(
         Effect.mapError((error) => {
-          if (error._tag === "PinnedRuntimePreflightBlockedError") {
+          if (error._tag === 'PinnedRuntimePreflightBlockedError') {
             return failWith(error.reason, error);
           }
           if (mirror !== undefined && isUnpublishedRelease(error)) {
@@ -249,9 +248,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
             error.downloadHost === undefined ? undefined : `from ${error.downloadHost}`,
           ]
             .filter((part) => part !== undefined)
-            .join(" ");
+            .join(' ');
           return failWith(
-            `Could not prepare t3@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ""}.`,
+            `Could not prepare t3@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ''}.`,
             error,
           );
         }),
@@ -259,16 +258,16 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
       if (input.stageOnly === true) {
         yield* Ref.set(inFlight, false);
-        return { targetVersion, method: "boot-service" as const };
+        return { targetVersion, method: 'boot-service' as const };
       }
-      yield* reportProgress("installing");
+      yield* reportProgress('installing');
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
           Effect.mapError((error) =>
             failWith(
-              error._tag === "ServiceLauncherRejectedError"
+              error._tag === 'ServiceLauncherRejectedError'
                 ? error.reason
-                : "Could not ask the service launcher to activate the prepared update.",
+                : 'Could not ask the service launcher to activate the prepared update.',
               error,
             ),
           ),
@@ -276,26 +275,26 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
           // until the new server starts, so this marker is what an SSH launch waits on.
           Effect.tap(() =>
             DesktopUpdateMarker.publish(
-              path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
+              path.join(serverConfig.baseDir, 'runtime', DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
             ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
           ),
           Effect.tap(() => onHandoffAccepted()),
         ),
       );
 
-      yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {
+      yield* Effect.logInfo('Server update prepared; handing off to the service launcher.', {
         updateId,
         targetVersion,
         runtimePath: paths.entryPath,
       });
-      return { targetVersion, method: "boot-service" as const, updateId };
+      return { targetVersion, method: 'boot-service' as const, updateId };
     }).pipe(Effect.onError(() => Ref.set(inFlight, false)));
   });
 
   return ServerSelfUpdate.of({
     update,
-    commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
-      function (requestId, onHandoffAccepted) {
+    commitDesktopUpdate: Effect.fn('ServerSelfUpdate.commitDesktopUpdate')(
+      (requestId, onHandoffAccepted) => {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);
       },
     ),
@@ -308,7 +307,7 @@ export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
 
 // The update outlives client sockets; progress offers to a closed queue are ignored.
 export const updateProgressStream = (
-  selfUpdate: ServerSelfUpdate["Service"],
+  selfUpdate: ServerSelfUpdate['Service'],
   input: ServerSelfUpdateInput,
 ) =>
   Stream.callback<ServerSelfUpdateProgressEvent, ServerSelfUpdateError>((queue) => {
@@ -316,9 +315,9 @@ export const updateProgressStream = (
       Queue.offer(queue, event).pipe(Effect.ignore);
 
     return selfUpdate
-      .update(input, (stage) => offer({ type: "progress", stage }))
+      .update(input, (stage) => offer({ type: 'progress', stage }))
       .pipe(
-        Effect.flatMap((result) => offer({ type: "complete", result })),
+        Effect.flatMap((result) => offer({ type: 'complete', result })),
         Effect.catchTags({
           ServerSelfUpdateError: (error) => Queue.fail(queue, error).pipe(Effect.ignore),
         }),

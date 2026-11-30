@@ -1,27 +1,27 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@consola/conversation";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, it } from '@effect/vitest';
+import { ProviderInstanceId } from '@consola/conversation';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Sink from 'effect/Sink';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import { FxSettings } from "../settings.ts";
-import { FxDriver } from "./driver.ts";
+import { FxSettings } from '../settings.ts';
+import { FxDriver } from './driver.ts';
 
-const homeRelativeSettings = Schema.decodeSync(FxSettings)({ binaryPath: "~/.local/bin/fx" });
+const homeRelativeSettings = Schema.decodeSync(FxSettings)({ binaryPath: '~/.local/bin/fx' });
 
 const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -37,17 +37,17 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(
     Layer.succeed(
       HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+      HttpClient.make(() => Effect.die('Unexpected HTTP request')),
     ),
   ),
 );
 
 /** Records each spawned command and answers only `--version`. */
-function recordingSpawner(launches: Array<string>) {
+function recordingSpawner(launches: string[]) {
   return ChildProcessSpawner.make((command) => {
     const standard = ChildProcess.isStandardCommand(command);
     if (standard) launches.push(command.command);
-    const version = standard && command.args.join(" ") === "--version";
+    const version = standard && command.args.join(' ') === '--version';
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
@@ -56,7 +56,7 @@ function recordingSpawner(launches: Array<string>) {
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.drain,
-        stdout: version ? Stream.encodeText(Stream.make("fx 0.0.13\n")) : Stream.empty,
+        stdout: version ? Stream.encodeText(Stream.make('fx 0.0.13\n')) : Stream.empty,
         stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -66,24 +66,24 @@ function recordingSpawner(launches: Array<string>) {
   });
 }
 
-it.layer(layerTest)("FxDriver binary path", (it) => {
-  it.effect("probes a ~/ binary path from the home directory", () =>
+it.layer(layerTest)('FxDriver binary path', (it) => {
+  it.effect('probes a ~/ binary path from the home directory', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
-      const launches: Array<string> = [];
+      const launches: string[] = [];
       const instance = yield* FxDriver.create({
-        instanceId: ProviderInstanceId.make("fx-home"),
+        instanceId: ProviderInstanceId.make('fx-home'),
         displayName: undefined,
         enabled: true,
         environment: [],
         config: homeRelativeSettings,
       }).pipe(
-        Effect.provideService(HostProcess.HomeDirectory, "/test-home"),
+        Effect.provideService(HostProcess.HomeDirectory, '/test-home'),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(launches)),
       );
       const snapshot = yield* instance.snapshot.refresh;
       assert.isNotEmpty(launches);
-      assert.deepEqual([...new Set(launches)], [path.join("/test-home", ".local", "bin", "fx")]);
+      assert.deepEqual([...new Set(launches)], [path.join('/test-home', '.local', 'bin', 'fx')]);
       assert.isTrue(snapshot.installed);
     }),
   );

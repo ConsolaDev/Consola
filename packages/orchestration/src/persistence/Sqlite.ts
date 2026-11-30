@@ -1,22 +1,22 @@
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlError from "effect/sql/SqlError";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlError from 'effect/sql/SqlError';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 
-import { hasPendingMigrations, runMigrations } from "./Migrations.ts";
-import { initializeV2Database } from "./initializeV2Database.ts";
-import * as ServerConfig from "../config.ts";
-import * as ServerOwnership from "../serverOwnership.ts";
+import { hasPendingMigrations, runMigrations } from './Migrations.ts';
+import { initializeV2Database } from './initializeV2Database.ts';
+import * as ServerConfig from '../config.ts';
+import * as ServerOwnership from '../serverOwnership.ts';
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 
 export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDatabaseError>()(
-  "ServerOwnsDatabaseError",
+  'ServerOwnsDatabaseError',
   { stateDir: Schema.String },
 ) {
   override get message(): string {
@@ -32,7 +32,7 @@ const isDamagedDatabase = (error: SqlError.SqlError): boolean => {
   let cause: unknown = error.cause;
   while (Predicate.isObject(cause) && !seen.has(cause)) {
     seen.add(cause);
-    if (typeof cause.errcode === "number" && DAMAGED_SQLITE_CODES.has(cause.errcode & 0xff)) {
+    if (typeof cause.errcode === 'number' && DAMAGED_SQLITE_CODES.has(cause.errcode & 0xff)) {
       return true;
     }
     cause = cause.cause;
@@ -45,13 +45,13 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
   new SqlError.SqlError({
     reason: new SqlError.UnknownError({
       cause,
-      operation: "open",
+      operation: 'open',
       message: `The Consola database at ${dbPath} is damaged or is not a SQLite database, so Consola cannot start. To recover, quit Consola, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. Consola creates a new database on the next start.`,
     }),
   });
 
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
-const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* () {
+const runMigrationsAsOwner = Effect.fn('SqlitePersistence.runMigrationsAsOwner')(function* () {
   // With nothing pending, runMigrations only validates the recorded history and writes nothing.
   if (!(yield* hasPendingMigrations())) return yield* runMigrations();
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
@@ -95,13 +95,13 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
         yield* sql`DELETE FROM sqlite_stat1;`;
         yield* sql`ANALYZE sqlite_schema;`;
       }
-    }).pipe(Effect.withSpan("Sqlite.setup")),
+    }).pipe(Effect.withSpan('Sqlite.setup')),
   );
 
 const layerSetup = makeLayerSetup(runMigrations());
 
 const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<never, E, R>) =>
-  Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {
+  Effect.fn('makeSqlitePersistenceLive')(function* (dbPath: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
@@ -114,12 +114,12 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
         // A slow disk then delays writes instead of freezing every client.
         writerWorker: true,
         spanAttributes: {
-          "db.name": path.basename(dbPath),
-          "service.name": "consola-host",
+          'db.name': path.basename(dbPath),
+          'service.name': 'consola-host',
         },
       }),
     ).pipe(
-      Layer.catchTag("SqlError", (error) =>
+      Layer.catchTag('SqlError', (error) =>
         Layer.effect(
           SqlClient.SqlClient,
           Effect.fail(
@@ -136,7 +136,7 @@ export const layerFromPath = makeLayerFromPath(() => layerSetup);
 
 export const layerMemory = Layer.provideMerge(
   layerSetup,
-  NodeSqliteClient.layer({ filename: ":memory:" }),
+  NodeSqliteClient.layer({ filename: ':memory:' }),
 );
 
 const makeLayerConfig = <E, R>(

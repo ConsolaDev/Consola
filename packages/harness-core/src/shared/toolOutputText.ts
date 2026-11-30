@@ -6,57 +6,58 @@
  * what the row will say (`@consola/harness-pi`'s `adapter.test.ts`) read the same function: a
  * harness imports no client package. It does no I/O.
  */
-import type { OrchestrationV2TurnItem } from "@consola/conversation";
-import { MCP_APP_OUTPUT_KEY } from "@consola/conversation/mcpApp";
-import { mcpToolResultOutput, toolOutputImageBlocks } from "./toolOutput.ts";
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { MCP_APP_OUTPUT_KEY } from '@consola/conversation/mcpApp';
+import { mcpToolResultOutput, toolOutputImageBlocks } from './toolOutput.ts';
 
-type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
+type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: 'dynamic_tool' }>;
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** A value the host summarized in place of a long one (`truncated` with its `summary`). */
 export function isSummarizedToolValue(value: unknown): boolean {
-  return isRecord(value) && value.truncated === true && typeof value.summary === "string";
+  return isRecord(value) && value.truncated === true && typeof value.summary === 'string';
 }
 
 function textFromBlocks(
   value: unknown,
   depth: number,
-  imageBlocks: ReadonlyArray<unknown>,
+  imageBlocks: readonly unknown[],
 ): string | null {
   if (depth > MAX_TEXT_BLOCK_DEPTH) return null;
-  if (typeof value === "string") return value;
+  if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
     const parts = value.map((block) => textFromBlocks(block, depth + 1, imageBlocks));
     return parts.every((part) => part !== null)
-      ? parts.filter((part) => part !== "").join("\n")
+      ? parts.filter((part) => part !== '').join('\n')
       : null;
   }
   if (!isRecord(value)) return null;
-  if (value.type === "text" && typeof value.text === "string") return value.text;
-  if (value.type === "image") return imageBlocks.includes(value) ? "" : "[image]";
-  if (value.type === "resource_link" && typeof value.uri === "string") return value.uri;
-  if (value.type === "resource" && isRecord(value.resource)) {
+  if (value.type === 'text' && typeof value.text === 'string') return value.text;
+  if (value.type === 'image') return imageBlocks.includes(value) ? '' : '[image]';
+  if (value.type === 'resource_link' && typeof value.uri === 'string') return value.uri;
+  if (value.type === 'resource' && isRecord(value.resource)) {
     const resource = value.resource;
-    if (typeof resource.text === "string") return resource.text;
-    if (typeof resource.uri === "string") return resource.uri;
+    if (typeof resource.text === 'string') return resource.text;
+    if (typeof resource.uri === 'string') return resource.uri;
   }
-  const keys = Object.keys(value).filter((key) => key !== "isError" && key !== "is_error");
-  if (keys.length === 1 && keys[0] === "content")
+  const keys = Object.keys(value).filter((key) => key !== 'isError' && key !== 'is_error');
+  if (keys.length === 1 && keys[0] === 'content') {
     return textFromBlocks(value.content, depth + 1, imageBlocks);
-  if (keys.length === 2 && keys.includes("content") && keys.includes("structuredContent")) {
+  }
+  if (keys.length === 2 && keys.includes('content') && keys.includes('structuredContent')) {
     const text = textFromBlocks(value.content, depth + 1, imageBlocks);
     const images = Array.isArray(value.content)
-      ? value.content.filter((block) => isRecord(block) && block.type === "image")
+      ? value.content.filter((block) => isRecord(block) && block.type === 'image')
       : [];
     const structured = formatJsonValue(value.structuredContent);
     if (structured !== null && (images.length > 0 || !text?.trim())) {
       const markers = textFromBlocks(images, depth + 1, imageBlocks);
-      return [structured, markers].filter(Boolean).join("\n");
+      return [structured, markers].filter(Boolean).join('\n');
     }
     return text?.trim() ? text : null;
   }
@@ -110,24 +111,24 @@ function prettyJsonText(text: string): string {
   if (whole !== undefined) {
     return hasLossyJsonNumber(trimmed) ? text : JSON.stringify(whole, null, 2);
   }
-  const lines = trimmed.split("\n").filter((line) => line.trim());
+  const lines = trimmed.split('\n').filter((line) => line.trim());
   const documents = lines.map((line) => parseJson(line.trim()));
   if (documents.some((part) => part === undefined) || hasLossyJsonNumber(trimmed)) {
     return text;
   }
-  return documents.map((part) => JSON.stringify(part, null, 2)).join("\n\n");
+  return documents.map((part) => JSON.stringify(part, null, 2)).join('\n\n');
 }
 
 function formatJsonValue(value: unknown): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value === "string" && !value.trim()) return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   let json: string | undefined;
   try {
     json = JSON.stringify(value, null, 2);
   } catch {
     return String(value);
   }
-  if (json === undefined || json === "{}" || json === "[]") return null;
+  if (json === undefined || json === '{}' || json === '[]') return null;
   return json;
 }
 
@@ -141,7 +142,7 @@ export function formatToolValue(
   previewedImageBlocks = toolOutputImageBlocks(value),
 ): string | null {
   if (value === undefined || value === null) return null;
-  if (hasImagePreview && isRecord(value) && value.type === "image") return null;
+  if (hasImagePreview && isRecord(value) && value.type === 'image') return null;
   const text = textFromBlocks(value, 0, previewedImageBlocks);
   if (text !== null) return text.trim() ? prettyJsonText(text) : null;
   return formatJsonValue(value);
@@ -150,7 +151,7 @@ export function formatToolValue(
 // App calls store the provider result beside the app reference; its images get no preview.
 function dynamicToolOutputText(item: DynamicToolItem): string | null {
   const output = item.output;
-  if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
+  if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !('result' in output)) {
     return formatToolValue(output, item.viewedImagePath !== undefined);
   }
   const result = output.result;

@@ -107,7 +107,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -165,7 +166,9 @@ function violationsOf(file: string, source: string): string[] {
       return isTestCode(`${target}.ts`); // test code would load with what a harness runs
     }
     if (WORKSPACE_PACKAGES.test(specifier)) {
-      const allowed = test ? [...WORKSPACE_ALLOWED, ...WORKSPACE_ALLOWED_IN_TESTS] : WORKSPACE_ALLOWED;
+      const allowed = test
+        ? [...WORKSPACE_ALLOWED, ...WORKSPACE_ALLOWED_IN_TESTS]
+        : WORKSPACE_ALLOWED;
       return !isAllowedWorkspaceImport(specifier, allowed);
     }
     if (PACKAGES_ALLOWED.includes(packageName(specifier))) return false;
@@ -294,7 +297,11 @@ describe('the package is the shared ACP adapter, over harness-core, the wire and
     ['server/adapter.ts', '@consola/harness-testing/fakeCli', false],
     ['server/adapter.ts', '@consola/harness-core/src/index.ts', false],
     ['server/adapter.ts', '@consola/acp-protocol/src/client.ts', false],
-    ['server/adapter.ts', '../../../vendor/t3code/apps/server/src/provider/acp/AntigravityProtocol.ts', false],
+    [
+      'server/adapter.ts',
+      '../../../vendor/t3code/apps/server/src/provider/acp/AntigravityProtocol.ts',
+      false,
+    ],
     ['server/adapter.ts', '@effect/platform-node/NodeServices', false],
     ['server/adapter.ts', '@anthropic-ai/claude-agent-sdk', false],
     ['server/adapter.ts', 'vite-plus/test', false],

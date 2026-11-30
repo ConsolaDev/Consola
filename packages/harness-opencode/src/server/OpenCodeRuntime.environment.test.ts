@@ -1,53 +1,53 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { describe, expect, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
 
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import * as OpenCodeServerLedger from './OpenCodeServerLedger.ts';
 
-describe("resolveOpenCodeServerPassword", () => {
-  it("uses the settings password when local settings and environment differ", () => {
+describe('resolveOpenCodeServerPassword', () => {
+  it('uses the settings password when local settings and environment differ', () => {
     expect(
       OpenCodeRuntime.resolveOpenCodeServerPassword(
         {
           external: false,
-          serverPassword: "settings-password",
-          environment: { OPENCODE_SERVER_PASSWORD: "environment-password" },
+          serverPassword: 'settings-password',
+          environment: { OPENCODE_SERVER_PASSWORD: 'environment-password' },
         },
         {},
       ),
-    ).toBe("settings-password");
+    ).toBe('settings-password');
   });
 
-  it("does not send an inherited local password to an external server", () => {
+  it('does not send an inherited local password to an external server', () => {
     expect(
       OpenCodeRuntime.resolveOpenCodeServerPassword(
-        { external: true, environment: { OPENCODE_SERVER_PASSWORD: "local-secret" } },
-        { OPENCODE_SERVER_PASSWORD: "inherited-secret" },
+        { external: true, environment: { OPENCODE_SERVER_PASSWORD: 'local-secret' } },
+        { OPENCODE_SERVER_PASSWORD: 'inherited-secret' },
       ),
     ).toBeUndefined();
   });
 });
 
-describe("startOpenCodeServerProcess", () => {
-  it.effect("gives a server started without a configured password a generated one", () =>
+describe('startOpenCodeServerProcess', () => {
+  it.effect('gives a server started without a configured password a generated one', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "consola-opencode-password-" });
-      const binaryPath = path.join(tempDir, "opencode");
-      const receivedPath = path.join(tempDir, "received");
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-password-' });
+      const binaryPath = path.join(tempDir, 'opencode');
+      const receivedPath = path.join(tempDir, 'received');
       yield* fs.writeFileString(
         binaryPath,
         [
-          "#!/bin/sh",
+          '#!/bin/sh',
           `printf %s "$OPENCODE_SERVER_PASSWORD" > "${receivedPath}"`,
           'echo "opencode server listening on http://127.0.0.1:4096"',
-          "",
-        ].join("\n"),
+          '',
+        ].join('\n'),
       );
       yield* fs.chmod(binaryPath, 0o755);
 
@@ -57,8 +57,8 @@ describe("startOpenCodeServerProcess", () => {
             binaryPath,
             directory: tempDir,
             port: 4096,
-            environment: { PATH: process.env.PATH, OPENCODE_SERVER_PASSWORD: "" },
-            verify: () => Effect.succeed("1.0.0"),
+            environment: { PATH: process.env.PATH, OPENCODE_SERVER_PASSWORD: '' },
+            verify: () => Effect.succeed('1.0.0'),
           }),
         ),
         Effect.provide(

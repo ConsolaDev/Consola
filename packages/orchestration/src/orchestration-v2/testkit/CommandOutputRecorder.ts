@@ -1,16 +1,13 @@
-import type { TurnItemId } from "@consola/conversation";
-import {
-  appendTerminalOutput,
-  EMPTY_TERMINAL_OUTPUT,
-  type TerminalOutputState,
-} from "@t3tools/shared/terminalOutput";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import type { TurnItemId } from '@consola/conversation';
+import { appendTerminalOutput, EMPTY_TERMINAL_OUTPUT } from '@t3tools/shared/terminalOutput';
+import type { TerminalOutputState } from '@t3tools/shared/terminalOutput';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
-import * as CommandOutputHub from "../CommandOutputHub.ts";
-import type * as EventSink from "../EventSink.ts";
-import type * as ProjectionStore from "../ProjectionStore.ts";
+import * as CommandOutputHub from '../CommandOutputHub.ts';
+import type * as EventSink from '../EventSink.ts';
+import type * as ProjectionStore from '../ProjectionStore.ts';
 
 export interface RecordedCommandOutput {
   readonly chunks: number;
@@ -20,7 +17,7 @@ export interface RecordedCommandOutput {
 export class CommandOutputRecorder extends Context.Service<
   CommandOutputRecorder,
   { readonly snapshot: Effect.Effect<ReadonlyMap<TurnItemId, RecordedCommandOutput>> }
->()("@consola/orchestration/orchestration-v2/testkit/CommandOutputRecorder") {}
+>()('@consola/orchestration/orchestration-v2/testkit/CommandOutputRecorder') {}
 
 export const layer: Layer.Layer<
   CommandOutputHub.CommandOutputHub | CommandOutputRecorder,
@@ -34,7 +31,7 @@ export const layer: Layer.Layer<
       CommandOutputHub.CommandOutputHub,
       CommandOutputHub.CommandOutputHub.of({
         ...hub,
-        append: Effect.fn("CommandOutputHub.append")(function (input) {
+        append: Effect.fn('CommandOutputHub.append')((input) => {
           return Effect.sync(() => {
             const previous = recorded.get(input.itemId);
             recorded.set(input.itemId, {

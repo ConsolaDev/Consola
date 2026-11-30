@@ -1,38 +1,34 @@
-import { ANTIGRAVITY_DEFAULT_MODEL } from "@consola/harness-core";
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type ChatAttachment,
-  type RuntimeMode,
-} from "@consola/conversation";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Predicate from "effect/Predicate";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+} from '@consola/conversation';
+import type { ChatAttachment, RuntimeMode } from '@consola/conversation';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Predicate from 'effect/Predicate';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
 import {
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
-} from "./antigravityAuthSupport.ts";
-import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import {
-  acpPermissionDisposition,
-  unknownRecord,
-  type AcpRuntimePolicy,
-} from "@consola/harness-acp/server/clientPolicy";
-import type { AcpSessionModeState } from "@consola/harness-acp/server/runtimeModel";
-import { CONSOLA_MCP_TOOL_NAMES } from "@consola/harness-core/shared/consolaMcpToolPresentation";
-import { TOOL_CALL, TOOL_SEARCH } from "@consola/harness-core/server/mcpSession";
-import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
-import type { AntigravityAuthMethod } from "../settings.ts";
+} from './antigravityAuthSupport.ts';
+import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import { acpPermissionDisposition, unknownRecord } from '@consola/harness-acp/server/clientPolicy';
+import type { AcpRuntimePolicy } from '@consola/harness-acp/server/clientPolicy';
+import type { AcpSessionModeState } from '@consola/harness-acp/server/runtimeModel';
+import { CONSOLA_MCP_TOOL_NAMES } from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import { TOOL_CALL, TOOL_SEARCH } from '@consola/harness-core/server/mcpSession';
+import { normalizeAntigravitySessionUpdate } from './AntigravityProtocol.ts';
+import type { AntigravityAuthMethod } from '../settings.ts';
 
 /**
  * The version the runtime is told its client runs: t3's server version at the last copy
@@ -40,37 +36,38 @@ import type { AntigravityAuthMethod } from "../settings.ts";
  * Consola (`consola`, "Consola"); the version stays t3's, the release of t3's code Consola runs,
  * which is what Antigravity's releases have been told by t3's clients.
  */
-const CONSOLA_CLIENT_VERSION = "0.1.13";
+const CONSOLA_CLIENT_VERSION = '0.1.13';
 
-export interface AntigravityAcpRuntimeInput extends Omit<
-  AcpSessionRuntime.AcpSessionRuntimeOptions,
-  | "authMethodId"
-  | "authenticateEagerly"
-  | "cancelBehavior"
-  | "clientCapabilities"
-  | "clientInfo"
-  | "onStderr"
-  | "resumeMethod"
-  | "sessionMeta"
-  | "transformSessionUpdate"
-  | "transformStdout"
-> {
-  readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+export interface AntigravityAcpRuntimeInput
+  extends Omit<
+    AcpSessionRuntime.AcpSessionRuntimeOptions,
+    | 'authMethodId'
+    | 'authenticateEagerly'
+    | 'cancelBehavior'
+    | 'clientCapabilities'
+    | 'clientInfo'
+    | 'onStderr'
+    | 'resumeMethod'
+    | 'sessionMeta'
+    | 'transformSessionUpdate'
+    | 'transformStdout'
+  > {
+  readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner['Service'];
   readonly onAuthorizationUrl?: (url: string) => Effect.Effect<void, EffectAcpErrors.AcpError>;
   /** Serve `fs/read_text_file` from Consola instead of the agent's native reader. */
   readonly clientFileReads?: boolean;
-  readonly clientCapabilities?: AcpSessionRuntime.AcpSessionRuntimeOptions["clientCapabilities"];
+  readonly clientCapabilities?: AcpSessionRuntime.AcpSessionRuntimeOptions['clientCapabilities'];
   /** Conversational sessions only; helpers and probes leave the system prompt untouched. */
   readonly sessionSystemPromptAppend?: string;
   readonly authMethod?: AntigravityAuthMethod;
 }
 
 function parseAntigravityVersion(version: string | null | undefined) {
-  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? '');
   return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>) {
+function compareVersions(left: readonly number[], right: readonly number[]) {
   for (let index = 0; index < 3; index++) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
     if (difference !== 0) return difference;
@@ -110,27 +107,27 @@ export const antigravityAppendsSystemPrompt = (
 export function antigravitySessionMeta(
   initializeResult: EffectAcpSchema.InitializeResponse,
   systemPromptAppend?: string,
-): EffectAcpSchema.NewSessionRequest["_meta"] | undefined {
+): EffectAcpSchema.NewSessionRequest['_meta'] | undefined {
   return systemPromptAppend !== undefined && antigravityAppendsSystemPrompt(initializeResult)
     ? { antigravity: { systemPrompt: { append: systemPromptAppend } } }
     : undefined;
 }
 
-export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(function* (
+export const makeAntigravityAcpRuntime = Effect.fn('makeAntigravityAcpRuntime')(function* (
   input: AntigravityAcpRuntimeInput,
 ): Effect.fn.Return<
-  AcpSessionRuntime.AcpSessionRuntime["Service"],
+  AcpSessionRuntime.AcpSessionRuntime['Service'],
   EffectAcpErrors.AcpError,
   SecureRandom.SecureRandom | Scope.Scope
 > {
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...input,
-      authMethodId: input.authMethod ?? "oauth-personal",
+      authMethodId: input.authMethod ?? 'oauth-personal',
       authenticateEagerly: true,
-      resumeMethod: "resume",
-      cancelBehavior: "wait-for-prompt",
-      clientInfo: { name: "consola", title: "Consola", version: CONSOLA_CLIENT_VERSION },
+      resumeMethod: 'resume',
+      cancelBehavior: 'wait-for-prompt',
+      clientInfo: { name: 'consola', title: 'Consola', version: CONSOLA_CLIENT_VERSION },
       sessionMeta: (initializeResult) =>
         antigravitySessionMeta(initializeResult, input.sessionSystemPromptAppend),
       clientCapabilities: {
@@ -160,14 +157,14 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
 
 export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
   switch (runtimeMode) {
-    case "full-access":
-      return "yolo";
-    case "auto-accept-edits":
-      return "auto_edit";
-    case "auto":
-      return "auto";
-    case "approval-required":
-      return "default";
+    case 'full-access':
+      return 'yolo';
+    case 'auto-accept-edits':
+      return 'auto_edit';
+    case 'auto':
+      return 'auto';
+    case 'approval-required':
+      return 'default';
   }
 }
 
@@ -180,12 +177,12 @@ export function antigravitySessionMode(
   modeId: string,
   modeState: AcpSessionModeState | undefined,
 ): string {
-  if (modeId === "auto") {
-    return modeState?.availableModes.some((mode) => mode.id === "auto") === true
-      ? "auto"
-      : "default";
+  if (modeId === 'auto') {
+    return modeState?.availableModes.some((mode) => mode.id === 'auto') === true
+      ? 'auto'
+      : 'default';
   }
-  return modeId === "yolo" || modeId === "auto_edit" ? "default" : modeId;
+  return modeId === 'yolo' || modeId === 'auto_edit' ? 'default' : modeId;
 }
 
 // Only calls that name T3's server: before agy 1.5.8 "Running <tool>" names no server, so another
@@ -202,7 +199,7 @@ const isAntigravityConsolaMcpTool = (
 ): boolean => {
   if (CONSOLA_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
   if (tool !== TOOL_CALL) return false;
-  const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
+  const target = typeof toolArgs?.name === 'string' ? toolArgs.name.trim() : '';
   return (
     target.length > 0 &&
     target !== TOOL_CALL &&
@@ -211,18 +208,20 @@ const isAntigravityConsolaMcpTool = (
   );
 };
 
-function isAntigravityConsolaMcpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
-  const title = request.toolCall.title?.trim() ?? "";
+function isAntigravityConsolaMcpRequest(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): boolean {
+  const title = request.toolCall.title?.trim() ?? '';
   const rawInput = unknownRecord(request.toolCall.rawInput);
   const proxiedTool = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
   if (proxiedTool !== undefined) {
     return (
-      rawInput?.ServerName === "t3-code" &&
+      rawInput?.ServerName === 't3-code' &&
       rawInput.ToolName === proxiedTool &&
       isAntigravityConsolaMcpTool(proxiedTool, unknownRecord(rawInput.Arguments))
     );
   }
-  if (typeof rawInput?.CommandLine === "string") return false;
+  if (typeof rawInput?.CommandLine === 'string') return false;
   const tool = ANTIGRAVITY_CONSOLA_MCP_TITLE.exec(title)?.groups?.tool;
   return tool !== undefined && isAntigravityConsolaMcpTool(tool, rawInput);
 }
@@ -232,49 +231,49 @@ export function antigravityPermissionDisposition(
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
   const disposition = acpPermissionDisposition(policy, request);
-  if (disposition === "deny") return "deny";
+  if (disposition === 'deny') return 'deny';
   // Consola authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
   if (
-    (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
-    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
+    (policy.runtimeMode === 'auto' || policy.runtimeMode === 'auto-accept-edits') &&
+    (policy.approvalPolicy === undefined || policy.approvalPolicy === 'never') &&
     isAntigravityConsolaMcpRequest(request)
   ) {
-    return "allow";
+    return 'allow';
   }
   // agy's Auto has already reviewed what it sends; the user decides unless the sandbox forbids it.
-  return policy.runtimeMode === "auto" ? "ask" : disposition;
+  return policy.runtimeMode === 'auto' ? 'ask' : disposition;
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */
 export function antigravityRuntimeModeForSessionMode(modeId: string): RuntimeMode | undefined {
   switch (modeId) {
-    case "yolo":
-      return "full-access";
-    case "auto_edit":
-      return "auto-accept-edits";
-    case "auto":
-      return "auto";
-    case "default":
-      return "approval-required";
+    case 'yolo':
+      return 'full-access';
+    case 'auto_edit':
+      return 'auto-accept-edits';
+    case 'auto':
+      return 'auto';
+    case 'default':
+      return 'approval-required';
     default:
       return undefined;
   }
 }
 
 export function antigravityModelOptions(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[],
 ) {
-  const model = configOptions.find((option) => option.id === "model");
-  if (model?.type !== "select") return [];
-  return model.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options));
+  const model = configOptions.find((option) => option.id === 'model');
+  if (model?.type !== 'select') return [];
+  return model.options.flatMap((entry) => ('value' in entry ? [entry] : entry.options));
 }
 
 /** Runtime 1.4 reports thinking as its own option; 1.3 encoded it in the model ID. */
 export function antigravityThinkingConfig(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
 ) {
-  const option = configOptions?.find((candidate) => candidate.category === "thought_level");
-  return option?.type === "select" ? option : undefined;
+  const option = configOptions?.find((candidate) => candidate.category === 'thought_level');
+  return option?.type === 'select' ? option : undefined;
 }
 
 /**
@@ -282,7 +281,7 @@ export function antigravityThinkingConfig(
  * still accepts the old IDs, so pass them through; the current model may have no thinking option.
  */
 function legacyAntigravityFamily(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  configOptions: readonly EffectAcpSchema.SessionConfigOption[],
   model: string,
 ) {
   return antigravityModelOptions(configOptions)
@@ -292,12 +291,12 @@ function legacyAntigravityFamily(
 }
 
 function resolveAntigravityModel(input: {
-  readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+  readonly configOptions: readonly EffectAcpSchema.SessionConfigOption[];
   readonly model: string | null | undefined;
   readonly defaultModel?: string | undefined;
 }): string | undefined {
-  const modelConfig = input.configOptions.find((option) => option.id === "model");
-  const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
+  const modelConfig = input.configOptions.find((option) => option.id === 'model');
+  const current = modelConfig?.type === 'select' ? modelConfig.currentValue : undefined;
   if (input.model && input.model !== ANTIGRAVITY_DEFAULT_MODEL) return input.model;
   const options = antigravityModelOptions(input.configOptions);
   return input.defaultModel &&
@@ -308,19 +307,19 @@ function resolveAntigravityModel(input: {
 }
 
 /** Never replace a saved selection with the default returned by a cold resume. */
-export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpModelSelection")(
+export const applyAntigravityAcpModelSelection = Effect.fn('applyAntigravityAcpModelSelection')(
   function* <E>(input: {
     readonly runtime: Pick<
-      AcpSessionRuntime.AcpSessionRuntime["Service"],
-      "getConfigOptions" | "setModel" | "setConfigOption"
+      AcpSessionRuntime.AcpSessionRuntime['Service'],
+      'getConfigOptions' | 'setModel' | 'setConfigOption'
     >;
     readonly model: string | null | undefined;
     readonly defaultModel?: string | undefined;
     readonly mapError: (cause: EffectAcpErrors.AcpError) => E;
   }): Effect.fn.Return<string | undefined, E> {
     const configOptions = yield* input.runtime.getConfigOptions;
-    const modelConfig = configOptions.find((option) => option.id === "model");
-    const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
+    const modelConfig = configOptions.find((option) => option.id === 'model');
+    const current = modelConfig?.type === 'select' ? modelConfig.currentValue : undefined;
     const resolved = resolveAntigravityModel({
       configOptions,
       model: input.model,
@@ -334,7 +333,7 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
       : legacyAntigravityFamily(configOptions, resolved);
     if (legacyFamily !== undefined) {
       yield* input.runtime
-        .setConfigOption("model", resolved, { allowUnlistedValue: true })
+        .setConfigOption('model', resolved, { allowUnlistedValue: true })
         .pipe(Effect.mapError(input.mapError));
       return legacyFamily;
     }
@@ -352,118 +351,118 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
   },
 );
 
-const IMAGE_MIME_TYPES = new Set(["image/bmp", "image/jpeg", "image/png", "image/webp"]);
+const IMAGE_MIME_TYPES = new Set(['image/bmp', 'image/jpeg', 'image/png', 'image/webp']);
 const AUDIO_MIME_TYPES = new Set([
-  "audio/aac",
-  "audio/flac",
-  "audio/mp3",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/m4a",
-  "audio/x-m4a",
-  "audio/ogg",
-  "audio/wav",
-  "audio/x-wav",
-  "audio/webm",
+  'audio/aac',
+  'audio/flac',
+  'audio/mp3',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/webm',
 ]);
 const ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const TEXT_MIME_TYPES = new Set([
-  "application/json",
-  "application/ld+json",
-  "application/javascript",
-  "application/typescript",
-  "application/xml",
-  "application/yaml",
-  "application/x-yaml",
-  "application/x-sh",
+  'application/json',
+  'application/ld+json',
+  'application/javascript',
+  'application/typescript',
+  'application/xml',
+  'application/yaml',
+  'application/x-yaml',
+  'application/x-sh',
 ]);
 const TEXT_FILE_EXTENSIONS = new Set([
-  ".txt",
-  ".md",
-  ".mdx",
-  ".json",
-  ".jsonl",
-  ".yaml",
-  ".yml",
-  ".toml",
-  ".xml",
-  ".csv",
-  ".tsv",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".ts",
-  ".tsx",
-  ".html",
-  ".css",
-  ".scss",
-  ".less",
-  ".py",
-  ".rs",
-  ".go",
-  ".java",
-  ".kt",
-  ".swift",
-  ".c",
-  ".h",
-  ".cc",
-  ".cpp",
-  ".hpp",
-  ".cs",
-  ".rb",
-  ".php",
-  ".sh",
-  ".bash",
-  ".zsh",
-  ".sql",
-  ".graphql",
-  ".svelte",
-  ".vue",
-  ".log",
-  ".diff",
-  ".patch",
-  ".ini",
-  ".conf",
+  '.txt',
+  '.md',
+  '.mdx',
+  '.json',
+  '.jsonl',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.xml',
+  '.csv',
+  '.tsv',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.html',
+  '.css',
+  '.scss',
+  '.less',
+  '.py',
+  '.rs',
+  '.go',
+  '.java',
+  '.kt',
+  '.swift',
+  '.c',
+  '.h',
+  '.cc',
+  '.cpp',
+  '.hpp',
+  '.cs',
+  '.rb',
+  '.php',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.sql',
+  '.graphql',
+  '.svelte',
+  '.vue',
+  '.log',
+  '.diff',
+  '.patch',
+  '.ini',
+  '.conf',
 ]);
 const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
-export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
+export const buildAntigravityPrompt = Effect.fn('buildAntigravityPrompt')(function* (input: {
   readonly input: string | undefined;
-  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+  readonly attachments: readonly ChatAttachment[] | undefined;
   readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
-  readonly promptCapabilities: EffectAcpSchema.AgentCapabilities["promptCapabilities"];
+  readonly promptCapabilities: EffectAcpSchema.AgentCapabilities['promptCapabilities'];
 }): Effect.fn.Return<
-  ReadonlyArray<EffectAcpSchema.ContentBlock>,
+  readonly EffectAcpSchema.ContentBlock[],
   EffectAcpErrors.AcpError,
   FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const blocks: Array<EffectAcpSchema.ContentBlock> = [];
+  const blocks: EffectAcpSchema.ContentBlock[] = [];
   const text = input.input?.trim();
-  if (text) blocks.push({ type: "text", text });
+  if (text) blocks.push({ type: 'text', text });
   let totalBytes = 0;
 
   for (const attachment of input.attachments ?? []) {
     const isPastedText =
-      attachment.type === "file" &&
-      "source" in attachment &&
-      attachment.source?._tag === "pasted-text";
+      attachment.type === 'file' &&
+      'source' in attachment &&
+      attachment.source?._tag === 'pasted-text';
     // The text already carries the path; keep folded pastes lazy so agents can search without embedding the whole file.
-    const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-    const image = attachment.type === "image" && IMAGE_MIME_TYPES.has(mimeType);
-    const audio = attachment.type === "file" && AUDIO_MIME_TYPES.has(mimeType);
-    const pdf = attachment.type === "file" && mimeType === "application/pdf";
+    const mimeType = attachment.mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    const image = attachment.type === 'image' && IMAGE_MIME_TYPES.has(mimeType);
+    const audio = attachment.type === 'file' && AUDIO_MIME_TYPES.has(mimeType);
+    const pdf = attachment.type === 'file' && mimeType === 'application/pdf';
     const textFile =
-      attachment.type === "file" &&
-      (mimeType.startsWith("text/") ||
+      attachment.type === 'file' &&
+      (mimeType.startsWith('text/') ||
         TEXT_MIME_TYPES.has(mimeType) ||
         TEXT_FILE_EXTENSIONS.has(path.extname(attachment.name).toLowerCase()));
     const isPathOnly =
-      (attachment.type === "image" && (!image || input.promptCapabilities?.image !== true)) ||
-      (attachment.type === "file" &&
+      (attachment.type === 'image' && (!image || input.promptCapabilities?.image !== true)) ||
+      (attachment.type === 'file' &&
         (isPastedText ||
           (audio
             ? input.promptCapabilities?.audio !== true
@@ -483,7 +482,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
           ),
         ),
       );
-    if (info.type !== "File") {
+    if (info.type !== 'File') {
       return yield* EffectAcpErrors.AcpRequestError.invalidParams(
         `Could not read attachment '${attachment.name}'.`,
       );
@@ -498,7 +497,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
           ? MAX_TOTAL_ATTACHMENT_BYTES
           : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
     if (
-      attachment.type === "file" &&
+      attachment.type === 'file' &&
       (size > limit || totalBytes + size > MAX_TOTAL_ATTACHMENT_BYTES)
     ) {
       continue;
@@ -516,7 +515,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       ),
     );
     if (pdf) {
-      blocks.push({ type: "resource_link", uri, name: attachment.name, mimeType, size });
+      blocks.push({ type: 'resource_link', uri, name: attachment.name, mimeType, size });
       continue;
     }
     const bytes = yield* fileSystem.stream(attachmentPath, { bytesToRead: limit + 1 }).pipe(
@@ -535,30 +534,30 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       );
     }
     if (image) {
-      blocks.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType });
+      blocks.push({ type: 'image', data: Buffer.from(bytes).toString('base64'), mimeType });
     } else if (audio) {
-      blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
+      blocks.push({ type: 'audio', data: Buffer.from(bytes).toString('base64'), mimeType });
     } else {
       const encoding =
         bytes[0] === 0xff && bytes[1] === 0xfe
-          ? "UTF-16LE"
+          ? 'UTF-16LE'
           : bytes[0] === 0xfe && bytes[1] === 0xff
-            ? "UTF-16BE"
-            : "UTF-8";
+            ? 'UTF-16BE'
+            : 'utf8';
       const decoded = Option.liftThrowable((data: Uint8Array) =>
         new TextDecoder(encoding, { fatal: true }).decode(data),
       )(bytes);
       // Other encodings and binary data stay path-only so the agent reads them with its own tools.
-      if (Option.isNone(decoded) || decoded.value.includes("\0")) {
+      if (Option.isNone(decoded) || decoded.value.includes('\0')) {
         totalBytes -= bytes.length;
         continue;
       }
-      blocks.push({ type: "resource", resource: { uri, mimeType, text: decoded.value } });
+      blocks.push({ type: 'resource', resource: { uri, mimeType, text: decoded.value } });
     }
   }
   if (blocks.length === 0) {
     return yield* EffectAcpErrors.AcpRequestError.invalidParams(
-      "A turn requires text or supported attachments.",
+      'A turn requires text or supported attachments.',
     );
   }
   return blocks;

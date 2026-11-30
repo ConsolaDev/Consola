@@ -1,14 +1,14 @@
-import { Service } from "@opencode/client/effect/service";
-import { AgentScope } from "@consola/harness-core/server/AgentScope";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveCommandPath, resolveSpawnCommand } from "@consola/harness-core/server/shell";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import { Service } from '@opencode/client/effect/service';
+import { AgentScope } from '@consola/harness-core/server/AgentScope';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveCommandPath, resolveSpawnCommand } from '@consola/harness-core/server/shell';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { probeOpenCodeBinary } from "../versionProbe.ts";
+import { probeOpenCodeBinary } from '../versionProbe.ts';
 
 const decodeServiceConfig = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -30,8 +30,8 @@ function isRegisteredService(registeredUrl: string, serverUrl: string): boolean 
   // A wildcard listener covers only its own address family's loopback; `localhost` could be either.
   return (
     registered.hostname === configured.hostname ||
-    (registered.hostname === "0.0.0.0" && configured.hostname === "127.0.0.1") ||
-    (registered.hostname === "[::]" && configured.hostname === "[::1]")
+    (registered.hostname === '0.0.0.0' && configured.hostname === '127.0.0.1') ||
+    (registered.hostname === '[::]' && configured.hostname === '[::1]')
   );
 }
 
@@ -39,22 +39,22 @@ function isRegisteredService(registeredUrl: string, serverUrl: string): boolean 
  * Replaces the way the TUI's restart does, which hands persistent terminals to the new process.
  * `opencode service restart` shuts them down instead.
  */
-export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdatedService")(
+export const replaceOutdatedService = Effect.fn('OpenCode2Service.replaceOutdatedService')(
   function* (input: {
     readonly binaryPath: string;
     readonly serverUrl: string;
     readonly environment: NodeJS.ProcessEnv;
   }) {
     const { generation, version } = yield* probeOpenCodeBinary(input.binaryPath, input.environment);
-    if (generation !== "v2") return;
+    if (generation !== 'v2') return;
 
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
     const home = input.environment.HOME ?? (yield* HostProcess.HomeDirectory);
     const file = path.join(
-      input.environment.XDG_STATE_HOME ?? path.join(home, ".local", "state"),
-      "opencode",
-      "service.json",
+      input.environment.XDG_STATE_HOME ?? path.join(home, '.local', 'state'),
+      'opencode',
+      'service.json',
     );
     // `Service.incumbent` would send the local service's password to the configured URL, which may
     // be another machine. `discover` only contacts the address in the local registration.
@@ -67,8 +67,8 @@ export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdate
     // A scope of its own keeps the service alive when Consola's systemd unit stops.
     const launch = yield* (yield* AgentScope).wrap({
       command: executable,
-      args: ["serve", "--service"],
-      name: "opencode-service",
+      args: ['serve', '--service'],
+      name: 'opencode-service',
       env: input.environment,
       shared: true,
       survivesRestart: true,
@@ -80,15 +80,15 @@ export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdate
     });
     // The service spawns without a shell; stopping it first would leave nothing running.
     if (command.shell) {
-      return yield* Effect.logWarning("OpenCode service cannot be replaced through a shell shim");
+      return yield* Effect.logWarning('OpenCode service cannot be replaced through a shell shim');
     }
 
     const config = yield* fileSystem
       .readFileString(
         path.join(
           input.environment.OPENCODE_CONFIG_DIR ??
-            path.join(input.environment.XDG_CONFIG_HOME ?? path.join(home, ".config"), "opencode"),
-          "service.json",
+            path.join(input.environment.XDG_CONFIG_HOME ?? path.join(home, '.config'), 'opencode'),
+          'service.json',
         ),
       )
       .pipe(Effect.option, Effect.map(Option.flatMap(decodeServiceConfig)));
@@ -103,7 +103,7 @@ export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdate
 
     // `ensure` with a version would kill every new service whose version never matches the probe,
     // and being interrupted between the stop and the start would leave no service running.
-    yield* Service.stop({ file, pty: "handoff" }).pipe(
+    yield* Service.stop({ file, pty: 'handoff' }).pipe(
       Effect.andThen(
         Service.ensure({
           file,

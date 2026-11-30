@@ -1,6 +1,6 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
-import { CommandId, IsoDateTime } from "./baseSchemas.ts";
+import { CommandId, IsoDateTime } from './baseSchemas.ts';
 
 export const ThreadTitleRegeneration = Schema.Struct({
   requestId: CommandId,
@@ -8,7 +8,7 @@ export const ThreadTitleRegeneration = Schema.Struct({
 });
 export type ThreadTitleRegeneration = typeof ThreadTitleRegeneration.Type;
 
-export const ThreadTitleRegenerationStatus = Schema.Literals(["renamed", "unchanged", "failed"]);
+export const ThreadTitleRegenerationStatus = Schema.Literals(['renamed', 'unchanged', 'failed']);
 export type ThreadTitleRegenerationStatus = typeof ThreadTitleRegenerationStatus.Type;
 
 export const ThreadTitleRegenerationOutcome = Schema.Struct({

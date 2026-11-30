@@ -1,20 +1,20 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertNoAcpClientFileOrTerminalRequests,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 import {
   GROK_AUTO_BLOCKED_COMMAND_PROMPT,
   GROK_AUTO_BLOCKED_PATH,
   GROK_AUTO_PENDING_SHELL_KEY,
   GROK_AUTO_ROUTINE_MARKER,
-} from "./input.ts";
+} from './input.ts';
 
 interface Frame {
   readonly kind?: unknown;
@@ -28,64 +28,64 @@ export function assertGrokAutoBlockedCommandOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertUserMessagesInclude(projection, [GROK_AUTO_BLOCKED_COMMAND_PROMPT]);
   assertNoAcpClientFileOrTerminalRequests(transcript);
 
   const frames = transcript.entries.flatMap((entry) =>
-    entry.type === "runtime_exit" ? [] : [{ type: entry.type, frame: entry.frame as Frame }],
+    entry.type === 'runtime_exit' ? [] : [{ type: entry.type, frame: entry.frame as Frame }],
   );
   assert.deepEqual(
-    frames.find(({ frame }) => frame.method === "initialize")?.frame.params?._meta,
-    { clientType: "extension" },
-    "T3 must tell Grok it can show permission prompts",
+    frames.find(({ frame }) => frame.method === 'initialize')?.frame.params?._meta,
+    { clientType: 'extension' },
+    'T3 must tell Grok it can show permission prompts',
   );
 
   const commands = projection.turnItems.flatMap((item) =>
-    item.type === "command_execution" ? [item] : [],
+    item.type === 'command_execution' ? [item] : [],
   );
   const routine = commands.find((item) => item.input.includes(GROK_AUTO_ROUTINE_MARKER));
-  assert.equal(routine?.status, "completed", "the routine command must run");
+  assert.equal(routine?.status, 'completed', 'the routine command must run');
   const blocked = commands.find((item) => item.input.includes(GROK_AUTO_BLOCKED_PATH));
-  assert.equal(blocked?.status, "completed", "the approved command must run");
+  assert.equal(blocked?.status, 'completed', 'the approved command must run');
 
   const permissionCommands = frames.flatMap(({ type, frame }) =>
-    type === "emit_inbound" && frame.method === "session/request_permission"
+    type === 'emit_inbound' && frame.method === 'session/request_permission'
       ? [JSON.stringify(frame.params?.toolCall)]
       : [],
   );
-  assert.lengthOf(permissionCommands, 1, "Grok must ask about exactly one command");
+  assert.lengthOf(permissionCommands, 1, 'Grok must ask about exactly one command');
   assert.include(permissionCommands[0], GROK_AUTO_BLOCKED_PATH);
   assert.notInclude(permissionCommands[0], GROK_AUTO_ROUTINE_MARKER);
 
   assert.lengthOf(projection.runtimeRequests, 1);
   const request = projection.runtimeRequests[0]!;
-  assert.equal(request.kind, "command");
-  assert.equal(request.status, "resolved");
-  assert.equal(request.decision, "accept");
+  assert.equal(request.kind, 'command');
+  assert.equal(request.status, 'resolved');
+  assert.equal(request.decision, 'accept');
   const pendingShell = result.capturedShellSnapshots.get(GROK_AUTO_PENDING_SHELL_KEY);
   assert.equal(
     pendingShell?.threads.find((thread) => thread.id === projection.thread.id)
       ?.pendingRuntimeRequest?.id,
     request.id,
-    "the blocked command must wait on the user as a pending request",
+    'the blocked command must wait on the user as a pending request',
   );
   const answer = frames.find(
     ({ type, frame }) =>
-      type === "expect_outbound" &&
-      frame.kind === "response" &&
-      frame.method === "session/request_permission",
+      type === 'expect_outbound' &&
+      frame.kind === 'response' &&
+      frame.method === 'session/request_permission',
   )?.frame.result;
-  assert.deepEqual(answer, { outcome: { outcome: "selected", optionId: "allow-once" } });
+  assert.deepEqual(answer, { outcome: { outcome: 'selected', optionId: 'allow-once' } });
 
   // Grok saves always-allow project-wide; do not offer it as session approval.
   const approval = projection.turnItems.find(
-    (item) => item.type === "approval_request" && item.requestId === request.id,
+    (item) => item.type === 'approval_request' && item.requestId === request.id,
   );
   assert.deepEqual(
-    approval?.type === "approval_request" ? approval.options?.map((option) => option.decision) : [],
-    ["cancel", "decline", "accept"],
+    approval?.type === 'approval_request' ? approval.options?.map((option) => option.decision) : [],
+    ['cancel', 'decline', 'accept'],
   );
 }

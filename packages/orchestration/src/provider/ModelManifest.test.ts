@@ -4,19 +4,19 @@
 // `@consola/harness-codex`, its installation asks the host to rate a version
 // (`ProviderHost.compatibility`), and the server answers from its manifest here
 // (`ProviderHostLive`), so the case is the server's.
-import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@consola/conversation";
+import { assert, describe, it } from '@effect/vitest';
+import { ProviderDriverKind } from '@consola/conversation';
 
-import { BUNDLED_MODEL_MANIFEST, providerCompatibility } from "./ModelManifest.ts";
+import { BUNDLED_MODEL_MANIFEST, providerCompatibility } from './ModelManifest.ts';
 
-const CODEX = ProviderDriverKind.make("codex");
+const CODEX = ProviderDriverKind.make('codex');
 
-describe("providerCompatibility", () => {
-  it("uses the bundled Codex policy when the remote manifest omits its own", () => {
+describe('providerCompatibility', () => {
+  it('uses the bundled Codex policy when the remote manifest omits its own', () => {
     const remote = { ...BUNDLED_MODEL_MANIFEST, compatibility: [] };
-    assert.strictEqual(providerCompatibility(remote, CODEX, "0.156.0")?.status, "supported");
-    assert.strictEqual(providerCompatibility(remote, CODEX, "0.150.0")?.status, "unsupported");
-    assert.strictEqual(providerCompatibility(remote, CODEX, "0.140.0")?.status, "broken");
+    assert.strictEqual(providerCompatibility(remote, CODEX, '0.156.0')?.status, 'supported');
+    assert.strictEqual(providerCompatibility(remote, CODEX, '0.150.0')?.status, 'unsupported');
+    assert.strictEqual(providerCompatibility(remote, CODEX, '0.140.0')?.status, 'broken');
   });
 
   it("takes the remote manifest's policy where it has one", () => {
@@ -24,8 +24,8 @@ describe("providerCompatibility", () => {
     assert.isDefined(bundled);
     const remote = {
       ...BUNDLED_MODEL_MANIFEST,
-      compatibility: [{ ...bundled, ranges: [{ range: ">=0.0.0", status: "broken" as const }] }],
+      compatibility: [{ ...bundled, ranges: [{ range: '>=0.0.0', status: 'broken' as const }] }],
     };
-    assert.strictEqual(providerCompatibility(remote, CODEX, "0.156.0")?.status, "broken");
+    assert.strictEqual(providerCompatibility(remote, CODEX, '0.156.0')?.status, 'broken');
   });
 });

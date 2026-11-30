@@ -1,17 +1,17 @@
 // No Consola imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { CONSOLA_ORCHESTRATION_INSTRUCTIONS } from "@consola/harness-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@consola/harness-core/server/runtimeInstructions";
+import { CONSOLA_ORCHESTRATION_INSTRUCTIONS } from '@consola/harness-core/server/orchestrationInstructions';
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from '@consola/harness-core/server/runtimeInstructions';
 
-export const PI_CONSOLA_MCP_EXTENSION_FILENAME = "pi-consola-mcp-extension.ts";
+export const PI_CONSOLA_MCP_EXTENSION_FILENAME = 'pi-consola-mcp-extension.ts';
 
-export const CONSOLA_MCP_URL_ENV = "CONSOLA_MCP_URL";
-export const CONSOLA_MCP_BEARER_ENV = "CONSOLA_MCP_BEARER_TOKEN";
-export const CONSOLA_PI_RUNTIME_MODE_ENV = "CONSOLA_PI_RUNTIME_MODE";
-export const CONSOLA_PI_MCP_EXTENSION_PATH_ENV = "CONSOLA_PI_MCP_EXTENSION_PATH";
-export const PI_CONSOLA_SERVICE_TIER_COMMAND = "consola-service-tier";
+export const CONSOLA_MCP_URL_ENV = 'CONSOLA_MCP_URL';
+export const CONSOLA_MCP_BEARER_ENV = 'CONSOLA_MCP_BEARER_TOKEN';
+export const CONSOLA_PI_RUNTIME_MODE_ENV = 'CONSOLA_PI_RUNTIME_MODE';
+export const CONSOLA_PI_MCP_EXTENSION_PATH_ENV = 'CONSOLA_PI_MCP_EXTENSION_PATH';
+export const PI_CONSOLA_SERVICE_TIER_COMMAND = 'consola-service-tier';
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
-export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
+export const PI_FILE_CHANGE_TOOLS = ['edit', 'write'] as const;
 
 export const PI_CONSOLA_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";

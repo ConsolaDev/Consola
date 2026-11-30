@@ -1,12 +1,12 @@
-import * as NodeWorkerThreads from "node:worker_threads";
+import * as NodeWorkerThreads from 'node:worker_threads';
 
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
 export class V2DatabaseImportError extends Schema.TaggedError<V2DatabaseImportError>()(
-  "V2DatabaseImportError",
+  'V2DatabaseImportError',
   { sourcePath: Schema.String, destinationPath: Schema.String, cause: Schema.Defect() },
 ) {
   override get message() {
@@ -22,7 +22,7 @@ const isProcessAlive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
+    return error instanceof Error && 'code' in error && error.code === 'EPERM';
   }
 };
 
@@ -41,12 +41,12 @@ try {
 `;
 
 // Legacy names have no PID; newer copies stay while their process is alive.
-const removeAbandonedCopies = Effect.fn("removeAbandonedCopies")(function* (directory: string) {
+const removeAbandonedCopies = Effect.fn('removeAbandonedCopies')(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const entries = yield* fs.readDirectory(directory).pipe(
     Effect.catchIf(
-      (error) => error.reason._tag === "NotFound",
+      (error) => error.reason._tag === 'NotFound',
       () => Effect.succeed([]),
     ),
   );
@@ -58,13 +58,13 @@ const removeAbandonedCopies = Effect.fn("removeAbandonedCopies")(function* (dire
 });
 
 /** Its copied legacy tables remain the source for lazy transcript import. */
-export const initializeV2Database = Effect.fn("initializeV2Database")(function* (
+export const initializeV2Database = Effect.fn('initializeV2Database')(function* (
   destinationPath: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = path.dirname(destinationPath);
-  const sourcePath = path.join(directory, "state.sqlite");
+  const sourcePath = path.join(directory, 'state.sqlite');
   yield* removeAbandonedCopies(directory).pipe(Effect.ignore({ log: true }));
   yield* Effect.gen(function* () {
     if (yield* fs.exists(destinationPath)) return;
@@ -73,7 +73,7 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
       directory,
       prefix: `.v2-import-${process.pid}-`,
     });
-    const snapshotPath = path.join(temporaryDirectory, "snapshot.sqlite");
+    const snapshotPath = path.join(temporaryDirectory, 'snapshot.sqlite');
     yield* Effect.callback<void, V2DatabaseImportError>((resume) => {
       const fail = (cause: unknown) =>
         resume(Effect.fail(new V2DatabaseImportError({ sourcePath, destinationPath, cause })));
@@ -81,8 +81,8 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
         eval: true,
         workerData: { sourcePath, snapshotPath },
       });
-      worker.once("error", fail);
-      worker.once("exit", (code) =>
+      worker.once('error', fail);
+      worker.once('exit', (code) =>
         code === 0 ? resume(Effect.void) : fail(new Error(`Snapshot worker exited with ${code}`)),
       );
       // Interruption waits for the worker to exit before the scope removes its directory.
@@ -91,7 +91,7 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
     // Publish only a complete snapshot, without replacing an existing V2 database.
     yield* fs.link(snapshotPath, destinationPath).pipe(
       Effect.catchIf(
-        (error) => error.reason._tag === "AlreadyExists",
+        (error) => error.reason._tag === 'AlreadyExists',
         (_error) => Effect.void,
       ),
     );

@@ -2,8 +2,8 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
-} from "@consola/conversation";
-import { isOrchestrationV2TurnItemVisible } from "@consola/conversation/orchestrationV2Timeline";
+} from '@consola/conversation';
+import { isOrchestrationV2TurnItemVisible } from '@consola/conversation/orchestrationV2Timeline';
 
 export type ThreadHistoryMeta = {
   readonly historyCursor: string | null;
@@ -45,7 +45,7 @@ function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {
 }
 
 function renumberVisible(
-  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  rows: readonly OrchestrationV2ProjectedTurnItem[],
 ): OrchestrationV2ProjectedTurnItem[] {
   return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
 }
@@ -54,8 +54,8 @@ function renumberVisible(
 // visible row are older than the page start and new page rows sit just
 // before the next row both lists share.
 function interleavePage(
-  current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  current: readonly OrchestrationV2ProjectedTurnItem[],
+  page: readonly OrchestrationV2ProjectedTurnItem[],
   pageKeys: ReadonlySet<string>,
 ): OrchestrationV2ProjectedTurnItem[] {
   const currentIndex = new Map(current.map((row, index) => [projectedItemKey(row), index]));
@@ -85,7 +85,7 @@ function interleavePage(
 
 export function mergeOlderHistoryIntoProjection(
   projection: OrchestrationV2ThreadProjection,
-  olderItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  olderItems: readonly OrchestrationV2ProjectedTurnItem[],
   work?: { readonly anchorId: string; readonly nextCursor: string | null },
 ): OrchestrationV2ThreadProjection {
   if (olderItems.length === 0 && work === undefined) {
@@ -103,7 +103,7 @@ export function mergeOlderHistoryIntoProjection(
     projection.visibleTurnItems.map((row) => [projectedItemKey(row), row]),
   );
   const rolledBackRuns = new Set(
-    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+    projection.runs.filter((run) => run.status === 'rolled_back').map((run) => run.id),
   );
   const turnItemById = new Map(projection.turnItems.map((item) => [String(item.id), item]));
   const pageKeys = new Set<string>();
@@ -116,31 +116,33 @@ export function mergeOlderHistoryIntoProjection(
       (pageRow.sourceThreadId !== anchor.sourceThreadId ||
         pageRow.item.ordinal < anchor.item.ordinal ||
         pageRow.item.ordinal > deferred.lastOrdinal)
-    )
+    ) {
       continue;
+    }
     const key = projectedItemKey(pageRow);
     if (pageKeys.has(key)) continue;
     let row = currentByKey.get(key) ?? pageRow;
     if (
       !currentByKey.has(key) &&
-      (row.visibility === "local" || row.sourceThreadId === projection.thread.id)
+      (row.visibility === 'local' || row.sourceThreadId === projection.thread.id)
     ) {
       const currentItem = turnItemById.get(String(row.sourceItemId));
       // Hidden live items stay hidden. Snapshots also retain interrupt requests and
       // pending request cards outside the visible window; their history page shows them.
       if (currentItem !== undefined) {
         if (
-          (currentItem.type !== "run_interrupt_request" &&
-            currentItem.type !== "approval_request" &&
-            currentItem.type !== "user_input_request") ||
+          (currentItem.type !== 'run_interrupt_request' &&
+            currentItem.type !== 'approval_request' &&
+            currentItem.type !== 'user_input_request') ||
           !isOrchestrationV2TurnItemVisible({
             item: currentItem,
             runs: projection.runs,
             attempts: projection.attempts,
             items: projection.turnItems,
           })
-        )
+        ) {
           continue;
+        }
         row = { ...row, item: currentItem };
       }
       // A rollback can arrive before a history page for rows outside the loaded window.
@@ -149,10 +151,11 @@ export function mergeOlderHistoryIntoProjection(
     pageKeys.add(key);
     page.push(row);
     if (
-      (row.visibility === "local" || row.sourceThreadId === projection.thread.id) &&
+      (row.visibility === 'local' || row.sourceThreadId === projection.thread.id) &&
       !turnItemById.has(String(row.sourceItemId))
-    )
+    ) {
       turnItemById.set(String(row.sourceItemId), row.item);
+    }
   }
   if (page.length === 0 && work === undefined) return projection;
   let visible: OrchestrationV2ProjectedTurnItem[];
@@ -162,10 +165,11 @@ export function mergeOlderHistoryIntoProjection(
       const row = projection.visibleTurnItems[end]!;
       if (
         row.sourceThreadId !== anchor.sourceThreadId ||
-        row.visibility === "synthetic" ||
+        row.visibility === 'synthetic' ||
         row.item.ordinal > deferred.lastOrdinal
-      )
+      ) {
         break;
+      }
       end += 1;
     }
     const item = { ...anchor.item };
@@ -186,15 +190,16 @@ export function mergeOlderHistoryIntoProjection(
       ...ordered,
       ...projection.visibleTurnItems.slice(end),
     ];
-    if (anchor.visibility === "local") turnItemById.set(String(updated.item.id), updated.item);
+    if (anchor.visibility === 'local') turnItemById.set(String(updated.item.id), updated.item);
   } else {
     visible = interleavePage(projection.visibleTurnItems, page, pageKeys);
   }
   if (
     visible.length === projection.visibleTurnItems.length &&
     visible.every((row, index) => row === projection.visibleTurnItems[index])
-  )
+  ) {
     return projection;
+  }
   return {
     ...projection,
     turnItems: [...turnItemById.values()],
@@ -205,7 +210,7 @@ export function mergeOlderHistoryIntoProjection(
 /** Adds the records of older subagents; a record already held is newer and stays. */
 export function mergeOlderSubagentsIntoProjection(
   projection: OrchestrationV2ThreadProjection,
-  olderSubagents: ReadonlyArray<OrchestrationV2Subagent> | undefined,
+  olderSubagents: readonly OrchestrationV2Subagent[] | undefined,
 ): OrchestrationV2ThreadProjection {
   const held = new Set(projection.subagents.map((agent) => agent.id));
   const added = olderSubagents?.filter((agent) => !held.has(agent.id)) ?? [];

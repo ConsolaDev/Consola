@@ -4,13 +4,13 @@
  * by `claudeLaunchArgDirectories`, every `--plugin-dir` by `claudeLaunchArgPluginDirectories`), so
  * a host can tell which of them resolve inside a session's folder. Pure: nothing is read.
  */
-import { parseCliArgs } from "@consola/harness-core/shared/cliArgs";
+import { parseCliArgs } from '@consola/harness-core/shared/cliArgs';
 
 import {
   claudeLaunchArgDirectories,
   claudeLaunchArgParseOptions,
   claudeLaunchArgPluginDirectories,
-} from "./ClaudeSkills.ts";
+} from './ClaudeSkills.ts';
 
 /**
  * Claude Code's flags whose one value names a file it reads or writes (Claude Code 2.1.332's
@@ -25,10 +25,10 @@ const CLAUDE_FILE_FLAGS: Readonly<
 > = {
   settings: { json: true, expandsHome: true },
   agents: { json: true, expandsHome: false },
-  "mcp-config": { json: true, expandsHome: false },
-  "system-prompt-file": { json: false, expandsHome: false },
-  "append-system-prompt-file": { json: false, expandsHome: true },
-  "debug-file": { json: false, expandsHome: false },
+  'mcp-config': { json: true, expandsHome: false },
+  'system-prompt-file': { json: false, expandsHome: false },
+  'append-system-prompt-file': { json: false, expandsHome: true },
+  'debug-file': { json: false, expandsHome: false },
 };
 
 /** One file or folder a launch argument names: its flag (with `--`) and its value as written. */
@@ -37,7 +37,7 @@ export type ClaudeLaunchArgPath = {
   readonly value: string;
 };
 
-const isHome = (value: string): boolean => value === "~" || value.startsWith("~/");
+const isHome = (value: string): boolean => value === '~' || value.startsWith('~/');
 
 /**
  * Whether `value` is a JSON object as every reader of these flags reads one: it opens with `{`
@@ -46,10 +46,10 @@ const isHome = (value: string): boolean => value === "~" || value.startsWith("~/
  * reader may take for a file name, so it is no JSON here.
  */
 const isJsonObject = (value: string): boolean => {
-  if (!value.trim().startsWith("{")) return false;
+  if (!value.trim().startsWith('{')) return false;
   try {
     const parsed: unknown = JSON.parse(value);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
   } catch {
     return false;
   }
@@ -67,25 +67,25 @@ const isJsonObject = (value: string): boolean => {
  */
 export function claudeLaunchArgPathsInFolder(
   launchArgs: string | undefined,
-): ReadonlyArray<ClaudeLaunchArgPath> {
+): readonly ClaudeLaunchArgPath[] {
   const accepted = (value: string, expandsHome: boolean) =>
-    value.trim() !== "" && (value.startsWith("/") || (expandsHome && isHome(value)));
+    value.trim() !== '' && (value.startsWith('/') || (expandsHome && isHome(value)));
   const found: ClaudeLaunchArgPath[] = [];
-  const { flags } = parseCliArgs(launchArgs ?? "", claudeLaunchArgParseOptions);
+  const { flags } = parseCliArgs(launchArgs ?? '', claudeLaunchArgParseOptions);
   for (const [flag, kind] of Object.entries(CLAUDE_FILE_FLAGS)) {
     const value = flags[flag];
     if (value === undefined) continue;
-    const text = value ?? "";
+    const text = value ?? '';
     if (kind.json && isJsonObject(text)) continue;
     if (!accepted(text, kind.expandsHome)) found.push({ flag: `--${flag}`, value: text });
   }
   for (const value of claudeLaunchArgDirectories(launchArgs)) {
-    if (!accepted(value, false)) found.push({ flag: "--add-dir", value });
+    if (!accepted(value, false)) found.push({ flag: '--add-dir', value });
   }
   // A bare --plugin-dir still reaches the CLI (`makeClaudeQueryOptions`), with no value.
-  if (flags["plugin-dir"] === null) found.push({ flag: "--plugin-dir", value: "" });
+  if (flags['plugin-dir'] === null) found.push({ flag: '--plugin-dir', value: '' });
   for (const value of claudeLaunchArgPluginDirectories(launchArgs)) {
-    if (!accepted(value, false)) found.push({ flag: "--plugin-dir", value });
+    if (!accepted(value, false)) found.push({ flag: '--plugin-dir', value });
   }
   return found;
 }

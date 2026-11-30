@@ -1,7 +1,7 @@
-import { TrimmedNonEmptyString } from "@consola/conversation";
-import { compareSemverVersions, parseSemver } from "@consola/harness-core/shared/semver";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from '@consola/conversation';
+import { compareSemverVersions, parseSemver } from '@consola/harness-core/shared/semver';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 export const ClaudeCodeProfileSchema = Schema.Struct({
   effortMap: Schema.optional(
@@ -24,7 +24,7 @@ export const ClaudeProfileAdapterSchema = Schema.Struct({
 const ClaudeVersionSchema = TrimmedNonEmptyString.pipe(
   Schema.check(
     Schema.makeFilter((version) => parseSemver(version) !== null, {
-      expected: "a supported semantic version",
+      expected: 'a supported semantic version',
     }),
   ),
 );
@@ -39,7 +39,7 @@ const ClaudeCodeCompatibilitySchema = Schema.Struct({
         minVersion === undefined ||
         maxVersionExclusive === undefined ||
         compareSemverVersions(minVersion, maxVersionExclusive) < 0,
-      { expected: "a minimum version below the exclusive maximum version" },
+      { expected: 'a minimum version below the exclusive maximum version' },
     ),
   ),
 );

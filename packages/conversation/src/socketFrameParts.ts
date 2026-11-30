@@ -1,16 +1,16 @@
-import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
-import * as Socket from "effect/socket/Socket";
+import * as Arr from 'effect/Array';
+import * as Effect from 'effect/Effect';
+import * as Socket from 'effect/socket/Socket';
 
 // Old clients omit this; old servers ignore it.
-export const SOCKET_FRAME_PARTS_QUERY_PARAM = "frameParts";
+export const SOCKET_FRAME_PARTS_QUERY_PARAM = 'frameParts';
 
 // WebSocket messages arrive whole. At 4,000 bytes/s each part takes about
 // 12 seconds, leaving margin before the client's 15-second liveness timeout.
 const SOCKET_FRAME_PART_BYTES = 48 * 1024;
 
 // No JSON message starts with a record separator. It marks every part but the last.
-const PART_PREFIX = "\u001e";
+const PART_PREFIX = '\u001e';
 
 // The RPC client only counts frames that decode to messages as liveness, and
 // ignores pongs, so each held-back part reads to it as one.
@@ -40,10 +40,10 @@ const JOINED_FRAME_TOO_BIG_REASON = "A frame's parts joined past the limit of a 
 /** A string's UTF-8 size, counted as `splitSocketFrame` counts it, stopping once past `stopAbove`. */
 function utf8Bytes(frame: string, stopAbove: number): number {
   let bytes = 0;
-  for (let index = 0; index < frame.length;) {
+  for (let index = 0; index < frame.length; ) {
     const code = frame.charCodeAt(index);
-    const pair = code >= 0xd800 && code <= 0xdbff && index + 1 < frame.length;
-    bytes += pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    const pair = code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < frame.length;
+    bytes += pair ? 4 : code < 0x80 ? 1 : code < 0x8_00 ? 2 : 3;
     if (bytes > stopAbove) return bytes;
     index += pair ? 2 : 1;
   }
@@ -52,7 +52,7 @@ function utf8Bytes(frame: string, stopAbove: number): number {
 
 /** A frame's size on the wire: a byte frame's length, or a string's UTF-8 size. */
 export function socketFrameBytes(frame: string | Uint8Array): number {
-  return typeof frame === "string" ? utf8Bytes(frame, Number.POSITIVE_INFINITY) : frame.byteLength;
+  return typeof frame === 'string' ? utf8Bytes(frame, Number.POSITIVE_INFINITY) : frame.byteLength;
 }
 
 /**
@@ -64,7 +64,7 @@ export function socketFrameFits(
   frame: string | Uint8Array,
   maxBytes: number = SOCKET_FRAME_MAX_BYTES,
 ): boolean {
-  if (typeof frame !== "string") return frame.byteLength <= maxBytes;
+  if (typeof frame !== 'string') return frame.byteLength <= maxBytes;
   // UTF-8 spends at least 1 and at most 3 bytes on a UTF-16 code unit.
   if (frame.length * 3 <= maxBytes) return true;
   if (frame.length > maxBytes) return false;
@@ -78,13 +78,13 @@ export function splitSocketFrame(
 ): Arr.NonEmptyReadonlyArray<string> {
   // UTF-8 spends at most 3 bytes on a UTF-16 code unit.
   if (frame.length * 3 <= partBytes) return [frame];
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   let start = 0;
   let bytes = PART_PREFIX.length;
-  for (let index = 0; index < frame.length;) {
+  for (let index = 0; index < frame.length; ) {
     const code = frame.charCodeAt(index);
-    const pair = code >= 0xd800 && code <= 0xdbff && index + 1 < frame.length;
-    const size = pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    const pair = code >= 0xd8_00 && code <= 0xdb_ff && index + 1 < frame.length;
+    const size = pair ? 4 : code < 0x80 ? 1 : code < 0x8_00 ? 2 : 3;
     if (bytes + size > partBytes) {
       parts.push(PART_PREFIX + frame.slice(start, index));
       start = index;
@@ -99,12 +99,12 @@ export function splitSocketFrame(
 /** Server side: sends string frames longer than one part as consecutive parts. */
 export function splitLargeSocketFrames(socket: Socket.Socket): Socket.Socket {
   const split = (chunk: string | Uint8Array): Arr.NonEmptyReadonlyArray<string | Uint8Array> =>
-    typeof chunk === "string" ? splitSocketFrame(chunk) : [chunk];
+    typeof chunk === 'string' ? splitSocketFrame(chunk) : [chunk];
   return Socket.make({
     reader: socket.reader,
     writer: Effect.map(socket.writer, (writer) => ({
       write: (chunk) =>
-        typeof chunk === "string" ? writer.writeAll(splitSocketFrame(chunk)) : writer.write(chunk),
+        typeof chunk === 'string' ? writer.writeAll(splitSocketFrame(chunk)) : writer.write(chunk),
       writeAll: (chunks) => writer.writeAll(Arr.flatMap(chunks, split)),
     })),
   });
@@ -125,19 +125,19 @@ export function joinSocketFrameParts(
     });
   return Socket.make({
     reader: Effect.map(socket.reader, (reader) => {
-      let pending = "";
+      let pending = '';
       let pendingBytes = 0;
       let joining = false;
       let refused = false;
       /** The frame RpcClient reads, or none once the parts would join past the limit. */
       const join = (frame: string | Uint8Array): string | Uint8Array | undefined => {
-        if (typeof frame !== "string") return frame;
+        if (typeof frame !== 'string') return frame;
         const part = frame.startsWith(PART_PREFIX);
         if (!part && !joining) return frame;
         const piece = part ? frame.slice(PART_PREFIX.length) : frame;
         pendingBytes += utf8Bytes(piece, maxJoinedBytes - pendingBytes);
         if (pendingBytes > maxJoinedBytes) {
-          pending = "";
+          pending = '';
           refused = true;
           return undefined;
         }
@@ -147,7 +147,7 @@ export function joinSocketFrameParts(
           return PART_RECEIVED_FRAME;
         }
         const whole = pending + piece;
-        pending = "";
+        pending = '';
         pendingBytes = 0;
         joining = false;
         return whole;
@@ -165,7 +165,9 @@ export function joinSocketFrameParts(
       };
       return {
         upgrade: reader.upgrade,
-        pull: Effect.suspend(() => (refused ? Effect.fail(tooBig()) : Effect.flatMap(reader.pull, joinAll))),
+        pull: Effect.suspend(() =>
+          refused ? Effect.fail(tooBig()) : Effect.flatMap(reader.pull, joinAll),
+        ),
       };
     }),
     writer: socket.writer,

@@ -1,24 +1,24 @@
-import type { SDKModel, SDKUser } from "@cursor/sdk";
-import * as Cache from "effect/Cache";
-import * as Config from "effect/Config";
-import * as Option from "effect/Option";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
+import type { SDKModel, SDKUser } from '@cursor/sdk';
+import * as Cache from 'effect/Cache';
+import * as Config from 'effect/Config';
+import * as Option from 'effect/Option';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 
 export interface CursorSdkCatalogSnapshot {
   readonly user: SDKUser | undefined;
-  readonly models: ReadonlyArray<SDKModel>;
+  readonly models: readonly SDKModel[];
 }
 
 export class CursorSdkCatalogError extends Schema.TaggedError<CursorSdkCatalogError>()(
-  "CursorSdkCatalogError",
+  'CursorSdkCatalogError',
   {
     authenticationFailure: Schema.Boolean,
     status: Schema.optionalKey(Schema.Number),
@@ -28,12 +28,12 @@ export class CursorSdkCatalogError extends Schema.TaggedError<CursorSdkCatalogEr
 ) {
   override get message(): string {
     return this.authenticationFailure
-      ? "Cursor SDK authentication failed."
-      : "Cursor SDK catalog request failed.";
+      ? 'Cursor SDK authentication failed.'
+      : 'Cursor SDK catalog request failed.';
   }
 
   get planRequired(): boolean {
-    return this.code === "plan_required";
+    return this.code === 'plan_required';
   }
 
   get accountBlocked(): boolean {
@@ -48,13 +48,13 @@ export class CursorSdkCatalog extends Context.Service<
       apiKey: string,
     ) => Effect.Effect<CursorSdkCatalogSnapshot, CursorSdkCatalogError>;
   }
->()("@consola/harness-cursor/server/CursorSdkCatalog") {}
+>()('@consola/harness-cursor/server/CursorSdkCatalog') {}
 
 export interface CursorSdkCatalogProbes {
   readonly readUser: (apiKey: string) => Effect.Effect<SDKUser, CursorSdkCatalogError>;
   readonly readModels: (
     apiKey: string,
-  ) => Effect.Effect<ReadonlyArray<SDKModel>, CursorSdkCatalogError>;
+  ) => Effect.Effect<readonly SDKModel[], CursorSdkCatalogError>;
 }
 
 const CatalogUser = Schema.Struct({
@@ -107,11 +107,11 @@ const isCatalogError = Schema.is(CursorSdkCatalogError);
 // Catalog discovery uses public HTTP routes so signed-in startup does not initialize the agent runtime.
 const makeLiveProbes = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
-  const baseUrl = (yield* Config.String("CURSOR_BACKEND_URL").pipe(
-    Config.withDefault("https://api.cursor.com"),
+  const baseUrl = (yield* Config.String('CURSOR_BACKEND_URL').pipe(
+    Config.withDefault('https://api.cursor.com'),
     Effect.orDie,
-  )).replace(/\/$/, "");
-  const request = Effect.fn("CursorSdkCatalog.request")(function* (apiKey: string, path: string) {
+  )).replace(/\/$/, '');
+  const request = Effect.fn('CursorSdkCatalog.request')(function* (apiKey: string, path: string) {
     const response = yield* client
       .execute(
         HttpClientRequest.get(`${baseUrl}${path}`).pipe(HttpClientRequest.bearerToken(apiKey)),
@@ -137,7 +137,7 @@ const makeLiveProbes = Effect.gen(function* () {
   });
   return {
     readUser: (apiKey) =>
-      request(apiKey, "/v1/me").pipe(
+      request(apiKey, '/v1/me').pipe(
         Effect.flatMap(HttpClientResponse.schemaBodyJson(CatalogUser)),
         Effect.mapError((cause) =>
           isCatalogError(cause)
@@ -146,7 +146,7 @@ const makeLiveProbes = Effect.gen(function* () {
         ),
       ),
     readModels: (apiKey) =>
-      request(apiKey, "/v1/models").pipe(
+      request(apiKey, '/v1/models').pipe(
         Effect.flatMap(HttpClientResponse.schemaBodyJson(CatalogModels)),
         Effect.map((body) => body.items),
         Effect.mapError((cause) =>
@@ -158,7 +158,7 @@ const makeLiveProbes = Effect.gen(function* () {
   } satisfies CursorSdkCatalogProbes;
 });
 
-export const makeCursorSdkCatalog = Effect.fn("CursorSdkCatalog.make")(function* (
+export const makeCursorSdkCatalog = Effect.fn('CursorSdkCatalog.make')(function* (
   probes: CursorSdkCatalogProbes,
 ) {
   const modelCache = yield* Cache.makeWith(probes.readModels, {
@@ -167,7 +167,7 @@ export const makeCursorSdkCatalog = Effect.fn("CursorSdkCatalog.make")(function*
       Exit.isSuccess(exit) && exit.value.length > 0 ? Duration.minutes(30) : Duration.zero,
   });
   return CursorSdkCatalog.of({
-    read: Effect.fn("CursorSdkCatalog.read")(function (apiKey) {
+    read: Effect.fn('CursorSdkCatalog.read')((apiKey) => {
       return Effect.all(
         {
           // Enterprise teams can block account labels while model discovery still works.
@@ -179,7 +179,7 @@ export const makeCursorSdkCatalog = Effect.fn("CursorSdkCatalog.make")(function*
           ),
           models: Cache.get(modelCache, apiKey),
         },
-        { concurrency: "unbounded" },
+        { concurrency: 'unbounded' },
       );
     }),
   });
@@ -191,7 +191,7 @@ export const layer = Layer.effect(
 );
 
 export function layerTest(
-  read: CursorSdkCatalog["Service"]["read"],
+  read: CursorSdkCatalog['Service']['read'],
 ): Layer.Layer<CursorSdkCatalog> {
   return Layer.succeed(CursorSdkCatalog, CursorSdkCatalog.of({ read }));
 }

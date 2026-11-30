@@ -1,6 +1,6 @@
-import * as Effect from "effect/Effect";
-import * as Random from "effect/Random";
-import { TestClock } from "effect/testing";
+import * as Effect from 'effect/Effect';
+import * as Random from 'effect/Random';
+import { TestClock } from 'effect/testing';
 
 export function provideDeterministicTestRuntime<A, E, R>(
   effect: Effect.Effect<A, E, R>,
@@ -8,6 +8,6 @@ export function provideDeterministicTestRuntime<A, E, R>(
 ) {
   return effect.pipe(
     Effect.provide(TestClock.layer()),
-    Random.withSeed(options.randomSeed ?? 0x1234_5678),
+    Random.withSeed(options.randomSeed ?? 0x12_34_56_78),
   );
 }

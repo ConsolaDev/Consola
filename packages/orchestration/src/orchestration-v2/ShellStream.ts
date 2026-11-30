@@ -1,4 +1,4 @@
-import type { ApplicationStoredEvent } from "@t3tools/contracts";
+import type { ApplicationStoredEvent } from '@t3tools/contracts';
 import type {
   OrchestrationProjectShell,
   OrchestrationV2OlderSettledCount,
@@ -10,39 +10,39 @@ import type {
   OrchestrationV2StoredEvent,
   ProjectId,
   ThreadId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   isListedThreadLineage,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
   OrchestrationProjectShell as ProjectShellSchema,
   OrchestrationV2ThreadShell as ThreadShellSchema,
-} from "@consola/conversation";
-import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
+} from '@consola/conversation';
+import { turnItemCanChangeUserWait } from '@t3tools/shared/agentAwareness';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
 // @effect-diagnostics-next-line nodeBuiltinImport:off - a synchronous digest of a few project rows.
-import * as NodeCrypto from "node:crypto";
-import type * as Arr from "effect/Array";
-import type * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import type * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
+import * as NodeCrypto from 'node:crypto';
+import type * as Arr from 'effect/Array';
+import type * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import type * as SqlClient from 'effect/sql/SqlClient';
+import * as Stream from 'effect/Stream';
 
-import type * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import { bufferLatestLiveStream } from "./LiveStreamBudget.ts";
-import type { ActiveShellIndexEntry } from "./ProjectionStore.ts";
+import type * as OrchestrationEventStore from '../persistence/OrchestrationEventStore.ts';
+import { bufferLatestLiveStream } from './LiveStreamBudget.ts';
+import type { ActiveShellIndexEntry } from './ProjectionStore.ts';
 
 type ShellDelta = Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>;
 
 // Replaying each intervening event costs a shell refetch; past this gap a
 // single O(active-threads) snapshot is cheaper and bounded.
-const SHELL_RESUME_MAX_GAP = 1_000;
+const SHELL_RESUME_MAX_GAP = 1000;
 // Row counts do not bound large tool payloads; sum stored JSON bytes in SQL and snapshot above budget.
 const SHELL_REPLAY_PAYLOAD_BUDGET_BYTES = 8 * 1024 * 1024;
 
@@ -53,8 +53,8 @@ const SHELL_REPLAY_PAYLOAD_BUDGET_BYTES = 8 * 1024 * 1024;
  */
 export const canResumeShellFrom = Effect.fnUntraced(function* (
   events: Pick<
-    OrchestrationEventStore.OrchestrationEventStore["Service"],
-    "prunedThroughSequence" | "getReplayStats"
+    OrchestrationEventStore.OrchestrationEventStore['Service'],
+    'prunedThroughSequence' | 'getReplayStats'
   >,
   afterSequence: number,
   headSequence: number,
@@ -66,7 +66,7 @@ export const canResumeShellFrom = Effect.fnUntraced(function* (
   if (afterSequence < (yield* events.prunedThroughSequence)) return false;
   const stats = yield* events.getReplayStats({ afterSequence, throughSequence: headSequence });
   if (stats.rawPayloadBytes > SHELL_REPLAY_PAYLOAD_BUDGET_BYTES) {
-    yield* Effect.logDebug("orchestration replay replaced by snapshot", {
+    yield* Effect.logDebug('orchestration replay replaced by snapshot', {
       afterSequence,
       headSequence,
       replayGap,
@@ -85,8 +85,8 @@ export const canResumeShellFrom = Effect.fnUntraced(function* (
  */
 export const loadShellUnlessResumable = Effect.fnUntraced(function* <A, E, R>(input: {
   readonly events: Pick<
-    OrchestrationEventStore.OrchestrationEventStore["Service"],
-    "prunedThroughSequence" | "getReplayStats" | "latestApplicationSequence"
+    OrchestrationEventStore.OrchestrationEventStore['Service'],
+    'prunedThroughSequence' | 'getReplayStats' | 'latestApplicationSequence'
   >;
   readonly resumeFrom: number | undefined;
   readonly loadSnapshot: Effect.Effect<A, E, R>;
@@ -109,13 +109,13 @@ export const loadShellUnlessResumable = Effect.fnUntraced(function* <A, E, R>(in
  * its HTTP snapshot had, and a resume that computes the same one skips its marked snapshot.
  */
 export function projectIdentitiesDigest(
-  projects: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "repositoryIdentity">>,
+  projects: ReadonlyArray<Pick<OrchestrationProjectShell, 'id' | 'repositoryIdentity'>>,
 ): string {
-  const hash = NodeCrypto.createHash("sha256");
+  const hash = NodeCrypto.createHash('sha256');
   for (const project of projects) {
     hash.update(JSON.stringify([project.id, project.repositoryIdentity ?? null]));
   }
-  return hash.digest("base64url");
+  return hash.digest('base64url');
 }
 
 /**
@@ -125,11 +125,11 @@ export function projectIdentitiesDigest(
  */
 export function resumeIdentityRoots(input: {
   readonly projects: ReadonlyArray<
-    Pick<OrchestrationProjectShell, "id" | "workspaceRoot" | "repositoryIdentity">
+    Pick<OrchestrationProjectShell, 'id' | 'workspaceRoot' | 'repositoryIdentity'>
   >;
-  readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+  readonly resolvedRepositoryIdentityRoots: readonly string[];
   readonly knownProjectIdentities: string | undefined;
-}): ReadonlyArray<string> {
+}): readonly string[] {
   if (input.knownProjectIdentities !== projectIdentitiesDigest(input.projects)) {
     return input.resolvedRepositoryIdentityRoots;
   }
@@ -150,13 +150,13 @@ export const bufferShellLiveStream = <E, R>(
     source,
     (item) => {
       switch (item.kind) {
-        case "project.updated":
+        case 'project.updated':
           return `project:${item.project.id}`;
-        case "project.removed":
+        case 'project.removed':
           return `project:${item.projectId}`;
-        case "thread.updated":
+        case 'thread.updated':
           return `thread:${item.location}:${item.thread.id}`;
-        case "thread.removed":
+        case 'thread.removed':
           return `thread:${item.location}:${item.threadId}`;
       }
     },
@@ -164,7 +164,7 @@ export const bufferShellLiveStream = <E, R>(
   );
 
 function buildActiveShellSnapshot(input: {
-  readonly projects: ReadonlyArray<OrchestrationProjectShell>;
+  readonly projects: readonly OrchestrationProjectShell[];
   readonly threads: OrchestrationV2ThreadShellSnapshot;
   readonly snapshotSequence: number;
 }): OrchestrationV2ShellSnapshot {
@@ -179,7 +179,7 @@ function buildActiveShellSnapshot(input: {
 
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
+  'id' | 'projectId' | 'lineage' | 'settledOverride' | 'settledAt'
 > & { readonly hasRemoteTasks?: boolean };
 
 /**
@@ -193,24 +193,24 @@ interface ShellTrimFacts {
   readonly remoteTaskParentIds: ReadonlySet<string>;
   /** Undefined when no thread is settled, so none is older. */
   readonly olderSettledBeforeMs: number | undefined;
-  readonly olderSettledCounts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
+  readonly olderSettledCounts: readonly OrchestrationV2OlderSettledCount[];
 }
 
 const NEWEST_SETTLED_KEPT = 25;
 
-function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
+function shellTrimFacts(rows: readonly ShellTrimRow[]): ShellTrimFacts {
   const subagentParentIds = new Set<string>();
   const subagentThreadIds = new Set<string>();
   const remoteTaskParentIds = new Set<string>();
-  const settledTimes: Array<number> = [];
+  const settledTimes: number[] = [];
   for (const row of rows) {
     if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
-    if (row.lineage.relationshipToParent === "subagent") {
+    if (row.lineage.relationshipToParent === 'subagent') {
       subagentThreadIds.add(row.id);
       if (row.lineage.parentThreadId) subagentParentIds.add(row.lineage.parentThreadId);
     } else if (
       isListedThreadLineage(row.lineage) &&
-      row.settledOverride === "settled" &&
+      row.settledOverride === 'settled' &&
       row.settledAt !== null
     ) {
       settledTimes.push(DateTime.toEpochMillis(row.settledAt));
@@ -237,7 +237,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
 }
 
 function hiddenChildAncestorIds(
-  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "lineage">>,
+  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, 'lineage'>>,
 ) {
   const ancestorIds = new Set<string>();
   for (const thread of threads) {
@@ -249,12 +249,12 @@ function hiddenChildAncestorIds(
 }
 
 function omitIdleSubagentShellsWith(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-  facts: Pick<ShellTrimFacts, "subagentParentIds" | "remoteTaskParentIds">,
-): ReadonlyArray<OrchestrationV2ThreadShell> {
+  threads: readonly OrchestrationV2ThreadShell[],
+  facts: Pick<ShellTrimFacts, 'subagentParentIds' | 'remoteTaskParentIds'>,
+): readonly OrchestrationV2ThreadShell[] {
   return threads.filter(
     (thread) =>
-      thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.relationshipToParent !== 'subagent' ||
       isLiveSubagentShell(thread) ||
       facts.subagentParentIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -263,16 +263,16 @@ function omitIdleSubagentShellsWith(
 
 function omitOlderSettledShellsWith(
   input: {
-    readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly threads: readonly OrchestrationV2ThreadShell[];
     readonly snapshotSequence: number;
     readonly now: DateTime.Utc;
   },
   facts: Pick<
     ShellTrimFacts,
-    "olderSettledBeforeMs" | "olderSettledCounts" | "remoteTaskParentIds"
+    'olderSettledBeforeMs' | 'olderSettledCounts' | 'remoteTaskParentIds'
   >,
 ): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly olderSettled: OrchestrationV2OlderSettledThreads;
 } {
   const nowMs = DateTime.toEpochMillis(input.now);
@@ -304,8 +304,8 @@ function omitOlderSettledShellsWith(
  * parent of a task in a linked environment, whose clients nest that task under it.
  */
 export function omitIdleSubagentShells(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-): ReadonlyArray<OrchestrationV2ThreadShell> {
+  threads: readonly OrchestrationV2ThreadShell[],
+): readonly OrchestrationV2ThreadShell[] {
   return omitIdleSubagentShellsWith(threads, shellTrimFacts(threads));
 }
 
@@ -314,10 +314,10 @@ export function omitIdleSubagentShells(
  * drops. The ids come from every row, so an omitted child that wakes keeps that filter.
  */
 export function activeShellRowsForSubscriber(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  threads: readonly OrchestrationV2ThreadShell[],
   omitIdleSubagents: boolean,
 ): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly subagentThreadIds: Set<string>;
 } {
   const facts = shellTrimFacts(threads);
@@ -334,11 +334,11 @@ export function activeShellRowsForSubscriber(
  * environment, so walks over shell rows and other environments' tasks still find them.
  */
 export function omitOlderSettledShells(input: {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly snapshotSequence: number;
   readonly now: DateTime.Utc;
 }): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly olderSettled: OrchestrationV2OlderSettledThreads;
 } {
   return omitOlderSettledShellsWith(input, shellTrimFacts(input.threads));
@@ -370,13 +370,13 @@ function trimShellSnapshot(
  * trimming the shells read for these ids gives the snapshot trimming every shell would.
  */
 function shellSubscriberThreadIds(
-  index: ReadonlyArray<ActiveShellIndexEntry>,
+  index: readonly ActiveShellIndexEntry[],
   options: ShellSubscriberOptions,
-): ReadonlyArray<ThreadId> {
+): readonly ThreadId[] {
   const facts = shellTrimFacts(index);
   const subagents = index.filter(
     (entry) =>
-      entry.lineage.relationshipToParent === "subagent" &&
+      entry.lineage.relationshipToParent === 'subagent' &&
       (!options.omitIdleSubagents ||
         entry.mayBeLive ||
         entry.hasRemoteTasks ||
@@ -389,7 +389,7 @@ function shellSubscriberThreadIds(
   const keptSubagentIds = new Set(subagents.map((entry) => entry.id));
   const beforeMs = facts.olderSettledBeforeMs;
   return index.flatMap((entry) =>
-    entry.lineage.relationshipToParent === "subagent"
+    entry.lineage.relationshipToParent === 'subagent'
       ? keptSubagentIds.has(entry.id)
         ? [entry.id]
         : []
@@ -410,14 +410,14 @@ function shellSubscriberThreadIds(
  * A subscriber's active shell snapshot, read like `loadShellSnapshotParts`. With an opt-in, the
  * store's index decides which shells to read, so threads the trims drop are never built.
  */
-export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriberShellSnapshot")(
+export const loadSubscriberShellSnapshot = Effect.fn('ShellStream.loadSubscriberShellSnapshot')(
   function* <E1, E2, E3, E4, E5>(input: {
     readonly sql: SqlClient.SqlClient;
-    readonly listShellIndex: Effect.Effect<ReadonlyArray<ActiveShellIndexEntry>, E1>;
+    readonly listShellIndex: Effect.Effect<readonly ActiveShellIndexEntry[], E1>;
     readonly readThreads: (
-      threadIds: ReadonlyArray<ThreadId> | undefined,
+      threadIds: readonly ThreadId[] | undefined,
     ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E3>, E2>;
-    readonly listProjects: Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, E4>;
+    readonly listProjects: Effect.Effect<readonly OrchestrationProjectShell[], E4>;
     readonly latestSequence: Effect.Effect<number, E5>;
     readonly options: ShellSubscriberOptions;
   }) {
@@ -455,7 +455,7 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
  * because the server shares one SQLite connection and decoding a large shell takes longer than
  * reading it.
  */
-export const loadShellSnapshotParts = Effect.fn("ShellStream.loadShellSnapshotParts")(function* <
+export const loadShellSnapshotParts = Effect.fn('ShellStream.loadShellSnapshotParts')(function* <
   E1,
   E2,
   E3,
@@ -463,7 +463,7 @@ export const loadShellSnapshotParts = Effect.fn("ShellStream.loadShellSnapshotPa
 >(input: {
   readonly sql: SqlClient.SqlClient;
   readonly readThreads: Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E2>, E1>;
-  readonly listProjects: Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, E3>;
+  readonly listProjects: Effect.Effect<readonly OrchestrationProjectShell[], E3>;
   readonly latestSequence: Effect.Effect<number, E4>;
 }) {
   const read = yield* input.sql
@@ -483,18 +483,18 @@ export const loadShellSnapshotParts = Effect.fn("ShellStream.loadShellSnapshotPa
 });
 
 /** A page of older settled threads, read and decoded like `loadShellSnapshotParts`. */
-export const loadOlderSettledThreadsPage = Effect.fn("ShellStream.loadOlderSettledThreadsPage")(
+export const loadOlderSettledThreadsPage = Effect.fn('ShellStream.loadOlderSettledThreadsPage')(
   function* <E1, E2, E3, E4>(input: {
     readonly sql: SqlClient.SqlClient;
     readonly listThreads: Effect.Effect<
       {
-        readonly threadIds: ReadonlyArray<ThreadId>;
-        readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
+        readonly threadIds: readonly ThreadId[];
+        readonly counts: readonly OrchestrationV2OlderSettledCount[];
       },
       E1
     >;
     readonly readThreads: (
-      threadIds: ReadonlyArray<ThreadId>,
+      threadIds: readonly ThreadId[],
     ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E3>, E2>;
     readonly latestSequence: Effect.Effect<number, E4>;
   }) {
@@ -523,12 +523,12 @@ export const loadOlderSettledThreadsPage = Effect.fn("ShellStream.loadOlderSettl
 
 export type ShellApplicationEvent =
   | Pick<
-      Extract<ApplicationStoredEvent, { readonly aggregateKind: "project" }>,
-      "aggregateKind" | "aggregateId" | "type" | "sequence"
+      Extract<ApplicationStoredEvent, { readonly aggregateKind: 'project' }>,
+      'aggregateKind' | 'aggregateId' | 'type' | 'sequence'
     >
   | {
       readonly sequence: number;
-      readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
+      readonly event: Pick<OrchestrationV2StoredEvent['event'], 'threadId'>;
     };
 
 /** Focused subagents receive these updates through their thread subscription. */
@@ -536,33 +536,33 @@ export function shouldPublishShellApplicationEvent(
   stored: ApplicationStoredEvent,
   subagentThreadIds: Set<string>,
 ): boolean {
-  if ("aggregateKind" in stored) return true;
+  if ('aggregateKind' in stored) return true;
   const { event } = stored;
-  if (event.type === "thread.created") {
-    if (event.payload.lineage.relationshipToParent === "subagent") {
+  if (event.type === 'thread.created') {
+    if (event.payload.lineage.relationshipToParent === 'subagent') {
       subagentThreadIds.add(event.threadId);
     }
     return true;
   }
-  if (event.type === "thread.deleted") {
+  if (event.type === 'thread.deleted') {
     // Replay and the live tail overlap; keep known IDs so late events stay filtered.
     return true;
   }
-  if (event.type === "turn-item.updated" && turnItemCanChangeUserWait(event.payload)) {
+  if (event.type === 'turn-item.updated' && turnItemCanChangeUserWait(event.payload)) {
     return true;
   }
   return !(
     subagentThreadIds.has(event.threadId) &&
-    (event.type === "node.updated" ||
-      event.type === "turn-item.updated" ||
-      event.type === "provider-turn.updated" ||
-      event.type === "message.updated")
+    (event.type === 'node.updated' ||
+      event.type === 'turn-item.updated' ||
+      event.type === 'provider-turn.updated' ||
+      event.type === 'message.updated')
   );
 }
 
 /** Shell updates refetch an aggregate; drop transcript bodies before retaining an event. */
 export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellApplicationEvent {
-  return "aggregateKind" in stored
+  return 'aggregateKind' in stored
     ? {
         aggregateKind: stored.aggregateKind,
         aggregateId: stored.aggregateId,
@@ -573,12 +573,12 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
 }
 
 export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
-  events: ReadonlyArray<A>,
-): ReadonlyArray<A> {
+  events: readonly A[],
+): readonly A[] {
   const latestByAggregate = new Map<string, A>();
   for (const stored of events) {
     const key =
-      "aggregateKind" in stored
+      'aggregateKind' in stored
         ? `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
     latestByAggregate.set(key, stored);
@@ -655,15 +655,16 @@ export function dedupeShellEnrichment<E, R>(
   return Stream.suspend(() => {
     let previous:
       | {
-          readonly projects: ReadonlyArray<OrchestrationProjectShell>;
+          readonly projects: readonly OrchestrationProjectShell[];
           readonly roots: ReadonlySet<string>;
         }
       | undefined;
     return stream.pipe(
       Stream.filter((item) => {
-        if (item.kind !== "snapshot") {
-          if (item.kind === "project.updated" || item.kind === "project.removed")
+        if (item.kind !== 'snapshot') {
+          if (item.kind === 'project.updated' || item.kind === 'project.removed') {
             previous = undefined;
+          }
           return true;
         }
         if (
@@ -681,8 +682,9 @@ export function dedupeShellEnrichment<E, R>(
           roots.size === prior.roots.size &&
           [...roots].every((root) => prior.roots.has(root)) &&
           sameProjects(prior.projects, item.snapshot.projects)
-        )
+        ) {
           return false;
+        }
         previous = { projects: item.snapshot.projects, roots };
         return true;
       }),
@@ -693,12 +695,12 @@ export function dedupeShellEnrichment<E, R>(
 export function shellStreamItemFromEnrichmentRefresh(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly changes: ReadonlyArray<{ readonly workspaceRoot: string }>;
-}): Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
+}): Extract<OrchestrationV2ShellStreamItem, { readonly kind: 'snapshot' }> {
   const resolvedRepositoryIdentityRoots = [
     ...new Set(input.changes.map((change) => change.workspaceRoot)),
   ];
   return {
-    kind: "snapshot",
+    kind: 'snapshot',
     snapshot: {
       ...input.snapshot,
       projects: input.snapshot.projects.filter((project) =>
@@ -713,10 +715,10 @@ export function shellStreamItemFromEnrichmentRefresh(input: {
 
 export function shellStreamItemsFromInitialSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
-  readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
-}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+  readonly resolvedRepositoryIdentityRoots: readonly string[];
+}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: 'snapshot' }>> {
   const authoritative = {
-    kind: "snapshot" as const,
+    kind: 'snapshot' as const,
     snapshot: input.snapshot,
   };
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
@@ -725,7 +727,7 @@ export function shellStreamItemsFromInitialSnapshot(input: {
   return [
     authoritative,
     {
-      kind: "snapshot" as const,
+      kind: 'snapshot' as const,
       snapshot: {
         ...input.snapshot,
         projects: input.snapshot.projects.filter((project) =>
@@ -741,8 +743,8 @@ export function shellStreamItemsFromInitialSnapshot(input: {
 
 export function shellStreamItemsFromResumeSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
-  readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
-}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+  readonly resolvedRepositoryIdentityRoots: readonly string[];
+}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: 'snapshot' }>> {
   return shellStreamItemsFromInitialSnapshot(input).filter(
     (item) => item.resolvedRepositoryIdentityRoots !== undefined,
   );
@@ -750,7 +752,7 @@ export function shellStreamItemsFromResumeSnapshot(input: {
 
 const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
 
-const UNCHANGED_THREAD_SHELL_RESEND_MS = 5_000;
+const UNCHANGED_THREAD_SHELL_RESEND_MS = 5000;
 
 /** Resend unchanged shells after UNCHANGED_THREAD_SHELL_RESEND_MS so skipped deltas cannot leave resume cursors behind. */
 export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamItem, E, R>(
@@ -758,17 +760,17 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
 ): Stream.Stream<A, E, R> {
   return Stream.suspend(() => {
     const lastSent = new Map<
-      OrchestrationV2ThreadShell["id"],
+      OrchestrationV2ThreadShell['id'],
       { readonly thread: OrchestrationV2ThreadShell; readonly sentAt: number }
     >();
     return stream.pipe(
       Stream.filterEffect((item) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
-          if (item.kind === "thread.removed") {
+          if (item.kind === 'thread.removed') {
             lastSent.delete(item.threadId);
             return true;
           }
-          if (item.kind !== "thread.updated") return true;
+          if (item.kind !== 'thread.updated') return true;
           const previous = lastSent.get(item.thread.id);
           if (
             previous !== undefined &&
@@ -793,29 +795,29 @@ export function shellStreamItemFromThreadShell(input: {
   readonly shell: OrchestrationV2ThreadShell | null;
 }): Extract<
   OrchestrationV2ShellStreamItem,
-  { readonly kind: "thread.updated" | "thread.removed" }
+  { readonly kind: 'thread.updated' | 'thread.removed' }
 > {
   if (input.shell !== null) {
     if (input.shell.archivedAt !== null) {
       return {
-        kind: "thread.removed",
+        kind: 'thread.removed',
         sequence: input.stored.sequence,
-        location: "active",
+        location: 'active',
         threadId: input.shell.id,
       };
     }
     return {
-      kind: "thread.updated",
+      kind: 'thread.updated',
       sequence: input.stored.sequence,
-      location: "active",
+      location: 'active',
       thread: input.shell,
     };
   }
 
   return {
-    kind: "thread.removed",
+    kind: 'thread.removed',
     sequence: input.stored.sequence,
-    location: "active",
+    location: 'active',
     threadId: input.stored.event.threadId,
   };
 }

@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 import {
   GitRefName,
@@ -8,14 +8,14 @@ import {
   PositiveInt,
   ProjectId,
   TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
+} from './baseSchemas.ts';
 import {
   PullRequestActor,
   PullRequestChecksState,
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-} from "./pullRequest.ts";
+} from './pullRequest.ts';
 
 export const ThreadLinkedPullRequest = Schema.Struct({
   projectId: ProjectId,
@@ -27,11 +27,11 @@ export type ThreadLinkedPullRequest = typeof ThreadLinkedPullRequest.Type;
 
 /** stack-dismissed hides an unlinked native member and prevents sync from re-adding it. */
 export const ThreadPullRequestLinkSource = Schema.Literals([
-  "manual",
-  "created",
-  "agent",
-  "stack",
-  "stack-dismissed",
+  'manual',
+  'created',
+  'agent',
+  'stack',
+  'stack-dismissed',
 ]);
 export type ThreadPullRequestLinkSource = typeof ThreadPullRequestLinkSource.Type;
 
@@ -65,7 +65,7 @@ export type ThreadPullRequestStackLayer = typeof ThreadPullRequestStackLayer.Typ
 
 /** Layers run bottom to top. */
 export const ThreadPullRequestStack = Schema.Struct({
-  kind: Schema.Literal("native"),
+  kind: Schema.Literal('native'),
   id: TrimmedNonEmptyString,
   number: PositiveInt,
   url: TrimmedNonEmptyString,
@@ -111,7 +111,7 @@ export const ThreadPullRequestWatch = Schema.Struct({
    * What is already on the pull request is recorded, not reported: conflicts on the first read, and
    * checks on the first read that can be trusted to show them (one with a head and a full check read).
    */
-  awaitingBaseline: Schema.optional(Schema.Literals(["all", "checks"])),
+  awaitingBaseline: Schema.optional(Schema.Literals(['all', 'checks'])),
   /**
    * When the head was first read without any check, until a check shows up or the agent is told
    * none did. Null once either happened; absent on watches saved before it existed.
@@ -123,12 +123,12 @@ export const ThreadPullRequestWatch = Schema.Struct({
    */
   checksPending: Schema.optional(Schema.Boolean),
   /** How long the watch holds its thread. Absent means until every check finished. */
-  until: Schema.optional(Schema.Literal("merged")),
+  until: Schema.optional(Schema.Literal('merged')),
 });
 export type ThreadPullRequestWatch = typeof ThreadPullRequestWatch.Type;
 
 /** `merged` also ends when the PR closes or the agent unwatches it. */
-export const PullRequestWatchUntil = Schema.Literals(["checks", "merged"]);
+export const PullRequestWatchUntil = Schema.Literals(['checks', 'merged']);
 export type PullRequestWatchUntil = typeof PullRequestWatchUntil.Type;
 
 export const ThreadPullRequestLink = Schema.Struct({

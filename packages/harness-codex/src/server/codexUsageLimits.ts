@@ -3,12 +3,12 @@ import type {
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@consola/harness-core";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
-import type * as CodexErrors from "@consola/codex-protocol/errors";
+} from '@consola/harness-core';
+import * as DateTime from 'effect/DateTime';
+import * as Option from 'effect/Option';
+import type * as CodexErrors from '@consola/codex-protocol/errors';
 
-import { clampPercent, makeUsageLimits } from "@consola/harness-core/server/usageLimits";
+import { clampPercent, makeUsageLimits } from '@consola/harness-core/server/usageLimits';
 
 interface CodexRateLimitWindow {
   readonly usedPercent: number;
@@ -41,37 +41,37 @@ const WEEK_MINS = 7 * 24 * 60;
 const MONTH_MINS = 30 * 24 * 60;
 
 function isoFromEpochSeconds(value: number | null | undefined): string | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
   const dt = DateTime.make(value * 1000);
   return Option.isSome(dt) ? DateTime.formatIso(dt.value) : undefined;
 }
 
-function kindForDuration(mins: number): ServerProviderUsageWindow["kind"] {
-  if (mins >= MONTH_MINS) return "monthly";
-  if (mins >= WEEK_MINS) return "weekly";
-  return "session";
+function kindForDuration(mins: number): ServerProviderUsageWindow['kind'] {
+  if (mins >= MONTH_MINS) return 'monthly';
+  if (mins >= WEEK_MINS) return 'weekly';
+  return 'session';
 }
 
-function labelForKind(kind: ServerProviderUsageWindow["kind"]): string {
-  return kind === "session" ? "Session" : kind === "weekly" ? "Weekly" : "Monthly";
+function labelForKind(kind: ServerProviderUsageWindow['kind']): string {
+  return kind === 'session' ? 'Session' : kind === 'weekly' ? 'Weekly' : 'Monthly';
 }
 
 /** primary/secondary are positions; without windowDurationMins, paid plans use 5-hour/weekly windows and Free/Go use monthly. */
 function codexRateLimitsToWindows(
   snapshot: CodexRateLimitSnapshot,
-): ReadonlyArray<ServerProviderUsageWindow> {
+): readonly ServerProviderUsageWindow[] {
   // Keep model-specific limits out of main allowance rows; older CLIs omit limit IDs.
-  if (snapshot.limitId && snapshot.limitId !== "codex") return [];
-  const isMonthlyPlan = snapshot.planType === "free" || snapshot.planType === "go";
+  if (snapshot.limitId && snapshot.limitId !== 'codex') return [];
+  const isMonthlyPlan = snapshot.planType === 'free' || snapshot.planType === 'go';
   const positions = [
-    ["primary", snapshot.primary, isMonthlyPlan ? MONTH_MINS : SESSION_MINS],
-    ["secondary", snapshot.secondary, WEEK_MINS],
+    ['primary', snapshot.primary, isMonthlyPlan ? MONTH_MINS : SESSION_MINS],
+    ['secondary', snapshot.secondary, WEEK_MINS],
   ] as const;
   const windows: ServerProviderUsageWindow[] = [];
   for (const [id, window, fallbackMins] of positions) {
     if (!window || !Number.isFinite(window.usedPercent)) continue;
     const windowDurationMins =
-      typeof window.windowDurationMins === "number" ? window.windowDurationMins : fallbackMins;
+      typeof window.windowDurationMins === 'number' ? window.windowDurationMins : fallbackMins;
     const kind = kindForDuration(windowDurationMins);
     const resetsAt = isoFromEpochSeconds(window.resetsAt);
     windows.push({
@@ -87,9 +87,9 @@ function codexRateLimitsToWindows(
   if (individualLimit && Number.isFinite(individualLimit.remainingPercent)) {
     const resetsAt = isoFromEpochSeconds(individualLimit.resetsAt);
     windows.push({
-      id: "individual",
-      kind: "monthly",
-      label: "Monthly credit limit",
+      id: 'individual',
+      kind: 'monthly',
+      label: 'Monthly credit limit',
       usedPercent: clampPercent(100 - individualLimit.remainingPercent),
       ...(resetsAt ? { resetsAt } : {}),
     });
@@ -102,9 +102,9 @@ function codexResetCreditsToContract(
 ): ServerProviderResetCredits | undefined {
   if (!summary) return undefined;
   const expiries = (summary.credits ?? [])
-    .filter((credit) => credit.status === "available")
+    .filter((credit) => credit.status === 'available')
     .map((credit) => credit.expiresAt)
-    .filter((value): value is number => typeof value === "number");
+    .filter((value): value is number => typeof value === 'number');
   const nextExpiresAt =
     expiries.length > 0 ? isoFromEpochSeconds(Math.min(...expiries)) : undefined;
   return {
@@ -154,14 +154,14 @@ export function codexRateLimitsToUpdate(
 
 export function codexRateLimitsFailureMessage(error: CodexErrors.CodexAppServerError): string {
   switch (error._tag) {
-    case "CodexAppServerRequestError":
+    case 'CodexAppServerRequestError':
       return `Codex could not read usage (JSON-RPC ${error.code}).`;
-    case "CodexAppServerSpawnError":
-      return "Codex could not be started to read usage.";
-    case "CodexAppServerProcessExitedError":
-      return "Codex exited before it could report usage.";
+    case 'CodexAppServerSpawnError':
+      return 'Codex could not be started to read usage.';
+    case 'CodexAppServerProcessExitedError':
+      return 'Codex exited before it could report usage.';
     default:
-      return "Codex did not answer the usage request.";
+      return 'Codex did not answer the usage request.';
   }
 }
 
@@ -171,7 +171,7 @@ export function mergeCodexRateLimits(
   update: CodexRateLimitSnapshot,
 ): CodexRateLimitSnapshot | undefined {
   // Model-specific snapshots must not overwrite the main allowance.
-  if (update.limitId && update.limitId !== "codex") return previous;
+  if (update.limitId && update.limitId !== 'codex') return previous;
   if (!previous) return update;
   return {
     ...previous,
@@ -204,14 +204,14 @@ export function codexUsageLimitResetAt(
 
 const CODEX_RESET_TEXT =
   /[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\./;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** The zone Codex prints reset times in: its own `TZ`, else the server's. */
 export function codexTimeZone(
   environment: Readonly<Record<string, string | undefined>>,
 ): DateTime.TimeZone {
   return Option.getOrElse(
-    DateTime.zoneMakeNamed(environment.TZ?.replace(/^:/, "") ?? ""),
+    DateTime.zoneMakeNamed(environment.TZ?.replace(/^:/, '') ?? ''),
     DateTime.zoneMakeLocal,
   );
 }
@@ -238,11 +238,11 @@ export function codexMessageResetAt(
       year: monthIndex === undefined ? today.year : Number(year),
       month: monthIndex === undefined ? today.month : monthIndex + 1,
       day: monthIndex === undefined ? today.day : Number(day),
-      hour: (Number(hour) % 12) + (meridiem === "PM" ? 12 : 0),
+      hour: (Number(hour) % 12) + (meridiem === 'PM' ? 12 : 0),
       minute: Number(minute),
     },
     // The repeated hour at a DST fall-back takes its later instant so a resume never fires early.
-    { timeZone: zone, adjustForTimeZone: true, disambiguation: "later" },
+    { timeZone: zone, adjustForTimeZone: true, disambiguation: 'later' },
   );
   if (Option.isNone(reset)) return null;
   // Codex drops the seconds, so the next minute is the first one past the reset.

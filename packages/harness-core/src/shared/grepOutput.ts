@@ -1,4 +1,4 @@
-import { splitsSurrogatePair } from "./assistantCitations.ts";
+import { splitsSurrogatePair } from './assistantCitations.ts';
 
 export interface GrepOutputResult {
   readonly fileName: string;
@@ -8,7 +8,7 @@ export interface GrepOutputResult {
 
 // Search results ride the timeline wire, so matched text shares one budget; later matches keep
 // their file and line without the text.
-const PREVIEW_BUDGET_CHARS = 8_000;
+const PREVIEW_BUDGET_CHARS = 8000;
 const NOTE_MAX_CHARS = 500;
 
 const SUMMARY_LINE = /^(?:Found \d+ (?:match|file)|No (?:files|matches) found)/i;
@@ -31,20 +31,20 @@ const RIPGREP_NUMBERED_LINE = /^\d+:/;
 export function parseGrepOutput(
   output: string,
   root: string,
-): ReadonlyArray<GrepOutputResult> | undefined {
+): readonly GrepOutputResult[] | undefined {
   const matches: Array<{ fileName: string; line: number; text: string }> = [];
   const notes: string[] = [];
   let file: string | undefined;
-  let ripgrepFormat: "heading" | "inline" | undefined;
+  let ripgrepFormat: 'heading' | 'inline' | undefined;
   const lines = output.split(/\r?\n/);
   for (const [index, line] of lines.entries()) {
     const trimmed = line.trim();
     if (!trimmed) {
       // ripgrep separates file groups with a blank line. OpenCode also uses blanks within a group.
-      if (ripgrepFormat === "heading") file = undefined;
+      if (ripgrepFormat === 'heading') file = undefined;
       continue;
     }
-    if (trimmed === "--" || trimmed === "---" || SUMMARY_LINE.test(trimmed)) continue;
+    if (trimmed === '--' || trimmed === '---' || SUMMARY_LINE.test(trimmed)) continue;
     const heading = FILE_HEADING.exec(trimmed);
     if (heading) {
       file = heading[1];
@@ -54,17 +54,17 @@ export function parseGrepOutput(
     const numbered = file === undefined ? null : NUMBERED_LINE.exec(line);
     if (file !== undefined && numbered) {
       const lineNumber = numbered[1] ?? numbered[2];
-      matches.push({ fileName: file, line: Number(lineNumber), text: numbered[3] ?? "" });
+      matches.push({ fileName: file, line: Number(lineNumber), text: numbered[3] ?? '' });
       continue;
     }
     // ripgrep context lines (`N-text`) can't be told apart from a file named like one.
     if (file !== undefined && CONTEXT_LINE.test(line)) return undefined;
-    const nextLine = lines[index + 1] ?? "";
+    const nextLine = lines[index + 1] ?? '';
     // `dir/a:12:b.txt:` is both an inline match and an OpenCode heading; an indented `Line N:` next decides.
     const colonHeading = COLON_HEADING.exec(line.trimEnd());
     const inline =
       colonHeading && OPENCODE_NUMBERED_LINE.test(nextLine) ? null : PATH_LINE_TEXT.exec(line);
-    if (ripgrepFormat !== "inline" && RIPGREP_NUMBERED_LINE.test(nextLine)) {
+    if (ripgrepFormat !== 'inline' && RIPGREP_NUMBERED_LINE.test(nextLine)) {
       // Two inline rows can also look like a bare heading and its numbered match.
       if (
         ripgrepFormat === undefined &&
@@ -74,12 +74,12 @@ export function parseGrepOutput(
         return undefined;
       }
       file = line;
-      ripgrepFormat = "heading";
+      ripgrepFormat = 'heading';
       continue;
     }
     if (inline) {
-      ripgrepFormat = "inline";
-      matches.push({ fileName: inline[1] ?? "", line: Number(inline[2]), text: inline[3] ?? "" });
+      ripgrepFormat = 'inline';
+      matches.push({ fileName: inline[1] ?? '', line: Number(inline[2]), text: inline[3] ?? '' });
       continue;
     }
     if (colonHeading) {
@@ -102,7 +102,7 @@ export function parseGrepOutput(
   if (matches.length === 0 || matches.some((match) => match.line < 1 || !match.fileName.trim())) {
     return undefined;
   }
-  const joinedNotes = notes.join("\n");
+  const joinedNotes = notes.join('\n');
   const note = joinedNotes.slice(
     0,
     splitsSurrogatePair(joinedNotes, NOTE_MAX_CHARS) ? NOTE_MAX_CHARS - 1 : NOTE_MAX_CHARS,

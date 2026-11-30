@@ -1,18 +1,18 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   projectionFor,
-} from "../shared.ts";
+} from '../shared.ts';
 import {
   KIRO_MODEL_SWITCH_FIRST_PROMPT,
   KIRO_MODEL_SWITCH_SECOND_PROMPT,
   KIRO_MODEL_SWITCH_TARGET,
-} from "./input.ts";
+} from './input.ts';
 
 interface Frame {
   readonly kind?: unknown;
@@ -29,7 +29,7 @@ export function assertKiroModelSwitchOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "completed"],
+    runStatuses: ['completed', 'completed'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -39,17 +39,17 @@ export function assertKiroModelSwitchOutput(
   ]);
 
   const outbound = transcript.entries.flatMap((entry) =>
-    entry.type === "expect_outbound" && (entry.frame as Frame).kind === "request"
+    entry.type === 'expect_outbound' && (entry.frame as Frame).kind === 'request'
       ? [entry.frame as Frame]
       : [],
   );
   assert.equal(
-    outbound.filter((frame) => frame.method === "session/new").length,
+    outbound.filter((frame) => frame.method === 'session/new').length,
     1,
-    "the switch must reuse the live session",
+    'the switch must reuse the live session',
   );
   const modelWrites = outbound.flatMap((frame) =>
-    frame.method === "session/set_config_option" && frame.params?.configId === "model"
+    frame.method === 'session/set_config_option' && frame.params?.configId === 'model'
       ? [frame.params.value]
       : [],
   );

@@ -1,22 +1,22 @@
-import type { ThreadId } from "@consola/conversation";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
+import type { ThreadId } from '@consola/conversation';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlError from 'effect/sql/SqlError';
 
 import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
-} from "../persistence/OrchestrationEventStore.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+} from '../persistence/OrchestrationEventStore.ts';
+import * as ProjectionStore from './ProjectionStore.ts';
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
-  "ProjectionMaintenanceError",
+  'ProjectionMaintenanceError',
   {
     operation: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -49,7 +49,7 @@ export interface ProjectionMaintenanceV2Shape {
 export class ProjectionMaintenanceV2 extends Context.Service<
   ProjectionMaintenanceV2,
   ProjectionMaintenanceV2Shape
->()("@consola/orchestration/orchestration-v2/ProjectionMaintenance/ProjectionMaintenanceV2") {}
+>()('@consola/orchestration/orchestration-v2/ProjectionMaintenance/ProjectionMaintenanceV2') {}
 
 // Reconnect replay and command-id retries read this tail; older cursors resync from a snapshot.
 const RETAINED_EVENT_HISTORY = Duration.days(1);
@@ -60,24 +60,24 @@ const REFERENCE_SCAN_WINDOW = 1000;
 // turn items took about 400 ms, index and count-trigger work included.
 const PURGE_BATCH_SIZE = 50;
 // Titles default to the first message, so a tombstone cannot keep the real one.
-export const DELETED_THREAD_TITLE = "Deleted thread";
+export const DELETED_THREAD_TITLE = 'Deleted thread';
 
 // Every thread_id table that holds conversation text. The thread row stays as the tombstone, and
 // the metadata that storage cleanup and usage history still read (checkpoints, provider sessions,
 // provider turns, run attempts, context transfers) stays with it.
 export const DELETED_THREAD_CONTENT_TABLES = [
-  "orchestration_v2_turn_item_positions",
-  "orchestration_v2_projection_turn_items",
-  "orchestration_v2_projection_messages",
-  "orchestration_v2_projection_nodes",
-  "orchestration_v2_projection_runs",
-  "orchestration_v2_projection_subagents",
-  "orchestration_v2_projection_context_handoffs",
-  "orchestration_v2_projection_runtime_requests",
-  "orchestration_v2_projection_plans",
-  "mcp_app_model_context",
+  'orchestration_v2_turn_item_positions',
+  'orchestration_v2_projection_turn_items',
+  'orchestration_v2_projection_messages',
+  'orchestration_v2_projection_nodes',
+  'orchestration_v2_projection_runs',
+  'orchestration_v2_projection_subagents',
+  'orchestration_v2_projection_context_handoffs',
+  'orchestration_v2_projection_runtime_requests',
+  'orchestration_v2_projection_plans',
+  'mcp_app_model_context',
   // A legacy thread's transcript source; deleting it means the importer has nothing to restore.
-  "projection_thread_messages",
+  'projection_thread_messages',
 ] as const;
 
 type MetadataRow = {
@@ -113,7 +113,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       betweenPages: Effect.Effect<void>,
     ) {
       const referenced = new Set<number>();
-      for (let cursor = afterSequence; cursor < throughSequence;) {
+      for (let cursor = afterSequence; cursor < throughSequence; ) {
         const windowEnd = Math.min(cursor + REFERENCE_SCAN_WINDOW, throughSequence);
         const rows = yield* sql<{ readonly prompt_sequence: number }>`
           SELECT json_extract(payload_json, '$.promptSequence') AS prompt_sequence
@@ -227,7 +227,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     ) {
       let deletedEventCount = 0;
       let deletedReceiptCount = 0;
-      for (let cursor = 0; ;) {
+      for (let cursor = 0; ; ) {
         const rows = yield* sql<{ readonly sequence: number; readonly imported: number }>`
           SELECT
             event.sequence,
@@ -255,7 +255,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         if (rows.length < PAGE_SIZE) break;
         cursor = rows.at(-1)?.sequence ?? cursor;
       }
-      for (let cursor = 0; ;) {
+      for (let cursor = 0; ; ) {
         const rows = yield* sql<{
           readonly row_id: number;
           readonly command_id: string;
@@ -402,7 +402,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       let purged = 0;
       // Each statement commits on its own, so a huge thread never holds the writer for long.
       const drain = Effect.fnUntraced(function* (
-        deleteBatch: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
+        deleteBatch: Effect.Effect<readonly unknown[], SqlError.SqlError>,
       ) {
         for (;;) {
           const rows = yield* deleteBatch;
@@ -513,17 +513,17 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       return purged;
     });
 
-    const purgeDeletedThread: ProjectionMaintenanceV2Shape["purgeDeletedThread"] = (threadId) =>
+    const purgeDeletedThread: ProjectionMaintenanceV2Shape['purgeDeletedThread'] = (threadId) =>
       purgeThreads(threadId, Effect.void).pipe(
-        Effect.withSpan("ProjectionMaintenance.purgeDeletedThread"),
+        Effect.withSpan('ProjectionMaintenance.purgeDeletedThread'),
         Effect.mapError(
-          (cause) => new ProjectionMaintenanceError({ operation: "purge deleted thread", cause }),
+          (cause) => new ProjectionMaintenanceError({ operation: 'purge deleted thread', cause }),
         ),
       );
 
     // A pass prunes through the mark the previous pass left once that mark is a day old, so
     // at least RETAINED_EVENT_HISTORY of events always remains. Receipts stay for idempotency.
-    const pruneEventStore = Effect.fn("ProjectionMaintenance.pruneEventStore")(
+    const pruneEventStore = Effect.fn('ProjectionMaintenance.pruneEventStore')(
       function* (betweenPages: Effect.Effect<void> = Effect.void) {
         const now = yield* DateTime.now;
         const metadata = yield* sql<MetadataRow>`
@@ -534,7 +534,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           )
         `.pipe(NodeSqliteClient.readOnly);
         const read = (name: string) => metadata.find((row) => row.projection_name === name);
-        const projected = read("thread-projections")?.last_sequence ?? 0;
+        const projected = read('thread-projections')?.last_sequence ?? 0;
         const mark = read(EVENT_LOG_PRUNE_MARK);
         const prunedThrough = read(EVENT_LOG_PRUNED_THROUGH)?.last_sequence ?? 0;
         // Fixed bounds: foreground commits during the pass wait for the next one.
@@ -584,7 +584,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         };
       },
       Effect.mapError(
-        (cause) => new ProjectionMaintenanceError({ operation: "prune event store", cause }),
+        (cause) => new ProjectionMaintenanceError({ operation: 'prune event store', cause }),
       ),
     );
 

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@consola/conversation";
+import { SourceControlProviderKind } from '@consola/conversation';
 import type {
   ProjectCloneSnapshot,
   ProjectCloneStage,
@@ -6,33 +6,33 @@ import type {
   ProjectCloneStartResult,
   SourceControlCloneProtocol,
   SourceControlRepositoryInfo,
-} from "@t3tools/contracts";
-import type { ProjectId } from "@consola/conversation";
+} from '@t3tools/contracts';
+import type { ProjectId } from '@consola/conversation';
 import {
   PROJECT_CLONE_DETAIL_MAX_LENGTH,
   PROJECT_CLONE_ERROR_MAX_LENGTH,
   SourceControlRepositoryError,
-} from "@t3tools/contracts";
-import { OrchestrationDispatchCommandError } from "@consola/conversation";
-import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
+} from '@t3tools/contracts';
+import { OrchestrationDispatchCommandError } from '@consola/conversation';
+import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
-import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
-import type { ProjectConflictError } from "./ProjectService.ts";
+import * as SourceControlRepositoryService from '../sourceControl/SourceControlRepositoryService.ts';
+import type { ProjectConflictError } from './ProjectService.ts';
 
 export class ProjectCloneTracker extends Context.Service<
   ProjectCloneTracker,
@@ -50,9 +50,9 @@ export class ProjectCloneTracker extends Context.Service<
     /** Stops tracking, interrupts any running clone and removes unfinished checkouts. */
     readonly discard: (projectId: ProjectId) => Effect.Effect<void>;
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectCloneSnapshot | null>;
-    readonly stream: Stream.Stream<ReadonlyArray<ProjectCloneSnapshot>>;
+    readonly stream: Stream.Stream<readonly ProjectCloneSnapshot[]>;
   }
->()("@consola/orchestration/project/ProjectCloneTracker") {}
+>()('@consola/orchestration/project/ProjectCloneTracker') {}
 
 export interface ProjectCloneHooks {
   /** Fails with `ProjectConflictError` when another project already owns the destination. */
@@ -68,11 +68,11 @@ export interface ProjectCloneHooks {
   }) => Effect.Effect<void>;
 }
 
-const DONE_RETENTION = "30 seconds";
+const DONE_RETENTION = '30 seconds';
 // Git prints nothing while a transfer waits on the network, and the kernel can
 // take 15+ minutes to give up on a dead connection. Without this the banner
 // keeps showing the last transfer speed as if data were still arriving.
-const STALL_AFTER = "20 seconds";
+const STALL_AFTER = '20 seconds';
 
 function clampText(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
@@ -99,10 +99,10 @@ interface TrackedClone {
 export const make = Effect.gen(function* () {
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const clones = yield* Ref.make(new Map<ProjectId, TrackedClone>());
-  const changes = yield* PubSub.unbounded<ReadonlyArray<ProjectCloneSnapshot>>();
+  const changes = yield* PubSub.unbounded<readonly ProjectCloneSnapshot[]>();
   const retentionFibers = new Map<ProjectId, Fiber.Fiber<unknown, never>>();
   let sequence = 0;
-  const cloneScope = yield* Scope.make("parallel");
+  const cloneScope = yield* Scope.make('parallel');
   yield* Effect.addFinalizer(() => Scope.close(cloneScope, Exit.void));
   // Serialize actions on the shared entry and directory so retries cannot race clones.
   const actionLock = yield* Semaphore.make(1);
@@ -141,7 +141,7 @@ export const make = Effect.gen(function* () {
       return next;
     }).pipe(Effect.andThen(publish));
 
-  const scheduleRemoval = Effect.fn("ProjectCloneTracker.scheduleRemoval")(function* (
+  const scheduleRemoval = Effect.fn('ProjectCloneTracker.scheduleRemoval')(function* (
     projectId: ProjectId,
   ) {
     yield* clearRetention(projectId);
@@ -195,9 +195,9 @@ export const make = Effect.gen(function* () {
       Effect.forever,
     );
 
-  const finish = Effect.fn("ProjectCloneTracker.finish")(function* (
+  const finish = Effect.fn('ProjectCloneTracker.finish')(function* (
     projectId: ProjectId,
-    phase: "done" | "failed" | "cancelled",
+    phase: 'done' | 'failed' | 'cancelled',
     error: string | null,
   ) {
     const endedAt = yield* nowIso;
@@ -208,15 +208,15 @@ export const make = Effect.gen(function* () {
         ...tracked.snapshot,
         phase,
         endedAt,
-        percent: phase === "done" ? 100 : tracked.snapshot.percent,
+        percent: phase === 'done' ? 100 : tracked.snapshot.percent,
         stalled: false,
         error: error === null ? null : clampText(error, PROJECT_CLONE_ERROR_MAX_LENGTH),
       },
     }));
-    if (phase === "done") yield* scheduleRemoval(projectId);
+    if (phase === 'done') yield* scheduleRemoval(projectId);
   });
 
-  const cloneWatchingForStall = Effect.fn("ProjectCloneTracker.cloneWatchingForStall")(function* (
+  const cloneWatchingForStall = Effect.fn('ProjectCloneTracker.cloneWatchingForStall')(function* (
     projectId: ProjectId,
     tracked: TrackedClone,
   ) {
@@ -244,10 +244,10 @@ export const make = Effect.gen(function* () {
     cloneWatchingForStall(projectId, tracked).pipe(
       Effect.onExit((exit) =>
         Exit.isSuccess(exit)
-          ? finish(projectId, "done", null)
+          ? finish(projectId, 'done', null)
           : Cause.hasInterruptsOnly(exit.cause)
-            ? finish(projectId, "cancelled", null)
-            : finish(projectId, "failed", describeCloneFailure(exit.cause)),
+            ? finish(projectId, 'cancelled', null)
+            : finish(projectId, 'failed', describeCloneFailure(exit.cause)),
       ),
       Effect.flatMap(() =>
         tracked.hooks
@@ -257,7 +257,7 @@ export const make = Effect.gen(function* () {
       Effect.ignoreCause(),
     );
 
-  const launch = Effect.fn("ProjectCloneTracker.launch")(function* (projectId: ProjectId) {
+  const launch = Effect.fn('ProjectCloneTracker.launch')(function* (projectId: ProjectId) {
     const current = yield* Ref.get(clones);
     const tracked = current.get(projectId);
     if (!tracked) return;
@@ -281,7 +281,7 @@ export const make = Effect.gen(function* () {
       return [true, next] as const;
     });
 
-  const start: ProjectCloneTracker["Service"]["start"] = Effect.fn("ProjectCloneTracker.start")(
+  const start: ProjectCloneTracker['Service']['start'] = Effect.fn('ProjectCloneTracker.start')(
     function* (input, hooks) {
       const prepared = yield* repositories.prepareClone(input);
       const startedAt = yield* nowIso;
@@ -290,8 +290,8 @@ export const make = Effect.gen(function* () {
         remoteUrl: prepared.remoteUrl,
         destinationPath: prepared.destinationPath,
         repository: prepared.repository,
-        phase: "running",
-        stage: "connecting",
+        phase: 'running',
+        stage: 'connecting',
         percent: null,
         detail: null,
         stalled: false,
@@ -308,7 +308,7 @@ export const make = Effect.gen(function* () {
         );
         // Only a running clone owns its destination; a failed or cancelled one
         // left nothing behind, so a fresh start supersedes it.
-        if (overlapping.some((tracked) => tracked.snapshot.phase === "running")) {
+        if (overlapping.some((tracked) => tracked.snapshot.phase === 'running')) {
           return [null, current] as const;
         }
         const next = new Map(current);
@@ -321,15 +321,15 @@ export const make = Effect.gen(function* () {
             cloneUrl: prepared.cloneUrl,
             destinationPath: prepared.destinationPath,
             repository: prepared.repository,
-            protocol: input.protocol ?? "auto",
+            protocol: input.protocol ?? 'auto',
           },
         });
         return [overlapping.map((stale) => stale.snapshot.projectId), next] as const;
       });
       const alreadyInProgress = new SourceControlRepositoryError({
-        operation: "cloneRepository",
-        provider: input.provider ?? SourceControlProviderKind.make("unknown"),
-        detail: "A clone into this destination is already in progress.",
+        operation: 'cloneRepository',
+        provider: input.provider ?? SourceControlProviderKind.make('unknown'),
+        detail: 'A clone into this destination is already in progress.',
       });
       if (claim === null) return yield* alreadyInProgress;
       // A superseded done entry's pending removal would otherwise delete the new claim.
@@ -373,21 +373,21 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const get: ProjectCloneTracker["Service"]["get"] = (projectId) =>
+  const get: ProjectCloneTracker['Service']['get'] = (projectId) =>
     Ref.get(clones).pipe(Effect.map((current) => current.get(projectId)?.snapshot ?? null));
 
-  const cancel: ProjectCloneTracker["Service"]["cancel"] = Effect.fn("ProjectCloneTracker.cancel")(
+  const cancel: ProjectCloneTracker['Service']['cancel'] = Effect.fn('ProjectCloneTracker.cancel')(
     function* (projectId) {
       const current = yield* Ref.get(clones);
       const tracked = current.get(projectId);
-      if (!tracked || tracked.snapshot.phase !== "running" || !tracked.fiber) return false;
+      if (!tracked || tracked.snapshot.phase !== 'running' || !tracked.fiber) return false;
       // Finish cancellation despite disconnects to avoid dead fibers behind running snapshots.
       yield* Effect.uninterruptible(
         Effect.gen(function* () {
           yield* Fiber.interrupt(tracked.fiber!);
           const after = yield* get(projectId);
-          if (after?.phase === "done") return;
-          if (after?.phase === "running") yield* finish(projectId, "cancelled", null);
+          if (after?.phase === 'done') return;
+          if (after?.phase === 'running') yield* finish(projectId, 'cancelled', null);
           yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
         }),
       );
@@ -395,13 +395,13 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const retry: ProjectCloneTracker["Service"]["retry"] = Effect.fn("ProjectCloneTracker.retry")(
+  const retry: ProjectCloneTracker['Service']['retry'] = Effect.fn('ProjectCloneTracker.retry')(
     function* (projectId) {
       const current = yield* Ref.get(clones);
       const tracked = current.get(projectId);
       if (
         !tracked ||
-        (tracked.snapshot.phase !== "failed" && tracked.snapshot.phase !== "cancelled")
+        (tracked.snapshot.phase !== 'failed' && tracked.snapshot.phase !== 'cancelled')
       ) {
         return false;
       }
@@ -411,8 +411,8 @@ export const make = Effect.gen(function* () {
         ...entry,
         snapshot: {
           ...entry.snapshot,
-          phase: "running",
-          stage: "connecting",
+          phase: 'running',
+          stage: 'connecting',
           percent: null,
           detail: null,
           stalled: false,
@@ -426,8 +426,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const discard: ProjectCloneTracker["Service"]["discard"] = Effect.fn(
-    "ProjectCloneTracker.discard",
+  const discard: ProjectCloneTracker['Service']['discard'] = Effect.fn(
+    'ProjectCloneTracker.discard',
   )(function* (projectId) {
     const current = yield* Ref.get(clones);
     const tracked = current.get(projectId);
@@ -436,15 +436,15 @@ export const make = Effect.gen(function* () {
     // Git may have finished while the interrupt was landing; the project
     // is going away either way, but a complete checkout is the user's.
     const after = yield* get(projectId);
-    if (after?.phase !== "done") {
+    if (after?.phase !== 'done') {
       yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
     }
     yield* clearRetention(projectId);
     yield* remove(projectId);
   });
 
-  const stream: ProjectCloneTracker["Service"]["stream"] = Stream.callback<
-    ReadonlyArray<ProjectCloneSnapshot>
+  const stream: ProjectCloneTracker['Service']['stream'] = Stream.callback<
+    readonly ProjectCloneSnapshot[]
   >(
     (mailbox) =>
       Effect.gen(function* () {
@@ -457,7 +457,7 @@ export const make = Effect.gen(function* () {
           Effect.forkScoped,
         );
       }),
-    { bufferSize: 1, strategy: "sliding" },
+    { bufferSize: 1, strategy: 'sliding' },
   );
 
   // Forwarders retain the underlying operation spans.
@@ -486,9 +486,9 @@ const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
  * client can start a thread on an empty tree, and no attachment copies are made
  * for a command that is about to be refused.
  */
-export const rejectCommandsDuringClone = Effect.fn("ProjectCloneTracker.rejectCommandsDuringClone")(
+export const rejectCommandsDuringClone = Effect.fn('ProjectCloneTracker.rejectCommandsDuringClone')(
   function* (
-    tracker: ProjectCloneTracker["Service"],
+    tracker: ProjectCloneTracker['Service'],
     command: {
       readonly type: string;
       readonly projectId?: ProjectId;
@@ -496,25 +496,25 @@ export const rejectCommandsDuringClone = Effect.fn("ProjectCloneTracker.rejectCo
     },
   ): Effect.fn.Return<void, OrchestrationDispatchCommandError> {
     const projectId =
-      command.type === "thread.create"
+      command.type === 'thread.create'
         ? (command.projectId ?? null)
-        : command.type === "thread.turn.start"
+        : command.type === 'thread.turn.start'
           ? bootstrapProjectId(command.bootstrap)
           : null;
     if (projectId === null) return;
     const clone = yield* tracker.get(projectId);
-    if (clone === null || clone.phase === "done") return;
+    if (clone === null || clone.phase === 'done') return;
     return yield* new OrchestrationDispatchCommandError({
       message:
-        clone.phase === "running"
-          ? "The repository is still being cloned."
-          : "The repository was not cloned. Retry the clone first.",
+        clone.phase === 'running'
+          ? 'The repository is still being cloned.'
+          : 'The repository was not cloned. Retry the clone first.',
     });
   },
 );
 
 function bootstrapProjectId(bootstrap: unknown): ProjectId | null {
-  if (typeof bootstrap !== "object" || bootstrap === null) return null;
+  if (typeof bootstrap !== 'object' || bootstrap === null) return null;
   const createThread = (bootstrap as { createThread?: { projectId?: ProjectId } }).createThread;
   return createThread?.projectId ?? null;
 }
@@ -524,7 +524,7 @@ function describeCloneFailure(cause: Cause.Cause<unknown>): string {
   if (isSourceControlRepositoryError(error)) return error.detail;
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
-    : "The repository could not be cloned.";
+    : 'The repository could not be cloned.';
 }
 
 export const layer = Layer.effect(ProjectCloneTracker, make);

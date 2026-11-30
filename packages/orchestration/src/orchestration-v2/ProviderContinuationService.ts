@@ -1,35 +1,31 @@
-import {
-  CommandId,
-  type MessageId,
-  type OrchestrationV2ThreadProjection,
-  type ThreadId,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
+import { CommandId } from '@consola/conversation';
+import type { MessageId, OrchestrationV2ThreadProjection, ThreadId } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
+import * as Stream from 'effect/Stream';
 
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
-import type * as Orchestrator from "./Orchestrator.ts";
-import * as ThreadManagementService from "./ThreadManagementService.ts";
-import { isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
+import type * as Orchestrator from './Orchestrator.ts';
+import * as ThreadManagementService from './ThreadManagementService.ts';
+import { isUndeliveredMailboxSteer } from './NotificationMailbox.ts';
 
-const CONTINUATION_MESSAGE_TEXT = "Background task completed.";
+const CONTINUATION_MESSAGE_TEXT = 'Background task completed.';
 
-function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
-  const taskList = taskIds.join(", ");
+function delegatedCompletionText(taskIds: readonly string[]): string {
+  const taskList = taskIds.join(', ');
   return taskIds.length === 1
     ? `Delegated task ${taskList} reached a terminal state. Use task_status with taskId ${taskList} to read the result.`
     : `Delegated tasks ${taskList} reached terminal states. Use task_status with each taskId to read the results.`;
 }
 
 function currentDelegatedCompletionDelivery(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
+  projection: Pick<OrchestrationV2ThreadProjection, 'messages' | 'runs' | 'providerTurns'>,
   completion: NonNullable<
-    ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]
+    ProviderContinuationRequests.ProviderContinuationRequest['delegatedCompletion']
   >,
 ) {
   const sourceRun = projection.runs.find((candidate) => candidate.id === completion.parentRunId);
@@ -38,7 +34,7 @@ function currentDelegatedCompletionDelivery(
     (message) => message.id === completion.messageId,
   );
   if (
-    sourceRun?.delegatedCompletion?.disposition !== "open" ||
+    sourceRun?.delegatedCompletion?.disposition !== 'open' ||
     delivery === null ||
     delivery === undefined ||
     delivery.generation !== completion.generation ||
@@ -53,7 +49,7 @@ function currentDelegatedCompletionDelivery(
 function delegatedCompletionRetryKey(
   request: ProviderContinuationRequests.ProviderContinuationRequest,
   completion: NonNullable<
-    ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]
+    ProviderContinuationRequests.ProviderContinuationRequest['delegatedCompletion']
   >,
 ): string {
   return `${request.threadId}:${completion.parentRunId}:${completion.generation}:${completion.messageId}`;
@@ -80,11 +76,11 @@ export const layer = Layer.effectDiscard(
         const attempt = current.get(key) ?? 0;
         const updated = new Map(current);
         updated.set(key, attempt + 1);
-        return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
+        return [Math.min(100 * 2 ** Math.min(attempt, 6), 5000), updated] as const;
       });
 
     // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.
-    const releaseIfNeverStarted = Effect.fn("ProviderContinuationService.releaseIfNeverStarted")(
+    const releaseIfNeverStarted = Effect.fn('ProviderContinuationService.releaseIfNeverStarted')(
       function* (
         request: ProviderContinuationRequests.ProviderContinuationRequest,
         messageId: MessageId,
@@ -93,7 +89,7 @@ export const layer = Layer.effectDiscard(
         const onRunEndedWithoutStarting = request.onRunEndedWithoutStarting;
         if (onRunEndedWithoutStarting === undefined) return;
         const runId = dispatched.storedEvents.flatMap(({ event }) =>
-          event.type === "run.created" && event.payload.userMessageId === messageId
+          event.type === 'run.created' && event.payload.userMessageId === messageId
             ? [event.payload.id]
             : [],
         )[0];
@@ -102,25 +98,25 @@ export const layer = Layer.effectDiscard(
           .streamStoredEventsFrom({
             threadId: request.threadId,
             afterSequence: dispatched.sequence,
-            eventType: "run.updated",
+            eventType: 'run.updated',
           })
           .pipe(
             Stream.filter(
               ({ event }) =>
-                event.type === "run.updated" &&
+                event.type === 'run.updated' &&
                 event.payload.id === runId &&
                 ThreadManagementService.isTerminalRunStatus(event.payload.status),
             ),
             Stream.runHead,
             Effect.flatMap((ended) =>
               Option.isSome(ended) &&
-              ended.value.event.type === "run.updated" &&
+              ended.value.event.type === 'run.updated' &&
               ended.value.event.payload.startedAt === null
                 ? onRunEndedWithoutStarting()
                 : Effect.void,
             ),
             Effect.catchCause((cause) =>
-              Effect.logWarning("orchestration-v2.provider-continuation.run-watch-failed", {
+              Effect.logWarning('orchestration-v2.provider-continuation.run-watch-failed', {
                 threadId: request.threadId,
                 providerThreadId: request.providerThreadId,
                 cause,
@@ -131,11 +127,11 @@ export const layer = Layer.effectDiscard(
       },
     );
 
-    const dispatchContinuation = Effect.fn("ProviderContinuationService.dispatchContinuation")(
+    const dispatchContinuation = Effect.fn('ProviderContinuationService.dispatchContinuation')(
       function* (request: ProviderContinuationRequests.ProviderContinuationRequest) {
         const projection = yield* threads.getThreadRecords(
           request.threadId,
-          ["messages", "runs", "providerTurns"],
+          ['messages', 'runs', 'providerTurns'],
           {
             messageIds:
               request.delegatedCompletion === undefined
@@ -144,7 +140,7 @@ export const layer = Layer.effectDiscard(
           },
         );
         if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
-          yield* Effect.logInfo("orchestration-v2.provider-continuation.thread-archived", {
+          yield* Effect.logInfo('orchestration-v2.provider-continuation.thread-archived', {
             threadId: request.threadId,
             providerThreadId: request.providerThreadId,
           });
@@ -171,20 +167,20 @@ export const layer = Layer.effectDiscard(
             return;
           }
           const commandId = yield* ids.allocate.command({
-            fixtureName: "delegated-completion",
-            commandName: "dispatch",
+            fixtureName: 'delegated-completion',
+            commandName: 'dispatch',
           });
           yield* threads
             .dispatch({
-              type: "message.dispatch",
+              type: 'message.dispatch',
               commandId,
               threadId: request.threadId,
               messageId: delivery.messageId,
               text: delegatedCompletionText(delivery.taskIds),
               attachments: [],
-              dispatchMode: { type: "queue_after_active" },
-              createdBy: "agent",
-              creationSource: "server",
+              dispatchMode: { type: 'queue_after_active' },
+              createdBy: 'agent',
+              creationSource: 'server',
               delegatedCompletion: {
                 parentRunId: request.delegatedCompletion.parentRunId,
                 generation: delivery.generation,
@@ -195,7 +191,7 @@ export const layer = Layer.effectDiscard(
               Effect.catchTags({
                 ThreadManagementProviderInstanceDisabledError: (error) =>
                   Effect.logInfo(
-                    "orchestration-v2.provider-continuation.delegated-completion-disabled",
+                    'orchestration-v2.provider-continuation.delegated-completion-disabled',
                     {
                       threadId: request.threadId,
                       projectId: error.projectId,
@@ -208,13 +204,13 @@ export const layer = Layer.effectDiscard(
                         (taskId) =>
                           ids.allocate
                             .command({
-                              fixtureName: "delegated-completion",
-                              commandName: "dispose-disabled",
+                              fixtureName: 'delegated-completion',
+                              commandName: 'dispose-disabled',
                             })
                             .pipe(
                               Effect.flatMap((disposeCommandId) =>
                                 threads.dispatch({
-                                  type: "delegated_task.completion-delivery.dispose",
+                                  type: 'delegated_task.completion-delivery.dispose',
                                   commandId: disposeCommandId,
                                   parentThreadId: request.threadId,
                                   taskId,
@@ -246,28 +242,28 @@ export const layer = Layer.effectDiscard(
         const commandId = CommandId.make(`provider-continuation:${messageId}`);
         const dispatch = threads
           .dispatch({
-            type: "message.dispatch",
+            type: 'message.dispatch',
             commandId,
             threadId: request.threadId,
             messageId,
             text: request.detail ?? CONTINUATION_MESSAGE_TEXT,
             notification: request.notification ?? {
-              source: { kind: "background_task" },
-              outcome: "updated",
-              summary: "Background activity updated",
+              source: { kind: 'background_task' },
+              outcome: 'updated',
+              summary: 'Background activity updated',
             },
             attachments: [],
-            dispatchMode: { type: "queue_after_active" },
-            createdBy: "agent",
+            dispatchMode: { type: 'queue_after_active' },
+            createdBy: 'agent',
             // Only buffered wakes use creationSource "provider"; Claude would drain an empty buffer instead of prompting message_text.
-            creationSource: request.delivery === "message_text" ? "server" : "provider",
+            creationSource: request.delivery === 'message_text' ? 'server' : 'provider',
           })
           .pipe(Effect.tap((dispatched) => releaseIfNeverStarted(request, messageId, dispatched)));
         // Catch after dispatchIfCurrent so adapters see raw failures first; clearIfCurrent is idempotent and covers others.
         const logInstanceDisabled = (
           error: ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
         ) =>
-          Effect.logInfo("orchestration-v2.provider-continuation.instance-disabled", {
+          Effect.logInfo('orchestration-v2.provider-continuation.instance-disabled', {
             threadId: request.threadId,
             providerThreadId: request.providerThreadId,
             projectId: error.projectId,
@@ -298,7 +294,7 @@ export const layer = Layer.effectDiscard(
         dispatchContinuation(request).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
-              yield* Effect.logWarning("orchestration-v2.provider-continuation.dispatch-failed", {
+              yield* Effect.logWarning('orchestration-v2.provider-continuation.dispatch-failed', {
                 threadId: request.threadId,
                 providerThreadId: request.providerThreadId,
                 cause,
@@ -311,7 +307,7 @@ export const layer = Layer.effectDiscard(
                   yield* Effect.sleep(`${retryDelay} millis`);
                   const projection = yield* threads.getThreadRecords(
                     request.threadId,
-                    ["messages", "runs", "providerTurns"],
+                    ['messages', 'runs', 'providerTurns'],
                     {
                       messageIds:
                         request.delegatedCompletion === undefined
@@ -326,7 +322,7 @@ export const layer = Layer.effectDiscard(
                   }
                 }).pipe(
                   Effect.catchCause((retryCause) =>
-                    Effect.logWarning("orchestration-v2.provider-continuation.retry-check-failed", {
+                    Effect.logWarning('orchestration-v2.provider-continuation.retry-check-failed', {
                       threadId: request.threadId,
                       providerThreadId: request.providerThreadId,
                       cause: retryCause,

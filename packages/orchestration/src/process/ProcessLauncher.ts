@@ -1,13 +1,13 @@
-import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
-import * as Context from "effect/Context";
-import type * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as NodeChildProcessSpawner from '@effect/platform-node-shared/NodeChildProcessSpawner';
+import * as Context from 'effect/Context';
+import type * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
-import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
+import * as NonBlockingSpawner from './NonBlockingSpawner.ts';
 
 /**
  * Exposes the active Linux process-launcher helper PID so callers such as port discovery can
@@ -15,26 +15,26 @@ import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
  */
 export class ProcessLauncher extends Context.Reference<{
   readonly currentPid: Effect.Effect<number | undefined>;
-}>("@consola/orchestration/process/ProcessLauncher", {
+}>('@consola/orchestration/process/ProcessLauncher', {
   defaultValue: () => ({ currentPid: Effect.undefined }),
 }) {}
 
 // On Linux, libuv forks the whole server for every spawn and blocks the event loop while the
 // kernel copies its page tables, so commands are launched by a small long-lived helper instead.
-export const make = Effect.fn("ProcessLauncher.make")(function* (responseTimeout?: Duration.Input) {
+export const make = Effect.fn('ProcessLauncher.make')(function* (responseTimeout?: Duration.Input) {
   const fallback = Context.make(
     ChildProcessSpawner.ChildProcessSpawner,
     yield* ChildProcessSpawner.ChildProcessSpawner,
   ).pipe(Context.add(ProcessLauncher, { currentPid: Effect.undefined }));
-  if ((yield* HostProcess.Platform) !== "linux") return fallback;
+  if ((yield* HostProcess.Platform) !== 'linux') return fallback;
 
   const helper = NodeChildProcessSpawner.layerProxyProcess({
     executable: yield* HostProcess.ExecutablePath,
     // A single executable cannot run `-e`, so it hosts the helper as a hidden subcommand of bin.ts.
-    args: (yield* HostProcess.IsExecutable) ? ["__process-launcher"] : undefined,
+    args: (yield* HostProcess.IsExecutable) ? ['__process-launcher'] : undefined,
     env: {
       ...(yield* HostProcess.Environment),
-      ELECTRON_RUN_AS_NODE: "1",
+      ELECTRON_RUN_AS_NODE: '1',
       NODE_OPTIONS: undefined,
       // `node --watch` children would report their imports over the helper's IPC channel.
       WATCH_REPORT_DEPENDENCIES: undefined,
@@ -58,7 +58,7 @@ export const make = Effect.fn("ProcessLauncher.make")(function* (responseTimeout
     }),
     Effect.catch((error) =>
       Effect.as(
-        Effect.logWarning("The process launcher did not start; commands fork the server.", error),
+        Effect.logWarning('The process launcher did not start; commands fork the server.', error),
         fallback,
       ),
     ),

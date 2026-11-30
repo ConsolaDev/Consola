@@ -2,73 +2,77 @@ import {
   AuthAccessTokenType,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
-  type AuthAccessTokenResult,
-  type AuthBrowserSessionResult,
-  type AuthClientMetadata,
-  type AuthClientSession,
-  type AuthConnectDevice,
-  type AuthCreatePairingCredentialInput,
-  type AuthPairingLink,
-  type AuthPairingCredentialResult,
-  type AuthSessionState,
   authScopeResponse,
-  type ServerAuthDescriptor,
-  type ServerAuthSessionMethod,
-  type AuthWebSocketTicketResult,
-  type AuthWebSocketTicketUse,
   mcpClientScopes,
-} from "@t3tools/contracts";
+} from '@t3tools/contracts';
+import type {
+  AuthAccessTokenResult,
+  AuthBrowserSessionResult,
+  AuthClientMetadata,
+  AuthClientSession,
+  AuthConnectDevice,
+  AuthCreatePairingCredentialInput,
+  AuthPairingLink,
+  AuthPairingCredentialResult,
+  AuthSessionState,
+  ServerAuthDescriptor,
+  ServerAuthSessionMethod,
+  AuthWebSocketTicketResult,
+  AuthWebSocketTicketUse,
+} from '@t3tools/contracts';
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
-  type AuthEnvironmentScope,
-  type AuthSessionId,
   DpopFailureReason,
-  type DpopFailureReason as DpopFailureReasonType,
-} from "@consola/conversation";
-import { isLocalLoopbackHost } from "@consola/harness-core/shared/hostClassification";
-import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
-import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as HttpServerRequest from "effect/http/HttpServerRequest";
+} from '@consola/conversation';
+import type {
+  AuthEnvironmentScope,
+  AuthSessionId,
+  DpopFailureReason as DpopFailureReasonType,
+} from '@consola/conversation';
+import { isLocalLoopbackHost } from '@consola/harness-core/shared/hostClassification';
+import { encodeOAuthScope } from '@t3tools/shared/oauthScope';
+import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import type * as HttpServerRequest from 'effect/http/HttpServerRequest';
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ServerConfig from "../config.ts";
-import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
-import * as PairingGrantStore from "./PairingGrantStore.ts";
-import * as ServerSecretStore from "./ServerSecretStore.ts";
-import * as SessionStore from "./SessionStore.ts";
-import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
-import { verifyRequestDpopProof } from "./dpop.ts";
-import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ManagedLimits from "../policy/managedLimits.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerEnvironment from '../environment/ServerEnvironment.ts';
+import * as ServerConfig from '../config.ts';
+import * as EnvironmentAuthPolicy from './EnvironmentAuthPolicy.ts';
+import * as PairingGrantStore from './PairingGrantStore.ts';
+import * as ServerSecretStore from './ServerSecretStore.ts';
+import * as SessionStore from './SessionStore.ts';
+import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from './ReusableDevAuth.ts';
+import { verifyRequestDpopProof } from './dpop.ts';
+import { DESKTOP_RENDERER_ORIGINS } from '../httpCors.ts';
+import * as SqlitePersistence from '../persistence/Sqlite.ts';
+import * as ManagedLimits from '../policy/managedLimits.ts';
+import * as ManagedPolicy from '../policy/ManagedPolicy.ts';
 import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
-} from "../persistence/AuthPairingLinks.ts";
-import { requestUrl } from "../requestUrl.ts";
+} from '../persistence/AuthPairingLinks.ts';
+import { requestUrl } from '../requestUrl.ts';
 
-const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
-export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
+const DEFAULT_SESSION_SUBJECT = 'cli-issued-session';
+export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = 'administrative-bootstrap';
 /** Sessions and pairing links T3 Connect minted for a device signed in to the linked account. */
-export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
+export const CLOUD_CONNECT_SUBJECT = 'cloud-connect';
 
 export interface IssuedPairingLink {
   readonly id: string;
   readonly credential: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly subject: string;
   readonly label?: string;
   readonly createdAt: DateTime.Utc;
@@ -78,15 +82,15 @@ export interface IssuedPairingLink {
 export interface IssuedBearerSession {
   readonly sessionId: AuthSessionId;
   readonly token: string;
-  readonly method: "bearer-access-token";
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly method: 'bearer-access-token';
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly subject: string;
   readonly client: AuthClientMetadata;
   readonly expiresAt: DateTime.Utc;
 }
 
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
-const MCP_CLIENT_SUBJECT = "mcp-client";
+const MCP_CLIENT_SUBJECT = 'mcp-client';
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
 // short, so a used link never expires and a busy one writes at most once per step.
@@ -96,7 +100,7 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 // the device stays signed in while used. One idle for the whole window pairs again.
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
-const PAIRING_LINK_SUBJECT = "one-time-token";
+const PAIRING_LINK_SUBJECT = 'one-time-token';
 
 export interface McpClientSession {
   readonly sessionId: AuthSessionId;
@@ -111,14 +115,14 @@ export interface McpClientSession {
 /** What Connections calls a client session: its label, or its browser and system. */
 export const clientSessionLabel = (client: AuthClientMetadata | undefined): string =>
   client?.label ??
-  ([client?.browser, client?.os].filter((part) => part !== undefined).join(" on ") ||
-    "Consola client");
+  ([client?.browser, client?.os].filter((part) => part !== undefined).join(' on ') ||
+    'Consola client');
 
 export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly scopes: readonly AuthEnvironmentScope[];
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
 }
@@ -128,249 +132,249 @@ const serverAuthInternalErrorContext = {
 };
 
 export class ServerAuthBootstrapCredentialValidationError extends Schema.TaggedError<ServerAuthBootstrapCredentialValidationError>()(
-  "ServerAuthBootstrapCredentialValidationError",
+  'ServerAuthBootstrapCredentialValidationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to validate bootstrap credential.";
+    return 'Failed to validate bootstrap credential.';
   }
 }
 
 export class ServerAuthSessionCredentialValidationError extends Schema.TaggedError<ServerAuthSessionCredentialValidationError>()(
-  "ServerAuthSessionCredentialValidationError",
+  'ServerAuthSessionCredentialValidationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to validate session credential.";
+    return 'Failed to validate session credential.';
   }
 }
 
 export class ServerAuthAuthenticatedSessionIssueError extends Schema.TaggedError<ServerAuthAuthenticatedSessionIssueError>()(
-  "ServerAuthAuthenticatedSessionIssueError",
+  'ServerAuthAuthenticatedSessionIssueError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue authenticated session.";
+    return 'Failed to issue authenticated session.';
   }
 }
 
 export class ServerAuthAuthenticatedAccessTokenIssueError extends Schema.TaggedError<ServerAuthAuthenticatedAccessTokenIssueError>()(
-  "ServerAuthAuthenticatedAccessTokenIssueError",
+  'ServerAuthAuthenticatedAccessTokenIssueError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue authenticated access token.";
+    return 'Failed to issue authenticated access token.';
   }
 }
 
 export class ServerAuthPairingLinkCreationError extends Schema.TaggedError<ServerAuthPairingLinkCreationError>()(
-  "ServerAuthPairingLinkCreationError",
+  'ServerAuthPairingLinkCreationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to create pairing link.";
+    return 'Failed to create pairing link.';
   }
 }
 
 export class ServerAuthPairingLinksListError extends Schema.TaggedError<ServerAuthPairingLinksListError>()(
-  "ServerAuthPairingLinksListError",
+  'ServerAuthPairingLinksListError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to list pairing links.";
+    return 'Failed to list pairing links.';
   }
 }
 
 export class ServerAuthPairingLinkRevocationError extends Schema.TaggedError<ServerAuthPairingLinkRevocationError>()(
-  "ServerAuthPairingLinkRevocationError",
+  'ServerAuthPairingLinkRevocationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to revoke pairing link.";
+    return 'Failed to revoke pairing link.';
   }
 }
 
 export class ServerAuthSessionTokenIssueError extends Schema.TaggedError<ServerAuthSessionTokenIssueError>()(
-  "ServerAuthSessionTokenIssueError",
+  'ServerAuthSessionTokenIssueError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue session token.";
+    return 'Failed to issue session token.';
   }
 }
 
 export class ServerAuthSessionsListError extends Schema.TaggedError<ServerAuthSessionsListError>()(
-  "ServerAuthSessionsListError",
+  'ServerAuthSessionsListError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to list sessions.";
+    return 'Failed to list sessions.';
   }
 }
 
 export class ServerAuthSessionRevocationError extends Schema.TaggedError<ServerAuthSessionRevocationError>()(
-  "ServerAuthSessionRevocationError",
+  'ServerAuthSessionRevocationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to revoke session.";
+    return 'Failed to revoke session.';
   }
 }
 
 export class ServerAuthOtherSessionsRevocationError extends Schema.TaggedError<ServerAuthOtherSessionsRevocationError>()(
-  "ServerAuthOtherSessionsRevocationError",
+  'ServerAuthOtherSessionsRevocationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to revoke other sessions.";
+    return 'Failed to revoke other sessions.';
   }
 }
 
 export class ServerAuthWebSocketTokenIssueError extends Schema.TaggedError<ServerAuthWebSocketTokenIssueError>()(
-  "ServerAuthWebSocketTokenIssueError",
+  'ServerAuthWebSocketTokenIssueError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to issue websocket token.";
+    return 'Failed to issue websocket token.';
   }
 }
 
 export class ServerAuthDpopReplayStateRecordError extends Schema.TaggedError<ServerAuthDpopReplayStateRecordError>()(
-  "ServerAuthDpopReplayStateRecordError",
+  'ServerAuthDpopReplayStateRecordError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to record DPoP proof replay state.";
+    return 'Failed to record DPoP proof replay state.';
   }
 }
 
 export class ServerAuthDpopReplayKeyCalculationError extends Schema.TaggedError<ServerAuthDpopReplayKeyCalculationError>()(
-  "ServerAuthDpopReplayKeyCalculationError",
+  'ServerAuthDpopReplayKeyCalculationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to calculate DPoP replay key.";
+    return 'Failed to calculate DPoP replay key.';
   }
 }
 
 export class ServerAuthLinkedCloudAccountVerificationError extends Schema.TaggedError<ServerAuthLinkedCloudAccountVerificationError>()(
-  "ServerAuthLinkedCloudAccountVerificationError",
+  'ServerAuthLinkedCloudAccountVerificationError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Could not verify the linked cloud account.";
+    return 'Could not verify the linked cloud account.';
   }
 }
 
 export class ServerAuthLinkedCloudAccountReadError extends Schema.TaggedError<ServerAuthLinkedCloudAccountReadError>()(
-  "ServerAuthLinkedCloudAccountReadError",
+  'ServerAuthLinkedCloudAccountReadError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Could not read the linked cloud account.";
+    return 'Could not read the linked cloud account.';
   }
 }
 
 export class ServerAuthLinkedCloudAccountMissingError extends Schema.TaggedError<ServerAuthLinkedCloudAccountMissingError>()(
-  "ServerAuthLinkedCloudAccountMissingError",
+  'ServerAuthLinkedCloudAccountMissingError',
   {},
 ) {
   override get message(): string {
-    return "Cloud linked user is not installed for this environment.";
+    return 'Cloud linked user is not installed for this environment.';
   }
 }
 
 export class ServerAuthCloudLinkJwtSigningError extends Schema.TaggedError<ServerAuthCloudLinkJwtSigningError>()(
-  "ServerAuthCloudLinkJwtSigningError",
+  'ServerAuthCloudLinkJwtSigningError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to sign cloud link JWT.";
+    return 'Failed to sign cloud link JWT.';
   }
 }
 
 export class ServerAuthCloudMintPublicKeyMissingError extends Schema.TaggedError<ServerAuthCloudMintPublicKeyMissingError>()(
-  "ServerAuthCloudMintPublicKeyMissingError",
+  'ServerAuthCloudMintPublicKeyMissingError',
   {},
 ) {
   override get message(): string {
-    return "Cloud mint public key is not installed for this environment.";
+    return 'Cloud mint public key is not installed for this environment.';
   }
 }
 
 export class ServerAuthCloudRelayIssuerMissingError extends Schema.TaggedError<ServerAuthCloudRelayIssuerMissingError>()(
-  "ServerAuthCloudRelayIssuerMissingError",
+  'ServerAuthCloudRelayIssuerMissingError',
   {},
 ) {
   override get message(): string {
-    return "Cloud relay issuer is not installed for this environment.";
+    return 'Cloud relay issuer is not installed for this environment.';
   }
 }
 
 export class ServerAuthCloudHealthJwtSigningError extends Schema.TaggedError<ServerAuthCloudHealthJwtSigningError>()(
-  "ServerAuthCloudHealthJwtSigningError",
+  'ServerAuthCloudHealthJwtSigningError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to sign cloud health JWT.";
+    return 'Failed to sign cloud health JWT.';
   }
 }
 
 export class ServerAuthCloudMintJwtSigningError extends Schema.TaggedError<ServerAuthCloudMintJwtSigningError>()(
-  "ServerAuthCloudMintJwtSigningError",
+  'ServerAuthCloudMintJwtSigningError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to sign cloud mint JWT.";
+    return 'Failed to sign cloud mint JWT.';
   }
 }
 
 export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuthConnectDevicesError>()(
-  "ServerAuthConnectDevicesError",
+  'ServerAuthConnectDevicesError',
   {
     ...serverAuthInternalErrorContext,
   },
 ) {
   override get message(): string {
-    return "Failed to update T3 Connect devices.";
+    return 'Failed to update T3 Connect devices.';
   }
 }
 
@@ -403,16 +407,16 @@ export type ServerAuthInternalError = typeof ServerAuthInternalError.Type;
 export const isServerAuthInternalError = Schema.is(ServerAuthInternalError);
 
 export class ServerAuthMissingCredentialError extends Schema.TaggedError<ServerAuthMissingCredentialError>()(
-  "ServerAuthMissingCredentialError",
+  'ServerAuthMissingCredentialError',
   {},
 ) {
   override get message(): string {
-    return "Server authentication credential is missing.";
+    return 'Server authentication credential is missing.';
   }
 }
 
 export class ServerAuthInvalidCredentialError extends Schema.TaggedError<ServerAuthInvalidCredentialError>()(
-  "ServerAuthInvalidCredentialError",
+  'ServerAuthInvalidCredentialError',
   {
     diagnostic: Schema.optional(Schema.String),
     dpopFailureReason: Schema.optionalKey(DpopFailureReason),
@@ -420,7 +424,7 @@ export class ServerAuthInvalidCredentialError extends Schema.TaggedError<ServerA
   },
 ) {
   override get message(): string {
-    return "Server authentication credential is invalid.";
+    return 'Server authentication credential is invalid.';
   }
 }
 
@@ -432,29 +436,29 @@ export type ServerAuthCredentialError = typeof ServerAuthCredentialError.Type;
 export const isServerAuthCredentialError = Schema.is(ServerAuthCredentialError);
 export const serverAuthCredentialReason = (
   error: ServerAuthCredentialError,
-): "missing_credential" | "invalid_credential" =>
-  error._tag === "ServerAuthMissingCredentialError" ? "missing_credential" : "invalid_credential";
+): 'missing_credential' | 'invalid_credential' =>
+  error._tag === 'ServerAuthMissingCredentialError' ? 'missing_credential' : 'invalid_credential';
 
 export const serverAuthDpopFailureReason = (
   error: ServerAuthCredentialError,
 ): DpopFailureReasonType | undefined =>
-  error._tag === "ServerAuthInvalidCredentialError" ? error.dpopFailureReason : undefined;
+  error._tag === 'ServerAuthInvalidCredentialError' ? error.dpopFailureReason : undefined;
 
 export class ServerAuthInvalidScopeError extends Schema.TaggedError<ServerAuthInvalidScopeError>()(
-  "ServerAuthInvalidScopeError",
+  'ServerAuthInvalidScopeError',
   {},
 ) {
   override get message(): string {
-    return "The requested authentication scope is invalid.";
+    return 'The requested authentication scope is invalid.';
   }
 }
 
 export class ServerAuthScopeNotGrantedError extends Schema.TaggedError<ServerAuthScopeNotGrantedError>()(
-  "ServerAuthScopeNotGrantedError",
+  'ServerAuthScopeNotGrantedError',
   {},
 ) {
   override get message(): string {
-    return "The requested authentication scope was not granted.";
+    return 'The requested authentication scope was not granted.';
   }
 }
 
@@ -466,38 +470,38 @@ export type ServerAuthInvalidRequestError = typeof ServerAuthInvalidRequestError
 export const isServerAuthInvalidRequestError = Schema.is(ServerAuthInvalidRequestError);
 export const serverAuthInvalidRequestReason = (
   error: ServerAuthInvalidRequestError,
-): "invalid_scope" | "scope_not_granted" =>
-  error._tag === "ServerAuthInvalidScopeError" ? "invalid_scope" : "scope_not_granted";
+): 'invalid_scope' | 'scope_not_granted' =>
+  error._tag === 'ServerAuthInvalidScopeError' ? 'invalid_scope' : 'scope_not_granted';
 
 /** The credential is fine, but the host has not approved this T3 Connect device yet. */
 export class ServerAuthConnectApprovalPendingError extends Schema.TaggedError<ServerAuthConnectApprovalPendingError>()(
-  "ServerAuthConnectApprovalPendingError",
+  'ServerAuthConnectApprovalPendingError',
   {},
 ) {
   override get message(): string {
-    return "This T3 Connect device is waiting for approval.";
+    return 'This T3 Connect device is waiting for approval.';
   }
 }
 
 export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAuthMcpApprovalCodeError>()(
-  "ServerAuthMcpApprovalCodeError",
-  { reason: Schema.Literals(["unknown_or_used", "not_a_pairing_code", "insufficient_scope"]) },
+  'ServerAuthMcpApprovalCodeError',
+  { reason: Schema.Literals(['unknown_or_used', 'not_a_pairing_code', 'insufficient_scope']) },
 ) {
   override get message(): string {
-    return this.reason === "insufficient_scope"
-      ? "That pairing code cannot grant this access. It has not been used, so choose an access level it grants, or create a code with the standard scopes."
-      : this.reason === "not_a_pairing_code"
-        ? "That is not a one-time pairing code."
-        : "That pairing code is unknown, expired, or already used.";
+    return this.reason === 'insufficient_scope'
+      ? 'That pairing code cannot grant this access. It has not been used, so choose an access level it grants, or create a code with the standard scopes.'
+      : this.reason === 'not_a_pairing_code'
+        ? 'That is not a one-time pairing code.'
+        : 'That pairing code is unknown, expired, or already used.';
   }
 }
 
 export class ServerAuthForbiddenOperationError extends Schema.TaggedError<ServerAuthForbiddenOperationError>()(
-  "ServerAuthForbiddenOperationError",
+  'ServerAuthForbiddenOperationError',
   {},
 ) {
   override get message(): string {
-    return "The current authentication session cannot revoke itself.";
+    return 'The current authentication session cannot revoke itself.';
   }
 }
 
@@ -523,7 +527,7 @@ export class EnvironmentAuth extends Context.Service<
     >;
     readonly exchangeBootstrapCredentialForAccessToken: (
       credential: string,
-      requestedScopes: ReadonlyArray<AuthEnvironmentScope> | undefined,
+      requestedScopes: readonly AuthEnvironmentScope[] | undefined,
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
@@ -546,10 +550,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly createPairingLink: (input?: {
       readonly ttl?: Duration.Duration;
       readonly label?: string;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly subject?: string;
       readonly proofKeyThumbprint?: string;
-      readonly purpose?: "startup";
+      readonly purpose?: 'startup';
       readonly mcpApproval?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<
@@ -573,13 +577,13 @@ export class EnvironmentAuth extends Context.Service<
     /** Pairing link ids of waiting devices that show this code; more than one is ambiguous. */
     readonly connectRequestsShowingCode: (
       verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<string>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly string[], ServerAuthInternalError>;
     /** Trusted devices that show this code; more than one is ambiguous. */
     readonly connectDevicesShowingCode: (
       verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<AuthConnectDevice>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly AuthConnectDevice[], ServerAuthInternalError>;
     readonly listConnectDevices: () => Effect.Effect<
-      ReadonlyArray<AuthConnectDevice>,
+      readonly AuthConnectDevice[],
       ServerAuthInternalError
     >;
     /** Stops trusting a device key and ends the sessions it holds. */
@@ -597,17 +601,17 @@ export class EnvironmentAuth extends Context.Service<
       ServerAuthInternalError
     >;
     readonly listPairingLinks: (input?: {
-      readonly excludeSubjects?: ReadonlyArray<string>;
-    }) => Effect.Effect<ReadonlyArray<AuthPairingLink>, ServerAuthInternalError>;
+      readonly excludeSubjects?: readonly string[];
+    }) => Effect.Effect<readonly AuthPairingLink[], ServerAuthInternalError>;
     readonly revokePairingLink: (id: string) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issueSession: (input?: {
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly scopes?: readonly AuthEnvironmentScope[];
       readonly label?: string;
     }) => Effect.Effect<IssuedBearerSession, ServerAuthInternalError>;
     readonly listSessions: () => Effect.Effect<
-      ReadonlyArray<AuthClientSession>,
+      readonly AuthClientSession[],
       ServerAuthInternalError
     >;
     readonly revokeSession: (
@@ -615,7 +619,7 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly listClientSessions: (
       currentSessionId: AuthSessionId,
-    ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
+    ) => Effect.Effect<readonly AuthClientSession[], ServerAuthInternalError>;
     /** Revokes a session; one bound to a device key takes the device's trust and sessions with it. */
     readonly revokeClient: (
       sessionId: AuthSessionId,
@@ -635,7 +639,7 @@ export class EnvironmentAuth extends Context.Service<
       use: AuthWebSocketTicketUse,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
     readonly issueWebSocketTicket: (
-      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint">,
+      session: Pick<AuthenticatedSession, 'sessionId' | 'proofKeyThumbprint'>,
       input?: { readonly use?: AuthWebSocketTicketUse },
     ) => Effect.Effect<AuthWebSocketTicketResult, ServerAuthInternalError>;
     readonly issueStartupPairingUrl: (
@@ -681,7 +685,7 @@ export class EnvironmentAuth extends Context.Service<
       ServerAuthMcpApprovalCodeError | ServerAuthInternalError
     >;
   }
->()("@consola/orchestration/auth/EnvironmentAuth") {}
+>()('@consola/orchestration/auth/EnvironmentAuth') {}
 
 type BootstrapExchangeResult = {
   readonly response: AuthBrowserSessionResult;
@@ -690,8 +694,8 @@ type BootstrapExchangeResult = {
   readonly expireNormalCookie?: boolean;
 };
 
-const AUTHORIZATION_PREFIX = "Bearer ";
-const DPOP_AUTHORIZATION_PREFIX = "DPoP ";
+const AUTHORIZATION_PREFIX = 'Bearer ';
+const DPOP_AUTHORIZATION_PREFIX = 'DPoP ';
 const WebSocketUpgradeQuery = Schema.Struct({
   wsTicket: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   dpop: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
@@ -726,9 +730,9 @@ const rejectMcpClientAudience = <S extends { readonly subject: string }>(session
   session.subject === MCP_CLIENT_SUBJECT
     ? Effect.fail(
         new ServerAuthInvalidCredentialError({
-          diagnostic: "MCP client sessions are only accepted by the MCP endpoint.",
+          diagnostic: 'MCP client sessions are only accepted by the MCP endpoint.',
         }),
-      ).pipe(Effect.tap(() => Effect.logWarning("Rejected an MCP client session outside /mcp.")))
+      ).pipe(Effect.tap(() => Effect.logWarning('Rejected an MCP client session outside /mcp.')))
     : Effect.succeed(session);
 
 const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) =>
@@ -742,8 +746,8 @@ const mapSessionVerificationErrors = <A, R>(
   effect.pipe(Effect.mapError(toSessionVerificationError));
 
 export function parseBearerToken(request: HttpServerRequest.HttpServerRequest): string | null {
-  const header = request.headers["authorization"];
-  if (typeof header !== "string" || !/^Bearer /i.test(header)) {
+  const header = request.headers['authorization'];
+  if (typeof header !== 'string' || !/^Bearer /i.test(header)) {
     return null;
   }
   const token = header.slice(AUTHORIZATION_PREFIX.length).trim();
@@ -751,8 +755,8 @@ export function parseBearerToken(request: HttpServerRequest.HttpServerRequest): 
 }
 
 function parseDpopToken(request: HttpServerRequest.HttpServerRequest): string | null {
-  const header = request.headers["authorization"];
-  if (typeof header !== "string" || !/^DPoP /i.test(header)) {
+  const header = request.headers['authorization'];
+  if (typeof header !== 'string' || !/^DPoP /i.test(header)) {
     return null;
   }
   const token = header.slice(DPOP_AUTHORIZATION_PREFIX.length).trim();
@@ -766,34 +770,34 @@ export function selectRequestCredential(
 ) {
   const cookieToken = request.cookies[cookieName];
   if (cookieToken) {
-    return { token: cookieToken, source: "cookie" } as const;
+    return { token: cookieToken, source: 'cookie' } as const;
   }
 
   const bearerToken = parseBearerToken(request);
   if (bearerToken !== null) {
-    return { token: bearerToken, source: "bearer" } as const;
+    return { token: bearerToken, source: 'bearer' } as const;
   }
 
   const dpopToken = parseDpopToken(request);
   if (dpopToken !== null) {
-    return { token: dpopToken, source: "dpop" } as const;
+    return { token: dpopToken, source: 'dpop' } as const;
   }
 
   const legacyToken = legacyCookieName ? request.cookies[legacyCookieName] : undefined;
   if (legacyToken !== undefined) {
-    return { token: legacyToken, source: "legacy-cookie" } as const;
+    return { token: legacyToken, source: 'legacy-cookie' } as const;
   }
 
   return undefined;
 }
 
-type RequestCredentialSource = NonNullable<ReturnType<typeof selectRequestCredential>>["source"];
+type RequestCredentialSource = NonNullable<ReturnType<typeof selectRequestCredential>>['source'];
 
-export const isBrowserCookieCredential = (source: RequestCredentialSource | "dev-cookie") =>
-  source === "cookie" || source === "legacy-cookie" || source === "dev-cookie";
+export const isBrowserCookieCredential = (source: RequestCredentialSource | 'dev-cookie') =>
+  source === 'cookie' || source === 'legacy-cookie' || source === 'dev-cookie';
 
 function firstHeaderValue(value: string | undefined): string | undefined {
-  const first = value?.split(",")[0]?.trim().toLowerCase();
+  const first = value?.split(',')[0]?.trim().toLowerCase();
   return first && first.length > 0 ? first : undefined;
 }
 
@@ -805,7 +809,7 @@ function isBrowserOriginAllowed(
 ): boolean {
   const origin = request.headers.origin;
   if (origin === undefined) return true;
-  if (request.headers["sec-fetch-site"] === "same-origin") return true;
+  if (request.headers['sec-fetch-site'] === 'same-origin') return true;
   if (trustedOrigins.has(origin)) return true;
   let originHost: string;
   try {
@@ -813,10 +817,10 @@ function isBrowserOriginAllowed(
   } catch {
     return false;
   }
-  if (originHost === "") return false;
+  if (originHost === '') return false;
   return (
     originHost === firstHeaderValue(request.headers.host) ||
-    originHost === firstHeaderValue(request.headers["x-forwarded-host"])
+    originHost === firstHeaderValue(request.headers['x-forwarded-host'])
   );
 }
 
@@ -841,7 +845,7 @@ export const make = Effect.gen(function* () {
     sessions.verify(token).pipe(
       Effect.tapError((cause) =>
         SessionStore.isSessionCredentialInvalidError(cause)
-          ? Effect.logWarning("Rejected authenticated session credential.").pipe(
+          ? Effect.logWarning('Rejected authenticated session credential.').pipe(
               Effect.annotateLogs({
                 reason: cause.message,
               }),
@@ -871,7 +875,7 @@ export const make = Effect.gen(function* () {
     return (
       selectedCredential ??
       (!hasAuthorization && devCookieToken !== undefined
-        ? { token: devCookieToken, source: "dev-cookie" as const }
+        ? { token: devCookieToken, source: 'dev-cookie' as const }
         : undefined)
     );
   };
@@ -907,8 +911,8 @@ export const make = Effect.gen(function* () {
           if (!dpopToken || dpopToken !== credential.token) {
             return Effect.fail(
               new ServerAuthInvalidCredentialError({
-                diagnostic: "DPoP-bound access token requires DPoP authorization.",
-                dpopFailureReason: "invalid_proof",
+                diagnostic: 'DPoP-bound access token requires DPoP authorization.',
+                dpopFailureReason: 'invalid_proof',
               }),
             );
           }
@@ -925,8 +929,8 @@ export const make = Effect.gen(function* () {
         if (dpopToken) {
           return Effect.fail(
             new ServerAuthInvalidCredentialError({
-              diagnostic: "DPoP authorization requires a proof-bound access token.",
-              dpopFailureReason: "invalid_proof",
+              diagnostic: 'DPoP authorization requires a proof-bound access token.',
+              dpopFailureReason: 'invalid_proof',
             }),
           );
         }
@@ -935,7 +939,7 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
+  const getSessionState: EnvironmentAuth['Service']['getSessionState'] = (request) =>
     authenticateRequest(request).pipe(
       Effect.map(
         (session) =>
@@ -954,7 +958,7 @@ export const make = Effect.gen(function* () {
           auth: descriptor,
         } satisfies AuthSessionState),
       ),
-      Effect.withSpan("EnvironmentAuth.getSessionState"),
+      Effect.withSpan('EnvironmentAuth.getSessionState'),
     );
 
   // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
@@ -967,20 +971,21 @@ export const make = Effect.gen(function* () {
   const otherSessionRevocations = yield* Ref.make(0);
   const issueUnlessOthersRevokedSince = <A, E>(since: number, issue: Effect.Effect<A, E>) =>
     Ref.get(otherSessionRevocations).pipe(
-      Effect.flatMap((count): Effect.Effect<A, E | ServerAuthInvalidCredentialError> =>
-        count === since
-          ? issue
-          : Effect.fail(
-              new ServerAuthInvalidCredentialError({
-                diagnostic: "All other sessions were revoked before this one was issued.",
-              }),
-            ),
+      Effect.flatMap(
+        (count): Effect.Effect<A, E | ServerAuthInvalidCredentialError> =>
+          count === since
+            ? issue
+            : Effect.fail(
+                new ServerAuthInvalidCredentialError({
+                  diagnostic: 'All other sessions were revoked before this one was issued.',
+                }),
+              ),
       ),
       connectTrustLock.withPermits(1),
     );
 
-  const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
-    "EnvironmentAuth.createBrowserSession",
+  const createBrowserSession: EnvironmentAuth['Service']['createBrowserSession'] = Effect.fn(
+    'EnvironmentAuth.createBrowserSession',
   )(function* (credential, requestMetadata, previousSessionToken) {
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
@@ -1003,7 +1008,7 @@ export const make = Effect.gen(function* () {
             ),
           ),
         ),
-        Effect.withSpan("EnvironmentAuth.createBrowserSession"),
+        Effect.withSpan('EnvironmentAuth.createBrowserSession'),
       );
     }
     const revocationsAtStart = yield* Ref.get(otherSessionRevocations);
@@ -1021,10 +1026,10 @@ export const make = Effect.gen(function* () {
       revocationsAtStart,
       sessions
         .issue({
-          method: "browser-session-cookie",
+          method: 'browser-session-cookie',
           subject: grant.subject,
           scopes: grant.scopes,
-          ...(previousSession?.method === "browser-session-cookie"
+          ...(previousSession?.method === 'browser-session-cookie'
             ? { replaceSessionId: previousSession.sessionId }
             : {}),
           client: {
@@ -1047,16 +1052,16 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    'scopes' | 'subject' | 'label'
   > & {
-    readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
+    readonly method: PairingGrantStore.BootstrapGrant['method'] | 'reusable-dev-token';
   };
   const resolveBootstrapGrant = (
     credential: string,
     input?: {
       readonly proofKeyThumbprint?: string;
-      readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
-      readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly requestedScopes?: readonly AuthEnvironmentScope[];
+      readonly requiredScopes?: readonly AuthEnvironmentScope[];
       readonly allowedSubject?: string;
       /** Shown to approvers when the credential waits on T3 Connect device approval. */
       readonly requestMetadata?: AuthClientMetadata;
@@ -1077,10 +1082,10 @@ export const make = Effect.gen(function* () {
             ),
         }),
         Effect.mapError((cause) =>
-          cause._tag === "BootstrapCredentialScopeNotGrantedError"
+          cause._tag === 'BootstrapCredentialScopeNotGrantedError'
             ? new ServerAuthScopeNotGrantedError({})
-            : cause._tag === "ServerAuthConnectApprovalPendingError" ||
-                cause._tag === "ServerAuthConnectDevicesError"
+            : cause._tag === 'ServerAuthConnectApprovalPendingError' ||
+                cause._tag === 'ServerAuthConnectDevicesError'
               ? cause
               : toBootstrapExchangeError(cause),
         ),
@@ -1097,9 +1102,9 @@ export const make = Effect.gen(function* () {
       Effect.map(
         (session) =>
           ({
-            method: "reusable-dev-token",
+            method: 'reusable-dev-token',
             scopes: session.scopes,
-            subject: "reusable-dev-token-child",
+            subject: 'reusable-dev-token-child',
           }) satisfies ResolvedBootstrapGrant,
       ),
     );
@@ -1112,7 +1117,7 @@ export const make = Effect.gen(function* () {
           ({
             access_token: session.token,
             issued_token_type: AuthAccessTokenType,
-            token_type: session.proofKeyThumbprint ? "DPoP" : "Bearer",
+            token_type: session.proofKeyThumbprint ? 'DPoP' : 'Bearer',
             expires_in: Math.max(
               0,
               Math.floor((session.expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000),
@@ -1122,8 +1127,8 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const renewAccessToken: EnvironmentAuth["Service"]["renewAccessToken"] = Effect.fn(
-    "EnvironmentAuth.renewAccessToken",
+  const renewAccessToken: EnvironmentAuth['Service']['renewAccessToken'] = Effect.fn(
+    'EnvironmentAuth.renewAccessToken',
   )(function* (accessToken, proofKeyThumbprint, consumeProof) {
     const session = yield* sessions
       .renew(accessToken, {
@@ -1142,7 +1147,7 @@ export const make = Effect.gen(function* () {
     return yield* toAccessTokenResult(session);
   });
 
-  const exchangeBootstrapCredentialForAccessToken: EnvironmentAuth["Service"]["exchangeBootstrapCredentialForAccessToken"] =
+  const exchangeBootstrapCredentialForAccessToken: EnvironmentAuth['Service']['exchangeBootstrapCredentialForAccessToken'] =
     (credential, requestedScopes, requestMetadata, input) => {
       const exchangeSince = (revocationsAtStart: number) =>
         resolveBootstrapGrant(credential, {
@@ -1172,11 +1177,11 @@ export const make = Effect.gen(function* () {
               // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
-                grant.method === "one-time-token" &&
+                grant.method === 'one-time-token' &&
                 grant.subject === PAIRING_LINK_SUBJECT;
               const issue = sessions
                 .issue({
-                  method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
+                  method: input?.proofKeyThumbprint ? 'dpop-access-token' : 'bearer-access-token',
                   subject: grant.subject,
                   scopes: grantedScopes,
                   ...(input?.proofKeyThumbprint
@@ -1186,7 +1191,7 @@ export const make = Effect.gen(function* () {
                       }
                     : {}),
                   ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
-                  replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
+                  replaceActiveForSubjectAndMethod: grant.method === 'desktop-bootstrap',
                   client: {
                     ...requestMetadata,
                     ...(grant.label ? { label: grant.label } : {}),
@@ -1209,7 +1214,7 @@ export const make = Effect.gen(function* () {
         );
       return Ref.get(otherSessionRevocations).pipe(
         Effect.flatMap(exchangeSince),
-        Effect.withSpan("EnvironmentAuth.exchangeBootstrapCredentialForAccessToken"),
+        Effect.withSpan('EnvironmentAuth.exchangeBootstrapCredentialForAccessToken'),
       );
     };
 
@@ -1220,12 +1225,12 @@ export const make = Effect.gen(function* () {
     expiresAt: issued.expiresAt,
   });
 
-  const issuePairingLink = Effect.fn("EnvironmentAuth.issuePairingLink")(
-    function* (input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0]) {
+  const issuePairingLink = Effect.fn('EnvironmentAuth.issuePairingLink')(
+    function* (input: Parameters<EnvironmentAuth['Service']['createPairingLink']>[0]) {
       const createdAt = yield* DateTime.now;
       const issued = yield* bootstrapCredentials.issueOneTimeToken({
         scopes: input?.scopes ?? AuthStandardClientScopes,
-        subject: input?.subject ?? "one-time-token",
+        subject: input?.subject ?? 'one-time-token',
         ...(input?.ttl ? { ttl: input.ttl } : {}),
         ...(input?.label ? { label: input.label } : {}),
         ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
@@ -1237,7 +1242,7 @@ export const make = Effect.gen(function* () {
         id: issued.id,
         credential: issued.credential,
         scopes: input?.scopes ?? AuthStandardClientScopes,
-        subject: input?.subject ?? "one-time-token",
+        subject: input?.subject ?? 'one-time-token',
         ...(issued.label ? { label: issued.label } : {}),
         createdAt: DateTime.toUtc(createdAt),
         expiresAt: DateTime.toUtc(issued.expiresAt),
@@ -1246,20 +1251,20 @@ export const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })),
   );
 
-  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
-    "EnvironmentAuth.createPairingLink",
+  const createPairingLink: EnvironmentAuth['Service']['createPairingLink'] = Effect.fn(
+    'EnvironmentAuth.createPairingLink',
   )(function* (input) {
     // The startup link is for a browser on this machine; every other link lets a device pair.
-    if (input?.purpose !== "startup" && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
+    if (input?.purpose !== 'startup' && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
       return yield* ManagedLimits.refuseRemoteClients(
         managedPolicy,
-        "so this server cannot create pairing links",
+        'so this server cannot create pairing links',
       );
     }
     return yield* issuePairingLink(input);
   });
 
-  const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
+  const listPairingLinks: EnvironmentAuth['Service']['listPairingLinks'] = (input) =>
     bootstrapCredentials.listActive().pipe(
       Effect.map((pairingLinks) => {
         const excludedSubjects = input?.excludeSubjects ?? [
@@ -1277,13 +1282,13 @@ export const make = Effect.gen(function* () {
           );
       }),
       Effect.mapError((cause) => new ServerAuthPairingLinksListError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listPairingLinks"),
+      Effect.withSpan('EnvironmentAuth.listPairingLinks'),
     );
 
-  const revokePairingLink: EnvironmentAuth["Service"]["revokePairingLink"] = (id) =>
+  const revokePairingLink: EnvironmentAuth['Service']['revokePairingLink'] = (id) =>
     bootstrapCredentials.revoke(id).pipe(
       Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
-      Effect.withSpan("EnvironmentAuth.revokePairingLink"),
+      Effect.withSpan('EnvironmentAuth.revokePairingLink'),
     );
 
   const recordConnectRequest = (pairingLinkId: string, client: AuthClientMetadata | undefined) =>
@@ -1293,8 +1298,8 @@ export const make = Effect.gen(function* () {
           .recordConnectRequestClient(pairingLinkId, client)
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
 
-  const issueConnectCredential: EnvironmentAuth["Service"]["issueConnectCredential"] = Effect.fn(
-    "EnvironmentAuth.issueConnectCredential",
+  const issueConnectCredential: EnvironmentAuth['Service']['issueConnectCredential'] = Effect.fn(
+    'EnvironmentAuth.issueConnectCredential',
   )(function* ({ proofKeyThumbprint, requireApproval }) {
     return yield* issueConnectCredentialLocked({ proofKeyThumbprint, requireApproval }).pipe(
       connectTrustLock.withPermits(1),
@@ -1304,7 +1309,7 @@ export const make = Effect.gen(function* () {
   const issueConnectCredentialLocked = Effect.fnUntraced(function* ({
     proofKeyThumbprint,
     requireApproval,
-  }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
+  }: Parameters<EnvironmentAuth['Service']['issueConnectCredential']>[0]) {
     const mustWait =
       requireApproval &&
       !(yield* bootstrapCredentials
@@ -1323,23 +1328,23 @@ export const make = Effect.gen(function* () {
       subject: CLOUD_CONNECT_SUBJECT,
       // Long enough for someone to notice the request and approve it.
       ttl: mustWait ? Duration.minutes(10) : Duration.minutes(2),
-      label: "T3 Connect",
+      label: 'T3 Connect',
       proofKeyThumbprint,
       ...(mustWait ? { requiresConnectApproval: true } : {}),
     });
     return { credential: issued.credential, expiresAt: issued.expiresAt };
   });
 
-  const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
+  const approveConnectDevice: EnvironmentAuth['Service']['approveConnectDevice'] = (
     pairingLinkId,
   ) =>
     bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
+      Effect.withSpan('EnvironmentAuth.approveConnectDevice'),
     );
 
-  const connectRequestsShowingCode: EnvironmentAuth["Service"]["connectRequestsShowingCode"] =
-    Effect.fn("EnvironmentAuth.connectRequestsShowingCode")(function* (verificationCode) {
+  const connectRequestsShowingCode: EnvironmentAuth['Service']['connectRequestsShowingCode'] =
+    Effect.fn('EnvironmentAuth.connectRequestsShowingCode')(function* (verificationCode) {
       const wanted = normalizeVerificationCode(verificationCode);
       const links = yield* bootstrapCredentials
         .listActive()
@@ -1352,14 +1357,14 @@ export const make = Effect.gen(function* () {
       );
     });
 
-  const listConnectDevices: EnvironmentAuth["Service"]["listConnectDevices"] = () =>
+  const listConnectDevices: EnvironmentAuth['Service']['listConnectDevices'] = () =>
     bootstrapCredentials.listConnectDevices().pipe(
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listConnectDevices"),
+      Effect.withSpan('EnvironmentAuth.listConnectDevices'),
     );
 
-  const revokeConnectDevice: EnvironmentAuth["Service"]["revokeConnectDevice"] = Effect.fn(
-    "EnvironmentAuth.revokeConnectDevice",
+  const revokeConnectDevice: EnvironmentAuth['Service']['revokeConnectDevice'] = Effect.fn(
+    'EnvironmentAuth.revokeConnectDevice',
   )(function* (proofKeyThumbprint) {
     return yield* Effect.gen(function* () {
       const removed = yield* bootstrapCredentials
@@ -1372,23 +1377,23 @@ export const make = Effect.gen(function* () {
     }).pipe(connectTrustLock.withPermits(1));
   });
 
-  const connectDevicesShowingCode: EnvironmentAuth["Service"]["connectDevicesShowingCode"] =
-    Effect.fn("EnvironmentAuth.connectDevicesShowingCode")(function* (verificationCode) {
+  const connectDevicesShowingCode: EnvironmentAuth['Service']['connectDevicesShowingCode'] =
+    Effect.fn('EnvironmentAuth.connectDevicesShowingCode')(function* (verificationCode) {
       const wanted = normalizeVerificationCode(verificationCode);
       return (yield* listConnectDevices()).filter(
         (device) => normalizeVerificationCode(device.verificationCode) === wanted,
       );
     });
 
-  const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
+  const issueSession: EnvironmentAuth['Service']['issueSession'] = (input) =>
     sessions
       .issue({
         subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
-        method: "bearer-access-token",
+        method: 'bearer-access-token',
         scopes: input?.scopes ?? AuthStandardClientScopes,
         client: {
           ...(input?.label ? { label: input.label } : {}),
-          deviceType: "bot",
+          deviceType: 'bot',
         },
         ...(input?.ttl ? { ttl: input.ttl } : {}),
       })
@@ -1398,7 +1403,7 @@ export const make = Effect.gen(function* () {
             ({
               sessionId: issued.sessionId,
               token: issued.token,
-              method: "bearer-access-token",
+              method: 'bearer-access-token',
               scopes: issued.scopes,
               subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
               client: issued.client,
@@ -1406,58 +1411,58 @@ export const make = Effect.gen(function* () {
             }) satisfies IssuedBearerSession,
         ),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-        Effect.withSpan("EnvironmentAuth.issueSession"),
+        Effect.withSpan('EnvironmentAuth.issueSession'),
       );
 
-  const listSessions: EnvironmentAuth["Service"]["listSessions"] = () =>
+  const listSessions: EnvironmentAuth['Service']['listSessions'] = () =>
     sessions.listActive().pipe(
       Effect.map((activeSessions) => activeSessions.toSorted(bySessionPriority)),
       Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listSessions"),
+      Effect.withSpan('EnvironmentAuth.listSessions'),
     );
 
-  const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = (sessionId) =>
+  const revokeSession: EnvironmentAuth['Service']['revokeSession'] = (sessionId) =>
     sessions.revoke(sessionId).pipe(
       Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
-      Effect.withSpan("EnvironmentAuth.revokeSession"),
+      Effect.withSpan('EnvironmentAuth.revokeSession'),
     );
 
   const revokeOtherSessionsExcept = (sessionId: AuthSessionId) =>
     sessions.revokeAllExcept(sessionId).pipe(
       Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })),
-      Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
+      Effect.withSpan('EnvironmentAuth.revokeOtherSessionsExcept'),
     );
 
-  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) =>
+  const issuePairingCredential: EnvironmentAuth['Service']['issuePairingCredential'] = (input) =>
     createPairingLink({
       scopes: input?.access
         ? mcpClientScopes(input.access)
         : (input?.scopes ?? AuthStandardClientScopes),
       subject:
-        input?.purpose === "peer-link" && input.access
+        input?.purpose === 'peer-link' && input.access
           ? `${PEER_LINK_PAIRING_SUBJECT_PREFIX}${input.access}`
-          : "one-time-token",
+          : 'one-time-token',
       ...(input?.label ? { label: input.label } : {}),
-      ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
+      ...(input?.access && input.purpose !== 'peer-link' ? { mcpApproval: input.access } : {}),
     }).pipe(
       Effect.map((issued) => ({
         ...toPairingCredential(issued),
         ...(input?.access ? { access: input.access } : {}),
-        ...(input?.access && input.purpose === "peer-link" ? { purpose: input.purpose } : {}),
+        ...(input?.access && input.purpose === 'peer-link' ? { purpose: input.purpose } : {}),
       })),
-      Effect.withSpan("EnvironmentAuth.issuePairingCredential"),
+      Effect.withSpan('EnvironmentAuth.issuePairingCredential'),
     );
 
-  const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
+  const issueStartupPairingCredential: EnvironmentAuth['Service']['issueStartupPairingCredential'] =
     () => {
       // Unguarded: startup already refused auth policies the managed policy leaves out.
       const fallback = issuePairingLink({
         scopes: AuthAdministrativeClientScopes,
         subject: INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
-        purpose: "startup",
+        purpose: 'startup',
       }).pipe(Effect.map(toPairingCredential));
       if (!devAuth) {
-        return fallback.pipe(Effect.withSpan("EnvironmentAuth.issueStartupPairingCredential"));
+        return fallback.pipe(Effect.withSpan('EnvironmentAuth.issueStartupPairingCredential'));
       }
       return sessions.verify(devAuth.credential).pipe(
         Effect.map(
@@ -1465,7 +1470,7 @@ export const make = Effect.gen(function* () {
             ({
               id: session.sessionId,
               credential: devAuth.credential,
-              label: "Reusable dev token",
+              label: 'Reusable dev token',
               expiresAt: DateTime.toUtc(session.expiresAt ?? REUSABLE_DEV_SESSION_EXPIRES_AT),
             }) satisfies AuthPairingCredentialResult,
         ),
@@ -1474,20 +1479,22 @@ export const make = Effect.gen(function* () {
             ? fallback
             : Effect.fail(new ServerAuthPairingLinkCreationError({ cause })),
         ),
-        Effect.withSpan("EnvironmentAuth.issueStartupPairingCredential"),
+        Effect.withSpan('EnvironmentAuth.issueStartupPairingCredential'),
       );
     };
 
-  const listClientSessions: EnvironmentAuth["Service"]["listClientSessions"] = (currentSessionId) =>
+  const listClientSessions: EnvironmentAuth['Service']['listClientSessions'] = (currentSessionId) =>
     listSessions().pipe(
       Effect.map((clientSessions) =>
-        clientSessions.map((clientSession): AuthClientSession => ({
-          ...clientSession,
-          ...authScopeResponse(clientSession.scopes),
-          current: clientSession.sessionId === currentSessionId,
-        })),
+        clientSessions.map(
+          (clientSession): AuthClientSession => ({
+            ...clientSession,
+            ...authScopeResponse(clientSession.scopes),
+            current: clientSession.sessionId === currentSessionId,
+          }),
+        ),
       ),
-      Effect.withSpan("EnvironmentAuth.listClientSessions"),
+      Effect.withSpan('EnvironmentAuth.listClientSessions'),
     );
 
   const proofKeyOf = (sessionId: AuthSessionId) =>
@@ -1495,8 +1502,8 @@ export const make = Effect.gen(function* () {
       .proofKeyThumbprintOf(sessionId)
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
 
-  const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = Effect.fn(
-    "EnvironmentAuth.revokeClient",
+  const revokeClient: EnvironmentAuth['Service']['revokeClient'] = Effect.fn(
+    'EnvironmentAuth.revokeClient',
   )(function* (sessionId) {
     // A T3 Connect device would otherwise mint itself a new session right away.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
@@ -1505,8 +1512,8 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const revokeClientSession: EnvironmentAuth["Service"]["revokeClientSession"] = Effect.fn(
-    "EnvironmentAuth.revokeClientSession",
+  const revokeClientSession: EnvironmentAuth['Service']['revokeClientSession'] = Effect.fn(
+    'EnvironmentAuth.revokeClientSession',
   )(function* (currentSessionId, targetSessionId) {
     if (currentSessionId === targetSessionId) {
       return yield* new ServerAuthForbiddenOperationError({});
@@ -1522,8 +1529,8 @@ export const make = Effect.gen(function* () {
     return yield* revokeClient(targetSessionId);
   });
 
-  const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] =
-    Effect.fn("EnvironmentAuth.revokeOtherClientSessions")(function* (currentSessionId) {
+  const revokeOtherClientSessions: EnvironmentAuth['Service']['revokeOtherClientSessions'] =
+    Effect.fn('EnvironmentAuth.revokeOtherClientSessions')(function* (currentSessionId) {
       const currentProofKey = yield* sessions
         .proofKeyThumbprintOf(currentSessionId)
         .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
@@ -1540,29 +1547,29 @@ export const make = Effect.gen(function* () {
       );
     });
 
-  const issueStartupPairingUrl: EnvironmentAuth["Service"]["issueStartupPairingUrl"] = (baseUrl) =>
+  const issueStartupPairingUrl: EnvironmentAuth['Service']['issueStartupPairingUrl'] = (baseUrl) =>
     issueStartupPairingCredential().pipe(
       Effect.map((issued) => {
         const url = new URL(baseUrl);
-        url.pathname = "/pair";
-        url.searchParams.delete("token");
-        url.hash = new URLSearchParams([["token", issued.credential]]).toString();
+        url.pathname = '/pair';
+        url.searchParams.delete('token');
+        url.hash = new URLSearchParams([['token', issued.credential]]).toString();
         return url.toString();
       }),
-      Effect.withSpan("EnvironmentAuth.issueStartupPairingUrl"),
+      Effect.withSpan('EnvironmentAuth.issueStartupPairingUrl'),
     );
 
   // Only the RPC socket's ticket is bound to the client's proof key. The media
   // routes reuse one ticket across <img>, EventSource and several sockets, and
   // each of those would need its own single-use proof.
-  const issueWebSocketTicket: EnvironmentAuth["Service"]["issueWebSocketTicket"] = (
+  const issueWebSocketTicket: EnvironmentAuth['Service']['issueWebSocketTicket'] = (
     session,
     input,
   ) =>
     sessions
       .issueWebSocketToken(session.sessionId, {
         ...(input?.use ? { audience: input.use } : {}),
-        ...(input?.use === "rpc" && session.proofKeyThumbprint
+        ...(input?.use === 'rpc' && session.proofKeyThumbprint
           ? { proofKeyThumbprint: session.proofKeyThumbprint }
           : {}),
       })
@@ -1575,16 +1582,16 @@ export const make = Effect.gen(function* () {
               expiresAt: DateTime.toUtc(issued.expiresAt),
             }) satisfies AuthWebSocketTicketResult,
         ),
-        Effect.withSpan("EnvironmentAuth.issueWebSocketTicket"),
+        Effect.withSpan('EnvironmentAuth.issueWebSocketTicket'),
       );
 
-  const authenticateHttpRequest: EnvironmentAuth["Service"]["authenticateHttpRequest"] = (
+  const authenticateHttpRequest: EnvironmentAuth['Service']['authenticateHttpRequest'] = (
     request,
   ) =>
-    authenticateRequest(request).pipe(Effect.withSpan("EnvironmentAuth.authenticateHttpRequest"));
+    authenticateRequest(request).pipe(Effect.withSpan('EnvironmentAuth.authenticateHttpRequest'));
 
-  const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
-    Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
+  const authenticateWebSocketUpgrade: EnvironmentAuth['Service']['authenticateWebSocketUpgrade'] =
+    Effect.fn('EnvironmentAuth.authenticateWebSocketUpgrade')(function* (request, use) {
       const url = requestUrl(request);
       if (Option.isSome(url)) {
         const query = yield* decodeWebSocketUpgradeQuery(
@@ -1607,8 +1614,8 @@ export const make = Effect.gen(function* () {
             const proof = request.headers.dpop ?? (query.dpop && Redacted.value(query.dpop));
             if (!proof) {
               return yield* new ServerAuthInvalidCredentialError({
-                diagnostic: "DPoP-bound WebSocket ticket requires a DPoP proof.",
-                dpopFailureReason: "invalid_proof",
+                diagnostic: 'DPoP-bound WebSocket ticket requires a DPoP proof.',
+                dpopFailureReason: 'invalid_proof',
               });
             }
             yield* verifyRequestDpopProof({
@@ -1655,30 +1662,30 @@ export const make = Effect.gen(function* () {
     // A revoke can land between the verification and the update.
     if (Option.isNone(current)) {
       return yield* new ServerAuthInvalidCredentialError({
-        diagnostic: "The peer link session ended before it could be renewed.",
+        diagnostic: 'The peer link session ended before it could be renewed.',
       });
     }
     return current.value;
   });
 
-  const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
+  const authenticateMcpClient: EnvironmentAuth['Service']['authenticateMcpClient'] = (request) => {
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
     return sessions.verify(token).pipe(
       mapSessionVerificationErrors,
       Effect.flatMap(
         Effect.fnUntraced(function* (session) {
-          if (session.subject !== MCP_CLIENT_SUBJECT || session.method !== "bearer-access-token") {
+          if (session.subject !== MCP_CLIENT_SUBJECT || session.method !== 'bearer-access-token') {
             return yield* new ServerAuthInvalidCredentialError({
-              diagnostic: "Only MCP client sessions are accepted here.",
+              diagnostic: 'Only MCP client sessions are accepted here.',
             });
           }
           const client = {
             sessionId: session.sessionId,
-            label: session.client.label ?? "MCP client",
+            label: session.client.label ?? 'MCP client',
             access: session.scopes.includes(AuthOrchestrationOperateScope)
-              ? (session.runtimeModeCeiling ?? "approval-required")
-              : "read-only",
+              ? (session.runtimeModeCeiling ?? 'approval-required')
+              : 'read-only',
             peerLink: session.peerLink === true,
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
@@ -1688,12 +1695,12 @@ export const make = Effect.gen(function* () {
           } satisfies McpClientSession;
         }),
       ),
-      Effect.withSpan("EnvironmentAuth.authenticateMcpClient"),
+      Effect.withSpan('EnvironmentAuth.authenticateMcpClient'),
     );
   };
 
-  const revokeMcpClientToken: EnvironmentAuth["Service"]["revokeMcpClientToken"] = Effect.fn(
-    "EnvironmentAuth.revokeMcpClientToken",
+  const revokeMcpClientToken: EnvironmentAuth['Service']['revokeMcpClientToken'] = Effect.fn(
+    'EnvironmentAuth.revokeMcpClientToken',
   )(function* (token) {
     const session = yield* sessions.verify(token).pipe(
       Effect.asSome,
@@ -1703,23 +1710,23 @@ export const make = Effect.gen(function* () {
     if (
       Option.isNone(session) ||
       session.value.subject !== MCP_CLIENT_SUBJECT ||
-      session.value.method !== "bearer-access-token"
+      session.value.method !== 'bearer-access-token'
     ) {
       return false;
     }
     return yield* revokeSession(session.value.sessionId);
   });
 
-  const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
+  const issueMcpClientSession: EnvironmentAuth['Service']['issueMcpClientSession'] = (input) => {
     const issue = sessions
       .issue({
         subject: MCP_CLIENT_SUBJECT,
-        method: "bearer-access-token",
+        method: 'bearer-access-token',
         scopes: mcpClientScopes(input.access),
         ttl: MCP_CLIENT_SESSION_TTL,
-        ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+        ...(input.access === 'read-only' ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
-        client: { ...input.client, label: input.label, deviceType: "bot" },
+        client: { ...input.client, label: input.label, deviceType: 'bot' },
       })
       .pipe(
         Effect.map((issued) => ({
@@ -1733,10 +1740,10 @@ export const make = Effect.gen(function* () {
       input.approvedAtRevocationCount === undefined
         ? issue
         : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
-    ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
+    ).pipe(Effect.withSpan('EnvironmentAuth.issueMcpClientSession'));
   };
 
-  const consumeMcpApprovalCode: EnvironmentAuth["Service"]["consumeMcpApprovalCode"] = (
+  const consumeMcpApprovalCode: EnvironmentAuth['Service']['consumeMcpApprovalCode'] = (
     code,
     access,
     peerLink = false,
@@ -1747,18 +1754,18 @@ export const make = Effect.gen(function* () {
     }).pipe(
       Effect.catchTags({
         ServerAuthInvalidCredentialError: () =>
-          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
+          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: 'unknown_or_used' })),
         ServerAuthConnectApprovalPendingError: () =>
-          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
+          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: 'unknown_or_used' })),
         ServerAuthScopeNotGrantedError: () =>
-          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "insufficient_scope" })),
+          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: 'insufficient_scope' })),
       }),
       Effect.flatMap((grant) =>
-        grant.method !== "one-time-token" && grant.method !== "reusable-dev-token"
-          ? Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "not_a_pairing_code" }))
+        grant.method !== 'one-time-token' && grant.method !== 'reusable-dev-token'
+          ? Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: 'not_a_pairing_code' }))
           : Effect.succeed(mcpApprovalLevel(grant.subject) ?? access),
       ),
-      Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
+      Effect.withSpan('EnvironmentAuth.consumeMcpApprovalCode'),
     );
 
   yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
@@ -1767,7 +1774,7 @@ export const make = Effect.gen(function* () {
   });
 
   return EnvironmentAuth.of({
-    getDescriptor: Effect.fn("EnvironmentAuth.getDescriptor")(function () {
+    getDescriptor: Effect.fn('EnvironmentAuth.getDescriptor')(() => {
       return Effect.succeed(descriptor);
     }),
     getSessionState,
@@ -1806,7 +1813,7 @@ export const make = Effect.gen(function* () {
 
 const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 
-const normalizeVerificationCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
+const normalizeVerificationCode = (code: string) => code.toUpperCase().replaceAll(/[^0-9A-Z]/g, '');
 
 /** The level an approval code's subject names, or undefined for any other code. */
 const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
@@ -1817,19 +1824,19 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 };
 
 /** Subjects of sessions and links a pairing link created, keyed by how the client paired. */
-const LINK_PAIRED_SUBJECTS = { link: "one-time-token", connect: CLOUD_CONNECT_SUBJECT } as const;
+const LINK_PAIRED_SUBJECTS = { link: 'one-time-token', connect: CLOUD_CONNECT_SUBJECT } as const;
 
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
  * out to a machine that already had phones paired takes effect on the next start.
  */
 const revokePairedClientsThePolicyDisallows = Effect.fn(
-  "EnvironmentAuth.revokePairedClientsThePolicyDisallows",
+  'EnvironmentAuth.revokePairedClientsThePolicyDisallows',
 )(function* (
-  policy: ManagedPolicy.ManagedPolicy["Service"],
+  policy: ManagedPolicy.ManagedPolicy['Service'],
   stores: {
-    readonly sessions: SessionStore.SessionStore["Service"];
-    readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
+    readonly sessions: SessionStore.SessionStore['Service'];
+    readonly pairingLinks: PairingGrantStore.PairingGrantStore['Service'];
   },
 ) {
   const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
@@ -1857,7 +1864,7 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
   });
   yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
   if (sessions.length > 0 || links.length > 0) {
-    yield* Effect.logInfo("Revoked clients the managed policy does not allow.", {
+    yield* Effect.logInfo('Revoked clients the managed policy does not allow.', {
       sessions: sessions.length,
       pairingLinks: links.length,
     });

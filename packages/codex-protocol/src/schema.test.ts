@@ -1,7 +1,7 @@
-import { assert, it } from "@effect/vitest";
-import * as Schema from "effect/Schema";
+import { assert, it } from '@effect/vitest';
+import * as Schema from 'effect/Schema';
 
-import * as CodexSchema from "./schema.ts";
+import * as CodexSchema from './schema.ts';
 
 const isGetAccountResponse = Schema.is(CodexSchema.V2GetAccountResponse);
 const isThreadReadResponse = Schema.is(CodexSchema.V2ThreadReadResponse);
@@ -12,16 +12,16 @@ const isHookStartedNotification = Schema.is(CodexSchema.V2HookStartedNotificatio
 const isHookCompletedNotification = Schema.is(CodexSchema.V2HookCompletedNotification);
 const decodeThreadResumeResponse = Schema.decodeUnknownSync(CodexSchema.V2ThreadResumeResponse);
 
-it("keeps async questions in live notifications and thread history", () => {
+it('keeps async questions in live notifications and thread history', () => {
   const item = {
-    type: "agentMessage",
-    id: "question-1",
-    text: "Which package?\n- pnpm\n- npm\n\nWhat should it be named?",
-    phase: "final_answer",
-    delivery: "async",
+    type: 'agentMessage',
+    id: 'question-1',
+    text: 'Which package?\n- pnpm\n- npm\n\nWhat should it be named?',
+    phase: 'final_answer',
+    delivery: 'async',
     questions: [
-      { title: "Which package manager?", options: ["pnpm", "npm"] },
-      { title: "What should it be named?" },
+      { title: 'Which package manager?', options: ['pnpm', 'npm'] },
+      { title: 'What should it be named?' },
     ],
   } as const;
   for (const schema of [
@@ -35,13 +35,13 @@ it("keeps async questions in live notifications and thread history", () => {
   }
 });
 
-it("accepts generated images identified by fileId without inline result", () => {
+it('accepts generated images identified by fileId without inline result', () => {
   const item = {
-    type: "imageGeneration",
-    id: "image-1",
-    status: "completed",
-    fileId: "file-1",
-    savedPath: "/tmp/generated.png",
+    type: 'imageGeneration',
+    id: 'image-1',
+    status: 'completed',
+    fileId: 'file-1',
+    savedPath: '/tmp/generated.png',
     revisedPrompt: null,
   } as const;
   for (const schema of [
@@ -57,12 +57,12 @@ it("accepts generated images identified by fileId without inline result", () => 
   }
 });
 
-it("keeps partial answers in notifications and persisted thread histories", () => {
+it('keeps partial answers in notifications and persisted thread histories', () => {
   const item = {
-    type: "agentMessage",
-    id: "partial-1",
-    text: "A stable answer before more tool work.",
-    phase: "partial_answer",
+    type: 'agentMessage',
+    id: 'partial-1',
+    text: 'A stable answer before more tool work.',
+    phase: 'partial_answer',
   } as const;
   for (const schema of [
     CodexSchema.ServerNotification__ThreadItem,
@@ -76,26 +76,26 @@ it("keeps partial answers in notifications and persisted thread histories", () =
     assert.deepEqual(Schema.decodeSync(schema)(item), item);
   }
   const response = {
-    approvalPolicy: "never",
-    approvalsReviewer: "user",
-    cwd: "/tmp/project",
-    model: "gpt-5.6-sol",
-    modelProvider: "openai",
-    sandbox: { type: "dangerFullAccess" },
+    approvalPolicy: 'never',
+    approvalsReviewer: 'user',
+    cwd: '/tmp/project',
+    model: 'gpt-5.6-sol',
+    modelProvider: 'openai',
+    sandbox: { type: 'dangerFullAccess' },
     thread: {
-      cliVersion: "0.162.0",
+      cliVersion: '0.162.0',
       createdAt: 0,
       updatedAt: 0,
-      cwd: "/tmp/project",
+      cwd: '/tmp/project',
       ephemeral: false,
-      id: "thread-1",
-      modelProvider: "openai",
-      preview: "",
+      id: 'thread-1',
+      modelProvider: 'openai',
+      preview: '',
       projectId: null,
-      sessionId: "session-1",
-      source: "cli",
-      status: { type: "idle" },
-      turns: [{ id: "turn-1", status: "completed", items: [item] }],
+      sessionId: 'session-1',
+      source: 'cli',
+      status: { type: 'idle' },
+      turns: [{ id: 'turn-1', status: 'completed', items: [item] }],
     },
   };
   assert.equal(isThreadForkResponse(response), true);
@@ -103,7 +103,7 @@ it("keeps partial answers in notifications and persisted thread histories", () =
   assert.equal(isThreadReadResponse({ thread: response.thread }), true);
 });
 
-it("accepts Codex 0.150 multi-agent values", () => {
+it('accepts Codex 0.150 multi-agent values', () => {
   const schemas = [
     CodexSchema.ServerNotification__SubAgentActivityKind,
     CodexSchema.V2ItemStartedNotification__SubAgentActivityKind,
@@ -113,7 +113,7 @@ it("accepts Codex 0.150 multi-agent values", () => {
   ];
 
   for (const schema of schemas) {
-    assert.equal(Schema.is(schema)("completed"), true);
+    assert.equal(Schema.is(schema)('completed'), true);
   }
   const isServerNotificationCollabAgentTool = Schema.is(
     CodexSchema.ServerNotification__CollabAgentTool,
@@ -123,7 +123,7 @@ it("accepts Codex 0.150 multi-agent values", () => {
     CodexSchema.V2ThreadResumeResponse__CollabAgentTool,
   );
 
-  for (const tool of ["sendMessage", "followupTask", "interruptAgent", "listAgents"]) {
+  for (const tool of ['sendMessage', 'followupTask', 'interruptAgent', 'listAgents']) {
     assert.equal(isServerNotificationCollabAgentTool(tool), true);
     assert.equal(isV2ThreadResumeResponseCollabAgentTool(tool), true);
   }
@@ -131,45 +131,45 @@ it("accepts Codex 0.150 multi-agent values", () => {
     CodexSchema.ServerNotification__CollabAgentToolCallStatus,
   );
 
-  assert.equal(isServerNotificationCollabAgentToolCallStatus("interrupted"), true);
+  assert.equal(isServerNotificationCollabAgentToolCallStatus('interrupted'), true);
   const isV2ThreadResumeResponseCollabAgentToolCallStatus = Schema.is(
     CodexSchema.V2ThreadResumeResponse__CollabAgentToolCallStatus,
   );
 
-  assert.equal(isV2ThreadResumeResponseCollabAgentToolCallStatus("interrupted"), true);
+  assert.equal(isV2ThreadResumeResponseCollabAgentToolCallStatus('interrupted'), true);
 
   const resumeResponse = {
-    approvalPolicy: "never",
-    approvalsReviewer: "user",
-    cwd: "/tmp/project",
-    model: "gpt-5.6-sol",
-    modelProvider: "openai",
-    sandbox: { type: "dangerFullAccess" },
+    approvalPolicy: 'never',
+    approvalsReviewer: 'user',
+    cwd: '/tmp/project',
+    model: 'gpt-5.6-sol',
+    modelProvider: 'openai',
+    sandbox: { type: 'dangerFullAccess' },
     thread: {
-      cliVersion: "0.150.0",
+      cliVersion: '0.150.0',
       createdAt: 0,
-      cwd: "/tmp/project",
+      cwd: '/tmp/project',
       ephemeral: false,
-      id: "root-thread",
-      modelProvider: "openai",
-      preview: "",
+      id: 'root-thread',
+      modelProvider: 'openai',
+      preview: '',
       projectId: null,
-      sessionId: "session-1",
-      source: "cli",
-      status: { type: "idle" },
+      sessionId: 'session-1',
+      source: 'cli',
+      status: { type: 'idle' },
       turns: [
         {
-          id: "turn-1",
-          status: "completed",
+          id: 'turn-1',
+          status: 'completed',
           items: [
             {
               agentsStates: {},
-              id: "item-1",
-              receiverThreadIds: ["child-thread"],
-              senderThreadId: "root-thread",
-              status: "interrupted",
-              tool: "followupTask",
-              type: "collabAgentToolCall",
+              id: 'item-1',
+              receiverThreadIds: ['child-thread'],
+              senderThreadId: 'root-thread',
+              status: 'interrupted',
+              tool: 'followupTask',
+              type: 'collabAgentToolCall',
             },
           ],
         },
@@ -182,80 +182,80 @@ it("accepts Codex 0.150 multi-agent values", () => {
   assert.equal(isV2ThreadResumeResponse(resumeResponse), true);
 });
 
-it("accepts Codex misalignment policy errors for thread responses", () => {
+it('accepts Codex misalignment policy errors for thread responses', () => {
   const failedThread = {
-    cliVersion: "0.150.0",
+    cliVersion: '0.150.0',
     createdAt: 0,
-    cwd: "/tmp/project",
+    cwd: '/tmp/project',
     ephemeral: false,
-    id: "thread-1",
-    modelProvider: "openai",
-    preview: "",
+    id: 'thread-1',
+    modelProvider: 'openai',
+    preview: '',
     projectId: null,
-    sessionId: "session-1",
-    source: "cli",
-    status: { type: "idle" },
+    sessionId: 'session-1',
+    source: 'cli',
+    status: { type: 'idle' },
     turns: [
       {
         error: {
-          codexErrorInfo: "misalignmentPolicyViolation",
-          message: "Misalignment policy violation",
+          codexErrorInfo: 'misalignmentPolicyViolation',
+          message: 'Misalignment policy violation',
         },
-        id: "turn-1",
+        id: 'turn-1',
         items: [],
-        status: "failed",
+        status: 'failed',
       },
     ],
     updatedAt: 0,
   };
   const resumeLikeResponse = {
-    approvalPolicy: "never",
-    approvalsReviewer: "user",
-    cwd: "/tmp/project",
-    model: "gpt-5.6-sol",
-    modelProvider: "openai",
-    sandbox: { type: "dangerFullAccess" },
+    approvalPolicy: 'never',
+    approvalsReviewer: 'user',
+    cwd: '/tmp/project',
+    model: 'gpt-5.6-sol',
+    modelProvider: 'openai',
+    sandbox: { type: 'dangerFullAccess' },
     thread: failedThread,
   };
   assert.equal(isThreadReadResponse({ thread: failedThread }), true);
   assert.equal(isThreadResumeResponse(resumeLikeResponse), true);
   assert.equal(isThreadForkResponse(resumeLikeResponse), true);
   const decodedResume = decodeThreadResumeResponse(resumeLikeResponse);
-  assert.equal(decodedResume.thread.turns[0]?.error?.codexErrorInfo, "misalignmentPolicyViolation");
+  assert.equal(decodedResume.thread.turns[0]?.error?.codexErrorInfo, 'misalignmentPolicyViolation');
   assert.equal(
     isTurnCompletedNotification({
-      threadId: "thread-1",
+      threadId: 'thread-1',
       turn: {
         error: {
-          codexErrorInfo: "misalignmentPolicyViolation",
-          message: "Misalignment policy violation",
+          codexErrorInfo: 'misalignmentPolicyViolation',
+          message: 'Misalignment policy violation',
         },
-        id: "turn-1",
+        id: 'turn-1',
         items: [],
-        status: "failed",
+        status: 'failed',
       },
     }),
     true,
   );
 });
 
-it("accepts account plan slugs newer than the pinned protocol", () => {
+it('accepts account plan slugs newer than the pinned protocol', () => {
   const planTypes = [
-    "self_serve_business_prolite",
-    "ent26",
-    "enterprise_cbp_automation",
-    "edu_plus",
-    "edu_pro",
-    "promax",
-    "some_future_plan",
+    'self_serve_business_prolite',
+    'ent26',
+    'enterprise_cbp_automation',
+    'edu_plus',
+    'edu_pro',
+    'promax',
+    'some_future_plan',
   ];
 
   for (const planType of planTypes) {
     const accountResponse = {
       account: {
-        email: "user@example.com",
+        email: 'user@example.com',
         planType,
-        type: "chatgpt",
+        type: 'chatgpt',
       },
       requiresOpenaiAuth: true,
     };
@@ -264,22 +264,22 @@ it("accepts account plan slugs newer than the pinned protocol", () => {
   }
 });
 
-it("accepts Codex model-request hook runs", () => {
-  for (const eventName of ["preModelRequest", "postModelRequest"]) {
+it('accepts Codex model-request hook runs', () => {
+  for (const eventName of ['preModelRequest', 'postModelRequest']) {
     const notification = {
-      threadId: "thread-1",
-      turnId: "turn-1",
+      threadId: 'thread-1',
+      turnId: 'turn-1',
       run: {
         id: `hook-${eventName}`,
         eventName,
-        executionMode: "sync",
-        handlerType: "command",
-        scope: "turn",
-        sourcePath: "/tmp/project/.codex/hooks.json",
+        executionMode: 'sync',
+        handlerType: 'command',
+        scope: 'turn',
+        sourcePath: '/tmp/project/.codex/hooks.json',
         startedAt: 1,
-        status: "stopped",
+        status: 'stopped',
         displayOrder: 0,
-        entries: [{ kind: "stop", text: "Stop reason supplied by hook" }],
+        entries: [{ kind: 'stop', text: 'Stop reason supplied by hook' }],
       },
     };
     assert.equal(isHookStartedNotification(notification), true);

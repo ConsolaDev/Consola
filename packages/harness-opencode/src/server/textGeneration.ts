@@ -1,32 +1,26 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-import {
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@consola/harness-core";
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-} from "@consola/conversation";
-import { brokenVersionDetail } from "@consola/harness-core/server/compatibility";
-import type { OpenCodeSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@consola/harness-core/shared/model";
+import { settingsSecretLiteral, TextGenerationError } from '@consola/harness-core';
+import { NonNegativeInt, ProviderDriverKind } from '@consola/conversation';
+import { brokenVersionDetail } from '@consola/harness-core/server/compatibility';
+import type { OpenCodeSettings } from '../settings.ts';
+import { getModelSelectionStringOptionValue } from '@consola/harness-core/shared/model';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as TextGenerationOperations from "@consola/harness-core/server/textGenerationOperations";
-import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as TextGenerationOperations from '@consola/harness-core/server/textGenerationOperations';
+import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
+import * as OpenCodeServerOwner from './OpenCodeServerOwner.ts';
 
-const GENERATION_TIMEOUT = "3 minutes";
+const GENERATION_TIMEOUT = '3 minutes';
 
 const OpenCodeTextGenerationOperation = Schema.Literals([
-  "generateCommitMessage",
-  "generatePrContent",
-  "generateBranchName",
-  "generateThreadTitle",
-  "generateReviewGuide",
-  "generateTranscriptionPostProcessing",
+  'generateCommitMessage',
+  'generatePrContent',
+  'generateBranchName',
+  'generateThreadTitle',
+  'generateReviewGuide',
+  'generateTranscriptionPostProcessing',
 ]);
 
 const openCodeTextGenerationErrorContext = {
@@ -35,7 +29,7 @@ const openCodeTextGenerationErrorContext = {
 };
 
 export class OpenCodeTextGenerationSessionRequestError extends Schema.TaggedError<OpenCodeTextGenerationSessionRequestError>()(
-  "OpenCodeTextGenerationSessionRequestError",
+  'OpenCodeTextGenerationSessionRequestError',
   {
     ...openCodeTextGenerationErrorContext,
     cause: Schema.Defect(),
@@ -47,7 +41,7 @@ export class OpenCodeTextGenerationSessionRequestError extends Schema.TaggedErro
 }
 
 export class OpenCodeTextGenerationSessionPayloadError extends Schema.TaggedError<OpenCodeTextGenerationSessionPayloadError>()(
-  "OpenCodeTextGenerationSessionPayloadError",
+  'OpenCodeTextGenerationSessionPayloadError',
   openCodeTextGenerationErrorContext,
 ) {
   override get message(): string {
@@ -63,7 +57,7 @@ const openCodePromptErrorContext = {
 };
 
 export class OpenCodeTextGenerationPromptRequestError extends Schema.TaggedError<OpenCodeTextGenerationPromptRequestError>()(
-  "OpenCodeTextGenerationPromptRequestError",
+  'OpenCodeTextGenerationPromptRequestError',
   {
     ...openCodePromptErrorContext,
     cause: Schema.Defect(),
@@ -75,7 +69,7 @@ export class OpenCodeTextGenerationPromptRequestError extends Schema.TaggedError
 }
 
 export class OpenCodeTextGenerationPromptResponseError extends Schema.TaggedError<OpenCodeTextGenerationPromptResponseError>()(
-  "OpenCodeTextGenerationPromptResponseError",
+  'OpenCodeTextGenerationPromptResponseError',
   {
     ...openCodePromptErrorContext,
     providerErrorName: Schema.optional(Schema.String),
@@ -84,15 +78,15 @@ export class OpenCodeTextGenerationPromptResponseError extends Schema.TaggedErro
   },
 ) {
   override get message(): string {
-    const providerError = this.providerErrorName ? ` ${this.providerErrorName}` : "";
-    const status = this.statusCode === undefined ? "" : `, HTTP ${this.statusCode}`;
+    const providerError = this.providerErrorName ? ` ${this.providerErrorName}` : '';
+    const status = this.statusCode === undefined ? '' : `, HTTP ${this.statusCode}`;
     return `OpenCode prompt${providerError} failed for ${this.operation} in ${this.cwd} using ${this.providerId}/${this.modelId} (session ${this.sessionId}${status}).`;
   }
 }
 
 function openCodePromptResponseErrorDetail(error: OpenCodeTextGenerationPromptResponseError) {
   if (
-    error.providerErrorName === "ProviderAuthError" ||
+    error.providerErrorName === 'ProviderAuthError' ||
     error.statusCode === 401 ||
     error.statusCode === 403
   ) {
@@ -101,20 +95,20 @@ function openCodePromptResponseErrorDetail(error: OpenCodeTextGenerationPromptRe
   if (error.statusCode === 429) {
     return "The model provider's usage or rate limit was reached. Try again later.";
   }
-  if (error.providerErrorName === "ContextOverflowError") {
+  if (error.providerErrorName === 'ContextOverflowError') {
     return "The prompt is too long for the selected model's context window.";
   }
-  if (error.providerErrorName === "MessageAbortedError") {
-    return "OpenCode stopped the generation.";
+  if (error.providerErrorName === 'MessageAbortedError') {
+    return 'OpenCode stopped the generation.';
   }
   if (error.statusCode !== undefined) {
     return `The model provider failed the request (HTTP ${error.statusCode}).`;
   }
-  return "OpenCode could not generate the text.";
+  return 'OpenCode could not generate the text.';
 }
 
 export class OpenCodeTextGenerationEmptyOutputError extends Schema.TaggedError<OpenCodeTextGenerationEmptyOutputError>()(
-  "OpenCodeTextGenerationEmptyOutputError",
+  'OpenCodeTextGenerationEmptyOutputError',
   {
     ...openCodePromptErrorContext,
     responsePartCount: NonNegativeInt,
@@ -132,26 +126,26 @@ interface OpenCodePromptFailure {
 }
 
 interface OpenCodeTextPart {
-  readonly type: "text";
+  readonly type: 'text';
   readonly text: string;
 }
 
 function getOpenCodePromptFailure(error: unknown): OpenCodePromptFailure | null {
-  if (!error || typeof error !== "object") {
+  if (!error || typeof error !== 'object') {
     return null;
   }
 
   const name =
-    "name" in error && typeof error.name === "string" && error.name.trim().length > 0
+    'name' in error && typeof error.name === 'string' && error.name.trim().length > 0
       ? error.name.trim()
       : undefined;
-  const data = "data" in error && error.data && typeof error.data === "object" ? error.data : {};
+  const data = 'data' in error && error.data && typeof error.data === 'object' ? error.data : {};
   const statusCode =
-    "statusCode" in data && typeof data.statusCode === "number" && Number.isInteger(data.statusCode)
+    'statusCode' in data && typeof data.statusCode === 'number' && Number.isInteger(data.statusCode)
       ? data.statusCode
       : undefined;
   const hasMessage =
-    "message" in data && typeof data.message === "string" && data.message.trim().length > 0;
+    'message' in data && typeof data.message === 'string' && data.message.trim().length > 0;
   if (!name && statusCode === undefined && !hasMessage) {
     return null;
   }
@@ -165,30 +159,30 @@ function getOpenCodePromptFailure(error: unknown): OpenCodePromptFailure | null 
 function isOpenCodeTextPart(part: unknown): part is OpenCodeTextPart {
   return (
     part !== null &&
-    typeof part === "object" &&
-    "type" in part &&
-    part.type === "text" &&
-    "text" in part &&
-    typeof part.text === "string"
+    typeof part === 'object' &&
+    'type' in part &&
+    part.type === 'text' &&
+    'text' in part &&
+    typeof part.text === 'string'
   );
 }
 
-function getOpenCodeTextResponse(parts: ReadonlyArray<unknown> | undefined): string {
+function getOpenCodeTextResponse(parts: readonly unknown[] | undefined): string {
   return (parts ?? [])
     .filter(isOpenCodeTextPart)
     .map((part) => part.text)
-    .join("")
+    .join('')
     .trim();
 }
 
-export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration")(function* (
+export const makeOpenCodeTextGeneration = Effect.fn('makeOpenCodeTextGeneration')(function* (
   openCodeSettings: OpenCodeSettings,
 ) {
   const host = yield* ProviderHost.ProviderHost;
   const openCodeRuntime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const serverOwner = yield* OpenCodeServerOwner.OpenCodeServerOwner;
 
-  const runOpenCodeJson = Effect.fn("runOpenCodeJson")(function* <S extends Schema.Top>(
+  const runOpenCodeJson = Effect.fn('runOpenCodeJson')(function* <S extends Schema.Top>(
     input: TextGenerationOperations.Request<S>,
   ) {
     const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(input.modelSelection.model);
@@ -200,22 +194,22 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
     }
 
     const fileParts = OpenCodeRuntime.toOpenCodeFileParts({
-      attachments: input.attachments?.filter((attachment) => attachment.type === "image"),
+      attachments: input.attachments?.filter((attachment) => attachment.type === 'image'),
       resolveAttachmentPath: host.resolveAttachmentPath,
     });
 
-    const runAgainstServer = Effect.fn("runOpenCodeJson.runAgainstServer")(
+    const runAgainstServer = Effect.fn('runOpenCodeJson.runAgainstServer')(
       function* (
         server: Pick<
           OpenCodeRuntime.OpenCodeServerConnection,
-          "url" | "serverPassword" | "version"
+          'url' | 'serverPassword' | 'version'
         >,
       ) {
         // Text generation does not open a session, so the shared session check never sees it.
         const broken = brokenVersionDetail({
-          name: "OpenCode",
+          name: 'OpenCode',
           version: server.version,
-          advisory: yield* host.compatibility(ProviderDriverKind.make("opencode"), server.version),
+          advisory: yield* host.compatibility(ProviderDriverKind.make('opencode'), server.version),
         });
         if (broken !== undefined) {
           return yield* new TextGenerationError({ operation: input.operation, detail: broken });
@@ -232,8 +226,8 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
                 title: `Consola ${input.operation}`,
                 // OpenCode Zen refuses free-model requests that carry no tools, so keep read.
                 permission: [
-                  { permission: "*", pattern: "*", action: "deny" },
-                  { permission: "read", pattern: "*", action: "allow" },
+                  { permission: '*', pattern: '*', action: 'deny' },
+                  { permission: 'read', pattern: '*', action: 'allow' },
                 ],
               },
               { signal },
@@ -252,11 +246,11 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           });
         }
         yield* Effect.addFinalizer(() =>
-          OpenCodeRuntime.runOpenCodeSdk("session.delete", (signal) =>
+          OpenCodeRuntime.runOpenCodeSdk('session.delete', (signal) =>
             client.session.delete({ sessionID: session.data.id }, { signal }),
-          ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: "Warn" })),
+          ).pipe(Effect.timeout('5 seconds'), Effect.ignore({ log: 'Warn' })),
         );
-        const selectedAgent = getModelSelectionStringOptionValue(input.modelSelection, "agent");
+        const selectedAgent = getModelSelectionStringOptionValue(input.modelSelection, 'agent');
         const selectedVariant = yield* OpenCodeRuntime.resolveOpenCodeVariant(
           client,
           parsedModel,
@@ -278,7 +272,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
                 model: parsedModel,
                 ...(selectedAgent ? { agent: selectedAgent } : {}),
                 ...(selectedVariant ? { variant: selectedVariant } : {}),
-                parts: [{ type: "text", text: input.prompt }, ...fileParts],
+                parts: [{ type: 'text', text: input.prompt }, ...fileParts],
               },
               { signal },
             ),
@@ -290,14 +284,14 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         }).pipe(
           // Disconnecting the HTTP request does not stop work in a shared or external server.
           Effect.onInterrupt(() =>
-            OpenCodeRuntime.runOpenCodeSdk("session.abort", (signal) =>
+            OpenCodeRuntime.runOpenCodeSdk('session.abort', (signal) =>
               client.session.abort({ sessionID: session.data.id }, { signal }),
             ).pipe(
               Effect.interruptible,
-              Effect.timeout("10 seconds"),
+              Effect.timeout('10 seconds'),
               Effect.catch(() =>
                 Effect.logWarning(
-                  "Failed to stop cancelled OpenCode text generation.",
+                  'Failed to stop cancelled OpenCode text generation.',
                   promptContext,
                 ),
               ),
@@ -334,7 +328,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           Effect.fail(
             new TextGenerationError({
               operation: cause.operation,
-              detail: "OpenCode session.create request failed.",
+              detail: 'OpenCode session.create request failed.',
               cause,
             }),
           ),
@@ -342,7 +336,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           Effect.fail(
             new TextGenerationError({
               operation: cause.operation,
-              detail: "OpenCode session.create returned no session payload.",
+              detail: 'OpenCode session.create returned no session payload.',
               cause,
             }),
           ),
@@ -350,7 +344,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           Effect.fail(
             new TextGenerationError({
               operation: cause.operation,
-              detail: "OpenCode session.prompt request failed.",
+              detail: 'OpenCode session.prompt request failed.',
               cause,
             }),
           ),
@@ -366,7 +360,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           Effect.fail(
             new TextGenerationError({
               operation: cause.operation,
-              detail: "OpenCode returned empty output.",
+              detail: 'OpenCode returned empty output.',
               cause,
             }),
           ),
@@ -393,7 +387,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           Effect.fail(
             new TextGenerationError({
               operation: input.operation,
-              detail: "OpenCode did not finish generating in time.",
+              detail: 'OpenCode did not finish generating in time.',
             }),
           ),
       }),
@@ -409,11 +403,11 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
       }),
     );
 
-    return yield* TextGenerationOperations.decodeJsonReply(input, "OpenCode", rawOutput);
+    return yield* TextGenerationOperations.decodeJsonReply(input, 'OpenCode', rawOutput);
   });
 
   return TextGenerationOperations.fromRunner(
-    "OpenCodeTextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", runOpenCodeJson),
+    'OpenCodeTextGeneration',
+    TextGenerationOperations.withoutInvestigation('OpenCode', runOpenCodeJson),
   );
 });

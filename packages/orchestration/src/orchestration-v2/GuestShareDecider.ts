@@ -2,37 +2,37 @@ import {
   GUEST_PENDING_ATTACHMENT_BYTES_LIMIT,
   GUEST_PENDING_MESSAGE_LIMIT,
   GUEST_RESOLVED_MESSAGE_LIMIT,
-} from "@t3tools/contracts";
-import {
-  type GuestMessageAttribution,
-  type GuestMessageId,
-  type OrchestrationMessageContext,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand,
-  type ThreadGuestMessage,
-  type ThreadGuestShare,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import * as Result from "effect/Result";
+} from '@t3tools/contracts';
+import type {
+  GuestMessageAttribution,
+  GuestMessageId,
+  OrchestrationMessageContext,
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+  ThreadGuestMessage,
+  ThreadGuestShare,
+} from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import * as Result from 'effect/Result';
 
 export type GuestShareCommand = Extract<
   OrchestrationV2ServerCommand,
   {
     readonly type:
-      | "thread.guest-share.open"
-      | "thread.guest-share.redeem"
-      | "thread.guest-share.close"
-      | "thread.guest-message.submit"
-      | "thread.guest-message.dismiss";
+      | 'thread.guest-share.open'
+      | 'thread.guest-share.redeem'
+      | 'thread.guest-share.close'
+      | 'thread.guest-message.submit'
+      | 'thread.guest-message.dismiss';
   }
 >;
 
 /** Failures a guest may be told about. Any other dispatch failure reaches them as "rejected". */
 export const GUEST_FAILURE = {
-  inactive: "This guest link is no longer active.",
-  used: "This guest link was already used.",
-  busy: "Wait for the owner to answer your earlier messages.",
-  filesBusy: "Wait for the owner to answer your earlier messages before you attach more files.",
+  inactive: 'This guest link is no longer active.',
+  used: 'This guest link was already used.',
+  busy: 'Wait for the owner to answer your earlier messages.',
+  filesBusy: 'Wait for the owner to answer your earlier messages before you attach more files.',
 } as const;
 
 const isExpired = (share: ThreadGuestShare, now: DateTime.Utc) =>
@@ -40,7 +40,7 @@ const isExpired = (share: ThreadGuestShare, now: DateTime.Utc) =>
 
 const pendingAttachments = (share: ThreadGuestShare | null) =>
   share?.messages.flatMap((message) =>
-    message.status === "pending" ? (message.attachments ?? []) : [],
+    message.status === 'pending' ? (message.attachments ?? []) : [],
   ) ?? [];
 
 /**
@@ -50,11 +50,11 @@ const pendingAttachments = (share: ThreadGuestShare | null) =>
 export function releasedGuestAttachmentIds(
   before: ThreadGuestShare | null,
   after: ThreadGuestShare | null,
-): ReadonlyArray<string> {
+): readonly string[] {
   const kept = new Set(
     after !== null && after.id === before?.id
       ? after.messages.flatMap((message) =>
-          message.status === "dismissed"
+          message.status === 'dismissed'
             ? []
             : (message.attachments ?? []).map((attachment) => attachment.id),
         )
@@ -66,11 +66,11 @@ export function releasedGuestAttachmentIds(
 }
 
 /** Keeps every pending message and only the newest resolved ones. */
-function trimResolved(messages: ReadonlyArray<ThreadGuestMessage>): Array<ThreadGuestMessage> {
+function trimResolved(messages: readonly ThreadGuestMessage[]): ThreadGuestMessage[] {
   let resolvedBudget = GUEST_RESOLVED_MESSAGE_LIMIT;
-  const kept: Array<ThreadGuestMessage> = [];
+  const kept: ThreadGuestMessage[] = [];
   for (const message of messages.toReversed()) {
-    if (message.status !== "pending") {
+    if (message.status !== 'pending') {
       if (resolvedBudget === 0) continue;
       resolvedBudget -= 1;
     }
@@ -82,10 +82,10 @@ function trimResolved(messages: ReadonlyArray<ThreadGuestMessage>): Array<Thread
 const resolveMessage = (
   share: ThreadGuestShare,
   guestMessageId: GuestMessageId,
-  status: "sent" | "dismissed",
+  status: 'sent' | 'dismissed',
 ): Result.Result<ThreadGuestShare, string> => {
   const message = share.messages.find((candidate) => candidate.id === guestMessageId);
-  if (message === undefined || message.status !== "pending") {
+  if (message === undefined || message.status !== 'pending') {
     return Result.fail(`Guest message ${guestMessageId} is not pending.`);
   }
   return Result.succeed({
@@ -113,10 +113,10 @@ export function decideGuestShareCommand(input: {
     Result.succeed({ ...thread, guestShare, updatedAt: now });
 
   switch (command.type) {
-    case "thread.guest-share.open": {
-      if (thread.archivedAt !== null) return Result.fail("Archived threads cannot be shared.");
-      if (share?.messages.some((message) => message.status === "pending")) {
-        return Result.fail("Answer or dismiss waiting guest messages before replacing this link.");
+    case 'thread.guest-share.open': {
+      if (thread.archivedAt !== null) return Result.fail('Archived threads cannot be shared.');
+      if (share?.messages.some((message) => message.status === 'pending')) {
+        return Result.fail('Answer or dismiss waiting guest messages before replacing this link.');
       }
       return withShare({
         id: command.shareId,
@@ -127,16 +127,16 @@ export function decideGuestShareCommand(input: {
         messages: [],
       });
     }
-    case "thread.guest-share.close":
+    case 'thread.guest-share.close':
       return share === null ? Result.succeed(thread) : withShare(null);
-    case "thread.guest-share.redeem": {
+    case 'thread.guest-share.redeem': {
       if (share === null || share.id !== command.shareId || isExpired(share, now)) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
       if (share.guestName !== null) return Result.fail(GUEST_FAILURE.used);
       return withShare({ ...share, guestName: command.guestName });
     }
-    case "thread.guest-message.submit": {
+    case 'thread.guest-message.submit': {
       if (
         share === null ||
         share.id !== command.shareId ||
@@ -146,7 +146,7 @@ export function decideGuestShareCommand(input: {
         return Result.fail(GUEST_FAILURE.inactive);
       }
       if (
-        share.messages.filter((message) => message.status === "pending").length >=
+        share.messages.filter((message) => message.status === 'pending').length >=
         GUEST_PENDING_MESSAGE_LIMIT
       ) {
         return Result.fail(GUEST_FAILURE.busy);
@@ -166,14 +166,14 @@ export function decideGuestShareCommand(input: {
           {
             id: command.guestMessageId,
             text: command.text,
-            status: "pending",
+            status: 'pending',
             submittedAt: DateTime.formatIso(now),
             ...(attachments.length === 0 ? {} : { attachments }),
           },
         ]),
       };
       // A request needs the owner, so a settled thread comes back as a new message brings it.
-      return thread.settledOverride === "settled"
+      return thread.settledOverride === 'settled'
         ? Result.succeed({
             ...thread,
             guestShare,
@@ -184,9 +184,9 @@ export function decideGuestShareCommand(input: {
           })
         : withShare(guestShare);
     }
-    case "thread.guest-message.dismiss": {
-      if (share === null) return Result.fail("This thread has no guest link.");
-      return Result.map(resolveMessage(share, command.guestMessageId, "dismissed"), (next) => ({
+    case 'thread.guest-message.dismiss': {
+      if (share === null) return Result.fail('This thread has no guest link.');
+      return Result.map(resolveMessage(share, command.guestMessageId, 'dismissed'), (next) => ({
         ...thread,
         guestShare: next,
         updatedAt: now,
@@ -213,11 +213,11 @@ export function decideGuestMessageSend(input: {
   string
 > {
   const share = input.thread.guestShare ?? null;
-  if (share === null) return Result.fail("This thread has no guest link.");
+  if (share === null) return Result.fail('This thread has no guest link.');
   const message = share.messages.find((candidate) => candidate.id === input.guestMessageId);
-  const name = share.guestName ?? "Guest";
-  const guestText = message?.text ?? "";
-  return Result.map(resolveMessage(share, input.guestMessageId, "sent"), (next) => ({
+  const name = share.guestName ?? 'Guest';
+  const guestText = message?.text ?? '';
+  return Result.map(resolveMessage(share, input.guestMessageId, 'sent'), (next) => ({
     thread: { ...input.thread, guestShare: next, updatedAt: input.now },
     text: `Message from guest ${name}, sent by the owner:\n\n${guestText}`,
     guest: { guestMessageId: input.guestMessageId, name, text: guestText, shareId: share.id },
@@ -231,19 +231,19 @@ export function decideGuestMessageSend(input: {
  */
 export function guestShareAfterCancelledSend(
   thread: OrchestrationV2AppThread,
-  guest: Pick<GuestMessageAttribution, "guestMessageId" | "shareId">,
+  guest: Pick<GuestMessageAttribution, 'guestMessageId' | 'shareId'>,
   now: DateTime.Utc,
 ): OrchestrationV2AppThread {
   const share = thread.guestShare ?? null;
   if (share === null || share.id !== guest.shareId) return thread;
   const message = share.messages.find((candidate) => candidate.id === guest.guestMessageId);
-  if (message?.status !== "sent") return thread;
+  if (message?.status !== 'sent') return thread;
   return {
     ...thread,
     guestShare: {
       ...share,
       messages: share.messages.map((candidate) =>
-        candidate.id === guest.guestMessageId ? { ...candidate, status: "dismissed" } : candidate,
+        candidate.id === guest.guestMessageId ? { ...candidate, status: 'dismissed' } : candidate,
       ),
     },
     updatedAt: now,

@@ -14,7 +14,8 @@ export const NOT_RUN_HERE = [
   'managed Codex primary account shares home state without routing owned tokens through ambient CLI overrides',
 ];
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 // The package's tests are plain files under src/. They ran under the lifted server's config
 // (`vendor/t3code/apps/server/vitest.config.ts`, over t3's root config) before the fork, so this

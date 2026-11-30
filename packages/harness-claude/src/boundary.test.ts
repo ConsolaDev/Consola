@@ -46,10 +46,10 @@ const PACKAGES_ALLOWED = [
 const WORKSPACE_PACKAGES = /^@(consola|t3tools)\/|^t3(\/|$)/;
 
 /** The browser side: what `./client` and `./settings` reach. */
-const CLIENT_FILES = ['client.ts', 'settings.ts', 'claudeCompaction.ts'];
-const isClientFile = (file: string): boolean => CLIENT_FILES.includes(file);
+const CLIENT_FILES = new Set(['client.ts', 'settings.ts', 'claudeCompaction.ts']);
+const isClientFile = (file: string): boolean => CLIENT_FILES.has(file);
 /** `effect`'s modules the browser side may use: none does I/O of its own. */
-const CLIENT_EFFECT_MODULES = ['effect/Schema'];
+const CLIENT_EFFECT_MODULES = new Set(['effect/Schema']);
 /** harness-core's and the wire's entry points a browser may read: never harness-core's `server/`. */
 const isContractEntry = (specifier: string): boolean =>
   !specifier.startsWith('@consola/harness-core/server');
@@ -130,7 +130,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -168,7 +169,6 @@ function isAllowedWorkspaceImport(specifier: string): boolean {
   return !/\/(src|dist|node_modules)\/|\.[cm]?[jt]sx?$/.test(specifier);
 }
 
-
 /** Where a relative specifier leads, relative to `src/` and without its extension. */
 const targetOf = (file: string, specifier: string): string =>
   posix.join(posix.dirname(file), specifier).replace(SOURCE_EXTENSION, '');
@@ -197,7 +197,7 @@ function violationsOf(file: string, source: string): string[] {
       return client && !isContractEntry(specifier);
     }
     const name = packageName(specifier);
-    if (client) return !(name === EFFECT && CLIENT_EFFECT_MODULES.includes(specifier));
+    if (client) return !(name === EFFECT && CLIENT_EFFECT_MODULES.has(specifier));
     if (PACKAGES_ALLOWED.includes(name)) return false;
     if (specifier.startsWith('node:') && isBuiltin(specifier)) return false;
     if (test) return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(name);
@@ -372,8 +372,16 @@ describe('Claude is a harness: harness-core, the wire and its SDK, never the ser
     ['server/ClaudeAdapterV2.test.ts', '@effect/vitest', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
     ['server/ClaudeAdapterV2.test.ts', '@consola/harness-testing/src/fakeCli.ts', false],
-    ['server/ClaudeAdapterV2.test.ts', '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts', false],
-    ['server/ClaudeAdapterV2.test.ts', '../../../../vendor/t3code/apps/server/src/config.ts', false],
+    [
+      'server/ClaudeAdapterV2.test.ts',
+      '@consola/orchestration/orchestration-v2/testkit/OrchestratorScenario.ts',
+      false,
+    ],
+    [
+      'server/ClaudeAdapterV2.test.ts',
+      '../../../../vendor/t3code/apps/server/src/config.ts',
+      false,
+    ],
     ['server/ClaudeAdapterV2.test.ts', '@t3tools/contracts', false],
     ['server/ClaudeAdapterV2.test.ts', 'jose', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {

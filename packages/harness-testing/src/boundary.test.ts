@@ -100,7 +100,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -309,7 +310,10 @@ describe('the package is what harness tests run against, over harness-core and t
       ),
     ).toEqual([`${file} declares the key @t3tools/provider-testing/TestProviderHost/S`]);
     expect(
-      violationsOf(file, `class S extends Context.Service<S, 1>()("${PACKAGE}/TestProviderHost/S") {}`),
+      violationsOf(
+        file,
+        `class S extends Context.Service<S, 1>()("${PACKAGE}/TestProviderHost/S") {}`,
+      ),
     ).toEqual([]);
     expect(violationsOf(file, 'class S extends Context.Service<S, 1>()(key) {}')).toEqual([
       `${file} declares the key ${NON_LITERAL}`,

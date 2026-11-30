@@ -46,40 +46,12 @@ jobs:
           # The copied t3code is third-party code kept byte for byte
           # (vendor/t3code/UPSTREAM.md), as Biome already treats it. Its
           # alerts are triaged in Linear CON-97, not by this gate. The packages
-          # forked out of it (packages/acp-protocol, packages/codex-protocol,
-          # packages/conversation, packages/conversation-client,
-          # packages/harness-acp,
-          # packages/harness-acp-registry, packages/harness-antigravity,
-          # packages/harness-claude, packages/harness-codex, packages/harness-core,
-          # packages/harness-cursor,
-          # packages/harness-fx, packages/harness-grok, packages/harness-kiro,
-          # packages/harness-muse, packages/harness-opencode, packages/harness-pi,
-          # packages/harness-testing, packages/orchestration) are left out with it
-          # until 42.52 (Linear CON-220) brings the forks under CodeQL, Biome and
-          # Oxlint.
+          # forked out of it (packages/conversation, the harnesses, …) are
+          # Consola's code, read like the rest since 42.52 (Linear CON-220).
           config: |
             paths-ignore:
               - vendor/**
               - packages/agent-ui/src/t3/**
-              - packages/acp-protocol/**
-              - packages/codex-protocol/**
-              - packages/conversation/**
-              - packages/conversation-client/**
-              - packages/harness-acp/**
-              - packages/harness-acp-registry/**
-              - packages/harness-antigravity/**
-              - packages/harness-claude/**
-              - packages/harness-codex/**
-              - packages/harness-core/**
-              - packages/harness-cursor/**
-              - packages/harness-fx/**
-              - packages/harness-grok/**
-              - packages/harness-kiro/**
-              - packages/harness-muse/**
-              - packages/harness-opencode/**
-              - packages/harness-pi/**
-              - packages/harness-testing/**
-              - packages/orchestration/**
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

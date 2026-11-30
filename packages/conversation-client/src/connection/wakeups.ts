@@ -1,25 +1,25 @@
-import * as Context from "effect/Context";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
+import * as Context from 'effect/Context';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
 
 export type ConnectionWakeup =
-  | "application-active"
-  | "application-active-probe"
-  | "application-active-long"
-  | "application-focused"
-  | "credentials-changed"
-  | "network-changed";
+  | 'application-active'
+  | 'application-active-probe'
+  | 'application-active-long'
+  | 'application-focused'
+  | 'credentials-changed'
+  | 'network-changed';
 
 function isApplicationActiveWakeup(reason: ConnectionWakeup): boolean {
   return (
-    reason === "application-active" ||
-    reason === "application-active-probe" ||
-    reason === "application-active-long"
+    reason === 'application-active' ||
+    reason === 'application-active-probe' ||
+    reason === 'application-active-long'
   );
 }
 
 export function resetsRetryBackoff(reason: ConnectionWakeup): boolean {
-  return isApplicationActiveWakeup(reason) || reason === "network-changed";
+  return isApplicationActiveWakeup(reason) || reason === 'network-changed';
 }
 
 export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean {
@@ -29,15 +29,15 @@ export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean 
 // A brief app switch (the mobile probe) does not justify listing the whole account again.
 export function shouldRelistAccountAfterWakeup(reason: ConnectionWakeup): boolean {
   return (
-    reason === "application-active" ||
-    reason === "application-active-long" ||
-    reason === "application-focused"
+    reason === 'application-active' ||
+    reason === 'application-active-long' ||
+    reason === 'application-focused'
   );
 }
 
 // Focus fires on every window switch; any wakeup would arm a running probe's silent-socket check.
 export function reachesConnectionSupervisor(reason: ConnectionWakeup): boolean {
-  return reason !== "application-focused";
+  return reason !== 'application-focused';
 }
 
 export class ConnectionWakeups extends Context.Service<
@@ -45,11 +45,11 @@ export class ConnectionWakeups extends Context.Service<
   {
     readonly changes: Stream.Stream<ConnectionWakeup>;
   }
->()("@consola/conversation-client/connection/wakeups/ConnectionWakeups") {}
+>()('@consola/conversation-client/connection/wakeups/ConnectionWakeups') {}
 
-const make = (service: ConnectionWakeups["Service"]) => ConnectionWakeups.of(service);
+const make = (service: ConnectionWakeups['Service']) => ConnectionWakeups.of(service);
 
-export const layer = (service: ConnectionWakeups["Service"]) =>
+export const layer = (service: ConnectionWakeups['Service']) =>
   Layer.succeed(ConnectionWakeups, make(service));
 
 /** For an app that reports no wakeups: the supervisor then reacts to its own checks alone. */

@@ -3,10 +3,10 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-} from "@consola/harness-core";
-import { TrimmedString } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import { TrimmedString } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const PiSettings = makeProviderSettingsSchema(
   {
@@ -14,19 +14,19 @@ export const PiSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("pi").pipe(
+    binaryPath: makeBinaryPathSetting('pi').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Pi coding agent binary.",
-        providerSettingsForm: { placeholder: "pi", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the Pi coding agent binary.',
+        providerSettingsForm: { placeholder: 'pi', clearWhenEmpty: 'omit' },
       }),
     ),
     launchArgs: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.withDecodingDefault(Effect.succeed('')),
       Schema.annotateKey({
-        title: "Launch arguments",
-        description: "Additional CLI arguments passed to pi --mode rpc on session start.",
-        providerSettingsForm: { clearWhenEmpty: "omit" },
+        title: 'Launch arguments',
+        description: 'Additional CLI arguments passed to pi --mode rpc on session start.',
+        providerSettingsForm: { clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -35,7 +35,7 @@ export const PiSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "launchArgs"],
+    order: ['binaryPath', 'launchArgs'],
   },
 );
 export type PiSettings = typeof PiSettings.Type;
