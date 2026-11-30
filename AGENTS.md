@@ -714,8 +714,12 @@ a backlog of (`!` assertions, `Reflect.get`, `any`, empty blocks) warn in the fo
 with its Linear issue beside it in `oxlint.config.mts` (`FORKS`). Only the generated code stays
 out: the protocol clients' `src/_generated` (formatted by their generator, compared byte for byte
 by `generate:check`) and the orchestration's two Expo GraphQL modules. A branch cut before the
-forks were formatted formats its own new fork code with `pnpm exec biome format --write` after
-merging. Beside
+forks were formatted merges by taking its side in each conflicting hunk of a fork file, then
+running `tools/format-forks/format-forks.mjs` (Biome's formatting and Oxlint's fixes for the
+rules CON-220 fixed by machine, reading the forks from `FORKS`) and `pnpm run lint`; its
+README says how. Taking its side reverts CON-220's Mac fixes to four of t3's tests
+(`f56c409d`) wherever the branch touched them, unseen by CI, which runs them on Linux:
+re-apply them. Beside
 `conversation`, `harness-core`, `harness-testing`, `harness-acp`, the four ACP harnesses,
 `harness-antigravity`, `harness-opencode`, `harness-pi`, `harness-muse`, `harness-cursor`,
 `harness-claude` and `harness-codex` (above), the forks so far are the two generated protocol clients,

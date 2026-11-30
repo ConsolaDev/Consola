@@ -10,7 +10,8 @@ import { defineConfig } from 'oxlint';
 
 // The packages forked out of t3code's copy (vendor/t3code/UPSTREAM.md, "Forked out of this
 // folder"): t3's code, Consola's since the fork, linted like the rest since 42.52 (Linear CON-220).
-const FORKS = [
+// `tools/format-forks/` reads this list too.
+export const FORKS = [
   'packages/acp-protocol/**',
   'packages/codex-protocol/**',
   'packages/conversation/**',
