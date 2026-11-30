@@ -1147,7 +1147,10 @@ socket is running any binary as the person, so:
   runs on behind the tab. The host lists them from its record, so they come
   back after a restart; only a conversation has the kind (a terminal session
   says why). An MCP app in a side chat draws as its tool's row: main serves an
-  app's document for the session's own thread alone.
+  app's document for the session's own thread alone. `side-chats.spec.ts`
+  runs it in the real app on the real host over a replay: `/side` offered,
+  the side chat started with its message in the Side chats tab, the
+  conversation unchanged and the keyboard still in its composer.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
