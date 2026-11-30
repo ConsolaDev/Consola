@@ -56,4 +56,11 @@ export {
 } from './composer/facts.ts';
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
 export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';
+export {
+  type ConversationSandboxLinks,
+  openHrefAllowed,
+  type SandboxLinkFacts,
+  type SandboxLinkScope,
+} from './links/sandboxLinks.ts';
+export { SANDBOX_LINK_ARMING_MS, SandboxLinkCard } from './links/SandboxLinkCard.tsx';
 export { appDocumentAddress } from './apps/documentAddress.ts';

@@ -19,6 +19,7 @@ import type { UIEvent } from 'react';
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
+import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
@@ -50,6 +51,11 @@ export interface ConversationTimelineProps {
    * (`ConversationAppHost`). Without it, a tool with an app is a plain row.
    */
   readonly appHost?: ConversationAppHost | undefined;
+  /**
+   * Draws Consola's sandbox link card for its tool's rows, from the session's links as the app
+   * read them (`ConversationSandboxLinks`, 42.49, CON-217). Without it, that tool is a plain row.
+   */
+  readonly sandboxLinks?: ConversationSandboxLinks | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -69,6 +75,7 @@ export function ConversationTimeline({
   imageOrigins,
   attachmentPreviewUrl,
   appHost,
+  sandboxLinks,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(() => timelineRows(projection), [projection]);
@@ -79,8 +86,8 @@ export function ConversationTimeline({
     [originsKey],
   );
   const settings = useMemo<ConversationViewSettings>(
-    () => ({ imagePolicy, attachmentPreviewUrl, appHost }),
-    [imagePolicy, attachmentPreviewUrl, appHost],
+    () => ({ imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks }),
+    [imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks],
   );
 
   const scroller = useRef<HTMLElement>(null);

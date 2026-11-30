@@ -250,6 +250,59 @@
   gap: var(--space-2);
 }
 
+/* Consola's sandbox link card (42.49, CON-217): an address as text, who may open it, its end. */
+.consola-conversation .cui-sandbox-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-sandbox-link-address {
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-sandbox-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.consola-conversation .cui-sandbox-link-open {
+  color: var(--accent-11);
+  font-size: var(--font-size-1);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-a6);
+  text-underline-offset: 2px;
+}
+
+.consola-conversation .cui-sandbox-link-open:hover {
+  text-decoration-color: currentColor;
+}
+
+.consola-conversation .cui-sandbox-link-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gray-a6);
+  border-radius: var(--radius-3);
+  background: var(--gray-a2);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-sandbox-link-error {
+  margin-top: var(--space-1);
+  color: var(--red-11);
+  font-size: var(--font-size-1);
+}
+
 .consola-conversation .cui-status {
   border-radius: 9999px;
 }
