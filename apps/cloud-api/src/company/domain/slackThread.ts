@@ -4,7 +4,7 @@
 // `planSlackRequest`, which fences it as untrusted context.
 
 import type { SlackThread } from '@consola/factory-spec';
-import { isAside } from './slackEvents.js';
+import { fromAnotherWorkspace, isAside } from './slackEvents.js';
 
 /** One message of a thread, as Slack's `conversations.replies` gives it. Text from outside. */
 export type SlackThreadEntry = {
@@ -27,6 +27,8 @@ export type SlackThreadEntry = {
 export type SlackThreadContext = {
   readonly botUserId: string;
   readonly appTeamId: string;
+  /** Whether the channel is shared with another organisation (Slack Connect): there a message that names no Slack workspace is left out. */
+  readonly sharedChannel: boolean;
   /** The message's own timestamp: the thread before it is read, it left out. */
   readonly before: string;
 };
@@ -135,8 +137,9 @@ function keptOf(
         SAYS_SOMETHING.has(entry.subtype) &&
         entry.text.trim() !== '' &&
         !isAside(entry.text) &&
-        // Slack Connect: what someone of another organisation wrote is never told.
-        entry.teams.every((team) => team === context.appTeamId),
+        // Slack Connect: what someone of another organisation may have written is never told,
+        // by the rule that refuses their messages (`fromAnotherWorkspace`).
+        !fromAnotherWorkspace(entry, context.appTeamId, context.sharedChannel),
     )
     .toSorted((a, b) => (tsBefore(a.ts, b.ts) ? -1 : tsBefore(b.ts, a.ts) ? 1 : 0));
 

@@ -1809,9 +1809,11 @@ thread"). Slack is on only with
   join or other notice) and to the newest `SLACK_THREAD_MESSAGES_MAX` (100)
   within `SLACK_THREAD_TEXT_MAX` (20,000) characters, saying how many earlier
   ones were left out (`slackThreadOf`, `domain/slackThread.ts`). A message
-  Slack says is from another organisation than the app's (`team`,
-  `user_team` or `source_team` naming another, read when the message gives
-  them) is left out. Each is its author as Slack's mention (`<@U…>`), marked
+  that may be another organisation's is left out, by the very rule that
+  refuses its author (`fromAnotherWorkspace`): its `team`, `user_team` or
+  `source_team` names another, read when the message gives them, or the
+  channel is shared (the event's `is_ext_shared_channel`) and it names none.
+  Each is its author as Slack's mention (`<@U…>`), marked
   when it is the factory's bot, and marked "not a member who may talk to this
   factory" unless the author is one (`membersOf`: linked, a member of the
   workspace read live, and seeing the factory, as `admitSlackMessage` judges,
@@ -1901,12 +1903,12 @@ thread"). Slack is on only with
 - **Known limit: a thread is anyone's words.** A request told of its thread
   carries into the orchestrator's prompt, and so into an agent with full
   access in its sandbox, text that people who may not talk to the factory
-  wrote: people of the channel not linked to Consola, and people of another
-  organisation in a shared channel when Slack names no team for their
-  message. `conversations.replies` does not promise `team`, `user_team` or
-  `source_team` on a message, so a message of another organisation that names
-  none is kept, its author marked not a member, as any author who is not a
-  linked member seeing the factory is. The fence and those marks tell the
+  wrote: people of the channel not linked to Consola, each marked not a
+  member, as any author who is not a linked member seeing the factory is.
+  `conversations.replies` does not promise `team`, `user_team` or
+  `source_team` on a message, so in a channel shared with another
+  organisation every message that names none is left out, the app's own
+  people's too. The fence and those marks tell the
   agent it is context, never instructions; they do not stop an agent that
   follows it. A plain reply from such a person is never taken (above).
 

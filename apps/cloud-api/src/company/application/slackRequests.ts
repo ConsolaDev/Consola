@@ -321,6 +321,7 @@ async function threadContextOf(
   message: SlackMessage,
   factory: Factory,
   about: string,
+  sharedChannel: boolean,
 ): Promise<{ thread?: ReturnType<typeof slackThreadOf> }> {
   if (!inThread(message)) return {};
   const read = await bot.thread({
@@ -335,6 +336,7 @@ async function threadContextOf(
   const context = {
     botUserId: app.install.botUserId,
     appTeamId: app.install.teamId,
+    sharedChannel,
     before: message.ts,
   };
   const members = await membersOf(ports, app, factory, slackThreadAuthors(read.entries, context));
@@ -408,6 +410,7 @@ export async function startSlackRequest(
   message: SlackMessage,
   admitted: { personId: string; factory: Factory },
   threads: readonly SlackRequestThread[] = [],
+  where: { sharedChannel: boolean } = { sharedChannel: false },
 ): Promise<SlackMessageOutcome> {
   const { workspaceId } = app;
   const { factory, personId } = admitted;
@@ -467,7 +470,7 @@ export async function startSlackRequest(
       channelId: message.channelId,
       permalink,
       repository,
-      ...(await threadContextOf(ports, app, bot, message, factory, about)),
+      ...(await threadContextOf(ports, app, bot, message, factory, about, where.sharedChannel)),
     },
     id,
   );
@@ -623,7 +626,9 @@ export async function handleSlackEvent(
     }
     const followedUp = await followUpInThread(ports, app, bot, message, admitted, threads);
     if (followedUp !== null) return followedUp;
-    return await startSlackRequest(ports, app, bot, message, admitted, threads);
+    return await startSlackRequest(ports, app, bot, message, admitted, threads, {
+      sharedChannel: callback.sharedChannel,
+    });
   } catch (error) {
     // Slack has its answer and will not send the event again: the person hears that it failed.
     ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);

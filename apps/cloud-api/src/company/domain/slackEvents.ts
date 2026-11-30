@@ -268,7 +268,7 @@ export function readSlackEvent(
  * its author belongs, so it is no flag to refuse every message on.
  */
 export function fromAnotherWorkspace(
-  message: SlackMessage,
+  message: Pick<SlackMessage, 'teams'>,
   appTeamId: string,
   sharedChannel = false,
 ): boolean {

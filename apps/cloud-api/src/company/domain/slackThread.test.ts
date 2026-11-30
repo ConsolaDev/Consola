@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fromAnotherWorkspace } from './slackEvents.js';
 import {
   SLACK_THREAD_MESSAGES_MAX,
   SLACK_THREAD_TEXT_MAX,
@@ -20,7 +21,7 @@ const said = (
   teams: string[] = [],
 ) => ({ ts, userId, subtype, teams, text }) satisfies SlackThreadEntry;
 
-const CONTEXT = { botUserId: BOT, appTeamId: 'T0SPROCKET', before: HANDLED };
+const CONTEXT = { botUserId: BOT, appTeamId: 'T0SPROCKET', sharedChannel: false, before: HANDLED };
 
 describe("a thread's timestamps", () => {
   it('compare exactly, whatever their digits', () => {
@@ -91,6 +92,21 @@ describe('what a request is told of its thread', () => {
       ['U0BOB', false],
     ]);
     expect(thread.leftOut).toBe(0);
+  });
+
+  it('leaves out, in a channel shared with another organisation, a message that names no team', () => {
+    const entries = [
+      said('1795000000.000100', 'U0DANA', 'Ours, said so.', null, ['T0SPROCKET']),
+      said('1795000001.000100', 'U0EVE', 'Named nowhere.'),
+      said('1795000002.000100', BOT, 'The bot, named nowhere.'),
+    ];
+    const shared = slackThreadOf(entries, { ...CONTEXT, sharedChannel: true });
+    expect(shared.messages.map((message) => message.text)).toEqual(['Ours, said so.']);
+    // As the rule that refuses such a message refuses it.
+    expect(fromAnotherWorkspace({ teams: [] }, 'T0SPROCKET', true)).toBe(true);
+    // In a channel shared with no one, naming no team is no sign of another organisation.
+    const own = slackThreadOf(entries, CONTEXT);
+    expect(own.messages).toHaveLength(3);
   });
 
   it('names whom to ask whether they may talk to the factory, each once, never the bot', () => {

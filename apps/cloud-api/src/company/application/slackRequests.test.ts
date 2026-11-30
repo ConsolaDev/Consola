@@ -1259,6 +1259,31 @@ describe('a request in a thread of its own people', () => {
     ]);
   });
 
+  it('tells nothing a shared channel holds that names no Slack workspace', async () => {
+    slack.holdThread([
+      { ts: '1794999000.000100', userId: 'U0EVE', subtype: null, teams: [], text: 'Unplaced.' },
+      {
+        ts: '1794999100.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: ['T0SPROCKET'],
+        text: 'Placed in ours.',
+      },
+    ]);
+    const asked = {
+      ...mention({
+        ts: '1795000000.000100',
+        thread_ts: '1794999000.000100',
+        user_team: 'T0SPROCKET',
+      }),
+      sharedChannel: true,
+    };
+    expect(await handle(asked)).toMatchObject({ kind: 'started' });
+    const prompt = starts[0]?.[1].agentRun?.prompt ?? '';
+    expect(prompt).toContain('Placed in ours.');
+    expect(prompt).not.toContain('Unplaced.');
+  });
+
   it('reads no thread for a message that starts one', async () => {
     expect(await handle(mention())).toMatchObject({ kind: 'started' });
     expect(slack.of('conversations.replies')).toEqual([]);
