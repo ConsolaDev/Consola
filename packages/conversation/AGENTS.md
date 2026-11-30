@@ -116,8 +116,9 @@ envelope), as a client of t3's reads them.
 The harness parts of `contracts` (each harness's settings, the provider and
 instance shapes, usage limits) went to `@consola/harness-core` in 42.3
 (CON-171, `packages/harness-core/AGENTS.md`), which imports this package; this
-package never imports it. What is left of `contracts` and `shared` after the
-port is 42.54's (CON-222).
+package never imports it. What the orchestration used of the rest of
+`contracts` and `shared` moved into it in 42.54 (CON-222), and the copy holds
+neither any more.
 
 ## How it is imported
 

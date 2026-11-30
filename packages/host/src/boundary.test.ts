@@ -311,8 +311,8 @@ const NEVER = ['@consola/*'];
 
 /**
  * t3's copy (`vendor/t3code`: its packages and its lifted server, `t3`), which no file imports,
- * tests included: what the host runs is Consola's packages, and what they still take from the
- * copy is theirs to cut (42.54).
+ * tests included: what the host runs is Consola's packages, which since 42.54 (CON-222) take
+ * nothing from the copy either.
  */
 const T3_COPY = ['@t3tools/*', 't3'];
 

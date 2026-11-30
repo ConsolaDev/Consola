@@ -1,10 +1,14 @@
 # t3code, vendored
 
-This folder holds packages copied from t3code, unchanged except where listed
-under "Local changes". They keep t3's names, layout and toolchain (Effect 4,
-`effect-tsgo`, Vite+). It also holds the files Consola lifted out of t3's
+This folder held packages copied from t3code, unchanged except where listed
+under "Local changes". They kept t3's names, layout and toolchain (Effect 4,
+`effect-tsgo`, Vite+). It also held the files Consola lifted out of t3's
 server, at t3's own `apps/server` path, and the thin packages that re-export
-them (see "Lifted by Consola").
+them (see "Lifted by Consola"). Since 42.54 (CON-222) it holds no package and
+no lifted file: every one was forked out, moved into a fork or left with t3
+("Forked out of this folder"). What is left is t3's root files ("Copied root
+files"), which the forks' `tsconfig.json` and the orchestration's boundary test
+still read, and this record, until 42.56 (CON-224) removes the folder.
 
 - Upstream: https://github.com/pingdotgg/t3code
 - Commit: `c1bc3845db54a5d0c13ce1283fad589e087898ca` (`c1bc3845`, 2026-11-28)
@@ -36,7 +40,8 @@ What the port has moved out of the copy, and where it went. The counts and
 lists below ("Copied packages", "Lifted by Consola", "The chat view") are the
 copy's at `c1bc3845`; this section is what has left it since. Where a
 subsection names `client-runtime` or `agent-ui`'s copy of t3's chat, both
-went in 42.55 (CON-223, the last subsection).
+went in 42.55 (CON-223); the packages left after it went in 42.54 (CON-222,
+the last subsection), so none is here now.
 
 ### The wire: `@consola/conversation` (42.2, CON-170)
 
@@ -661,20 +666,81 @@ forked: their files left the repository.
 So 17 of the 31 copied packages are still here, holding 595 files (1,073
 before), and 20 of the 34 in all.
 
+### Cut: what the fork leaves behind (42.54, CON-222)
+
+The last 20 copied packages went: what Consola uses of them moved into
+`@consola/orchestration`, their last importer, and the rest stayed with t3. So
+`vendor/t3code/packages` is empty, and `pnpm-workspace.yaml` no longer lists
+it. Every move is a `git mv`, so each file keeps its history; the files keep
+t3's MIT notice through the orchestration's `LICENSE` (t3's, verbatim).
+
+- **`contracts` and `shared`.** What the orchestration (and the host, through
+  its `serverWire.ts`) reaches of them is in `packages/orchestration/src/contracts/`
+  (52 of `contracts`' modules, with their 24 tests, behind a barrel of those
+  alone, `index.ts`) and `src/shared/` (63 of `shared`'s modules, with their
+  52 tests). Its imports are relative, its Effect keys start with
+  `@consola/orchestration/` (four `HttpApiMiddleware` keys of `environmentHttp.ts`
+  and `relay.ts` among them, which had none), and Biome's formatting and the
+  repository's lint rules apply (`c9594c2d`, listed in `.git-blame-ignore-revs`;
+  the Project Nayuki QR code generator in `shared/qrCode.ts` keeps its own
+  code, its rules disabled at its top with the reason, as t3 had it). Six of
+  `contracts`' modules nothing reached stayed with t3 (`clientRpcPermissions`,
+  `composerContextClipboard`, `desktopBrowser`, `guestStream`, `milestones`,
+  `worktreeMcp`), and so did everything of `shared` the orchestration does not
+  reach, its translated copies (`*Copy.ts`) among them: the two its tests used
+  (`terminalLabelsCopy.ts`, `threadLinksCopy.ts`) gave way to a helper of the
+  tests' own, so `gt-i18n` is installed no more. `shared`'s deeply nested
+  quotes case (`threadLinks.test.ts`) runs on Linux alone, saying why: on macOS
+  it overflows the stack, as it did here. Where `harness-core` or
+  `conversation` already held part of a module, the orchestration keeps t3's
+  whole module, as it imported it before.
+- **`source-control-*`.** The git the orchestration runs needed
+  `source-control-core`'s provider, host, rate limit, discovery, diff and
+  definition modules, which moved to `src/sourceControl/core/` with their
+  tests, and t3's GitHub definition (pure data: a github.com remote's and a
+  pull request URL's reading), which moved to `src/sourceControl/github/`. The
+  forge clients (GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, GitCafe,
+  TanStack Source, Cursor Origin), the definitions' registry and the test kit
+  stayed with t3: the registry offers no driver, so no host serves a forge's
+  pull request views or actions. The feature flags only it read went too.
+- **`secret-provider-*`.** The resolver and its types moved to
+  `src/secrets/core/`, with no provider registered: 1Password and the
+  definitions' registry stayed with t3 (Consola keeps secrets as names each
+  runner binds).
+- **`ssh` and `tailscale`**, with the orchestration's `device/` (and its Expo
+  GraphQL modules), scheduled tasks, preview manager and `cli/sshHelper.ts`:
+  only `ResourceCleanupService`'s `layer`, which no host composed, reached
+  them, and the managed policy's Tailscale Serve helpers were called by
+  nothing. So the launcher test's edit recorded under "The orchestration"
+  (above) went with `ssh`, and CI no longer runs the `vendor` job for a change
+  to the orchestration.
+- **`issue-tracker-linear` and `issue-tracker-jira`**: nothing imported them.
+- **The workspace.** `pnpm-workspace.yaml` drops `vendor/t3code/packages/*`,
+  the catalog entries only these packages named, the `remark-math` override
+  and four patches no installed package uses any more ("Consola's side",
+  below). `test:vendor` and `typecheck:vendor` match no package now, and pass.
+
+So none of the 34 copied packages is here (595 files in the 17 left before
+42.55's last count, 620 tracked under `packages/` with their manifests): 215
+files moved into the orchestration and the rest left the repository. The host
+also stopped serving the three routes and three methods only t3's client
+called (`packages/host/AGENTS.md`).
+
 ## Copied packages
 
 The closure of t3's packaged libraries: the sixteen below, plus every package
 they name with a `workspace:` value in `dependencies` or `devDependencies`,
 followed until no new package appeared (computed in the clone at `c1bc3845`,
 and again at `d51d8c47`, which gave the same set).
-Each directory is copied whole, at the same path it has in t3.
+Each directory is copied whole, at the same path it has in t3. None is
+here since 42.54 (CON-222, above): each row says where it went.
 
 Asked for:
 
 | Package | Path |
 |---|---|
-| `@t3tools/contracts` | `packages/contracts` |
-| `@t3tools/shared` | `packages/shared` |
+| `@t3tools/contracts` | `packages/contracts` (cut, 42.54: what is used is `packages/orchestration/src/contracts`) |
+| `@t3tools/shared` | `packages/shared` (cut, 42.54: what is used is `packages/orchestration/src/shared`) |
 | `@t3tools/provider-core` | `packages/provider-core` (forked out, above) |
 | `@t3tools/client-runtime` | `packages/client-runtime` (removed, 42.55, above) |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
@@ -694,40 +760,41 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 | Package | Path | First reached from |
 |---|---|---|
-| `@t3tools/issue-tracker-linear` | `packages/issue-tracker-linear` | `client-runtime` (gone; nothing reaches it now) |
-| `@t3tools/secret-provider-definitions` | `packages/secret-provider-definitions` | `client-runtime` (gone; the orchestration reaches it now) |
-| `@t3tools/secret-provider-core` | `packages/secret-provider-core` | `secret-provider-definitions` |
-| `@t3tools/secret-provider-onepassword` | `packages/secret-provider-onepassword` | `secret-provider-definitions` |
-| `@t3tools/source-control-core` | `packages/source-control-core` | `client-runtime` (gone; the orchestration reaches it now) |
-| `@t3tools/source-control-definitions` | `packages/source-control-definitions` | `client-runtime` (gone; the orchestration reaches it now) |
-| `@t3tools/source-control-azure-devops` | `packages/source-control-azure-devops` | `source-control-definitions` |
-| `@t3tools/source-control-bitbucket` | `packages/source-control-bitbucket` | `source-control-definitions` |
-| `@t3tools/source-control-cursor-origin` | `packages/source-control-cursor-origin` | `source-control-definitions` |
-| `@t3tools/source-control-forgejo` | `packages/source-control-forgejo` | `source-control-definitions` |
-| `@t3tools/source-control-gitcafe` | `packages/source-control-gitcafe` | `source-control-definitions` |
-| `@t3tools/source-control-github` | `packages/source-control-github` | `source-control-definitions` |
-| `@t3tools/source-control-gitlab` | `packages/source-control-gitlab` | `source-control-definitions` |
-| `@t3tools/source-control-tanstack-source` | `packages/source-control-tanstack-source` | `source-control-definitions` |
-| `@t3tools/source-control-testing` | `packages/source-control-testing` | `source-control-azure-devops` (devDependency) |
+| `@t3tools/issue-tracker-linear` | `packages/issue-tracker-linear` (removed, 42.54) | `client-runtime` |
+| `@t3tools/secret-provider-definitions` | `packages/secret-provider-definitions` (removed, 42.54) | `client-runtime` |
+| `@t3tools/secret-provider-core` | `packages/secret-provider-core` (cut, 42.54: the resolver is `packages/orchestration/src/secrets/core`) | `secret-provider-definitions` |
+| `@t3tools/secret-provider-onepassword` | `packages/secret-provider-onepassword` (removed, 42.54) | `secret-provider-definitions` |
+| `@t3tools/source-control-core` | `packages/source-control-core` (cut, 42.54: the git half is `packages/orchestration/src/sourceControl/core`) | `client-runtime` |
+| `@t3tools/source-control-definitions` | `packages/source-control-definitions` (removed, 42.54) | `client-runtime` |
+| `@t3tools/source-control-azure-devops` | `packages/source-control-azure-devops` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-bitbucket` | `packages/source-control-bitbucket` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-cursor-origin` | `packages/source-control-cursor-origin` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-forgejo` | `packages/source-control-forgejo` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-gitcafe` | `packages/source-control-gitcafe` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-github` | `packages/source-control-github` (cut, 42.54: its definition is `packages/orchestration/src/sourceControl/github`) | `source-control-definitions` |
+| `@t3tools/source-control-gitlab` | `packages/source-control-gitlab` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-tanstack-source` | `packages/source-control-tanstack-source` (removed, 42.54) | `source-control-definitions` |
+| `@t3tools/source-control-testing` | `packages/source-control-testing` (removed, 42.54) | `source-control-azure-devops` (devDependency) |
 
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
 `provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode`, `provider-pi`,
 `provider-muse` and `provider-cursor`) and `client-runtime` was removed (42.55, above), 17 of
-them are still here, holding 595 files now that the wire's and the harnesses' have left
-`contracts` and `shared` too (Claude's `claudeCompaction.ts` the last, with `harness-claude`).
+them were still here, holding 595 files once the wire's and the harnesses' had left
+`contracts` and `shared` too (Claude's `claudeCompaction.ts` the last, with `harness-claude`);
+42.54 (CON-222, above) cut those 17.
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
 
 | Package | Path | First reached from (a lifted file) |
 |---|---|---|
-| `@t3tools/ssh` | `packages/ssh` | `src/device/SshDeviceHost.ts` |
-| `@t3tools/tailscale` | `packages/tailscale` | `src/policy/managedLimits.ts` |
-| `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
+| `@t3tools/ssh` | `packages/ssh` (removed, 42.54) | `src/device/SshDeviceHost.ts` |
+| `@t3tools/tailscale` | `packages/tailscale` (removed, 42.54) | `src/policy/managedLimits.ts` |
+| `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` (removed, 42.54) | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 20 of them still here.
+were already here. 34 copied packages in all, none of them here since 42.54.
 
 ## Copied root files
 
@@ -2376,7 +2443,7 @@ and put it behind one Consola component, `AgentChat`.
 
 | File | Change | Why |
 |---|---|---|
-| `packages/*/package.json` (all 34 at the copy, the 20 still here now) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
+| `packages/*/package.json` (all 34 at the copy; none is here since 42.54) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
 
 At the copy no other copied file differed from `c1bc3845`, the lifted files in
 `apps/server/` included (its `tsconfig.json` too). `apps/server/package.json` is
@@ -2441,7 +2508,12 @@ In the repository root:
   42.55 (CON-223) removed three that only the chat and `client-runtime`
   installed: `@legendapp__list@3.9.0.patch` (the chat's lists),
   `@pierre__diffs@1.7.0-beta.4.patch` (both) and `@zip.js__zip.js@2.25.0.patch`
-  (`client-runtime`).
+  (`client-runtime`). 42.54 (CON-222) removed four that no installed package
+  used once the orchestration held what it uses of `shared`:
+  `@generaltranslation__format@0.1.9.patch` and `gt-i18n@1.0.40.patch` (only
+  `shared`'s translated copies used `gt-i18n`), and `mdast-util-math@3.0.0.patch`
+  and `micromark-extension-llm-math@3.1.0.patch` (no module it took imports
+  `remark-math`).
   They live here, not in `vendor/`, because Vercel uploads `patches/` and not
   `vendor/`, and pnpm opens every patch `pnpm-workspace.yaml` names before it
   installs anything.
@@ -2458,14 +2530,20 @@ In the repository root:
   translated; until that move this branch wrote them for pnpm 10, whose
   `onlyBuiltDependencies` it never added to:
   - `packages`: `vendor/t3code`, `vendor/t3code/packages/*` and
-    `vendor/t3code/apps/*` (`t3`, the lifted server).
+    `vendor/t3code/apps/*` (`t3`, the lifted server); `vendor/t3code` alone
+    since 42.54, which emptied `packages/`.
   - `catalog`: every entry of t3's catalog a copied `package.json` names with
     `catalog:`, at t3's version (at the last copy: Effect and `@effect/*`
     4.1.6, Vite+ 1.8.0, and the new `remark-cjk-friendly` and
     `remark-cjk-friendly-gfm-strikethrough`). (The lifted server, `t3`, names
     exact versions.) 42.55 (CON-223) dropped `@pierre/diffs`, which only
-    `client-runtime` and the chat named.
-  - `patchedDependencies`: the fourteen patches above (seventeen until 42.55).
+    `client-runtime` and the chat named, and 42.54 (CON-222) every entry only
+    the copied packages named (`@effect/graphql-generator`, `@noble/curves`,
+    `mdast-util-directive`, the `micromark-*` entries, `remark-breaks`,
+    `remark-cjk-friendly*`, `remark-parse`, `remark-rehype` and `unified`): the
+    orchestration pins what it took with `shared`, as Consola's packages do.
+  - `patchedDependencies`: the ten patches above (fourteen until 42.54,
+    seventeen until 42.55).
   - `overrides`, each scoped to the edge t3 needs:
     `'@effect/vitest>vitest': '-'` (t3's patch makes `@effect/vitest` import
     `vite-plus/test`); `@opencode/client`, `@opencode/protocol` and
@@ -2473,7 +2551,7 @@ In the repository root:
     its schemas fail to decode under a second copy; t3 overrides `effect`
     everywhere, and without the first the client's peer asks for 4.0.1);
     `remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0`
-    (t3's math tokenizer); t3's eight
+    (t3's math tokenizer, gone in 42.54 with `remark-math`); t3's eight
     `'@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-<platform>': '-'`,
     which leave out the Claude executables the SDK bundles (the adapter is
     always handed the person's own `claude`, never the bundled one); and
@@ -2641,7 +2719,9 @@ dependencies bring them into the workspace:
 
 ## Tests
 
-Every copied package's `typecheck` passes (`pnpm run typecheck:vendor`, 38 packages,
+Since 42.54 (CON-222) no copied package is left, so `test:vendor` and
+`typecheck:vendor` check nothing; what follows is how they stood at the last
+copy and since. Every copied package's `typecheck` passes (`pnpm run typecheck:vendor`, 38 packages,
 at the last copy). Its `test` passes on Linux (CI). On macOS a few of t3's tests in
 these packages fail, as they would in t3 (t3 tests on Linux), and one, in
 `source-control-github`, fails on any OS when `GH_TOKEN` is set. At the last copy,
@@ -2663,7 +2743,8 @@ for their cause, not yet on Linux:
   nested quotes", new at `c1bc3845`: 6,000 nested block quotes overflow V8's
   default stack in `unist-util-visit-parents` on this Mac (Apple silicon);
   the same input passes with `node --stack-size=3000`. t3's CI runs it on
-  Linux x64.
+  Linux x64. It moved into the orchestration with `shared` (42.54), where it
+  runs on Linux alone (`it.runIf`).
 - `provider-fx` `src/server/skills.test.ts`, two tests: they compare paths
   under the temporary folder, which macOS reaches through the `/var` →
   `/private/var` symlink. They pass with `TMPDIR` set to its real path. Also

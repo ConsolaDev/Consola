@@ -265,8 +265,8 @@ No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
 as `t3`), tests included, and `package.json`'s `dependencies` and
 `devDependencies` name none of it (`T3_COPY` in `boundary.test.ts`, and its
 `the package` case): what the host
-runs is Consola's packages, and what they still take from the copy is theirs to
-cut (42.54, CON-222). Its tests used t3's client, `@t3tools/client-runtime`, a
+runs is Consola's packages, which since 42.54 (CON-222) take nothing from the
+copy either: what the orchestration used of it is its own now. Its tests used t3's client, `@t3tools/client-runtime`, a
 devDependency, until 42.55 (CON-223) removed it: `testing/hostClient.ts` is a
 raw client of the host's wire, and `rpcServer.test.ts` calls the ticket route
 through t3's `EnvironmentHttpApi` contract, which the orchestration's
@@ -357,9 +357,8 @@ projection of its own.
   `layerEmbedded`: t3's paths under the state folder, `<stateDir>/userdata/…`,
   no HTTP server, browser or telemetry), in-memory `node:sqlite`, t3's settings
   service (shipped defaults, `<stateDir>/userdata/settings.json`), the
-  source-control registry, which reads t3's feature flags itself (from
-  `T3CODE_FEATURE_FLAGS` in the host's environment, as t3's server reads them:
-  with none set, every flag is off), t3's layout command approvals
+  source-control registry, which offers no forge (t3's forge clients stayed
+  with t3 in 42.54, CON-222, so no pull request view or action is served), t3's layout command approvals
   for its task folders, t3's `ProviderHostLive` over that same
   config and settings, the model manifest, git and source control, and t3's
   `ProviderInstanceRegistry` hydrated from one driver, the session's harness's
@@ -535,7 +534,7 @@ type ThreadServerView = {
 `src/adapters/rpcServer.ts` serves one session's thread to t3's chat UI at
 `ws://<host>:<port>/ws`, with Effect's RPC server over t3's own `WsRpcGroup`
 (t3's server wire, which the orchestration's `serverWire.ts` gives the host from
-t3's `contracts` until 42.54, and which merges the thread's methods,
+what it holds of t3's `contracts`, and which merges the thread's methods,
 `@consola/conversation`'s `WsThreadRpcGroup`, into the rest),
 one RPC server per connection, as t3's `ws.ts` runs it. `listenHost(options)`
 listens in the caller's scope and answers the port (`0` asks for an ephemeral
@@ -982,7 +981,7 @@ exists in the session's composition, so:
 
 The session's own instance is there only when enabled: with t3's defaults
 Claude and Codex are, OpenCode and Pi are off until enabled
-(`DEFAULT_DISABLED_PROVIDER_DRIVERS`, `packages/contracts/src/settings.ts`),
+(`DEFAULT_DISABLED_PROVIDER_DRIVERS`, the orchestration's `src/contracts/settings.ts`),
 and the ACP registry has no instance until an agent is configured
 (`hasDefaultInstance: false`). If it finds the CLI (on the `PATH`, or at a
 configured `binaryPath`), its driver:

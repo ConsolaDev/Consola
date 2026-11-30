@@ -16,7 +16,13 @@ the git it runs (`git/`, `vcs/`, `checkpointing/`, `workspace/`), its MCP apps
 app's tool calls and context updates through the harness that ran the tool,
 `McpAppRequests.ts`, `McpAppModelContext.ts`), and the server pieces those
 reach (`config.ts`, `serverSettings.ts`, `provider/`'s registry, hydration and
-host, `policy/`, `project/`, `textGeneration/`, …).
+host, `policy/`, `project/`, `textGeneration/`, …). Since 42.54 (CON-222) it
+also holds what it uses of the rest of t3's copy, which it was the last to
+import ("What it cut", below): t3's `contracts` (`src/contracts/`) and `shared`
+(`src/shared/`), the git half of `source-control-core`
+(`src/sourceControl/core/`, with t3's GitHub definition in
+`src/sourceControl/github/`) and `secret-provider-core`'s resolver
+(`src/secrets/core/`).
 
 It is what was left of t3's server, which Track 0 lifted into
 `vendor/t3code/apps/server` (the `t3` package) and re-exported from
@@ -116,17 +122,19 @@ comes from here:
   clients with (`WsRpcGroup` and `WS_METHODS`, the server config and its stream
   events, the environment and auth descriptors, the HTTP routes' contract,
   `EnvironmentHttpApi`, which the host's tests call its routes through, the
-  answers of t3's auth routes, the client capabilities a socket's URL carries,
-  and the terminal's refusal). It re-exports them from `@t3tools/contracts`, so 42.54
-  moves what is behind it and the host does not change.
+  socket ticket's answer, the client capabilities a socket's URL carries,
+  and the terminal's refusal). It re-exports them from what the orchestration
+  holds of t3's `contracts` (`src/contracts/`), so a host names them here,
+  never a path inside it. Since 42.54 (CON-222) it no longer carries the
+  answers of t3's session read or its not-found error, which only the host's
+  routes t3's client called used.
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or
   telemetry of t3's, over t3's paths under `baseDir`.
-- `sourceControl/builtInDrivers.ts` provides t3's feature flags itself (read
-  from `T3CODE_FEATURE_FLAGS` in `HostProcess.Environment`), the one service
-  here that reads them, and already gave the rate limit its registry needs.
+- `sourceControl/builtInDrivers.ts` gives the source-control registry its
+  host and rate limit, and no forge (below).
 
-## What it cut, and what is left for 42.54
+## What it cut
 
 Gone with the move (42.14): t3's production composition (`runtimeLayer.ts`'s
 `layerProduction`, which only t3's server ran) and every file only it reached
@@ -137,37 +145,53 @@ preview browser, HTML render, scratch thread promotion, …); agent MCP sign-in
 (`mcpApps/McpSignIn.ts`), left behind as 42.50 (CON-218) decided; the dev
 replay agent; and then every file nothing reached from the host's imports,
 `./testing` and the tests. What is here is that closure, so it holds files no
-host runs but a kept file names: the scheduled tasks' service
-(`scheduledTasks/ScheduledTaskService.ts`, with `scheduling/` and its webhook
-helpers) stays because `orchestration-v2/ResourceCleanupService.ts`'s `layer`
-reads it, though the session host composes no such layer and takes
-`ResourceCleanupService`'s default, which cleans nothing up.
+host runs but a kept file names, or a test: the settlement service and the
+pull request sync (`orchestration-v2/ThreadSettlementService.ts`,
+`PullRequestSyncReactor.ts`), which only `ProjectionSettlement.test.ts` and
+`SubagentProjection.test.ts` reach.
 
-What it still imports of t3's copy (`vendor/t3code`), which 42.54 (CON-222)
-cuts (the boundary test's `LEFT_BEHIND`):
+42.54 (CON-222) cut what the fork left behind in t3's copy, and the
+orchestration was the last to import it, so `vendor/t3code/packages` is empty:
 
-- `@t3tools/contracts` and `@t3tools/shared`, everywhere: the parts of the wire
-  and the Node helpers not yet split by side. `shared`'s Node half has not
-  moved here yet; 42.54 moves what the orchestration uses, and what
-  `serverWire.ts` re-exports for the host.
-- `@t3tools/source-control-*` (core, definitions and the eight forges): the git
-  it runs and the pull request views over the forges, in `git/GitManager.ts`,
-  `vcs/GitVcsDriver.ts`, `vcs/VcsProcess.ts`, `project/RepositoryIdentityResolver.ts`,
-  `orchestration-v2/Orchestrator.ts`, `orchestration-v2/PullRequestSyncReactor.ts`,
-  `pullRequest/` and `sourceControl/`. Consola has its own GitHub connection;
-  the git it runs moves here, the forges go.
-- `@t3tools/secret-provider-*` (core, definitions, 1Password): secret references
-  in settings, in `secrets/`, `provider/ProviderInstanceRegistry.ts`,
-  `textGeneration/TextGenerators.ts`, `sourceControl/sourceControlHostSecrets.ts`,
-  `sourceControl/ServerSourceControlHost.ts` and `device/`.
-- `@t3tools/ssh` and `@t3tools/tailscale`: t3's devices (`device/`) and the
-  managed policy's limits (`policy/managedLimits.ts`).
-- Issue trackers (`@t3tools/issue-tracker-*`) and t3's workflows: no longer
-  imported (their files went with `layerProduction`).
-- `cli/sshHelper.ts` (t3's `__ssh-helper` command) is reached by nothing here:
-  it stays because `@t3tools/ssh`'s launcher test runs it by path
-  (`vendor/t3code/packages/ssh/src/launcherTestHarness.ts`), and goes with
-  `ssh`.
+- **t3's devices** (`device/`, with its Expo GraphQL modules), which only
+  `orchestration-v2/ResourceCleanupService.ts`'s `layer` reached, and no host
+  composed it: the port and its default, which cleans nothing up, stay. With
+  them went the scheduled tasks' service (`scheduledTasks/`), the preview
+  manager, `cli/sshHelper.ts`, and `ssh` and `tailscale`, whose Tailscale Serve
+  helpers the managed policy's limits (`policy/managedLimits.ts`) no longer
+  carry, as nothing called them.
+- **Source control.** What the git it runs needs of `source-control-core`
+  moved here (`sourceControl/core/`: the provider, host, rate limit, discovery,
+  diff and definition modules, with their tests), and with it t3's GitHub
+  definition (`sourceControl/github/`: pure data, a github.com remote's and a
+  pull request URL's reading, so a repository's identity and a pull request's
+  link read as t3 read them). The forges' clients (`source-control-github`,
+  `-gitlab`, `-bitbucket`, `-azure-devops`, `-forgejo`, `-gitcafe`,
+  `-tanstack-source`, `-cursor-origin`), the definitions' registry and the
+  test kit stayed with t3: `sourceControl/sourceControlDefinitions.ts`
+  registers no driver and GitHub's definition alone, so no host offers a
+  forge's pull request views or actions, and every other forge's remote reads
+  as an unknown host. The feature flags only that registry read went too.
+- **Secrets.** `secret-provider-core`'s resolver and its types moved here
+  (`secrets/core/`); `secrets/secretProviderDefinitions.ts` registers no
+  provider. Consola keeps secrets as names each runner binds, so 1Password
+  (`secret-provider-onepassword`) and the definitions' registry stayed with
+  t3: a settings write that names a secret provider is refused, and a secret
+  reference in an instance's settings reads as unreadable.
+- **`contracts` and `shared`**: what the orchestration (and the host, through
+  `serverWire.ts`) reaches of them moved here with their tests, 52 of
+  `contracts`' modules (`contracts/`, a barrel, `index.ts`, of those alone)
+  and 63 of `shared`'s (`shared/`). What only t3's clients and the cut
+  packages used stayed with t3, `shared`'s translated copies among them
+  (`terminalLabelsCopy.ts`, `threadLinksCopy.ts`, whose tests read the links
+  with a helper of their own). Where `harness-core` or `conversation` already
+  holds a part of a module (`git`, `path`, `observability`, `preview`,
+  `assistantCitations`, `composerContextReferences`,
+  `orchestrationV2PendingBackgroundWork`, `sourceControl`, `threadSearch`), the
+  orchestration keeps t3's whole module beside it, as it imported it before;
+  sharing those parts is left to a later change.
+- **Issue trackers** (`issue-tracker-linear`, `issue-tracker-jira`): nothing
+  imported them any more, and they went.
 
 ## The rule
 
@@ -177,9 +201,10 @@ cuts (the boundary test's `LEFT_BEHIND`):
   (`@consola/harness-core`, `@consola/conversation`, `effect`,
   `@effect/platform-node`, `@effect/platform-node-shared`), its libraries
   (`@ff-labs/fff-node`, `character-entities`, `character-entities-legacy`,
-  `ffi-rs`), Node's builtins by their `node:` names, and the parts left behind
-  (above); never a `@consola/harness-*` package but harness-core, the Claude
-  Agent SDK or the Cursor SDK, and never test code;
+  `ffi-rs`, and the markdown pipeline, character widths and signatures its
+  `shared/` uses: `LIBRARIES` in the test), Node's builtins by their `node:`
+  names, and nothing of t3's copy; never a `@consola/harness-*` package but
+  harness-core, the Claude Agent SDK or the Cursor SDK, and never test code;
 - test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/`,
   `src/testing.ts`) may also import its `devDependencies` (the test runners,
   `@consola/harness-testing`, `@consola/codex-protocol`), and a harness by its
@@ -213,7 +238,12 @@ included), where a thread's title goes
 (`orchestration-v2/ThreadTitleRegenerationService.test.ts`: its own title
 model before its project's and the server's), the manifest's fallback to its
 bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
-names drivers the host does not register (`policy/managedProviders.test.ts`).
+names drivers the host does not register (`policy/managedProviders.test.ts`), and, since 42.54, the
+tests of what it took from t3's copy, beside their modules (`contracts/`,
+`shared/`, `sourceControl/core/`, `sourceControl/github/`, `secrets/core/`).
+One of them assumes Linux and runs there alone, saying why: 6,000 nested
+quotes overflow macOS's smaller stack in unified's walk
+(`shared/threadLinks.test.ts`).
 
 The toolchain is t3's, as the harnesses': Effect 4, Vite+ for tests and
 `effect-tsgo` for types, over the vendored `tsconfig.base.json` with a copy of
@@ -234,7 +264,7 @@ backlog of warn in the forks alone, each with its Linear issue beside it
 (identifiers, messages, metrics, temporary folders' prefixes, the variables the
 harnesses and it share). What keeps t3's name keeps it for a reason (root
 `AGENTS.md`, "Vendored t3code"): `_t3/` option ids, the MCP server `t3-code` and its
-tools, `t3.json`, `refs/t3/` checkpoints, the variables the copy reads too
+tools, `t3.json`, `refs/t3/` checkpoints, the variables t3's own tools read
 (`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and t3's own product areas, which the
-plan leaves behind (`cloud/`, `cli/`, `device/`, `desktopUpdate/`, `telemetry/`,
+plan leaves behind (`cloud/`, `cli/`, `desktopUpdate/`, `telemetry/`,
 `serviceLauncher.ts`).

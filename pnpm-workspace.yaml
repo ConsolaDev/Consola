@@ -4,8 +4,9 @@ packages:
   # Copied from t3code (vendor/t3code/UPSTREAM.md).
   - vendor/t3code
 
-# Versions the copied t3code packages ask for with `catalog:`, at t3's values
-# (vendor/t3code/UPSTREAM.md). Consola's own packages pin their versions.
+# Versions t3's packages asked for with `catalog:`, at t3's values
+# (vendor/t3code/UPSTREAM.md), which the forks out of them still name (42.54 dropped
+# those only the copied packages named). Consola's own packages pin their versions.
 catalog:
   '@effect/openapi-generator': 4.1.6
   '@effect/platform-node': 4.1.6
