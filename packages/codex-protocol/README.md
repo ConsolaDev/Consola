@@ -123,6 +123,7 @@ package like Consola's own code, but for `src/_generated`, which keeps its gener
 formatting (`vp fmt`) so that `generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3, in
-`@consola/agent-ui` and in `@consola/acp-protocol`, whose README says why: a package that sorts
-before `agent-ui` on the workspace's Vite 7 makes pnpm link `agent-ui`'s Vitest with a browser
-provider built for another copy of Vitest.
+`@consola/conversation-ui` and in `@consola/acp-protocol`, whose README says why: a package that
+sorts before one with browser tests, on the workspace's Vite 7, made pnpm link that one's Vitest
+(`@consola/agent-ui`'s, removed in 42.55) with a browser provider built for another copy of
+Vitest.

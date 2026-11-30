@@ -448,9 +448,7 @@ describe('the dependency rule', () => {
     ['domain/x.ts', 'effect/Effect', false],
     ['main.tsx', '@consola/conversation-client/connection', false],
     ['services/x.test.ts', '@consola/conversation-client/connection', false],
-    // The chat that went before, and the packages behind the host, reach no layer.
-    ['ui/x.tsx', '@consola/agent-ui', false],
-    ['services/x.ts', '@consola/agent-ui', false],
+    // The packages behind the host reach no layer.
     ['ui/x.tsx', '@consola/host', false],
     ['ui/x.tsx', '@consola/runner-protocol', false],
     ['services/x.ts', '@consola/host', false],

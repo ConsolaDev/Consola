@@ -29,8 +29,7 @@ gone. It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code
 `package.json`'s `version` is `0.1.13`, t3's server version at the last copy:
 the files that report the server's version read it (`../package.json`), t3's
 model manifest rates a harness's compatibility against it
-(`provider/providerCompatibility.ts`, `t3CodeRange`), and agent-ui
-(`T3_APP_VERSION`) checks its own against it. The host names its own version
+(`provider/providerCompatibility.ts`, `t3CodeRange`). The host names its own version
 (`HOST_VERSION`, `packages/host/package.json`) since 42.51 (CON-219).
 
 ## It names no harness
@@ -113,11 +112,12 @@ host's boundary test lets only its tests and `testing` ring name them.
 The host names nothing of t3's copy (42.17, CON-185), so what it took from it
 comes from here:
 
-- `serverWire.ts`: t3's server wire beyond the thread, which the host serves t3's
-  unchanged client with (`WsRpcGroup` and `WS_METHODS`, the server config and
-  its stream events, the environment and auth descriptors, the answers of t3's
-  auth routes, the client capabilities a socket's URL carries, and the
-  terminal's refusal). It re-exports them from `@t3tools/contracts`, so 42.54
+- `serverWire.ts`: t3's server wire beyond the thread, which the host serves its
+  clients with (`WsRpcGroup` and `WS_METHODS`, the server config and its stream
+  events, the environment and auth descriptors, the HTTP routes' contract,
+  `EnvironmentHttpApi`, which the host's tests call its routes through, the
+  answers of t3's auth routes, the client capabilities a socket's URL carries,
+  and the terminal's refusal). It re-exports them from `@t3tools/contracts`, so 42.54
   moves what is behind it and the host does not change.
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or
@@ -182,8 +182,8 @@ cuts (the boundary test's `LEFT_BEHIND`):
   Agent SDK or the Cursor SDK, and never test code;
 - test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/`,
   `src/testing.ts`) may also import its `devDependencies` (the test runners,
-  `@consola/harness-testing`, `@consola/codex-protocol`, `client-runtime`'s
-  reducer), and a harness by its `testing` entry alone
+  `@consola/harness-testing`, `@consola/codex-protocol`), and a harness by its
+  `testing` entry alone
   (`@consola/harness-claude/testing`, `harness-codex/testing`,
   `harness-antigravity/testing`), never its `server` or `client`;
 - from every source file, through each workspace package it imports and every

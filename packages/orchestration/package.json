@@ -54,7 +54,6 @@
     "@consola/harness-codex": "workspace:*",
     "@consola/harness-testing": "workspace:*",
     "@effect/vitest": "4.1.6",
-    "@t3tools/client-runtime": "workspace:*",
     "@types/node": "24.12.4",
     "typescript": "^5.9.3",
     "vite-plus": "1.8.0"

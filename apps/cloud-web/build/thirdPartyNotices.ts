@@ -14,8 +14,7 @@
  * The build fails on a package whose licence is not known and on one that has no text to carry,
  * a workspace package included, rather than shipping without it.
  *
- * Ported from `@consola/agent-ui`'s `build/bundleGuards.ts` (the chat's earlier notices), which
- * goes with that package (42.55).
+ * Ported from the notices the earlier chat's build wrote (t3's web chat, removed in 42.55).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';

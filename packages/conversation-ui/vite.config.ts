@@ -44,7 +44,7 @@ const startImageServer = (): Promise<number> => {
 type RequestPage = { on(event: 'request', listener: (request: { url(): string }) => void): void };
 
 /**
- * Vitest's browser mode: Playwright's Chromium, as `@consola/agent-ui` runs its browser tests.
+ * Vitest's browser mode: Playwright's Chromium.
  * One object per project, as Vitest names a project's instances in place.
  */
 const browser = () => ({

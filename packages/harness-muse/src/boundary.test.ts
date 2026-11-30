@@ -9,8 +9,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the package one harness, Muse Code's, over what every harness builds on, in two sides.
  *
  * - **The client side**: `client.ts` and `settings.ts` (`./client`, `./settings`), the label, icon
- *   and settings form a browser reads (`conversation-client`, 42.24, and t3's chat through
- *   `client-runtime` today). A file there imports only harness-core's contract side (its root,
+ *   and settings form a browser reads (`conversation-client`, 42.24). A file there imports only harness-core's contract side (its root,
  *   `client`, `modelShortName` and `shared/` entry points), the wire, the modules of `effect` it
  *   lists (`CLIENT_EFFECT_MODULES`) and other client-side files: never harness-core's `server/`,
  *   never the SDK, never a `node:` builtin, and it refers to no global that reaches the machine.

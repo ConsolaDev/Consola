@@ -51,7 +51,6 @@ jobs:
           config: |
             paths-ignore:
               - vendor/**
-              - packages/agent-ui/src/t3/**
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

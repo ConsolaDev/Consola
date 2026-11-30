@@ -40,8 +40,7 @@ package, and no host.
   Claude Agent SDK or the Cursor SDK, t3's protocol clients (`effect-acp`,
   `effect-codex-app-server`, and their forks `@consola/acp-protocol` and
   `@consola/codex-protocol`), `@consola/orchestration`, a `@consola/harness-*`
-  package, a `@consola/conversation*` package or `@consola/agent-ui`
-  (`isAgentCode`). Only a test may name `@consola/host`, by path into its
+  package or a `@consola/conversation*` package (`isAgentCode`). Only a test may name `@consola/host`, by path into its
   testing ring; none does today.
 - **What it loads.** `bin.test.ts` starts the real bin, on E2B, with
   `testing/recordModules.ts` preloaded (`node --import`, Node's
@@ -281,8 +280,9 @@ left unsealed only for that runner's id ("Copying a session's record out",
     runner, from the repository's root: `node --env-file=packages/runner/.env
     packages/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
     <file.json> [--harness claude] [--timeout-minutes 45]`. It prints each update as
-    a line, the run's summary at its end, and an `@consola/agent-ui` dev page URL
-    with a fresh pass every four minutes (and on SIGUSR1); it stops the session and
+    a line, the run's summary at its end, and, for a client to watch the chat
+    with, the host's socket address, the session's id and a fresh pass every
+    four minutes (and on SIGUSR1); it stops the session and
     the runner, and exits 0 only for `done`.
 - **What an end becomes** (`updateForExit`), said once, the cell's stop always
   `stopped`. Before `ready`, any end the cell did not ask for is `failed` (the

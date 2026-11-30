@@ -1,14 +1,15 @@
 /**
- * The three HTTP calls t3's client-runtime makes before it opens a bearer environment's socket
- * (`connection/resolver.ts` → `authorization/service.ts` `authorizeBearer`), and its session
- * read once connected (`state/session.ts`), answered for one session with the credential its
- * program verifies as the bearer token (the session host's pass, `HostAccess`). Each follows t3's
- * handler and answers with t3's own schemas, so t3's unchanged client reads them as it reads t3's
- * server:
+ * The HTTP calls a client makes before it opens a bearer environment's socket, as t3's client
+ * made them (its `connection/resolver.ts` → `authorization/service.ts` `authorizeBearer`), and
+ * its session read once connected (`state/session.ts`), answered for one session with the
+ * credential its program verifies as the bearer token (the session host's pass, `HostAccess`).
+ * Each follows t3's handler and answers with t3's own schemas. `@consola/conversation-client`
+ * reads the descriptor and asks for a ticket (its `authorization/remote.ts`):
  *
  * - `GET /.well-known/consola/environment`: the environment's descriptor, unauthenticated as in
  *   t3 (`http.ts` `layerServerEnvironmentHttpApi`, `"descriptor"`, at t3's
- *   `/.well-known/t3/environment`, which the host also answers for t3's own client).
+ *   `/.well-known/t3/environment`, which the host answered too until t3's client left the
+ *   repository, 42.55).
  * - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <credential>`: a ticket for
  *   the socket (`auth/http.ts` `"webSocketTicketFor"`, `EnvironmentAuth.issueWebSocketTicket`),
  *   which the program issues (the session host's: never the pass, but random, in memory, good for
@@ -32,10 +33,9 @@
  * then t3's orchestration protocol header, which t3's endpoints declare (an empty `400`, as t3's
  * schema refuses a header).
  *
- * A refused credential is t3's `EnvironmentAuthInvalidError` (`401`), which t3's client reads as
- * "the credential is invalid" and stops on (`ConnectionBlockedError`, `authentication`): that is
- * where `@consola/agent-ui` asks for a new pass. The session read answers a refused credential
- * `authenticated: false`, as t3's does.
+ * A refused credential is t3's `EnvironmentAuthInvalidError` (`401`), which a client reads as
+ * "the credential is invalid" (`@consola/conversation-client` then asks its app for a new pass).
+ * The session read answers a refused credential `authenticated: false`, as t3's does.
  */
 import {
   AuthSessionState,
@@ -76,12 +76,6 @@ import { shellHttpAnswer } from './hostShell.ts';
 
 /** Where a client reads the environment's descriptor (`@consola/conversation-client`'s). */
 export const DESCRIPTOR_PATH = '/.well-known/consola/environment';
-/**
- * The same descriptor where t3's own client reads it (`@t3tools/client-runtime`, which
- * `testing/t3Client.ts` and `@consola/agent-ui`'s copied chat connect with), until t3's client
- * goes (42.55, CON-223). The session gateway forwards only `DESCRIPTOR_PATH` without a pass.
- */
-export const T3_CLIENT_DESCRIPTOR_PATH = '/.well-known/t3/environment';
 export const SESSION_PATH = '/api/auth/session';
 export const RPC_TICKET_PATH = '/api/auth/websocket-ticket/rpc';
 export const SHELL_PATH = '/api/orchestration/shell';
@@ -290,10 +284,7 @@ export const serveHostHttp = (http: HostHttp, url: URL) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const path = url.pathname;
-      if (
-        (path === DESCRIPTOR_PATH || path === T3_CLIENT_DESCRIPTOR_PATH) &&
-        request.method === 'GET'
-      ) {
+      if (path === DESCRIPTOR_PATH && request.method === 'GET') {
         return yield* descriptor(http);
       }
       if (path === SESSION_PATH && request.method === 'GET') {

@@ -2,7 +2,7 @@
 /**
  * The client against a real session host: `@consola/host`'s replay session (`testing/replayHost.ts`),
  * reached the way a page reaches one, over HTTP and a WebSocket, signed in with a pass, as
- * `@consola/host`'s `src/testing/t3Client.ts` connects t3's own client. It sends the fixture's
+ * `@consola/host`'s `src/testing/hostClient.ts` connects its raw client. It sends the fixture's
  * message, follows the thread to its end, then drops the socket and follows the same thread on
  * the next one, from its last sequence. Another follows a session live to its end, stops its host
  * (which keeps the session's record as it stops), and finds the same projection once the

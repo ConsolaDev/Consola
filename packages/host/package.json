@@ -2,7 +2,7 @@
   "name": "@consola/host",
   "version": "0.0.0",
   "private": true,
-  "description": "Runs Consola sessions over the orchestration and the harnesses it registers, and serves t3's chat RPC: two programs (the session host, for one session in a sandbox, and the machine host, for many sessions on a Mac) over one shared core.",
+  "description": "Runs Consola sessions over the orchestration and the harnesses it registers, and serves its conversation over t3's RPC: two programs (the session host, for one session in a sandbox, and the machine host, for many sessions on a Mac) over one shared core.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
@@ -34,7 +34,6 @@
   "devDependencies": {
     "@consola/harness-testing": "workspace:*",
     "@consola/sandbox": "workspace:*",
-    "@t3tools/client-runtime": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",

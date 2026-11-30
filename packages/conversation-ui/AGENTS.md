@@ -14,9 +14,9 @@ CON-197). The timeline draws every item of a thread from the projection
 composer sends the person's messages and answers, as the client's commands,
 through a runner the app hands in. Neither opens a connection of its own.
 Consola's own item kinds join it in 42.30 (CON-198). An MCP app is drawn in a
-frame of its own (42.42, CON-210, "MCP apps" below). It replaces `@consola/agent-ui` (42.55, CON-223):
-cloud-web mounts it in 42.31 and 42.32 (CON-199, CON-200), the desktop's
-renderer in 42.39 (CON-207).
+frame of its own (42.42, CON-210, "MCP apps" below). It replaced `@consola/agent-ui`, t3's
+copied chat, which 42.55 (CON-223) removed: cloud-web mounts it since 42.31 and 42.32 (CON-199,
+CON-200), the desktop's renderer since 42.39 (CON-207).
 
 t3 has no view package to fork (its web app has `ChatView`, its mobile app
 `ThreadFeed`), so this is Consola's own code, AGPL (`package.json`; the root
@@ -455,8 +455,8 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - Radix's `--accent-contrast` is text on an accent fill; links use
   `--accent-11`.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
-  `sub`/`sup`, `picture`, tables, task lists): `agent-ui`'s guide assumed t3
-  drew no raw HTML, so it styles none of them.
+  `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
+  replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
 - One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
   every keyframe is; it is prefixed so no page's own collides.
 
@@ -501,8 +501,8 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
   virtualizer, `hast`'s types). So no `orchestration`, host, runner,
-  `harness-*` server or test code, nothing from `vendor/t3code` or
-  `@consola/agent-ui`, no `node:` builtin, no SDK, no `effect` module (the
+  `harness-*` server or test code, nothing from `vendor/t3code`, no `node:`
+  builtin, no SDK, no `effect` module (the
   composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
@@ -622,7 +622,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as
   the host's tests do. It sends the first one the fixture's message
-  (`testing/sendFixtureMessage.ts`), and reads the message's text and model for
+  (`testing/sendFixtureMessage.ts`, through the host's raw client,
+  `testing/hostClient.ts`), and reads the message's text and model for
   the second (`--describe`), since the replay plays only the recorded message.
   `host.browser.test.tsx` reaches both from the page with `conversation-client`
   over the page's own `WebSocket` and `fetch`, as an app's services would: the

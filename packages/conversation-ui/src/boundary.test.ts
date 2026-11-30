@@ -23,8 +23,8 @@ import { describe, expect, it } from 'vite-plus/test';
  * - the view libraries in `VIEW_LIBRARIES` (React, Radix Themes, the Markdown pipeline, the
  *   virtualizer).
  *
- * So nothing of `orchestration`, the host, the runner, `vendor/t3code` (no `@t3tools/*`) or
- * `@consola/agent-ui`, no `node:` builtin and no SDK. A file names no global that reaches the
+ * So nothing of `orchestration`, the host, the runner, `vendor/t3code` (no `@t3tools/*`), no
+ * `node:` builtin and no SDK. A file names no global that reaches the
  * network, storage or another page (`MACHINE_GLOBALS`), never sets HTML from a string
  * (`HTML_SINKS`), and a link that opens apart from the page says `rel="noopener noreferrer"`.
  * What each entry point reaches keeps the rule and holds no test code (`*.test.*`, `testing/`).
@@ -318,7 +318,6 @@ describe("conversation-ui's boundary", () => {
       '@consola/orchestration',
       '@consola/host',
       '@consola/runner',
-      '@consola/agent-ui',
       '@t3tools/contracts',
       '@consola/harness-claude/server',
       '@consola/harness-codex/testing',
@@ -332,7 +331,7 @@ describe("conversation-ui's boundary", () => {
       'fs',
       'effect/socket/Socket',
       '../../../vendor/t3code/packages/shared/src/markdownHast.ts',
-      '../../agent-ui/src/index.ts',
+      '../../runner/src/index.ts',
     ]) {
       expect(refusal('index.ts', specifier), specifier).not.toBeNull();
     }

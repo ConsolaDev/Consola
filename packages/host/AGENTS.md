@@ -107,11 +107,13 @@ No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
-  replays one of t3's recorded fixtures), `t3Client.ts` (t3's RPC client,
-  connected as `@t3tools/client-runtime` connects it, which the host's own
-  tests and `@consola/agent-ui`'s use, and a raw client of `attachments.upload`
-  on a socket of its own, `connectAttachmentUploads`; the end-to-end test
-  connects with `@consola/conversation-client` instead), `replaySession.ts`
+  replays one of t3's recorded fixtures), `hostClient.ts` (a raw RPC client
+  of the host's wire, `WsRpcGroup`, with none of `@consola/conversation-client`'s
+  checks, connected as t3's client connected: a ticket for the pass, then the
+  socket; the host's own tests and `@consola/conversation-ui`'s use it, and a
+  raw client of `attachments.upload` on a socket of its own,
+  `connectAttachmentUploads`; the end-to-end test connects with
+  `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `session/bin.test.ts` starts with
   node), `replayMachine.ts` (the machine host's command over a replay, which
   `machine/adapters/machineServer.test.ts` starts with node; with
@@ -125,7 +127,8 @@ No ring of either program reaches the other's, and no core ring reaches either.
   the desktop's `mcp-app.spec.ts` use it),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
-  record in JSON, read back and folded as t3's client folds the live stream;
+  record in JSON, read back and folded as a client folds the live stream, with
+  `@consola/conversation/orchestrationV2Projection`'s `applyThreadStreamItem`;
   `rpcServer.test.ts` and `threadRuntime.test.ts` compare it with what a client
   watching the session folded; and the record a host printed on stdout, read
   line by line as a runner reads it, `printedRecord`, then sealed as a runner
@@ -155,17 +158,15 @@ No ring of either program reaches the other's, and no core ring reaches either.
   text Claude must be offered (the line naming the app, then the app's words
   fenced and quoted): the replay fails the turn on any other offer.
 
-  `@consola/agent-ui`'s browser tests use it too, by path, so a change here can
-  break them: their global setup (`packages/agent-ui/src/testing/hostSession.ts`)
-  imports `machine.ts` (`writeFakeClis`, `readCalls`, `cliVariablesIn`,
-  `homeVariables`, `pathWith`) and `cellPass.ts` (`PASS_MAX_LIFETIME_SECONDS`;
-  its `passKeys.ts`, and through it its `vite.config.ts`, sign passes with
-  `cellPass.ts`), and spawns `replaySession.ts` with node, passing
-  `simple full-access session --pass-public-key … --session-id … --harness claude
-  --port 0`; its `sendFixtureMessage.ts` imports `t3Client.ts` (`connectHost`:
-  a ticket for the pass, then the socket) and `replay.ts` (`loadReplay`,
-  `sendMessage`). Run
-  `pnpm --filter @consola/agent-ui test` after changing any of these.
+  `@consola/conversation-ui`'s browser tests use it too, by path, so a change
+  here can break them: their global setup
+  (`packages/conversation-ui/src/testing/hostSession.ts`) imports `machine.ts`
+  (`writeFakeClis`, `readCalls`, `cliVariablesIn`, `homeVariables`, `pathWith`)
+  and `mcpAppReplay.ts`, and spawns `replaySession.ts` with node, passing
+  `simple full-access session --dev --session-id … --harness claude --port 0`;
+  its `sendFixtureMessage.ts` imports `hostClient.ts` (`connectHost`: a ticket
+  for the pass, then the socket) and `replay.ts` (`loadReplay`, `sendMessage`).
+  Run `pnpm --filter @consola/conversation-ui test` after changing any of these.
 
   `@consola/cloud-session-e2e`'s test (`packages/cloud-session-e2e`, a cloud
   session end to end against the built cloud app) uses it too, by path: its
@@ -173,7 +174,7 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `src/cloudSession.test.ts` imports `machine.ts` (`writeFakeClis`, `readCalls`,
   `cliVariablesIn`, `homeVariables`, `pathWith`) and `replay.ts` (`loadReplay`,
   `REPLAY_TITLE`); it talks to the host through `@consola/conversation-client`,
-  not `t3Client.ts`. It has the runner's local sandboxes
+  not `hostClient.ts`. It has the runner's local sandboxes
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
   --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
@@ -237,8 +238,8 @@ server once the harnesses had left it (`packages/orchestration/AGENTS.md`), Node
 code the same rings may name, never a `core` ring, every module by its path
 (`@consola/orchestration/orchestration-v2/Orchestrator.ts`, `ORCHESTRATION` in
 `boundary.test.ts`, never the bare name), its `testkit/` modules, `….testkit.ts`
-files and `testing` entry staying test kits (what the host serves t3's client
-with beyond the thread, t3's server wire, is its `serverWire.ts`; an embedded
+files and `testing` entry staying test kits (what the host serves
+beyond the thread, t3's server wire, is its `serverWire.ts`; an embedded
 orchestration's config is its `config.ts` `layerEmbedded`); and
 `@consola/harness-testing`
 (MIT), what harness tests run against, forked out of t3's `provider-testing`
@@ -261,14 +262,15 @@ test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
 functions), the one path out of `src/` the boundary test lets a file take.
 
 No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
-as `t3`), tests included, and `package.json`'s `dependencies` name none of it
-(`T3_COPY` in `boundary.test.ts`, and its `the package` case): what the host
+as `t3`), tests included, and `package.json`'s `dependencies` and
+`devDependencies` name none of it (`T3_COPY` in `boundary.test.ts`, and its
+`the package` case): what the host
 runs is Consola's packages, and what they still take from the copy is theirs to
-cut (42.54, CON-222). One exception, until 42.33: t3's client,
-`@t3tools/client-runtime`, a devDependency that only `testing` and the tests
-import (`T3_CLIENT`): `testing/t3Client.ts` connects with it, as
-`@consola/agent-ui`'s copied chat does, and `rpcServer.test.ts` and
-`testing/conversationRecord.ts` read what it reads.
+cut (42.54, CON-222). Its tests used t3's client, `@t3tools/client-runtime`, a
+devDependency, until 42.55 (CON-223) removed it: `testing/hostClient.ts` is a
+raw client of the host's wire, and `rpcServer.test.ts` calls the HTTP routes
+through t3's `EnvironmentHttpApi` contract, which the orchestration's
+`serverWire.ts` exports.
 
 ## The shared core
 
@@ -514,7 +516,7 @@ type ThreadServerView = {
   (`McpAppModelContext.forProvider`, `@consola/conversation/mcpApp`'s
   `mcpAppModelContextText`), so the app can neither close the tag it rides in
   nor pose as Consola or the person.
-- `turnItem(itemId)` is one of the thread's items as t3's client reads it on
+- `turnItem(itemId)` is one of the thread's items as a client reads it on
   demand (the orchestrator's `getTurnItem`, projected for detail as t3's
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
@@ -537,7 +539,7 @@ type ThreadServerView = {
   refreshes), its settings and their changes, the session's folder and t3's
   config paths.
 - `shell` reads the session's rows of t3's shell (the thread list t3's client
-  keeps beside a thread) from the store the projection is read from: the
+  kept beside a thread) from the store the projection is read from: the
   thread's row (t3's `getThreadShell`) and its project's (`ProjectService`
   `getShell`). `snapshot` holds those two and nothing else (no subagent's row,
   no archived one) but the session's children's rows after them, at
@@ -581,8 +583,9 @@ port does not close an idle chat.
   parsed key, so a misconfigured key stops the host instead of refusing
   everyone in silence.
 - **The pass first, then a ticket.** `GET /ws` is the socket, and the three
-  calls t3's client makes before it, and the two orchestration reads it makes
-  once connected, are answered over HTTP (`hostHttp.ts`, below); any other
+  calls t3's client made before it, and the two orchestration reads it made
+  once connected, are answered over HTTP (`hostHttp.ts`, below;
+  `@consola/conversation-client` makes the first two calls alone); any other
   method or path gets a `404` before anything is looked at, and a request
   whose target no URL can be made of (`GET // HTTP/1.1`) a `400`.
   The pass travels only in the `Authorization: Bearer` header of those calls,
@@ -600,7 +603,7 @@ port does not close an idle chat.
   first. A `--dev` host alone takes its own longer pass (`PassLifetime`
   `dev`, below).
 
-  The socket opens with a **ticket** alone (`wsTicket`, where t3's client puts
+  The socket opens with a **ticket** alone (`wsTicket`, where a client puts
   the one it was issued), never with a pass (`socketTickets.ts`). A ticket is
   32 random bytes the host issued for a pass it just verified, held in memory
   only, good for one socket once, for `TICKET_LIFETIME_MS` (30 s) or until its
@@ -627,24 +630,27 @@ port does not close an idle chat.
   was issued for, as a ticket for that pass would be refused then (the
   session access's `SocketAdmission` `until`, which the core's `serveRpc` keeps
   with a timer forked in the connection's scope, so a socket that closes first
-  cancels it). t3's client
-  then asks for a ticket with the expired pass, is refused (`401`), and stops
-  (blocked, `authentication`), which is where `@consola/agent-ui` calls
-  `onPassExpired` and reconnects with the pass it answers
-  (`AgentChat.passExpiry.browser.test.tsx`; `rpcServer.test.ts` "closes a
-  connection it let in with 4401 when its pass expires").
+  cancels it). A client that then asks for a ticket with the expired pass is
+  refused (`401`) (`rpcServer.test.ts` "closes a connection it let in with
+  4401 when its pass expires").
   `@consola/conversation-client` gets there first: it renews its pass before
   the `exp` and opens a socket with the new one in the old one's place
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
-  there: `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
+  there and who calls it. `@consola/conversation-client` calls all but three:
+  `orchestration.subscribeCommandOutput`, `orchestration.subscribeShell` and
+  `server.refreshProviders` were t3's client's calls, and have had no caller
+  since 42.55 (CON-223) removed it; the host still serves them until a
+  follow-up drops them. The list:
+  `orchestration.subscribeThread`, `orchestration.dispatchCommand` and
   `orchestration.subscribeCommandOutput` (the thread),
   `orchestration.subscribeShell` (the thread list's shell, "The shell" below),
   `subscribeServerConfig`
-  (client-runtime's session is ready only once its first snapshot arrives; it
-  carries the provider list), `server.probe` (the session's liveness check,
+  (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
+  t3's before it, is ready only once its first snapshot arrives; it carries
+  the provider list), `server.probe` (the session's liveness check,
   which answers the server's time, as t3's does) and
-  `server.refreshProviders` (the composer's model picker and its folder
+  `server.refreshProviders` (t3's composer's model picker and its folder
   snapshot, or the usage limits alone for `limitsOnly`, for the thread's own
   instance alone, `ThreadServerView.instanceId`, and the session's own folder
   alone, with or without an instance named: a folder's probe loads the
@@ -675,7 +681,7 @@ port does not close an idle chat.
   (`hostRefusalWords`, `core/commandPolicy.ts`).
 - **Every other method** answers `NotOfferedByHost` (`{ method }`, message
   `This host does not offer <method>.`). Each method declares t3's own
-  failures, and t3's unchanged client decodes only those, so the refusal
+  failures, and a client decodes only those, so the refusal
   travels as the request's defect: the client sees a defect named
   `NotOfferedByHost`, and the socket keeps serving (`disableFatalDefects`).
 - **Snapshot then live.** `subscribeThread` reads `snapshotSequence()` and
@@ -687,25 +693,26 @@ port does not close an idle chat.
   Focus 4).
 - **The environment is the session.** The config's environment id is the
   session id, it advertises no optional capability (what the host does not
-  serve, t3's UI does not offer), and its auth descriptor is its access's (the
+  serve, a client does not offer), and its auth descriptor is its access's (the
   session host's says a bearer pass lets a client in).
-- **Before the socket** (`src/adapters/hostHttp.ts`). t3's client-runtime
-  connects to a backend on another origin as t3's web app connects to a
-  desktop's secondary backend (`connection/resolver.ts` → `authorizeBearer`):
-  it reads the environment's descriptor, asks for a socket ticket with its
-  bearer token, opens the socket with that ticket, and once connected reads
-  its session's scopes (it asks for a new ticket for every connection it
-  opens). The host answers each as t3's handler does, with t3's schemas, and
-  the pass is the bearer token, the only credential the host takes:
+- **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
+  backend on another origin as t3's web app connected to a desktop's secondary
+  backend (t3's `connection/resolver.ts` → `authorizeBearer`): it reads the
+  environment's descriptor, asks for a socket ticket with its bearer token and
+  opens the socket with that ticket (a new ticket for every connection it
+  opens); t3's client also read its session's scopes once connected.
+  `@consola/conversation-client` makes the first two calls alone (its
+  `authorization/remote.ts`). The host answers each as t3's handler does, with
+  t3's schemas, and the pass is the bearer token, the only credential the host
+  takes:
   - `GET /.well-known/consola/environment`: the descriptor (the config's
     environment, above), unauthenticated as in t3, which serves it at
-    `/.well-known/t3/environment`; the host answers that too
-    (`T3_CLIENT_DESCRIPTOR_PATH`), for t3's own client (`testing/t3Client.ts`,
-    `@consola/agent-ui`'s chat) until it goes. It names the session id
+    `/.well-known/t3/environment`; the host answered that too, for t3's own
+    client, until 42.55 (CON-223) removed it. It names the session id
     and `Consola host`. Since anyone who reaches the port reads it, a host
     bound past loopback (a sandbox's public port) names no platform or
     version: `os` `unknown`, `arch` `other`, `serverVersion` `unknown`
-    (`GENERIC_SERVER_VERSION`; t3's client only shows it, and whether it can
+    (`GENERIC_SERVER_VERSION`; a client only shows it, and whether it can
     talk to a host is the orchestration protocol's to say). On loopback or
     with `--dev` it names its own platform and the host's version
     (`HOST_VERSION`, `package.json`'s; `sessionHostEnvironment`, over the
@@ -722,14 +729,16 @@ port does not close an idle chat.
   - A refused pass at the ticket is t3's `401` `EnvironmentAuthInvalidError`
     (`missing_credential`, or `invalid_credential` for every other refusal,
     another session's pass included: the ticket call declares no other
-    answer). t3's client stops on it (blocked, `authentication`), which is
-    where `@consola/agent-ui` asks for a new pass.
+    answer). `@consola/conversation-client` then asks its app for a new
+    pass, once, and a second refusal blocks it (its `AGENTS.md`, "How it
+    connects").
   - Every answer, a `404` included, carries t3's browser API CORS headers
     (`HttpMiddleware.cors` with the orchestration's `httpCors.ts` lists: any origin,
     no cookies), so a page on another origin can make these calls and read a
     `404`.
-  - **Once connected**, t3's client reads two orchestration routes over HTTP
-    (t3's `orchestration-v2/http.ts`). The host answers them with the same
+  - **Once connected**, t3's client read two orchestration routes over HTTP
+    (t3's `orchestration-v2/http.ts`), which the host still serves, though
+    `@consola/conversation-client` reads neither. The host answers them with the same
     pass in the same header (a refused one is the `401` above), then checks
     t3's orchestration protocol header, which t3's endpoints declare
     (`x-t3-orchestration-protocol: 2`; without it an empty `400`, as t3's
@@ -737,8 +746,8 @@ port does not close an idle chat.
     - `GET /api/orchestration/shell`: the session's shell ("The shell",
       below) as t3's `OrchestrationV2ShellHttpSnapshot`, or
       `{ resumable: true }` for a `resumeFrom` cursor the socket can resume
-      from. t3's client loads it for every environment it connects and then
-      follows it over the socket (`state/shell.ts`); no t3 option skips it.
+      from. t3's client loaded it for every environment it connected and then
+      followed it over the socket (`state/shell.ts`); no t3 option skipped it.
     - `GET /api/orchestration/threads/:threadId/bounded`: the session's thread
       as one window that holds all of it (`historyCursor: null`,
       `hasMoreHistory: false`: t3's bounded history windows are left out, so
@@ -746,21 +755,16 @@ port does not close an idle chat.
       `boundedSnapshotResponseFields` as the client's flags ask
       (`compactTurnItems`, `dedupeBodies`, `compactIds`; `deferWork` defers
       nothing). The config says `threadSnapshotPagination: true`, so t3's
-      client opens a cold thread over the socket alone the first time
+      client opened a cold thread over the socket alone the first time
       (`state/threads.ts`, `socketOnly`); a later cold open, after a failure
-      or a first session that dropped before its data arrived, asks this
+      or a first session that dropped before its data arrived, asked this
       route. Another thread id is t3's `404` `EnvironmentResourceNotFoundError`
-      (`thread_not_found`), which t3's client reads as a thread that is not
+      (`thread_not_found`), which t3's client read as a thread that is not
       there.
 
     Every other route t3's contract names (a thread's full snapshot, its
-    transcript and history pages, the project list) is a `404`: the chat
-    `@consola/agent-ui` mounts asks none of them of this host.
-    `AgentChat.console.browser.test.tsx` and
-    `AgentChat.droppedOpen.browser.test.tsx` there record every response of
-    400 or more and everything the page's console says at warning level or
-    above (Playwright's console, Effect's warnings), from mount until the
-    thread shows, a dropped first socket included, and find nothing.
+    transcript and history pages, the project list) is a `404`: no client of
+    Consola's asks for them.
   - A failure of the host's own while answering (not a refused pass, which is
     an answer) is logged to stderr, the request's pass taken out of it, and
     answered `500` (`hostHttp.test.ts`).
@@ -769,7 +773,8 @@ port does not close an idle chat.
   handle's `shell`, composed with the lifted `ShellStream.ts` helpers for one
   thread. It lists the session's thread and its project and nothing else (but
   an agent run's dispatched agents, after it, "Agent runs"): an
-  empty shell would tell t3's chat the thread is not there, and another row
+  empty shell would tell a client that follows it (t3's chat did) the thread
+  is not there, and another row
   would be a thread the host does not serve. With no cursor it sends the
   snapshot, the completion marker the client asks for, then the thread's row
   after each batch of its stored events (`events(snapshotSequence)`, gathered
@@ -779,23 +784,15 @@ port does not close an idle chat.
   HTTP route's `resumeFrom` asks too): the row as it is now if anything
   followed the cursor, the marker, then the same updates. A cursor past it
   (another host's) is `snapshot-required` for a client that asked for that
-  (`httpSnapshotFallback`), else the snapshot. Once its row is listed, t3's
-  chat reads the thread's title and status from it (`ChatView`'s
+  (`httpSnapshotFallback`), else the snapshot. Once its row was listed, t3's
+  chat read the thread's title and status from it (`ChatView`'s
   `serverThread`) rather than from the projection, so the row is read from
   the store the projection is read from and sent again after every event of
-  the thread: what the chat renders follows the thread (`rpcServer.test.ts`
-  "follows the thread over the socket", `@consola/agent-ui`'s
-  `AgentChat.console.browser.test.tsx`). Left out, as the host offers none of
+  the thread: the row follows the thread (`rpcServer.test.ts` "follows the
+  thread over the socket"). Left out, as the host offers none of
   them: repository identities and their enrichment refreshes, idle subagents
   and older settled threads (`omitIdleSubagents`, `omitOlderSettled`, which
-  t3's client sends only to a server that advertises them), and the archive.
-- **Methods the chat calls and the host refuses.** Running t3's copied chat
-  (`@consola/agent-ui`) against a replay host, the chat calls two methods
-  beyond `SERVED_METHODS`: `subscribeDeviceState` (the phone preview) and
-  `subscribeProjectClones` (project clones). Both stay refused: the chat
-  shows the thread, its composer and its model without them, and both are
-  parts of t3 the plan leaves out. Sending from the composer is not yet
-  exercised against the host by a test.
+  t3's client sent only to a server that advertises them), and the archive.
 - **No client tracking in `ws`.** The HTTP server makes its `ws`
   WebSocketServer at the first upgrade and closes it with the scope, before
   its own finalizer closes the sockets; with `ws`'s client tracking that close
@@ -914,7 +911,7 @@ unsent once the session closes and no chunk after),
 thread as the host stored it and is kept so by the ended session's record,
 and one naming an id the host never stored, refused, and
 `machine/adapters/machineServer.test.ts` the machine host over its socket,
-with a raw client of the upload (`testing/t3Client.ts`'
+with a raw client of the upload (`testing/hostClient.ts`'
 `connectMachineUploads`, none of the client's checks): an image in two chunks,
 refused on another session's socket and in another session's message, a
 message naming it twice refused, and one naming it once reaching the thread,
@@ -1597,7 +1594,8 @@ and nobody approves.
   took one first would make the host's command read as run already, or as a conflict. A client's
   command whose command id or message id starts with it is refused, whatever its type
   (`claimsHostId`, in `ThreadHandle.dispatch`), with t3's dispatch error; which types are offered
-  is unchanged. t3's client makes its ids from UUIDs.
+  is unchanged. `@consola/conversation-client` makes its ids from UUIDs, as t3's client
+  did.
 - **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
   queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
   as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
@@ -2044,7 +2042,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   host end to end: started with node over a replay of t3's `simple` fixture
   (`testing/replayMachine.ts`, each instance replaying its own copy,
   `replayClaudeDriverPerInstance`), two sessions on two harness instances with binaries and
-  config folders of their own, a message to each over its socket (`testing/t3Client.ts`
+  config folders of their own, a message to each over its socket (`testing/hostClient.ts`
   `connectMachineSession`, `ws`'s `ws+unix:` URL), each session titled on its own instance, which
   was asked once (each instance names itself and counts its asks in its titles, `replayTitleOn`),
   a restart
@@ -2104,31 +2102,12 @@ The host loads its Consola dependency, `@consola/runner-protocol`, from its buil
 first, and after changing either: `pnpm exec turbo run build --filter=@consola/host^...` (the
 package's own `test` and `typecheck` through Turborepo do it for you, as `pnpm test` does).
 
-### Running it with the chat
+### Seeing a conversation
 
-`packages/agent-ui`'s dev page renders `AgentChat` full-window against a host on this Mac, with
-the person's own signed-in `claude`. Two commands, from the repository root, in two terminals:
-
-```bash
-node packages/host/src/session/main.ts session --dev --session-id demo-1 --harness claude --cwd <folder>
-pnpm --filter @consola/agent-ui dev      # http://localhost:5176
-```
-
-Open `http://localhost:5176/?host=ws://127.0.0.1:7420&pass=<dev-pass>&session=<session-id>`
-(`&theme=dark|light` optional; it defaults to the system's). `host` is the `--port` (default
-7420), `session` is the `--session-id`, and `<dev-pass>` is the `pass` of the `dev-pass` line the
-host prints on stdout after `ready`. It is a dev pass, valid 12 hours (`expiresInSeconds` 43200);
-past that, or after a restart (the key pair is new each time), restart the host and open the URL
-with the new pass. The page names any parameter missing and never shows the pass, and takes
-`pass` out of its address as soon as it has read it (`history.replaceState`, keeping `host`,
-`session` and `theme`), so the pass is not left in the address bar or the history; a reload
-then names `pass` as missing, so open the URL with it again. Point `--cwd` only at a folder
-you trust: Claude loads its project and local settings and their hooks with no trust prompt,
-t3 writes checkpoint refs and objects into its git repository, and a command you approve in the
-chat runs as you, not confined to that folder ("What a turn does on the person's machine"). The dev page has no `onPassExpired`, so an
-expired pass shows the chat's "host refused this chat's pass" notice. The host exits
-once no page has been connected for `--idle-minutes` (default 10) and no turn runs, a
-pending approval included (it is lost); start it again for a new session.
+No page draws a host on this Mac by itself any more: `@consola/agent-ui`'s dev page did, until
+42.55 (CON-223) removed it. A session host's conversation shows in the cloud web app ("Local
+cloud session demo", below), and the machine host's in the desktop app, which starts it (root
+`AGENTS.md`, "Conversations Run on the Machine Host").
 
 ## Local cloud session demo
 

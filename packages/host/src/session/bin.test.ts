@@ -40,7 +40,7 @@ import { isolateMachine } from '../testing/machine.ts';
 import { printedRecord, sealedPrintedRecord } from '../testing/conversationRecord.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
-import { connectHost } from '../testing/t3Client.ts';
+import { connectHost } from '../testing/hostClient.ts';
 
 /**
  * Each test runs on a machine of its own (`./testing/machine.ts`): a temporary home, no CLI config

@@ -27,9 +27,10 @@ side, but the host hydrates only its session's harness (`hostDriverFor`,
   `./client` (`museClient`: its driver kind, label, model families, settings
   form and icon, from harness-core's `defineProviderClient`) and `./settings`
   (`MuseSettings`, the instance settings, which the client's form and the
-  driver share). It does no I/O and loads in a browser: t3's chat reads it
-  through `client-runtime`'s provider registry, and `conversation-client`
-  (42.24) will read it from here.
+  driver share). It does no I/O and loads in a browser:
+  `conversation-client` reads it from here (its `providerClients.ts`), as t3's
+  chat read it through `client-runtime`'s provider registry until 42.55
+  (CON-223) removed both.
 - **The Node side**, every other source file: `./server` (`MuseDriver`, the
   driver t3's server lists), `./server/usage` (the usage reader over Muse's
   session files) and `./testing` (the SDK host's launch helpers, the
@@ -108,11 +109,12 @@ Tests and `src/testing/` may also reach the machine and import the package's
 ## How it is imported
 
 By name, `@consola/harness-muse/<entry>`, with a `workspace:*` dependency:
-the lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
-`policy/managedProviders.ts` and `settingsSecrets.ts` the client) and
-`client-runtime` (`providerClients.ts`, the client), both under
-`vendor/t3code`. The orchestration (42.14, CON-182) will name no harness, and
-the host registers its harnesses itself, never this one yet.
+`@consola/conversation-client` (`providerClients.ts`, the client). Under
+`vendor/t3code`, the lifted server (`t3`: `provider/builtInDrivers.ts` the
+driver, `policy/managedProviders.ts` and `settingsSecrets.ts` the client) and
+`client-runtime` (`providerClients.ts`, the client) imported it, until 42.14
+(CON-182) and 42.55 (CON-223). The orchestration names no harness, and the
+host registers its harnesses itself, never this one yet.
 
 ## The SDK and its patch
 
@@ -140,9 +142,9 @@ pnpm --filter @consola/harness-muse typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it, so CI's `vendor` job runs too.
-Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like Consola's own
-code (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`);
-the rules t3's code has a backlog of warn in the forks alone, each with its
-Linear issue beside it (`oxlint.config.mts`, `FORKS`).
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
+imports it any more (`client-runtime` did, until 42.55, CON-223). Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone, each with its Linear issue
+beside it (`oxlint.config.mts`, `FORKS`).

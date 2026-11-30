@@ -124,7 +124,8 @@ package like Consola's own code, but for `src/_generated`, which keeps its gener
 formatting (`vp fmt`) so that `generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3 and in
-`@consola/agent-ui`. pnpm links Vitest's optional browser provider once, for the first package
-that reaches it, and this one sorts before `agent-ui`: on the workspace's Vite 7 it made pnpm link
-`agent-ui`'s Vitest with a provider built for another copy of Vitest, and `agent-ui`'s browser
-tests lost `expect.element`. Keep the two the same.
+`@consola/conversation-ui`, whose tests run in a browser. pnpm links Vitest's optional browser
+provider once, for the first package that reaches it, and this one sorts before a package with
+browser tests: on the workspace's Vite 7 it made pnpm link `@consola/agent-ui`'s Vitest (removed
+in 42.55) with a provider built for another copy of Vitest, and `agent-ui`'s browser tests lost
+`expect.element`. Keep this package's `vite` the same as the browser-tested packages'.

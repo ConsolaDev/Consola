@@ -1,8 +1,7 @@
 /**
  * Which host addresses a pass may go to. The pass travels as the ticket request's bearer header,
  * so the address decides where it goes: an `https:` origin, or `http:` on loopback alone (over
- * plain HTTP anywhere else the pass would cross the network in clear). Only an origin is taken, as
- * `@consola/agent-ui`'s `hostAddress.ts` keeps only one: an address with a path, a query, a
+ * plain HTTP anywhere else the pass would cross the network in clear). Only an origin is taken: an address with a path, a query, a
  * fragment or user info is refused rather than cut down, since it is not what the app was given
  * (a session gateway names a session by its host name, never by a path), and neither is a socket's
  * own `ws:` or `wss:` address. An address the app says is the session gateway's must also name the

@@ -425,8 +425,8 @@ Each part is built in rings, and imports point inward only.
   path into its folder included, and none is a dependency of the app or of a
   workspace package it depends on (`CONVERSATION_PACKAGES` in
   `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
-  `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
-  the closed-source agent SDKs the harnesses drive and their platform
+  `orchestration`, every `harness-*`, the agent CLIs' protocols, the
+  closed-source agent SDKs the harnesses drive and their platform
   packages (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), and the copied
   t3code packages, `@t3tools/*` and anything under `vendor/t3code/`, until
   CON-224 removes them). The app keeps a session's record as opaque JSON and reads only

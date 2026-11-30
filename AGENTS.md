@@ -109,8 +109,7 @@ forked out of t3's lifted server), `packages/orchestration`
 (`@consola/orchestration`, MIT, t3's orchestration, what was left of its lifted
 server, naming no harness), `packages/runner` (`@consola/runner`, AGPL, a
 workspace's runner, which starts every cloud session's sandbox), `packages/host`
-(`@consola/host`, AGPL),
-`packages/agent-ui` (`@consola/agent-ui`, MIT), `packages/cloud-session-e2e`
+(`@consola/host`, AGPL), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, the runner on local sandboxes and
 `conversation-client`, with no credential), the packages forked out of t3code (`packages/acp-protocol`,
@@ -159,19 +158,10 @@ has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
 and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
 desktop's and the website's jobs run theirs too).
-`@consola/agent-ui` has a job of its own, like the website, for its browser
-tests and the checks of its built library.
-The script also holds six rules the package graph cannot see:
+The script also holds five rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
   imports the desktop's renderer by path, not as a dependency.
-- A change to the desktop's or cloud-web's CSS that `@consola/agent-ui`'s
-  page tests read as files (`src/testing/embeddingPages.ts`: the desktop's
-  `global.css` and theme tokens, cloud-web's `ui/styles.css` and
-  `ui/Sessions.css`, and the Radix Themes stylesheet its `package.json` or the
-  lockfile installs) checks
-  agent-ui too. `ci-scope.test.mjs` fails when that module reads a file the
-  rule does not name.
 - A change to `@consola/orchestration` runs the `vendor` job, because the
   copied `ssh` package's launcher test runs its `cli/sshHelper.ts` by path
   (and so the orchestration files that helper imports), while the
@@ -520,7 +510,7 @@ again. From the next issue of project 42 ("The t3 fork: Consola's own agent pack
 port forks each package out of `vendor/t3code/` into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in `vendor/t3code/UPSTREAM.md`.
 Outside the port, the old rules hold until 42.56 (CON-224) removes them for good: never edit a
-copied file there or in `packages/agent-ui/src/t3/` (Biome ignores them), and record a change
+copied file there (Biome ignores them), and record a change
 that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, in the same
 commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
 `packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
@@ -530,7 +520,10 @@ checks, importing only the modules of `effect` it lists and `@consola/runner-pro
 doing no I/O (its `boundary.test.ts`), and, Consola's own, the envelope of an ended session's
 record (42.4, `@consola/conversation/conversationRecord`): the record's events, around a frame
 that is `runner-protocol`'s, so the runner and cloud-api keep a record without opening an item.
-Everything that speaks the wire imports it, the copied packages and `agent-ui`'s copy included.
+It also holds the reducer clients apply to what the wire sends, and the stream's fold over it
+(`@consola/conversation/orchestrationV2Projection`), moved out of `conversation-client` in 42.55
+(CON-223) so the orchestration's and the host's tests fold as the client does.
+Everything that speaks the wire imports it, the copied packages included.
 And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
 `LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
 contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
@@ -539,7 +532,8 @@ selection, usage limits) and every helper of `shared` that more than one harness
 harness and the orchestration (`model`, `toolOutput`, `AgentScope`, `HostProcess`, `shell`, …),
 one copy each so the harness forks never race to move one. Its contract side (the root, `client`
 and `shared/`) does no I/O and loads in a browser; its `server/` side is Node code, which
-`agent-ui`'s build refuses; it imports no workspace package but `@consola/conversation` (its
+every browser build refuses (`browserBundleGuard`, `tools/closed-source-sdks.mjs`); it imports no
+workspace package but `@consola/conversation` (its
 `boundary.test.ts`). A harness reads the host's settings through
 `ProviderHostSettings`, the ten fields of t3's `ServerSettings` it needs, which `ServerSettings`
 takes from it, and reaches the host only through its port (`ProviderHost`: its folders, settings,
@@ -566,8 +560,8 @@ harnesses, `packages/harness-opencode` (`@consola/harness-opencode`) and `packag
 OpenCode's SDKs; its OpenCode Go read stays behind t3's usage access, which the host refuses
 every harness) and `provider-pi` (RPC over stdio with `pi --mode rpc`, no SDK), each importing no
 workspace package but `harness-core` and `conversation`. Every harness's client side (`client`,
-`settings`) loads in a browser (its `boundary.test.ts`); `agent-ui`'s build lets in no other
-entry of a harness package, and no path to its other files. And
+`settings`) loads in a browser (its `boundary.test.ts`); a browser build lets in no other
+entry of a harness package, and no path to its other files (`browserBundleGuard`). And
 `packages/harness-codex` (`@consola/harness-codex`, MIT, t3's `LICENSE`), the Codex harness
 (42.12): Codex's driver and adapter, which drive `codex app-server` over `codex-protocol`, with
 what only Codex uses (its home layouts, managed ChatGPT sign-in and token listener,
@@ -619,12 +613,13 @@ the MCP app host; since 42.27, an ended session read from its stored record, thr
 app hands in), with the pass the app's provider hands in held in memory, renewed before it
 runs out and sent only to an https origin, http on loopback, or the session gateway's address
 for the session (42.25), or, with no pass, over a `MessagePort` the app relays to its host, as
-the desktop's main does to the machine host (42.26, 42.37), copied rather than moved, since `agent-ui` still runs on `client-runtime`,
-which goes with it (42.55). It loads in a browser, importing no workspace package but
+the desktop's main does to the machine host (42.26, 42.37). It was copied rather than moved,
+since t3's copied chat still ran on `client-runtime`; both went in 42.55 (CON-223). It loads in
+a browser, importing no workspace package but
 `conversation`, `harness-core`'s contract side and each harness's `client` and `settings`,
 and reaching the machine only through the socket, HTTP client or port the app hands in (its
 `boundary.test.ts`); `packages/conversation-ui` (`@consola/conversation-ui`, AGPL) draws over
-it, and `agent-ui` does not move onto it. That one is no fork but Consola's own view (42.28),
+it. That one is no fork but Consola's own view (42.28),
 which Biome and Oxlint check: the timeline, every item kind drawn from the client's projection,
 each as untrusted Markdown (GitHub's allowlist for raw HTML, images only from origins the app
 names), and the composer (42.29), which sends, queues, stops, attaches files (uploaded
@@ -634,10 +629,10 @@ itself (its `boundary.test.ts`, and a bundle guard as an embedder's bundler buil
 `packages/conversation-ui/AGENTS.md` says more. A fork keeps
 t3's toolchain (Effect 4, Vite+, `effect-tsgo`) and, since 42.51 (CON-219), Consola's names, is
 checked in CI's per-package matrix rather than the `vendor` job, and, since 42.52 (CON-220),
-by Biome, Oxlint and CodeQL like Consola's own code. Two Consola packages build on what
+by Biome, Oxlint and CodeQL like Consola's own code. One Consola package builds on what
 came out of t3:
-`packages/host` (`@consola/host`, AGPL), on the forks alone at run time (its tests also use t3's
-`@t3tools/client-runtime`, a devDependency), one package with two programs over a shared core
+`packages/host` (`@consola/host`, AGPL), on the forks alone, its tests included, one package with
+two programs over a shared core
 (the thread runtime, the harnesses it registers, the guards, the RPC server; 42.17,
 CON-185): the session host (`src/session/`, with an entry and a bundle of its own, 42.18,
 CON-186), which runs one session and serves t3's RPC behind a session pass, and the machine
@@ -650,14 +645,10 @@ Consola packages it imports are
 (`@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`,
 `@consola/harness-pi`), and, in its tests, `@consola/harness-testing` and their replay kits; it
-imports nothing of the copy itself but t3's client in its tests, and
-`packages/agent-ui` (`@consola/agent-ui`, MIT),
-t3's chat view behind `AgentChat`, which no app mounts any more: `cloud-web` draws a cloud
-session with `conversation-ui` since 42.31 (CON-199), and `agent-ui` goes in 42.55 (CON-223).
-It is still on the copy as well: beside the forks `@consola/conversation`,
-`@consola/harness-core` and `@consola/harness-claude`, it depends on t3's
-`@t3tools/contracts`, `@t3tools/shared`, `@t3tools/client-runtime` and its two
-secret-provider packages. Beside them,
+imports nothing of the copy itself. `packages/agent-ui` (`@consola/agent-ui`, t3's copied chat
+view, which no app mounted once `cloud-web` and the desktop drew conversations with
+`conversation-ui`) and t3's copied `client-runtime`, which it ran on, were removed in 42.55
+(CON-223). Beside the host,
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a workspace's runner:
 it dials the cloud app's runner socket and starts each session in a sandbox through
 `@consola/sandbox` (on E2B, from the `consola-session` template in
@@ -684,8 +675,8 @@ Its other t3 names are Consola's since 42.51 (CON-219): identifiers and constant
 (`CONSOLA_THREAD_ID`, …), temporary folders' prefixes (`consola-…`), metrics, messages
 ("Consola", never "T3 Code"), the notes before a message the person did not write
 (`[Consola: …]`), the client name a CLI is told and the host's environment route
-(`/.well-known/consola/environment`; the host also answers t3's, `/.well-known/t3/environment`,
-for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of these reasons:
+(`/.well-known/consola/environment`; the host also answered t3's, `/.well-known/t3/environment`,
+for t3's own client until 42.55). A t3 name a fork keeps, keeps it for one of these reasons:
 
 - **Something outside the forks reads it.** The copy shares it in the same process (the
   variables `T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`,
@@ -717,7 +708,7 @@ for t3's own client until it goes). A t3 name a fork keeps, keeps it for one of 
   telemetry), as does `~/.t3`, t3's own state folder when none is given (both hosts give one).
 - **It names t3, not Consola.** t3's `LICENSE` and copyright, `UPSTREAM.md`, attribution in
   comments ("t3's `ws.ts`"), the boundary tests' rules about the copy (`T3_COPY`,
-  `@t3tools/*`), t3's client in the host's tests (`testing/t3Client.ts`), the copy's own
+  `@t3tools/*`), the copy's own
   imports (`@t3tools/*`, cut by 42.54, CON-222), and recordings made on t3's machines
   (`/home/replay-user/t3code/…`).
 

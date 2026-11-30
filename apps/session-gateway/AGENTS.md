@@ -62,8 +62,9 @@ bits, in hex (`ADDRESS_TAG_LENGTH`, 20 characters), of the HMAC-SHA256 of the
 id under a key both derive from `GATEWAY_SECRET` (HKDF-SHA256, no salt,
 `consola session gateway address v1`, 32 bytes; the API's `gatewayAddresses`,
 the gateway's `adapters/address`, WebCrypto, compared in constant time). Why:
-t3's client reads the descriptor first, with no token
-(`client-runtime`'s `authorizeBearer` → `verifyDirectEndpoint`), so the first
+a client reads the descriptor first, with no token
+(`@consola/conversation-client`'s `authorization/remote.ts`, as t3's
+`authorizeBearer` → `verifyDirectEndpoint` did), so the first
 request for a session the gateway holds no route for has no pass to prove
 anything. Without a tag, anyone could spend the gateway's lookups, and the
 API's time, by naming made-up sessions, and every new chat would wait. With
@@ -79,8 +80,8 @@ In order (`application/gateway.ts`):
    allows (t3's browser API CORS: any origin, no cookies), and never forwarded.
 3. **The pass.** Every request but the descriptor
    (`GET /.well-known/consola/environment`; t3's `/.well-known/t3/environment`,
-   which the host still answers for t3's own client, is like any other request
-   here) needs `Authorization: Bearer <pass>`,
+   which the host no longer answers, is like any other request here) needs
+   `Authorization: Bearer <pass>`,
    as the host does (`packages/host/src/adapters/hostHttp.ts`). The gateway
    checks it itself, offline, before anything reaches the host: its
    signature with the API's public key (`PASS_PUBLIC_KEY`, EdDSA alone,
@@ -89,8 +90,9 @@ In order (`application/gateway.ts`):
    session, `exp <= now` is expired, 60 s of skew for `iat` only), and that
    the API has not refused its person for the session since (`revocations`).
    A refusal is t3's `401` `EnvironmentAuthInvalidError`, exactly as the host
-   words it (`missing_credential`, else `invalid_credential`), so t3's
-   unchanged client stops on it and the chat asks the API for a new pass. The
+   words it (`missing_credential`, else `invalid_credential`), so
+   `@consola/conversation-client` reads it as the host's and asks the API for
+   a new pass. The
    request reaches nothing, and the API is not even asked where the host is.
 4. **The body**, at most `REQUEST_BODY_MAX_BYTES` (1 MiB; 413 past it).
 5. **The route** (`application/routeBook.ts`): asked of the API once per
@@ -136,7 +138,7 @@ gateway saw issued, for the address's session, whose pass has not expired and
 whose person is not refused: the gateway takes the ticket (once), so it knows
 whose socket it is. It is served from the route held, never asking the API.
 Otherwise the socket is upgraded and closed with `4401` (`A valid socket
-ticket is required.`), as the host closes one, and t3's client asks for a new
+ticket is required.`), as the host closes one, and the client asks for a new
 ticket, through the gateway: a ticket issued before the gateway restarted is
 such a one.
 
@@ -163,7 +165,7 @@ the upgrade:
   and its session's route is forgotten. A pair the answer leaves out stays.
   While the API does not answer, every socket stays, and the gateway says so
   once, not at every check.
-- **Stopping** the gateway closes every socket with 1001, and t3's client opens
+- **Stopping** the gateway closes every socket with 1001, and the client opens
   it again (its supervisor retries with growing delays), through the gateway
   once it is back.
 
