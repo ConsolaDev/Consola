@@ -1536,7 +1536,9 @@ describe('a sandbox link through the session gateway', () => {
       expect(grant).not.toBe('');
       const visit = await fetch(address.body.url, { redirect: 'manual' });
       expect(visit.status).toBe(303);
-      expect(visit.headers.get('location')).toBe(`${origin}/`);
+      // A path on the link's own origin: behind a TLS edge the gateway sees `http:`, so it never
+      // writes its own origin out.
+      expect(visit.headers.get('location')).toBe('/');
       const [setCookie = ''] = visit.headers.getSetCookie();
       expect(setCookie).toMatch(new RegExp(`^${LINK_COOKIE}=[^;]+;`));
       expect(setCookie).toMatch(/HttpOnly/i);
@@ -1566,7 +1568,7 @@ describe('a sandbox link through the session gateway', () => {
       // A redirect to the sandbox's own address comes back as the link's.
       const away = await fetch(`${origin}/away`, { headers: { cookie }, redirect: 'manual' });
       expect(away.status).toBe(302);
-      expect(away.headers.get('location')).toBe(`${origin}/landed`);
+      expect(away.headers.get('location')).toBe('/landed');
 
       // Without the cookie, a visit goes to the web app, which asks the app for a grant; the
       // grant opens no other port's link.
