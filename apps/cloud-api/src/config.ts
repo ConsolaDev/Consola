@@ -63,8 +63,12 @@ export type GatewayConfig = {
   /**
    * `SANDBOX_LINKS_URL` (42.49, CON-217): the origin the gateway serves each sandbox link at, with
    * `{link}` as the first label of its host (`<session id>-<port>`, the protocol's
-   * `sandboxLinkLabel`), under a host name of its own, such as `https://{link}.links.consola.dev`
-   * or `http://{link}.links.localhost:3200`. Null when unset: then no page is given a link.
+   * `sandboxLinkLabel`), under a host name of its own: in production a registrable domain of its
+   * own (or a Public Suffix List entry), never one site with the web app or the API, such as
+   * `https://{link}.sprocket-links.dev` beside `https://app.sprocket.dev`, since a link's page can
+   * set cookies for its parent domain (`apps/session-gateway/AGENTS.md`, "How a sandbox link
+   * goes"); `http://{link}.links.localhost:3200` in development. Null when unset: then no page is
+   * given a link.
    */
   sandboxLinksTemplate: string | null;
 };

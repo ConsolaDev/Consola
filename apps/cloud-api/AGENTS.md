@@ -2254,8 +2254,11 @@ the port. The rules are `company/domain/sandboxLink.ts`, the use cases
   report carries a scope, so the agent never can.
 - **Configuration.** `SANDBOX_LINKS_URL`, optional and only beside both
   gateway settings, a `{link}` template (`http://{link}.links.localhost:3200`
-  in development; in production a registrable domain of its own, as user
-  content is served), whose host `config.ts` refuses on the very host of
+  in development; in production it must be a registrable domain of its own, or
+  a Public Suffix List entry, never one site with the web app or the API, since
+  a link's page can set cookies for its parent domain and so shadow the web
+  app's session cookie: `apps/session-gateway/AGENTS.md`, "How a sandbox link
+  goes"), whose host `config.ts` refuses on the very host of
   `SESSION_GATEWAY_URL` or `APP_DOCUMENTS_URL`. A link's origin is the
   template with its label (`sandboxLinkLabel`, `<session id>-<port>`) in
   place of `{link}`: each link an origin of its own, so its cookies and
