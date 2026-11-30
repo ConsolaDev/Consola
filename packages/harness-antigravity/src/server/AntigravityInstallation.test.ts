@@ -29,6 +29,9 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
 import * as Context from 'effect/Context';
 import { bundledAntigravityAdvisory } from '../testing/bundledManifest.ts';
+
+/** The host a request went to, read from its URL. */
+const hostOf = (url: string): string | undefined => URL.parse(url)?.hostname;
 import type { AntigravityCliReleaseAsset } from './antigravityCliRelease.ts';
 
 const serverContents = 'antigravity runtime\n';
@@ -337,9 +340,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('Antigravity inst
           phase: 'succeeded',
           installedVersion: '1.5.7',
         });
-        expect(restarted.requests.filter((url) => url.includes('storage.googleapis.com'))).toEqual(
-          [],
-        );
+        expect(
+          restarted.requests.filter((url) => hostOf(url) === 'storage.googleapis.com'),
+        ).toEqual([]);
         expect((yield* restarted.installation.resolve()).executablePath).toBe(
           resolved.executablePath,
         );
@@ -513,7 +516,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('Antigravity inst
         phase: 'succeeded',
         installedVersion: '1.5.8',
       });
-      expect(offline.requests.filter((url) => url.includes('storage.googleapis.com'))).toEqual([]);
+      expect(offline.requests.filter((url) => hostOf(url) === 'storage.googleapis.com')).toEqual(
+        [],
+      );
     }),
   );
 
@@ -545,7 +550,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('Antigravity inst
       // Without an acceptable release, start re-verifies the installed one.
       if (result._tag === 'Success') yield* terminalState(installation);
       expect(validations.map(({ version }) => version)).not.toContain('1.5.7');
-      expect(requests.some((url) => url.startsWith('https://example.com'))).toBe(false);
+      expect(requests.some((url) => hostOf(url) === 'example.com')).toBe(false);
       yield* expectPreviousRelease(installation);
     }),
   );
