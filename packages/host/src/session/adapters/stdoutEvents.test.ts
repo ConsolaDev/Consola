@@ -122,6 +122,7 @@ describe('the host lines', () => {
       'status',
       'exit',
       'agent-run',
+      'sandbox-link',
       'record-head',
       'record-event',
       'record-app-document',
@@ -129,6 +130,9 @@ describe('the host lines', () => {
       'record-done',
     ]);
     expect(encodeHostLine({ type: 'ready', port: 7420 })).toBe('{"type":"ready","port":7420}\n');
+    expect(encodeHostLine({ type: 'sandbox-link', port: 5173 })).toBe(
+      '{"type":"sandbox-link","port":5173}\n',
+    );
     expect(encodeHostLine({ type: 'title', title: 'Tidy the "Acme" docs\n' })).toBe(
       '{"type":"title","title":"Tidy the \\"Acme\\" docs\\n"}\n',
     );
