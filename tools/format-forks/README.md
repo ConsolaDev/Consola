@@ -12,11 +12,12 @@ node tools/format-forks/format-forks.mjs [--type-aware] [packages/<fork> ...]
 ```
 
 With no folder it runs over every fork. In order: Biome's formatting, Oxlint's fixes for the
-rules in `MECHANICAL_RULES`, with `--type-aware` also the dropped type assertions the types
-already say (`TYPE_AWARE_RULES`, which read the workspace packages' `dist/` types: run
-`pnpm run lint:oxlint` once first, which builds them), then the `import type` statements of
-one module joined into one, and Biome's formatting again. Over code already in that form it
-changes nothing.
+rules in `MECHANICAL_RULES` (and, with `--type-aware`, its fix for `TYPE_AWARE_RULES`, which
+drops a type assertion the types already say; it reads the workspace packages' `dist/` types,
+so run `pnpm run lint:oxlint` once first, which builds them), then the `import type`
+statements of one module joined into one, and Biome's formatting again. What Oxlint prints
+as it fixes may be cleared already; `pnpm run lint` afterwards says what is left. Over code
+already in that form it changes nothing.
 
 ## Merging a branch cut before CON-220
 
