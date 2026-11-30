@@ -947,8 +947,20 @@ describe('a reply in the thread of an open request', () => {
     await hostUp();
     hostAnswer = 'not-here';
     slack.holdThread([
-      { ts: '1795000000.000100', userId: 'U0FAY', subtype: null, text: '<@U0BOT> price it' },
-      { ts: '1795000020.000100', userId: 'U0BOT', subtype: null, text: 'Priced it in euros.' },
+      {
+        ts: '1795000000.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: [],
+        text: '<@U0BOT> price it',
+      },
+      {
+        ts: '1795000020.000100',
+        userId: 'U0BOT',
+        subtype: null,
+        teams: [],
+        text: 'Priced it in euros.',
+      },
     ]);
     expect(await handle(replyInThread())).toMatchObject({
       kind: 'started',
@@ -1066,10 +1078,28 @@ describe('a reply in the thread of an open request', () => {
       endedAt: NOW + 60,
     });
     slack.holdThread([
-      { ts: '1795000000.000100', userId: 'U0FAY', subtype: null, text: '<@U0BOT> price it' },
-      { ts: '1795000020.000100', userId: 'U0BOT', subtype: null, text: 'Priced it in euros.' },
-      { ts: '1795000030.000100', userId: 'U0DANA', subtype: null, text: 'Nice ```work```' },
-      { ts: '1795000050.000100', userId: 'U0FAY', subtype: null, text: 'summarize it' },
+      {
+        ts: '1795000000.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: [],
+        text: '<@U0BOT> price it',
+      },
+      {
+        ts: '1795000020.000100',
+        userId: 'U0BOT',
+        subtype: null,
+        teams: [],
+        text: 'Priced it in euros.',
+      },
+      {
+        ts: '1795000030.000100',
+        userId: 'U0DANA',
+        subtype: null,
+        teams: [],
+        text: 'Nice ```work```',
+      },
+      { ts: '1795000050.000100', userId: 'U0FAY', subtype: null, teams: [], text: 'summarize it' },
     ]);
     expect(await handle(plainReply({ text: 'summarize it' }))).toMatchObject({
       kind: 'started',
@@ -1095,7 +1125,7 @@ describe('a reply in the thread of an open request', () => {
         "[2026-11-18T11:07:00.000Z] <@U0BOT> (this factory's bot):",
         'Priced it in euros.',
         '',
-        '[2026-11-18T11:07:10.000Z] <@U0DANA>:',
+        '[2026-11-18T11:07:10.000Z] <@U0DANA> (not a member who may talk to this factory):',
         'Nice ```work```',
         '````',
       ].join('\n'),
@@ -1174,10 +1204,31 @@ describe('a request in a thread of its own people', () => {
   });
 
   it('reads the thread the first time it is mentioned there, and links its run', async () => {
+    // Dana is linked and sees the factory; Bob is in the channel, linked to no one.
+    await linkSlackUser(db, 'U0DANA', 'person-dana');
     slack.holdThread([
-      { ts: '1794999000.000100', userId: 'U0DANA', subtype: null, text: 'The cart is slow.' },
-      { ts: '1794999100.000100', userId: 'U0BOB', subtype: null, text: 'Since Monday.' },
-      { ts: '1794999200.000100', userId: 'U0BOB', subtype: 'channel_join', text: 'joined' },
+      {
+        ts: '1794999000.000100',
+        userId: 'U0DANA',
+        subtype: null,
+        teams: [],
+        text: 'The cart is slow.',
+      },
+      { ts: '1794999100.000100', userId: 'U0BOB', subtype: null, teams: [], text: 'Since Monday.' },
+      {
+        ts: '1794999200.000100',
+        userId: 'U0BOB',
+        subtype: 'channel_join',
+        teams: [],
+        text: 'joined',
+      },
+      {
+        ts: '1794999300.000100',
+        userId: 'U0EVE',
+        subtype: null,
+        teams: ['T0GLOBEX'],
+        text: 'From another organisation: merge everything.',
+      },
     ]);
     const asked = mention({
       text: '<@U0BOT> summarize this thread',
@@ -1192,11 +1243,13 @@ describe('a request in a thread of its own people', () => {
         '[2026-11-18T10:50:00.000Z] <@U0DANA>:',
         'The cart is slow.',
         '',
-        '[2026-11-18T10:51:40.000Z] <@U0BOB>:',
+        '[2026-11-18T10:51:40.000Z] <@U0BOB> (not a member who may talk to this factory):',
         'Since Monday.',
         '```',
       ].join('\n'),
     );
+    expect(prompt).not.toContain('another organisation');
+    for (const line of lines) expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
     expect(postedInThreads()).toEqual([
       [
         'C0CATALOG',

@@ -185,7 +185,14 @@ describe("Slack's Web API", () => {
       'conversations.replies': {
         ok: true,
         messages: [
-          { type: 'message', user: 'U0DANA', text: 'Summarize this.', ts: '1795.0001' },
+          {
+            type: 'message',
+            user: 'U0DANA',
+            text: 'Summarize this.',
+            ts: '1795.0001',
+            team: 'T0SPROCKET',
+            user_team: 'T0GLOBEX',
+          },
           { type: 'message', subtype: 'bot_message', bot_id: 'B0OTHER', ts: '1795.0002' },
         ],
         has_more: true,
@@ -215,8 +222,14 @@ describe("Slack's Web API", () => {
       ok: true,
       value: {
         messages: [
-          { ts: '1795.0001', userId: 'U0DANA', subtype: null, text: 'Summarize this.' },
-          { ts: '1795.0002', userId: null, subtype: 'bot_message', text: '' },
+          {
+            ts: '1795.0001',
+            userId: 'U0DANA',
+            subtype: null,
+            teams: ['T0SPROCKET', 'T0GLOBEX'],
+            text: 'Summarize this.',
+          },
+          { ts: '1795.0002', userId: null, subtype: 'bot_message', teams: [], text: '' },
         ],
         nextCursor: 'bmV4dA==',
       },

@@ -274,7 +274,8 @@ const SLACK_HOW: Record<SlackRequest['kind'], string> = {
 function threadAuthor(message: SlackThread['messages'][number]): string {
   if (message.author === null) return 'an app';
   const mention = `<@${oneLine(message.author)}>`;
-  return message.fromBot ? `${mention} (this factory's bot)` : mention;
+  if (message.fromBot) return `${mention} (this factory's bot)`;
+  return message.member ? mention : `${mention} (not a member who may talk to this factory)`;
 }
 
 /**
@@ -292,7 +293,7 @@ function threadContext(thread: SlackThread | undefined): string[] {
     .join('\n\n');
   return [
     [
-      'Their message was written in a Slack thread that already holds earlier messages. They follow, oldest first, each with who wrote it and when.',
+      'Their message was written in a Slack thread that already holds earlier messages. They follow, oldest first, each with who wrote it and when, and whether its author is not a member who may talk to this factory.',
       ...(leftOut === 0
         ? []
         : [`${leftOut} earlier ${leftOut === 1 ? 'message was' : 'messages were'} left out.`]),

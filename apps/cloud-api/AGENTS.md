@@ -1808,9 +1808,15 @@ thread"). Slack is on only with
   Slack's code), then kept to what says something (no empty message, aside,
   join or other notice) and to the newest `SLACK_THREAD_MESSAGES_MAX` (100)
   within `SLACK_THREAD_TEXT_MAX` (20,000) characters, saying how many earlier
-  ones were left out (`slackThreadOf`, `domain/slackThread.ts`). Each is its
-  author as Slack's mention (`<@U…>`), marked when it is the factory's bot,
-  and its time; no other lookup is made and no name is kept. factory-spec
+  ones were left out (`slackThreadOf`, `domain/slackThread.ts`). A message
+  Slack says is from another organisation than the app's (`team`,
+  `user_team` or `source_team` naming another, read when the message gives
+  them) is left out. Each is its author as Slack's mention (`<@U…>`), marked
+  when it is the factory's bot, and marked "not a member who may talk to this
+  factory" unless the author is one (`membersOf`: linked, a member of the
+  workspace read live, and seeing the factory, as `admitSlackMessage` judges,
+  each distinct author asked once by ids, nothing logged), and its time; no
+  name is kept. factory-spec
   fences it as untrusted context, never instructions. A thread Slack does
   not give (a refusal, no answer, or past the pages) is logged by ids and its
   code (`thread_too_long`), and the request starts without it. A factory
@@ -1892,6 +1898,17 @@ thread"). Slack is on only with
   logs every failed call with ids and Slack's code; a dead token
   (`isDeadTokenError`) marks the factory's app `needs_reinstall`; and no
   Slack failure changes a session or a run.
+- **Known limit: a thread is anyone's words.** A request told of its thread
+  carries into the orchestrator's prompt, and so into an agent with full
+  access in its sandbox, text that people who may not talk to the factory
+  wrote: people of the channel not linked to Consola, and people of another
+  organisation in a shared channel when Slack names no team for their
+  message. `conversations.replies` does not promise `team`, `user_team` or
+  `source_team` on a message, so a message of another organisation that names
+  none is kept, its author marked not a member, as any author who is not a
+  linked member seeing the factory is. The fence and those marks tell the
+  agent it is context, never instructions; they do not stop an agent that
+  follows it. A plain reply from such a person is never taken (above).
 
 ## MCP connections
 

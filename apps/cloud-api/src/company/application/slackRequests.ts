@@ -23,7 +23,7 @@ import {
   START_WORDS,
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
-import { slackThreadOf } from '../domain/slackThread.js';
+import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
 import { recordAgentRun } from './agentRuns.js';
 import { handToRunner } from './cloudSessions.js';
 import { sendFollowUp } from './followUps.js';
@@ -310,13 +310,16 @@ const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
  * What a request is told of the thread its message was written in: its earlier messages, read
  * from Slack (`Bot.thread`) and kept to what fits (`slackThreadOf`). None for a message that
  * starts a thread; and none, with the failure logged by ids and Slack's code, when Slack would not
- * give it: the request starts without it.
+ * give it: the request starts without it. A message Slack says is from another organisation is
+ * left out, and each author the run is told of who may not talk to the factory (`membersOf`) is
+ * marked so: the thread is anyone's words, never only the factory's people's.
  */
 async function threadContextOf(
   ports: SlackRequestPorts,
   app: InstalledSlackApp,
   bot: Bot,
   message: SlackMessage,
+  factory: Factory,
   about: string,
 ): Promise<{ thread?: ReturnType<typeof slackThreadOf> }> {
   if (!inThread(message)) return {};
@@ -329,9 +332,49 @@ async function threadContextOf(
     ports.report(`Read no thread for ${about}: ${read.code}. It starts without it.`);
     return {};
   }
-  return {
-    thread: slackThreadOf(read.entries, { botUserId: app.install.botUserId, before: message.ts }),
+  const context = {
+    botUserId: app.install.botUserId,
+    appTeamId: app.install.teamId,
+    before: message.ts,
   };
+  const members = await membersOf(ports, app, factory, slackThreadAuthors(read.entries, context));
+  return { thread: slackThreadOf(read.entries, context, members) };
+}
+
+/**
+ * Which of the Slack users `authors` may talk to the factory, as `admitSlackMessage` judges an
+ * author: linked to a person (`linkedPersonOf`) who is a member of the workspace, read live, and
+ * sees the factory (`factoriesSeenBy`). Each is asked once, by ids alone, and nothing is logged; a
+ * store that does not answer leaves that author out, so they read as not a member.
+ */
+async function membersOf(
+  ports: SlackRequestPorts,
+  app: InstalledSlackApp,
+  factory: Factory,
+  authors: readonly string[],
+): Promise<Set<string>> {
+  const members = new Set<string>();
+  if (authors.length === 0) return members;
+  const { workspaceId } = app;
+  try {
+    const teams = await ports.teams.list(workspaceId);
+    for (const slackUserId of authors) {
+      const personId = await linkedPersonOf(ports.links, {
+        workspaceId,
+        slackTeamId: app.install.teamId,
+        slackUserId,
+      });
+      if (personId === null) continue;
+      const role = await ports.membership.roleOf(personId, workspaceId);
+      if (role === null) continue;
+      if (factoriesSeenBy({ personId, role }, teams, [factory]).length > 0) {
+        members.add(slackUserId);
+      }
+    }
+  } catch {
+    // Unread: whoever was not found yet reads as not a member, which is the safe side.
+  }
+  return members;
 }
 
 /**
@@ -424,7 +467,7 @@ export async function startSlackRequest(
       channelId: message.channelId,
       permalink,
       repository,
-      ...(await threadContextOf(ports, app, bot, message, about)),
+      ...(await threadContextOf(ports, app, bot, message, factory, about)),
     },
     id,
   );

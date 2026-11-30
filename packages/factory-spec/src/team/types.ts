@@ -116,6 +116,11 @@ export type SlackThreadMessage = {
   author: string | null;
   /** Whether the factory's own bot wrote it: what Consola posted for the factory. */
   fromBot: boolean;
+  /**
+   * Whether its author is someone who may talk to the factory: a person linked to Consola, a
+   * member of its workspace who can see the factory. Anyone else in the thread is not.
+   */
+  member: boolean;
   /** When it was written, as an ISO 8601 time. */
   at: string;
   /** What it says, as Slack holds its text. */

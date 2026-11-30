@@ -14,7 +14,21 @@ export type SlackThreadEntry = {
   readonly userId: string | null;
   /** Slack's `subtype`, or null for a plain message. */
   readonly subtype: string | null;
+  /**
+   * The Slack workspaces the message names for its author or itself (`team`, `user_team`,
+   * `source_team`), each one it names. Slack does not promise them on `conversations.replies`:
+   * none is no proof the author is the app's own.
+   */
+  readonly teams: readonly string[];
   readonly text: string;
+};
+
+/** Where a thread is read for: the factory's bot, its Slack workspace, and the message it is for. */
+export type SlackThreadContext = {
+  readonly botUserId: string;
+  readonly appTeamId: string;
+  /** The message's own timestamp: the thread before it is read, it left out. */
+  readonly before: string;
 };
 
 /** The most messages of a thread a run is told of: the newest. */
@@ -67,22 +81,62 @@ function cut(text: string, max: number): string {
 /**
  * What a run is told of the thread a message was written in: the messages before it (`before`,
  * its own timestamp, which is left out), oldest first, each with who wrote it, marked when the
- * factory's bot did (`botUserId`), and when. Only messages that say something are kept: none
- * empty, no aside (`isAside`), no join or other notice. Of those, the newest
+ * factory's bot did (`botUserId`), whether its author may talk to the factory (`members`, which
+ * the caller looked up: anyone else is marked not a member), and when. Only messages that say
+ * something are kept: none empty, no aside (`isAside`), no join or other notice, and none Slack
+ * says is from another organisation than the app's (`teams`, Slack Connect). Of those, the newest
  * `SLACK_THREAD_MESSAGES_MAX`, whole while their text fits `SLACK_THREAD_TEXT_MAX` (the newest
  * one cut to it, should it alone not), and how many earlier ones were left out.
  */
 export function slackThreadOf(
   entries: readonly SlackThreadEntry[],
-  context: { botUserId: string; before: string },
+  context: SlackThreadContext,
+  members: ReadonlySet<string> = new Set(),
 ): SlackThread {
+  const { kept, leftOut } = keptOf(entries, context);
+  return {
+    messages: kept.map(({ entry, text }) => ({
+      author: entry.userId,
+      fromBot: entry.userId !== null && entry.userId === context.botUserId,
+      member: entry.userId !== null && members.has(entry.userId),
+      at: tsTime(entry.ts),
+      text,
+    })),
+    leftOut,
+  };
+}
+
+/**
+ * The people whose messages of the thread a run would be told of (`slackThreadOf`), each once,
+ * the factory's bot left out: whom to ask whether they may talk to the factory.
+ */
+export function slackThreadAuthors(
+  entries: readonly SlackThreadEntry[],
+  context: SlackThreadContext,
+): string[] {
+  const authors = keptOf(entries, context).kept.flatMap(({ entry }) =>
+    entry.userId === null || entry.userId === context.botUserId ? [] : [entry.userId],
+  );
+  return [...new Set(authors)];
+}
+
+/**
+ * The thread's messages a run is told of, and how many earlier ones were left out: those before
+ * the message, that say something, from no other organisation than the app's, the newest that fit.
+ */
+function keptOf(
+  entries: readonly SlackThreadEntry[],
+  context: SlackThreadContext,
+): { kept: Array<{ entry: SlackThreadEntry; text: string }>; leftOut: number } {
   const said = entries
     .filter(
       (entry) =>
         tsBefore(entry.ts, context.before) &&
         SAYS_SOMETHING.has(entry.subtype) &&
         entry.text.trim() !== '' &&
-        !isAside(entry.text),
+        !isAside(entry.text) &&
+        // Slack Connect: what someone of another organisation wrote is never told.
+        entry.teams.every((team) => team === context.appTeamId),
     )
     .toSorted((a, b) => (tsBefore(a.ts, b.ts) ? -1 : tsBefore(b.ts, a.ts) ? 1 : 0));
 
@@ -101,13 +155,5 @@ export function slackThreadOf(
     room -= size;
   }
   kept.reverse();
-  return {
-    messages: kept.map(({ entry, text }) => ({
-      author: entry.userId,
-      fromBot: entry.userId !== null && entry.userId === context.botUserId,
-      at: tsTime(entry.ts),
-      text,
-    })),
-    leftOut: said.length - kept.length,
-  };
+  return { kept, leftOut: said.length - kept.length };
 }
