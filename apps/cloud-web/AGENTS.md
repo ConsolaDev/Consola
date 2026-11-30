@@ -85,11 +85,14 @@ The app is built in layers, and imports point inward only.
   `mcpDialogClosed`) and their
   sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
-  `throughGateway`, `ChatConnection`, `ModelChoice`, `shownModel`, and an
+  `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
   `RecordCutOff`, `RecordNotice` and `recordNoticeOf`, and the app
   documents its sealed record keeps, `KeptDocumentsStanding`,
-  `keptAppDocumentsOf` and `keptAppDocumentIds`) and the
+  `keptAppDocumentsOf` and `keptAppDocumentIds`), the models the person
+  starred in its model picker as this browser stores them
+  (`modelFavourites.ts`: `ModelFavourite`, `readFavouritesText`,
+  `favouritesText`, `FAVOURITES_KEPT`) and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
   running source is (`source.ts`); and how the address names a dashboard
@@ -130,10 +133,14 @@ The app is built in layers, and imports point inward only.
   `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`), whether the
-  page is in view (`pageVisibility.ts`), and the browser's storage, for a
+  page is in view (`pageVisibility.ts`), how this browser's platform writes a
+  shortcut's modifier (`keyboard.ts`: `shortcutModifier`, `⌘` or `Ctrl+`),
+  and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
-  `definitionBanner.ts`, whether the definition's banner was hidden). A service
+  `definitionBanner.ts`, whether the definition's banner was hidden;
+  `modelFavourites.ts`: `readModelFavourites`, `writeModelFavourites`, the
+  models starred in a session's model picker). A service
   answers in domain types and sentences, never in a library's own, but one:
   `sessionChat.ts` hands the page the client's own `ConversationState`, which
   `@consola/conversation-ui` draws as it is.
@@ -148,7 +155,8 @@ The app is built in layers, and imports point inward only.
   with the list and a run's page (see "Runs"), and `SessionsSection.tsx` with
   `SessionsList`, `NewSessionPage` and `SessionPage`, which holds its session
   through `useCloudSession` and shows it with `SessionConversation`, whose
-  chat, `SessionChat` (with the per-session drafts of `composerDrafts.ts`),
+  chat, `SessionChat` (with the per-session drafts of `composerDrafts.ts`
+  and the starred models of `useModelFavourites.ts`),
   loads only once there is a conversation to show (live, or from an ended
   session's record), and whose agent run
   shows `AgentRunReport` (see "Sessions"; a run's Conversation tab holds an
@@ -801,15 +809,40 @@ id, and every status is the API's.
   page's `img-src` allows beside `data:`; its draft (the
   text, and a message the host has not confirmed, with its ids) is held per
   session in the page's memory (`ui/composerDrafts.ts`), so leaving the page
-  and coming back finds it, and a resend keeps its ids. The model picker is
-  the page's, beside it: the models the session's harness offers on its host
-  (its config's providers, `modelsOf`: the thread's own provider only, since a
-  session keeps its harness), showing the thread's model until the person
-  picks another (`shownModel`), which goes with the next message
-  (`modelSelection`). Images in the conversation load from no origin
+  and coming back finds it, and a resend keeps its ids. Images in the conversation load from no origin
   (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
   (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
   policy, with the app's own sources (avatars) beside it.
+- **The model picker** is `@consola/conversation-ui`'s `ModelPicker`, in the
+  composer's bottom row (`controls`, `ModelControls` in `SessionChat.tsx`),
+  while the session runs: a chip naming the model the next message runs on,
+  which opens the panel of its models, their thinking levels and the thread's
+  access mode (`conversation-ui`'s `AGENTS.md`, "The model picker").
+  - **One provider.** A session keeps its harness, so the service hands the
+    page the thread's own provider instance as its host lists it
+    (`SessionChatView.provider`: `providerOf`, over the config the host
+    streams, `subscribeServerConfig`), never another's; with none listed, or
+    one with no models, there is no picker.
+  - **What goes out.** The chip shows the thread's selection
+    (`SessionChatView.threadModel`, its options with it) until the person
+    picks; the pick goes with the next message as `modelSelection`, checked
+    by the service first (`SessionChat.modelSelection`, `selectionToSend`):
+    only on the thread's own instance, only a model its provider lists, and
+    only the options that model offers with a value it takes, so a thinking
+    level goes only with a model that has one. With no pick, nothing is sent
+    and the thread keeps its model and options.
+  - **The access mode** (`SessionChatView.runtimeMode`) is said in the
+    panel's foot, never offered: no host serves a running thread's mode
+    change.
+  - **Favourites** are this browser's, a convenience only
+    (`services/modelFavourites.ts`, read defensively with
+    `domain/modelFavourites.ts`; `ui/useModelFavourites.ts` reads them once
+    as the chat mounts and writes each change): storage that is missing or
+    refuses reads as none starred.
+  - **The keyboard.** While the panel is open, ⌘1–9 (Ctrl on other
+    platforms, `shortcutModifier` says which it shows) pick a model there
+    and go no further; closed, the page's keys are its own. The page has no
+    chord of its own on them.
 - **What the chat before kept in the browser goes.** t3's chat
   (`@consola/agent-ui`) left its IndexedDB databases (its connection catalog,
   `t3code:connection-runtime`, with expired passes and cached snapshots, among
@@ -897,6 +930,15 @@ in the Slack thread). Every member opens and may stop one.
   characters) and its phase beside its status.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
+- **Its model is its file's, said and not offered.** Its agents run on the
+  models their agent files set (`model:` in `agents/<name>/agent.md`, the
+  harness's default where a file sets none), part of the factory version
+  people saved and approved. So its composer's bottom row has no picker:
+  `SessionConversation` hands the chat the agent that takes the first turn
+  (`origin.agent`), and the chat puts `conversation-ui`'s `ModelLabel` there
+  instead, the thread's model and where it is set ("Opus 5.5 · set in
+  agents/orchestrator/agent.md", `agentModelNote`, with `AGENT_MODEL_WORDS`
+  for the pointer and a screen reader), and sends no `modelSelection`.
 - **No closed-source agent SDK reaches the bundle.** `vite.config.ts` runs
   `browserBundleGuard` (`tools/closed-source-sdks.mjs`, the rule every browser
   build of Consola's runs) first among its plugins, and in `worker.plugins`:

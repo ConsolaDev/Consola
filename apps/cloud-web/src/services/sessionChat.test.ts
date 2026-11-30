@@ -11,11 +11,12 @@ import type { ChatConnection } from '../domain/sessionChat';
 import {
   CHAT_HOST_LABEL,
   connectionOf,
-  modelsOf,
   openSessionChat,
   openStoredSessionChat,
   passProviderOf,
+  providerOf,
   recordSourceOf,
+  selectionToSend,
 } from './sessionChat';
 import type { SessionChat, SessionChatView } from './sessionChat';
 
@@ -227,30 +228,94 @@ describe('the connection, as the page says it', () => {
 });
 
 describe('the models on offer', () => {
-  const model = (slug: string, name: string) => ({
+  const effort = {
+    optionDescriptors: [
+      {
+        id: 'effort',
+        label: 'Effort',
+        type: 'select',
+        options: [
+          { id: 'low', label: 'Low' },
+          { id: 'high', label: 'High', isDefault: true },
+        ],
+      },
+      { id: 'fastMode', label: 'Fast', type: 'boolean' },
+    ],
+  };
+  const model = (slug: string, name: string, capabilities: unknown = null) => ({
     slug,
     name,
     isCustom: false,
-    capabilities: null,
+    capabilities,
   });
   const providers = [
     {
       instanceId: 'claude',
-      models: [model('claude-opus', 'Claude Opus'), model('claude-haiku', 'Claude Haiku')],
+      models: [model('claude-opus', 'Claude Opus', effort), model('claude-haiku', 'Claude Haiku')],
     },
     { instanceId: 'codex', models: [model('gpt-codex', 'GPT Codex')] },
-  ] as unknown as Parameters<typeof modelsOf>[0];
+    { instanceId: 'pi', models: [] },
+  ] as unknown as Parameters<typeof providerOf>[0];
+  const claude = providerOf(providers, 'claude');
 
-  it('are the thread’s own harness’s, since a session keeps its harness', () => {
-    expect(modelsOf(providers, 'claude')).toEqual([
-      { slug: 'claude-opus', name: 'Claude Opus' },
-      { slug: 'claude-haiku', name: 'Claude Haiku' },
-    ]);
+  it('are the thread’s own provider’s, since a session keeps its harness', () => {
+    expect(claude?.instanceId).toBe('claude');
+    expect(claude?.models.map((each) => each.slug)).toEqual(['claude-opus', 'claude-haiku']);
   });
 
-  it('are none before the thread is loaded, or for a harness the host does not offer', () => {
-    expect(modelsOf(providers, undefined)).toEqual([]);
-    expect(modelsOf(providers, 'cursor')).toEqual([]);
+  it('are none before the thread is loaded, or for a provider the host does not list, or one with no models', () => {
+    expect(providerOf(providers, undefined)).toBeNull();
+    expect(providerOf(providers, 'cursor')).toBeNull();
+    expect(providerOf(providers, 'pi')).toBeNull();
+  });
+
+  const pick = (model: string, options?: Array<{ id: string; value: string | boolean }>) =>
+    ({ instanceId: 'claude', model, ...(options ? { options } : {}) }) as Parameters<
+      typeof selectionToSend
+    >[1];
+
+  it('send a pick of the thread’s own provider with the thinking level its model offers', () => {
+    expect(
+      selectionToSend(
+        claude,
+        pick('claude-opus', [
+          { id: 'effort', value: 'low' },
+          { id: 'fastMode', value: true },
+        ]),
+      ),
+    ).toEqual({
+      instanceId: 'claude',
+      model: 'claude-opus',
+      options: [
+        { id: 'effort', value: 'low' },
+        { id: 'fastMode', value: true },
+      ],
+    });
+  });
+
+  it('drop a level the model does not offer, or a value it does not take', () => {
+    expect(selectionToSend(claude, pick('claude-haiku', [{ id: 'effort', value: 'low' }]))).toEqual(
+      { instanceId: 'claude', model: 'claude-haiku' },
+    );
+    expect(
+      selectionToSend(
+        claude,
+        pick('claude-opus', [
+          { id: 'effort', value: 'max' },
+          { id: 'fastMode', value: 'yes' },
+        ]),
+      ),
+    ).toEqual({ instanceId: 'claude', model: 'claude-opus' });
+  });
+
+  it('send nothing for another provider’s model, a model not listed, or before the provider is known', () => {
+    expect(
+      selectionToSend(claude, { ...pick('gpt-codex'), instanceId: 'codex' } as Parameters<
+        typeof selectionToSend
+      >[1]),
+    ).toBeUndefined();
+    expect(selectionToSend(claude, pick('claude-gone'))).toBeUndefined();
+    expect(selectionToSend(null, pick('claude-opus'))).toBeUndefined();
   });
 });
 
@@ -644,9 +709,14 @@ describe("an ended session's chat, from its record alone", () => {
       });
       expect(shownThread(view)).toEqual({ title: RECORD_TITLE, notice: true });
       expect(view.record).toBeNull();
-      expect(view.models).toEqual([]);
+      // No host lists its models, so nothing is offered, though the record says what it ran on.
+      expect(view.provider).toBeNull();
+      expect(view.threadModel).toEqual({ instanceId: 'claude', model: 'claude-sonnet-4-5' });
+      expect(view.runtimeMode).toBe('full-access');
       expect({ passes: passes(), reads: reads() }).toEqual({ passes: 0, reads: 1 });
-      expect(chat.modelSelection('claude-sonnet-4-5')).toBeUndefined();
+      expect(
+        chat.modelSelection(view.threadModel as NonNullable<SessionChatView['threadModel']>),
+      ).toBeUndefined();
       await expect(chat.runCommand(STOP)).rejects.toMatchObject({ _tag: 'ConversationEndedError' });
       // An app's command too: the stored chat runs it through the same conversation.
       await expect(chat.runAppCommand(TOOL_INFO)).rejects.toMatchObject({
