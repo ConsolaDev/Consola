@@ -2225,10 +2225,12 @@ pressure is new, and the host composes none) and the `/ws` route
 
 ### The host's HTTP calls (Task 9)
 
-For `@consola/agent-ui` (gone since 42.55, with t3's client-runtime; `@consola/conversation-client`
-makes the same calls), `packages/host/src/adapters/hostHttp.ts` answers the
-three HTTP calls t3's client-runtime made before it opened a bearer backend's
-socket, and its session read. One more file is lifted for it, byte for byte
+For `@consola/agent-ui` (gone since 42.55, with t3's client-runtime),
+`packages/host/src/adapters/hostHttp.ts` answers the three HTTP calls t3's
+client-runtime made before it opened a bearer backend's socket, and its session
+read. `@consola/conversation-client` makes two of them: it reads the descriptor
+and asks for a socket ticket (its `authorization/remote.ts`); nothing reads the
+session, or the two orchestration reads below, any more. One more file is lifted for it, byte for byte
 (`cmp` after copying), so the tree is now 844 files by the count above:
 
 - `httpCors.ts`: t3's browser API CORS lists
