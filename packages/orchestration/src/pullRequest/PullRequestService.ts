@@ -1,5 +1,5 @@
 import { isSshRemoteUrl } from '@t3tools/shared/sourceControl';
-import { parseDiffFilePaths } from '@t3tools/source-control-core/server/diffFileRevisions';
+import { parseDiffFilePaths } from '../sourceControl/core/diffFileRevisions.ts';
 import * as Cache from 'effect/Cache';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -88,9 +88,9 @@ import * as ServerSettings from '../serverSettings.ts';
 import * as PullRequestFilesViewed from '../persistence/PullRequestFilesViewed.ts';
 import * as RepositoryIdentityResolver from '../project/RepositoryIdentityResolver.ts';
 import * as SourceControlProviderRegistry from '../sourceControl/SourceControlProviderRegistry.ts';
-import type { SourceControlProviderContext } from '@t3tools/source-control-core/server/SourceControlProvider';
-import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
-import { PullRequestProviderError } from '@t3tools/source-control-core/server/PullRequestProvider';
+import type { SourceControlProviderContext } from '../sourceControl/core/SourceControlProvider.ts';
+import * as SourceControlRateLimit from '../sourceControl/core/SourceControlRateLimit.ts';
+import { PullRequestProviderError } from '../sourceControl/core/PullRequestProvider.ts';
 import type {
   ProviderChangeRequest,
   ProviderChangeRequestDetail,
@@ -102,7 +102,7 @@ import type {
   ProviderChangeRequestSummary,
   ProviderChangeRequestWatchFingerprint,
   PullRequestProviderApi,
-} from '@t3tools/source-control-core/server/PullRequestProvider';
+} from '../sourceControl/core/PullRequestProvider.ts';
 import * as PullRequestReadCache from './PullRequestReadCache.ts';
 import * as PullRequestProviderRegistry from './PullRequestProviderRegistry.ts';
 import * as ViewedFiles from './pullRequestViewedFiles.ts';

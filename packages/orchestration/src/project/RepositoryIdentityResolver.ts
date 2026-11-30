@@ -1,7 +1,7 @@
 import type { SourceControlProviderError } from '@t3tools/contracts';
 import type { RepositoryIdentity } from '@consola/conversation';
-import { parseGitRemoteHost } from '@t3tools/source-control-core/shared/definition';
-import { repositoryPathFromRemoteUrl } from '@t3tools/source-control-core/server/SourceControlProvider';
+import { parseGitRemoteHost } from '../sourceControl/core/definition.ts';
+import { repositoryPathFromRemoteUrl } from '../sourceControl/core/SourceControlProvider.ts';
 import { withoutRemoteUrlCredentials } from '@t3tools/shared/cloneUrl';
 import { canonicalRepositoryPath, normalizeGitRemoteUrl } from '@t3tools/shared/git';
 import { isSshRemoteUrl } from '@t3tools/shared/sourceControl';

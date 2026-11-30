@@ -14,16 +14,16 @@ import type { SourceControlProviderDiscoveryItem } from '@t3tools/contracts';
 
 import * as BuiltInDrivers from './builtInDrivers.ts';
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
-import * as SourceControlProvider from '@t3tools/source-control-core/server/SourceControlProvider';
+import * as SourceControlProvider from './core/SourceControlProvider.ts';
 import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
-} from '@t3tools/source-control-core/server/discovery';
+} from './core/discovery.ts';
 import type {
   SourceControlProviderDiscoverySpec,
   UnknownRemoteVerdict,
-} from '@t3tools/source-control-core/server/discovery';
-import * as SourceControlHost from '@t3tools/source-control-core/server/SourceControlHost';
+} from './core/discovery.ts';
+import * as SourceControlHost from './core/SourceControlHost.ts';
 
 import * as ServerConfig from '../config.ts';
 import * as ServerSettings from '../serverSettings.ts';

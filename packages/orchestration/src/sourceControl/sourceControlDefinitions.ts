@@ -1,29 +1,24 @@
-import * as AzureDevOpsDriver from '@t3tools/source-control-azure-devops/server/driver';
-import * as BitbucketDriver from '@t3tools/source-control-bitbucket/server/driver';
-import * as CursorOriginDriver from '@t3tools/source-control-cursor-origin/server/driver';
-import { builtInSourceControlDefinitions } from '@t3tools/source-control-definitions/registry';
-import * as ForgejoDriver from '@t3tools/source-control-forgejo/server/driver';
-import * as GitCafeDriver from '@t3tools/source-control-gitcafe/server/driver';
-import * as GitHubDriver from '@t3tools/source-control-github/server/driver';
-import * as GitLabDriver from '@t3tools/source-control-gitlab/server/driver';
-import * as TanStackSourceDriver from '@t3tools/source-control-tanstack-source/server/driver';
+import type { SourceControlDriver } from './core/driver.ts';
+import { makeSourceControlDefinitionRegistry } from './core/definition.ts';
+import * as GitHub from './github/definition.ts';
 
 /**
- * In the shared registry's order, which is the order hosts are listed and probed in. Feature
- * flags leave some out; see `builtInDrivers.ts`.
+ * The forges whose clients the registry offers: none. t3's forge clients (GitHub's, GitLab's,
+ * Bitbucket's, Azure DevOps', Forgejo's and the rest, the `source-control-*` packages) stayed
+ * with t3 (42.54, CON-222): Consola has its own GitHub connection, and the orchestration keeps
+ * only the git it runs. So no host offers a forge's pull request views or actions here.
  */
-export const BUILT_IN_SOURCE_CONTROL_DRIVER_LIST = [
-  GitHubDriver.driver,
-  CursorOriginDriver.driver,
-  GitLabDriver.driver,
-  GitCafeDriver.driver,
-  TanStackSourceDriver.driver,
-  ForgejoDriver.driver,
-  BitbucketDriver.driver,
-  AzureDevOpsDriver.driver,
-];
+export const BUILT_IN_SOURCE_CONTROL_DRIVER_LIST: readonly SourceControlDriver[] = [];
 
-export const sourceControlDefinitions = builtInSourceControlDefinitions;
+/**
+ * What a remote or a change request's URL says, for GitHub alone: t3's GitHub definition
+ * (`github/definition.ts`, pure data: its URLs, repository keys and terms), so a repository's
+ * identity and a pull request's link keep reading as t3 read them for github.com. Every other
+ * forge's remote reads as an unknown host.
+ */
+export const sourceControlDefinitions = makeSourceControlDefinitionRegistry([GitHub.definition], {
+  recognizeRemotesIn: [GitHub.definition.kind],
+});
 
 /** A host CLI command that merges or closes a change request, such as `gh pr merge`. */
 export const isChangeRequestCloseCommand = (command: string) =>

@@ -60,8 +60,8 @@ import {
   sanitizeFeatureBranchName,
 } from '@consola/harness-core/shared/git';
 import { isSshRemoteUrl } from '@t3tools/shared/sourceControl';
-import { UNKNOWN_SOURCE_CONTROL_CLIENT } from '@t3tools/source-control-core/shared/definition';
-import type { ChangeRequestTerminology } from '@t3tools/source-control-core/shared/definition';
+import { UNKNOWN_SOURCE_CONTROL_CLIENT } from '../sourceControl/core/definition.ts';
+import type { ChangeRequestTerminology } from '../sourceControl/core/definition.ts';
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -92,8 +92,8 @@ import { detachStackFrame } from './detachStackFrame.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
 import { isNonRepositoryGitStderr } from '../vcs/GitVcsDriverCore.ts';
-import * as SourceControlProvider from '@t3tools/source-control-core/server/SourceControlProvider';
-import * as SourceControlRateLimit from '@t3tools/source-control-core/server/SourceControlRateLimit';
+import * as SourceControlProvider from '../sourceControl/core/SourceControlProvider.ts';
+import * as SourceControlRateLimit from '../sourceControl/core/SourceControlRateLimit.ts';
 import * as SourceControlProviderRegistry from '../sourceControl/SourceControlProviderRegistry.ts';
 
 export interface GitActionProgressReporter {

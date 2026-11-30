@@ -14,7 +14,7 @@ import type * as PullRequestFilesViewed from '../persistence/PullRequestFilesVie
 import type {
   ProviderFileRevisions,
   PullRequestProviderError,
-} from '@t3tools/source-control-core/server/PullRequestProvider';
+} from '../sourceControl/core/PullRequestProvider.ts';
 import type { PullRequestError, SupportedProject } from './PullRequestService.ts';
 
 const FILE_REVISIONS_CACHE_TTL = Duration.seconds(60);

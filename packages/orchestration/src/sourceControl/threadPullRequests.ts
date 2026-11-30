@@ -1,4 +1,4 @@
-import { makeThreadPullRequests } from '@t3tools/source-control-core/shared/threadPullRequests';
+import { makeThreadPullRequests } from './core/threadPullRequests.ts';
 
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
 

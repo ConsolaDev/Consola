@@ -34,7 +34,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import * as GitManager from '../git/GitManager.ts';
-import { PullRequestProviderError } from '@t3tools/source-control-core/server/PullRequestProvider';
+import { PullRequestProviderError } from '../sourceControl/core/PullRequestProvider.ts';
 import * as PullRequestService from '../pullRequest/PullRequestService.ts';
 import { forkParked } from '../serverActivation.ts';
 import * as VcsProcess from '../vcs/VcsProcess.ts';

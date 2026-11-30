@@ -42,7 +42,7 @@ import {
   VcsProcessExitError,
   VcsUnsupportedOperationError,
 } from '@t3tools/contracts';
-import { isMissingExecutable } from '@t3tools/source-control-core/server/discovery';
+import { isMissingExecutable } from '../sourceControl/core/discovery.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { quoteGitPatchPath } from '@t3tools/shared/gitPatchPath';
 import {

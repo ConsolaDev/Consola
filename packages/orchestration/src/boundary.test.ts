@@ -57,7 +57,6 @@ const LIBRARIES = [
 const LEFT_BEHIND = [
   '@t3tools/contracts',
   '@t3tools/shared',
-  '@t3tools/source-control-*',
 ];
 /** What only test code may import besides: the test runners and the test-only workspace kits. */
 const TEST_ONLY = [
@@ -350,7 +349,7 @@ describe('the orchestration names no harness', () => {
   it.each([
     ['provider/x.ts', '@consola/harness-core/server/driver', true],
     ['provider/x.ts', '@consola/conversation', true],
-    ['provider/x.ts', '@t3tools/source-control-github/server/driver', true],
+    ['provider/x.ts', '@t3tools/source-control-github/server/driver', false],
     ['provider/x.ts', 'node:path', true],
     ['provider/x.ts', 'path', false],
     ['provider/x.ts', '@consola/harness-claude/server', false],
