@@ -1149,8 +1149,7 @@ describe('no conversation package', () => {
         '@consola/conversation',
         '@consola/harness-core',
         '@consola/harness-testing',
-        '@t3tools/contracts',
-        '@t3tools/shared',
+        '@consola/orchestration',
         '@consola/t3code-vendor',
       ]),
     );
