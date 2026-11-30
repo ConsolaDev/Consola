@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import type { ScopedThreadRef } from '../contracts/index.ts';
 import { EnvironmentId, ThreadId } from '@consola/conversation';
 import * as Option from 'effect/Option';
@@ -75,7 +76,7 @@ function codeSpanLines(markdown: string) {
   let paragraphDepth: number | undefined;
   let start = 0;
   for (const rawLine of markdown.split(/(?<=\n)|(?<=\r)(?!\n)/u)) {
-    const line = rawLine.replace(/[\r\n]+$/u, '');
+    const line = trimEndMatching(rawLine, /[\r\n]/u);
     let offset = 0;
     let depth = 0;
     let hasList = false;

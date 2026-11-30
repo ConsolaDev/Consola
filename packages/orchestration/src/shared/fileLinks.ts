@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import {
   fileBasename,
   isAbsolutePath,
@@ -76,10 +77,10 @@ export function formatFilePathPosition(position: FilePathPosition): string {
 
 export function joinPath(base: string, next: string, separator: '/' | '\\'): string {
   if (separator === '\\') {
-    const cleanBase = base.replace(/[\\/]+$/, '');
+    const cleanBase = trimEndMatching(base, /[\\/]/);
     return `${cleanBase}\\${next.replaceAll('/', '\\')}`;
   }
-  const cleanBase = base.replace(/\/+$/, '');
+  const cleanBase = trimEndMatching(base, /\//);
   return `${cleanBase}/${next.replace(/^\/+/, '')}`;
 }
 

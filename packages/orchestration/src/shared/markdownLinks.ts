@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import type { mediaKindFromPath } from '@consola/harness-core/shared/mediaPreview';
 import {
   isNetworkPath,
@@ -223,11 +224,7 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
     if (withoutPosition.endsWith('/')) return null;
     const firstSegment = withoutPosition.split('/')[0] ?? withoutPosition;
     if (looksLikeHostname(firstSegment, hasPosition)) return null;
-    const basename =
-      withoutPosition
-        .replace(/[/\\]+$/, '')
-        .split(/[\\/]/)
-        .at(-1) ?? '';
+    const basename = trimEndMatching(withoutPosition, /[/\\]/).split(/[\\/]/).at(-1) ?? '';
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
     if (!FILE_EXTENSION_PATTERN.test(basename)) {
       if (!hasPosition) return EXTENSIONLESS_FILE_NAMES.has(basename) ? candidate : null;
@@ -297,7 +294,7 @@ export type MarkdownImageSource =
 
 function joinWorkspacePath(workspaceRoot: string, relativePath: string): string {
   const separator = isWindowsAbsolutePath(workspaceRoot) ? '\\' : '/';
-  const root = workspaceRoot.replace(/[\\/]+$/, '');
+  const root = trimEndMatching(workspaceRoot, /[\\/]/);
   const path = relativePath.replaceAll(/[\\/]/g, separator).replace(/^[\\/]+/, '');
   return `${root}${separator}${path}`;
 }
@@ -356,7 +353,7 @@ export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
   const destination = parseMarkdownFileLink(href);
   if (!destination) return false;
   const normalize = (path: string) =>
-    path.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    trimEndMatching(path.replaceAll('\\', '/').replace(/^\.\//, ''), /\//);
   const trimmed = label.trim();
   const isWindowsDestination = isWindowsAbsolutePath(destination.path);
   const destinationPath = isWindowsDestination

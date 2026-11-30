@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import * as Arr from 'effect/Array';
 import * as Cache from 'effect/Cache';
 import * as Clock from 'effect/Clock';
@@ -646,7 +647,7 @@ function sanitizeCommitMessage(
   branch?: string | undefined;
 } {
   const rawSubject = generated.subject.trim().split(/\r?\n/g)[0]?.trim() ?? '';
-  const trimmedSubject = rawSubject.replaceAll(/[.]+$/g, '').trim();
+  const trimmedSubject = trimEndMatching(rawSubject, /\./).trim();
   const subject = conventionalCommits
     ? trimmedSubject.replace(
         CONVENTIONAL_CAPITALIZED_DESCRIPTION,

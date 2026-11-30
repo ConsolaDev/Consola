@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import { foldLatinDiacritics } from '@consola/harness-core/shared/path';
 
 export function isWindowsDrivePath(value: string): boolean {
@@ -47,8 +48,8 @@ function trimTrailingPathSeparators(value: string): string {
     return value;
   }
   const trimmed = value.startsWith('/')
-    ? value.replaceAll(/\/+$/g, '')
-    : value.replaceAll(/[\\/]+$/g, '');
+    ? trimEndMatching(value, /\//)
+    : trimEndMatching(value, /[\\/]/);
   if (trimmed.length === 0) {
     return value;
   }
@@ -71,12 +72,14 @@ export function normalizeProjectPathForComparison(value: string): string {
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 export function newProjectFolderName(name: string): string {
-  const slug = foldLatinDiacritics(name)
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, '-')
-    .replace(/^-+/, '')
-    .slice(0, 64)
-    .replace(/-+$/, '');
+  const slug = trimEndMatching(
+    foldLatinDiacritics(name)
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/g, '-')
+      .replace(/^-+/, '')
+      .slice(0, 64),
+    /-/,
+  );
   if (slug.length === 0) return 'project';
   return WINDOWS_RESERVED_NAME.test(slug) ? `${slug}-project` : slug;
 }
@@ -93,7 +96,7 @@ export function fileBasename(path: string): string {
     path.startsWith('/') &&
     !isNetworkPath(path) &&
     !SLASH_PREFIXED_WINDOWS_DRIVE_PATTERN.test(path);
-  const trimmed = path.replace(isPosix ? /\/+$/ : /[/\\]+$/, '');
+  const trimmed = trimEndMatching(path, isPosix ? /\// : /[/\\]/);
   if (trimmed.length === 0) return path;
   const separatorIndex = isPosix
     ? trimmed.lastIndexOf('/')
@@ -117,14 +120,15 @@ export function workspaceRelativeFilePath(
   const normalizedPath = caseInsensitive
     ? stripSlashPrefixedWindowsDrive(path.replaceAll('\\', '/'))
     : path;
-  const normalizedRoot = (
+  const normalizedRoot = trimEndMatching(
     caseInsensitive
       ? stripSlashPrefixedWindowsDrive(workspaceRoot.replaceAll('\\', '/'))
-      : workspaceRoot
-  ).replace(/\/+$/, '');
+      : workspaceRoot,
+    /\//,
+  );
   const pathForCompare = caseInsensitive ? normalizedPath.toLowerCase() : normalizedPath;
   const rootForCompare = caseInsensitive ? normalizedRoot.toLowerCase() : normalizedRoot;
-  if (pathForCompare.replace(/\/+$/, '') === rootForCompare) return '.';
+  if (trimEndMatching(pathForCompare, /\//) === rootForCompare) return '.';
   if (!pathForCompare.startsWith(`${rootForCompare}/`)) return null;
   const relativePath = normalizedPath.slice(normalizedRoot.length + 1).replace(/^\/+/, '');
   // `/repo/../x` starts with the root but escapes it; the server rejects that as a workspace path.
@@ -183,6 +187,6 @@ export function resolvePastedPath(previous: string, next: string): string {
 export function resolveWorkspaceFilePath(path: string, workspaceRoot: string): string {
   if (isAbsolutePath(path) || path.startsWith('~/') || path.startsWith('~\\')) return path;
   const isWindows = isWindowsAbsolutePath(workspaceRoot);
-  const base = workspaceRoot.replace(isWindows ? /[/\\]+$/ : /\/+$/, '');
+  const base = trimEndMatching(workspaceRoot, isWindows ? /[/\\]/ : /\//);
   return isWindows ? `${base}\\${path.replaceAll('/', '\\')}` : `${base}/${path}`;
 }

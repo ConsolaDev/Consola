@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import type {
   Heading,
   Link,
@@ -528,7 +529,7 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
     const label = child.children[0];
     if (at < 0 || label?.type !== 'text') continue;
     // GFM drops this punctuation from the end of a URL; remarkKeepAutolinkSuffixes restores `_` and `~`.
-    const length = label.value.slice(0, at).replace(/[!"'*,.:;?_~]+$/, '').length;
+    const length = trimEndMatching(label.value.slice(0, at), /[!"'*,.:;?_~]/).length;
     const tail: Text = { type: 'text', value: label.value.slice(length) };
     const start = child.position?.start;
     if (child.position && start?.offset !== undefined) {
@@ -665,7 +666,7 @@ export function remarkAssistantInsights(this: Processor) {
     let original = 0;
     let rewritten = 0;
     const lines = source.split(/(?<=\n)|(?<=\r)(?!\n)/u).map((line, index) => {
-      const value = line.replace(/[\r\n]+$/u, '');
+      const value = trimEndMatching(line, /[\r\n]/u);
       const blocked = protectedRanges.some(
         (range) =>
           original >= range.start && original < range.end && (indent === undefined || range.code),

@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import type {
   VcsRef,
   VcsStatusLocalResult,
@@ -107,7 +108,7 @@ export function canonicalRepositoryPath(path: string): string {
 }
 
 function lowerCaseRemote(value: string, dropSuffix = stripGitSuffix): string {
-  return dropSuffix(value.trim().replaceAll(/\/+$/g, '')).toLowerCase();
+  return dropSuffix(trimEndMatching(value.trim(), /\//)).toLowerCase();
 }
 
 /**
@@ -126,7 +127,7 @@ export function parseGitRemoteRepository(
     try {
       // Apply suffix policy to the path: `.git` may sit before a query or fragment.
       const url = new URL(value.trim().toLowerCase());
-      const path = dropSuffix(canonicalRepositoryPath(url.pathname.replace(/\/+$/, '')));
+      const path = dropSuffix(canonicalRepositoryPath(trimEndMatching(url.pathname, /\//)));
       const repositorySegments = path.split('/').filter((segment) => segment.length > 0);
       if (url.hostname && repositorySegments.length > 1) {
         return { host: url.hostname, path: repositorySegments.join('/') };

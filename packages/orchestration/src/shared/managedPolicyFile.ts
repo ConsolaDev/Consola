@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import {
   ManagedPolicyClient,
   ManagedPolicyDocument,
@@ -299,7 +300,7 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import('ffi-r
                 ? {
                     name: valueName,
                     type: 'REG_SZ',
-                    data: stored.toString('utf16le').replace(/\0+$/, ''),
+                    data: trimEndMatching(stored.toString('utf16le'), /\0/),
                   }
                 : valueType === REG_DWORD && stored.length === 4
                   ? { name: valueName, type: 'REG_DWORD', data: stored.readUInt32LE() }

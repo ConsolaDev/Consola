@@ -1,3 +1,4 @@
+import { trimEndMatching, trimMatching } from '@consola/harness-core/shared/textScan';
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from 'node:crypto';
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- an aborted executable probe must not wait for the child to exit a stalled mount.
@@ -597,8 +598,8 @@ function basenameForPlatform(command: string, platform: NodeJS.Platform): string
 function joinWindowsPath(...parts: readonly string[]): string {
   return parts
     .map((part, index) => {
-      if (index === 0) return part.replaceAll(/[\\/]+$/g, '');
-      return part.replaceAll(/^[\\/]+|[\\/]+$/g, '');
+      if (index === 0) return trimEndMatching(part, /[\\/]/);
+      return trimMatching(part, /[\\/]/);
     })
     .filter((part) => part.length > 0)
     .join('\\');
@@ -2916,7 +2917,7 @@ export const makeWithOptions = Effect.fn('TerminalManager.makeWithOptions')(func
     const searchDirectories = (spawnEnv.PATH ?? spawnEnv.Path ?? spawnEnv.path ?? '')
       .split(':')
       // An empty entry means the working directory, which resolve("") yields.
-      .map((entry) => path.resolve(session.cwd, entry.replaceAll(/^"+|"+$/g, '')));
+      .map((entry) => path.resolve(session.cwd, trimMatching(entry, /"/)));
     // POSIX node-pty can return a PTY before exec fails, so validate before accepting a candidate.
     const shellCommand = candidate.shell.includes('/')
       ? path.resolve(session.cwd, candidate.shell)

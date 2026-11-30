@@ -1,3 +1,4 @@
+import { trimMatching } from '@consola/harness-core/shared/textScan';
 import * as Cache from 'effect/Cache';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -412,10 +413,7 @@ const refuseOptionLikeRefName = (operation: string, cwd: string, refName: string
     : Effect.void;
 
 function sanitizeRemoteName(value: string): string {
-  const sanitized = value
-    .trim()
-    .replaceAll(/[^A-Za-z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const sanitized = trimMatching(value.trim().replaceAll(/[^A-Za-z0-9._-]+/g, '-'), /-/);
   return sanitized.length > 0 ? sanitized : 'fork';
 }
 

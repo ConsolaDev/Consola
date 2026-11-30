@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import { ComposerContextRecord, ReviewCommentContextRecord } from '@consola/conversation';
 import type {
   ComposerContextId,
@@ -262,7 +263,7 @@ function stripTrailing(
 ): { text: string; match: RegExpExecArray } | null {
   const match = pattern.exec(text);
   if (!match) return null;
-  return { text: text.slice(0, match.index).replace(/\n+$/, ''), match };
+  return { text: trimEndMatching(text.slice(0, match.index), /\n/), match };
 }
 
 /** Review source can contain literal closing tags inside its dynamically sized code fence. */

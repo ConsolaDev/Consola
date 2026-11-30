@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import { makeProviderSettingsSchema } from '@consola/harness-core';
 import { SourceControlProviderKind } from '@consola/conversation';
 import {
@@ -138,7 +139,8 @@ export const definition = defineSourceControl({
       ? null
       : new URL(`/${encodeURIComponent(login)}`, repositoryUrl).toString(),
   referenceAutolinks: gitHubReferenceAutolinks,
-  changeRequestChecksUrl: (changeRequestUrl) => `${changeRequestUrl.replace(/\/+$/u, '')}/checks`,
+  changeRequestChecksUrl: (changeRequestUrl) =>
+    `${trimEndMatching(changeRequestUrl, /\//u)}/checks`,
   // Before servers reported their actions, GitHub was the only host they acted on from a list.
   changeRequestActionsWhenUnreported: new Set(['close', 'merge', 'ready', 'reopen'] as const),
   // One search reads every repository on the host.

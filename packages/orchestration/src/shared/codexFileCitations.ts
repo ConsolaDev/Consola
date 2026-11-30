@@ -1,3 +1,4 @@
+import { trimEndMatching, trimStartMatching } from '@consola/harness-core/shared/textScan';
 import { parseMarkdownFileLink } from './markdownLinks.ts';
 
 export interface CodexFileCitationLink {
@@ -16,7 +17,7 @@ function positiveInteger(value: string | null | undefined): number | undefined {
 }
 
 function citationLabel(path: string): string {
-  const normalized = path.replaceAll('\\', '/').replace(/\/+$/, '');
+  const normalized = trimEndMatching(path.replaceAll('\\', '/'), /\//);
   return normalized.slice(normalized.lastIndexOf('/') + 1) || normalized || 'File';
 }
 
@@ -24,12 +25,25 @@ const ABSOLUTE_OR_URI_PATH_PATTERN =
   /^(?:[a-z]:[\\/]|[\\/]|[a-z][a-z\d+.-]*:\/\/|(?:file|sandbox):\/)/i;
 const COLON_BEFORE_SLASH_PATTERN = /^[^/]*:/;
 
+/**
+ * `value` with the white space at either end percent-encoded, in one pass:
+ * `value.replaceAll(/^\s+|\s+$/g, encodeURIComponent)`, which tried every character of a long
+ * run of white space inside it to the end (CodeQL's js/polynomial-redos).
+ */
+export function encodeEdgeWhitespace(value: string): string {
+  const rest = trimStartMatching(value, /\s/);
+  const middle = trimEndMatching(rest, /\s/);
+  return (
+    encodeURIComponent(value.slice(0, value.length - rest.length)) +
+    middle +
+    encodeURIComponent(rest.slice(middle.length))
+  );
+}
+
 function markdownDestinationPath(path: string): string {
-  const destination = path
-    .replaceAll('%', '%25')
-    .replaceAll('#', '%23')
-    .replaceAll('?', '%3F')
-    .replaceAll(/^\s+|\s+$/g, (whitespace) => encodeURIComponent(whitespace));
+  const destination = encodeEdgeWhitespace(
+    path.replaceAll('%', '%25').replaceAll('#', '%23').replaceAll('?', '%3F'),
+  );
   if (/^\/\/[^/\\]+[\\/][^/\\]/.test(path)) {
     return `\\\\${destination.slice(2).replaceAll('/', '\\')}`;
   }

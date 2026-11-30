@@ -1,3 +1,4 @@
+import { trimEndMatching, trimMatching } from '@consola/harness-core/shared/textScan';
 import type { ScopedThreadRef } from '../contracts/index.ts';
 import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from '@consola/conversation';
 import type {
@@ -44,10 +45,7 @@ function fnv1a64(value: string): string {
 
 export function toComposerContextId(producerId: string): ComposerContextId {
   if (CONTEXT_ID_PATTERN.test(producerId)) return producerId as ComposerContextId;
-  const slug = producerId
-    .replaceAll(/[^a-z0-9_-]+/gi, '-')
-    .replaceAll(/^-+|-+$/g, '')
-    .slice(0, 48);
+  const slug = trimMatching(producerId.replaceAll(/[^a-z0-9_-]+/gi, '-'), /-/).slice(0, 48);
   return `${slug || 'ctx'}-${fnv1a64(producerId)}` as ComposerContextId;
 }
 
@@ -379,7 +377,10 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       ];
       if (record.text.trim()) lines.push('comment:', indent(record.text.trim()));
       if (record.diff.trim()) {
-        lines.push(`${record.fenceLanguage ?? 'diff'}:`, indent(record.diff.replace(/\n+$/, '')));
+        lines.push(
+          `${record.fenceLanguage ?? 'diff'}:`,
+          indent(trimEndMatching(record.diff, /\n/)),
+        );
       }
       return lines.join('\n');
     }

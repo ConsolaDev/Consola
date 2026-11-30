@@ -1,3 +1,4 @@
+import { trimEndMatching } from '@consola/harness-core/shared/textScan';
 import { isLocalEditorFileUrl, LOCAL_FILE_LINK_SCHEMES } from '../contracts/index.ts';
 import type { Root } from 'hast';
 import { defaultSchema, sanitize } from 'hast-util-sanitize';
@@ -81,7 +82,7 @@ function moveColorSchemeSourcesToImage(picture: MarkdownImageHastNode) {
     // HTML srcset splits URLs on ASCII whitespace only, so U+00A0 in filenames stays intact.
     const url =
       typeof candidate === 'string'
-        ? (FIRST_SRCSET_URL.exec(candidate)?.[1]?.replace(/,+$/, '') ?? '')
+        ? trimEndMatching(FIRST_SRCSET_URL.exec(candidate)?.[1] ?? '', /,/)
         : '';
     const key = scheme?.toLowerCase() === 'dark' ? 'dataDarkSrc' : 'dataLightSrc';
     // As in a browser, the first source that matches a scheme is the one shown.
