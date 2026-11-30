@@ -1,4 +1,5 @@
 import type { FolderQuestion } from '@consola/runner-protocol';
+import { launchFieldsFor } from '../../shared/harness';
 import type { Harness } from '../../shared/harness';
 import type {
   ConversationFolderAnswer,
@@ -7,6 +8,7 @@ import type {
 } from '../../shared/machineConversation';
 import { MACHINE_DRIVERS } from '../../shared/machineConversation';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
+import { toHarnessConfig } from '../drivers/HarnessDriver';
 import type {
   MachineAppDocument,
   MachineHarnessRecord,
@@ -54,14 +56,20 @@ export function hostSessionIdOf(session: Pick<Session, 'claudeSessionId'>): stri
   return session.claudeSessionId;
 }
 
-/** The record the host runs a session on: the harness's launch fields, from main's own record. */
+/**
+ * The record the host runs a session on: the harness's launch fields, from main's own record,
+ * read as a terminal launch of it reads them (`toHarnessConfig`). A path typed from home
+ * (`~/.claude-work`) goes as the home folder's, a blank one as none; the host takes only an
+ * absolute path, so `~someone/` goes as written and the host refuses it, in words.
+ */
 export function machineHarnessRecord(harness: Harness): MachineHarnessRecord {
+  const { binaryPath, configDir, extraArgs } = toHarnessConfig(launchFieldsFor(harness));
   return {
     id: harness.id,
     driverId: harness.driverId,
-    ...(harness.binaryPath ? { binaryPath: harness.binaryPath } : {}),
-    ...(harness.configDir ? { configDir: harness.configDir } : {}),
-    extraArgs: [...harness.extraArgs],
+    ...(binaryPath ? { binaryPath } : {}),
+    ...(configDir ? { configDir } : {}),
+    extraArgs: [...extraArgs],
   };
 }
 

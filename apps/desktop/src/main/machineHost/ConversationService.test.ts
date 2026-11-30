@@ -1,3 +1,5 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { readOpenRequest } from '@consola/host/src/machine/core/requests.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type { Harness } from '../../shared/harness';
@@ -8,6 +10,7 @@ import {
   ConversationService,
   conversationRefusal,
   hostSessionIdOf,
+  machineHarnessRecord,
   startsAsConversation,
 } from './ConversationService';
 import type { ConversationServiceDeps, ConversationWindow } from './ConversationService';
@@ -196,6 +199,54 @@ const QUESTION = {
   loads: ['.mcp.json'],
 };
 
+/** An open of `record` as the host reads it: the record, or the host's own words for it. */
+const hostReads = (record: ReturnType<typeof machineHarnessRecord>) => {
+  const read = readOpenRequest(
+    JSON.parse(JSON.stringify({ sessionId: 'session-1', cwd: FOLDER, harness: record })),
+  );
+  return 'problem' in read ? read : read.harness;
+};
+
+describe('machineHarnessRecord', () => {
+  // Harness paths are typed by hand (`~/.claude-work`), and the host reads only absolute ones:
+  // the record carries the paths a terminal launch of the same harness uses (`toHarnessConfig`).
+  it('expands a leading ~/ in the binary and the config folder to the home folder, as a terminal launch does', () => {
+    const record = machineHarnessRecord(harness({ binaryPath: '~/bin/claude', configDir: '~/.x' }));
+    expect(record).toEqual({
+      id: 'personal',
+      driverId: 'claude',
+      binaryPath: path.join(os.homedir(), 'bin', 'claude'),
+      configDir: path.join(os.homedir(), '.x'),
+      extraArgs: ['--verbose'],
+    });
+    expect(path.isAbsolute(record.binaryPath ?? '')).toBe(true);
+    expect(path.isAbsolute(record.configDir ?? '')).toBe(true);
+    expect(hostReads(record)).toEqual(record);
+  });
+
+  it('takes ~ alone for the home folder, and a path of only spaces for none', () => {
+    expect(machineHarnessRecord(harness({ binaryPath: '  ', configDir: '~' }))).toEqual({
+      id: 'personal',
+      driverId: 'claude',
+      configDir: os.homedir(),
+      extraArgs: ['--verbose'],
+    });
+  });
+
+  it("keeps ~someone/ as written, another user's home, which the host refuses in its own words", () => {
+    const config = machineHarnessRecord(harness({ configDir: '~other/x' }));
+    expect(config.configDir).toBe('~other/x');
+    expect(hostReads(config)).toEqual({
+      problem: "A harness's configDir must be an absolute path.",
+    });
+    const binary = machineHarnessRecord(harness({ binaryPath: '~other/bin/claude' }));
+    expect(binary.binaryPath).toBe('~other/bin/claude');
+    expect(hostReads(binary)).toEqual({
+      problem: "A harness's binaryPath must be an absolute path.",
+    });
+  });
+});
+
 describe('ConversationService', () => {
   it("builds the open from main's records alone, and hands the window a port to that session", async () => {
     const { service, window, asked, delivered, deps } = setUp();
@@ -224,6 +275,22 @@ describe('ConversationService', () => {
       port: {},
     });
     expect(delivered).toEqual([{ requestId: 'ask-1', port: { far: 0 } }]);
+  });
+
+  it('opens a session whose harness names its folders from home (~/), with the paths a terminal would use', async () => {
+    const { service, window, asked } = setUp({
+      harnesses: [harness({ binaryPath: undefined, configDir: '~/.claude-work' })],
+    });
+    await expect(service.openPort(window(), 'session-1', 'ask-1')).resolves.toEqual({
+      status: 'port',
+    });
+    expect(asked[0]?.harness).toEqual({
+      id: 'personal',
+      driverId: 'claude',
+      configDir: path.join(os.homedir(), '.claude-work'),
+      extraArgs: ['--verbose'],
+    });
+    expect(readOpenRequest(JSON.parse(JSON.stringify(asked[0])))).toEqual(asked[0]);
   });
 
   it("refuses a window that does not hold the session's workspace, and a session there is not", async () => {
