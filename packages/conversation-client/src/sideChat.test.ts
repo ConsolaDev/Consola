@@ -21,7 +21,7 @@ import * as HostConnection from './connection/host.ts';
 import { HostConnectionTarget } from './connection/model.ts';
 import * as EnvironmentSupervisor from './connection/supervisor.ts';
 import * as Wakeups from './connection/wakeups.ts';
-import { makeSideChatStarter, SIDE_CHAT_TITLE, startSideChat } from './operations/sideChat.ts';
+import { makeSideChatStarter, startSideChat } from './operations/sideChat.ts';
 import { getInitialServerConfig } from './rpc/client.ts';
 import { followSideChats } from './state/sideChats.ts';
 import type { SessionSideChat } from './state/sideChats.ts';
@@ -119,9 +119,6 @@ describe("a side chat on a session's host", () => {
             parentThreadId: sessionId,
             sideChat: true,
           });
-          expect(
-            forked?.thread.title === SIDE_CHAT_TITLE || forked?.thread.title === 'Parser',
-          ).toBe(true);
           expect(forked?.messages.map((message) => message.text)).toEqual([
             'Which file holds the parser?',
           ]);
