@@ -620,7 +620,13 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
   every keyframe is; it is prefixed so no page's own collides.
 - The model picker's panel is drawn in a portal, so it carries
-  `.consola-conversation` itself (`.cui-model-popover`, `height: auto`). A
+  `.consola-conversation` itself (`.cui-model-popover`, `height: auto`). Its
+  sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
+  its root to 14px, which would narrow the columns and leave the text as
+  wide. One rule runs across it under the search row (the rail's under
+  Favourites sits on it), a provider's button is a model row's height and
+  level with the first, and the levels' column is as wide as its heading on
+  one line. A
   provider's mark keeps its brand's colour (Claude's, Antigravity's), as the
   desktop draws a harness: the one literal colour beside Radix's tokens.
 
