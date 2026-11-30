@@ -61,11 +61,14 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `sessionHostSpec.ts`: the core's `SessionSpec`, which may be an agent run),
   an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`, and
   `followUp.ts`, a person's follow-up as the orchestrator
-  reads it; "Agent runs"), and the record's copy on stdout (`recordCopy.ts`:
-  which line may go next, and what `record-done` says; "The record").
-- `session/runtime/`: an agent run (`agentRun.ts`), and how the session host
+  reads it; "Agent runs"), the record's copy on stdout (`recordCopy.ts`:
+  which line may go next, and what `record-done` says; "The record"), and the
+  sandbox link tool (`sandboxLink.ts`: its listing, its arguments, which port
+  may be asked for, its answers; "Consola's MCP server and its apps").
+- `session/runtime/`: an agent run (`agentRun.ts`), how the session host
   opens its session (`agentRunSession.ts`: `openSession`, the core's session
-  with Consola's MCP server and the run added to it, `SessionHandle`).
+  with Consola's MCP server and the run added to it, `SessionHandle`), and the
+  sandbox link tool for a session (`sandboxLinks.ts`).
 - `session/adapters/`: its server behind a pass (`sessionServer.ts`,
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
@@ -1317,7 +1320,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `{"type":"title","title":"…"}` and
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
-  as its report changes ("Agent runs"); and the session's record, `record-head`,
+  as its report changes ("Agent runs"); `{"type":"sandbox-link","port":<n>}`
+  each time the agent asks for a port's link ("Consola's MCP server and its
+  apps"); and the session's record, `record-head`,
   `record-event` lines (each saved MCP app document's `record-app-document` and
   `record-app-document-chunk` lines among them) and `record-done` ("The
   record", below). What the runner
@@ -1684,6 +1689,20 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   a text node, never as markup: no `innerHTML`, nothing fetched, called or sent to the model
   (`core/consolaApps.test.ts` holds that to the documents' text; the desktop's
   `consola-apps.spec.ts` draws markup a tool returned as text, with nothing run).
+- **A sandbox link** (42.49, CON-217): `consola_sandbox_link` (`session/core/sandboxLink.ts`,
+  `session/runtime/sandboxLinks.ts`), for the session host alone, and only for an interactive
+  session a cell started (`--pass-public-key`, never `--dev`, which has no runner to hear it, and
+  never an agent run, whose links no person would own), listed after the apps (`extra`). The agent
+  asks for a link to a server it runs in the sandbox by its port and nothing else: the tool takes
+  no scope, so who may open the link is never the agent's to say. The host refuses its own port
+  and more than `SANDBOX_LINKS_PER_SESSION_MAX` ports, answers a port asked for before without
+  asking again, and prints a `sandbox-link` line for the rest, which its runner reads
+  (`packages/runner/AGENTS.md`, "What a line becomes"); the model is told the person sees the
+  link on a card, never the link itself. It declares no `ui://` document: the card is Consola's
+  own view (`@consola/conversation-ui`, "Sandbox links"), drawn from what the cloud app says of the
+  session's links, since a live cloud session draws no app and the card's facts and its sharing
+  choice must not come from the sandbox. The machine host does not list it: a Mac session's
+  servers are on the person's own loopback, with no sandbox to cross and nobody to share with.
 - **The session host** serves it on its own port, beside the pass's routes (`/mcp`, the session
   access's `route`), an agent run's tools listed after the apps (`extra`). An interactive session's
   credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so no harness adds
@@ -1738,7 +1757,11 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   Consola's, from a stand-in and from the host's own server on its loopback port: both apps
   captured from `t3-code`, saved, served with no domain in their policy, and each row read whole
   with its tool's result) and `runtime/consolaMcp.test.ts` (a credential's bounded wait for the
-  port).
+  port). The sandbox link tool: `session/core/sandboxLink.test.ts` (its listing names no one, its
+  arguments, which port may be asked for), `session/runtime/sandboxLinks.test.ts` (each port asked
+  for once, a refusal asks nothing, a call meanwhile answered as linked) and
+  `session/adapters/mcpRoute.test.ts` (listed after the apps, a call over `/mcp` asks the runner,
+  the host's own port refused).
 
 ## The runner
 

@@ -17,7 +17,7 @@ each other, written once so that no side keeps its own copy:
   ended while the socket was down, each with its real end, and, optional,
   `copyingSessionIds`, the records it is still copying out),
   `session.update` (`status`, `hostUrl`, `hostHeaders`, `title`, `error`,
-  `agentRun`), and a record's `record.batch` and `record.seal`. Cell
+  `agentRun`, `link`), and a record's `record.batch` and `record.seal`. Cell
   to runner: `session.start` (with `agentRun` for an agent run, below),
   `session.stop`, and a record's `record.ack`, `record.resend` and
   `record.refused`. Read with
@@ -38,6 +38,9 @@ each other, written once so that no side keeps its own copy:
   frame loads by address alone: `appDocumentUrl` (the origin, the attachment
   id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
   `appDocumentOfPath`, which reads the id back;
+- a sandbox link's contract ("Sandbox links", below, 42.49, CON-217): the
+  ports a link may name and how many, the runner's report of one, its grant
+  and its address;
 - the lines a session's host prints on its stdout, `HostLine`, read with
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
@@ -166,6 +169,8 @@ object, a `HostLine`, and the host prints nothing else there:
 - `exit` with the `reason` `idle`: the host is stopping by itself.
 - `agent-run` with an agent run's report (`AgentRunReport`, "Agent runs"
   below) as it changes, its fields beside `type`.
+- `sandbox-link` with a `port`: the agent asked for a link to a server on that
+  port in the sandbox ("Sandbox links", below). It names no one.
 - The session's record, in order: `record-head` with its `head`,
   `record-event` with each `event`, `record-app-document` with each
   `document`, `record-app-document-chunk` with each `chunk` of a document's
@@ -185,6 +190,44 @@ nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
 and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
 line becomes") says what each line moves.
+
+## Sandbox links
+
+A sandbox link (42.49, CON-217, `src/sandboxLink.ts`) is a way into a server
+something in a cloud session's sandbox runs on a port of its own (a dev server,
+a preview). The agent asks for one with Consola's `consola_sandbox_link` tool;
+the conversation shows it as a card. The sandbox stays locked: a browser
+reaches the port only through the session gateway, on an origin of the link's
+own, with the sandbox's credential added there.
+
+- **Which ports.** `isLinkPort`: a whole number from 1 to 65535. A session has
+  at most `SANDBOX_LINKS_PER_SESSION_MAX` (8), counted by the host, the runner
+  and the cell alike, and never the host's own port.
+- **The host's ask** is the `sandbox-link` line (`{ type, port }`), which may
+  be the agent's like any line, so it moves nothing but that sandbox's ports.
+- **The runner's report** is `session.update`'s `link` (`SandboxLinkReport`,
+  read with `readSandboxLinkReport`, strictly): `port`, the provider's `url`
+  for it (an origin, as `isHostUrl` reads `hostUrl`), its `headers` (a locked
+  sandbox's credential, read as `hostHeaders` are, never logged or quoted) and
+  `endsBy`, when the sandbox ends at the latest (whole seconds since the
+  epoch: the session's start and the runner's lifetime cap), so no link is
+  ever said to outlive its sandbox. It names no one: who may open a link is
+  the cell's to say.
+- **The grant** carries a person's first visit to a link, since a browser's
+  navigation carries no header: `SandboxLinkGrantClaims` (`aud`, `sub` the
+  person, `sid` the session, `port`, `iat`, `exp`), built by
+  `sandboxLinkGrantClaims` and read by `readSandboxLinkGrantClaims`, for
+  `SANDBOX_LINK_GRANT_MAX_LIFETIME_SECONDS` (60) at most, under
+  `SANDBOX_LINK_GRANT_TYPE` and `SANDBOX_LINK_GRANT_AUDIENCE`, neither a
+  pass's nor an app document grant's, so none is ever read as another.
+- **The address.** A link's host is `<session id>-<port>` under the gateway's
+  links host name (`SANDBOX_LINK_PLACEHOLDER`, `{link}`):
+  `sandboxLinkLabel` writes the label (none for a session id that cannot
+  stand in a host label) and `sandboxLinkOfLabel` reads it back, split at its
+  last dash, a port with no leading zero, so one link has one label.
+  `sandboxLinkGrantUrl` is a first visit's address: the link's root, the grant
+  in `SANDBOX_LINK_GRANT_PARAM` (`consola_link_grant`), which the gateway takes
+  out before anything reaches the sandbox.
 
 ## Agent runs
 

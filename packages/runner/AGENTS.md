@@ -228,7 +228,17 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
   callers add; an address or headers that cannot be had fail the session and
   stop its sandbox. The two are said again with `running` after every
-  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
+  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
+  `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
+  port it names, judged as the line is read (`sandboxLinkRefusal`): only after
+  `ready` and before the session's end, never the host's own port, each port
+  once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
+  runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
+  behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`
+  (`endsBy` the lifetime cap, in seconds), again after every `hello` behind
+  `running`; a port that cannot be exposed, or at an address or with headers
+  the cell does not take, is logged by its number, never the session's
+  failure. It names no one: who may open a link is the cell's to say. The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing, and the record's lines go to that session's own copy instead

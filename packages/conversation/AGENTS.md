@@ -130,6 +130,14 @@ port is 42.54's (CON-222).
   point of its own, so the barrel stays what `contracts` exported.
 - `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
   point of its own for the same reason.
+- `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
+  wire names it (42.49, CON-217, Consola's own, with no import):
+  `CONSOLA_MCP_SERVER` (`t3-code`), `SANDBOX_LINK_TOOL`
+  (`consola_sandbox_link`) and `sandboxLinkPortOf`, the port a tool row asked
+  for when the row is that tool, as Claude (`mcp__t3-code__…`) or Codex
+  (`t3-code.…`, `t3-code-direct.…`) names it. The host lists the tool by that
+  name and `@consola/conversation-ui` finds its row by it; only the port is
+  read from a row.
 - `@consola/conversation/orchestrationV2Projection`: the reducer and the
   stream's fold, an entry point of its own for the same reason.
   `conversation-client` folds with it (its `state/thread-stream` re-exports
