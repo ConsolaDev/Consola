@@ -34,6 +34,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadStreamItem,
+  ProviderInstanceId,
 } from '@consola/conversation';
 import {
   ATTACHMENT_UPLOAD_WS_METHODS,
@@ -87,6 +88,7 @@ import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
+import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
@@ -454,6 +456,92 @@ export const SEARCHES_ONLY_ITS_FOLDER = 'This host searches only its session’s
 /** What `server.refreshProviders` says of a folder that is not the session's. */
 export const SCANS_ONLY_ITS_FOLDER = 'This host scans only its session’s folder.';
 
+/**
+ * t3's `server.refreshProviders` flags that act past one folder's snapshot: a model rediscovery, the
+ * model manifest, usage limits, secret references (the host keeps none), the machine catalogs and a
+ * reply with no providers. No client of the host's sends them (the composer asks only for its
+ * folder's snapshot, `fresh` after `/reload-skills`), so each is refused rather than run on every
+ * instance a composition holds.
+ */
+export const REFUSED_REFRESH_FLAGS = [
+  'refreshModels',
+  'modelCatalogOnly',
+  'limitsOnly',
+  'reloadSecrets',
+  'usageLimitsCommand',
+  'providerCatalogsOnDemand',
+  'omitProviders',
+  'machineCatalog',
+] as const;
+
+/** What a client may ask `server.refreshProviders` (t3's payload, as far as the host reads it). */
+export type RefreshProvidersInput = {
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly cwd?: string | undefined;
+  readonly fresh?: boolean | undefined;
+  readonly workspaceSnapshotsOnDemand?: boolean | undefined;
+} & { readonly [Flag in (typeof REFUSED_REFRESH_FLAGS)[number]]?: boolean | undefined };
+
+/**
+ * What `server.refreshProviders` may reach of a session: its thread's own instance, its folder, and
+ * the registry's scan of one folder on one instance. Nothing else of the registry is handed in, so
+ * no refresh can fall back to one that acts on every instance a composition holds.
+ */
+export interface RefreshedSession {
+  readonly instanceId: ProviderInstanceId;
+  readonly cwd: string;
+  readonly refreshWorkspaceSnapshot: ProviderRegistry.ProviderRegistry['Service']['refreshWorkspaceSnapshot'];
+}
+
+/**
+ * The composer's folder snapshot (t3's `ws.ts` handler, cut down to the one refresh a client of
+ * the host makes): the slash commands and skills of the session's own folder, scanned on the
+ * thread's own instance. An instance or folder left out is the session's; any other is refused,
+ * as is every flag of `REFUSED_REFRESH_FLAGS`. A folder's probe loads the instance's setting
+ * sources, so another instance's (on the machine host, `harness-<id>` beside a no's
+ * `nofolder-<id>`) would load the folder's settings, and run the commands they name. The answer
+ * names the session's instance alone; with `workspaceSnapshotsOnDemand`, only its folder's
+ * snapshot, as t3 answers it (the config stream carries the rest).
+ */
+export const refreshSessionProviders = Effect.fn('host.refreshSessionProviders')(function* (
+  session: RefreshedSession,
+  input: RefreshProvidersInput,
+) {
+  const instanceId = input.instanceId ?? session.instanceId;
+  const refused = (detail: string) =>
+    new ProviderSetupError({ instanceId, operation: 'refresh', detail });
+  if (instanceId !== session.instanceId) {
+    return yield* refused(
+      `This session runs on ${session.instanceId}; it refreshes no other instance.`,
+    );
+  }
+  const cwd = input.cwd ?? session.cwd;
+  if (cwd !== session.cwd) return yield* refused(SCANS_ONLY_ITS_FOLDER);
+  const flags = REFUSED_REFRESH_FLAGS.filter((flag) => input[flag] === true);
+  if (flags.length > 0) {
+    return yield* refused(
+      `This host refreshes only its session’s folder, not ${flags.join(', ')}.`,
+    );
+  }
+  const providers = (yield* session.refreshWorkspaceSnapshot({
+    instanceId,
+    cwd,
+    fresh: input.fresh === true,
+  })).filter((provider) => provider.instanceId === instanceId);
+  if (input.workspaceSnapshotsOnDemand !== true) return { providers };
+  return {
+    providers: providers.map((provider) => ({
+      ...provider,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
+        (snapshot) => snapshot.cwd === cwd,
+      ),
+    })),
+  };
+});
+
 /** One connection's handlers: the served methods for its session's thread, and the refusals. */
 const layerHandlers = (
   session: ServedSession,
@@ -729,71 +817,17 @@ const layerHandlers = (
             ),
           );
         },
-        // t3's `ws.ts` handler over t3's provider registry, less usage-limit sources, a model
-        // refresh per instance and on-demand machine catalogs. It names no instance but the
-        // thread's own, and a folder snapshot is only ever the session's own folder's: a folder's
-        // probe loads the instance's setting sources, so another instance's (on the machine host,
-        // `harness-<id>` beside a no's `nofolder-<id>`) would load the folder's settings, and run
-        // the commands they name.
+        // The session folder's slash commands and skills, on the thread's own instance alone
+        // (`refreshSessionProviders`).
         [WS_METHODS.serverRefreshProviders]: (input) =>
-          Effect.gen(function* () {
-            const registry = server.providers;
-            if (input.instanceId !== undefined && input.instanceId !== server.instanceId) {
-              return yield* new ProviderSetupError({
-                instanceId: input.instanceId,
-                operation: 'refresh',
-                detail: `This session runs on ${server.instanceId}; it refreshes no other instance.`,
-              });
-            }
-            if (input.modelCatalogOnly === true) {
-              yield* registry.refreshModelCatalog;
-              return { providers: [] };
-            }
-            // Usage limits alone, as t3 refreshes them (the host composes no usage-limit sources).
-            if (input.limitsOnly === true) {
-              yield* registry.refreshUsageLimits(input.instanceId);
-              return { providers: [] };
-            }
-            const { instanceId, cwd } = input;
-            if (cwd !== undefined && cwd !== server.cwd) {
-              return yield* new ProviderSetupError({
-                instanceId: instanceId ?? server.instanceId,
-                operation: 'refresh',
-                detail: SCANS_ONLY_ITS_FOLDER,
-              });
-            }
-            if (input.refreshModels === true) {
-              yield* registry.invalidateModelCaches({ instanceId, cwd, fresh: input.fresh });
-            }
-            const providers = yield* instanceId !== undefined && cwd !== undefined
-              ? registry.refreshWorkspaceSnapshot({ instanceId, cwd, fresh: input.fresh === true })
-              : input.reloadSecrets === true
-                ? registry.reloadSecretsAndRefresh(instanceId)
-                : instanceId !== undefined
-                  ? registry.refreshInstance(instanceId)
-                  : registry.refresh();
-            if (input.omitProviders === true && (instanceId === undefined || cwd === undefined)) {
-              return { providers: [] };
-            }
-            if (input.workspaceSnapshotsOnDemand !== true) return { providers };
-            if (instanceId === undefined || cwd === undefined) {
-              return { providers: withoutWorkspaceSnapshots(providers) };
-            }
-            // Callers read only the folder's snapshot; the config stream carries the rest.
-            return {
-              providers: providers
-                .filter((provider) => provider.instanceId === instanceId)
-                .map((provider) => ({
-                  ...provider,
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                  workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
-                    (snapshot) => snapshot.cwd === cwd,
-                  ),
-                })),
-            };
-          }),
+          refreshSessionProviders(
+            {
+              instanceId: server.instanceId,
+              cwd: server.cwd,
+              refreshWorkspaceSnapshot: server.providers.refreshWorkspaceSnapshot,
+            },
+            input,
+          ),
         // An attachment's chunks, for the session's own thread alone.
         [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
           chunk.threadId === threadId

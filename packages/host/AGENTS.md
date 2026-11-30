@@ -660,10 +660,17 @@ port does not close an idle chat.
   reads the result an app's tool returned, which the projection leaves out;
   another thread is t3's typed not-found error), and the two the composer's
   menus read (CON-262): `server.refreshProviders` (the slash commands and
-  skills of the session's folder, which the `/` and `$` menus list: for the
-  thread's own instance alone, `ThreadServerView.instanceId`, and the session's
-  own folder alone, with or without an instance named, `ProviderSetupError`
-  otherwise; a folder's probe loads the instance's setting sources, which can
+  skills of the session's folder, which the `/` and `$` menus list:
+  `refreshSessionProviders`, one scan of the session's own folder on the
+  thread's own instance, `ThreadServerView.instanceId`, which is what an
+  instance or folder left out means; another instance or folder is
+  `ProviderSetupError`, and so is every t3 flag that acts past one folder,
+  `REFUSED_REFRESH_FLAGS`: a model rediscovery, the model manifest, usage
+  limits, secret references, which the host keeps none of, the machine
+  catalogs and a reply with no providers. The handler is handed the registry's
+  one-folder scan alone, so no refresh can fall back to one of every instance
+  a composition holds, and it answers the session's instance alone; a folder's
+  probe loads the instance's setting sources, which can
   run what the folder's settings name, such as Claude's `apiKeyHelper`, so
   another instance's probe of it, on the machine host `harness-<id>` beside a
   no's `nofolder-<id>`, would load what the no kept out, and the no's own
