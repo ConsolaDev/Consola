@@ -2,8 +2,8 @@
  * The port every issue tracker implements. A tracker hands back the neutral contract types and
  * declares what it cannot do in `capabilities`; the service refuses a call outside them.
  */
-import * as Schema from "effect/Schema";
-import type * as Effect from "effect/Effect";
+import * as Schema from 'effect/Schema';
+import type * as Effect from 'effect/Effect';
 import type {
   IssueState,
   IssueCandidates,
@@ -24,10 +24,10 @@ import type {
   IssueTrackerScope,
   IssueViewerPermissions,
   StandaloneIssueTrackerDescriptor,
-} from "../../contracts/index.ts";
-import type { IssueTrackerKind } from "@consola/conversation";
-import { IssueTrackerKind as IssueTrackerKindSchema } from "@consola/conversation";
-import type { IssueLink } from "./definition.ts";
+} from '../../contracts/index.ts';
+import type { IssueTrackerKind } from '@consola/conversation';
+import { IssueTrackerKind as IssueTrackerKindSchema } from '@consola/conversation';
+import type { IssueLink } from './definition.ts';
 
 /**
  * The one failure shape every tracker reports, so the service can decide what a failure means
@@ -35,16 +35,16 @@ import type { IssueLink } from "./definition.ts";
  * tracker for the whole workspace; everything else is specific to the request.
  */
 export class IssueTrackerError extends Schema.TaggedError<IssueTrackerError>()(
-  "IssueTrackerError",
+  'IssueTrackerError',
   {
     tracker: IssueTrackerKindSchema,
     operation: Schema.String,
     reason: Schema.Literals([
-      "missing-tool",
-      "unauthenticated",
-      "rate-limited",
-      "not-found",
-      "failed",
+      'missing-tool',
+      'unauthenticated',
+      'rate-limited',
+      'not-found',
+      'failed',
     ]),
     detail: Schema.String,
     retryAt: Schema.optional(Schema.Number),
@@ -73,8 +73,8 @@ export interface IssueTarget extends IssueScopeTarget {
 }
 
 /** An issue as the tracker sees it, before the service attaches project context. */
-export type TrackerIssueSummary = Omit<IssueSummary, "tracker" | "host" | "scope">;
-export type TrackerIssueLink = Pick<TrackerIssueSummary, "title" | "url" | "displayKey">;
+export type TrackerIssueSummary = Omit<IssueSummary, 'tracker' | 'host' | 'scope'>;
+export type TrackerIssueLink = Pick<TrackerIssueSummary, 'title' | 'url' | 'displayKey'>;
 
 export interface TrackerIssuePage {
   readonly items: ReadonlyArray<TrackerIssueSummary>;
@@ -102,8 +102,8 @@ export interface TrackerIssueDetail extends TrackerIssueSummary {
  * against, so an `all` listing never has to read it.
  */
 export type IssueInvolvementFilter =
-  | { readonly involvement: "all" }
-  | { readonly involvement: Exclude<IssueInvolvement, "all">; readonly viewer: string };
+  | { readonly involvement: 'all' }
+  | { readonly involvement: Exclude<IssueInvolvement, 'all'>; readonly viewer: string };
 
 export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
@@ -241,5 +241,5 @@ export interface StandaloneIssueTrackerApi extends IssueTrackerApi {
 }
 
 export function isStandaloneIssueTracker(api: IssueTrackerApi): api is StandaloneIssueTrackerApi {
-  return "standalone" in api;
+  return 'standalone' in api;
 }

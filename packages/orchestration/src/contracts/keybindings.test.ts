@@ -1,8 +1,8 @@
-import { assert, it } from "@effect/vitest";
-import * as Schema from "effect/Schema";
-import * as Effect from "effect/Effect";
+import { assert, it } from '@effect/vitest';
+import * as Schema from 'effect/Schema';
+import * as Effect from 'effect/Effect';
 
-import { ResolvedKeybindingsConfig } from "./keybindings.ts";
+import { ResolvedKeybindingsConfig } from './keybindings.ts';
 
 const decode = <S extends Schema.Top>(
   schema: S,
@@ -15,7 +15,7 @@ const decode = <S extends Schema.Top>(
   >;
 
 const shortcut = {
-  key: "p",
+  key: 'p',
   metaKey: false,
   ctrlKey: false,
   shiftKey: false,
@@ -23,27 +23,27 @@ const shortcut = {
   modKey: true,
 };
 
-it.effect("drops resolved rules with commands this build does not know", () =>
+it.effect('drops resolved rules with commands this build does not know', () =>
   Effect.gen(function* () {
     const parsed = yield* decode(ResolvedKeybindingsConfig, [
-      { command: "terminal.toggle", shortcut },
-      { command: "someFuture.toggle", shortcut },
-      { command: "filePicker.toggle", shortcut },
+      { command: 'terminal.toggle', shortcut },
+      { command: 'someFuture.toggle', shortcut },
+      { command: 'filePicker.toggle', shortcut },
     ]);
     assert.deepEqual(
       parsed.map((rule) => rule.command),
-      ["terminal.toggle", "filePicker.toggle"],
+      ['terminal.toggle', 'filePicker.toggle'],
     );
   }),
 );
 
-it.effect("round-trips resolved Space shortcuts", () =>
+it.effect('round-trips resolved Space shortcuts', () =>
   Effect.gen(function* () {
     const codec = Schema.fromJsonString(ResolvedKeybindingsConfig);
     const rules = [
       {
-        command: "composer.dictation" as const,
-        shortcut: { ...shortcut, key: " ", metaKey: true, modKey: false },
+        command: 'composer.dictation' as const,
+        shortcut: { ...shortcut, key: ' ', metaKey: true, modKey: false },
       },
     ];
     const encoded = yield* Schema.encodeEffect(codec)(rules);
@@ -52,16 +52,16 @@ it.effect("round-trips resolved Space shortcuts", () =>
   }),
 );
 
-it.effect("drops malformed resolved rule entries", () =>
+it.effect('drops malformed resolved rule entries', () =>
   Effect.gen(function* () {
     const parsed = yield* decode(ResolvedKeybindingsConfig, [
-      "garbage",
-      { command: "terminal.toggle", shortcut },
+      'garbage',
+      { command: 'terminal.toggle', shortcut },
       null,
     ]);
     assert.deepEqual(
       parsed.map((rule) => rule.command),
-      ["terminal.toggle"],
+      ['terminal.toggle'],
     );
   }),
 );

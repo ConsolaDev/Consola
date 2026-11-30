@@ -1,11 +1,11 @@
-import { Schema } from "effect";
-import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
+import { Schema } from 'effect';
+import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from './browserProfile.ts';
 import {
   NonNegativeInt,
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const PREVIEW_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
@@ -51,37 +51,37 @@ export const PreviewRenderedViewportSize = Schema.Struct({
 export type PreviewRenderedViewportSize = typeof PreviewRenderedViewportSize.Type;
 
 export const PREVIEW_VIEWPORT_PRESET_IDS = [
-  "iphone-se",
-  "iphone-xr",
-  "iphone-12-pro",
-  "iphone-14-pro-max",
-  "pixel-7",
-  "samsung-galaxy-s8-plus",
-  "samsung-galaxy-s20-ultra",
-  "ipad-mini",
-  "ipad-air",
-  "ipad-pro",
-  "surface-pro-7",
-  "surface-duo",
-  "galaxy-z-fold-5",
-  "asus-zenbook-fold",
-  "samsung-galaxy-a51-71",
-  "nest-hub",
-  "nest-hub-max",
+  'iphone-se',
+  'iphone-xr',
+  'iphone-12-pro',
+  'iphone-14-pro-max',
+  'pixel-7',
+  'samsung-galaxy-s8-plus',
+  'samsung-galaxy-s20-ultra',
+  'ipad-mini',
+  'ipad-air',
+  'ipad-pro',
+  'surface-pro-7',
+  'surface-duo',
+  'galaxy-z-fold-5',
+  'asus-zenbook-fold',
+  'samsung-galaxy-a51-71',
+  'nest-hub',
+  'nest-hub-max',
 ] as const;
 
 export const PreviewViewportPresetId = Schema.Literals(PREVIEW_VIEWPORT_PRESET_IDS);
 export type PreviewViewportPresetId = typeof PreviewViewportPresetId.Type;
 
 const LEGACY_PREVIEW_VIEWPORT_PRESET_IDS = [
-  "desktop-1920x1080",
-  "desktop-1440x900",
-  "laptop-1366x768",
-  "laptop-1280x800",
-  "ipad-pro-11",
-  "iphone-15-pro",
-  "pixel-8",
-  "galaxy-s24",
+  'desktop-1920x1080',
+  'desktop-1440x900',
+  'laptop-1366x768',
+  'laptop-1280x800',
+  'ipad-pro-11',
+  'iphone-15-pro',
+  'pixel-8',
+  'galaxy-s24',
 ] as const;
 
 const StoredPreviewViewportPresetId = Schema.Literals([
@@ -90,11 +90,11 @@ const StoredPreviewViewportPresetId = Schema.Literals([
 ]);
 
 export const PreviewViewportSetting = Schema.Union([
-  Schema.TaggedStruct("fill", {}),
-  Schema.TaggedStruct("freeform", {
+  Schema.TaggedStruct('fill', {}),
+  Schema.TaggedStruct('freeform', {
     ...PreviewViewportSize.fields,
   }).check(viewportAreaFilter),
-  Schema.TaggedStruct("preset", {
+  Schema.TaggedStruct('preset', {
     ...PreviewViewportSize.fields,
     presetId: StoredPreviewViewportPresetId,
   }).check(viewportAreaFilter),
@@ -102,7 +102,7 @@ export const PreviewViewportSetting = Schema.Union([
 export type PreviewViewportSetting = typeof PreviewViewportSetting.Type;
 
 export const FILL_PREVIEW_VIEWPORT = {
-  _tag: "fill",
+  _tag: 'fill',
 } as const satisfies PreviewViewportSetting;
 
 /** Shared steps keep settings aligned with desktop Chromium zoom controls. */
@@ -115,24 +115,24 @@ export type PreviewZoomFactor = typeof PreviewZoomFactor.Type;
 
 export const DEFAULT_PREVIEW_ZOOM_FACTOR: PreviewZoomFactor = 1.0;
 
-export const PreviewAppearancePreference = Schema.Literals(["system", "light", "dark"]);
+export const PreviewAppearancePreference = Schema.Literals(['system', 'light', 'dark']);
 export type PreviewAppearancePreference = typeof PreviewAppearancePreference.Type;
 
-export const DEFAULT_PREVIEW_APPEARANCE: PreviewAppearancePreference = "system";
+export const DEFAULT_PREVIEW_APPEARANCE: PreviewAppearancePreference = 'system';
 
 const PreviewFileDownload = Schema.Struct({ id: Schema.String, fileName: Schema.String });
 
 export const PreviewNavStatus = Schema.Union([
-  Schema.TaggedStruct("Idle", {}),
-  Schema.TaggedStruct("Loading", {
+  Schema.TaggedStruct('Idle', {}),
+  Schema.TaggedStruct('Loading', {
     url: Url,
     title: Title,
   }),
-  Schema.TaggedStruct("Success", {
+  Schema.TaggedStruct('Success', {
     url: Url,
     title: Title,
   }),
-  Schema.TaggedStruct("LoadFailed", {
+  Schema.TaggedStruct('LoadFailed', {
     url: Url,
     title: Title,
     code: Schema.Int,
@@ -142,12 +142,12 @@ export const PreviewNavStatus = Schema.Union([
 ]);
 export type PreviewNavStatus = typeof PreviewNavStatus.Type;
 
-export const PreviewRuntime = Schema.Literals(["desktop", "server"]);
+export const PreviewRuntime = Schema.Literals(['desktop', 'server']);
 export type PreviewRuntime = typeof PreviewRuntime.Type;
 
 /** JSON reason for preview stream close code 4503; must fit the 123-byte close-reason limit. */
 export const PreviewStreamHostSetup = Schema.Struct({
-  need: Schema.Literals(["sandbox", "libraries"]),
+  need: Schema.Literals(['sandbox', 'libraries']),
   command: Schema.String,
 });
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
@@ -209,7 +209,7 @@ export const PreviewAdjustInput = Schema.Struct({
   colorScheme: Schema.optional(PreviewAppearancePreference),
   zoomFactor: Schema.optional(PreviewZoomFactor),
   hardReload: Schema.optional(Schema.Boolean),
-  clear: Schema.optional(Schema.Literals(["cookies", "cache"])),
+  clear: Schema.optional(Schema.Literals(['cookies', 'cache'])),
 });
 export type PreviewAdjustInput = typeof PreviewAdjustInput.Type;
 
@@ -261,31 +261,31 @@ const PreviewEventBaseSchema = Schema.Struct({
 
 const PreviewOpenedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
-  type: Schema.Literal("opened"),
+  type: Schema.Literal('opened'),
   snapshot: PreviewSessionSnapshot,
 });
 
 const PreviewNavigatedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
-  type: Schema.Literal("navigated"),
+  type: Schema.Literal('navigated'),
   snapshot: PreviewSessionSnapshot,
 });
 
 const PreviewResizedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
-  type: Schema.Literal("resized"),
+  type: Schema.Literal('resized'),
   snapshot: PreviewSessionSnapshot,
   request: Schema.optional(
     Schema.Struct({
       hardReload: Schema.optional(Schema.Boolean),
-      clear: Schema.optional(Schema.Literals(["cookies", "cache"])),
+      clear: Schema.optional(Schema.Literals(['cookies', 'cache'])),
     }),
   ),
 });
 
 const PreviewFailedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
-  type: Schema.Literal("failed"),
+  type: Schema.Literal('failed'),
   url: Url,
   title: Title,
   code: Schema.Int,
@@ -295,7 +295,7 @@ const PreviewFailedEvent = Schema.Struct({
 
 const PreviewClosedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
-  type: Schema.Literal("closed"),
+  type: Schema.Literal('closed'),
 });
 
 export const PreviewEvent = Schema.Union([
@@ -333,21 +333,21 @@ export const PreviewStopLocalServerInput = Schema.Struct({
 export type PreviewStopLocalServerInput = typeof PreviewStopLocalServerInput.Type;
 
 export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopLocalServerError>()(
-  "PreviewStopLocalServerError",
+  'PreviewStopLocalServerError',
   {
-    reason: Schema.Literals(["not-found", "shared-group", "unsupported", "signal-failed"]),
+    reason: Schema.Literals(['not-found', 'shared-group', 'unsupported', 'signal-failed']),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message() {
     switch (this.reason) {
-      case "not-found":
-        return "This server is no longer running.";
-      case "shared-group":
+      case 'not-found':
+        return 'This server is no longer running.';
+      case 'shared-group':
         return "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own.";
-      case "unsupported":
+      case 'unsupported':
         return "Stopping servers is not supported on this environment's platform.";
-      case "signal-failed":
+      case 'signal-failed':
         return "The server's processes could not be signaled.";
     }
   }
@@ -361,7 +361,7 @@ export const DiscoveredLocalServerList = Schema.Struct({
 export type DiscoveredLocalServerList = typeof DiscoveredLocalServerList.Type;
 
 export class PreviewSessionLookupError extends Schema.TaggedError<PreviewSessionLookupError>()(
-  "PreviewSessionLookupError",
+  'PreviewSessionLookupError',
   {
     threadId: Schema.String,
     tabId: Schema.String,
@@ -373,31 +373,31 @@ export class PreviewSessionLookupError extends Schema.TaggedError<PreviewSession
 }
 
 export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrlError>()(
-  "PreviewInvalidUrlError",
+  'PreviewInvalidUrlError',
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "unexpected"]),
+    reason: Schema.Literals(['empty', 'parse', 'unsupported-protocol', 'unexpected']),
     protocol: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
-    const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
+    const protocol = this.protocol === undefined ? '' : `: ${this.protocol}`;
     return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab.`;
   }
 }
 
 export class PreviewControlRequiredError extends Schema.TaggedError<PreviewControlRequiredError>()(
-  "PreviewControlRequiredError",
+  'PreviewControlRequiredError',
   { tabId: Schema.String },
 ) {
   override get message() {
-    return "Take control of the server browser and use its viewer controls.";
+    return 'Take control of the server browser and use its viewer controls.';
   }
 }
 
 export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearProfileError>()(
-  "PreviewClearProfileError",
+  'PreviewClearProfileError',
   { profileId: Schema.String, cause: Schema.Defect() },
 ) {
   override get message() {

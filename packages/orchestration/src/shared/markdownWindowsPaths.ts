@@ -1,7 +1,7 @@
-import type { Processor } from "unified";
-import { decodeString } from "micromark-util-decode-string";
-import { UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
-import { isWindowsAbsolutePath } from "./path.ts";
+import type { Processor } from 'unified';
+import { decodeString } from 'micromark-util-decode-string';
+import { UNFINISHED_DRIVE_PATH } from './markdownLinks.ts';
+import { isWindowsAbsolutePath } from './path.ts';
 
 interface DestinationCompileContext {
   readonly stack: ReadonlyArray<{ readonly type: string; url?: string }>;
@@ -15,7 +15,7 @@ function keepWindowsPathDestination(this: DestinationCompileContext, token: unkn
   const node = this.stack.at(-1);
   if (node)
     node.url = isWindowsAbsolutePath(authored)
-      ? decodeString(authored.replaceAll("\\", "\\\\"))
+      ? decodeString(authored.replaceAll('\\', '\\\\'))
       : decoded;
 }
 
@@ -32,7 +32,7 @@ const wordScans = new WeakMap<object, { scannedTo: number; wordStart: number }>(
 
 function keepWindowsPathEscape(this: EscapeCompileContext) {
   const text = this.stack.at(-1)?.children?.at(-1);
-  if (text?.type !== "text" || text.value === undefined) return;
+  if (text?.type !== 'text' || text.value === undefined) return;
   let scan = wordScans.get(text);
   if (!scan) wordScans.set(text, (scan = { scannedTo: 0, wordStart: 0 }));
   WHITESPACE.lastIndex = scan.scannedTo;
@@ -47,7 +47,7 @@ function keepWindowsPathEscape(this: EscapeCompileContext) {
 
 function keepWindowsProsePathEscape(this: EscapeCompileContext) {
   // Destinations, titles, and labels are buffered in a fragment.
-  if (this.stack.at(-1)?.type !== "fragment") keepWindowsPathEscape.call(this);
+  if (this.stack.at(-1)?.type !== 'fragment') keepWindowsPathEscape.call(this);
 }
 
 /**

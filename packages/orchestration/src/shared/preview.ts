@@ -1,10 +1,13 @@
-import type { BrowserSearchEngine } from "../contracts/index.ts";
-import * as Schema from "effect/Schema";
+import type { BrowserSearchEngine } from '../contracts/index.ts';
+import * as Schema from 'effect/Schema';
 
-import { isLocalLoopbackHost, normalizeHostname } from "@consola/harness-core/shared/hostClassification";
-import { isLoopbackHost, LOOPBACK_HOSTS } from "@consola/harness-core/shared/preview";
+import {
+  isLocalLoopbackHost,
+  normalizeHostname,
+} from '@consola/harness-core/shared/hostClassification';
+import { isLoopbackHost, LOOPBACK_HOSTS } from '@consola/harness-core/shared/preview';
 
-const TAB_ID_PREFIX = "tab_";
+const TAB_ID_PREFIX = 'tab_';
 let nextPreviewTabSequence = 0;
 
 export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): string | null {
@@ -13,8 +16,8 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     const url = new URL(rawUrl);
     const baseUrl = new URL(httpBaseUrl);
     if (
-      (url.protocol !== "http:" && url.protocol !== "https:") ||
-      !url.pathname.startsWith("/api/assets/") ||
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      !url.pathname.startsWith('/api/assets/') ||
       !/\.pdf$/i.test(url.pathname)
     ) {
       return null;
@@ -24,7 +27,7 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     if (
       url.origin !== baseUrl.origin &&
       !isLocalLoopbackHost(url.hostname) &&
-      url.hostname !== "0.0.0.0"
+      url.hostname !== '0.0.0.0'
     ) {
       return null;
     }
@@ -46,25 +49,24 @@ export { isLoopbackHost };
 
 export const LSOF_LOCAL_HOST_TOKENS: ReadonlySet<string> = new Set([
   ...LOOPBACK_HOSTS,
-  "*",
-  "[::]",
-  "[::1]",
+  '*',
+  '[::]',
+  '[::1]',
 ]);
 
 const LOOPBACK_PREFIX_PATTERN = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::|\/|$)/i;
 
-
 export class PreviewUrlNormalizationError extends Schema.TaggedError<PreviewUrlNormalizationError>()(
-  "PreviewUrlNormalizationError",
+  'PreviewUrlNormalizationError',
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol"]),
+    reason: Schema.Literals(['empty', 'parse', 'unsupported-protocol']),
     protocol: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
+    const protocol = this.protocol === undefined ? '' : `: ${this.protocol}`;
     return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab.`;
   }
 }
@@ -72,41 +74,41 @@ export class PreviewUrlNormalizationError extends Schema.TaggedError<PreviewUrlN
 export const isPreviewUrlNormalizationError = Schema.is(PreviewUrlNormalizationError);
 
 function previewUrlProtocol(rawUrl: string): string | undefined {
-  return /^([A-Za-z][A-Za-z\d+.-]*):/.exec(rawUrl)?.[1]?.toLowerCase().concat(":");
+  return /^([A-Za-z][A-Za-z\d+.-]*):/.exec(rawUrl)?.[1]?.toLowerCase().concat(':');
 }
 
 const ADDRESS_HOST_PATTERN = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/i;
 const BARE_HOST_PORT_PATTERN = /^[^/?#:@]+:\d+(?:[/?#]|$)/;
 const URL_SCHEME_WITH_AUTHORITY_PATTERN = /^[a-z][a-z\d+.-]*:\/\//i;
 const KNOWN_NON_WEB_SCHEMES: ReadonlySet<string> = new Set([
-  "about:",
-  "blob:",
-  "chrome:",
-  "data:",
-  "file:",
-  "ftp:",
-  "javascript:",
-  "mailto:",
-  "sms:",
-  "ssh:",
-  "tel:",
-  "view-source:",
-  "ws:",
-  "wss:",
+  'about:',
+  'blob:',
+  'chrome:',
+  'data:',
+  'file:',
+  'ftp:',
+  'javascript:',
+  'mailto:',
+  'sms:',
+  'ssh:',
+  'tel:',
+  'view-source:',
+  'ws:',
+  'wss:',
 ]);
 
 /** Address bar search URL templates; `%s` is replaced with the encoded query. */
 const BROWSER_SEARCH_URL_TEMPLATES = {
-  duckduckgo: "https://duckduckgo.com/?q=%s",
-  google: "https://www.google.com/search?q=%s",
-  bing: "https://www.bing.com/search?q=%s",
-  brave: "https://search.brave.com/search?q=%s",
-  kagi: "https://kagi.com/search?q=%s",
-  ecosia: "https://www.ecosia.org/search?q=%s",
-} satisfies Record<Exclude<BrowserSearchEngine, "custom">, string>;
+  duckduckgo: 'https://duckduckgo.com/?q=%s',
+  google: 'https://www.google.com/search?q=%s',
+  bing: 'https://www.bing.com/search?q=%s',
+  brave: 'https://search.brave.com/search?q=%s',
+  kagi: 'https://kagi.com/search?q=%s',
+  ecosia: 'https://www.ecosia.org/search?q=%s',
+} satisfies Record<Exclude<BrowserSearchEngine, 'custom'>, string>;
 
 function fillSearchUrlTemplate(template: string, query: string): string {
-  return template.replaceAll("%s", encodeURIComponent(query));
+  return template.replaceAll('%s', encodeURIComponent(query));
 }
 
 /**
@@ -115,14 +117,14 @@ function fillSearchUrlTemplate(template: string, query: string): string {
  * search page, and a query with spaces would make the host unreachable.
  */
 export function isValidSearchUrlTemplate(template: string): boolean {
-  if (!template.includes("%s")) return false;
+  if (!template.includes('%s')) return false;
   try {
     // Two queries land on different authorities only when `%s` sits before the path.
     const authority = (url: URL) => `${url.username}:${url.password}@${url.host}`;
-    const url = new URL(fillSearchUrlTemplate(template, "a"));
-    const other = new URL(fillSearchUrlTemplate(template, "b"));
+    const url = new URL(fillSearchUrlTemplate(template, 'a'));
+    const other = new URL(fillSearchUrlTemplate(template, 'b'));
     return (
-      (url.protocol === "http:" || url.protocol === "https:") && authority(url) === authority(other)
+      (url.protocol === 'http:' || url.protocol === 'https:') && authority(url) === authority(other)
     );
   } catch {
     return false;
@@ -137,7 +139,7 @@ export function resolveSearchUrlTemplate(settings: {
   readonly browserSearchEngine: BrowserSearchEngine;
   readonly browserCustomSearchUrl: string;
 }): string {
-  if (settings.browserSearchEngine !== "custom") {
+  if (settings.browserSearchEngine !== 'custom') {
     return BROWSER_SEARCH_URL_TEMPLATES[settings.browserSearchEngine];
   }
   const custom = settings.browserCustomSearchUrl.trim();
@@ -158,18 +160,18 @@ export function resolveAddressBarInput(
       protocol !== undefined &&
       (KNOWN_NON_WEB_SCHEMES.has(protocol) || !BARE_HOST_PORT_PATTERN.test(trimmed))
     ) {
-      if (protocol !== "http:" && protocol !== "https:") {
+      if (protocol !== 'http:' && protocol !== 'https:') {
         throw new PreviewUrlNormalizationError({
           inputLength: rawInput.length,
-          reason: "unsupported-protocol",
+          reason: 'unsupported-protocol',
           protocol,
         });
       }
       return normalizePreviewUrl(trimmed);
     }
-    const authority = trimmed.split(/[/?#]/, 1)[0] ?? "";
-    const host = authority.replace(/^[^@]*@/, "").replace(/:\d+$/, "");
-    const hasPort = host.length < authority.replace(/^[^@]*@/, "").length;
+    const authority = trimmed.split(/[/?#]/, 1)[0] ?? '';
+    const host = authority.replace(/^[^@]*@/, '').replace(/:\d+$/, '');
+    const hasPort = host.length < authority.replace(/^[^@]*@/, '').length;
     if (hasPort || ADDRESS_HOST_PATTERN.test(host) || /^[^.]+(?:\.[^.]+)+\.?$/.test(host)) {
       try {
         return normalizePreviewUrl(trimmed);
@@ -182,41 +184,41 @@ export function resolveAddressBarInput(
 export function normalizePreviewUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (trimmed.length === 0) {
-    throw new PreviewUrlNormalizationError({ inputLength: rawUrl.length, reason: "empty" });
+    throw new PreviewUrlNormalizationError({ inputLength: rawUrl.length, reason: 'empty' });
   }
   const explicitProtocol = previewUrlProtocol(trimmed);
   if (explicitProtocol !== undefined && KNOWN_NON_WEB_SCHEMES.has(explicitProtocol)) {
     throw new PreviewUrlNormalizationError({
       inputLength: rawUrl.length,
-      reason: "unsupported-protocol",
+      reason: 'unsupported-protocol',
       protocol: explicitProtocol,
     });
   }
   const useHttp = LOOPBACK_PREFIX_PATTERN.test(trimmed);
   const hasExplicitScheme = URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed);
-  const candidate = hasExplicitScheme ? trimmed : `${useHttp ? "http" : "https"}://${trimmed}`;
+  const candidate = hasExplicitScheme ? trimmed : `${useHttp ? 'http' : 'https'}://${trimmed}`;
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch (cause) {
     throw new PreviewUrlNormalizationError({
       inputLength: rawUrl.length,
-      reason: "parse",
+      reason: 'parse',
       protocol: previewUrlProtocol(candidate),
       cause,
     });
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new PreviewUrlNormalizationError({
       inputLength: rawUrl.length,
-      reason: "unsupported-protocol",
+      reason: 'unsupported-protocol',
       protocol: parsed.protocol,
     });
   }
   // RFC 6761 keeps every *.localhost name on loopback, and Chromium resolves them there.
   const loopback =
     isLocalLoopbackHost(parsed.hostname) ||
-    normalizeHostname(parsed.hostname).endsWith(".localhost");
+    normalizeHostname(parsed.hostname).endsWith('.localhost');
   // Re-parse rather than swap the protocol so an explicit :443 survives as a non-default HTTP port.
   if (!hasExplicitScheme && !useHttp && loopback) {
     return new URL(`http://${trimmed}`).href;

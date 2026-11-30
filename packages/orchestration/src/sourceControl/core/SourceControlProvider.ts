@@ -1,6 +1,6 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import type * as Option from 'effect/Option';
 import type {
   ChangeRequest,
   ChangeRequestState,
@@ -8,11 +8,8 @@ import type {
   SourceControlProviderInfo,
   SourceControlRepositoryCloneUrls,
   SourceControlRepositoryVisibility,
-} from "../../contracts/index.ts";
-import type {
-  RepositoryIdentity,
-  SourceControlProviderKind,
-} from "@consola/conversation";
+} from '../../contracts/index.ts';
+import type { RepositoryIdentity, SourceControlProviderKind } from '@consola/conversation';
 
 export interface SourceControlLinkSubject {
   readonly title: string;
@@ -45,10 +42,10 @@ const MAX_ERROR_TRANSPORT_VALUE_LENGTH = 256;
  * detail may be upstream response text, so callers show a generic message instead.
  */
 export function userFacingSourceControlDetail(cause: unknown): string | undefined {
-  return typeof cause === "object" &&
+  return typeof cause === 'object' &&
     cause !== null &&
-    "userFacingDetail" in cause &&
-    typeof cause.userFacingDetail === "string"
+    'userFacingDetail' in cause &&
+    typeof cause.userFacingDetail === 'string'
     ? cause.userFacingDetail
     : undefined;
 }
@@ -58,20 +55,20 @@ export function repositoryNotFoundDetail(repository: string): string {
 }
 
 export function transportSafeSourceControlErrorValue(value: string): string {
-  let printable = "";
+  let printable = '';
   for (const character of value) {
     const codePoint = character.codePointAt(0);
-    printable += codePoint !== undefined && (codePoint < 32 || codePoint === 127) ? " " : character;
+    printable += codePoint !== undefined && (codePoint < 32 || codePoint === 127) ? ' ' : character;
   }
-  const normalized = printable.trim().replace(/\s+/gu, " ");
+  const normalized = printable.trim().replace(/\s+/gu, ' ');
 
   let safe = normalized;
   try {
     const url = new URL(normalized);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
     safe = url.toString();
   } catch {}
 
@@ -106,7 +103,7 @@ export function sourceControlRefFromInput(input: {
 }
 
 export function repositoryPathFromRemoteUrl(url: string | null): string | null {
-  const remote = url?.trim() ?? "";
+  const remote = url?.trim() ?? '';
   const trimmed = /^(?:ssh|https?|git):\/\//iu.test(remote) ? remote.split(/[?#]/u, 1)[0]! : remote;
   if (trimmed.length === 0) {
     return null;
@@ -116,7 +113,7 @@ export function repositoryPathFromRemoteUrl(url: string | null): string | null {
     /^(?:[^@/:\s]+@[^:/\s]+:\/?|[^@:/\\\s]{2,}:(?!:)\/?|(?:ssh|https?|git):\/\/[^/]+\/)((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/iu.exec(
       trimmed,
     );
-  const path = match?.[1]?.trim() ?? "";
+  const path = match?.[1]?.trim() ?? '';
   return path.length > 0 ? path : null;
 }
 
@@ -127,7 +124,7 @@ export class SourceControlProvider extends Context.Service<
     /** The caller verifies owners, so hosts may drop unsupported `owner:branch` selectors. */
     readonly headBranchProbe?: (input: {
       readonly headSelectors: ReadonlyArray<string>;
-      readonly state: "open" | "all";
+      readonly state: 'open' | 'all';
       /** `owner:branch` to read instead of bare names, when the caller knows the head's owner. */
       readonly ownerHeadSelector?: string | undefined;
     }) => { readonly headSelectors: ReadonlyArray<string>; readonly limit: number };
@@ -196,7 +193,7 @@ export class SourceControlProvider extends Context.Service<
       readonly context?: SourceControlProviderContext;
       readonly source?: SourceControlRefSelector;
       readonly headSelector: string;
-      readonly state: ChangeRequestState | "all";
+      readonly state: ChangeRequestState | 'all';
       readonly limit?: number;
       /**
        * `owner/name` to search instead of the repository `createChangeRequest` targets. Only a
@@ -246,4 +243,4 @@ export class SourceControlProvider extends Context.Service<
       readonly force?: boolean;
     }) => Effect.Effect<void, SourceControlProviderError>;
   }
->()("@consola/orchestration/sourceControl/core/SourceControlProvider") {}
+>()('@consola/orchestration/sourceControl/core/SourceControlProvider') {}

@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from 'vite-plus/test';
 
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE as STEP,
   DATABASE_MIGRATIONS_STARTED_MESSAGE as START,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE as FINISH,
-} from "./databaseMigrationLog.ts";
+} from './databaseMigrationLog.ts';
 
-describe("databaseMigrationProgress", () => {
+describe('databaseMigrationProgress', () => {
   it.each([
-    ["", null],
+    ['', null],
     [START, null],
     [`${STEP} (2 of 7)\n  progress: 2 of 7\n`, { current: 2, total: 7 }],
     [`${STEP} (2 of 7`, null],
@@ -24,11 +24,11 @@ describe("databaseMigrationProgress", () => {
     [`${STEP} progress="2 of 7"\n${FINISH}`, null],
     [`${STEP} progress="2 of 7"\n${START}`, null],
     [`${FINISH}\n${START}\n${STEP} progress="1 of 5"`, { current: 1, total: 5 }],
-  ])("reads the current complete progress from %s", (output, expected) => {
+  ])('reads the current complete progress from %s', (output, expected) => {
     expect(databaseMigrationProgress(output)).toEqual(expected);
   });
 
-  it("keeps the last step until the next step is complete", () => {
+  it('keeps the last step until the next step is complete', () => {
     const previous = { current: 2, total: 7 };
     expect(databaseMigrationProgress(`${STEP} (3 of`, previous)).toEqual(previous);
     expect(databaseMigrationProgress(`${STEP}\nunrelated progress="5 of 7"`, previous)).toEqual(

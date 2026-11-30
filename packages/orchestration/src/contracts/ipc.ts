@@ -1,28 +1,28 @@
-import * as Schema from "effect/Schema";
-import type { DatabaseMigrationProgress } from "./server.ts";
-import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
-import { BrowserProfileId } from "./browserProfile.ts";
+import * as Schema from 'effect/Schema';
+import type { DatabaseMigrationProgress } from './server.ts';
+import type { PreviewCaptureFailureEncoded } from './previewCapture.ts';
+import { BrowserProfileId } from './browserProfile.ts';
 import type {
   BrowserImportResult,
   BrowserImportSource,
   BrowserImportSourceId,
-} from "./browserImport.ts";
-import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
-import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
-import type { EditorId } from "./editor.ts";
-import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
+} from './browserImport.ts';
+import { AuthAccessTokenResult, AuthSessionState } from './auth.ts';
+import { AdvertisedEndpoint } from './remoteAccess.ts';
+import { ExecutionEnvironmentDescriptor } from './environment.ts';
+import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from './settings.ts';
+import type { EditorId } from './editor.ts';
+import { KeybindingShortcut, type PreviewForwardedShortcut } from './keybindings.ts';
 import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-} from "./desktopAppActivation.ts";
+} from './desktopAppActivation.ts';
 import {
   EnvironmentId,
   PortSchema,
   SnapShotSource,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -40,8 +40,8 @@ export interface ContextMenuItem<T extends string = string> {
 }
 
 export type QuitShortcutHintEvent =
-  | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
-  | { readonly state: "up" };
+  | { readonly state: 'down'; readonly mode: Exclude<QuitConfirmationMode, 'direct'> }
+  | { readonly state: 'up' };
 
 export interface ContextMenuItemSchemaType {
   readonly id: string;
@@ -77,38 +77,38 @@ export const ContextMenuItemSchema: Schema.Codec<ContextMenuItemSchemaType> = Sc
 
 // Native menus opened from the keyboard select their first item, which is what
 // moves a screen reader into the menu. Electron assumes a mouse unless told.
-export const ContextMenuSource = Schema.Literals(["mouse", "keyboard"]);
+export const ContextMenuSource = Schema.Literals(['mouse', 'keyboard']);
 export type ContextMenuSource = typeof ContextMenuSource.Type;
 
 export type DesktopUpdateStatus =
-  | "disabled"
-  | "idle"
-  | "checking"
-  | "up-to-date"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "error";
+  | 'disabled'
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
 
-export type DesktopRuntimeArch = "arm64" | "x64" | "other";
-export type DesktopTheme = "light" | "dark" | "system";
-export type DesktopUpdateChannel = "latest" | "nightly";
-export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly";
+export type DesktopRuntimeArch = 'arm64' | 'x64' | 'other';
+export type DesktopTheme = 'light' | 'dark' | 'system';
+export type DesktopUpdateChannel = 'latest' | 'nightly';
+export type DesktopAppStageLabel = 'Alpha' | 'Beta' | 'Dev' | 'Nightly';
 
 export const DesktopUpdateStatusSchema = Schema.Literals([
-  "disabled",
-  "idle",
-  "checking",
-  "up-to-date",
-  "available",
-  "downloading",
-  "downloaded",
-  "error",
+  'disabled',
+  'idle',
+  'checking',
+  'up-to-date',
+  'available',
+  'downloading',
+  'downloaded',
+  'error',
 ]);
-export const DesktopRuntimeArchSchema = Schema.Literals(["arm64", "x64", "other"]);
-export const DesktopThemeSchema = Schema.Literals(["light", "dark", "system"]);
-export const DesktopUpdateChannelSchema = Schema.Literals(["latest", "nightly"]);
-export const DesktopAppStageLabelSchema = Schema.Literals(["Alpha", "Beta", "Dev", "Nightly"]);
+export const DesktopRuntimeArchSchema = Schema.Literals(['arm64', 'x64', 'other']);
+export const DesktopThemeSchema = Schema.Literals(['light', 'dark', 'system']);
+export const DesktopUpdateChannelSchema = Schema.Literals(['latest', 'nightly']);
+export const DesktopAppStageLabelSchema = Schema.Literals(['Alpha', 'Beta', 'Dev', 'Nightly']);
 
 export interface DesktopAppBranding {
   baseName: string;
@@ -122,48 +122,48 @@ export const DesktopAppBrandingSchema = Schema.Struct({
   displayName: Schema.String,
 });
 
-export const DesktopSnapShotMode = Schema.Literals(["direct", "portal", "unavailable"]);
+export const DesktopSnapShotMode = Schema.Literals(['direct', 'portal', 'unavailable']);
 export type DesktopSnapShotMode = typeof DesktopSnapShotMode.Type;
 
 export const DesktopCaptureExtensionState = Schema.Struct({
   status: Schema.Literals([
-    "not-installed",
-    "disabled",
-    "enabled",
-    "restart-required",
-    "update-required",
-    "extensions-disabled",
-    "unsupported",
-    "error",
+    'not-installed',
+    'disabled',
+    'enabled',
+    'restart-required',
+    'update-required',
+    'extensions-disabled',
+    'unsupported',
+    'error',
   ]),
   message: Schema.String,
 });
 export type DesktopCaptureExtensionState = typeof DesktopCaptureExtensionState.Type;
 
 export const DesktopCaptureHelperState = Schema.Struct({
-  status: Schema.Literals(["not-installed", "update-required", "ready", "error"]),
+  status: Schema.Literals(['not-installed', 'update-required', 'ready', 'error']),
   message: Schema.String,
   feedbackAvailable: Schema.optional(Schema.Boolean),
 });
 export type DesktopCaptureHelperState = typeof DesktopCaptureHelperState.Type;
 
 export const DesktopSnapShotSetupAction = Schema.Literals([
-  "install-extension",
-  "enable-extension",
-  "disable-extension",
-  "install-kde-helper",
-  "remove-kde-helper",
-  "install-hyprland-helper",
-  "remove-hyprland-helper",
-  "test-mac-capture",
-  "allow-screen-recording",
-  "allow-accessibility",
-  "retry-shortcut",
+  'install-extension',
+  'enable-extension',
+  'disable-extension',
+  'install-kde-helper',
+  'remove-kde-helper',
+  'install-hyprland-helper',
+  'remove-hyprland-helper',
+  'test-mac-capture',
+  'allow-screen-recording',
+  'allow-accessibility',
+  'retry-shortcut',
 ]);
 export type DesktopSnapShotSetupAction = typeof DesktopSnapShotSetupAction.Type;
 
 export const DesktopCaptureConfigRequest = Schema.Struct({
-  operation: Schema.Literals(["install", "remove"]),
+  operation: Schema.Literals(['install', 'remove']),
   chooseFile: Schema.Boolean,
   shortcut: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
 });
@@ -176,7 +176,7 @@ export const DesktopCaptureConfigPreview = Schema.Struct({
   before: Schema.String,
   after: Schema.String,
   shortcut: Schema.String,
-  operation: Schema.Literals(["install", "remove"]),
+  operation: Schema.Literals(['install', 'remove']),
 });
 export type DesktopCaptureConfigPreview = typeof DesktopCaptureConfigPreview.Type;
 
@@ -189,9 +189,9 @@ export type DesktopCaptureConfigApplied = typeof DesktopCaptureConfigApplied.Typ
 export const DesktopSnapShotState = Schema.Struct({
   mode: DesktopSnapShotMode,
   windows: Schema.optional(Schema.Boolean),
-  linuxDesktop: Schema.optional(Schema.Literals(["gnome", "kde", "niri", "hyprland"])),
+  linuxDesktop: Schema.optional(Schema.Literals(['gnome', 'kde', 'niri', 'hyprland'])),
   linuxBackend: Schema.optional(
-    Schema.Literals(["screenshot-portal", "gnome-extension", "niri", "kde", "hyprland", "picker"]),
+    Schema.Literals(['screenshot-portal', 'gnome-extension', 'niri', 'kde', 'hyprland', 'picker']),
   ),
   linuxFeedbackAvailable: Schema.optional(Schema.Boolean),
   shortcut: SnapShotShortcut,
@@ -228,18 +228,18 @@ export type DesktopSnapShotId = typeof DesktopSnapShotId.Type;
 
 /** `id` is absent for failures before a capture exists. */
 export const DesktopSnapShotEvent = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("requested"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("started"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("ready"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("failed"), id: Schema.optional(DesktopSnapShotId) }),
-  Schema.Struct({ type: Schema.Literal("shortcut-changed") }),
+  Schema.Struct({ type: Schema.Literal('requested'), id: DesktopSnapShotId }),
+  Schema.Struct({ type: Schema.Literal('started'), id: DesktopSnapShotId }),
+  Schema.Struct({ type: Schema.Literal('ready'), id: DesktopSnapShotId }),
+  Schema.Struct({ type: Schema.Literal('failed'), id: Schema.optional(DesktopSnapShotId) }),
+  Schema.Struct({ type: Schema.Literal('shortcut-changed') }),
 ]);
 export type DesktopSnapShotEvent = typeof DesktopSnapShotEvent.Type;
 
 export const DesktopPendingSnapShot = Schema.Struct({
   id: DesktopSnapShotId,
   name: Schema.String,
-  mimeType: Schema.Literal("image/png"),
+  mimeType: Schema.Literal('image/png'),
   sizeBytes: Schema.Int,
   source: SnapShotSource,
 });
@@ -294,7 +294,7 @@ export interface DesktopUpdateState {
   downloadPercent: number | null;
   checkedAt: string | null;
   message: string | null;
-  errorContext: "check" | "download" | "install" | null;
+  errorContext: 'check' | 'download' | 'install' | null;
   canRetry: boolean;
   notAppliedVersion?: string;
   /** Off only because a managed policy rules out this channel; switching channels turns it on. */
@@ -341,7 +341,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   downloadPercent: Schema.NullOr(Schema.Number),
   checkedAt: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
-  errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),
+  errorContext: Schema.NullOr(Schema.Literals(['check', 'download', 'install'])),
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
@@ -382,7 +382,7 @@ export const DesktopUpdateCheckResultSchema = Schema.Struct({
   state: DesktopUpdateStateSchema,
 });
 
-export const PRIMARY_LOCAL_ENVIRONMENT_ID = "primary";
+export const PRIMARY_LOCAL_ENVIRONMENT_ID = 'primary';
 
 export interface DesktopEnvironmentBootstrap {
   // Stable backend identity used to reopen routed projects.
@@ -412,8 +412,8 @@ export const DesktopSshEnvironmentTargetSchema = Schema.Struct({
 });
 export type DesktopSshEnvironmentTarget = typeof DesktopSshEnvironmentTargetSchema.Type;
 
-export type DesktopSshHostSource = "ssh-config" | "known-hosts";
-export const DesktopSshHostSourceSchema = Schema.Literals(["ssh-config", "known-hosts"]);
+export type DesktopSshHostSource = 'ssh-config' | 'known-hosts';
+export const DesktopSshHostSourceSchema = Schema.Literals(['ssh-config', 'known-hosts']);
 
 export interface DesktopDiscoveredSshHost extends DesktopSshEnvironmentTarget {
   source: DesktopSshHostSource;
@@ -433,7 +433,7 @@ export interface DesktopSshEnvironmentBootstrap {
   wsBaseUrl: string;
   pairingToken: string | null;
   remotePort?: number;
-  remoteServerKind?: "external" | "managed";
+  remoteServerKind?: 'external' | 'managed';
 }
 
 export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
@@ -442,7 +442,7 @@ export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
   wsBaseUrl: Schema.String,
   pairingToken: Schema.NullOr(Schema.String),
   remotePort: Schema.optionalKey(Schema.Number),
-  remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
+  remoteServerKind: Schema.optionalKey(Schema.Literals(['external', 'managed'])),
 });
 
 export interface DesktopSshPasswordPromptRequest {
@@ -453,7 +453,7 @@ export interface DesktopSshPasswordPromptRequest {
   expiresAt: string;
 }
 
-export const DesktopSshPasswordPromptCancelledType = "ssh-password-prompt-cancelled" as const;
+export const DesktopSshPasswordPromptCancelledType = 'ssh-password-prompt-cancelled' as const;
 
 export const DesktopSshPasswordPromptCancelledResultSchema = Schema.Struct({
   type: Schema.Literal(DesktopSshPasswordPromptCancelledType),
@@ -509,11 +509,11 @@ export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
 });
 export type PersistedSavedEnvironmentRecord = typeof PersistedSavedEnvironmentRecordSchema.Type;
 
-export type DesktopServerExposureMode = "local-only" | "network-accessible";
+export type DesktopServerExposureMode = 'local-only' | 'network-accessible';
 
 export const DesktopServerExposureModeSchema = Schema.Literals([
-  "local-only",
-  "network-accessible",
+  'local-only',
+  'network-accessible',
 ]);
 
 export interface DesktopServerExposureState {
@@ -588,21 +588,21 @@ export const DesktopWslStateSchema = Schema.Struct({
 });
 
 export type DesktopPreviewNavStatus =
-  | { kind: "Idle" }
-  | { kind: "Loading"; url: string; title: string }
-  | { kind: "Success"; url: string; title: string }
+  | { kind: 'Idle' }
+  | { kind: 'Loading'; url: string; title: string }
+  | { kind: 'Success'; url: string; title: string }
   | {
-      kind: "LoadFailed";
+      kind: 'LoadFailed';
       url: string;
       title: string;
       code: number;
       description: string;
     };
 
-export type DesktopPreviewColorScheme = "system" | "light" | "dark";
+export type DesktopPreviewColorScheme = 'system' | 'light' | 'dark';
 
 export const DesktopPreviewColorSchemeSchema: Schema.Codec<DesktopPreviewColorScheme> =
-  Schema.Literals(["system", "light", "dark"]);
+  Schema.Literals(['system', 'light', 'dark']);
 
 export const FAVICON_DATA_URL_MAX_LENGTH = 8192;
 export const FAVICON_CAPTURED_AT_MAX = 8_640_000_000_000_000;
@@ -625,7 +625,7 @@ export interface DesktopPreviewTabState {
   audioMuted: boolean;
   /** Chromium reports playback even when audioMuted is true. */
   audible: boolean;
-  controller: "human" | "agent" | "none";
+  controller: 'human' | 'agent' | 'none';
   /** A screenshot or stream of the guest is pending, so the client keeps it painting while hidden. */
   capturing: boolean;
   favicon?: DesktopPreviewFavicon;
@@ -638,7 +638,7 @@ export const DesktopPreviewTabIdSchema = Schema.String.check(Schema.isTrimmed())
 
 export interface DesktopPreviewPointerEvent {
   tabId: string;
-  phase: "move" | "click";
+  phase: 'move' | 'click';
   x: number;
   y: number;
   sequence: number;
@@ -659,20 +659,20 @@ export interface DesktopPreviewFindResultEvent {
 
 export const DesktopPreviewRecordingInputSchema = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("pointer"),
-    phase: Schema.Literals(["move", "down", "up", "click"]),
+    type: Schema.Literal('pointer'),
+    phase: Schema.Literals(['move', 'down', 'up', 'click']),
     x: Schema.Finite,
     y: Schema.Finite,
     width: Schema.Finite.check(Schema.isGreaterThan(0)),
     height: Schema.Finite.check(Schema.isGreaterThan(0)),
   }),
   Schema.Struct({
-    type: Schema.Literal("key"),
+    type: Schema.Literal('key'),
     label: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
     held: Schema.Boolean,
     width: Schema.Finite.check(Schema.isGreaterThan(0)),
   }),
-  Schema.Struct({ type: Schema.Literal("clear") }),
+  Schema.Struct({ type: Schema.Literal('clear') }),
 ]);
 export type DesktopPreviewRecordingInput = typeof DesktopPreviewRecordingInputSchema.Type;
 export interface DesktopPreviewRecordingInputEvent {
@@ -696,7 +696,7 @@ export const DesktopPreviewWebviewConfigSchema: Schema.Codec<DesktopPreviewWebvi
   });
 
 export interface DesktopPreviewAnnotationTheme {
-  colorScheme: "light" | "dark";
+  colorScheme: 'light' | 'dark';
   radius: string;
   background: string;
   foreground: string;
@@ -717,7 +717,7 @@ export interface DesktopPreviewAnnotationTheme {
 
 export const DesktopPreviewAnnotationThemeSchema: Schema.Codec<DesktopPreviewAnnotationTheme> =
   Schema.Struct({
-    colorScheme: Schema.Literals(["light", "dark"]),
+    colorScheme: Schema.Literals(['light', 'dark']),
     radius: Schema.String,
     background: Schema.String,
     foreground: Schema.String,
@@ -767,7 +767,7 @@ export interface DesktopPreviewScreenshotArtifact {
   id: string;
   tabId: string;
   path: string;
-  mimeType: "image/png";
+  mimeType: 'image/png';
   sizeBytes: number;
   createdAt: string;
 }
@@ -777,7 +777,7 @@ export const DesktopPreviewScreenshotArtifactSchema: Schema.Codec<DesktopPreview
     id: Schema.String,
     tabId: DesktopPreviewTabIdSchema,
     path: Schema.String,
-    mimeType: Schema.Literal("image/png"),
+    mimeType: Schema.Literal('image/png'),
     sizeBytes: Schema.Int,
     createdAt: Schema.String,
   });
@@ -947,9 +947,9 @@ export const PreviewAnnotationPayloadSchema: Schema.Codec<PreviewAnnotationPaylo
   },
 );
 
-export type PreviewAnnotationSubmission = "attach" | "send";
+export type PreviewAnnotationSubmission = 'attach' | 'send';
 export const PreviewAnnotationSubmissionSchema: Schema.Codec<PreviewAnnotationSubmission> =
-  Schema.Literals(["attach", "send"]);
+  Schema.Literals(['attach', 'send']);
 
 export interface PreviewAnnotationSubmissionResult {
   annotation: PreviewAnnotationPayload;
@@ -1097,7 +1097,7 @@ export const DesktopAppleSpeechResultSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), value: Schema.String }),
   Schema.Struct({
     ok: Schema.Literal(false),
-    code: Schema.Literals(["unavailable", "unsupported-locale", "failed"]),
+    code: Schema.Literals(['unavailable', 'unsupported-locale', 'failed']),
   }),
 ]);
 export type DesktopAppleSpeechResult = typeof DesktopAppleSpeechResultSchema.Type;
@@ -1108,7 +1108,7 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
-export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
+export const SystemSettingsPaneSchema = Schema.Literals(['full-disk-access']);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
@@ -1258,7 +1258,7 @@ export interface DesktopBridge {
 }
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */
-export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = "__t3DesktopPreviewRecordingCapture";
+export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = '__t3DesktopPreviewRecordingCapture';
 
 /**
  * Dictation for the annotation editor drawn inside a preview guest. The guest only shows
@@ -1278,19 +1278,19 @@ export const DesktopPreviewAnnotationVoiceEventSchema = Schema.Struct({
   cursor: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   selectionEnd: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   action: Schema.Literals([
-    "sync",
-    "start",
-    "stop",
-    "cancel",
-    "skip",
-    "settings",
-    "key",
-    "focus",
-    "blur",
+    'sync',
+    'start',
+    'stop',
+    'cancel',
+    'skip',
+    'settings',
+    'key',
+    'focus',
+    'blur',
   ]),
   keyboard: Schema.optional(
     Schema.Struct({
-      type: Schema.Literals(["keydown", "keyup"]),
+      type: Schema.Literals(['keydown', 'keyup']),
       key: Schema.String.check(Schema.isMaxLength(32)),
       code: Schema.String.check(Schema.isMaxLength(64)),
       metaKey: Schema.Boolean,
@@ -1309,15 +1309,15 @@ export const DesktopPreviewAnnotationVoiceStateSchema = Schema.Struct({
   sessionId: Schema.String.check(Schema.isMaxLength(64)),
   available: Schema.Boolean,
   phase: Schema.Literals([
-    "idle",
-    "preparing",
-    "recording",
-    "transcribing",
-    "post-processing",
-    "error",
+    'idle',
+    'preparing',
+    'recording',
+    'transcribing',
+    'post-processing',
+    'error',
   ]),
   status: Schema.NullOr(Schema.String),
-  errorAction: Schema.NullOr(Schema.Literals(["retry", "settings"])),
+  errorAction: Schema.NullOr(Schema.Literals(['retry', 'settings'])),
   preview: Schema.NullOr(Schema.String),
   level: Schema.Number,
   shortcutLabel: Schema.NullOr(Schema.String),
@@ -1426,12 +1426,12 @@ export interface DesktopPreviewBridge {
   onFindResult: (listener: (event: DesktopPreviewFindResultEvent) => void) => () => void;
 }
 
-export type ConfirmDialogVariant = "default" | "destructive";
+export type ConfirmDialogVariant = 'default' | 'destructive';
 
 export interface ConfirmDialogOptions {
   readonly variant?: ConfirmDialogVariant;
   /** Which button takes focus on open. Defaults to Cancel; destructive confirms always keep Cancel. */
-  readonly initialFocus?: "confirm" | "cancel";
+  readonly initialFocus?: 'confirm' | 'cancel';
 }
 
 export interface LocalApi {

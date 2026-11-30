@@ -1,12 +1,12 @@
-import * as Schema from "effect/Schema";
-import { ProviderInstanceId, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { ProviderInstanceId, TrimmedNonEmptyString } from '@consola/conversation';
 
-export const DEFAULT_TERMINAL_ID = "term-1";
+export const DEFAULT_TERMINAL_ID = 'term-1';
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 
 const historyEncoder = new TextEncoder();
 // A BOM at a retained chunk boundary is terminal data, not an encoding marker.
-const historyDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+const historyDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 // libghostty-vt's parser states, merged where the same input takes them back to ground.
 export const TERMINAL_SEQUENCE_GROUND = 0;
@@ -82,7 +82,7 @@ export function terminalSequenceStateAfter(
 ): number {
   if (end <= start) return state;
   // ESC enters the escape state from every state, so only what follows the last one matters.
-  const escape = text.lastIndexOf("\u001b", end - 1);
+  const escape = text.lastIndexOf('\u001b', end - 1);
   if (escape >= start) {
     state = SEQUENCE_ESCAPE;
     start = escape + 1;
@@ -104,13 +104,13 @@ export function terminalSequenceEnd(state: number, text: string): number {
 }
 
 function scanSnapshotContinuation(state: number, data: string, limit = data.length) {
-  let control = "";
+  let control = '';
   let replacementCount = 0;
   const replayC1 = (byte: number, remainingBytes: number) => {
     // Replay IND, NEL, HTS and RI from ground. Any bytes parsed after the control
     // are now stray UTF-8 continuation bytes.
     if (byte === 0x84 || byte === 0x85 || byte === 0x88 || byte === 0x8d) {
-      control = "\u001b" + String.fromCharCode(byte - 0x40);
+      control = '\u001b' + String.fromCharCode(byte - 0x40);
     }
     replacementCount = remainingBytes;
   };
@@ -128,11 +128,11 @@ export function skipTerminalSnapshotContinuation(state: number, data: string) {
   if (state === SEQUENCE_ESCAPE) {
     return {
       state: TERMINAL_SEQUENCE_GROUND,
-      data: data[0] === "\\" ? data.slice(1) : "\u001b" + data,
+      data: data[0] === '\\' ? data.slice(1) : '\u001b' + data,
     };
   }
 
-  const escape = data.indexOf("\u001b");
+  const escape = data.indexOf('\u001b');
   const {
     state: next,
     end,
@@ -140,13 +140,13 @@ export function skipTerminalSnapshotContinuation(state: number, data: string) {
     replacementCount,
   } = scanSnapshotContinuation(state, data, escape < 0 ? data.length : escape);
   if (next === TERMINAL_SEQUENCE_GROUND || end === data.length) {
-    return { state: next, data: control + "\ufffd".repeat(replacementCount) + data.slice(end) };
+    return { state: next, data: control + '\ufffd'.repeat(replacementCount) + data.slice(end) };
   }
   // Hold a final ESC until we know whether it starts a new sequence or completes ST.
-  if (end + 1 === data.length) return { state: SEQUENCE_ESCAPE, data: "" };
+  if (end + 1 === data.length) return { state: SEQUENCE_ESCAPE, data: '' };
   return {
     state: TERMINAL_SEQUENCE_GROUND,
-    data: data.slice(data[end + 1] === "\\" ? end + 2 : end),
+    data: data.slice(data[end + 1] === '\\' ? end + 2 : end),
   };
 }
 
@@ -156,7 +156,7 @@ export function skipTerminalSnapshotContinuation(state: number, data: string) {
  */
 export function retainedTerminalHistory(history: string, maxBytes: number): string {
   if (maxBytes <= 0) {
-    return "";
+    return '';
   }
 
   const encoded = historyEncoder.encode(history);
@@ -186,7 +186,7 @@ export function retainedTerminalHistory(history: string, maxBytes: number): stri
   // The two-byte ESC form fits where the consumed code point did. Each replacement
   // glyph takes three bytes, so keep only as many as fit alongside the control and tail.
   const available = maxBytes - historyEncoder.encode(tail).byteLength - control.length;
-  return control + "\ufffd".repeat(Math.min(replacementCount, Math.floor(available / 3))) + tail;
+  return control + '\ufffd'.repeat(Math.min(replacementCount, Math.floor(available / 3))) + tail;
 }
 
 /** Keep a whole unfinished prefix when possible, or skip its continuation during replay. */
@@ -195,14 +195,14 @@ export function retainTerminalSnapshotHistory(history: string, maxBytes: number)
   if (retained.length > 0) return { history: retained };
 
   // The last ESC starts a sequence independently of the discarded prefix.
-  const start = history.lastIndexOf("\u001b");
+  const start = history.lastIndexOf('\u001b');
   if (start < 0) return { history: retained };
   const state = terminalSequenceStateAfter(TERMINAL_SEQUENCE_GROUND, history, start);
   if (state === TERMINAL_SEQUENCE_GROUND) return { history: retained };
   const pending = history.slice(start);
   return historyEncoder.encode(pending).byteLength <= maxBytes
     ? { history: pending }
-    : { history: "", historySequenceState: state };
+    : { history: '', historySequenceState: state };
 }
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
@@ -272,15 +272,15 @@ export type TerminalAttachInput = typeof TerminalAttachInput.Type;
 /** Longest `data` one `terminal.write` carries, in UTF-16 code units. */
 export const TERMINAL_WRITE_MAX_LENGTH = 65_536;
 
-export const TERMINAL_BRACKETED_PASTE_START = "\x1b[200~";
-export const TERMINAL_BRACKETED_PASTE_END = "\x1b[201~";
+export const TERMINAL_BRACKETED_PASTE_START = '\x1b[200~';
+export const TERMINAL_BRACKETED_PASTE_END = '\x1b[201~';
 
 export const TerminalWriteInput = Schema.Struct({
   ...TerminalSessionInput.fields,
   data: Schema.String.check(Schema.isMaxLength(TERMINAL_WRITE_MAX_LENGTH)),
   // Older servers ignore the phase and still receive the bracket markers in data.
-  bracketedPaste: Schema.optionalKey(Schema.Literals(["start", "continue", "end", "abort"])),
-  plainWrite: Schema.optionalKey(Schema.Literals(["start", "continue", "end", "abort"])),
+  bracketedPaste: Schema.optionalKey(Schema.Literals(['start', 'continue', 'end', 'abort'])),
+  plainWrite: Schema.optionalKey(Schema.Literals(['start', 'continue', 'end', 'abort'])),
   // `data` holds one byte per UTF-16 code unit; older servers write it as UTF-8 text.
   binary: Schema.optionalKey(Schema.Boolean),
   // A renderer's answer to a terminal query (DA, DSR, DECRQM). Every attached renderer
@@ -289,7 +289,7 @@ export const TerminalWriteInput = Schema.Struct({
   // Reject the write if the process that owns the paste has gone.
   expectedPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 }).check(
-  Schema.makeFilter(({ data, plainWrite }) => (plainWrite === "abort") === (data.length === 0)),
+  Schema.makeFilter(({ data, plainWrite }) => (plainWrite === 'abort') === (data.length === 0)),
 );
 export type TerminalWriteInput = Schema.Codec.Encoded<typeof TerminalWriteInput>;
 
@@ -311,7 +311,7 @@ export function chunkTerminalWrite(data: string): ReadonlyArray<string> {
 
 export function terminalWritePhase(index: number, count: number) {
   if (count <= 1) return undefined;
-  return index === 0 ? "start" : index === count - 1 ? "end" : "continue";
+  return index === 0 ? 'start' : index === count - 1 ? 'end' : 'continue';
 }
 
 export const TerminalResizeInput = Schema.Struct({
@@ -331,7 +331,7 @@ export const TerminalCloseInput = Schema.Struct({
 });
 export type TerminalCloseInput = typeof TerminalCloseInput.Type;
 
-export const TerminalSessionStatus = Schema.Literals(["starting", "running", "exited", "error"]);
+export const TerminalSessionStatus = Schema.Literals(['starting', 'running', 'exited', 'error']);
 export type TerminalSessionStatus = typeof TerminalSessionStatus.Type;
 
 export const TerminalSessionSnapshot = Schema.Struct({
@@ -376,18 +376,18 @@ export const TerminalSummary = Schema.Struct({
 export type TerminalSummary = typeof TerminalSummary.Type;
 
 const TerminalMetadataSnapshotEvent = Schema.Struct({
-  type: Schema.Literal("snapshot"),
+  type: Schema.Literal('snapshot'),
   terminals: Schema.Array(TerminalSummary),
   managerId: Schema.optional(Schema.String),
 });
 
 const TerminalMetadataUpsertEvent = Schema.Struct({
-  type: Schema.Literal("upsert"),
+  type: Schema.Literal('upsert'),
   terminal: TerminalSummary,
 });
 
 const TerminalMetadataRemoveEvent = Schema.Struct({
-  type: Schema.Literal("remove"),
+  type: Schema.Literal('remove'),
   threadId: Schema.String.check(Schema.isNonEmpty()),
   terminalId: Schema.String.check(Schema.isNonEmpty()),
 });
@@ -407,49 +407,49 @@ const TerminalEventBaseSchema = Schema.Struct({
 
 const TerminalStartedEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("started"),
+  type: Schema.Literal('started'),
   snapshot: TerminalSessionSnapshot,
 });
 
 const TerminalOutputEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("output"),
+  type: Schema.Literal('output'),
   data: Schema.String,
 });
 
 const TerminalExitedEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("exited"),
+  type: Schema.Literal('exited'),
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),
 });
 
 const TerminalClosedEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("closed"),
+  type: Schema.Literal('closed'),
 });
 
 const TerminalErrorEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("error"),
+  type: Schema.Literal('error'),
   message: Schema.String.check(Schema.isNonEmpty()),
 });
 
 const TerminalClearedEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("cleared"),
+  type: Schema.Literal('cleared'),
   pendingControlSequence: Schema.optionalKey(Schema.String),
 });
 
 const TerminalRestartedEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("restarted"),
+  type: Schema.Literal('restarted'),
   snapshot: TerminalSessionSnapshot,
 });
 
 const TerminalActivityEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
-  type: Schema.Literal("activity"),
+  type: Schema.Literal('activity'),
   hasRunningSubprocess: Schema.Boolean,
   label: Schema.String.check(Schema.isMaxLength(128)),
   // Shared PTY grid changes ride on activity because older clients reject unknown event types.
@@ -470,7 +470,7 @@ export const TerminalEvent = Schema.Union([
 export type TerminalEvent = typeof TerminalEvent.Type;
 
 const TerminalAttachSnapshotEvent = Schema.Struct({
-  type: Schema.Literal("snapshot"),
+  type: Schema.Literal('snapshot'),
   snapshot: TerminalSessionSnapshot,
 });
 
@@ -487,7 +487,7 @@ export const TerminalAttachStreamEvent = Schema.Union([
 export type TerminalAttachStreamEvent = typeof TerminalAttachStreamEvent.Type;
 
 export class TerminalCwdNotFoundError extends Schema.TaggedError<TerminalCwdNotFoundError>()(
-  "TerminalCwdNotFoundError",
+  'TerminalCwdNotFoundError',
   {
     cwd: Schema.String,
   },
@@ -498,7 +498,7 @@ export class TerminalCwdNotFoundError extends Schema.TaggedError<TerminalCwdNotF
 }
 
 export class TerminalCwdNotDirectoryError extends Schema.TaggedError<TerminalCwdNotDirectoryError>()(
-  "TerminalCwdNotDirectoryError",
+  'TerminalCwdNotDirectoryError',
   {
     cwd: Schema.String,
   },
@@ -509,7 +509,7 @@ export class TerminalCwdNotDirectoryError extends Schema.TaggedError<TerminalCwd
 }
 
 export class TerminalCwdStatError extends Schema.TaggedError<TerminalCwdStatError>()(
-  "TerminalCwdStatError",
+  'TerminalCwdStatError',
   {
     cwd: Schema.String,
     cause: Schema.Defect(),
@@ -528,9 +528,9 @@ export const TerminalCwdError = Schema.Union([
 export type TerminalCwdError = typeof TerminalCwdError.Type;
 
 export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryError>()(
-  "TerminalHistoryError",
+  'TerminalHistoryError',
   {
-    operation: Schema.Literals(["read", "truncate", "migrate"]),
+    operation: Schema.Literals(['read', 'truncate', 'migrate']),
     threadId: Schema.String,
     terminalId: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -542,7 +542,7 @@ export class TerminalHistoryError extends Schema.TaggedError<TerminalHistoryErro
 }
 
 export class TerminalSessionLookupError extends Schema.TaggedError<TerminalSessionLookupError>()(
-  "TerminalSessionLookupError",
+  'TerminalSessionLookupError',
   {
     threadId: Schema.String,
     terminalId: Schema.String,
@@ -554,7 +554,7 @@ export class TerminalSessionLookupError extends Schema.TaggedError<TerminalSessi
 }
 
 export class TerminalProviderInstanceNotFoundError extends Schema.TaggedError<TerminalProviderInstanceNotFoundError>()(
-  "TerminalProviderInstanceNotFoundError",
+  'TerminalProviderInstanceNotFoundError',
   {
     providerInstanceId: ProviderInstanceId,
   },
@@ -565,7 +565,7 @@ export class TerminalProviderInstanceNotFoundError extends Schema.TaggedError<Te
 }
 
 export class TerminalProviderEnvironmentError extends Schema.TaggedError<TerminalProviderEnvironmentError>()(
-  "TerminalProviderEnvironmentError",
+  'TerminalProviderEnvironmentError',
   {
     providerInstanceId: ProviderInstanceId,
     cause: Schema.Defect(),
@@ -577,7 +577,7 @@ export class TerminalProviderEnvironmentError extends Schema.TaggedError<Termina
 }
 
 export class TerminalNotRunningError extends Schema.TaggedError<TerminalNotRunningError>()(
-  "TerminalNotRunningError",
+  'TerminalNotRunningError',
   {
     threadId: Schema.String,
     terminalId: Schema.String,
@@ -589,7 +589,7 @@ export class TerminalNotRunningError extends Schema.TaggedError<TerminalNotRunni
 }
 
 export class TerminalWriteError extends Schema.TaggedError<TerminalWriteError>()(
-  "TerminalWriteError",
+  'TerminalWriteError',
   {
     threadId: Schema.String,
     terminalId: Schema.String,
@@ -603,7 +603,7 @@ export class TerminalWriteError extends Schema.TaggedError<TerminalWriteError>()
 }
 
 export class TerminalResizeError extends Schema.TaggedError<TerminalResizeError>()(
-  "TerminalResizeError",
+  'TerminalResizeError',
   {
     threadId: Schema.String,
     terminalId: Schema.String,
@@ -619,7 +619,7 @@ export class TerminalResizeError extends Schema.TaggedError<TerminalResizeError>
 }
 
 export class TerminalProcessChangedError extends Schema.TaggedError<TerminalProcessChangedError>()(
-  "TerminalProcessChangedError",
+  'TerminalProcessChangedError',
   {},
 ) {}
 

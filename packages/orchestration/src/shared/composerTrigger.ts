@@ -1,7 +1,7 @@
-import { parseMarkdownFileLink } from "./markdownLinks.ts";
+import { parseMarkdownFileLink } from './markdownLinks.ts';
 
-export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
-export type ComposerSlashCommand = "model" | "plan" | "default";
+export type ComposerTriggerKind = 'path' | 'pull-request' | 'slash-command' | 'skill';
+export type ComposerSlashCommand = 'model' | 'plan' | 'default';
 
 export interface ComposerTrigger {
   kind: ComposerTriggerKind;
@@ -11,25 +11,25 @@ export interface ComposerTrigger {
 }
 
 function composerFileLinkBasename(path: string): string {
-  const separatorIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const separatorIndex = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return separatorIndex >= 0 ? path.slice(separatorIndex + 1) : path;
 }
 
 // Numeric bracket entities avoid TeX `\[…\]` math delimiters; emphasis and tildes stay escaped.
 function escapeMarkdownLinkLabel(label: string): string {
   return label.replace(/[\\[\]*_~&]/g, (char) =>
-    char === "[" ? "&#91;" : char === "]" ? "&#93;" : `\\${char}`,
+    char === '[' ? '&#91;' : char === ']' ? '&#93;' : `\\${char}`,
   );
 }
 
 function encodeMarkdownLinkDestination(path: string): string {
   return encodeURI(path)
-    .replaceAll("(", "%28")
-    .replaceAll(")", "%29")
-    .replaceAll("&", "%26")
-    .replaceAll("#", "%23")
-    .replaceAll("?", "%3F")
-    .replaceAll("\\", "%5C");
+    .replaceAll('(', '%28')
+    .replaceAll(')', '%29')
+    .replaceAll('&', '%26')
+    .replaceAll('#', '%23')
+    .replaceAll('?', '%3F')
+    .replaceAll('\\', '%5C');
 }
 
 const DRIVE_OR_ROOTED_PATH_PATTERN = /^(?:[a-z]:[\\/]|[\\/])/i;
@@ -53,7 +53,7 @@ export function serializeComposerFileLink(path: string): string {
 
 /** The file a composer link names. Drops only the `./` serializeComposerFileLink adds, not one the author wrote. */
 export function composerFileLinkPath(encodedDestination: string, decodedPath: string): string {
-  if (!encodedDestination.startsWith("./")) return decodedPath;
+  if (!encodedDestination.startsWith('./')) return decodedPath;
   const bare = decodedPath.slice(2);
   return needsDotSlashPrefix(bare) &&
     encodeMarkdownLinkDestination(bare) === encodedDestination.slice(2)
@@ -78,7 +78,7 @@ export function isPathWord(
   isWhitespaceChar: (char: string) => boolean,
 ): boolean {
   let wordEnd = cursor;
-  while (wordEnd < text.length && !isWhitespaceChar(text[wordEnd] ?? "")) {
+  while (wordEnd < text.length && !isWhitespaceChar(text[wordEnd] ?? '')) {
     wordEnd += 1;
   }
   return /[/\\]/.test(text.slice(wordStart + 1, wordEnd));
@@ -97,9 +97,9 @@ export function detectComposerPullRequestTrigger(token: string, cursor: number) 
   if (/^[@\p{Sc}]/u.test(token)) return null;
   const match = /(?:^|\p{Ps})#([\p{L}\p{N}][\p{L}\p{N}_-]*)?$/u.exec(token);
   if (!match) return null;
-  const query = match[1] ?? "";
+  const query = match[1] ?? '';
   return {
-    kind: "pull-request" as const,
+    kind: 'pull-request' as const,
     query,
     rangeStart: cursor - query.length - 1,
     rangeEnd: cursor,
@@ -114,16 +114,16 @@ export function detectComposerTrigger(
   const cursor = clampCursor(text, cursorInput);
   const wsCheck = isWhitespaceChar ?? isWhitespace;
   let tokenIdx = cursor - 1;
-  while (tokenIdx >= 0 && !wsCheck(text[tokenIdx] ?? "")) {
+  while (tokenIdx >= 0 && !wsCheck(text[tokenIdx] ?? '')) {
     tokenIdx -= 1;
   }
   const tokenStart = tokenIdx + 1;
 
   const token = text.slice(tokenStart, cursor);
-  if (token.startsWith("/")) {
+  if (token.startsWith('/')) {
     if (isPathWord(text, tokenStart, cursor, wsCheck)) return null;
     return {
-      kind: "slash-command",
+      kind: 'slash-command',
       query: token.slice(1),
       rangeStart: tokenStart,
       rangeEnd: cursor,
@@ -135,18 +135,18 @@ export function detectComposerTrigger(
   if (skillPrefix) {
     if (isCurrencyAmountQuery(token.slice(skillPrefix[0].length))) return null;
     return {
-      kind: "skill",
+      kind: 'skill',
       query: token.slice(skillPrefix[0].length),
       rangeStart: tokenStart,
       rangeEnd: cursor,
     };
   }
-  if (!token.startsWith("@")) {
+  if (!token.startsWith('@')) {
     return null;
   }
 
   return {
-    kind: "path",
+    kind: 'path',
     query: token.slice(1),
     rangeStart: tokenStart,
     rangeEnd: cursor,
@@ -181,5 +181,5 @@ export function isClearComposerCommand(text: string): boolean {
 /** `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. */
 export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/i.exec(text.trim());
-  return match ? { prompt: match[1]?.trim() ?? "" } : null;
+  return match ? { prompt: match[1]?.trim() ?? '' } : null;
 }

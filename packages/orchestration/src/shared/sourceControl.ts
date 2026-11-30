@@ -13,7 +13,7 @@ export function isSshRemoteUrl(remoteUrl: string): boolean {
   const trimmed = remoteUrl.trim();
   return (
     SCP_SSH_REMOTE_PATTERN.test(trimmed) ||
-    trimmed.toLowerCase().startsWith("ssh://") ||
+    trimmed.toLowerCase().startsWith('ssh://') ||
     userlessScpRemoteHost(trimmed) !== null
   );
 }

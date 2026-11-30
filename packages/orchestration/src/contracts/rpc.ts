@@ -15,21 +15,21 @@ import {
   PeerLinkThreadInput,
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
-} from "./peerLink.ts";
-import * as Schema from "effect/Schema";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
-import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
-import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
-import { AuthAccessStreamError, AuthAccessStreamEvent } from "./auth.ts";
-import { ClientActivityReportInput } from "./background.ts";
+} from './peerLink.ts';
+import * as Schema from 'effect/Schema';
+import * as Rpc from 'effect/rpc/Rpc';
+import * as RpcGroup from 'effect/rpc/RpcGroup';
+import { SecretSourceCheckResult } from './settingsSecretValue.ts';
+import { ExternalLauncherError, LaunchEditorInput } from './editor.ts';
+import { AuthAccessStreamError, AuthAccessStreamEvent } from './auth.ts';
+import { ClientActivityReportInput } from './background.ts';
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
   FilesystemBrowseInput,
   FilesystemBrowseResult,
   FilesystemBrowseError,
-} from "./filesystem.ts";
+} from './filesystem.ts';
 import {
   WorkspaceFoldersError,
   TaskFolder,
@@ -44,7 +44,7 @@ import {
   WorkspaceScanFoldersResult,
   WorkspaceTaskFolderInput,
   WorkspaceTaskFolderResult,
-} from "./workspaceFolders.ts";
+} from './workspaceFolders.ts';
 import {
   AgentSessionImportInput,
   AgentSessionImportProjectChangedError,
@@ -53,7 +53,7 @@ import {
   AgentSessionScanInput,
   AgentSessionScanResult,
   AgentSessionScanError,
-} from "./agentSessions.ts";
+} from './agentSessions.ts';
 import {
   AssetAccessError,
   AssetCreateUrlInput,
@@ -62,13 +62,13 @@ import {
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
   AttachmentUploadSigningKeyError,
-} from "./assets.ts";
+} from './assets.ts';
 import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
-} from "./worktreeSetup.ts";
+} from './worktreeSetup.ts';
 import {
   GitActionProgressEvent,
   VcsSwitchRefInput,
@@ -95,7 +95,7 @@ import {
   VcsStatusSubscriptionInput,
   VcsRefreshStatusResult,
   VcsStatusStreamEvent,
-} from "./git.ts";
+} from './git.ts';
 import {
   ReviewBranchCommitsInput,
   ReviewBranchCommitsResult,
@@ -104,8 +104,8 @@ import {
   ReviewDiffPreviewError,
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
-} from "./review.ts";
-import { KeybindingsConfigError } from "./keybindings.ts";
+} from './review.ts';
+import { KeybindingsConfigError } from './keybindings.ts';
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -114,7 +114,7 @@ import {
   ProviderUploadFeedbackError,
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
-} from "./provider.ts";
+} from './provider.ts';
 import {
   IssueCandidates,
   IssueCandidatesInput,
@@ -140,13 +140,13 @@ import {
   IssueTrackerConnectionList,
   IssueUnavailableError,
   IssueUpdateInput,
-} from "./issue.ts";
+} from './issue.ts';
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
-} from "./guestShare.ts";
-import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
+} from './guestShare.ts';
+import { PullRequestReviewGuideResult } from './pullRequestReviewGuide.ts';
 import {
   PullRequestActionInput,
   PullRequestActivity,
@@ -189,12 +189,12 @@ import {
   PullRequestThreadResolutionInput,
   PullRequestUnavailableError,
   PullRequestUpdateInput,
-} from "./pullRequest.ts";
+} from './pullRequest.ts';
 import {
   RelayClientInstallFailedError,
   RelayClientInstallProgressEventSchema,
   RelayClientStatusSchema,
-} from "./relayClient.ts";
+} from './relayClient.ts';
 import {
   ProjectCreateNewInput,
   ProjectCreateNewResult,
@@ -218,7 +218,7 @@ import {
   ProjectWriteFileError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
-} from "./project.ts";
+} from './project.ts';
 import {
   TerminalAttachInput,
   TerminalObserveInput,
@@ -231,7 +231,7 @@ import {
   TerminalResizeInput,
   TerminalSessionSnapshot,
   TerminalWriteInput,
-} from "./terminal.ts";
+} from './terminal.ts';
 import {
   DiscoveredLocalServerList,
   ConfiguredLocalServerUrls,
@@ -250,7 +250,7 @@ import {
   PreviewResizeInput,
   PreviewAdjustInput,
   PreviewSessionSnapshot,
-} from "./preview.ts";
+} from './preview.ts';
 import {
   DeviceActionInput,
   DeviceCloseInput,
@@ -271,7 +271,7 @@ import {
   DeviceServiceState,
   DeviceSession,
   DeviceShutdownInput,
-} from "./device.ts";
+} from './device.ts';
 import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
@@ -304,15 +304,15 @@ import {
   ServerSignalProcessResult,
   ServerUpsertKeybindingInput,
   ServerUpsertKeybindingResult,
-} from "./server.ts";
+} from './server.ts';
 import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
-} from "./resourceTelemetry.ts";
-import { UsagePricing, UsageSummary, UsageSummaryInput } from "./usage.ts";
+} from './resourceTelemetry.ts';
+import { UsagePricing, UsageSummary, UsageSummaryInput } from './usage.ts';
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -322,7 +322,7 @@ import {
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
   TextGeneratorError,
-} from "./settings.ts";
+} from './settings.ts';
 import {
   WorkflowAnswerInput,
   WorkflowRequestError,
@@ -340,7 +340,7 @@ import {
   WorkflowCounts,
   WorkflowRunsUpdate,
   WorkflowRunsSubscribeInput,
-} from "./workflow.ts";
+} from './workflow.ts';
 import {
   ScheduledTaskDeleteInput,
   ScheduledTaskDeleteResult,
@@ -357,9 +357,9 @@ import {
   ScheduledTaskSetEnabledInput,
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
-} from "./scheduledTask.ts";
-import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
-import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
+} from './scheduledTask.ts';
+import { SecretRequestAnswerInput, SecretRequestError } from './secretRequest.ts';
+import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from './agentFeedback.ts';
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -367,7 +367,7 @@ import {
   ProjectCloneStartInput,
   ProjectCloneStartResult,
   ProjectCloneSubscribeInput,
-} from "./projectClone.ts";
+} from './projectClone.ts';
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -384,9 +384,9 @@ import {
   SourceControlSignInInput,
   SourceControlSignInPrompt,
   SourceControlSignInResult,
-} from "./sourceControl.ts";
-import { VcsError } from "./vcs.ts";
-import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+} from './sourceControl.ts';
+import { VcsError } from './vcs.ts';
+import { Project, ProjectMutation, ProjectMutationError } from './project.ts';
 import {
   EnvironmentAuthorizationError,
   IsoDateTime,
@@ -403,7 +403,7 @@ import {
   ThreadIssueKey,
   TrimmedNonEmptyString,
   WsThreadRpcGroup,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   AcpRegistryAcceptUrlAuthInput,
   AcpRegistryAcceptUrlAuthResult,
@@ -451,263 +451,263 @@ import {
   ServerSettingsError,
   UsageLimitSourceError,
   UsageReadError,
-} from "@consola/harness-core";
+} from '@consola/harness-core';
 
 export const WS_METHODS = {
-  projectsListEntries: "projects.listEntries",
-  projectsListIgnoredFiles: "projects.listIgnoredFiles",
-  projectsReadFile: "projects.readFile",
-  projectsSearchContents: "projects.searchContents",
-  projectsSearchEntries: "projects.searchEntries",
-  projectsWriteFile: "projects.writeFile",
-  projectsMutate: "projects.mutate",
-  projectsEnsureScratch: "projects.ensureScratch",
-  projectsCreateNew: "projects.createNew",
-  projectsCreateFromThread: "projects.createFromThread",
+  projectsListEntries: 'projects.listEntries',
+  projectsListIgnoredFiles: 'projects.listIgnoredFiles',
+  projectsReadFile: 'projects.readFile',
+  projectsSearchContents: 'projects.searchContents',
+  projectsSearchEntries: 'projects.searchEntries',
+  projectsWriteFile: 'projects.writeFile',
+  projectsMutate: 'projects.mutate',
+  projectsEnsureScratch: 'projects.ensureScratch',
+  projectsCreateNew: 'projects.createNew',
+  projectsCreateFromThread: 'projects.createFromThread',
 
-  shellOpenInEditor: "shell.openInEditor",
+  shellOpenInEditor: 'shell.openInEditor',
 
-  filesystemBrowse: "filesystem.browse",
-  workspaceListFolders: "workspace.listFolders",
-  workspaceScanFolders: "workspace.scanFolders",
-  workspaceTaskFolder: "workspace.taskFolder",
-  workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
-  workspaceLayoutCommands: "workspace.layoutCommands",
-  workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
-  filesystemGetMetadata: "filesystem.getMetadata",
-  agentSessionsScan: "agentSessions.scan",
-  agentSessionsImport: "agentSessions.import",
-  assetsCreateUrl: "assets.createUrl",
-  assetsPersistChatAttachments: "assets.persistChatAttachments",
-  attachmentsCreateUploadUrl: "attachments.createUploadUrl",
-  attachmentsDelete: "attachments.delete",
+  filesystemBrowse: 'filesystem.browse',
+  workspaceListFolders: 'workspace.listFolders',
+  workspaceScanFolders: 'workspace.scanFolders',
+  workspaceTaskFolder: 'workspace.taskFolder',
+  workspaceAddTaskFolderRepository: 'workspace.addTaskFolderRepository',
+  workspaceLayoutCommands: 'workspace.layoutCommands',
+  workspaceApproveLayoutCommands: 'workspace.approveLayoutCommands',
+  filesystemGetMetadata: 'filesystem.getMetadata',
+  agentSessionsScan: 'agentSessions.scan',
+  agentSessionsImport: 'agentSessions.import',
+  assetsCreateUrl: 'assets.createUrl',
+  assetsPersistChatAttachments: 'assets.persistChatAttachments',
+  attachmentsCreateUploadUrl: 'attachments.createUploadUrl',
+  attachmentsDelete: 'attachments.delete',
 
   ...MCP_APPS_WS_METHODS,
 
-  providerUploadFeedback: "provider.uploadFeedback",
-  providerMcpSignInStart: "provider.mcpSignIn.start",
-  providerMcpSignInComplete: "provider.mcpSignIn.complete",
-  providerAuthStart: "provider.auth.start",
-  providerConsumeResetCredit: "provider.consumeResetCredit",
-  providerAuthComplete: "provider.auth.complete",
-  chatGptReconnectProfile: "provider.chatgpt.reconnect-profile",
-  chatGptImportProfile: "provider.chatgpt.import-profile",
-  chatGptHandoffSubscribe: "provider.chatgpt.handoff.subscribe",
-  providerAuthRespond: "provider.auth.respond",
-  providerAuthCancel: "provider.auth.cancel",
-  providerAuthRemoveMethod: "provider.auth.removeMethod",
-  providerAuthLogout: "provider.auth.logout",
-  providerAuthSubscribe: "provider.auth.subscribe",
-  providerInstallStart: "provider.install.start",
-  providerInstallCancel: "provider.install.cancel",
-  providerInstallSubscribe: "provider.install.subscribe",
-  providerInstallRemove: "provider.install.remove",
+  providerUploadFeedback: 'provider.uploadFeedback',
+  providerMcpSignInStart: 'provider.mcpSignIn.start',
+  providerMcpSignInComplete: 'provider.mcpSignIn.complete',
+  providerAuthStart: 'provider.auth.start',
+  providerConsumeResetCredit: 'provider.consumeResetCredit',
+  providerAuthComplete: 'provider.auth.complete',
+  chatGptReconnectProfile: 'provider.chatgpt.reconnect-profile',
+  chatGptImportProfile: 'provider.chatgpt.import-profile',
+  chatGptHandoffSubscribe: 'provider.chatgpt.handoff.subscribe',
+  providerAuthRespond: 'provider.auth.respond',
+  providerAuthCancel: 'provider.auth.cancel',
+  providerAuthRemoveMethod: 'provider.auth.removeMethod',
+  providerAuthLogout: 'provider.auth.logout',
+  providerAuthSubscribe: 'provider.auth.subscribe',
+  providerInstallStart: 'provider.install.start',
+  providerInstallCancel: 'provider.install.cancel',
+  providerInstallSubscribe: 'provider.install.subscribe',
+  providerInstallRemove: 'provider.install.remove',
 
-  vcsPull: "vcs.pull",
-  vcsRefreshStatus: "vcs.refreshStatus",
-  vcsListRefs: "vcs.listRefs",
-  vcsCreateWorktree: "vcs.createWorktree",
-  vcsRemoveWorktree: "vcs.removeWorktree",
-  vcsCreateRef: "vcs.createRef",
-  vcsSwitchRef: "vcs.switchRef",
-  vcsInit: "vcs.init",
+  vcsPull: 'vcs.pull',
+  vcsRefreshStatus: 'vcs.refreshStatus',
+  vcsListRefs: 'vcs.listRefs',
+  vcsCreateWorktree: 'vcs.createWorktree',
+  vcsRemoveWorktree: 'vcs.removeWorktree',
+  vcsCreateRef: 'vcs.createRef',
+  vcsSwitchRef: 'vcs.switchRef',
+  vcsInit: 'vcs.init',
 
-  gitRunStackedAction: "git.runStackedAction",
-  gitResolvePullRequest: "git.resolvePullRequest",
-  gitPreparePullRequestThread: "git.preparePullRequestThread",
+  gitRunStackedAction: 'git.runStackedAction',
+  gitResolvePullRequest: 'git.resolvePullRequest',
+  gitPreparePullRequestThread: 'git.preparePullRequestThread',
 
-  reviewGetBranchCommits: "review.getBranchCommits",
-  reviewGetDiffPreview: "review.getDiffPreview",
-  reviewGetDiffFileContents: "review.getDiffFileContents",
+  reviewGetBranchCommits: 'review.getBranchCommits',
+  reviewGetDiffPreview: 'review.getDiffPreview',
+  reviewGetDiffFileContents: 'review.getDiffFileContents',
 
-  terminalOpen: "terminal.open",
-  terminalAttach: "terminal.attach",
-  terminalObserve: "terminal.observe",
-  terminalWrite: "terminal.write",
-  terminalResize: "terminal.resize",
-  terminalClear: "terminal.clear",
-  terminalClose: "terminal.close",
+  terminalOpen: 'terminal.open',
+  terminalAttach: 'terminal.attach',
+  terminalObserve: 'terminal.observe',
+  terminalWrite: 'terminal.write',
+  terminalResize: 'terminal.resize',
+  terminalClear: 'terminal.clear',
+  terminalClose: 'terminal.close',
 
-  previewOpen: "preview.open",
-  previewResize: "preview.resize",
-  previewAdjust: "preview.adjust",
-  previewClose: "preview.close",
-  previewList: "preview.list",
-  previewClearProfile: "preview.clearProfile",
-  previewReportProfiles: "preview.reportProfiles",
-  previewReportStatus: "preview.reportStatus",
-  previewStopLocalServer: "preview.stopLocalServer",
+  previewOpen: 'preview.open',
+  previewResize: 'preview.resize',
+  previewAdjust: 'preview.adjust',
+  previewClose: 'preview.close',
+  previewList: 'preview.list',
+  previewClearProfile: 'preview.clearProfile',
+  previewReportProfiles: 'preview.reportProfiles',
+  previewReportStatus: 'preview.reportStatus',
+  previewStopLocalServer: 'preview.stopLocalServer',
 
-  deviceConfigure: "device.configure",
-  deviceList: "device.list",
-  deviceTestHost: "device.testHost",
-  deviceEasAccount: "device.easAccount",
-  deviceSimlockIdentity: "device.simlockIdentity",
-  deviceOpen: "device.open",
-  deviceClose: "device.close",
-  deviceShutdown: "device.shutdown",
-  deviceDetail: "device.detail",
-  deviceAction: "device.action",
+  deviceConfigure: 'device.configure',
+  deviceList: 'device.list',
+  deviceTestHost: 'device.testHost',
+  deviceEasAccount: 'device.easAccount',
+  deviceSimlockIdentity: 'device.simlockIdentity',
+  deviceOpen: 'device.open',
+  deviceClose: 'device.close',
+  deviceShutdown: 'device.shutdown',
+  deviceDetail: 'device.detail',
+  deviceAction: 'device.action',
 
-  serverProbe: "server.probe",
-  serverGetConfig: "server.getConfig",
-  serverGetNpmRelease: "server.getNpmRelease",
-  serverRefreshProviders: "server.refreshProviders",
-  serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
-  serverUpdateProvider: "server.updateProvider",
-  serverUpdateServer: "server.updateServer",
-  serverUpdateServerWithProgress: "server.updateServerWithProgress",
-  serverCommitDesktopUpdate: "server.commitDesktopUpdate",
-  serverUpsertKeybinding: "server.upsertKeybinding",
-  serverRemoveKeybinding: "server.removeKeybinding",
-  serverRunStorageCleanup: "server.runStorageCleanup",
-  serverGetStorageCleanupReport: "server.getStorageCleanupReport",
-  serverGetDatabaseStorage: "server.getDatabaseStorage",
-  serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
-  peerLinksList: "peerLinks.list",
-  peerLinksNames: "peerLinks.names",
-  peerLinksLink: "peerLinks.link",
-  peerLinksUnlink: "peerLinks.unlink",
-  peerLinksAnswerRequest: "peerLinks.answerRequest",
-  peerLinksSubscribeThread: "peerLinks.subscribeThread",
-  peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
-  peerLinksThreadItem: "peerLinks.threadItem",
-  peerLinksPairClient: "peerLinks.pairClient",
-  peerLinksPairLink: "peerLinks.pairLink",
-  serverGetSettings: "server.getSettings",
-  serverUpdateSettings: "server.updateSettings",
-  serverDiscoverSourceControl: "server.discoverSourceControl",
-  serverCheckSecretSource: "server.checkSecretSource",
-  serverSearchAcpRegistry: "server.searchAcpRegistry",
-  serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
-  serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
-  serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
-  serverListAcpRegistrySessions: "server.listAcpRegistrySessions",
-  serverImportAcpRegistrySession: "server.importAcpRegistrySession",
-  serverDeleteAcpRegistrySession: "server.deleteAcpRegistrySession",
-  serverListAcpRegistryProviders: "server.listAcpRegistryProviders",
-  serverSetAcpRegistryProvider: "server.setAcpRegistryProvider",
-  serverDisableAcpRegistryProvider: "server.disableAcpRegistryProvider",
-  serverLogoutAcpRegistry: "server.logoutAcpRegistry",
-  serverGetTraceDiagnostics: "server.getTraceDiagnostics",
-  serverGetProcessDiagnostics: "server.getProcessDiagnostics",
-  serverGetHostResources: "server.getHostResources",
-  serverGetProcessResourceHistory: "server.getProcessResourceHistory",
-  serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
-  serverRetryResourceTelemetry: "server.retryResourceTelemetry",
-  serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
-  serverListTextGeneratorModels: "server.listTextGeneratorModels",
-  serverPrepareTriage: "server.prepareTriage",
-  serverSignalProcess: "server.signalProcess",
-  serverReportClientActivity: "server.reportClientActivity",
-  serverGetUsageSummary: "server.getUsageSummary",
-  serverRefreshUsageRates: "server.refreshUsageRates",
+  serverProbe: 'server.probe',
+  serverGetConfig: 'server.getConfig',
+  serverGetNpmRelease: 'server.getNpmRelease',
+  serverRefreshProviders: 'server.refreshProviders',
+  serverGetProviderRuntimeModeLimits: 'server.getProviderRuntimeModeLimits',
+  serverUpdateProvider: 'server.updateProvider',
+  serverUpdateServer: 'server.updateServer',
+  serverUpdateServerWithProgress: 'server.updateServerWithProgress',
+  serverCommitDesktopUpdate: 'server.commitDesktopUpdate',
+  serverUpsertKeybinding: 'server.upsertKeybinding',
+  serverRemoveKeybinding: 'server.removeKeybinding',
+  serverRunStorageCleanup: 'server.runStorageCleanup',
+  serverGetStorageCleanupReport: 'server.getStorageCleanupReport',
+  serverGetDatabaseStorage: 'server.getDatabaseStorage',
+  serverReclaimDatabaseSpace: 'server.reclaimDatabaseSpace',
+  peerLinksList: 'peerLinks.list',
+  peerLinksNames: 'peerLinks.names',
+  peerLinksLink: 'peerLinks.link',
+  peerLinksUnlink: 'peerLinks.unlink',
+  peerLinksAnswerRequest: 'peerLinks.answerRequest',
+  peerLinksSubscribeThread: 'peerLinks.subscribeThread',
+  peerLinksThreadHistoryPage: 'peerLinks.threadHistoryPage',
+  peerLinksThreadItem: 'peerLinks.threadItem',
+  peerLinksPairClient: 'peerLinks.pairClient',
+  peerLinksPairLink: 'peerLinks.pairLink',
+  serverGetSettings: 'server.getSettings',
+  serverUpdateSettings: 'server.updateSettings',
+  serverDiscoverSourceControl: 'server.discoverSourceControl',
+  serverCheckSecretSource: 'server.checkSecretSource',
+  serverSearchAcpRegistry: 'server.searchAcpRegistry',
+  serverPrepareAcpRegistryAgent: 'server.prepareAcpRegistryAgent',
+  serverUninstallAcpRegistryManagedBinary: 'server.uninstallAcpRegistryManagedBinary',
+  serverAcceptAcpRegistryUrlAuth: 'server.acceptAcpRegistryUrlAuth',
+  serverListAcpRegistrySessions: 'server.listAcpRegistrySessions',
+  serverImportAcpRegistrySession: 'server.importAcpRegistrySession',
+  serverDeleteAcpRegistrySession: 'server.deleteAcpRegistrySession',
+  serverListAcpRegistryProviders: 'server.listAcpRegistryProviders',
+  serverSetAcpRegistryProvider: 'server.setAcpRegistryProvider',
+  serverDisableAcpRegistryProvider: 'server.disableAcpRegistryProvider',
+  serverLogoutAcpRegistry: 'server.logoutAcpRegistry',
+  serverGetTraceDiagnostics: 'server.getTraceDiagnostics',
+  serverGetProcessDiagnostics: 'server.getProcessDiagnostics',
+  serverGetHostResources: 'server.getHostResources',
+  serverGetProcessResourceHistory: 'server.getProcessResourceHistory',
+  serverGetResourceTelemetryHistory: 'server.getResourceTelemetryHistory',
+  serverRetryResourceTelemetry: 'server.retryResourceTelemetry',
+  serverCheckOtlpEndpoint: 'server.checkOtlpEndpoint',
+  serverListTextGeneratorModels: 'server.listTextGeneratorModels',
+  serverPrepareTriage: 'server.prepareTriage',
+  serverSignalProcess: 'server.signalProcess',
+  serverReportClientActivity: 'server.reportClientActivity',
+  serverGetUsageSummary: 'server.getUsageSummary',
+  serverRefreshUsageRates: 'server.refreshUsageRates',
 
-  workflowsSubscribe: "workflows.subscribe",
-  workflowsCounts: "workflows.counts",
-  workflowsGet: "workflows.get",
-  workflowsAbout: "workflows.about",
-  workflowsAnswer: "workflows.answer",
-  workflowsResume: "workflows.resume",
-  workflowsCancel: "workflows.cancel",
-  workflowsGetDefinition: "workflows.getDefinition",
-  workflowsSaveDefinition: "workflows.saveDefinition",
-  workflowsDeleteDefinition: "workflows.deleteDefinition",
+  workflowsSubscribe: 'workflows.subscribe',
+  workflowsCounts: 'workflows.counts',
+  workflowsGet: 'workflows.get',
+  workflowsAbout: 'workflows.about',
+  workflowsAnswer: 'workflows.answer',
+  workflowsResume: 'workflows.resume',
+  workflowsCancel: 'workflows.cancel',
+  workflowsGetDefinition: 'workflows.getDefinition',
+  workflowsSaveDefinition: 'workflows.saveDefinition',
+  workflowsDeleteDefinition: 'workflows.deleteDefinition',
 
-  scheduledTasksSubscribe: "scheduledTasks.subscribe",
-  scheduledTasksUpsert: "scheduledTasks.upsert",
-  scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
-  scheduledTasksDelete: "scheduledTasks.delete",
-  scheduledTasksRunNow: "scheduledTasks.runNow",
-  scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
-  secretsAnswerRequest: "secrets.answerRequest",
-  agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
-  guestShareCreate: "guestShare.create",
-  scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
-  scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
+  scheduledTasksSubscribe: 'scheduledTasks.subscribe',
+  scheduledTasksUpsert: 'scheduledTasks.upsert',
+  scheduledTasksSetEnabled: 'scheduledTasks.setEnabled',
+  scheduledTasksDelete: 'scheduledTasks.delete',
+  scheduledTasksRunNow: 'scheduledTasks.runNow',
+  scheduledTasksRotateWebhookToken: 'scheduledTasks.rotateWebhookToken',
+  secretsAnswerRequest: 'secrets.answerRequest',
+  agentFeedbackAnswerRequest: 'agentFeedback.answerRequest',
+  guestShareCreate: 'guestShare.create',
+  scheduledTasksListWebhookDeliveries: 'scheduledTasks.listWebhookDeliveries',
+  scheduledTasksGetWebhookDelivery: 'scheduledTasks.getWebhookDelivery',
 
-  cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
-  cloudInstallRelayClient: "cloud.installRelayClient",
+  cloudGetRelayClientStatus: 'cloud.getRelayClientStatus',
+  cloudInstallRelayClient: 'cloud.installRelayClient',
 
-  pullRequestsList: "pullRequests.list",
-  pullRequestsListStats: "pullRequests.listStats",
-  pullRequestsFilterOptions: "pullRequests.filterOptions",
-  pullRequestsSummary: "pullRequests.summary",
-  pullRequestsRouting: "pullRequests.routing",
-  pullRequestsRoutingIdentity: "pullRequests.routingIdentity",
-  pullRequestsStack: "pullRequests.stack",
-  pullRequestsLinkedThreads: "pullRequests.linkedThreads",
-  pullRequestsDetail: "pullRequests.detail",
-  pullRequestsPreview: "pullRequests.preview",
-  pullRequestsChecks: "pullRequests.checks",
-  pullRequestsActivity: "pullRequests.activity",
-  pullRequestsReviewGuide: "pullRequests.reviewGuide",
-  pullRequestsGenerateReviewGuide: "pullRequests.generateReviewGuide",
-  pullRequestsThreadComments: "pullRequests.threadComments",
-  pullRequestsDiffFileContents: "pullRequests.diffFileContents",
-  pullRequestsFilesViewed: "pullRequests.filesViewed",
-  pullRequestsChangeBreakdown: "pullRequests.changeBreakdown",
-  pullRequestsSetFilesViewed: "pullRequests.setFilesViewed",
-  pullRequestsRunAction: "pullRequests.runAction",
-  pullRequestsUpdate: "pullRequests.update",
-  pullRequestsComment: "pullRequests.comment",
-  pullRequestsUpdateComment: "pullRequests.updateComment",
-  pullRequestsSubmitReview: "pullRequests.submitReview",
-  pullRequestsReplyToThread: "pullRequests.replyToThread",
-  pullRequestsSetThreadResolution: "pullRequests.setThreadResolution",
-  pullRequestsSetReaction: "pullRequests.setReaction",
-  pullRequestsInvalidate: "pullRequests.invalidate",
-  pullRequestsReportState: "pullRequests.reportState",
-  pullRequestsSubscribeRefreshes: "pullRequests.subscribeRefreshes",
-  pullRequestsSubscribeLinkedThreadRefreshes: "pullRequests.subscribeLinkedThreadRefreshes",
-  pullRequestsReviewerCandidates: "pullRequests.reviewerCandidates",
-  pullRequestsRequestReviewers: "pullRequests.requestReviewers",
-  pullRequestsLabelCandidates: "pullRequests.labelCandidates",
-  pullRequestsSetLabels: "pullRequests.setLabels",
+  pullRequestsList: 'pullRequests.list',
+  pullRequestsListStats: 'pullRequests.listStats',
+  pullRequestsFilterOptions: 'pullRequests.filterOptions',
+  pullRequestsSummary: 'pullRequests.summary',
+  pullRequestsRouting: 'pullRequests.routing',
+  pullRequestsRoutingIdentity: 'pullRequests.routingIdentity',
+  pullRequestsStack: 'pullRequests.stack',
+  pullRequestsLinkedThreads: 'pullRequests.linkedThreads',
+  pullRequestsDetail: 'pullRequests.detail',
+  pullRequestsPreview: 'pullRequests.preview',
+  pullRequestsChecks: 'pullRequests.checks',
+  pullRequestsActivity: 'pullRequests.activity',
+  pullRequestsReviewGuide: 'pullRequests.reviewGuide',
+  pullRequestsGenerateReviewGuide: 'pullRequests.generateReviewGuide',
+  pullRequestsThreadComments: 'pullRequests.threadComments',
+  pullRequestsDiffFileContents: 'pullRequests.diffFileContents',
+  pullRequestsFilesViewed: 'pullRequests.filesViewed',
+  pullRequestsChangeBreakdown: 'pullRequests.changeBreakdown',
+  pullRequestsSetFilesViewed: 'pullRequests.setFilesViewed',
+  pullRequestsRunAction: 'pullRequests.runAction',
+  pullRequestsUpdate: 'pullRequests.update',
+  pullRequestsComment: 'pullRequests.comment',
+  pullRequestsUpdateComment: 'pullRequests.updateComment',
+  pullRequestsSubmitReview: 'pullRequests.submitReview',
+  pullRequestsReplyToThread: 'pullRequests.replyToThread',
+  pullRequestsSetThreadResolution: 'pullRequests.setThreadResolution',
+  pullRequestsSetReaction: 'pullRequests.setReaction',
+  pullRequestsInvalidate: 'pullRequests.invalidate',
+  pullRequestsReportState: 'pullRequests.reportState',
+  pullRequestsSubscribeRefreshes: 'pullRequests.subscribeRefreshes',
+  pullRequestsSubscribeLinkedThreadRefreshes: 'pullRequests.subscribeLinkedThreadRefreshes',
+  pullRequestsReviewerCandidates: 'pullRequests.reviewerCandidates',
+  pullRequestsRequestReviewers: 'pullRequests.requestReviewers',
+  pullRequestsLabelCandidates: 'pullRequests.labelCandidates',
+  pullRequestsSetLabels: 'pullRequests.setLabels',
 
   // Issue tracking methods
-  issuesList: "issues.list",
-  issuesDetail: "issues.detail",
-  issuesComments: "issues.comments",
-  issuesTemplates: "issues.templates",
-  issuesCandidates: "issues.candidates",
-  issuesCreate: "issues.create",
-  issuesComment: "issues.comment",
-  issuesUpdate: "issues.update",
-  issuesSetState: "issues.setState",
-  issuesReact: "issues.react",
-  issuesLinkedThreads: "issues.linkedThreads",
-  issueTrackersList: "issueTrackers.list",
-  issueTrackersConnect: "issueTrackers.connect",
-  issueTrackersBindProject: "issueTrackers.bindProject",
+  issuesList: 'issues.list',
+  issuesDetail: 'issues.detail',
+  issuesComments: 'issues.comments',
+  issuesTemplates: 'issues.templates',
+  issuesCandidates: 'issues.candidates',
+  issuesCreate: 'issues.create',
+  issuesComment: 'issues.comment',
+  issuesUpdate: 'issues.update',
+  issuesSetState: 'issues.setState',
+  issuesReact: 'issues.react',
+  issuesLinkedThreads: 'issues.linkedThreads',
+  issueTrackersList: 'issueTrackers.list',
+  issueTrackersConnect: 'issueTrackers.connect',
+  issueTrackersBindProject: 'issueTrackers.bindProject',
 
-  sourceControlLookupRepository: "sourceControl.lookupRepository",
-  sourceControlCloneRepository: "sourceControl.cloneRepository",
-  sourceControlPublishRepository: "sourceControl.publishRepository",
-  sourceControlSignInStart: "sourceControl.signInStart",
-  sourceControlSignInWait: "sourceControl.signInWait",
-  sourceControlSignInCancel: "sourceControl.signInCancel",
-  sourceControlAppAccess: "sourceControl.appAccess",
-  sourceControlStarred: "sourceControl.starred",
-  sourceControlStar: "sourceControl.star",
-  projectCloneStart: "projectClone.start",
-  projectCloneCancel: "projectClone.cancel",
-  projectCloneRetry: "projectClone.retry",
-  subscribeProjectClones: "subscribeProjectClones",
+  sourceControlLookupRepository: 'sourceControl.lookupRepository',
+  sourceControlCloneRepository: 'sourceControl.cloneRepository',
+  sourceControlPublishRepository: 'sourceControl.publishRepository',
+  sourceControlSignInStart: 'sourceControl.signInStart',
+  sourceControlSignInWait: 'sourceControl.signInWait',
+  sourceControlSignInCancel: 'sourceControl.signInCancel',
+  sourceControlAppAccess: 'sourceControl.appAccess',
+  sourceControlStarred: 'sourceControl.starred',
+  sourceControlStar: 'sourceControl.star',
+  projectCloneStart: 'projectClone.start',
+  projectCloneCancel: 'projectClone.cancel',
+  projectCloneRetry: 'projectClone.retry',
+  subscribeProjectClones: 'subscribeProjectClones',
 
-  subscribeVcsStatus: "subscribeVcsStatus",
-  subscribeVcsBranch: "subscribeVcsBranch",
-  vcsRefreshBranch: "vcs.refreshBranch",
-  subscribeWorktreeSetup: "subscribeWorktreeSetup",
-  worktreeSetupCancel: "worktreeSetup.cancel",
-  subscribeTerminalMetadata: "subscribeTerminalMetadata",
-  subscribePreviewEvents: "subscribePreviewEvents",
-  subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
-  subscribeDeviceState: "subscribeDeviceState",
-  subscribeServerConfig: "subscribeServerConfig",
-  subscribeServerLifecycle: "subscribeServerLifecycle",
-  subscribeAuthAccess: "subscribeAuthAccess",
-  subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  subscribeVcsStatus: 'subscribeVcsStatus',
+  subscribeVcsBranch: 'subscribeVcsBranch',
+  vcsRefreshBranch: 'vcs.refreshBranch',
+  subscribeWorktreeSetup: 'subscribeWorktreeSetup',
+  worktreeSetupCancel: 'worktreeSetup.cancel',
+  subscribeTerminalMetadata: 'subscribeTerminalMetadata',
+  subscribePreviewEvents: 'subscribePreviewEvents',
+  subscribeDiscoveredLocalServers: 'subscribeDiscoveredLocalServers',
+  subscribeDeviceState: 'subscribeDeviceState',
+  subscribeServerConfig: 'subscribeServerConfig',
+  subscribeServerLifecycle: 'subscribeServerLifecycle',
+  subscribeAuthAccess: 'subscribeAuthAccess',
+  subscribeResourceTelemetry: 'subscribeResourceTelemetry',
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {

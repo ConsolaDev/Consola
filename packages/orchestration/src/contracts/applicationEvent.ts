@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   ApprovalRequestId,
   ClientSurface,
@@ -16,7 +16,7 @@ import {
   StoredProjectIcon,
   ThreadEnvMode,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const OrchestrationClientOrigin = Schema.Struct({
   surface: Schema.optional(ClientSurface),
@@ -79,7 +79,7 @@ export type ApplicationProjectDeletedPayload = typeof ApplicationProjectDeletedP
 const ApplicationProjectEventBaseFields = {
   sequence: NonNegativeInt,
   eventId: EventId,
-  aggregateKind: Schema.Literal("project"),
+  aggregateKind: Schema.Literal('project'),
   aggregateId: ProjectId,
   occurredAt: IsoDateTime,
   commandId: Schema.NullOr(CommandId),
@@ -90,21 +90,21 @@ const ApplicationProjectEventBaseFields = {
 
 export const ApplicationProjectCreatedEvent = Schema.Struct({
   ...ApplicationProjectEventBaseFields,
-  type: Schema.Literal("project.created"),
+  type: Schema.Literal('project.created'),
   payload: ApplicationProjectCreatedPayload,
 });
 export type ApplicationProjectCreatedEvent = typeof ApplicationProjectCreatedEvent.Type;
 
 export const ApplicationProjectMetaUpdatedEvent = Schema.Struct({
   ...ApplicationProjectEventBaseFields,
-  type: Schema.Literal("project.meta-updated"),
+  type: Schema.Literal('project.meta-updated'),
   payload: ApplicationProjectMetaUpdatedPayload,
 });
 export type ApplicationProjectMetaUpdatedEvent = typeof ApplicationProjectMetaUpdatedEvent.Type;
 
 export const ApplicationProjectDeletedEvent = Schema.Struct({
   ...ApplicationProjectEventBaseFields,
-  type: Schema.Literal("project.deleted"),
+  type: Schema.Literal('project.deleted'),
   payload: ApplicationProjectDeletedPayload,
 });
 export type ApplicationProjectDeletedEvent = typeof ApplicationProjectDeletedEvent.Type;

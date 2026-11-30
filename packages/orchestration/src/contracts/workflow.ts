@@ -1,17 +1,17 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
-import { IssueRef } from "./issue.ts";
-import { PullRequestRef } from "./pullRequest.ts";
+import { IssueRef } from './issue.ts';
+import { PullRequestRef } from './pullRequest.ts';
 
 export const WorkflowRunStatus = Schema.Literals([
-  "running",
-  "waiting",
-  "paused",
-  "completed",
-  "stopped",
+  'running',
+  'waiting',
+  'paused',
+  'completed',
+  'stopped',
   /** Ended by the workflow as not its to do. Lists leave these out unless asked. */
-  "skipped",
-  "cancelled",
+  'skipped',
+  'cancelled',
 ]);
 export type WorkflowRunStatus = typeof WorkflowRunStatus.Type;
 
@@ -61,8 +61,8 @@ export type WorkflowRun = typeof WorkflowRun.Type;
 export const WorkflowStep = Schema.Struct({
   name: Schema.String,
   // A sleep's `detail` is when it wakes, as an ISO time. A `queue` step waits for a place in a pool.
-  kind: Schema.Literals(["step", "wait", "agent", "ask", "sleep", "queue"]),
-  status: Schema.Literals(["running", "completed", "failed"]),
+  kind: Schema.Literals(['step', 'wait', 'agent', 'ask', 'sleep', 'queue']),
+  status: Schema.Literals(['running', 'completed', 'failed']),
   attempts: Schema.Number,
   detail: Schema.NullOr(Schema.String),
   /** The thread an agent step ran in. */
@@ -190,7 +190,7 @@ export type WorkflowCounts = typeof WorkflowCounts.Type;
 export type WorkflowRunsSnapshot = typeof WorkflowRunsSnapshot.Type;
 
 /** What changed in the runs list since the last frame a watcher was sent. */
-export const WorkflowRunsChange = Schema.TaggedStruct("changed", {
+export const WorkflowRunsChange = Schema.TaggedStruct('changed', {
   /** Runs new to the list or different from what was last sent. */
   runs: Schema.Array(WorkflowRun),
   /** Runs that left the list. */
@@ -213,7 +213,7 @@ export function applyWorkflowRunsUpdate(
   snapshot: WorkflowRunsSnapshot | undefined,
   update: WorkflowRunsUpdate,
 ): WorkflowRunsSnapshot {
-  if (!("_tag" in update)) return update;
+  if (!('_tag' in update)) return update;
   const base = snapshot ?? { workflows: [], runs: [], questions: [] };
   // Stable sorts, so entries of the same moment keep the order they were sent in.
   const runs = merged(base.runs, update.runs, update.removed, (run) => run.runId).sort(
@@ -289,7 +289,7 @@ export const WorkflowRunReference = Schema.Struct({
   state: Schema.NullOr(Schema.String),
   /** The steps that touched it, in the order they first did. */
   steps: Schema.Array(Schema.String),
-  origin: Schema.Literals(["trigger", "step"]),
+  origin: Schema.Literals(['trigger', 'step']),
 });
 export type WorkflowRunReference = typeof WorkflowRunReference.Type;
 
@@ -298,10 +298,10 @@ export type WorkflowRunReference = typeof WorkflowRunReference.Type;
  * `{ threadId }` or `{ url }`.
  */
 export const WorkflowReferenceKind = {
-  issue: "issue",
-  pullRequest: "pullRequest",
-  thread: "thread",
-  url: "url",
+  issue: 'issue',
+  pullRequest: 'pullRequest',
+  thread: 'thread',
+  url: 'url',
 } as const;
 export const WorkflowIssueAddress = IssueRef;
 export const WorkflowPullRequestAddress = PullRequestRef;
@@ -330,6 +330,6 @@ export const WorkflowRunCancelInput = Schema.Struct({
 });
 
 export class WorkflowRequestError extends Schema.TaggedError<WorkflowRequestError>()(
-  "WorkflowRequestError",
+  'WorkflowRequestError',
   { message: Schema.String },
 ) {}

@@ -1,31 +1,31 @@
-import { type ScopedThreadRef } from "../contracts/index.ts";
-import { EnvironmentId, ThreadId } from "@consola/conversation";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import type { Nodes } from "mdast";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { type ScopedThreadRef } from '../contracts/index.ts';
+import { EnvironmentId, ThreadId } from '@consola/conversation';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import type { Nodes } from 'mdast';
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { DEFAULT_HOSTED_APP_URL } from './connectAuth.ts';
 
-export const THREAD_LINK_PROTOCOL = "t3-thread";
+export const THREAD_LINK_PROTOCOL = 't3-thread';
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
 const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
-const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
+const HOSTED_SEGMENT = '[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*';
+const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
 // Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
 const LABEL = String.raw`(?:\\[^\n]|[^\\[\]\n])*`;
 const LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*`;
-const QUOTE_PREFIX = new RegExp(String.raw`^([ \t]*${LIST_MARKERS})(>(?:[ \t]*>)+)`, "gm");
+const QUOTE_PREFIX = new RegExp(String.raw`^([ \t]*${LIST_MARKERS})(>(?:[ \t]*>)+)`, 'gm');
 // Move inter-marker spacing before the quote so fence depth matches and offsets stay intact. A label
 // may span \r or U+2028, which multiline `^` follows, so labels and output are read from the original.
 const threadLinkSource = (markdown: string) =>
   markdown.replace(QUOTE_PREFIX, (_source, indent: string, quote: string) => {
-    const markers = quote.replace(/[ \t]/g, "");
-    return indent + " ".repeat(quote.length - markers.length) + markers;
+    const markers = quote.replace(/[ \t]/g, '');
+    return indent + ' '.repeat(quote.length - markers.length) + markers;
   });
 // CommonMark fences start on their own line (optional blockquotes, indentation, or list markers)
 // and close on a line with at least as many of the same marker; backtick info strings hold no `.
@@ -33,9 +33,9 @@ const threadLinkSource = (markdown: string) =>
 // Space after the markers is matched only after a `>`: two adjacent `[ \t]*` backtrack quadratically.
 const AFTER_QUOTE = String.raw`(?:(?<=>)[ \t]*)?`;
 const OPENER_LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?![ \t]))*`;
-const fencedCode = (char: "`" | "~", name: string) => {
+const fencedCode = (char: '`' | '~', name: string) => {
   const bq = `${name}Bq`;
-  const info = char === "`" ? "[^`\\r\\n]*" : "[^\\r\\n]*";
+  const info = char === '`' ? '[^`\\r\\n]*' : '[^\\r\\n]*';
   const closer = String.raw`[ \t]*\k<${bq}>${AFTER_QUOTE}\k<${name}>${char}*(?!${char})[ \t]*\r?$`;
   return String.raw`^[ \t]*${OPENER_LIST_MARKERS}(?<${bq}>(?:>(?:[ \t]*>)*)?)(?:(?<=>)[ \t]{0,4}(?![ \t])${OPENER_LIST_MARKERS})?(?<${name}>${char}{3,}(?!${char}))${info}(?=\r?$)(?:(?:\r\n?|\n)(?!${closer})[ \t]*\k<${bq}>[^\r\n]*)*(?:(?:\r\n?|\n)${closer})?`;
 };
@@ -56,17 +56,17 @@ const LINK_PATTERNS = [
   String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>`,
   // After a URL character the hosted link is part of a longer URL, such as a redirect target.
   String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK})(?!\.*[\w%/?#-])`,
-].join("|");
-const THREAD_LINK = new RegExp(`${ESCAPED_CHARACTER}|${LINK_PATTERNS}`, "gm");
+].join('|');
+const THREAD_LINK = new RegExp(`${ESCAPED_CHARACTER}|${LINK_PATTERNS}`, 'gm');
 const THREAD_LINK_OUTSIDE_CODE = new RegExp(
   [
     ESCAPED_CHARACTER,
-    fencedCode("`", "bt"),
-    fencedCode("~", "tl"),
+    fencedCode('`', 'bt'),
+    fencedCode('~', 'tl'),
     String.raw`(?<spanTicks>\`+)`,
     LINK_PATTERNS,
-  ].join("|"),
-  "gm",
+  ].join('|'),
+  'gm',
 );
 
 function codeSpanLines(markdown: string) {
@@ -75,7 +75,7 @@ function codeSpanLines(markdown: string) {
   let paragraphDepth: number | undefined;
   let start = 0;
   for (const rawLine of markdown.split(/(?<=\n)|(?<=\r)(?!\n)/u)) {
-    const line = rawLine.replace(/[\r\n]+$/u, "");
+    const line = rawLine.replace(/[\r\n]+$/u, '');
     let offset = 0;
     let depth = 0;
     let hasList = false;
@@ -84,7 +84,7 @@ function codeSpanLines(markdown: string) {
       LINE_PREFIX.lastIndex = offset;
       const prefix = LINE_PREFIX.exec(line);
       if (prefix === null) break;
-      const indent = prefix[1]!.replace(/\t/g, "    ").length;
+      const indent = prefix[1]!.replace(/\t/g, '    ').length;
       if (
         listOffset === 0 &&
         paragraphDepth === undefined &&
@@ -97,19 +97,19 @@ function codeSpanLines(markdown: string) {
       const continuedIndent = indent >= containerIndent ? containerIndent : 0;
       if (prefix[2] === undefined || indent - continuedIndent > 3) break;
       offset = LINE_PREFIX.lastIndex;
-      if (prefix[2] === ">") {
+      if (prefix[2] === '>') {
         depth++;
         listOffset = 0;
-        if (line[offset] === " " || line[offset] === "\t") offset++;
+        if (line[offset] === ' ' || line[offset] === '\t') offset++;
       } else {
-        listOffset += indent + prefix[2]!.replace(/\t/g, "    ").length;
+        listOffset += indent + prefix[2]!.replace(/\t/g, '    ').length;
         listIndents[depth] = listOffset;
         hasList = true;
       }
     }
     const content = line.slice(offset);
     const text = content.trimStart();
-    const indent = content.slice(0, content.length - text.length).replace(/\t/g, "    ").length;
+    const indent = content.slice(0, content.length - text.length).replace(/\t/g, '    ').length;
     const containerIndent = hasList ? 0 : (listIndents[depth] ?? 0);
     const lazy = indent < containerIndent || depth < (paragraphDepth ?? 0);
     // Rules and setext underlines end a paragraph unless indented as code; a lazy line is never an underline.
@@ -138,9 +138,9 @@ function findCodeSpanEnd(
 ): number {
   const openDepth = lines[lineIndex]!.depth;
   for (let i = openIndex + tickCount; i < markdown.length; i++) {
-    if (markdown[i] === "`") {
+    if (markdown[i] === '`') {
       let runEnd = i + 1;
-      while (markdown[runEnd] === "`") runEnd++;
+      while (markdown[runEnd] === '`') runEnd++;
       if (runEnd - i === tickCount) return runEnd;
       i = runEnd - 1;
     } else if (i + 1 === lines[lineIndex + 1]?.start) {
@@ -204,7 +204,7 @@ export function parseThreadLinkHref(href: string): ThreadLink | null {
   }
   if (!href.startsWith(V2_PREFIX)) return null;
   const path = href.slice(V2_PREFIX.length);
-  const slash = path.indexOf("/");
+  const slash = path.indexOf('/');
   if (slash < 0) return null;
   const environmentId = Option.getOrNull(decodeEnvironmentId(path.slice(0, slash)));
   const threadId = Option.getOrNull(decodeThreadId(path.slice(slash + 1)));
@@ -260,15 +260,15 @@ function threadLinkHref({ environmentId, threadId }: ThreadLink): string {
     return V1_PREFIX + (UNSAFE_HREF.test(threadId) ? encodeURIComponent(threadId) : threadId);
   }
   // A v2 link splits at its first slash, so an environment id holding one cannot be written there.
-  return environmentId.includes("/") || UNSAFE_HREF.test(environmentId + threadId)
+  return environmentId.includes('/') || UNSAFE_HREF.test(environmentId + threadId)
     ? hostedThreadLink({ environmentId, threadId })
     : `${V2_PREFIX}${environmentId}/${threadId}`;
 }
 
 const linkLabel = (label: string | undefined) =>
   label
-    ?.replace(/[[\]\\\r\n]/g, " ")
-    .replace(/\s+/g, " ")
+    ?.replace(/[[\]\\\r\n]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
 /** Without a label, an autolink: clients show the thread's current title. */
@@ -319,7 +319,7 @@ function parsedSkippedRanges(markdown: string) {
   // Parse only when an indented line could be code, when a list could end an unclosed fence,
   // or when a footnote or link reference definition may appear.
   if (
-    !markdown.includes("]:") &&
+    !markdown.includes(']:') &&
     !INDENTED_CODE_LINE.test(markdown) &&
     !(LIST_ITEM_LINE.test(markdown) && FENCE_LIKE_LINE.test(markdown))
   ) {
@@ -330,11 +330,11 @@ function parsedSkippedRanges(markdown: string) {
   const pending: Nodes[] = [markdownParser.parse(markdown)];
   while (pending.length > 0) {
     const node = pending.pop()!;
-    if (node.type === "code" || node.type === "inlineCode" || node.type === "definition") {
+    if (node.type === 'code' || node.type === 'inlineCode' || node.type === 'definition') {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
       if (start !== undefined && end !== undefined) ranges.push({ start, end });
-    } else if ("children" in node) {
+    } else if ('children' in node) {
       for (let index = node.children.length - 1; index >= 0; index--) {
         pending.push(node.children[index]!);
       }
@@ -347,10 +347,10 @@ function readDestination(markdown: string, match: RegExpExecArray) {
   const start = match.index + match[0].length - match.groups!.customHref!.length;
   for (let i = start, depth = 0; i < markdown.length; i++) {
     const ch = markdown[i]!;
-    if (ch === "\\" && /[!-/:-@[-`{-~]/.test(markdown[i + 1] ?? "")) i++;
-    else if (ch === "(") depth++;
-    else if (ch === ")" && depth-- === 0)
-      return { href: markdown.slice(start, i).replace(/\\([!-/:-@[-`{-~])/g, "$1"), end: i + 1 };
+    if (ch === '\\' && /[!-/:-@[-`{-~]/.test(markdown[i + 1] ?? '')) i++;
+    else if (ch === '(') depth++;
+    else if (ch === ')' && depth-- === 0)
+      return { href: markdown.slice(start, i).replace(/\\([!-/:-@[-`{-~])/g, '$1'), end: i + 1 };
     else if (/[\s\p{Cc}]/u.test(ch)) {
       const skip = depth === 0 ? /^[ \t]+(?:"[^"\n]*"|'[^'\n]*')\)/.exec(markdown.slice(i)) : null;
       return { href: undefined, end: skip ? i + skip[0].length : match.index + 1 };
@@ -366,13 +366,13 @@ export function replaceThreadLinks(
 ): string {
   if (!hasThreadLinks(markdown)) return markdown;
   // A leading BOM is not content: Markdown blocks such as fences start after it.
-  if (markdown.startsWith("\uFEFF"))
+  if (markdown.startsWith('\uFEFF'))
     return `\uFEFF${replaceThreadLinks(markdown.slice(1), replace)}`;
   // Hermes' matchAll yields matches without `groups`; exec keeps them.
   const skippedRanges = parsedSkippedRanges(markdown);
   const pattern = new RegExp(skippedRanges ? THREAD_LINK : THREAD_LINK_OUTSIDE_CODE);
   const source = skippedRanges ? markdown : threadLinkSource(markdown);
-  let result = "";
+  let result = '';
   let cursor = 0;
   let lines: ReturnType<typeof codeSpanLines> | undefined;
   let lineIndex = 0;

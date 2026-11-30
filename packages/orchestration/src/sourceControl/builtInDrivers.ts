@@ -1,7 +1,4 @@
-import type {
-  SourceControlDriver,
-  SourceControlDriverInstance,
-} from './core/driver.ts';
+import type { SourceControlDriver, SourceControlDriverInstance } from './core/driver.ts';
 import * as SourceControlRateLimit from './core/SourceControlRateLimit.ts';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

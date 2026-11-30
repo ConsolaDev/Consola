@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   GUEST_NAME_MAX_LENGTH,
@@ -7,7 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 /**
  * A guest share lets one unauthenticated browser watch a thread over T3 Connect and propose
@@ -25,7 +25,7 @@ export const GUEST_MESSAGE_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const GUEST_PENDING_ATTACHMENT_BYTES_LIMIT = 20 * 1024 * 1024;
 
 export const pendingGuestMessageCount = (share: ThreadGuestShare | null | undefined): number =>
-  share?.messages.filter((message) => message.status === "pending").length ?? 0;
+  share?.messages.filter((message) => message.status === 'pending').length ?? 0;
 
 export const GuestShareCreateInput = Schema.Struct({ threadId: ThreadId });
 export type GuestShareCreateInput = typeof GuestShareCreateInput.Type;
@@ -37,22 +37,22 @@ export const GuestShareCreateResult = Schema.Struct({
 export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 
 const GUEST_SHARE_CREATE_MESSAGES = {
-  disabled: "Guest links are off. Turn them on in Settings > Labs.",
-  connect_unavailable: "Guest links need a running T3 Connect tunnel.",
-  thread_unavailable: "This thread cannot be shared.",
-  read_failed: "Failed to read the shared thread.",
-  changed: "The guest link changed while it was being created.",
+  disabled: 'Guest links are off. Turn them on in Settings > Labs.',
+  connect_unavailable: 'Guest links need a running T3 Connect tunnel.',
+  thread_unavailable: 'This thread cannot be shared.',
+  read_failed: 'Failed to read the shared thread.',
+  changed: 'The guest link changed while it was being created.',
 } as const;
 
 export class GuestShareCreateError extends Schema.TaggedError<GuestShareCreateError>()(
-  "GuestShareCreateError",
+  'GuestShareCreateError',
   {
     reason: Schema.Literals([
-      "disabled",
-      "connect_unavailable",
-      "thread_unavailable",
-      "read_failed",
-      "changed",
+      'disabled',
+      'connect_unavailable',
+      'thread_unavailable',
+      'read_failed',
+      'changed',
     ]),
   },
 ) {
@@ -70,7 +70,7 @@ export const GuestRedeemRequest = Schema.Struct({
   name: TrimmedNonEmptyString.check(
     Schema.isMaxLength(GUEST_NAME_MAX_LENGTH),
     Schema.makeFilter((name) => !NAME_BREAKING_CHARACTER.test(name), {
-      description: "a single line of text",
+      description: 'a single line of text',
     }),
   ),
 });
@@ -88,9 +88,9 @@ export const GuestSubmitRequest = Schema.Struct({
 });
 export type GuestSubmitRequest = typeof GuestSubmitRequest.Type;
 
-export const GUEST_ROUTE_PREFIX = "/api/guest";
+export const GUEST_ROUTE_PREFIX = '/api/guest';
 /** The guest page and guest routes name the share they mean with this query parameter. */
-export const GUEST_SHARE_PARAM = "share";
+export const GUEST_SHARE_PARAM = 'share';
 
 /**
  * One session cookie per share, so a guest keeps every link they joined on a host, and a page

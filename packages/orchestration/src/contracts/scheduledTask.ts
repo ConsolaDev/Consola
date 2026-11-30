@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   CommandId,
   ForwardCompatibleArray,
@@ -14,31 +14,31 @@ import {
   SecretRef,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
-).annotate({ description: "Local time as HH:MM, such as 09:30." });
+).annotate({ description: 'Local time as HH:MM, such as 09:30.' });
 
 export const MIN_SCHEDULED_TASK_INTERVAL_MS = 60_000;
 
 const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
 
 const ScheduledTaskIntervalSchedule = Schema.Struct({
-  type: Schema.Literal("interval"),
+  type: Schema.Literal('interval'),
   everyMs: ScheduledTaskIntervalMs,
 });
 
 const ScheduledTaskFixedTimeSchedule = Schema.Struct({
-  type: Schema.Literal("fixed_time"),
+  type: Schema.Literal('fixed_time'),
   timeOfDay: TimeOfDay,
   weekdays: Schema.optional(
     Schema.Array(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })).annotate({
-        description: "Weekday. 0 is Sunday, 6 is Saturday.",
+        description: 'Weekday. 0 is Sunday, 6 is Saturday.',
       }),
     ).annotate({
-      description: "Default: every day.",
+      description: 'Default: every day.',
     }),
   ),
 });
@@ -46,8 +46,8 @@ const ScheduledTaskFixedTimeSchedule = Schema.Struct({
 const ISO_WITH_OFFSET =
   /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-const YEAR_0000 = Date.parse("0000-01-01T00:00:00Z");
-const YEAR_10000 = Date.parse("+010000-01-01T00:00:00Z");
+const YEAR_0000 = Date.parse('0000-01-01T00:00:00Z');
+const YEAR_10000 = Date.parse('+010000-01-01T00:00:00Z');
 
 /** Date.parse rolls impossible days like Feb 30 into the next month, so check the day too. */
 function isIsoWithOffset(value: string): boolean {
@@ -63,19 +63,19 @@ function isIsoWithOffset(value: string): boolean {
 
 // Checked by filter, not pattern, to keep the MCP tool schema small.
 const ScheduledTaskOnceSchedule = Schema.Struct({
-  type: Schema.Literal("once"),
+  type: Schema.Literal('once'),
   runAt: TrimmedNonEmptyString.check(
     Schema.makeFilter(
-      (value) => isIsoWithOffset(value) || "Expected an ISO date and time with an offset.",
+      (value) => isIsoWithOffset(value) || 'Expected an ISO date and time with an offset.',
     ),
   ),
 });
 
 const ScheduledTaskWebhookSignatureFields = {
   header: TrimmedNonEmptyString.annotate({
-    description: "Header with the signature, such as x-hub-signature-256.",
+    description: 'Header with the signature, such as x-hub-signature-256.',
   }),
-  encoding: Schema.Literals(["hex", "base64"]),
+  encoding: Schema.Literals(['hex', 'base64']),
   prefix: Schema.String.annotate({
     description: "Text before the digest, such as 'sha256='. Empty for none.",
   }),
@@ -83,7 +83,7 @@ const ScheduledTaskWebhookSignatureFields = {
 
 export const ScheduledTaskWebhookSignature = Schema.Struct(
   ScheduledTaskWebhookSignatureFields,
-).annotate({ description: "HMAC-SHA256 check on the raw body." });
+).annotate({ description: 'HMAC-SHA256 check on the raw body.' });
 export type ScheduledTaskWebhookSignature = typeof ScheduledTaskWebhookSignature.Type;
 
 /** Matches how long the relay holds a request for an offline environment. */
@@ -92,14 +92,14 @@ export const MAX_WEBHOOK_DELIVERY_AGE_MINUTES = 24 * 60;
 const WebhookMaxDeliveryAgeMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: MAX_WEBHOOK_DELIVERY_AGE_MINUTES }),
 ).annotate({
-  description: "Skip requests held offline over this many minutes. Omit to run all.",
+  description: 'Skip requests held offline over this many minutes. Omit to run all.',
 });
 
 export function isWebhookDedupeTemplate(template: string): boolean {
   const placeholders = /\{\{\s*(?:(?:body|headers|query)(?:\.[^{}.\s]+)*|request)\s*\}\}/g;
   const matches = [...template.matchAll(placeholders)];
-  const remainder = template.replace(placeholders, "");
-  return matches.length > 0 && !remainder.includes("{{") && !remainder.includes("}}");
+  const remainder = template.replace(placeholders, '');
+  return matches.length > 0 && !remainder.includes('{{') && !remainder.includes('}}');
 }
 
 const WebhookDedupeTemplate = Schema.String.check(Schema.makeFilter(isWebhookDedupeTemplate));
@@ -111,7 +111,7 @@ const ScheduledTaskWebhookDedupe = Schema.Struct({
     Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })),
   ),
 }).annotate({
-  description: "Replay and coalesce key templates. Window in seconds, default 120.",
+  description: 'Replay and coalesce key templates. Window in seconds, default 120.',
 });
 
 export const MAX_WEBHOOK_FILTERS = 16;
@@ -126,66 +126,66 @@ const WebhookFilterPath = TrimmedNonEmptyString.check(
  */
 const WebhookFilterListValue = Schema.String.check(
   Schema.isPattern(/^[^,\s](?:[^,]*[^,\s])?$/),
-).annotate({ description: "Non-empty, without commas or surrounding whitespace." });
+).annotate({ description: 'Non-empty, without commas or surrounding whitespace.' });
 
 export const ScheduledTaskWebhookFilter = Schema.Union([
   Schema.Struct({
     path: WebhookFilterPath,
-    op: Schema.Literals(["equals", "notEquals", "startsWith"]),
+    op: Schema.Literals(['equals', 'notEquals', 'startsWith']),
     value: Schema.String,
   }),
   Schema.Struct({
     path: WebhookFilterPath,
-    op: Schema.Literal("in"),
+    op: Schema.Literal('in'),
     value: Schema.Array(WebhookFilterListValue).check(Schema.isMinLength(1)),
   }),
-  Schema.Struct({ path: WebhookFilterPath, op: Schema.Literal("exists") }),
+  Schema.Struct({ path: WebhookFilterPath, op: Schema.Literal('exists') }),
 ]).annotate({
   description:
     "Path: `headers.x-event` or `body.action`. String compare. Objects pass only 'exists'. A `[]` segment matches any array item. `notEquals` passes only if no item equals.",
 });
 export type ScheduledTaskWebhookFilter = typeof ScheduledTaskWebhookFilter.Type;
-export type ScheduledTaskWebhookFilterOp = ScheduledTaskWebhookFilter["op"];
+export type ScheduledTaskWebhookFilterOp = ScheduledTaskWebhookFilter['op'];
 
 const ScheduledTaskWebhookFilters = Schema.Array(ScheduledTaskWebhookFilter)
   .check(Schema.isMaxLength(MAX_WEBHOOK_FILTERS))
   .annotate({
-    description: "All must match. Max 16. Omitted: keep stored. [] clears.",
+    description: 'All must match. Max 16. Omitted: keep stored. [] clears.',
   });
 
 const ScheduledTaskWebhookSchedule = Schema.Struct({
-  type: Schema.Literal("webhook"),
+  type: Schema.Literal('webhook'),
   signature: Schema.NullOr(ScheduledTaskWebhookSignature),
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
   dedupe: Schema.optional(ScheduledTaskWebhookDedupe),
   filters: Schema.optional(ScheduledTaskWebhookFilters),
 }).annotate({
-  description: "Run on each webhook request.",
+  description: 'Run on each webhook request.',
 });
 
 const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
-  type: Schema.Literal("webhook"),
+  type: Schema.Literal('webhook'),
   signature: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
         ...ScheduledTaskWebhookSignatureFields,
         secret: Schema.optional(TrimmedNonEmptyString).annotate({
-          description: "Default: stored secret.",
+          description: 'Default: stored secret.',
         }),
         secretRef: Schema.optional(SecretRef).annotate({
-          description: "From `request_secret`. Instead of `secret`. Spent by this save.",
+          description: 'From `request_secret`. Instead of `secret`. Spent by this save.',
         }),
       }),
     ),
   ).annotate({
-    description: "Omit for URL token only.",
+    description: 'Omit for URL token only.',
   }),
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
   dedupe: Schema.optional(ScheduledTaskWebhookDedupe),
   filters: Schema.optional(ScheduledTaskWebhookFilters),
 }).annotate({
   description:
-    "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
+    'Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.',
 });
 
 /** Accept legacy sub-minute schedules so users can still manage them. */
@@ -199,11 +199,11 @@ export type ScheduledTaskSchedule = typeof ScheduledTaskSchedule.Type;
 
 export const ScheduledTaskUpsertSchedule = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("interval"),
+    type: Schema.Literal('interval'),
     everyMs: ScheduledTaskIntervalMs.check(
       Schema.isGreaterThanOrEqualTo(MIN_SCHEDULED_TASK_INTERVAL_MS),
     ).annotate({
-      description: "Min 60000.",
+      description: 'Min 60000.',
     }),
   }),
   ScheduledTaskFixedTimeSchedule,
@@ -212,7 +212,7 @@ export const ScheduledTaskUpsertSchedule = Schema.Union([
 ]);
 export type ScheduledTaskUpsertSchedule = typeof ScheduledTaskUpsertSchedule.Type;
 
-export const ScheduledTaskRunStatus = Schema.Literals(["never", "running", "succeeded", "failed"]);
+export const ScheduledTaskRunStatus = Schema.Literals(['never', 'running', 'succeeded', 'failed']);
 export type ScheduledTaskRunStatus = typeof ScheduledTaskRunStatus.Type;
 
 export const ScheduledTaskWebhookEndpoint = Schema.Struct({
@@ -226,14 +226,14 @@ export type ScheduledTaskWebhookEndpoint = typeof ScheduledTaskWebhookEndpoint.T
  * Where runs go. One-thread modes launch their thread on the first run and keep it; `fresh_session`
  * starts each later run in a new provider session there.
  */
-export const ScheduledTaskThreadMode = Schema.Literals(["new_thread", "continue", "fresh_session"]);
+export const ScheduledTaskThreadMode = Schema.Literals(['new_thread', 'continue', 'fresh_session']);
 export type ScheduledTaskThreadMode = typeof ScheduledTaskThreadMode.Type;
 
 /** Servers before thread modes omit it; their bound tasks continue the conversation. */
 export function scheduledTaskThreadMode(
-  task: Pick<ScheduledTask, "threadId" | "threadMode">,
+  task: Pick<ScheduledTask, 'threadId' | 'threadMode'>,
 ): ScheduledTaskThreadMode {
-  return task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
+  return task.threadMode ?? (task.threadId === null ? 'new_thread' : 'continue');
 }
 
 export const ScheduledTask = Schema.Struct({
@@ -278,7 +278,7 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   id: Schema.optional(ScheduledTaskId),
   requireExisting: Schema.optional(Schema.Boolean).annotate({
     description:
-      "Reject the save if the task no longer exists, for edits based on an earlier read.",
+      'Reject the save if the task no longer exists, for edits based on an earlier read.',
   }),
   commandId: Schema.optional(CommandId),
   title: TrimmedNonEmptyString,
@@ -323,20 +323,20 @@ export const ScheduledTaskRotateWebhookTokenInput = Schema.Struct({
 export type ScheduledTaskRotateWebhookTokenInput = typeof ScheduledTaskRotateWebhookTokenInput.Type;
 
 export const ScheduledTaskWebhookDeliveryId = TrimmedNonEmptyString.pipe(
-  Schema.brand("ScheduledTaskWebhookDeliveryId"),
+  Schema.brand('ScheduledTaskWebhookDeliveryId'),
 );
 export type ScheduledTaskWebhookDeliveryId = typeof ScheduledTaskWebhookDeliveryId.Type;
 
 export const ScheduledTaskWebhookDeliveryOutcome = Schema.Literals([
-  "accepted",
-  "dispatch_failed",
-  "duplicate",
-  "coalesced",
-  "rejected_signature",
-  "disabled",
-  "rate_limited",
-  "expired",
-  "filtered",
+  'accepted',
+  'dispatch_failed',
+  'duplicate',
+  'coalesced',
+  'rejected_signature',
+  'disabled',
+  'rate_limited',
+  'expired',
+  'filtered',
 ]);
 export type ScheduledTaskWebhookDeliveryOutcome = typeof ScheduledTaskWebhookDeliveryOutcome.Type;
 
@@ -413,7 +413,7 @@ export const ScheduledTaskRunNowResult = Schema.Struct({
 export type ScheduledTaskRunNowResult = typeof ScheduledTaskRunNowResult.Type;
 
 export class ScheduledTaskError extends Schema.TaggedError<ScheduledTaskError>()(
-  "ScheduledTaskError",
+  'ScheduledTaskError',
   {
     message: Schema.String,
     taskId: Schema.optional(ScheduledTaskId),

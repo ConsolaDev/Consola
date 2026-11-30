@@ -1,30 +1,30 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from 'vite-plus/test';
 
 import {
   insertRankedSearchResult,
   scoreQueryMatch,
   scoreSubsequenceMatch,
-} from "./searchRanking.ts";
+} from './searchRanking.ts';
 
-describe("scoreQueryMatch", () => {
-  it("treats boundary matches as stronger than generic contains matches", () => {
+describe('scoreQueryMatch', () => {
+  it('treats boundary matches as stronger than generic contains matches', () => {
     const boundaryScore = scoreQueryMatch({
-      value: "gh-fix-ci",
-      query: "fix",
+      value: 'gh-fix-ci',
+      query: 'fix',
       exactBase: 0,
       prefixBase: 10,
       boundaryBase: 20,
       includesBase: 30,
-      boundaryMarkers: ["-"],
+      boundaryMarkers: ['-'],
     });
     const containsScore = scoreQueryMatch({
-      value: "highfixci",
-      query: "fix",
+      value: 'highfixci',
+      query: 'fix',
       exactBase: 0,
       prefixBase: 10,
       boundaryBase: 20,
       includesBase: 30,
-      boundaryMarkers: ["-"],
+      boundaryMarkers: ['-'],
     });
 
     expect(boundaryScore).not.toBeNull();
@@ -33,34 +33,34 @@ describe("scoreQueryMatch", () => {
   });
 });
 
-describe("scoreSubsequenceMatch", () => {
-  it("scores tighter subsequences ahead of looser ones", () => {
-    const compact = scoreSubsequenceMatch("ghfixci", "gfc");
-    const spread = scoreSubsequenceMatch("github-fix-ci", "gfc");
+describe('scoreSubsequenceMatch', () => {
+  it('scores tighter subsequences ahead of looser ones', () => {
+    const compact = scoreSubsequenceMatch('ghfixci', 'gfc');
+    const spread = scoreSubsequenceMatch('github-fix-ci', 'gfc');
 
     expect(compact).not.toBeNull();
     expect(spread).not.toBeNull();
     expect(compact!).toBeLessThan(spread!);
   });
 
-  it("matches full Unicode code points instead of combining unrelated surrogate halves", () => {
-    expect(scoreSubsequenceMatch("😀🤨.md", "🔨")).toBeNull();
-    expect(scoreSubsequenceMatch("😀🔨.md", "🔨")).toBe(9);
-    expect(scoreSubsequenceMatch("😀🔨", "😀🔨")).toBe(0);
-    expect(scoreSubsequenceMatch("🔨.md", "🔨")).toBe(3);
+  it('matches full Unicode code points instead of combining unrelated surrogate halves', () => {
+    expect(scoreSubsequenceMatch('😀🤨.md', '🔨')).toBeNull();
+    expect(scoreSubsequenceMatch('😀🔨.md', '🔨')).toBe(9);
+    expect(scoreSubsequenceMatch('😀🔨', '😀🔨')).toBe(0);
+    expect(scoreSubsequenceMatch('🔨.md', '🔨')).toBe(3);
   });
 });
 
-describe("insertRankedSearchResult", () => {
-  it("keeps the best-ranked candidates within the limit", () => {
+describe('insertRankedSearchResult', () => {
+  it('keeps the best-ranked candidates within the limit', () => {
     const ranked = [
-      { item: "b", score: 20, tieBreaker: "b" },
-      { item: "d", score: 40, tieBreaker: "d" },
+      { item: 'b', score: 20, tieBreaker: 'b' },
+      { item: 'd', score: 40, tieBreaker: 'd' },
     ];
 
-    insertRankedSearchResult(ranked, { item: "a", score: 10, tieBreaker: "a" }, 2);
-    insertRankedSearchResult(ranked, { item: "c", score: 30, tieBreaker: "c" }, 2);
+    insertRankedSearchResult(ranked, { item: 'a', score: 10, tieBreaker: 'a' }, 2);
+    insertRankedSearchResult(ranked, { item: 'c', score: 30, tieBreaker: 'c' }, 2);
 
-    expect(ranked.map((entry) => entry.item)).toEqual(["a", "b"]);
+    expect(ranked.map((entry) => entry.item)).toEqual(['a', 'b']);
   });
 });

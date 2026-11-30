@@ -4,20 +4,20 @@ import type {
   VcsStatusRemoteResult,
   VcsStatusResult,
   VcsStatusStreamEvent,
-} from "../contracts/index.ts";
-import * as Arr from "effect/Array";
-import * as Result from "effect/Result";
-import { sanitizeFeatureBranchName } from "@consola/harness-core/shared/git";
+} from '../contracts/index.ts';
+import * as Arr from 'effect/Array';
+import * as Result from 'effect/Result';
+import { sanitizeFeatureBranchName } from '@consola/harness-core/shared/git';
 
-export const WORKTREE_BRANCH_PREFIX = "t3";
-const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
+export const WORKTREE_BRANCH_PREFIX = 't3';
+const TEMP_WORKTREE_HEX_TOKEN = '[0-9a-f]{8}';
 const TEMP_WORKTREE_UUID_V4_TOKEN =
-  "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+  '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const TEMP_WORKTREE_BRANCH_PATTERN = new RegExp(
   `^(?:${WORKTREE_BRANCH_PREFIX}[-/]${TEMP_WORKTREE_HEX_TOKEN}|t3code(?:[-/]${TEMP_WORKTREE_HEX_TOKEN}|\\/${TEMP_WORKTREE_UUID_V4_TOKEN}))$`,
 );
 
-const AUTO_FEATURE_BRANCH_FALLBACK = "feature/update";
+const AUTO_FEATURE_BRANCH_FALLBACK = 'feature/update';
 
 export function resolveAutoFeatureBranchName(
   existingBranchNames: readonly string[],
@@ -29,8 +29,8 @@ export function resolveAutoFeatureBranchName(
   );
   const existingNames = existingBranchNames.map((refName) => refName.toLowerCase());
   const existingRefs = new Set(existingNames);
-  const parts = resolvedBase.split("/");
-  let resolved = "";
+  const parts = resolvedBase.split('/');
+  let resolved = '';
 
   for (const [index, part] of parts.entries()) {
     const base = resolved ? `${resolved}/${part}` : part;
@@ -58,7 +58,7 @@ export function deriveLocalBranchNameFromRemoteRef(
   if (remoteName && branchName.startsWith(`${remoteName}/`)) {
     return branchName.slice(remoteName.length + 1);
   }
-  const firstSeparatorIndex = branchName.indexOf("/");
+  const firstSeparatorIndex = branchName.indexOf('/');
   if (firstSeparatorIndex <= 0 || firstSeparatorIndex === branchName.length - 1) {
     return branchName;
   }
@@ -70,7 +70,7 @@ export function buildTemporaryWorktreeBranchName(
 ): string {
   const token = randomHex(4)
     .toLowerCase()
-    .replace(/[^0-9a-f]/g, "")
+    .replace(/[^0-9a-f]/g, '')
     .slice(0, 8);
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
@@ -87,7 +87,7 @@ export function isTemporaryWorktreeBranch(refName: string): boolean {
   return TEMP_WORKTREE_BRANCH_PATTERN.test(refName.trim().toLowerCase());
 }
 
-const stripGitSuffix = (path: string) => path.replace(/\.git$/i, "");
+const stripGitSuffix = (path: string) => path.replace(/\.git$/i, '');
 
 function canonicalPathSegment(segment: string): string {
   try {
@@ -103,11 +103,11 @@ function canonicalPathSegment(segment: string): string {
  * differently (`a%20(b)`, `a%20%28b%29`, `a (b)`), and keys built from them are compared as text.
  */
 export function canonicalRepositoryPath(path: string): string {
-  return path.split("/").map(canonicalPathSegment).join("/");
+  return path.split('/').map(canonicalPathSegment).join('/');
 }
 
 function lowerCaseRemote(value: string, dropSuffix = stripGitSuffix): string {
-  return dropSuffix(value.trim().replace(/\/+$/g, "")).toLowerCase();
+  return dropSuffix(value.trim().replace(/\/+$/g, '')).toLowerCase();
 }
 
 /**
@@ -126,10 +126,10 @@ export function parseGitRemoteRepository(
     try {
       // Apply suffix policy to the path: `.git` may sit before a query or fragment.
       const url = new URL(value.trim().toLowerCase());
-      const path = dropSuffix(canonicalRepositoryPath(url.pathname.replace(/\/+$/, "")));
-      const repositorySegments = path.split("/").filter((segment) => segment.length > 0);
+      const path = dropSuffix(canonicalRepositoryPath(url.pathname.replace(/\/+$/, '')));
+      const repositorySegments = path.split('/').filter((segment) => segment.length > 0);
       if (url.hostname && repositorySegments.length > 1) {
-        return { host: url.hostname, path: repositorySegments.join("/") };
+        return { host: url.hostname, path: repositorySegments.join('/') };
       }
     } catch {
       return null;
@@ -146,7 +146,7 @@ export function parseGitRemoteRepository(
   const scpPath = scpStyleHostAndPath?.[2];
   if (!scpHost || !scpPath) return null;
   const path = canonicalRepositoryPath(scpPath);
-  if (!scpHost.startsWith("[")) return { host: scpHost, path };
+  if (!scpHost.startsWith('[')) return { host: scpHost, path };
   try {
     // Spell an IPv6 host as the URL branch does, so `[::1]:a/b` and `ssh://[::1]/a/b` share a key.
     return { host: new URL(`ssh://${scpHost}`).hostname, path };
@@ -168,22 +168,22 @@ export function normalizeGitRemoteUrl(value: string): string {
   const remote = lowerCaseRemote(value);
   const url = /^([a-z][a-z0-9+.-]*):\/\/(?:([^/?#]*)@)?([^?#]*)/.exec(remote);
   if (url === null) return remote;
-  const [, scheme = "", userinfo = "", rest = ""] = url;
-  const colonIndex = userinfo.indexOf(":");
+  const [, scheme = '', userinfo = '', rest = ''] = url;
+  const colonIndex = userinfo.indexOf(':');
   const user = colonIndex === -1 ? userinfo : userinfo.slice(0, colonIndex);
-  return lowerCaseRemote(`${scheme}://${scheme === "ssh" && user ? `${user}@` : ""}${rest}`);
+  return lowerCaseRemote(`${scheme}://${scheme === 'ssh' && user ? `${user}@` : ''}${rest}`);
 }
 
 function* gitConfigLines(configText: string) {
-  let pending = "";
+  let pending = '';
   let quoted = false;
   for (const line of configText.split(/\r?\n/)) {
     let continued = false;
-    if (line.endsWith("\\") || pending.length > 0) {
+    if (line.endsWith('\\') || pending.length > 0) {
       for (const [token] of line.matchAll(/\\[\s\S]?|["#;]/g)) {
         if (token === '"') quoted = !quoted;
-        else if (!quoted && (token === "#" || token === ";")) break;
-        else if (token === "\\") continued = true;
+        else if (!quoted && (token === '#' || token === ';')) break;
+        else if (token === '\\') continued = true;
       }
     }
     if (continued) {
@@ -191,18 +191,18 @@ function* gitConfigLines(configText: string) {
       continue;
     }
     if (!quoted) yield pending + line;
-    pending = "";
+    pending = '';
     quoted = false;
   }
   if (pending.length > 0 && !quoted) yield pending;
 }
 
 function parseGitConfigValue(raw: string): string {
-  let out = "";
+  let out = '';
   let quoted = false;
   for (let index = 0; index < raw.length; index += 1) {
     const char = raw[index]!;
-    if (char === "\\" && index + 1 < raw.length) {
+    if (char === '\\' && index + 1 < raw.length) {
       out += raw[index + 1];
       index += 1;
       continue;
@@ -211,7 +211,7 @@ function parseGitConfigValue(raw: string): string {
       quoted = !quoted;
       continue;
     }
-    if (!quoted && (char === "#" || char === ";")) break;
+    if (!quoted && (char === '#' || char === ';')) break;
     out += char;
   }
   return trimGitWhitespace(out);
@@ -226,19 +226,19 @@ function trimGitWhitespace(value: string): string {
   return value.slice(start, end);
 }
 
-const GIT_WHITESPACE = new Set([" ", "\t", "\n", "\r", "\f", "\v"]);
+const GIT_WHITESPACE = new Set([' ', '\t', '\n', '\r', '\f', '\v']);
 
 function isTrueGitConfigValue(value: string): boolean {
-  if (value === "true" || value === "yes" || value === "on") return true;
+  if (value === 'true' || value === 'yes' || value === 'on') return true;
   const numeric = /^([+-]?)(0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)([kmg]?)$/.exec(value);
   if (numeric === null) return false;
   const digits = numeric[2]!;
-  const magnitude = digits.startsWith("0x")
+  const magnitude = digits.startsWith('0x')
     ? Number.parseInt(digits.slice(2), 16)
-    : Number.parseInt(digits, digits.startsWith("0") ? 8 : 10);
+    : Number.parseInt(digits, digits.startsWith('0') ? 8 : 10);
   const scale =
-    numeric[3] === "k" ? 1024 : numeric[3] === "m" ? 1024 ** 2 : numeric[3] === "g" ? 1024 ** 3 : 1;
-  const number = magnitude * scale * (numeric[1] === "-" ? -1 : 1);
+    numeric[3] === 'k' ? 1024 : numeric[3] === 'm' ? 1024 ** 2 : numeric[3] === 'g' ? 1024 ** 3 : 1;
+  const number = magnitude * scale * (numeric[1] === '-' ? -1 : 1);
   // Git's boolean parser accepts integers only within its signed 32-bit range.
   return number !== 0 && number >= -2147483648 && number <= 2147483647;
 }
@@ -251,13 +251,13 @@ export function isBareGitConfig(configText: string): boolean {
     // Git accepts the first setting on the section header's own line.
     const header = /^\[\s*([^\]]*?)\s*\](.*)$/.exec(line);
     if (header !== null) {
-      inCore = header[1]!.toLowerCase() === "core";
+      inCore = header[1]!.toLowerCase() === 'core';
       line = header[2]!.trim();
     }
     if (!inCore) continue;
     const match = /^bare\s*(?:=(.*)|[#;].*)?$/i.exec(line);
     if (match === null) continue;
-    const value = match[1] === undefined ? "true" : parseGitConfigValue(match[1]).toLowerCase();
+    const value = match[1] === undefined ? 'true' : parseGitConfigValue(match[1]).toLowerCase();
     bare = isTrueGitConfigValue(value);
   }
   return bare;
@@ -269,23 +269,23 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
   let firstRemoteUrl: string | null = null;
   for (const rawLine of gitConfigLines(configText)) {
     let line = trimGitWhitespace(rawLine);
-    if (line.length === 0 || line.startsWith("#") || line.startsWith(";")) continue;
+    if (line.length === 0 || line.startsWith('#') || line.startsWith(';')) continue;
     // Git preserves case in quoted remote subsections but lowercases legacy dotted ones,
     // and accepts the first setting on the section header's own line.
     const header = /^\[\s*remote(?:\s+"((?:\\.|[^"\\])+)"|\.([^\]\s]+))\s*\](.*)$/is.exec(line);
     if (header) {
-      section = header[1]?.replace(/\\(.)/g, "$1") ?? header[2]?.toLowerCase() ?? null;
+      section = header[1]?.replace(/\\(.)/g, '$1') ?? header[2]?.toLowerCase() ?? null;
       line = trimGitWhitespace(header[3]!);
-    } else if (line.startsWith("[")) {
+    } else if (line.startsWith('[')) {
       section = null;
       continue;
     }
     if (section === null) continue;
     const match = /^url\s*=\s*(.*)$/is.exec(line);
     if (!match) continue;
-    const url = parseGitConfigValue(match[1] ?? "");
+    const url = parseGitConfigValue(match[1] ?? '');
     if (url.length === 0) continue;
-    if (section === "origin") {
+    if (section === 'origin') {
       originUrl ??= url;
     } else {
       firstRemoteUrl ??= url;
@@ -296,7 +296,7 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
 
 // Replace only Git-rejected whitespace; nonbreaking spaces are valid ref characters.
 export function sanitizeNewRefName(rawName: string): string {
-  return rawName.trim().replace(/[ \t\n\r\f\v]+/g, "-");
+  return rawName.trim().replace(/[ \t\n\r\f\v]+/g, '-');
 }
 
 export function dedupeRemoteBranchesWithLocalMatches(
@@ -309,7 +309,7 @@ export function dedupeRemoteBranchesWithLocalMatches(
   );
 
   return refs.filter((refName) => {
-    if (!refName.isRemote || refName.remoteName !== "origin") {
+    if (!refName.isRemote || refName.remoteName !== 'origin') {
       return true;
     }
 
@@ -368,11 +368,11 @@ export function applyGitStatusStreamEvent(
   event: VcsStatusStreamEvent,
 ): VcsStatusResult {
   switch (event._tag) {
-    case "snapshot":
+    case 'snapshot':
       return mergeGitStatusParts(event.local, event.remote);
-    case "localUpdated":
+    case 'localUpdated':
       return mergeGitStatusParts(event.local, current ? toRemoteStatusPart(current) : null);
-    case "remoteUpdated":
+    case 'remoteUpdated':
       if (current === null) {
         return mergeGitStatusParts(
           {

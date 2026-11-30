@@ -1,9 +1,9 @@
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 
-import { markdownDestinationHostPath } from "./markdownLinks.ts";
-import { chatMarkdownImageSources } from "./markdownPipeline.ts";
-import { isUncPath, isWindowsDrivePath, normalizeProjectPathForComparison } from "./path.ts";
+import { markdownDestinationHostPath } from './markdownLinks.ts';
+import { chatMarkdownImageSources } from './markdownPipeline.ts';
+import { isUncPath, isWindowsDrivePath, normalizeProjectPathForComparison } from './path.ts';
 
 const parser = unified().use(remarkParse);
 
@@ -11,13 +11,13 @@ function imageEmbed(path: string): string {
   // Forward slashes read the same in every client parser; UNC paths also need file: to
   // distinguish them from protocol-relative web URLs.
   const destination = isWindowsDrivePath(path)
-    ? path.replaceAll("\\", "/")
+    ? path.replaceAll('\\', '/')
     : isUncPath(path)
-      ? `file:${path.replaceAll("\\", "/")}`
+      ? `file:${path.replaceAll('\\', '/')}`
       : path;
   // Clients split `?`/`#`, decode `%` and `&` entities, and read POSIX backslashes as escapes;
   // line breaks end an angle destination.
-  const escaped = destination.replace(/[%?#&\\\r\n]/g, encodeURIComponent).replace(/[<>]/g, "\\$&");
+  const escaped = destination.replace(/[%?#&\\\r\n]/g, encodeURIComponent).replace(/[<>]/g, '\\$&');
   return `![](<${escaped}>)`;
 }
 
@@ -26,18 +26,18 @@ function imageEmbed(path: string): string {
 function unclosedBlockEnd(text: string): string | undefined {
   const last = parser.parse(text).children.at(-1);
   const source = text.slice(last?.position?.start.offset, last?.position?.end.offset);
-  if (last?.type === "html") {
+  if (last?.type === 'html') {
     const tag = /^ {0,3}<(script|pre|style|textarea)(?=[\s>]|$)/i.exec(source)?.[1];
     if (tag !== undefined) {
       return /<\/(?:script|pre|style|textarea)>/i.test(source) ? undefined : `</${tag}>`;
     }
-    return /^ {0,3}<!--/.test(source) && !source.includes("-->") ? "-->" : undefined;
+    return /^ {0,3}<!--/.test(source) && !source.includes('-->') ? '-->' : undefined;
   }
-  if (last?.type !== "code") return undefined;
+  if (last?.type !== 'code') return undefined;
   const fence = /^ {0,3}(`{3,}|~{3,})/.exec(source)?.[1];
   if (fence === undefined) return undefined;
   const lines = source.split(/\r\n|\r|\n/);
-  const closing = /^ {0,3}(`{3,}|~{3,})[\t ]*$/.exec(lines.at(-1) ?? "")?.[1];
+  const closing = /^ {0,3}(`{3,}|~{3,})[\t ]*$/.exec(lines.at(-1) ?? '')?.[1];
   const closed =
     lines.length > 1 &&
     closing !== undefined &&
@@ -61,9 +61,9 @@ export function appendGeneratedImageEmbeds(text: string, savedPaths: Iterable<st
   }
   if (missing.size === 0) return text;
   const end = unclosedBlockEnd(text);
-  let result = end === undefined ? text : `${text}${/[\r\n]$/.test(text) ? "" : "\n"}${end}`;
+  let result = end === undefined ? text : `${text}${/[\r\n]$/.test(text) ? '' : '\n'}${end}`;
   for (const path of missing.values()) {
-    result += `${result.length > 0 ? "\n\n" : ""}${imageEmbed(path)}`;
+    result += `${result.length > 0 ? '\n\n' : ''}${imageEmbed(path)}`;
   }
   return result;
 }

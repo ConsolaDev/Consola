@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
+import * as Schema from 'effect/Schema';
+import * as HttpApiSchema from 'effect/http-api/HttpApiSchema';
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
@@ -26,27 +26,27 @@ import {
   ForwardCompatibleArray,
   RuntimeMode,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const ServerAuthPolicy = Schema.Literals([
-  "desktop-managed-local",
-  "loopback-browser",
-  "remote-reachable",
-  "unsafe-no-auth",
+  'desktop-managed-local',
+  'loopback-browser',
+  'remote-reachable',
+  'unsafe-no-auth',
 ]);
 export type ServerAuthPolicy = typeof ServerAuthPolicy.Type;
 
-export const ServerAuthBootstrapMethod = Schema.Literals(["desktop-bootstrap", "one-time-token"]);
+export const ServerAuthBootstrapMethod = Schema.Literals(['desktop-bootstrap', 'one-time-token']);
 export type ServerAuthBootstrapMethod = typeof ServerAuthBootstrapMethod.Type;
 
 export const ServerAuthSessionMethod = Schema.Literals([
-  "browser-session-cookie",
-  "bearer-access-token",
-  "dpop-access-token",
+  'browser-session-cookie',
+  'bearer-access-token',
+  'dpop-access-token',
 ]);
 export type ServerAuthSessionMethod = typeof ServerAuthSessionMethod.Type;
 /** Retained for decoding existing credentials; grants no current RPC access. */
-const AuthReviewWriteScope = "review:write" as const;
+const AuthReviewWriteScope = 'review:write' as const;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
 export type AuthEnvironmentScopes = typeof AuthEnvironmentScopes.Type;
 
@@ -156,10 +156,10 @@ export const AuthAdministrativeClientScopes = [
 ] as const;
 
 export const AuthTokenExchangeGrantType =
-  "urn:ietf:params:oauth:grant-type:token-exchange" as const;
-export const AuthAccessTokenType = "urn:ietf:params:oauth:token-type:access_token" as const;
+  'urn:ietf:params:oauth:grant-type:token-exchange' as const;
+export const AuthAccessTokenType = 'urn:ietf:params:oauth:token-type:access_token' as const;
 export const AuthEnvironmentBootstrapTokenType =
-  "urn:t3:params:oauth:token-type:environment-bootstrap" as const;
+  'urn:t3:params:oauth:token-type:environment-bootstrap' as const;
 
 export const ServerAuthDescriptor = Schema.Struct({
   policy: ServerAuthPolicy,
@@ -185,11 +185,11 @@ export const AuthBrowserSessionResult = Schema.Struct({
 export type AuthBrowserSessionResult = typeof AuthBrowserSessionResult.Type;
 
 export const AuthClientMetadataDeviceType = Schema.Literals([
-  "desktop",
-  "mobile",
-  "tablet",
-  "bot",
-  "unknown",
+  'desktop',
+  'mobile',
+  'tablet',
+  'bot',
+  'unknown',
 ]);
 export type AuthClientMetadataDeviceType = typeof AuthClientMetadataDeviceType.Type;
 
@@ -222,7 +222,7 @@ export type AuthTokenExchangeRequest = typeof AuthTokenExchangeRequest.Type;
 export const AuthAccessTokenResult = Schema.Struct({
   access_token: TrimmedNonEmptyString,
   issued_token_type: Schema.Literal(AuthAccessTokenType),
-  token_type: Schema.Literals(["Bearer", "DPoP"]),
+  token_type: Schema.Literals(['Bearer', 'DPoP']),
   expires_in: Schema.Number,
   scope: TrimmedNonEmptyString,
 });
@@ -240,16 +240,16 @@ export type AuthWebSocketTicketResult = typeof AuthWebSocketTicketResult.Type;
  * which could be stripped to change the ticket's use.
  * Older clients mint at the bare path and receive tickets valid for either use.
  */
-export const AuthWebSocketTicketUse = Schema.Literals(["rpc", "media"]);
+export const AuthWebSocketTicketUse = Schema.Literals(['rpc', 'media']);
 export type AuthWebSocketTicketUse = typeof AuthWebSocketTicketUse.Type;
 
 export const AuthWebSocketTicketParams = Schema.Struct({ use: AuthWebSocketTicketUse });
 
 /** The scopes an agent session gets for an access level, and a pairing code must carry. */
 export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<AuthGrantScope> =>
-  access === "read-only"
+  access === 'read-only'
     ? [AuthOrchestrationReadScope]
-    : access === "full-access"
+    : access === 'full-access'
       ? [
           AuthOrchestrationReadScope,
           AuthOrchestrationOperateScope,
@@ -259,20 +259,20 @@ export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<Auth
       : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
 /** The random part of a one-time pairing code: this many characters from this alphabet. */
-export const PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+export const PAIRING_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const PAIRING_CODE_LENGTH = 12;
 
 const MCP_APPROVAL_CODE_PREFIXES = {
-  "read-only": "READ",
-  "approval-required": "SUPERVISED",
-  "auto-accept-edits": "EDITS",
-  auto: "AUTO",
-  "full-access": "FULL",
+  'read-only': 'READ',
+  'approval-required': 'SUPERVISED',
+  'auto-accept-edits': 'EDITS',
+  auto: 'AUTO',
+  'full-access': 'FULL',
 } as const satisfies Record<AuthMcpClientAccess, string>;
 
 const MCP_APPROVAL_CODE_PATTERN = new RegExp(
-  `^(${Object.values(MCP_APPROVAL_CODE_PREFIXES).join("|")})-([${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}})$`,
-  "i",
+  `^(${Object.values(MCP_APPROVAL_CODE_PREFIXES).join('|')})-([${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}})$`,
+  'i',
 );
 
 /** A pairing code that approves one agent sign-in at `access`, such as `AUTO-Q8RZ3NWD5KTC`. */
@@ -297,20 +297,20 @@ export const AuthPairingCredentialResult = Schema.Struct({
   credential: TrimmedNonEmptyString,
   label: Schema.optionalKey(TrimmedNonEmptyString),
   expiresAt: Schema.DateTimeUtc,
-  purpose: Schema.optionalKey(Schema.Literal("peer-link")),
+  purpose: Schema.optionalKey(Schema.Literal('peer-link')),
   /** Set when the code approves one agent sign-in at this level. Older servers omit it. */
   access: Schema.optionalKey(AuthMcpClientAccess),
 });
 export type AuthPairingCredentialResult = typeof AuthPairingCredentialResult.Type;
 
-const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /**
  * A short code both sides show for a T3 Connect device, read from its proof key thumbprint.
  * The waiting device and the approver compare it so an approval lands on the device in hand.
  */
 export function connectDeviceVerificationCode(proofKeyThumbprint: string): string {
-  let code = "";
+  let code = '';
   for (const character of proofKeyThumbprint.slice(0, 8)) {
     const value = Math.max(0, BASE64URL_ALPHABET.indexOf(character));
     code += PAIRING_CODE_ALPHABET[value % PAIRING_CODE_ALPHABET.length]!;
@@ -382,7 +382,7 @@ export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
 export const AuthAccessStreamSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   revision: Schema.Number,
-  type: Schema.Literal("snapshot"),
+  type: Schema.Literal('snapshot'),
   payload: AuthAccessSnapshot,
 });
 export type AuthAccessStreamSnapshotEvent = typeof AuthAccessStreamSnapshotEvent.Type;
@@ -390,7 +390,7 @@ export type AuthAccessStreamSnapshotEvent = typeof AuthAccessStreamSnapshotEvent
 export const AuthAccessStreamPairingLinkUpsertedEvent = Schema.Struct({
   version: Schema.Literal(1),
   revision: Schema.Number,
-  type: Schema.Literal("pairingLinkUpserted"),
+  type: Schema.Literal('pairingLinkUpserted'),
   payload: AuthPairingLink,
 });
 export type AuthAccessStreamPairingLinkUpsertedEvent =
@@ -399,7 +399,7 @@ export type AuthAccessStreamPairingLinkUpsertedEvent =
 export const AuthAccessStreamPairingLinkRemovedEvent = Schema.Struct({
   version: Schema.Literal(1),
   revision: Schema.Number,
-  type: Schema.Literal("pairingLinkRemoved"),
+  type: Schema.Literal('pairingLinkRemoved'),
   payload: Schema.Struct({
     id: TrimmedNonEmptyString,
   }),
@@ -408,7 +408,7 @@ export type AuthAccessStreamPairingLinkRemovedEvent =
   typeof AuthAccessStreamPairingLinkRemovedEvent.Type;
 
 export class AuthAccessStreamError extends Schema.TaggedError<AuthAccessStreamError>()(
-  "AuthAccessStreamError",
+  'AuthAccessStreamError',
   {
     message: Schema.String,
   },
@@ -417,7 +417,7 @@ export class AuthAccessStreamError extends Schema.TaggedError<AuthAccessStreamEr
 export const AuthAccessStreamClientUpsertedEvent = Schema.Struct({
   version: Schema.Literal(1),
   revision: Schema.Number,
-  type: Schema.Literal("clientUpserted"),
+  type: Schema.Literal('clientUpserted'),
   payload: AuthClientSession,
 });
 export type AuthAccessStreamClientUpsertedEvent = typeof AuthAccessStreamClientUpsertedEvent.Type;
@@ -425,7 +425,7 @@ export type AuthAccessStreamClientUpsertedEvent = typeof AuthAccessStreamClientU
 export const AuthAccessStreamClientRemovedEvent = Schema.Struct({
   version: Schema.Literal(1),
   revision: Schema.Number,
-  type: Schema.Literal("clientRemoved"),
+  type: Schema.Literal('clientRemoved'),
   payload: Schema.Struct({
     sessionId: AuthSessionId,
   }),
@@ -485,7 +485,7 @@ export const AuthCreatePairingCredentialInput = Schema.Union([
   Schema.Struct({
     ...pairingCredentialFields,
     access: AuthMcpClientAccess,
-    purpose: Schema.Literal("peer-link"),
+    purpose: Schema.Literal('peer-link'),
   }),
 ]);
 export type AuthCreatePairingCredentialInput = typeof AuthCreatePairingCredentialInput.Type;
@@ -506,7 +506,7 @@ export const AuthMcpProtectedResourceMetadata = Schema.Struct({
   resource: Schema.String,
   authorization_servers: Schema.Array(Schema.String),
   scopes_supported: Schema.Array(AuthEnvironmentScope),
-  bearer_methods_supported: Schema.Array(Schema.Literal("header")),
+  bearer_methods_supported: Schema.Array(Schema.Literal('header')),
   resource_name: Schema.String,
 });
 export type AuthMcpProtectedResourceMetadata = typeof AuthMcpProtectedResourceMetadata.Type;
@@ -518,10 +518,10 @@ export const AuthMcpAuthorizationServerMetadata = Schema.Struct({
   registration_endpoint: Schema.String,
   // Older environments do not serve one.
   revocation_endpoint: Schema.optionalKey(Schema.String),
-  response_types_supported: Schema.Array(Schema.Literal("code")),
-  grant_types_supported: Schema.Array(Schema.Literal("authorization_code")),
-  code_challenge_methods_supported: Schema.Array(Schema.Literal("S256")),
-  token_endpoint_auth_methods_supported: Schema.Array(Schema.Literal("none")),
+  response_types_supported: Schema.Array(Schema.Literal('code')),
+  grant_types_supported: Schema.Array(Schema.Literal('authorization_code')),
+  code_challenge_methods_supported: Schema.Array(Schema.Literal('S256')),
+  token_endpoint_auth_methods_supported: Schema.Array(Schema.Literal('none')),
   scopes_supported: Schema.Array(AuthEnvironmentScope),
   authorization_response_iss_parameter_supported: Schema.Boolean,
 });
@@ -532,7 +532,7 @@ export type AuthMcpAuthorizationServerMetadata = typeof AuthMcpAuthorizationServ
  * to this one. Its session is then a peer link: the work it starts here stays
  * within that link. Claiming it only ever adds limits.
  */
-export const MCP_PEER_LINK_SOFTWARE_ID = "t3code-peer-link";
+export const MCP_PEER_LINK_SOFTWARE_ID = 't3code-peer-link';
 
 export const AuthMcpClientRegistration = Schema.Struct({
   client_name: Schema.optionalKey(Schema.String),
@@ -546,17 +546,17 @@ export const AuthMcpRegisteredClient = Schema.Struct({
   client_id: Schema.String,
   client_name: Schema.String,
   redirect_uris: Schema.Array(Schema.String),
-  grant_types: Schema.Array(Schema.Literal("authorization_code")),
-  response_types: Schema.Array(Schema.Literal("code")),
-  token_endpoint_auth_method: Schema.Literal("none"),
+  grant_types: Schema.Array(Schema.Literal('authorization_code')),
+  response_types: Schema.Array(Schema.Literal('code')),
+  token_endpoint_auth_method: Schema.Literal('none'),
 }).pipe(HttpApiSchema.status(201));
 export type AuthMcpRegisteredClient = typeof AuthMcpRegisteredClient.Type;
 
 export class AuthMcpRegistrationError extends Schema.Error<AuthMcpRegistrationError>(
-  "AuthMcpRegistrationError",
+  'AuthMcpRegistrationError',
 )(
   {
-    error: Schema.Literals(["invalid_client_metadata", "invalid_redirect_uri"]),
+    error: Schema.Literals(['invalid_client_metadata', 'invalid_redirect_uri']),
     error_description: Schema.String,
   },
   { httpApiStatus: 400 },
@@ -600,12 +600,12 @@ export const AuthMcpApprovalRedirect = Schema.Struct({
 export type AuthMcpApprovalRedirect = typeof AuthMcpApprovalRedirect.Type;
 
 export const AuthMcpApprovalDecision = Schema.Union([
-  Schema.TaggedStruct("deny", {}),
-  Schema.TaggedStruct("pairing-code", {
+  Schema.TaggedStruct('deny', {}),
+  Schema.TaggedStruct('pairing-code', {
     access: AuthMcpClientAccess,
     code: TrimmedNonEmptyString,
   }),
-  Schema.TaggedStruct("browser-session", {
+  Schema.TaggedStruct('browser-session', {
     access: AuthMcpClientAccess,
     csrfToken: Schema.String,
   }),
@@ -619,7 +619,7 @@ export const AuthMcpApprovalDecisionRequest = Schema.Struct({
 export type AuthMcpApprovalDecisionRequest = typeof AuthMcpApprovalDecisionRequest.Type;
 
 export class AuthMcpApprovalError extends Schema.TaggedError<AuthMcpApprovalError>()(
-  "AuthMcpApprovalError",
+  'AuthMcpApprovalError',
   { message: Schema.String },
   { httpApiStatus: 400 },
 ) {}
@@ -643,19 +643,19 @@ export type AuthMcpRevokeRequest = typeof AuthMcpRevokeRequest.Type;
 
 export const AuthMcpTokenResult = Schema.Struct({
   access_token: Schema.String,
-  token_type: Schema.Literal("Bearer"),
+  token_type: Schema.Literal('Bearer'),
   expires_in: Schema.Number,
   scope: Schema.String,
 });
 export type AuthMcpTokenResult = typeof AuthMcpTokenResult.Type;
 
-export class AuthMcpTokenError extends Schema.Error<AuthMcpTokenError>("AuthMcpTokenError")(
+export class AuthMcpTokenError extends Schema.Error<AuthMcpTokenError>('AuthMcpTokenError')(
   {
     error: Schema.Literals([
-      "invalid_request",
-      "invalid_client",
-      "invalid_grant",
-      "unsupported_grant_type",
+      'invalid_request',
+      'invalid_client',
+      'invalid_grant',
+      'unsupported_grant_type',
     ]),
     error_description: Schema.String,
   },

@@ -1,11 +1,11 @@
-import type { SecretProviderKind } from "../../contracts/index.ts";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import * as Schema from "effect/Schema";
-import type { ChildProcessSpawner } from "effect/process";
+import type { SecretProviderKind } from '../../contracts/index.ts';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import * as Schema from 'effect/Schema';
+import type { ChildProcessSpawner } from 'effect/process';
 
-import type { SecretProviderDefinition } from "./definition.ts";
+import type { SecretProviderDefinition } from './definition.ts';
 
 /** What the server gives every driver. A driver builds anything else it needs itself. */
 export type SecretProviderDriverServices =

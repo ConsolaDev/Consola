@@ -10,17 +10,13 @@ import {
   type ServerSettings,
   type T3ProjectFile,
   type WorktreeCleanupRules,
-} from "../contracts/index.ts";
-import {
-  type ModelSelection,
-  type ProjectId,
-  type ThreadEnvMode,
-} from "@consola/conversation";
-import { normalizeProjectPathForComparison } from "./path.ts";
-import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
-import { readCustomModelEntries } from "@consola/harness-core/shared/model";
+} from '../contracts/index.ts';
+import { type ModelSelection, type ProjectId, type ThreadEnvMode } from '@consola/conversation';
+import { normalizeProjectPathForComparison } from './path.ts';
+import { fallbackTextGenerationModelSelection } from './serverSettings.ts';
+import { readCustomModelEntries } from '@consola/harness-core/shared/model';
 
-export type ProjectSettingSource = "environment" | "project" | "t3.json";
+export type ProjectSettingSource = 'environment' | 'project' | 't3.json';
 
 export type ProjectSettingSources = Readonly<
   Record<ProjectScopedServerSettingKey, ProjectSettingSource>
@@ -35,11 +31,11 @@ export interface ResolvedProjectSettings<Settings extends ServerSettings = Serve
 const EMPTY_OVERRIDES: ProjectSettingsOverrides = {};
 
 const ENVIRONMENT_SOURCES: ProjectSettingSources = Object.fromEntries(
-  PROJECT_SCOPED_SERVER_SETTING_KEYS.map((key) => [key, "environment"]),
+  PROJECT_SCOPED_SERVER_SETTING_KEYS.map((key) => [key, 'environment']),
 ) as Record<ProjectScopedServerSettingKey, ProjectSettingSource>;
 
 export function hasProjectSettingsOverrides(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, 'projectSettingsOverrides'>,
 ): boolean {
   for (const entry of Object.values(settings.projectSettingsOverrides)) {
     // Forward-compatible decoding can leave a present undefined, which is not an override.
@@ -100,13 +96,13 @@ export function resolveProjectFileBackedSetting<K extends ProjectFileBackedSetti
   projectFile: T3ProjectFile | null,
 ): { value: ResolvedServerSettings[K]; source: ProjectSettingSource } {
   if (setting !== null) {
-    return { value: setting as ResolvedServerSettings[K], source: "environment" };
+    return { value: setting as ResolvedServerSettings[K], source: 'environment' };
   }
   const { field, builtIn } = PROJECT_FILE_BACKED_SETTINGS[key];
   const fromFile = projectFile?.[field] as ResolvedServerSettings[K] | undefined;
   return fromFile === undefined
-    ? { value: builtIn as ResolvedServerSettings[K], source: "environment" }
-    : { value: fromFile, source: "t3.json" };
+    ? { value: builtIn as ResolvedServerSettings[K], source: 'environment' }
+    : { value: fromFile, source: 't3.json' };
 }
 
 function resolveProjectOverrides(
@@ -140,11 +136,11 @@ function resolveProjectOverrides(
     // Forward-compatible decoding can leave a present undefined, which is not an override.
     if (value === undefined) continue;
     if (
-      (key === "textGenerationModelSelection" || key === "defaultModelSelection") &&
+      (key === 'textGenerationModelSelection' || key === 'defaultModelSelection') &&
       value !== undefined &&
       value !== null &&
       !(
-        key === "textGenerationModelSelection"
+        key === 'textGenerationModelSelection'
           ? resolveTextGenerationSelectionEnabled
           : resolveProjectProviderInstanceEnabled
       )(settings, projectId, (value as ModelSelection).instanceId)
@@ -154,7 +150,7 @@ function resolveProjectOverrides(
     // Clients resolve a hidden model to the catalog's first visible one, so a
     // hidden project default would silently pick a model nobody chose.
     // Custom models stay visible even when listed as hidden, as in the clients.
-    if (key === "defaultModelSelection" && value !== null) {
+    if (key === 'defaultModelSelection' && value !== null) {
       const { instanceId, model } = value as ModelSelection;
       const config = settings.providerInstances[instanceId]?.config as
         | { customModels?: unknown }
@@ -167,7 +163,7 @@ function resolveProjectOverrides(
       }
     }
     effective[key] = value;
-    sources[key] = "project";
+    sources[key] = 'project';
   }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
   if (!resolveTextGenerationSelectionEnabled(settings, projectId, textGeneration.instanceId)) {
@@ -190,9 +186,9 @@ export function resolveNewThreadEnvMode(input: {
 }): ThreadEnvMode {
   const configured = input.projectSettings.settings.defaultThreadEnvMode;
   if (
-    configured === "local" ||
+    configured === 'local' ||
     input.projectHasThreads ||
-    input.projectSettings.sources.defaultThreadEnvMode !== "environment" ||
+    input.projectSettings.sources.defaultThreadEnvMode !== 'environment' ||
     input.workspaceRoot === null ||
     input.newProjectsRoot == null
   ) {
@@ -200,13 +196,13 @@ export function resolveNewThreadEnvMode(input: {
   }
   const root = normalizeProjectPathForComparison(input.newProjectsRoot);
   const folder = normalizeProjectPathForComparison(input.workspaceRoot);
-  const separator = root.includes("\\") ? "\\" : "/";
+  const separator = root.includes('\\') ? '\\' : '/';
   const prefix = root.endsWith(separator) ? root : `${root}${separator}`;
   const isNewProjectFolder =
     folder.startsWith(prefix) &&
     folder.length > prefix.length &&
     !folder.slice(prefix.length).includes(separator);
-  return isNewProjectFolder ? "local" : configured;
+  return isNewProjectFolder ? 'local' : configured;
 }
 
 /** Worktree mode needs a repository: the project folder, or a folder the project tracks. */
@@ -215,11 +211,11 @@ export function resolveSendEnvMode(input: {
   readonly isGitRepo: boolean;
   readonly tracksGitRepositories?: boolean;
 }): ThreadEnvMode {
-  return input.isGitRepo || input.tracksGitRepositories === true ? input.requestedEnvMode : "local";
+  return input.isGitRepo || input.tracksGitRepositories === true ? input.requestedEnvMode : 'local';
 }
 
 export function clearProjectSettingsOverrides(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, 'projectSettingsOverrides'>,
   projectId: ProjectId,
   keys: readonly ProjectScopedServerSettingKey[],
 ): ProjectSettingsOverrides | null {
@@ -235,8 +231,8 @@ export function resolveWorktreeCleanup(
   projectId: ProjectId | null,
 ): WorktreeCleanupRules {
   const policy = resolveProjectSettings(settings, projectId).settings.worktreeCleanup;
-  if (policy?.mode === "custom") return policy.rules;
-  if (policy?.mode === "off")
+  if (policy?.mode === 'custom') return policy.rules;
+  if (policy?.mode === 'off')
     return {
       worktreeKeepWhen: settings.storageCleanup.worktreeKeepWhen,
       worktreeAfterDays: null,

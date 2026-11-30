@@ -7,11 +7,11 @@ import type {
   VcsProcessExitFailureKind,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
-} from "../../contracts/index.ts";
-import type { ServerSettingsError } from "@consola/harness-core";
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+} from '../../contracts/index.ts';
+import type { ServerSettingsError } from '@consola/harness-core';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 export interface SourceControlProcessInput {
   readonly operation: string;
@@ -25,7 +25,7 @@ export interface SourceControlProcessInput {
   readonly allowNonZeroExit?: boolean;
   readonly timeoutMs?: number;
   readonly maxOutputBytes?: number;
-  readonly outputMode?: "error" | "truncate" | undefined;
+  readonly outputMode?: 'error' | 'truncate' | undefined;
   readonly appendTruncationMarker?: boolean;
   /**
    * Reads a failure the generic rules cannot, such as a host CLI's sign-in hint, from its stderr.
@@ -53,7 +53,7 @@ export interface SourceControlProcessOutput {
 
 export type SourceControlGitOutput = Omit<
   SourceControlProcessOutput,
-  "stdoutInvalidUtf8" | "stderrInvalidUtf8"
+  'stdoutInvalidUtf8' | 'stderrInvalidUtf8'
 >;
 
 export interface SourceControlGitRemoteBranch {
@@ -140,4 +140,4 @@ export class SourceControlHost extends Context.Service<
       ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
     };
   }
->()("@consola/orchestration/sourceControl/core/SourceControlHost") {}
+>()('@consola/orchestration/sourceControl/core/SourceControlHost') {}

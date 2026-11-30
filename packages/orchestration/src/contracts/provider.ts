@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   ChatAttachment,
   getProviderAttachmentLimitError,
@@ -9,8 +9,8 @@ import {
   ProviderThreadId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
-import { SignInUrl } from "@consola/harness-core";
+} from '@consola/conversation';
+import { SignInUrl } from '@consola/harness-core';
 
 export const ProviderSendTurnInput = Schema.Struct({
   threadId: ThreadId,
@@ -72,7 +72,7 @@ export const ProviderMcpSignInCompleteResult = Schema.Struct({
 export type ProviderMcpSignInCompleteResult = typeof ProviderMcpSignInCompleteResult.Type;
 
 export class ProviderUploadFeedbackError extends Schema.TaggedError<ProviderUploadFeedbackError>()(
-  "ProviderUploadFeedbackError",
+  'ProviderUploadFeedbackError',
   {
     threadId: ThreadId,
     cause: Schema.optional(Schema.Defect()),

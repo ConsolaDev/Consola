@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
+import * as Schema from 'effect/Schema';
+import * as Struct from 'effect/Struct';
 import {
   CommandId,
   IsoDateTime,
@@ -18,7 +18,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
@@ -28,7 +28,7 @@ const PROJECT_READ_FILE_PATH_MAX_LENGTH = 512;
 
 /** The folders a caller adds to a project. Which repositories sit inside it is the server's to say. */
 export const ProjectAddedFolders = Schema.Array(
-  ProjectTrackedFolder.mapFields(Struct.omit(["discovered"])),
+  ProjectTrackedFolder.mapFields(Struct.omit(['discovered'])),
 ).check(Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX));
 export const ProjectFaviconPath = TrimmedNonEmptyString.check(
   Schema.isMaxLength(1024),
@@ -85,13 +85,13 @@ export const ProjectUpdatePayload = Schema.Struct({
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   trackedFolders: Schema.optional(
     ProjectAddedFolders.annotate({
-      description: "Extra folders by absolute path. Replaces the whole list.",
+      description: 'Extra folders by absolute path. Replaces the whole list.',
     }),
   ),
   pinned: Schema.optional(Schema.Boolean),
   archived: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Threads and files are kept.",
+      description: 'Threads and files are kept.',
     }),
   ),
 });
@@ -99,13 +99,13 @@ export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 
 export const ProjectMutation = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("project.create"),
+    type: Schema.Literal('project.create'),
     commandId: CommandId,
     projectId: ProjectId,
     ...ProjectCreatePayload.fields,
   }),
   Schema.Struct({
-    type: Schema.Literal("project.update"),
+    type: Schema.Literal('project.update'),
     commandId: CommandId,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
@@ -114,7 +114,7 @@ export const ProjectMutation = Schema.Union([
     untrackFolders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   }),
   Schema.Struct({
-    type: Schema.Literal("project.delete"),
+    type: Schema.Literal('project.delete'),
     commandId: CommandId,
     projectId: ProjectId,
     force: Schema.optional(Schema.Boolean),
@@ -123,7 +123,7 @@ export const ProjectMutation = Schema.Union([
 export type ProjectMutation = typeof ProjectMutation.Type;
 
 export class ProjectMutationError extends Schema.TaggedError<ProjectMutationError>()(
-  "ProjectMutationError",
+  'ProjectMutationError',
   {
     commandId: CommandId,
     message: Schema.String,
@@ -131,7 +131,7 @@ export class ProjectMutationError extends Schema.TaggedError<ProjectMutationErro
   },
 ) {}
 
-export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
+export const ProjectEntryKind = Schema.Literals(['file', 'directory']);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;
 
 export const ProjectSearchEntriesInput = Schema.Struct({
@@ -225,14 +225,14 @@ export const ProjectListIgnoredFilesResult = Schema.Struct({
 export type ProjectListIgnoredFilesResult = typeof ProjectListIgnoredFilesResult.Type;
 
 export const ProjectEntriesFailure = Schema.Literals([
-  "workspace_root_not_found",
-  "workspace_root_create_failed",
-  "workspace_root_stat_failed",
-  "workspace_root_not_directory",
-  "search_index_create_failed",
-  "search_index_scan_timed_out",
-  "search_index_search_failed",
-  "directory_list_failed",
+  'workspace_root_not_found',
+  'workspace_root_create_failed',
+  'workspace_root_stat_failed',
+  'workspace_root_not_directory',
+  'search_index_create_failed',
+  'search_index_scan_timed_out',
+  'search_index_search_failed',
+  'directory_list_failed',
 ]);
 export type ProjectEntriesFailure = typeof ProjectEntriesFailure.Type;
 
@@ -245,12 +245,12 @@ type ProjectEntriesFailureContext = {
 };
 
 function decodedProjectErrorMessage(props: object): string | undefined {
-  if (!("message" in props)) return undefined;
-  return typeof props.message === "string" ? props.message : undefined;
+  if (!('message' in props)) return undefined;
+  return typeof props.message === 'string' ? props.message : undefined;
 }
 
 export class ProjectSearchEntriesError extends Schema.TaggedError<ProjectSearchEntriesError>()(
-  "ProjectSearchEntriesError",
+  'ProjectSearchEntriesError',
   {
     cwd: Schema.optional(TrimmedNonEmptyString),
     queryLength: Schema.optional(NonNegativeInt),
@@ -281,7 +281,7 @@ export class ProjectSearchEntriesError extends Schema.TaggedError<ProjectSearchE
 }
 
 export class ProjectSearchContentsError extends Schema.TaggedError<ProjectSearchContentsError>()(
-  "ProjectSearchContentsError",
+  'ProjectSearchContentsError',
   {
     cwd: Schema.optional(TrimmedNonEmptyString),
     queryLength: Schema.optional(NonNegativeInt),
@@ -312,7 +312,7 @@ export class ProjectSearchContentsError extends Schema.TaggedError<ProjectSearch
 }
 
 export class ProjectListEntriesError extends Schema.TaggedError<ProjectListEntriesError>()(
-  "ProjectListEntriesError",
+  'ProjectListEntriesError',
   {
     cwd: Schema.optional(TrimmedNonEmptyString),
     failure: Schema.optional(ProjectEntriesFailure),
@@ -355,23 +355,23 @@ export const ProjectReadFileResult = Schema.Struct({
 export type ProjectReadFileResult = typeof ProjectReadFileResult.Type;
 
 export const ProjectFileFailure = Schema.Literals([
-  "workspace_path_outside_root",
-  "resolved_path_outside_root",
-  "path_not_file",
-  "binary_file",
-  "operation_failed",
+  'workspace_path_outside_root',
+  'resolved_path_outside_root',
+  'path_not_file',
+  'binary_file',
+  'operation_failed',
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
 
 export const ProjectFileOperation = Schema.Literals([
-  "realpath-workspace-root",
-  "realpath-target",
-  "open",
-  "stat",
-  "read",
-  "close",
-  "make-directory",
-  "write-file",
+  'realpath-workspace-root',
+  'realpath-target',
+  'open',
+  'stat',
+  'read',
+  'close',
+  'make-directory',
+  'write-file',
 ]);
 export type ProjectFileOperation = typeof ProjectFileOperation.Type;
 
@@ -387,7 +387,7 @@ type ProjectFileFailureContext = {
 };
 
 export class ProjectReadFileError extends Schema.TaggedError<ProjectReadFileError>()(
-  "ProjectReadFileError",
+  'ProjectReadFileError',
   {
     cwd: Schema.optional(TrimmedNonEmptyString),
     relativePath: Schema.optional(Schema.NonEmptyString),
@@ -452,7 +452,7 @@ export const ProjectCreateFromThreadResult = Schema.Struct({
 export type ProjectCreateFromThreadResult = typeof ProjectCreateFromThreadResult.Type;
 
 export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileError>()(
-  "ProjectWriteFileError",
+  'ProjectWriteFileError',
   {
     cwd: Schema.optional(TrimmedNonEmptyString),
     relativePath: Schema.optional(Schema.NonEmptyString),

@@ -24,5 +24,5 @@ export function nextTerminalId(
     nextIndex += 1;
   }
 
-  return `term-${nextIndex}${uniqueSuffix === undefined ? "" : `-${uniqueSuffix}`}`;
+  return `term-${nextIndex}${uniqueSuffix === undefined ? '' : `-${uniqueSuffix}`}`;
 }

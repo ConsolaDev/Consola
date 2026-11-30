@@ -22,7 +22,7 @@
  *   Software.
  */
 
-"use strict";
+'use strict';
 
 type bit = number;
 type byte = number;
@@ -58,7 +58,7 @@ export class QrCode {
       mask < -1 ||
       mask > 7
     )
-      throw new RangeError("Invalid value");
+      throw new RangeError('Invalid value');
 
     let version: int;
     let dataUsedBits: int;
@@ -69,7 +69,7 @@ export class QrCode {
         dataUsedBits = usedBits;
         break;
       }
-      if (version >= maxVersion) throw new RangeError("Data too long");
+      if (version >= maxVersion) throw new RangeError('Data too long');
     }
 
     for (const newEcl of [QrCode.Ecc.MEDIUM, QrCode.Ecc.QUARTILE, QrCode.Ecc.HIGH]) {
@@ -123,8 +123,8 @@ export class QrCode {
     this.errorCorrectionLevel = errorCorrectionLevel;
 
     if (version < QrCode.MIN_VERSION || version > QrCode.MAX_VERSION)
-      throw new RangeError("Version value out of range");
-    if (msk < -1 || msk > 7) throw new RangeError("Mask value out of range");
+      throw new RangeError('Version value out of range');
+    if (msk < -1 || msk > 7) throw new RangeError('Mask value out of range');
     this.size = version * 4 + 17;
 
     let row: Array<boolean> = [];
@@ -249,7 +249,7 @@ export class QrCode {
     const ver: int = this.version;
     const ecl: QrCodeEcc = this.errorCorrectionLevel;
     if (data.length != QrCode.getNumDataCodewords(ver, ecl))
-      throw new RangeError("Invalid argument");
+      throw new RangeError('Invalid argument');
 
     const numBlocks: int = QrCode.NUM_ERROR_CORRECTION_BLOCKS[ecl.ordinal]![ver]!;
     const blockEccLen: int = QrCode.ECC_CODEWORDS_PER_BLOCK[ecl.ordinal]![ver]!;
@@ -282,7 +282,7 @@ export class QrCode {
 
   private drawCodewords(data: Readonly<Array<byte>>): void {
     if (data.length != Math.floor(QrCode.getNumRawDataModules(this.version) / 8))
-      throw new RangeError("Invalid argument");
+      throw new RangeError('Invalid argument');
     let i: int = 0;
     for (let right = this.size - 1; right >= 1; right -= 2) {
       if (right == 6) right = 5;
@@ -302,7 +302,7 @@ export class QrCode {
   }
 
   private applyMask(mask: int): void {
-    if (mask < 0 || mask > 7) throw new RangeError("Mask value out of range");
+    if (mask < 0 || mask > 7) throw new RangeError('Mask value out of range');
     for (let y = 0; y < this.size; y++) {
       for (let x = 0; x < this.size; x++) {
         let invert: boolean;
@@ -332,7 +332,7 @@ export class QrCode {
             invert = (((x + y) % 2) + ((x * y) % 3)) % 2 == 0;
             break;
           default:
-            throw new Error("Unreachable");
+            throw new Error('Unreachable');
         }
         if (!this.isFunction[y]![x]! && invert) this.modules[y]![x] = !this.modules[y]![x]!;
       }
@@ -415,7 +415,7 @@ export class QrCode {
 
   private static getNumRawDataModules(ver: int): int {
     if (ver < QrCode.MIN_VERSION || ver > QrCode.MAX_VERSION)
-      throw new RangeError("Version number out of range");
+      throw new RangeError('Version number out of range');
     let result: int = (16 * ver + 128) * ver + 64;
     if (ver >= 2) {
       const numAlign: int = Math.floor(ver / 7) + 2;
@@ -435,7 +435,7 @@ export class QrCode {
   }
 
   private static reedSolomonComputeDivisor(degree: int): Array<byte> {
-    if (degree < 1 || degree > 255) throw new RangeError("Degree out of range");
+    if (degree < 1 || degree > 255) throw new RangeError('Degree out of range');
     let result: Array<byte> = [];
     for (let i = 0; i < degree - 1; i++) result.push(0);
     result.push(1);
@@ -465,7 +465,7 @@ export class QrCode {
   }
 
   private static reedSolomonMultiply(x: byte, y: byte): byte {
-    if (x >>> 8 != 0 || y >>> 8 != 0) throw new RangeError("Byte out of range");
+    if (x >>> 8 != 0 || y >>> 8 != 0) throw new RangeError('Byte out of range');
     let z: int = 0;
     for (let i = 7; i >= 0; i--) {
       z = (z << 1) ^ ((z >>> 7) * 0x11d);
@@ -558,7 +558,7 @@ export class QrCode {
 }
 
 function appendBits(val: int, len: int, bb: Array<bit>): void {
-  if (len < 0 || len > 31 || val >>> len != 0) throw new RangeError("Value out of range");
+  if (len < 0 || len > 31 || val >>> len != 0) throw new RangeError('Value out of range');
   for (let i = len - 1; i >= 0; i--) bb.push((val >>> i) & 1);
 }
 
@@ -567,7 +567,7 @@ function getBit(x: int, i: int): boolean {
 }
 
 function assert(cond: boolean): void {
-  if (!cond) throw new Error("Assertion error");
+  if (!cond) throw new Error('Assertion error');
 }
 
 export class QrSegment {
@@ -581,9 +581,9 @@ export class QrSegment {
 
   public static makeNumeric(digits: string): QrSegment {
     if (!QrSegment.isNumeric(digits))
-      throw new RangeError("String contains non-numeric characters");
+      throw new RangeError('String contains non-numeric characters');
     let bb: Array<bit> = [];
-    for (let i = 0; i < digits.length;) {
+    for (let i = 0; i < digits.length; ) {
       const n: int = Math.min(digits.length - i, 3);
       appendBits(parseInt(digits.substring(i, i + n), 10), n * 3 + 1, bb);
       i += n;
@@ -593,7 +593,7 @@ export class QrSegment {
 
   public static makeAlphanumeric(text: string): QrSegment {
     if (!QrSegment.isAlphanumeric(text))
-      throw new RangeError("String contains unencodable characters in alphanumeric mode");
+      throw new RangeError('String contains unencodable characters in alphanumeric mode');
     let bb: Array<bit> = [];
     let i: int;
     for (i = 0; i + 2 <= text.length; i += 2) {
@@ -606,7 +606,7 @@ export class QrSegment {
   }
 
   public static makeSegments(text: string): Array<QrSegment> {
-    if (text == "") return [];
+    if (text == '') return [];
     else if (QrSegment.isNumeric(text)) return [QrSegment.makeNumeric(text)];
     else if (QrSegment.isAlphanumeric(text)) return [QrSegment.makeAlphanumeric(text)];
     else return [QrSegment.makeBytes(QrSegment.toUtf8ByteArray(text))];
@@ -614,7 +614,7 @@ export class QrSegment {
 
   public static makeEci(assignVal: int): QrSegment {
     let bb: Array<bit> = [];
-    if (assignVal < 0) throw new RangeError("ECI assignment value out of range");
+    if (assignVal < 0) throw new RangeError('ECI assignment value out of range');
     else if (assignVal < 1 << 7) appendBits(assignVal, 8, bb);
     else if (assignVal < 1 << 14) {
       appendBits(0b10, 2, bb);
@@ -622,7 +622,7 @@ export class QrSegment {
     } else if (assignVal < 1000000) {
       appendBits(0b110, 3, bb);
       appendBits(assignVal, 21, bb);
-    } else throw new RangeError("ECI assignment value out of range");
+    } else throw new RangeError('ECI assignment value out of range');
     return new QrSegment(QrSegment.Mode.ECI, 0, bb);
   }
 
@@ -648,7 +648,7 @@ export class QrSegment {
   ) {
     this.mode = mode;
     this.numChars = numChars;
-    if (numChars < 0) throw new RangeError("Invalid argument");
+    if (numChars < 0) throw new RangeError('Invalid argument');
     this.bitData = bitData.slice();
   }
 
@@ -670,7 +670,7 @@ export class QrSegment {
     str = encodeURI(str);
     let result: Array<byte> = [];
     for (let i = 0; i < str.length; i++) {
-      if (str.charAt(i) != "%") result.push(str.charCodeAt(i));
+      if (str.charAt(i) != '%') result.push(str.charCodeAt(i));
       else {
         result.push(parseInt(str.substring(i + 1, i + 3), 16));
         i += 2;
@@ -684,7 +684,7 @@ export class QrSegment {
   private static readonly ALPHANUMERIC_REGEX: RegExp = /^[A-Z0-9 $%*+.\/:-]*$/;
 
   private static readonly ALPHANUMERIC_CHARSET: string =
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+    '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 }
 
 class QrCodeEcc {

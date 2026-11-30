@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import { NonNegativeInt, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { NonNegativeInt, TrimmedNonEmptyString } from '@consola/conversation';
 
 const FILESYSTEM_PATH_MAX_LENGTH = 512;
 
@@ -14,7 +14,7 @@ export const FilesystemGetMetadataInput = Schema.Struct({
 export type FilesystemGetMetadataInput = typeof FilesystemGetMetadataInput.Type;
 
 export const FilesystemEntryMetadata = Schema.Struct({
-  kind: Schema.Literals(["file", "directory", "other"]),
+  kind: Schema.Literals(['file', 'directory', 'other']),
   byteLength: Schema.optionalKey(NonNegativeInt),
   mimeType: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -45,19 +45,19 @@ export const FilesystemBrowseResult = Schema.Struct({
 export type FilesystemBrowseResult = typeof FilesystemBrowseResult.Type;
 
 export const FilesystemBrowseFailure = Schema.Literals([
-  "windows_path_unsupported",
-  "current_project_required",
-  "read_directory_failed",
+  'windows_path_unsupported',
+  'current_project_required',
+  'read_directory_failed',
 ]);
 export type FilesystemBrowseFailure = typeof FilesystemBrowseFailure.Type;
 
 function decodedFilesystemBrowseErrorMessage(props: object): string | undefined {
-  if (!("message" in props)) return undefined;
-  return typeof props.message === "string" ? props.message : undefined;
+  if (!('message' in props)) return undefined;
+  return typeof props.message === 'string' ? props.message : undefined;
 }
 
 export class FilesystemBrowseError extends Schema.TaggedError<FilesystemBrowseError>()(
-  "FilesystemBrowseError",
+  'FilesystemBrowseError',
   {
     partialPath: Schema.optional(TrimmedNonEmptyString),
     cwd: Schema.optional(TrimmedNonEmptyString),
@@ -80,7 +80,7 @@ export class FilesystemBrowseError extends Schema.TaggedError<FilesystemBrowseEr
     readonly pathMissing?: boolean;
     readonly cause?: unknown;
   }) {
-    const cwd = props.cwd === undefined ? "" : ` from '${props.cwd}'`;
+    const cwd = props.cwd === undefined ? '' : ` from '${props.cwd}'`;
     super({
       ...props,
       message:

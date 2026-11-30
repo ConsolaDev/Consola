@@ -1,26 +1,26 @@
-import * as Schema from "effect/Schema";
-import { SourceControlCloneProtocol, SourceControlRepositoryInfo } from "./sourceControl.ts";
+import * as Schema from 'effect/Schema';
+import { SourceControlCloneProtocol, SourceControlRepositoryInfo } from './sourceControl.ts';
 import {
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const PROJECT_CLONE_DETAIL_MAX_LENGTH = 200;
 export const PROJECT_CLONE_ERROR_MAX_LENGTH = 1000;
 
 export const ProjectCloneStage = Schema.Literals([
-  "connecting",
-  "counting",
-  "receiving",
-  "resolving",
-  "checkout",
+  'connecting',
+  'counting',
+  'receiving',
+  'resolving',
+  'checkout',
 ]);
 export type ProjectCloneStage = typeof ProjectCloneStage.Type;
 
-export const ProjectClonePhase = Schema.Literals(["running", "done", "failed", "cancelled"]);
+export const ProjectClonePhase = Schema.Literals(['running', 'done', 'failed', 'cancelled']);
 export type ProjectClonePhase = typeof ProjectClonePhase.Type;
 
 export const ProjectCloneSnapshot = Schema.Struct({
@@ -79,21 +79,21 @@ export type ProjectCloneActionResult = typeof ProjectCloneActionResult.Type;
 
 function projectCloneStageLabel(stage: ProjectCloneStage): string {
   switch (stage) {
-    case "connecting":
-      return "Connecting";
-    case "counting":
-      return "Counting objects";
-    case "receiving":
-      return "Receiving objects";
-    case "resolving":
-      return "Resolving deltas";
-    case "checkout":
-      return "Checking out files";
+    case 'connecting':
+      return 'Connecting';
+    case 'counting':
+      return 'Counting objects';
+    case 'receiving':
+      return 'Receiving objects';
+    case 'resolving':
+      return 'Resolving deltas';
+    case 'checkout':
+      return 'Checking out files';
   }
 }
 
 export function projectCloneDisplayName(
-  snapshot: Pick<ProjectCloneSnapshot, "repository" | "destinationPath">,
+  snapshot: Pick<ProjectCloneSnapshot, 'repository' | 'destinationPath'>,
 ): string {
   if (snapshot.repository) return snapshot.repository.nameWithOwner;
   const segments = snapshot.destinationPath.split(/[/\\]/).filter((segment) => segment.length > 0);
@@ -101,12 +101,12 @@ export function projectCloneDisplayName(
 }
 
 export function projectCloneProgressSummary(
-  snapshot: Pick<ProjectCloneSnapshot, "stage" | "percent" | "detail" | "stalled">,
+  snapshot: Pick<ProjectCloneSnapshot, 'stage' | 'percent' | 'detail' | 'stalled'>,
 ): string {
   const parts = [projectCloneStageLabel(snapshot.stage)];
   if (snapshot.percent !== null) parts.push(`${snapshot.percent}%`);
   // The detail carries git's last transfer speed, which a stall makes a lie.
-  if (snapshot.stalled) parts.push("Stalled");
+  if (snapshot.stalled) parts.push('Stalled');
   else if (snapshot.detail) parts.push(snapshot.detail);
-  return parts.join(" · ");
+  return parts.join(' · ');
 }

@@ -1,61 +1,57 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from '@effect/vitest';
 
-import type { Project } from "../contracts/index.ts";
-import type {
-  EnvironmentId,
-  OrchestrationV2ThreadShell,
-  ThreadId,
-} from "@consola/conversation";
-import { ProviderInstanceId, RuntimeRequestId } from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
+import type { Project } from '../contracts/index.ts';
+import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from '@consola/conversation';
+import { ProviderInstanceId, RuntimeRequestId } from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
 
-import { projectThreadAwarenessV2 } from "./agentAwareness.ts";
+import { projectThreadAwarenessV2 } from './agentAwareness.ts';
 
-const NOW = "2026-05-22T12:00:00.000Z";
+const NOW = '2026-05-22T12:00:00.000Z';
 
 const project = {
-  title: "t3code",
-} satisfies Pick<Project, "title">;
+  title: 't3code',
+} satisfies Pick<Project, 'title'>;
 
-describe("projectThreadAwarenessV2", () => {
+describe('projectThreadAwarenessV2', () => {
   const updatedAt = DateTime.makeUnsafe(NOW);
   const v2Thread = (
     overrides: Partial<
       Pick<
         OrchestrationV2ThreadShell,
-        | "activityRunStatus"
-        | "latestRunBackgroundWake"
-        | "latestRunStopRequested"
-        | "status"
-        | "pendingBackgroundTasks"
-        | "pendingRuntimeRequest"
-        | "lineage"
-        | "settledOverride"
+        | 'activityRunStatus'
+        | 'latestRunBackgroundWake'
+        | 'latestRunStopRequested'
+        | 'status'
+        | 'pendingBackgroundTasks'
+        | 'pendingRuntimeRequest'
+        | 'lineage'
+        | 'settledOverride'
       >
     > = {},
   ) => ({
-    id: "thread-2" as ThreadId,
+    id: 'thread-2' as ThreadId,
     lineage: {
-      rootThreadId: "thread-2" as ThreadId,
+      rootThreadId: 'thread-2' as ThreadId,
       parentThreadId: null,
       relationshipToParent: null,
     },
-    title: "Integrate orchestration",
-    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-    status: "running" as const,
+    title: 'Integrate orchestration',
+    modelSelection: { instanceId: ProviderInstanceId.make('codex'), model: 'gpt-5.4' },
+    status: 'running' as const,
     pendingRuntimeRequest: null,
     settledOverride: null,
     updatedAt,
     ...overrides,
   });
 
-  it("does not announce completion after a manual stop", () => {
+  it('does not announce completion after a manual stop', () => {
     const input = {
-      environmentId: "env-1" as EnvironmentId,
+      environmentId: 'env-1' as EnvironmentId,
       project,
-      thread: v2Thread({ status: "completed" }),
+      thread: v2Thread({ status: 'completed' }),
     };
-    expect(projectThreadAwarenessV2(input)?.phase).toBe("completed");
+    expect(projectThreadAwarenessV2(input)?.phase).toBe('completed');
     expect(
       projectThreadAwarenessV2({
         ...input,
@@ -65,36 +61,36 @@ describe("projectThreadAwarenessV2", () => {
   });
 
   it.each([
-    ["holds a wake run", true, [{ taskId: "watch", kind: "monitor" as const }], "running"],
-    ["completes a wake run once its monitor ends", true, [], "completed"],
+    ['holds a wake run', true, [{ taskId: 'watch', kind: 'monitor' as const }], 'running'],
+    ['completes a wake run once its monitor ends', true, [], 'completed'],
     [
-      "holds a wake run while a monitor remains beside other work",
+      'holds a wake run while a monitor remains beside other work',
       true,
       [
-        { taskId: "build", kind: "command" as const },
-        { taskId: "watch", kind: "monitor" as const },
+        { taskId: 'build', kind: 'command' as const },
+        { taskId: 'watch', kind: 'monitor' as const },
       ],
-      "running",
+      'running',
     ],
     [
-      "completes a wake run with only a command pending",
+      'completes a wake run with only a command pending',
       true,
-      [{ taskId: "build", kind: "command" as const }],
-      "completed",
+      [{ taskId: 'build', kind: 'command' as const }],
+      'completed',
     ],
     [
-      "completes a run the user started",
+      'completes a run the user started',
       false,
-      [{ taskId: "watch", kind: "monitor" as const }],
-      "completed",
+      [{ taskId: 'watch', kind: 'monitor' as const }],
+      'completed',
     ],
-  ] as const)("%s while a monitor wakes the thread", (_, latestRunBackgroundWake, tasks, phase) => {
+  ] as const)('%s while a monitor wakes the thread', (_, latestRunBackgroundWake, tasks, phase) => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
         thread: v2Thread({
-          status: "completed",
+          status: 'completed',
           latestRunBackgroundWake,
           pendingBackgroundTasks: [...tasks],
         }),
@@ -103,166 +99,166 @@ describe("projectThreadAwarenessV2", () => {
   });
 
   it.each([
-    ["running", "subagent"],
-    ["completed", "subagent"],
-    ["failed", "subagent"],
-    ["running", "side chat"],
-  ] as const)("does not publish %s %s activity", (status, kind) => {
+    ['running', 'subagent'],
+    ['completed', 'subagent'],
+    ['failed', 'subagent'],
+    ['running', 'side chat'],
+  ] as const)('does not publish %s %s activity', (status, kind) => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
         thread: v2Thread({
           status,
           lineage: {
-            rootThreadId: "parent" as ThreadId,
-            parentThreadId: "parent" as ThreadId,
-            ...(kind === "subagent"
-              ? { relationshipToParent: "subagent" }
-              : { relationshipToParent: "fork", sideChat: true }),
+            rootThreadId: 'parent' as ThreadId,
+            parentThreadId: 'parent' as ThreadId,
+            ...(kind === 'subagent'
+              ? { relationshipToParent: 'subagent' }
+              : { relationshipToParent: 'fork', sideChat: true }),
           },
         }),
       }),
     ).toBeNull();
   });
 
-  it("keeps an older activity run visible over a newer cancelled run", () => {
+  it('keeps an older activity run visible over a newer cancelled run', () => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
-        thread: v2Thread({ status: "cancelled", activityRunStatus: "running" }),
+        thread: v2Thread({ status: 'cancelled', activityRunStatus: 'running' }),
       }),
-    ).toMatchObject({ phase: "running", headline: "Agent is working" });
+    ).toMatchObject({ phase: 'running', headline: 'Agent is working' });
   });
 
   it.each([
-    ["completed", "completed", false],
-    ["failed", "failed", false],
-    ["monitor-held", "completed", true],
-  ] as const)("removes settled %s work", (_, status, latestRunBackgroundWake) => {
+    ['completed', 'completed', false],
+    ['failed', 'failed', false],
+    ['monitor-held', 'completed', true],
+  ] as const)('removes settled %s work', (_, status, latestRunBackgroundWake) => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
         thread: v2Thread({
           status,
-          settledOverride: "settled",
+          settledOverride: 'settled',
           latestRunBackgroundWake,
-          pendingBackgroundTasks: [{ taskId: "watch", kind: "monitor" }],
+          pendingBackgroundTasks: [{ taskId: 'watch', kind: 'monitor' }],
         }),
       }),
     ).toBeNull();
   });
 
-  it.each(["starting", "running", "waiting"] as const)(
-    "keeps settled %s work visible",
+  it.each(['starting', 'running', 'waiting'] as const)(
+    'keeps settled %s work visible',
     (status) => {
       expect(
         projectThreadAwarenessV2({
-          environmentId: "env-1" as EnvironmentId,
+          environmentId: 'env-1' as EnvironmentId,
           project,
-          thread: v2Thread({ status, settledOverride: "settled" }),
+          thread: v2Thread({ status, settledOverride: 'settled' }),
         }),
-      ).toMatchObject({ phase: status === "starting" ? "starting" : "running" });
+      ).toMatchObject({ phase: status === 'starting' ? 'starting' : 'running' });
     },
   );
 
-  it.each(["user_input", "command"] as const)(
-    "keeps a settled terminal thread with a pending %s request",
+  it.each(['user_input', 'command'] as const)(
+    'keeps a settled terminal thread with a pending %s request',
     (kind) => {
       expect(
         projectThreadAwarenessV2({
-          environmentId: "env-1" as EnvironmentId,
+          environmentId: 'env-1' as EnvironmentId,
           project,
           thread: v2Thread({
-            status: "completed",
-            settledOverride: "settled",
+            status: 'completed',
+            settledOverride: 'settled',
             pendingRuntimeRequest: {
-              id: RuntimeRequestId.make("request-settled"),
+              id: RuntimeRequestId.make('request-settled'),
               kind,
               createdAt: updatedAt,
             },
           }),
         }),
       ).toMatchObject({
-        phase: kind === "user_input" ? "waiting_for_input" : "waiting_for_approval",
+        phase: kind === 'user_input' ? 'waiting_for_input' : 'waiting_for_approval',
       });
     },
   );
 
-  it("keeps settled work held open by an awaited monitor", () => {
+  it('keeps settled work held open by an awaited monitor', () => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
         thread: v2Thread({
-          status: "completed",
-          settledOverride: "settled",
-          pendingBackgroundTasks: [{ taskId: "watch", kind: "monitor", awaited: true }],
+          status: 'completed',
+          settledOverride: 'settled',
+          pendingBackgroundTasks: [{ taskId: 'watch', kind: 'monitor', awaited: true }],
         }),
       }),
-    ).toMatchObject({ phase: "running" });
+    ).toMatchObject({ phase: 'running' });
   });
 
   it.each([
-    ["only a dev server", "completed", [{ taskId: "dev", kind: "command" }]],
-    ["a dev server's watchdog monitor", "completed", [{ taskId: "watch", kind: "monitor" }]],
+    ['only a dev server', 'completed', [{ taskId: 'dev', kind: 'command' }]],
+    ["a dev server's watchdog monitor", 'completed', [{ taskId: 'watch', kind: 'monitor' }]],
     [
-      "a command the agent waits on",
-      "running",
-      [{ taskId: "tests", kind: "command", awaited: true }],
+      'a command the agent waits on',
+      'running',
+      [{ taskId: 'tests', kind: 'command', awaited: true }],
     ],
     [
-      "a dev server and a subagent",
-      "running",
+      'a dev server and a subagent',
+      'running',
       [
-        { taskId: "dev", kind: "command" },
-        { taskId: "review", kind: "subagent" },
+        { taskId: 'dev', kind: 'command' },
+        { taskId: 'review', kind: 'subagent' },
       ],
     ],
-  ] as const)("reports a completed run waiting on %s as %s", (_case, phase, tasks) => {
+  ] as const)('reports a completed run waiting on %s as %s', (_case, phase, tasks) => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
-        thread: v2Thread({ status: "completed", pendingBackgroundTasks: tasks }),
+        thread: v2Thread({ status: 'completed', pendingBackgroundTasks: tasks }),
       }),
     ).toMatchObject({ phase });
   });
 
-  it("reports an async question as input while the run keeps working", () => {
+  it('reports an async question as input while the run keeps working', () => {
     const input = {
-      environmentId: "env-1" as EnvironmentId,
+      environmentId: 'env-1' as EnvironmentId,
       project,
       thread: v2Thread({
         pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("request-async"),
-          kind: "user_input",
+          id: RuntimeRequestId.make('request-async'),
+          kind: 'user_input',
           createdAt: updatedAt,
           blocking: false,
         },
       }),
     };
     expect(projectThreadAwarenessV2(input)).toMatchObject({
-      phase: "waiting_for_input",
-      headline: "Waiting for input",
+      phase: 'waiting_for_input',
+      headline: 'Waiting for input',
     });
   });
 
-  it("does not present authentication refreshes as user approvals", () => {
+  it('does not present authentication refreshes as user approvals', () => {
     expect(
       projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
+        environmentId: 'env-1' as EnvironmentId,
         project,
         thread: v2Thread({
           pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("request-auth-refresh"),
-            kind: "auth_refresh",
+            id: RuntimeRequestId.make('request-auth-refresh'),
+            kind: 'auth_refresh',
             createdAt: updatedAt,
           },
         }),
       }),
-    ).toMatchObject({ phase: "running", headline: "Agent is working" });
+    ).toMatchObject({ phase: 'running', headline: 'Agent is working' });
   });
 });

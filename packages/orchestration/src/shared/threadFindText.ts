@@ -1,16 +1,16 @@
-import { shouldPreserveAssistantLineBreaks } from "./assistantInsights.ts";
-import { THREAD_FIND_BLOCK_TAGS } from "./threadFindBlockTags.ts";
+import { shouldPreserveAssistantLineBreaks } from './assistantInsights.ts';
+import { THREAD_FIND_BLOCK_TAGS } from './threadFindBlockTags.ts';
 import {
   matchInlineSkills,
   formatProviderSkillDisplayName,
   type InlineSkill,
-} from "./inlineSkills.ts";
-import { renderCodexInlineDirectivesAsMarkdown } from "./codexMarkdownDirectives.ts";
+} from './inlineSkills.ts';
+import { renderCodexInlineDirectivesAsMarkdown } from './codexMarkdownDirectives.ts';
 import {
   artifactTemplateFromHastProperties,
   codexArtifactTemplatePresentationLabel,
-} from "./codexArtifactTemplates.ts";
-import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "./fileLinks.ts";
+} from './codexArtifactTemplates.ts';
+import { buildFileLinkParentSuffixByPath, fileLinkLabel } from './fileLinks.ts';
 import {
   classifyMarkdownImageSource,
   isMarkdownFileLinkLabel,
@@ -19,15 +19,15 @@ import {
   inlineCodeFilePathCandidate,
   resolveMarkdownFileLink,
   shouldRenderMarkdownImageAsFileLink,
-} from "./markdownLinks.ts";
-import { mediaKindFromPath } from "@consola/harness-core/shared/mediaPreview";
-import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
-import { parseComposerContextHref } from "./composerContextReferences.ts";
-import type { OrchestrationV2ConversationMessage } from "@consola/conversation";
-import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./proposedPlanText.ts";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkRehype from "remark-rehype";
+} from './markdownLinks.ts';
+import { mediaKindFromPath } from '@consola/harness-core/shared/mediaPreview';
+import { upgradeLegacyContextMessage } from './composerContextLegacy.ts';
+import { parseComposerContextHref } from './composerContextReferences.ts';
+import type { OrchestrationV2ConversationMessage } from '@consola/conversation';
+import { proposedPlanTitle, stripDisplayedPlanMarkdown } from './proposedPlanText.ts';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkRehype from 'remark-rehype';
 import {
   remarkAssistantInsights,
   CHAT_MARKDOWN_REHYPE_PLUGINS,
@@ -37,11 +37,9 @@ import {
   chatMarkdownImageSource,
   decodeMarkdownLinkEscapes,
   type ChatMarkdownImageProperties,
-} from "./markdownPipeline.ts";
-import {
-  isAttachmentOnlyBootstrapPrompt,
-} from "@consola/harness-core/shared/composerContextReferences";
-import { parseAssistantCitationHref } from "@consola/harness-core/shared/assistantCitations";
+} from './markdownPipeline.ts';
+import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';
+import { parseAssistantCitationHref } from '@consola/harness-core/shared/assistantCitations';
 
 // Inline wrappers (including Shiki token spans) must not split a search phrase.
 
@@ -89,7 +87,7 @@ function markdownThreadFindText(
     skills?: readonly InlineSkill[];
     lineBreaks?: boolean;
     renderInsights?: boolean;
-    theme: "dark" | "light" | undefined;
+    theme: 'dark' | 'light' | undefined;
   },
 ): string[] {
   const processor = userMessage
@@ -114,30 +112,30 @@ function markdownThreadFindText(
   });
   const parentSuffixes = buildFileLinkParentSuffixByPath(paths);
   const segments: string[] = [];
-  let text = "";
+  let text = '';
   const flush = () => {
     if (text.trim()) segments.push(text);
-    text = "";
+    text = '';
   };
   const visit = (node: TextTree, inPre = false, inlineSkills = false) => {
     const href = node.properties?.href ?? node.properties?.src;
-    if (userMessage && typeof href === "string" && parseComposerContextHref(href)) {
+    if (userMessage && typeof href === 'string' && parseComposerContextHref(href)) {
       flush();
       return;
     }
     const citation =
-      node.tagName === "a" && typeof href === "string" ? parseAssistantCitationHref(href) : null;
+      node.tagName === 'a' && typeof href === 'string' ? parseAssistantCitationHref(href) : null;
     if (citation) {
       // The quote card is not searched, and it splits the text before it from its comment.
       flush();
-      text += (citation.comment ?? "").replace(/\r?\n/g, " ");
+      text += (citation.comment ?? '').replace(/\r?\n/g, ' ');
       return;
     }
     {
       let candidate: string | null = null;
-      if (node.tagName === "a" && typeof href === "string") {
+      if (node.tagName === 'a' && typeof href === 'string') {
         candidate = href;
-      } else if (node.tagName === "img") {
+      } else if (node.tagName === 'img') {
         const source = chatMarkdownImageSource(node.properties, theme);
         if (source) {
           const { authoredSrc, classifiedSrc } = source;
@@ -151,20 +149,20 @@ function markdownThreadFindText(
           }
         }
       } else if (
-        node.tagName === "code" &&
+        node.tagName === 'code' &&
         !inPre &&
         node.properties?.dataInlineCode !== undefined
       ) {
         candidate = inlineCodeFilePathCandidate(
-          (node.children ?? []).map((child) => child.value ?? "").join(""),
+          (node.children ?? []).map((child) => child.value ?? '').join(''),
         );
       }
       const resolved = candidate ? resolveMarkdownFileLink(candidate, cwd) : null;
       if (candidate && resolved) {
         const labelText = (node: TextTree): string =>
-          node.value ?? (node.children ?? []).map(labelText).join("");
+          node.value ?? (node.children ?? []).map(labelText).join('');
         const label = labelText(node);
-        if (node.tagName === "a" && !isMarkdownFileLinkLabel(label, candidate)) text += `${label} `;
+        if (node.tagName === 'a' && !isMarkdownFileLinkLabel(label, candidate)) text += `${label} `;
         text += fileLinkLabel(resolved.position, parentSuffixes);
         return;
       }
@@ -178,27 +176,27 @@ function markdownThreadFindText(
       );
       return;
     }
-    const block = THREAD_FIND_BLOCK_TAGS.has(node.tagName ?? "");
+    const block = THREAD_FIND_BLOCK_TAGS.has(node.tagName ?? '');
     if (block) flush();
-    if (node.type === "text" || (userMessage && node.type === "raw")) {
-      let value = node.value ?? "";
+    if (node.type === 'text' || (userMessage && node.type === 'raw')) {
+      let value = node.value ?? '';
       if (inlineSkills) {
         let cursor = 0;
-        let rendered = "";
+        let rendered = '';
         for (const { start, end, skill } of matchInlineSkills(value, skills)) {
           rendered += value.slice(cursor, start) + formatProviderSkillDisplayName(skill);
           cursor = end;
         }
         value = rendered + value.slice(cursor);
       }
-      text += inPre ? value : value.replace(/\r\n|\r|\n/g, " ");
+      text += inPre ? value : value.replace(/\r\n|\r|\n/g, ' ');
     }
     const renderSkills =
-      node.tagName === "code" || node.tagName === "a"
+      node.tagName === 'code' || node.tagName === 'a'
         ? false
-        : inlineSkills || node.tagName === "p" || node.tagName === "li";
+        : inlineSkills || node.tagName === 'p' || node.tagName === 'li';
     for (const child of node.children ?? [])
-      visit(child, inPre || node.tagName === "pre", renderSkills);
+      visit(child, inPre || node.tagName === 'pre', renderSkills);
     if (block) flush();
   };
   visit(tree);
@@ -210,28 +208,28 @@ function markdownThreadFindText(
 export function searchablePlanSegments(
   markdown: string,
   cwd?: string,
-  theme?: "dark" | "light",
+  theme?: 'dark' | 'light',
 ): readonly string[] {
   return [
-    proposedPlanTitle(markdown) ?? "Proposed plan",
+    proposedPlanTitle(markdown) ?? 'Proposed plan',
     ...markdownThreadFindText(stripDisplayedPlanMarkdown(markdown), { cwd, theme }),
   ];
 }
 
 export function searchableMessageSegments(
-  message: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "streaming" | "context">,
+  message: Pick<OrchestrationV2ConversationMessage, 'role' | 'text' | 'streaming' | 'context'>,
   cwd?: string,
   skills: readonly InlineSkill[] = [],
-  theme?: "dark" | "light",
+  theme?: 'dark' | 'light',
 ): readonly string[] | null {
-  if (message.role === "user") {
+  if (message.role === 'user') {
     // Clients hide this prompt, so find must not match text nobody can see.
     if (isAttachmentOnlyBootstrapPrompt(message.text)) return [];
     const text = message.context ? message.text : upgradeLegacyContextMessage(message.text).text;
     return markdownThreadFindText(text, { userMessage: true, cwd, skills, theme });
   }
-  if (message.role !== "assistant") return null;
-  return markdownThreadFindText(message.text || (message.streaming ? "" : "(empty response)"), {
+  if (message.role !== 'assistant') return null;
+  return markdownThreadFindText(message.text || (message.streaming ? '' : '(empty response)'), {
     cwd,
     skills,
     lineBreaks: shouldPreserveAssistantLineBreaks(message.text),

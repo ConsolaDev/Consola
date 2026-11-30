@@ -1,12 +1,12 @@
-import type { ServerSettings } from "../contracts/index.ts";
-import type { ProjectId, ProjectScript } from "@consola/conversation";
+import type { ServerSettings } from '../contracts/index.ts';
+import type { ProjectId, ProjectScript } from '@consola/conversation';
 
 type ProjectScriptSettings = Pick<
   ServerSettings,
-  | "defaultProjectScripts"
-  | "projectScriptOverrides"
-  | "projectSettingsOverrides"
-  | "projectSettingsFolded"
+  | 'defaultProjectScripts'
+  | 'projectScriptOverrides'
+  | 'projectSettingsOverrides'
+  | 'projectSettingsFolded'
 >;
 
 export function resolveProjectScripts(

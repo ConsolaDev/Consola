@@ -2,22 +2,22 @@ import {
   ManagedPolicyClient,
   ManagedPolicyDocument,
   SERVER_EXIT_CODE_MANAGED_POLICY,
-} from "../contracts/index.ts";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Runtime from "effect/Runtime";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+} from '../contracts/index.ts';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Runtime from 'effect/Runtime';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import { ChildProcess, ChildProcessSpawner } from 'effect/process';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 
 export class ManagedPolicyFileError extends Schema.TaggedError<ManagedPolicyFileError>()(
-  "ManagedPolicyFileError",
+  'ManagedPolicyFileError',
   {
     path: Schema.String,
     reason: Schema.String,
@@ -34,14 +34,14 @@ export class ManagedPolicyFileError extends Schema.TaggedError<ManagedPolicyFile
 /** The system path an administrator deploys the policy to on `platform`. */
 export function managedPolicyPath(platform: NodeJS.Platform): string {
   switch (platform) {
-    case "darwin":
-      return "/Library/Application Support/T3Code/policy.json";
-    case "win32":
+    case 'darwin':
+      return '/Library/Application Support/T3Code/policy.json';
+    case 'win32':
       // Not ProgramData, where a user can create the folder first and own it; and not
       // %ProgramFiles%, which a user can point somewhere they write.
-      return "C:\\Program Files\\T3Code\\policy.json";
+      return 'C:\\Program Files\\T3Code\\policy.json';
     default:
-      return "/etc/t3code/policy.json";
+      return '/etc/t3code/policy.json';
   }
 }
 
@@ -49,19 +49,19 @@ export function managedPolicyPath(platform: NodeJS.Platform): string {
 // build cannot fully enforce from looking enforced.
 const decodeDocumentJsonExit = Schema.decodeUnknownExit(
   Schema.fromJsonString(ManagedPolicyDocument),
-  { onExcessProperty: "error" },
+  { onExcessProperty: 'error' },
 );
 const decodeDocumentExit = Schema.decodeUnknownExit(ManagedPolicyDocument, {
-  onExcessProperty: "error",
+  onExcessProperty: 'error',
 });
 
 /** Decode a policy from JSON text, or from a value a profile already parsed. */
 const decodeDocument = (path: string, raw: unknown) => {
-  const decoded = typeof raw === "string" ? decodeDocumentJsonExit(raw) : decodeDocumentExit(raw);
+  const decoded = typeof raw === 'string' ? decodeDocumentJsonExit(raw) : decodeDocumentExit(raw);
   if (Exit.isSuccess(decoded)) return Effect.succeed(decoded.value);
   const error = Cause.squash(decoded.cause);
   // The schema message names the offending key, e.g. `Expected no excess property at ["limits"]`.
-  const detail = Schema.isSchemaError(error) ? ` (${error.message.replace(/\s*\n\s*/g, " ")})` : "";
+  const detail = Schema.isSchemaError(error) ? ` (${error.message.replace(/\s*\n\s*/g, ' ')})` : '';
   return Effect.fail(
     new ManagedPolicyFileError({
       path,
@@ -72,14 +72,14 @@ const decodeDocument = (path: string, raw: unknown) => {
 };
 
 /** Read the policy document at `path`; a missing file means no policy. */
-export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function* (path: string) {
+export const readManagedPolicyFile = Effect.fn('readManagedPolicyFile')(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   const exists = yield* fs
     .exists(path)
     .pipe(
       Effect.mapError(
         (cause) =>
-          new ManagedPolicyFileError({ path, reason: "the file cannot be checked", cause }),
+          new ManagedPolicyFileError({ path, reason: 'the file cannot be checked', cause }),
       ),
     );
   if (!exists) return undefined;
@@ -87,7 +87,7 @@ export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function
     .readFileString(path)
     .pipe(
       Effect.mapError(
-        (cause) => new ManagedPolicyFileError({ path, reason: "the file cannot be read", cause }),
+        (cause) => new ManagedPolicyFileError({ path, reason: 'the file cannot be read', cause }),
       ),
     );
   return yield* decodeDocument(path, raw);
@@ -95,8 +95,8 @@ export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function
 
 /** Where a configuration profile's managed preferences land on macOS. */
 export const MACOS_MANAGED_PREFERENCES_PATH =
-  "/Library/Managed Preferences/com.t3tools.t3code.plist";
-const WINDOWS_POLICY_SUBKEY = "SOFTWARE\\Policies\\T3Tools\\T3Code";
+  '/Library/Managed Preferences/com.t3tools.t3code.plist';
+const WINDOWS_POLICY_SUBKEY = 'SOFTWARE\\Policies\\T3Tools\\T3Code';
 /**
  * The registry key Group Policy and Intune write to on Windows. It holds either the Group Policy
  * template's values, one per control, or a `Policy` string with the whole policy as JSON.
@@ -105,40 +105,40 @@ export const WINDOWS_POLICY_KEY = `HKLM\\${WINDOWS_POLICY_SUBKEY}`;
 
 /** Each value a Group Policy control writes, and where it lands in the document. */
 export const WINDOWS_POLICY_VALUES = {
-  Organization: { type: "string", path: ["organization"] },
-  SupportUrl: { type: "string", path: ["supportUrl"] },
-  Settings: { type: "json", path: ["settings"] },
-  MaxRuntimeMode: { type: "string", path: ["limits", "maxRuntimeMode"] },
-  Connect: { type: "boolean", path: ["limits", "connect"] },
-  WebhookTasks: { type: "boolean", path: ["limits", "webhookTasks"] },
-  Telemetry: { type: "boolean", path: ["limits", "telemetry"] },
-  BrowserCookieImport: { type: "boolean", path: ["limits", "browserCookieImport"] },
-  PreviewTunnel: { type: "boolean", path: ["limits", "previewTunnel"] },
-  WorktreeLayoutCommands: { type: "boolean", path: ["limits", "worktreeLayoutCommands"] },
-  ProviderInstances: { type: "json", path: ["limits", "providers", "instances"] },
-  UpdatesMode: { type: "string", path: ["limits", "updates", "mode"] },
-  UpdatesFeedUrl: { type: "string", path: ["limits", "updates", "feedUrl"] },
-  AllowNightly: { type: "boolean", path: ["limits", "updates", "allowNightly"] },
+  Organization: { type: 'string', path: ['organization'] },
+  SupportUrl: { type: 'string', path: ['supportUrl'] },
+  Settings: { type: 'json', path: ['settings'] },
+  MaxRuntimeMode: { type: 'string', path: ['limits', 'maxRuntimeMode'] },
+  Connect: { type: 'boolean', path: ['limits', 'connect'] },
+  WebhookTasks: { type: 'boolean', path: ['limits', 'webhookTasks'] },
+  Telemetry: { type: 'boolean', path: ['limits', 'telemetry'] },
+  BrowserCookieImport: { type: 'boolean', path: ['limits', 'browserCookieImport'] },
+  PreviewTunnel: { type: 'boolean', path: ['limits', 'previewTunnel'] },
+  WorktreeLayoutCommands: { type: 'boolean', path: ['limits', 'worktreeLayoutCommands'] },
+  ProviderInstances: { type: 'json', path: ['limits', 'providers', 'instances'] },
+  UpdatesMode: { type: 'string', path: ['limits', 'updates', 'mode'] },
+  UpdatesFeedUrl: { type: 'string', path: ['limits', 'updates', 'feedUrl'] },
+  AllowNightly: { type: 'boolean', path: ['limits', 'updates', 'allowNightly'] },
 } as const satisfies Record<
   string,
-  { readonly type: "string" | "json" | "boolean"; readonly path: ReadonlyArray<string> }
+  { readonly type: 'string' | 'json' | 'boolean'; readonly path: ReadonlyArray<string> }
 >;
 
 /** Subkeys of checkboxes: every value set to 1 is one entry of the list at `path`. */
 export const WINDOWS_POLICY_LISTS = {
-  Clients: ["limits", "clients"],
-  AllowedDrivers: ["limits", "providers", "allowedDrivers"],
+  Clients: ['limits', 'clients'],
+  AllowedDrivers: ['limits', 'providers', 'allowedDrivers'],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 // A disabled policy still writes its checkboxes' falseValue; its own DWORD disambiguates it.
 export const WINDOWS_POLICY_GROUPS = {
   ...WINDOWS_POLICY_LISTS,
-  Updates: ["limits", "updates"],
+  Updates: ['limits', 'updates'],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 // An absolute path: an earlier PATH entry could otherwise answer that there is no policy.
-const PLUTIL = "/usr/bin/plutil";
+const PLUTIL = '/usr/bin/plutil';
 
 export class WindowsRegistryError extends Schema.TaggedError<WindowsRegistryError>()(
-  "WindowsRegistryError",
+  'WindowsRegistryError',
   {
     /** The Win32 error, such as 5 for access denied; absent when the registry API cannot load. */
     code: Schema.optional(Schema.Number),
@@ -146,15 +146,15 @@ export class WindowsRegistryError extends Schema.TaggedError<WindowsRegistryErro
   },
 ) {
   override get message(): string {
-    return this.code === undefined ? "the registry API cannot load" : `Windows error ${this.code}`;
+    return this.code === undefined ? 'the registry API cannot load' : `Windows error ${this.code}`;
   }
 }
 
 /** A registry value; REG_EXPAND_SZ and every other type read as `other`. */
 export type RegistryValue =
-  | { readonly name: string; readonly type: "REG_SZ"; readonly data: string }
-  | { readonly name: string; readonly type: "REG_DWORD"; readonly data: number }
-  | { readonly name: string; readonly type: "other" };
+  | { readonly name: string; readonly type: 'REG_SZ'; readonly data: string }
+  | { readonly name: string; readonly type: 'REG_DWORD'; readonly data: number }
+  | { readonly name: string; readonly type: 'other' };
 
 export interface RegistryKey {
   readonly values: ReadonlyArray<RegistryValue>;
@@ -173,7 +173,7 @@ export class WindowsRegistry extends Context.Service<
       subkey: string,
     ) => Effect.Effect<RegistryKey | undefined, WindowsRegistryError>;
   }
->()("@consola/orchestration/shared/managedPolicyFile/WindowsRegistry") {}
+>()('@consola/orchestration/shared/managedPolicyFile/WindowsRegistry') {}
 
 // (HKEY)(LONG)0x80000002, sign-extended to 64 bits.
 const HKEY_LOCAL_MACHINE = -0x7ffffffen;
@@ -187,7 +187,7 @@ const ERROR_NO_MORE_ITEMS = 259;
 // Value and key names are at most 16,383 characters.
 const MAX_NAME_CHARS = 16_384;
 
-class Win32Failure extends Schema.TaggedError<Win32Failure>()("Win32Failure", {
+class Win32Failure extends Schema.TaggedError<Win32Failure>()('Win32Failure', {
   code: Schema.Number,
 }) {
   override get message(): string {
@@ -201,7 +201,7 @@ const isWin32Failure = Schema.is(Win32Failure);
  * Each app passes how it loads ffi-rs: a server single-executable resolves packages on disk only
  * through `require`, and the desktop's CommonJS bundle loads them with `import()`.
  */
-export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-rs")>) =>
+export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import('ffi-rs')>) =>
   Layer.effect(
     WindowsRegistry,
     Effect.gen(function* () {
@@ -210,18 +210,18 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
         Effect.tryPromise({
           try: async () => {
             // HKEY_LOCAL_MACHINE, key handles, and the null pointers below are 64-bit.
-            if (architecture !== "x64" && architecture !== "arm64") {
+            if (architecture !== 'x64' && architecture !== 'arm64') {
               throw new Error(`no registry access on ${architecture}`);
             }
             const { DataType, load, open } = await loadFfi();
-            open({ library: "t3-advapi32", path: "advapi32.dll" });
+            open({ library: 't3-advapi32', path: 'advapi32.dll' });
             const call = (
               funcName: string,
               paramsType: Array<(typeof DataType)[keyof typeof DataType]>,
               paramsValue: Array<unknown>,
             ): number =>
               load({
-                library: "t3-advapi32",
+                library: 't3-advapi32',
                 funcName,
                 retType: DataType.I32,
                 paramsType,
@@ -231,7 +231,7 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
             return {
               open: (subkey: string, handle: Buffer) =>
                 call(
-                  "RegOpenKeyExW",
+                  'RegOpenKeyExW',
                   [Handle, WString, U32, U32, Out],
                   [HKEY_LOCAL_MACHINE, subkey, 0, KEY_READ | KEY_WOW64_64KEY, handle],
                 ),
@@ -245,17 +245,17 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
                 dataBytes: Buffer,
               ) =>
                 call(
-                  "RegEnumValueW",
+                  'RegEnumValueW',
                   [Handle, U32, Out, Out, Handle, Out, Out, Out],
                   [key, index, name, nameChars, 0n, type, data, dataBytes],
                 ),
               enumKey: (key: bigint, index: number, name: Buffer, nameChars: Buffer) =>
                 call(
-                  "RegEnumKeyExW",
+                  'RegEnumKeyExW',
                   [Handle, U32, Out, Out, Handle, Handle, Handle, Handle],
                   [key, index, name, nameChars, 0n, 0n, 0n, 0n],
                 ),
-              close: (key: bigint) => call("RegCloseKey", [Handle], [key]),
+              close: (key: bigint) => call('RegCloseKey', [Handle], [key]),
             };
           },
           catch: (cause) => new WindowsRegistryError({ cause }),
@@ -289,19 +289,19 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
             }
             if (code === ERROR_NO_MORE_ITEMS) break;
             if (code !== 0) throw new Win32Failure({ code: code });
-            const valueName = name.subarray(0, chars.readUInt32LE() * 2).toString("utf16le");
+            const valueName = name.subarray(0, chars.readUInt32LE() * 2).toString('utf16le');
             const stored = data.subarray(0, bytes.readUInt32LE());
             const valueType = type.readUInt32LE();
             values.push(
               valueType === REG_SZ
                 ? {
                     name: valueName,
-                    type: "REG_SZ",
-                    data: stored.toString("utf16le").replace(/\0+$/, ""),
+                    type: 'REG_SZ',
+                    data: stored.toString('utf16le').replace(/\0+$/, ''),
                   }
                 : valueType === REG_DWORD && stored.length === 4
-                  ? { name: valueName, type: "REG_DWORD", data: stored.readUInt32LE() }
-                  : { name: valueName, type: "other" },
+                  ? { name: valueName, type: 'REG_DWORD', data: stored.readUInt32LE() }
+                  : { name: valueName, type: 'other' },
             );
           }
           const subkeys: Array<string> = [];
@@ -310,7 +310,7 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
             const code = api.enumKey(key, index, name, chars);
             if (code === ERROR_NO_MORE_ITEMS) break;
             if (code !== 0) throw new Win32Failure({ code: code });
-            subkeys.push(name.subarray(0, chars.readUInt32LE() * 2).toString("utf16le"));
+            subkeys.push(name.subarray(0, chars.readUInt32LE() * 2).toString('utf16le'));
           }
           return { values, subkeys };
         } finally {
@@ -319,7 +319,7 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
       };
 
       return WindowsRegistry.of({
-        readMachineKey: Effect.fn("WindowsRegistry.readMachineKey")(function* (subkey) {
+        readMachineKey: Effect.fn('WindowsRegistry.readMachineKey')(function* (subkey) {
           const api = yield* loadApi;
           return yield* Effect.try({
             try: () => readKey(api, subkey),
@@ -338,7 +338,7 @@ const run = Effect.fnUntraced(
   function* (command: string, args: ReadonlyArray<string>) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const handle = yield* spawner.spawn(
-      ChildProcess.make(command, args, { stdin: "ignore", stderr: "ignore" }),
+      ChildProcess.make(command, args, { stdin: 'ignore', stderr: 'ignore' }),
     );
     const [stdout, exitCode] = yield* Effect.all(
       [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
@@ -365,7 +365,7 @@ const setPath = (target: Record<string, unknown>, path: ReadonlyArray<string>, v
 };
 
 const dwordBoolean = (value: RegistryValue) =>
-  value.type !== "REG_DWORD"
+  value.type !== 'REG_DWORD'
     ? undefined
     : value.data === 0
       ? false
@@ -389,7 +389,7 @@ function windowsPolicyDocument(
     ]),
   );
   values = values.map((value) =>
-    value.key === ""
+    value.key === ''
       ? { ...value, name: canonical.get(value.name.toLowerCase()) ?? value.name }
       : value,
   );
@@ -397,7 +397,7 @@ function windowsPolicyDocument(
   const lists = new Map<string, Array<string>>();
   const disabled: Array<ReadonlyArray<string>> = [];
   for (const value of values) {
-    if (value.key !== "" || !Object.hasOwn(WINDOWS_POLICY_GROUPS, value.name)) continue;
+    if (value.key !== '' || !Object.hasOwn(WINDOWS_POLICY_GROUPS, value.name)) continue;
     const enabled = dwordBoolean(value);
     if (enabled === undefined) return { error: `${value.name} must be a DWORD of 0 or 1` };
     if (!enabled) {
@@ -412,14 +412,14 @@ function windowsPolicyDocument(
     }
   };
   for (const value of values) {
-    const where = value.key === "" ? value.name : `${value.key}\\${value.name}`;
-    if (value.key !== "") {
+    const where = value.key === '' ? value.name : `${value.key}\\${value.name}`;
+    if (value.key !== '') {
       const checked = dwordBoolean(value);
       if (checked === undefined) return { error: `${where} must be a DWORD of 0 or 1` };
       const list = lists.get(value.key) ?? [];
       lists.set(value.key, list);
       if (checked) {
-        const names = value.key === "Clients" ? ManagedPolicyClient.literals : knownDrivers;
+        const names = value.key === 'Clients' ? ManagedPolicyClient.literals : knownDrivers;
         list.push(
           names.find((name) => name.toLowerCase() === value.name.toLowerCase()) ?? value.name,
         );
@@ -431,16 +431,16 @@ function windowsPolicyDocument(
       return { error: `${value.name} is not a T3 Code policy value` };
     }
     const field = WINDOWS_POLICY_VALUES[value.name as keyof typeof WINDOWS_POLICY_VALUES];
-    if (field.type === "boolean") {
+    if (field.type === 'boolean') {
       const flag = dwordBoolean(value);
       if (flag === undefined) return { error: `${where} must be a DWORD of 0 or 1` };
       put(field.path, flag);
       continue;
     }
-    if (value.type !== "REG_SZ") return { error: `${where} must be a string (REG_SZ)` };
+    if (value.type !== 'REG_SZ') return { error: `${where} must be a string (REG_SZ)` };
     // Group Policy writes an empty string for a box left blank.
-    if (value.data === "") continue;
-    if (field.type === "string") {
+    if (value.data === '') continue;
+    if (field.type === 'string') {
       put(field.path, value.data);
       continue;
     }
@@ -455,7 +455,7 @@ function windowsPolicyDocument(
   if (Object.keys(document).length === 1) return { document: undefined };
   // The schema would name `["organization"]`, which an admin cannot map to a Group Policy setting.
   if (document.organization === undefined) {
-    return { error: "set the Organization policy whenever another T3 Code policy is set" };
+    return { error: 'set the Organization policy whenever another T3 Code policy is set' };
   }
   return { document };
 }
@@ -465,16 +465,16 @@ const decodeForcedExit = Schema.decodeUnknownExit(
   Schema.Struct({
     Forced: Schema.Tuple([Schema.Struct({ mcx_preference_settings: Schema.Unknown })]),
   }),
-  { onExcessProperty: "error" },
+  { onExcessProperty: 'error' },
 );
 
 // macOS writes `PayloadUUID` and `_manualProfile` beside the profile's own keys; no policy key
 // starts with `Payload` or `_`, so dropping them cannot hide a restriction.
 const withoutProfileKeys = (value: unknown) =>
-  value === null || typeof value !== "object" || Array.isArray(value)
+  value === null || typeof value !== 'object' || Array.isArray(value)
     ? value
     : Object.fromEntries(
-        Object.entries(value).filter(([key]) => !key.startsWith("Payload") && !key.startsWith("_")),
+        Object.entries(value).filter(([key]) => !key.startsWith('Payload') && !key.startsWith('_')),
       );
 
 /**
@@ -496,29 +496,29 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
   platform: NodeJS.Platform,
   knownDrivers: ReadonlyArray<string>,
 ) {
-  if (platform === "darwin") {
+  if (platform === 'darwin') {
     const path = MACOS_MANAGED_PREFERENCES_PATH;
     const exists = yield* (yield* FileSystem.FileSystem)
       .exists(path)
       .pipe(
         Effect.mapError(
           (cause) =>
-            new ManagedPolicyFileError({ path, reason: "the profile cannot be checked", cause }),
+            new ManagedPolicyFileError({ path, reason: 'the profile cannot be checked', cause }),
         ),
       );
     if (!exists) return undefined;
-    const converted = yield* run(PLUTIL, ["-convert", "json", "-o", "-", path]).pipe(
+    const converted = yield* run(PLUTIL, ['-convert', 'json', '-o', '-', path]).pipe(
       Effect.mapError(
         (cause) =>
-          new ManagedPolicyFileError({ path, reason: "the profile cannot be read", cause }),
+          new ManagedPolicyFileError({ path, reason: 'the profile cannot be read', cause }),
       ),
     );
     if (converted.exitCode !== 0) {
-      return yield* new ManagedPolicyFileError({ path, reason: "the profile cannot be read" });
+      return yield* new ManagedPolicyFileError({ path, reason: 'the profile cannot be read' });
     }
     return { source: path, document: yield* decodeDocument(path, unwrapForced(converted.stdout)) };
   }
-  if (platform === "win32") {
+  if (platform === 'win32') {
     const path = WINDOWS_POLICY_KEY;
     const registry = yield* WindowsRegistry;
     const readKey = (subkey: string) =>
@@ -529,7 +529,7 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
               path,
               reason:
                 cause.code === undefined
-                  ? "this T3 Code install cannot load its registry reader; reinstall T3 Code"
+                  ? 'this T3 Code install cannot load its registry reader; reinstall T3 Code'
                   : `the registry cannot be read (${cause.message})`,
               cause,
             }),
@@ -538,7 +538,7 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
     const refuse = (reason: string) => new ManagedPolicyFileError({ path, reason });
     const root = yield* readKey(WINDOWS_POLICY_SUBKEY);
     if (root === undefined) return undefined;
-    const json = root.values.find((value) => value.name.toLowerCase() === "policy");
+    const json = root.values.find((value) => value.name.toLowerCase() === 'policy');
     if (json !== undefined) {
       // Not Configured clears a list policy's values but can leave its empty subkey behind.
       let templateSettings = root.values.length > 1;
@@ -550,13 +550,13 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
       }
       if (templateSettings) {
         return yield* refuse(
-          "it holds both a Policy value and Group Policy settings; deploy the policy one way",
+          'it holds both a Policy value and Group Policy settings; deploy the policy one way',
         );
       }
-      if (json.type !== "REG_SZ") return yield* refuse("its Policy value is not a string (REG_SZ)");
+      if (json.type !== 'REG_SZ') return yield* refuse('its Policy value is not a string (REG_SZ)');
       return { source: path, document: yield* decodeDocument(path, json.data) };
     }
-    const values: Array<PolicyRegistryValue> = root.values.map((value) => ({ ...value, key: "" }));
+    const values: Array<PolicyRegistryValue> = root.values.map((value) => ({ ...value, key: '' }));
     for (const subkey of root.subkeys) {
       // Registry names ignore case.
       const list = Object.keys(WINDOWS_POLICY_LISTS).find(
@@ -571,7 +571,7 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
       values.push(...checkboxes.values.map((value) => ({ ...value, key: list })));
     }
     const built = windowsPolicyDocument(values, knownDrivers);
-    if ("error" in built) return yield* refuse(built.error);
+    if ('error' in built) return yield* refuse(built.error);
     // An empty key, or one holding only policies set to Disabled, sets nothing.
     if (built.document === undefined) return undefined;
     return { source: path, document: yield* decodeDocument(path, built.document) };
@@ -584,7 +584,7 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
  * macOS, the Policies registry key on Windows, or the policy file. Two sources are refused rather
  * than merged, so what applies is never a mix nobody wrote.
  */
-export const readManagedPolicy = Effect.fn("readManagedPolicy")(function* (
+export const readManagedPolicy = Effect.fn('readManagedPolicy')(function* (
   platform: NodeJS.Platform,
   knownDrivers: ReadonlyArray<string> = [],
 ) {

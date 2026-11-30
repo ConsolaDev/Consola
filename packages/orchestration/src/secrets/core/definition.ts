@@ -1,5 +1,5 @@
-import type { SecretProviderKind } from "../../contracts/index.ts";
-import type * as Schema from "effect/Schema";
+import type { SecretProviderKind } from '../../contracts/index.ts';
+import type * as Schema from 'effect/Schema';
 
 /** What clients and the server both need to know about one kind of secret provider. */
 export interface SecretProviderDefinition<Config = unknown> {

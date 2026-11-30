@@ -1,7 +1,7 @@
-import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
-import { ProviderDriverKind, RuntimeMode, TrimmedNonEmptyString } from "@consola/conversation";
-import { isRuntimeModeAbove, ProviderInstanceEnvironmentVariableName } from "@consola/harness-core";
+import * as Schema from 'effect/Schema';
+import * as Struct from 'effect/Struct';
+import { ProviderDriverKind, RuntimeMode, TrimmedNonEmptyString } from '@consola/conversation';
+import { isRuntimeModeAbove, ProviderInstanceEnvironmentVariableName } from '@consola/harness-core';
 
 /**
  * One server setting an administrator manages, keyed in the policy by its dot path in the
@@ -42,12 +42,12 @@ export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
  * How T3 Code updates itself. `auto` is the default: it checks, and installs only when a user
  * asks. `off` never checks, for machines that get T3 Code through MDM.
  */
-export const ManagedUpdatesMode = Schema.Literals(["auto", "off"]);
+export const ManagedUpdatesMode = Schema.Literals(['auto', 'off']);
 export type ManagedUpdatesMode = typeof ManagedUpdatesMode.Type;
 
 const HttpsUrl = TrimmedNonEmptyString.check(
   Schema.makeFilter((value: string) => /^https:\/\/[^\s/]+/i.test(value.trim()), {
-    expected: "an https URL",
+    expected: 'an https URL',
   }),
 );
 
@@ -61,7 +61,7 @@ export const ManagedUpdatesPolicy = Schema.Struct({
 export type ManagedUpdatesPolicy = typeof ManagedUpdatesPolicy.Type;
 
 /** A kind of client the server may accept, mapped onto `ServerAuthPolicy`. */
-export const ManagedPolicyClient = Schema.Literals(["desktop", "local-browser", "remote"]);
+export const ManagedPolicyClient = Schema.Literals(['desktop', 'local-browser', 'remote']);
 export type ManagedPolicyClient = typeof ManagedPolicyClient.Type;
 
 /**
@@ -115,7 +115,7 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
     }),
   ),
   /** No `feedUrl`: it can carry a token, and only the desktop app, which reads the file, uses it. */
-  updates: Schema.optionalKey(ManagedUpdatesPolicy.mapFields(Struct.omit(["feedUrl"]))),
+  updates: Schema.optionalKey(ManagedUpdatesPolicy.mapFields(Struct.omit(['feedUrl']))),
 });
 export type ManagedPolicySummaryLimits = typeof ManagedPolicySummaryLimits.Type;
 
@@ -157,7 +157,7 @@ export function managedNightlyDeniedMessage(organization: string): string {
 
 /** Whether `path` is locked itself, sits inside a locked setting, or contains one. */
 export function isManagedSettingPath(
-  summary: Pick<ManagedPolicySummary, "lockedSettings"> | undefined,
+  summary: Pick<ManagedPolicySummary, 'lockedSettings'> | undefined,
   path: string,
 ): boolean {
   if (summary === undefined) return false;
@@ -172,10 +172,10 @@ export function managedPolicyDeniedMessage(organization: string, capability: str
 }
 
 const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
-  "approval-required": "Supervised",
-  "auto-accept-edits": "Auto-accept edits",
-  auto: "Auto",
-  "full-access": "Full access",
+  'approval-required': 'Supervised',
+  'auto-accept-edits': 'Auto-accept edits',
+  auto: 'Auto',
+  'full-access': 'Full access',
 };
 
 /** "Example Corp limits threads to Auto-accept edits." */
@@ -209,12 +209,12 @@ export function clampManagedRuntimeMode(
 }
 
 const CAPABILITY_LABELS = {
-  remoteClients: "connecting from other devices",
-  connect: "T3 Connect",
-  webhookTasks: "webhook tasks",
-  browserCookieImport: "importing browser cookies",
+  remoteClients: 'connecting from other devices',
+  connect: 'T3 Connect',
+  webhookTasks: 'webhook tasks',
+  browserCookieImport: 'importing browser cookies',
   previewTunnel: "opening this machine's local servers on other devices",
-  worktreeLayoutCommands: "project worktree layout commands",
+  worktreeLayoutCommands: 'project worktree layout commands',
 } as const;
 
 /** Why a capability is unavailable on an environment with `summary`, or undefined when allowed. */
@@ -225,8 +225,8 @@ export function managedCapabilityDenial(
   const limits = summary?.limits;
   if (summary === undefined || limits === undefined) return undefined;
   const denied =
-    capability === "remoteClients"
-      ? limits.clients !== undefined && !limits.clients.includes("remote")
+    capability === 'remoteClients'
+      ? limits.clients !== undefined && !limits.clients.includes('remote')
       : limits[capability] === false;
   return denied
     ? managedPolicyDeniedMessage(summary.organization, CAPABILITY_LABELS[capability])
@@ -254,7 +254,7 @@ export function isManagedDriverAllowed(
 
 /** Why updates are unavailable on an environment with `summary`, or undefined when allowed. */
 export function managedUpdatesDenial(summary: ManagedPolicySummary | undefined) {
-  return summary?.limits?.updates?.mode === "off"
+  return summary?.limits?.updates?.mode === 'off'
     ? managedUpdatesMessage(summary.organization)
     : undefined;
 }

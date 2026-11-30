@@ -1,10 +1,10 @@
 // The server logs these around pending migrations; the desktop reads them from its output tail,
 // which keeps only the last few thousand characters, so each progress line also marks a running upgrade.
-import type { DatabaseMigrationProgress } from "../contracts/index.ts";
+import type { DatabaseMigrationProgress } from '../contracts/index.ts';
 
-export const DATABASE_MIGRATIONS_STARTED_MESSAGE = "Running database migrations";
-export const DATABASE_MIGRATION_PROGRESS_MESSAGE = "Upgrading database";
-export const DATABASE_MIGRATIONS_FINISHED_MESSAGE = "Migrations ran successfully";
+export const DATABASE_MIGRATIONS_STARTED_MESSAGE = 'Running database migrations';
+export const DATABASE_MIGRATION_PROGRESS_MESSAGE = 'Upgrading database';
+export const DATABASE_MIGRATIONS_FINISHED_MESSAGE = 'Migrations ran successfully';
 
 export function isRunningDatabaseMigrations(output: string): boolean {
   return (
@@ -25,7 +25,7 @@ export function databaseMigrationProgress(
   const start = output.lastIndexOf(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const step = output.lastIndexOf(DATABASE_MIGRATION_PROGRESS_MESSAGE);
   if (step < start) return null;
-  const end = output.indexOf("\n", step);
+  const end = output.indexOf('\n', step);
   const line = output.slice(step, end === -1 ? undefined : end);
   const match =
     /^Upgrading database \((\d+) of (\d+)\)/.exec(line) ??

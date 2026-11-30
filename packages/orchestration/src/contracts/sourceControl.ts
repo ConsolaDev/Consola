@@ -1,11 +1,11 @@
-import * as Schema from "effect/Schema";
-import { VcsDriverKind } from "./vcs.ts";
+import * as Schema from 'effect/Schema';
+import { VcsDriverKind } from './vcs.ts';
 import {
   GitRefName,
   PositiveInt,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const SourceControlProviderInfo = Schema.Struct({
   kind: SourceControlProviderKind,
@@ -14,7 +14,7 @@ export const SourceControlProviderInfo = Schema.Struct({
 });
 export type SourceControlProviderInfo = typeof SourceControlProviderInfo.Type;
 
-export const ChangeRequestState = Schema.Literals(["open", "closed", "merged"]);
+export const ChangeRequestState = Schema.Literals(['open', 'closed', 'merged']);
 export type ChangeRequestState = typeof ChangeRequestState.Type;
 
 export const ChangeRequest = Schema.Struct({
@@ -43,10 +43,10 @@ export const SourceControlRepositoryCloneUrls = Schema.Struct({
 });
 export type SourceControlRepositoryCloneUrls = typeof SourceControlRepositoryCloneUrls.Type;
 
-export const SourceControlRepositoryVisibility = Schema.Literals(["private", "public"]);
+export const SourceControlRepositoryVisibility = Schema.Literals(['private', 'public']);
 export type SourceControlRepositoryVisibility = typeof SourceControlRepositoryVisibility.Type;
 
-export const SourceControlCloneProtocol = Schema.Literals(["auto", "ssh", "https"]);
+export const SourceControlCloneProtocol = Schema.Literals(['auto', 'ssh', 'https']);
 export type SourceControlCloneProtocol = typeof SourceControlCloneProtocol.Type;
 
 export const SourceControlRepositoryInfo = Schema.Struct({
@@ -90,7 +90,7 @@ export const SourceControlPublishRepositoryInput = Schema.Struct({
 });
 export type SourceControlPublishRepositoryInput = typeof SourceControlPublishRepositoryInput.Type;
 
-export const SourceControlPublishStatus = Schema.Literals(["pushed", "remote_added"]);
+export const SourceControlPublishStatus = Schema.Literals(['pushed', 'remote_added']);
 export type SourceControlPublishStatus = typeof SourceControlPublishStatus.Type;
 
 export const SourceControlPublishRepositoryResult = Schema.Struct({
@@ -102,13 +102,13 @@ export const SourceControlPublishRepositoryResult = Schema.Struct({
 });
 export type SourceControlPublishRepositoryResult = typeof SourceControlPublishRepositoryResult.Type;
 
-export const SourceControlDiscoveryStatus = Schema.Literals(["available", "missing"]);
+export const SourceControlDiscoveryStatus = Schema.Literals(['available', 'missing']);
 export type SourceControlDiscoveryStatus = typeof SourceControlDiscoveryStatus.Type;
 
 export const SourceControlProviderAuthStatus = Schema.Literals([
-  "authenticated",
-  "unauthenticated",
-  "unknown",
+  'authenticated',
+  'unauthenticated',
+  'unknown',
 ]);
 export type SourceControlProviderAuthStatus = typeof SourceControlProviderAuthStatus.Type;
 
@@ -165,7 +165,7 @@ export const SourceControlDiscoveryResult = Schema.Struct({
 export type SourceControlDiscoveryResult = typeof SourceControlDiscoveryResult.Type;
 
 export class SourceControlProviderError extends Schema.TaggedError<SourceControlProviderError>()(
-  "SourceControlProviderError",
+  'SourceControlProviderError',
   {
     provider: SourceControlProviderKind,
     operation: Schema.String,
@@ -202,12 +202,12 @@ export const SourceControlSignInResult = Schema.Struct({
 export type SourceControlSignInResult = typeof SourceControlSignInResult.Type;
 
 export const SourceControlSignInFailure = Schema.Literals([
-  "unsupported",
-  "not-started",
-  "cancelled",
-  "denied",
-  "expired",
-  "failed",
+  'unsupported',
+  'not-started',
+  'cancelled',
+  'denied',
+  'expired',
+  'failed',
 ]);
 export type SourceControlSignInFailure = typeof SourceControlSignInFailure.Type;
 
@@ -220,7 +220,7 @@ export type SourceControlAppAccessInput = typeof SourceControlAppAccessInput.Typ
 
 /** Whether the server's forge app sign-in reaches a repository; `signed-out` when not in use. */
 export const SourceControlAppAccess = Schema.Struct({
-  status: Schema.Literals(["covered", "not-covered", "signed-out"]),
+  status: Schema.Literals(['covered', 'not-covered', 'signed-out']),
 });
 export type SourceControlAppAccess = typeof SourceControlAppAccess.Type;
 
@@ -232,7 +232,7 @@ export const SourceControlStarredInput = Schema.Struct({
 export type SourceControlStarredInput = typeof SourceControlStarredInput.Type;
 
 export class SourceControlSignInError extends Schema.TaggedError<SourceControlSignInError>()(
-  "SourceControlSignInError",
+  'SourceControlSignInError',
   {
     provider: SourceControlProviderKind,
     host: Schema.String,
@@ -247,7 +247,7 @@ export class SourceControlSignInError extends Schema.TaggedError<SourceControlSi
 }
 
 export class SourceControlRepositoryError extends Schema.TaggedError<SourceControlRepositoryError>()(
-  "SourceControlRepositoryError",
+  'SourceControlRepositoryError',
   {
     provider: SourceControlProviderKind,
     operation: Schema.String,

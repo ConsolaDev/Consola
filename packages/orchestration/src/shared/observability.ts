@@ -1,27 +1,27 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - flushSync must write before the process exits.
-import * as NodeFS from "node:fs";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import type * as Exit from "effect/Exit";
-import * as ExitRuntime from "effect/Exit";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
-import * as References from "effect/References";
-import * as Result from "effect/Result";
-import * as Semaphore from "effect/Semaphore";
-import { ROUTINE_ATTRIBUTE } from "@consola/harness-core/shared/observability";
-import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import * as Tracer from "effect/Tracer";
-import { OtlpResource, OtlpTracer, OtlpSerialization } from "effect/observability";
-import { makeAsyncRotatingFileSink } from "./logging.ts";
+import * as NodeFS from 'node:fs';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import type * as Exit from 'effect/Exit';
+import * as ExitRuntime from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Queue from 'effect/Queue';
+import * as References from 'effect/References';
+import * as Result from 'effect/Result';
+import * as Semaphore from 'effect/Semaphore';
+import { ROUTINE_ATTRIBUTE } from '@consola/harness-core/shared/observability';
+import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import * as Tracer from 'effect/Tracer';
+import { OtlpResource, OtlpTracer, OtlpSerialization } from 'effect/observability';
+import { makeAsyncRotatingFileSink } from './logging.ts';
 
-export const OtlpProtocol = Schema.Literals(["http/json", "http/protobuf"]);
+export const OtlpProtocol = Schema.Literals(['http/json', 'http/protobuf']);
 export type OtlpProtocol = typeof OtlpProtocol.Type;
 export const layerOtlpSerialization = (protocol: OtlpProtocol) =>
-  protocol === "http/protobuf" ? OtlpSerialization.layerProtobuf : OtlpSerialization.layerJson;
+  protocol === 'http/protobuf' ? OtlpSerialization.layerProtobuf : OtlpSerialization.layerJson;
 
 export interface SignalExport {
   readonly protocol: OtlpProtocol;
@@ -35,11 +35,11 @@ export interface SignalExport {
  * process reports Node and names Electron in the description.
  */
 export const nodeProcessRuntimeAttributes = (): Record<string, string> => ({
-  "process.runtime.name": "nodejs",
-  "process.runtime.version": process.versions.node,
-  "process.runtime.description": process.versions.electron
+  'process.runtime.name': 'nodejs',
+  'process.runtime.version': process.versions.node,
+  'process.runtime.description': process.versions.electron
     ? `Electron ${process.versions.electron}`
-    : "Node.js",
+    : 'Node.js',
 });
 let generatedServiceInstanceId: string | undefined;
 
@@ -50,14 +50,14 @@ let generatedServiceInstanceId: string | undefined;
 export const processServiceInstanceId = (
   operatorAttributes: Readonly<Record<string, string>> = {},
 ): string => {
-  if (operatorAttributes["service.instance.id"]) return operatorAttributes["service.instance.id"];
+  if (operatorAttributes['service.instance.id']) return operatorAttributes['service.instance.id'];
   // @effect-diagnostics-next-line cryptoRandomUUID:off -- Resources are built synchronously, outside any Effect.
   generatedServiceInstanceId ??= crypto.randomUUID();
   return generatedServiceInstanceId;
 };
 
 export const DEFAULT_SIGNAL_EXPORT: SignalExport = {
-  protocol: "http/json",
+  protocol: 'http/json',
   headers: undefined,
   exportIntervalMs: 10_000,
 };
@@ -94,23 +94,23 @@ interface BaseTraceRecord {
 }
 
 export interface EffectTraceRecord extends BaseTraceRecord {
-  readonly type: "effect-span";
+  readonly type: 'effect-span';
   readonly exit:
     | {
-        readonly _tag: "Success";
+        readonly _tag: 'Success';
       }
     | {
-        readonly _tag: "Interrupted";
+        readonly _tag: 'Interrupted';
         readonly cause: string;
       }
     | {
-        readonly _tag: "Failure";
+        readonly _tag: 'Failure';
         readonly cause: string;
       };
 }
 
 export interface OtlpTraceRecord extends BaseTraceRecord {
-  readonly type: "otlp-span";
+  readonly type: 'otlp-span';
   readonly resourceAttributes: Readonly<Record<string, unknown>>;
   readonly scope: Readonly<{
     readonly name?: string;
@@ -156,11 +156,11 @@ export interface LocalFileTracerOptions extends TraceSinkOptions {
   readonly sink?: TraceSink;
 }
 
-type OtlpSpan = OtlpTracer.ScopeSpan["spans"][number];
-type OtlpSpanEvent = OtlpSpan["events"][number];
-type OtlpSpanLink = OtlpSpan["links"][number];
-type OtlpSpanStatus = OtlpSpan["status"];
-type OtlpScope = OtlpTracer.ScopeSpan["scope"];
+type OtlpSpan = OtlpTracer.ScopeSpan['spans'][number];
+type OtlpSpanEvent = OtlpSpan['events'][number];
+type OtlpSpanLink = OtlpSpan['links'][number];
+type OtlpSpanStatus = OtlpSpan['status'];
+type OtlpScope = OtlpTracer.ScopeSpan['scope'];
 
 interface SerializableSpan {
   readonly name: string;
@@ -178,7 +178,7 @@ interface SerializableSpan {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // Repeated references expand once per path, so a small shared graph can grow exponentially.
@@ -192,10 +192,10 @@ interface NormalizeState {
 
 function enterNode(value: object, state: NormalizeState): string | undefined {
   if (state.seen.has(value)) {
-    return "[Circular]";
+    return '[Circular]';
   }
   if (state.remainingNodes <= 0) {
-    return "[Truncated]";
+    return '[Truncated]';
   }
   state.remainingNodes--;
   state.seen.add(value);
@@ -206,17 +206,17 @@ function normalizeJsonValue(value: unknown, state: NormalizeState): unknown {
   if (
     value === null ||
     value === undefined ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
   ) {
     return value ?? null;
   }
-  if (typeof value === "bigint") {
+  if (typeof value === 'bigint') {
     return value.toString();
   }
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+    return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
   }
   if (value instanceof Error) {
     return {
@@ -284,26 +284,26 @@ export function compactTraceAttributes(
   return Object.fromEntries(entries);
 }
 
-function formatTraceExit(exit: Exit.Exit<unknown, unknown>): EffectTraceRecord["exit"] {
+function formatTraceExit(exit: Exit.Exit<unknown, unknown>): EffectTraceRecord['exit'] {
   if (ExitRuntime.isSuccess(exit)) {
-    return { _tag: "Success" };
+    return { _tag: 'Success' };
   }
   if (Cause.hasInterruptsOnly(exit.cause)) {
     return {
-      _tag: "Interrupted",
+      _tag: 'Interrupted',
       cause: Cause.pretty(exit.cause),
     };
   }
   return {
-    _tag: "Failure",
+    _tag: 'Failure',
     cause: Cause.pretty(exit.cause),
   };
 }
 
 const TRACE_ATTRIBUTE_MAX_LENGTH = 500;
 const TRACE_ATTRIBUTE_TRUNCATED_LENGTH = 200;
-const TRACE_ATTRIBUTE_TRUNCATION_SUFFIX = "…[truncated]";
-const ALWAYS_TRUNCATED_TRACE_ATTRIBUTES: ReadonlySet<string> = new Set(["db.query.text"]);
+const TRACE_ATTRIBUTE_TRUNCATION_SUFFIX = '…[truncated]';
+const ALWAYS_TRUNCATED_TRACE_ATTRIBUTES: ReadonlySet<string> = new Set(['db.query.text']);
 
 function truncateTraceString(value: string, length: number): string {
   const last = value.charCodeAt(length - 1);
@@ -312,7 +312,7 @@ function truncateTraceString(value: string, length: number): string {
 }
 
 function truncateNestedValue(value: unknown): unknown {
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     return value.length <= TRACE_ATTRIBUTE_MAX_LENGTH
       ? value
       : truncateTraceString(value, TRACE_ATTRIBUTE_MAX_LENGTH);
@@ -338,7 +338,7 @@ function truncateNestedValue(value: unknown): unknown {
 export function truncateTraceAttributes(attributes: TraceAttributes): TraceAttributes {
   let truncated: Record<string, unknown> | undefined;
   for (const [key, value] of Object.entries(attributes)) {
-    if (typeof value === "string" && ALWAYS_TRUNCATED_TRACE_ATTRIBUTES.has(key)) {
+    if (typeof value === 'string' && ALWAYS_TRUNCATED_TRACE_ATTRIBUTES.has(key)) {
       if (value.length <= TRACE_ATTRIBUTE_TRUNCATED_LENGTH) continue;
       truncated ??= { ...attributes };
       truncated[key] = truncateTraceString(value, TRACE_ATTRIBUTE_TRUNCATED_LENGTH);
@@ -353,11 +353,11 @@ export function truncateTraceAttributes(attributes: TraceAttributes): TraceAttri
 }
 
 function spanToTraceRecord(span: SerializableSpan): EffectTraceRecord {
-  const status = span.status as Extract<Tracer.SpanStatus, { _tag: "Ended" }>;
+  const status = span.status as Extract<Tracer.SpanStatus, { _tag: 'Ended' }>;
   const parentSpanId = Option.getOrUndefined(span.parent)?.spanId;
 
   return {
-    type: "effect-span",
+    type: 'effect-span',
     name: span.name,
     traceId: span.traceId,
     spanId: span.spanId,
@@ -388,9 +388,9 @@ function spanToTraceRecord(span: SerializableSpan): EffectTraceRecord {
 const URL_CREDENTIAL_PARAMS = /(^|[?&"\s])(wsTicket|dpop)=[^&#"\\\s]*/g;
 
 const redactUrlCredentials = (text: string) =>
-  text.replace(URL_CREDENTIAL_PARAMS, "$1$2=<redacted>");
+  text.replace(URL_CREDENTIAL_PARAMS, '$1$2=<redacted>');
 
-export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: TraceSinkOptions) {
+export const makeTraceSink = Effect.fn('makeTraceSink')(function* (options: TraceSinkOptions) {
   const sink = yield* makeAsyncRotatingFileSink({
     filePath: options.filePath,
     maxBytes: options.maxBytes,
@@ -435,7 +435,7 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
       const chunk = records
         .slice(persistedCount, nextIndex)
         .map((record) => record.text)
-        .join("");
+        .join('');
       const startedAt = performance.now();
       const written = yield* sink.write(chunk).pipe(Effect.result);
       if (Result.isFailure(written)) {
@@ -471,13 +471,13 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
         if (droppedCount > 0 && !failureReported) {
           failureReported = true;
           yield* Effect.logWarning(
-            "Trace writer could not keep up, dropping records until it recovers",
+            'Trace writer could not keep up, dropping records until it recovers',
             {
               filePath: options.filePath,
             },
           );
         } else if (failureReported && !writeFailing && droppedCount === droppedAtStart) {
-          yield* Effect.logInfo("Trace writes recovered", {
+          yield* Effect.logInfo('Trace writes recovered', {
             filePath: options.filePath,
             droppedCount,
           });
@@ -526,7 +526,7 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
     flush,
     flushSync() {
       if (buffer.length === 0) return;
-      const text = buffer.map((record) => record.text).join("");
+      const text = buffer.map((record) => record.text).join('');
       buffer = [];
       bufferBytes = 0;
       try {
@@ -557,7 +557,6 @@ function redactExitCredentials(exit: Exit.Exit<unknown, unknown>): Exit.Exit<unk
   return cause === exit.cause ? exit : ExitRuntime.failCause(cause);
 }
 
-
 /** Runs real work that a routine context (such as the workflow engine) calls without the routine marker. */
 export const withoutRoutineSpans = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.updateService(effect, References.TracerSpanAnnotations, (annotations) => {
@@ -568,12 +567,12 @@ export const withoutRoutineSpans = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const SLOW_ROUTINE_SPAN_NANOS = 10_000_000n;
 
 class LocalFileSpan implements Tracer.Span {
-  readonly _tag = "Span";
+  readonly _tag = 'Span';
   readonly name: string;
   readonly spanId: string;
   readonly traceId: string;
   readonly parent: Option.Option<Tracer.AnySpan>;
-  readonly annotations: Tracer.Span["annotations"];
+  readonly annotations: Tracer.Span['annotations'];
   readonly links: Array<Tracer.SpanLink>;
   readonly sampled: boolean;
   readonly kind: Tracer.SpanKind;
@@ -586,7 +585,7 @@ class LocalFileSpan implements Tracer.Span {
   private readonly push: (record: EffectTraceRecord) => void;
 
   constructor(
-    options: Parameters<Tracer.Tracer["span"]>[0],
+    options: Parameters<Tracer.Tracer['span']>[0],
     delegate: Tracer.Span,
     push: (record: EffectTraceRecord) => void,
     sampleRoutineSpans: boolean,
@@ -603,7 +602,7 @@ class LocalFileSpan implements Tracer.Span {
     this.sampled = delegate.sampled;
     this.kind = delegate.kind;
     this.status = {
-      _tag: "Started",
+      _tag: 'Started',
       startTime: options.startTime,
     };
     this.attributes = new Map();
@@ -614,7 +613,7 @@ class LocalFileSpan implements Tracer.Span {
     // Cached lookup fibers retain parent spans. Traces need success status, not result payloads.
     const traceExit = ExitRuntime.isSuccess(exit) ? ExitRuntime.void : exit;
     this.status = {
-      _tag: "Ended",
+      _tag: 'Ended',
       startTime: this.status.startTime,
       endTime,
       exit: traceExit,
@@ -629,18 +628,18 @@ class LocalFileSpan implements Tracer.Span {
   // Keyed per span: background fibers share the boot trace, and recurring ticks reuse one parent span.
   private isDroppableRoutine(endTime: bigint, exit: Exit.Exit<unknown, unknown>): boolean {
     return (
-      (this.attributes.get("db.system.name") === "sqlite" ||
+      (this.attributes.get('db.system.name') === 'sqlite' ||
         this.attributes.get(ROUTINE_ATTRIBUTE) === true) &&
       ExitRuntime.isSuccess(exit) &&
       this.events.length === 0 &&
       endTime - this.status.startTime < SLOW_ROUTINE_SPAN_NANOS &&
-      !this.spanId.endsWith("00")
+      !this.spanId.endsWith('00')
     );
   }
 
   attribute(key: string, value: unknown): void {
     const recorded =
-      (key === "url.full" || key === "url.query") && typeof value === "string"
+      (key === 'url.full' || key === 'url.query') && typeof value === 'string'
         ? redactUrlCredentials(value)
         : value;
     this.attributes.set(key, recorded);
@@ -648,10 +647,10 @@ class LocalFileSpan implements Tracer.Span {
   }
 
   event(name: string, startTime: bigint, attributes?: Record<string, unknown>): void {
-    const cause = attributes?.["effect.cause"];
+    const cause = attributes?.['effect.cause'];
     const nextAttributes =
-      typeof cause === "string"
-        ? { ...attributes, "effect.cause": redactUrlCredentials(cause) }
+      typeof cause === 'string'
+        ? { ...attributes, 'effect.cause': redactUrlCredentials(cause) }
         : (attributes ?? {});
     this.events.push([name, startTime, nextAttributes]);
     this.delegate.event(name, startTime, nextAttributes);
@@ -663,7 +662,7 @@ class LocalFileSpan implements Tracer.Span {
   }
 }
 
-export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
+export const makeLocalFileTracer = Effect.fn('makeLocalFileTracer')(function* (
   options: LocalFileTracerOptions,
 ) {
   const sink =
@@ -695,12 +694,12 @@ export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
   });
 });
 
-const SPAN_KIND_MAP: Record<number, OtlpTraceRecord["kind"]> = {
-  1: "internal",
-  2: "server",
-  3: "client",
-  4: "producer",
-  5: "consumer",
+const SPAN_KIND_MAP: Record<number, OtlpTraceRecord['kind']> = {
+  1: 'internal',
+  2: 'server',
+  3: 'client',
+  4: 'producer',
+  5: 'consumer',
 };
 
 export function decodeOtlpTraceRecords(
@@ -720,10 +719,10 @@ export function decodeOtlpTraceRecords(
           otlpSpanToTraceRecord({
             resourceAttributes,
             scopeAttributes: decodeAttributes(
-              "attributes" in scope && Array.isArray(scope.attributes) ? scope.attributes : [],
+              'attributes' in scope && Array.isArray(scope.attributes) ? scope.attributes : [],
             ),
             scopeName: scope.name,
-            scopeVersion: typeof scope.version === "string" ? scope.version : undefined,
+            scopeVersion: typeof scope.version === 'string' ? scope.version : undefined,
             span,
           }),
         );
@@ -742,7 +741,7 @@ function otlpSpanToTraceRecord(input: {
   readonly span: OtlpSpan;
 }): OtlpTraceRecord {
   return {
-    type: "otlp-span",
+    type: 'otlp-span',
     name: input.span.name,
     traceId: input.span.traceId,
     spanId: input.span.spanId,
@@ -767,7 +766,7 @@ function otlpSpanToTraceRecord(input: {
   };
 }
 
-function decodeStatus(input: OtlpSpanStatus | undefined): OtlpTraceRecord["status"] {
+function decodeStatus(input: OtlpSpanStatus | undefined): OtlpTraceRecord['status'] {
   const code = String(input?.code ?? 0);
   const message = input?.message;
 
@@ -817,19 +816,19 @@ function decodeValue(input: OtlpResource.AnyValue | null | undefined): unknown {
   if (input == null) {
     return null;
   }
-  if ("stringValue" in input) {
+  if ('stringValue' in input) {
     return input.stringValue;
   }
-  if ("boolValue" in input) {
+  if ('boolValue' in input) {
     return input.boolValue;
   }
-  if ("intValue" in input) {
+  if ('intValue' in input) {
     return input.intValue;
   }
-  if ("doubleValue" in input) {
+  if ('doubleValue' in input) {
     return input.doubleValue;
   }
-  if ("bytesValue" in input) {
+  if ('bytesValue' in input) {
     return input.bytesValue;
   }
   if (input.arrayValue) {
@@ -841,8 +840,8 @@ function decodeValue(input: OtlpResource.AnyValue | null | undefined): unknown {
   return null;
 }
 
-function normalizeSpanKind(input: number): OtlpTraceRecord["kind"] {
-  return SPAN_KIND_MAP[input] || "internal";
+function normalizeSpanKind(input: number): OtlpTraceRecord['kind'] {
+  return SPAN_KIND_MAP[input] || 'internal';
 }
 
 function parseBigInt(input: string): bigint {
@@ -859,13 +858,13 @@ export const OtlpHeadersFromString = Schema.String.pipe(
     SchemaTransformation.transformEffect({
       decode: (input) => {
         const headers: Record<string, string> = {};
-        for (const pair of input.split(",")) {
-          if (pair.trim() === "") {
+        for (const pair of input.split(',')) {
+          if (pair.trim() === '') {
             continue;
           }
-          const separator = pair.indexOf("=");
-          const key = separator === -1 ? "" : pair.slice(0, separator).trim();
-          if (key === "") {
+          const separator = pair.indexOf('=');
+          const key = separator === -1 ? '' : pair.slice(0, separator).trim();
+          if (key === '') {
             return Effect.fail(
               new SchemaIssue.InvalidValue({
                 message: `Expected key=value but received ${JSON.stringify(pair.trim())}.`,
@@ -888,7 +887,7 @@ export const OtlpHeadersFromString = Schema.String.pipe(
         Effect.succeed(
           Object.entries(headers)
             .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-            .join(","),
+            .join(','),
         ),
     }),
   ),

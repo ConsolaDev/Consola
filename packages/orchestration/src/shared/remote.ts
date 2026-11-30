@@ -1,66 +1,66 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
-import { parseUrl } from "./url.ts";
+import { parseUrl } from './url.ts';
 
-const PAIRING_TOKEN_PARAM = "token";
-const HOSTED_PAIRING_HOST_PARAM = "host";
-const HOSTED_PAIRING_LABEL_PARAM = "label";
-const PAIRING_APP_LINK_PARAM = "pairingUrl";
+const PAIRING_TOKEN_PARAM = 'token';
+const HOSTED_PAIRING_HOST_PARAM = 'host';
+const HOSTED_PAIRING_LABEL_PARAM = 'label';
+const PAIRING_APP_LINK_PARAM = 'pairingUrl';
 const APP_LINK_PROTOCOL = /^t3code(?:-[a-z]+)?:$/;
-const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
+const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
 
 export const readHashParams = (url: URL): URLSearchParams =>
-  new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
+  new URLSearchParams(url.hash.startsWith('#') ? url.hash.slice(1) : url.hash);
 
 export class RemoteBackendUrlMissingError extends Schema.TaggedError<RemoteBackendUrlMissingError>()(
-  "RemoteBackendUrlMissingError",
+  'RemoteBackendUrlMissingError',
   {},
 ) {
   override get message(): string {
-    return "Enter a backend URL.";
+    return 'Enter a backend URL.';
   }
 }
 
 export class RemotePairingUrlInvalidError extends Schema.TaggedError<RemotePairingUrlInvalidError>()(
-  "RemotePairingUrlInvalidError",
+  'RemotePairingUrlInvalidError',
   {
     cause: Schema.optional(Schema.Defect()),
     protocol: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    return "Pairing URL is invalid.";
+    return 'Pairing URL is invalid.';
   }
 }
 
 export class RemoteBackendUrlInvalidError extends Schema.TaggedError<RemoteBackendUrlInvalidError>()(
-  "RemoteBackendUrlInvalidError",
+  'RemoteBackendUrlInvalidError',
   {
-    source: Schema.Literals(["direct-host", "hosted-pairing-host"]),
+    source: Schema.Literals(['direct-host', 'hosted-pairing-host']),
     cause: Schema.optional(Schema.Defect()),
     protocol: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    return "Backend URL is invalid.";
+    return 'Backend URL is invalid.';
   }
 }
 
 export class RemotePairingTokenMissingError extends Schema.TaggedError<RemotePairingTokenMissingError>()(
-  "RemotePairingTokenMissingError",
+  'RemotePairingTokenMissingError',
   { host: Schema.String },
 ) {
   override get message(): string {
-    return "Pairing URL is missing its token.";
+    return 'Pairing URL is missing its token.';
   }
 }
 
 export class RemotePairingCodeMissingError extends Schema.TaggedError<RemotePairingCodeMissingError>()(
-  "RemotePairingCodeMissingError",
+  'RemotePairingCodeMissingError',
   { host: Schema.String },
 ) {
   override get message(): string {
-    return "Enter a pairing code.";
+    return 'Enter a pairing code.';
   }
 }
 
@@ -78,14 +78,14 @@ const hasSupportedRemoteBackendProtocol = (url: URL): boolean =>
 
 const normalizeRemoteBaseUrl = (
   rawValue: string,
-  source: RemoteBackendUrlInvalidError["source"],
+  source: RemoteBackendUrlInvalidError['source'],
 ): URL => {
   const trimmed = rawValue.trim();
   if (!trimmed) {
     throw new RemoteBackendUrlMissingError();
   }
 
-  const withoutLeadingSlashes = trimmed.replace(/^\/+/, "");
+  const withoutLeadingSlashes = trimmed.replace(/^\/+/, '');
   const normalizedInput = /^[a-zA-Z][a-zA-Z\d+-]*:\/\//.test(withoutLeadingSlashes)
     ? withoutLeadingSlashes
     : `https://${withoutLeadingSlashes}`;
@@ -101,35 +101,35 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
-  url.search = "";
-  url.hash = "";
+  url.pathname = '/';
+  url.search = '';
+  url.hash = '';
   return url;
 };
 
 const toHttpBaseUrl = (url: URL): string => {
   const next = new URL(url.toString());
-  if (next.protocol === "ws:") {
-    next.protocol = "http:";
-  } else if (next.protocol === "wss:") {
-    next.protocol = "https:";
+  if (next.protocol === 'ws:') {
+    next.protocol = 'http:';
+  } else if (next.protocol === 'wss:') {
+    next.protocol = 'https:';
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  next.pathname = '/';
+  next.search = '';
+  next.hash = '';
   return next.toString();
 };
 
 const toWsBaseUrl = (url: URL): string => {
   const next = new URL(url.toString());
-  if (next.protocol === "http:") {
-    next.protocol = "ws:";
-  } else if (next.protocol === "https:") {
-    next.protocol = "wss:";
+  if (next.protocol === 'http:') {
+    next.protocol = 'ws:';
+  } else if (next.protocol === 'https:') {
+    next.protocol = 'wss:';
   }
-  next.pathname = "/";
-  next.search = "";
-  next.hash = "";
+  next.pathname = '/';
+  next.search = '';
+  next.hash = '';
   return next.toString();
 };
 
@@ -146,12 +146,12 @@ export interface HostedPairingRequest {
 }
 
 export const getPairingTokenFromUrl = (url: URL): string | null => {
-  const hashToken = readHashParams(url).get(PAIRING_TOKEN_PARAM)?.trim() ?? "";
+  const hashToken = readHashParams(url).get(PAIRING_TOKEN_PARAM)?.trim() ?? '';
   if (hashToken.length > 0) {
     return hashToken;
   }
 
-  const searchToken = url.searchParams.get(PAIRING_TOKEN_PARAM)?.trim() ?? "";
+  const searchToken = url.searchParams.get(PAIRING_TOKEN_PARAM)?.trim() ?? '';
   return searchToken.length > 0 ? searchToken : null;
 };
 
@@ -174,9 +174,9 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {
-  const host = url.searchParams.get(HOSTED_PAIRING_HOST_PARAM)?.trim() ?? "";
-  const token = getPairingTokenFromUrl(url)?.trim() ?? "";
-  const label = url.searchParams.get(HOSTED_PAIRING_LABEL_PARAM)?.trim() ?? "";
+  const host = url.searchParams.get(HOSTED_PAIRING_HOST_PARAM)?.trim() ?? '';
+  const token = getPairingTokenFromUrl(url)?.trim() ?? '';
+  const label = url.searchParams.get(HOSTED_PAIRING_LABEL_PARAM)?.trim() ?? '';
 
   if (!host || !token) {
     return null;
@@ -197,8 +197,8 @@ export const buildPairingAppLink = (pairingUrl: string): string =>
 export const readPairingAppLink = (value: string): string | null => {
   const url = parseUrl(value);
   if (!url) return null;
-  if (!APP_LINK_PROTOCOL.test(url.protocol) || url.host !== "pair") return null;
-  if (url.pathname !== "" && url.pathname !== "/") return null;
+  if (!APP_LINK_PROTOCOL.test(url.protocol) || url.host !== 'pair') return null;
+  if (url.pathname !== '' && url.pathname !== '/') return null;
   return url.searchParams.get(PAIRING_APP_LINK_PARAM)?.trim() || null;
 };
 
@@ -207,7 +207,7 @@ export const resolveRemotePairingTarget = (input: {
   readonly host?: string;
   readonly pairingCode?: string;
 }): ResolvedRemotePairingTarget => {
-  const pairingUrl = input.pairingUrl?.trim() ?? "";
+  const pairingUrl = input.pairingUrl?.trim() ?? '';
   if (pairingUrl.length > 0) {
     let url: URL;
     try {
@@ -224,7 +224,7 @@ export const resolveRemotePairingTarget = (input: {
     if (hostedPairingRequest) {
       const hostedBackendUrl = normalizeRemoteBaseUrl(
         hostedPairingRequest.host,
-        "hosted-pairing-host",
+        'hosted-pairing-host',
       );
       return {
         credential: hostedPairingRequest.token,
@@ -233,7 +233,7 @@ export const resolveRemotePairingTarget = (input: {
       };
     }
 
-    const credential = getPairingTokenFromUrl(url) ?? "";
+    const credential = getPairingTokenFromUrl(url) ?? '';
     if (!credential) {
       throw new RemotePairingTokenMissingError({ host: url.host });
     }
@@ -244,12 +244,12 @@ export const resolveRemotePairingTarget = (input: {
     };
   }
 
-  const host = input.host?.trim() ?? "";
-  const pairingCode = input.pairingCode?.trim() ?? "";
+  const host = input.host?.trim() ?? '';
+  const pairingCode = input.pairingCode?.trim() ?? '';
   if (!host) {
     throw new RemoteBackendUrlMissingError();
   }
-  const normalizedHost = normalizeRemoteBaseUrl(host, "direct-host");
+  const normalizedHost = normalizeRemoteBaseUrl(host, 'direct-host');
   if (!pairingCode) {
     throw new RemotePairingCodeMissingError({ host: normalizedHost.host });
   }

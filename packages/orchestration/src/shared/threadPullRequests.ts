@@ -1,10 +1,10 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@consola/conversation";
+import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from '@consola/conversation';
 
 /** Tombstones prevent sync from re-adding hidden members. */
 export function visibleThreadPullRequests(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): ReadonlyArray<ThreadPullRequestLink> {
-  return links.filter((link) => link.source !== "stack-dismissed");
+  return links.filter((link) => link.source !== 'stack-dismissed');
 }
 
 export function threadPullRequestUpdatedAtMs(link: ThreadPullRequestLink): number {
@@ -29,7 +29,7 @@ export function threadSearchPullRequests(thread: {
   readonly branchPullRequest?: ThreadLinkedPullRequest | null | undefined;
 }): ThreadSearchPullRequest[] {
   const entry = (
-    link: Pick<ThreadLinkedPullRequest, "number" | "repository" | "url">,
+    link: Pick<ThreadLinkedPullRequest, 'number' | 'repository' | 'url'>,
     title: string | null,
   ): ThreadSearchPullRequest => ({
     number: link.number,

@@ -1,22 +1,22 @@
-import { expect, it, vi } from "vite-plus/test";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
+import { expect, it, vi } from 'vite-plus/test';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
 
-import { remarkKeepWindowsPaths, remarkKeepWindowsProsePaths } from "./markdownWindowsPaths.ts";
+import { remarkKeepWindowsPaths, remarkKeepWindowsProsePaths } from './markdownWindowsPaths.ts';
 
 const plugins = [
-  ["paths and destinations", remarkKeepWindowsPaths],
-  ["prose paths", remarkKeepWindowsProsePaths],
+  ['paths and destinations', remarkKeepWindowsPaths],
+  ['prose paths', remarkKeepWindowsProsePaths],
 ] as const;
 
-it.each(plugins)("%s limits drive-path checks to the word containing each escape", (_, plugin) => {
+it.each(plugins)('%s limits drive-path checks to the word containing each escape', (_, plugin) => {
   const processor = unified().use(remarkParse).use(plugin);
   const identifiers = Array.from({ length: 200 }, (_, index) => `metric_name_${index}`);
-  const markdown = `Supported metrics: ${identifiers.map((name) => name.replaceAll("_", "\\_")).join(", ")}.`;
+  const markdown = `Supported metrics: ${identifiers.map((name) => name.replaceAll('_', '\\_')).join(', ')}.`;
   const pattern = /(?:^|\W)[A-Za-z]:(?:[\\/]\S*)?$/.source;
   const test = RegExp.prototype.test;
   let inspectedCharacters = 0;
-  using _test = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+  using _test = vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (
     this: RegExp,
     value: string,
   ) {
@@ -27,8 +27,8 @@ it.each(plugins)("%s limits drive-path checks to the word containing each escape
   expect(processor.parse(markdown)).toMatchObject({
     children: [
       {
-        type: "paragraph",
-        children: [{ type: "text", value: `Supported metrics: ${identifiers.join(", ")}.` }],
+        type: 'paragraph',
+        children: [{ type: 'text', value: `Supported metrics: ${identifiers.join(', ')}.` }],
       },
     ],
   });
@@ -37,18 +37,18 @@ it.each(plugins)("%s limits drive-path checks to the word containing each escape
 });
 
 it.each(plugins)(
-  "%s preserves prose paths and ordinary escapes across whitespace boundaries",
+  '%s preserves prose paths and ordinary escapes across whitespace boundaries',
   (_, plugin) => {
     const processor = unified().use(remarkParse).use(plugin);
-    for (const whitespace of [" ", "\t", "\u00a0", "\u2003", "\u202f", "\ufeff"]) {
+    for (const whitespace of [' ', '\t', '\u00a0', '\u2003', '\u202f', '\ufeff']) {
       const markdown = String.raw`Before${whitespace}C:\Users\me\_build${whitespace}\*literal\*`;
       expect(processor.parse(markdown)).toMatchObject({
         children: [
           {
-            type: "paragraph",
+            type: 'paragraph',
             children: [
               {
-                type: "text",
+                type: 'text',
                 value: String.raw`Before${whitespace}C:\Users\me\_build${whitespace}*literal*`,
               },
             ],
@@ -65,11 +65,11 @@ it.each(plugins)("%s finds each escape's word after earlier escapes in the text"
   expect(processor.parse(markdown)).toMatchObject({
     children: [
       {
-        type: "paragraph",
+        type: 'paragraph',
         children: [
-          { type: "text", value: String.raw`one_two C:\a\_b *x* three_four D:\c\_d *y* ` },
-          { type: "emphasis" },
-          { type: "text", value: String.raw`E:\e\_f *z*` },
+          { type: 'text', value: String.raw`one_two C:\a\_b *x* three_four D:\c\_d *y* ` },
+          { type: 'emphasis' },
+          { type: 'text', value: String.raw`E:\e\_f *z*` },
         ],
       },
     ],
@@ -81,14 +81,14 @@ it.each([
   [String.raw`C:\R&amp;D folder\.t3\shot.png`, String.raw`C:\R&D folder\.t3\shot.png`],
   [String.raw`C:\work\&stuff\.t3\shot.png`, String.raw`C:\work\&stuff\.t3\shot.png`],
   [String.raw`C:\work\&amp;lt;\.t3\shot.png`, String.raw`C:\work\&lt;\.t3\shot.png`],
-])("preserves separators and decodes references once in %s", (authored, expected) => {
+])('preserves separators and decodes references once in %s', (authored, expected) => {
   const parser = unified().use(remarkParse).use(remarkKeepWindowsPaths);
-  for (const prefix of ["", "!"]) {
+  for (const prefix of ['', '!']) {
     expect(parser.parse(`${prefix}[shot](<${authored}>)`)).toMatchObject({
       children: [{ children: [{ url: expected }] }],
     });
   }
   expect(parser.parse(`[shot]: <${authored}>`)).toMatchObject({
-    children: [{ type: "definition", url: expected }],
+    children: [{ type: 'definition', url: expected }],
   });
 });

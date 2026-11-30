@@ -1,28 +1,28 @@
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
 import {
   SourceControlProviderKind as SourceControlProviderKindSchema,
   type SourceControlProviderKind,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 const FALLBACK_COOLDOWN = Duration.seconds(30);
 const MAX_FALLBACK_COOLDOWN = Duration.minutes(15);
 
 export const CredentialScope = Context.Reference<string>(
-  "@consola/orchestration/sourceControl/core/SourceControlRateLimit/CredentialScope",
+  '@consola/orchestration/sourceControl/core/SourceControlRateLimit/CredentialScope',
   {
-    defaultValue: () => "",
+    defaultValue: () => '',
   },
 );
 
 /** Interactive requests may use reserved quota and bypass pauses caused by background reads. */
 export const Interactive = Context.Reference<boolean>(
-  "@consola/orchestration/sourceControl/core/SourceControlRateLimit/Interactive",
+  '@consola/orchestration/sourceControl/core/SourceControlRateLimit/Interactive',
   { defaultValue: () => false },
 );
 
@@ -42,7 +42,7 @@ interface RateLimitEntry {
 }
 
 export class SourceControlRateLimitPausedError extends Schema.TaggedError<SourceControlRateLimitPausedError>()(
-  "SourceControlRateLimitPausedError",
+  'SourceControlRateLimitPausedError',
   {
     provider: SourceControlProviderKindSchema,
     host: Schema.String,
@@ -70,7 +70,7 @@ export class SourceControlRateLimit extends Context.Service<
     ) => Effect.Effect<void>;
     readonly recordSuccess: (input: RateLimitLease) => Effect.Effect<void>;
   }
->()("@consola/orchestration/sourceControl/core/SourceControlRateLimit") {}
+>()('@consola/orchestration/sourceControl/core/SourceControlRateLimit') {}
 
 function normalizedKey(key: RateLimitKey, scope: string): string {
   return `${key.provider}\0${key.host.trim().toLowerCase()}\0${scope}`;
@@ -99,8 +99,8 @@ export function retryAtFromHeader(value: string | undefined, now: number): numbe
 export const make = Effect.gen(function* () {
   const entries = yield* Ref.make<ReadonlyMap<string, RateLimitEntry>>(new Map());
 
-  const check: SourceControlRateLimit["Service"]["check"] = Effect.fn(
-    "SourceControlRateLimit.check",
+  const check: SourceControlRateLimit['Service']['check'] = Effect.fn(
+    'SourceControlRateLimit.check',
   )(function* (input, options) {
     const now = yield* Clock.currentTimeMillis;
     const key = normalizedKey(input, yield* CredentialScope);
@@ -115,8 +115,8 @@ export const make = Effect.gen(function* () {
     return entry?.generation ?? 0;
   });
 
-  const recordRateLimit: SourceControlRateLimit["Service"]["recordRateLimit"] = Effect.fn(
-    "SourceControlRateLimit.recordRateLimit",
+  const recordRateLimit: SourceControlRateLimit['Service']['recordRateLimit'] = Effect.fn(
+    'SourceControlRateLimit.recordRateLimit',
   )(function* (input) {
     const now = yield* Clock.currentTimeMillis;
     const key = normalizedKey(input, yield* CredentialScope);
@@ -155,8 +155,8 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const recordSuccess: SourceControlRateLimit["Service"]["recordSuccess"] = Effect.fn(
-    "SourceControlRateLimit.recordSuccess",
+  const recordSuccess: SourceControlRateLimit['Service']['recordSuccess'] = Effect.fn(
+    'SourceControlRateLimit.recordSuccess',
   )(function* (input) {
     const now = yield* Clock.currentTimeMillis;
     const key = normalizedKey(input, yield* CredentialScope);

@@ -1,11 +1,11 @@
-import * as Schema from "effect/Schema";
-import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Schema from 'effect/Schema';
+import * as HttpServerRespondable from 'effect/http/HttpServerRespondable';
+import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import {
   PullRequestLabel,
   PullRequestReaction,
   PullRequestReactionContent,
-} from "./pullRequest.ts";
+} from './pullRequest.ts';
 import {
   IsoDateTime,
   IssueTrackerKind,
@@ -17,7 +17,7 @@ import {
   ThreadId,
   ThreadIssueKey,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 /**
  * One saved account of a standalone tracker. A tracker's first account has none: it predates
@@ -26,7 +26,7 @@ import {
 export const IssueTrackerAccountId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
-).pipe(Schema.brand("IssueTrackerAccountId"));
+).pipe(Schema.brand('IssueTrackerAccountId'));
 export type IssueTrackerAccountId = typeof IssueTrackerAccountId.Type;
 
 export const IssueActor = PullRequestActor;
@@ -41,7 +41,7 @@ export type IssueLabel = typeof IssueLabel.Type;
  * tracker has, which only filters and colours key off. Nothing moves an issue to "open" or
  * "closed": it moves to one of the states its `IssueDetail.states` lists.
  */
-export const IssueStateCategory = Schema.Literals(["open", "closed"]);
+export const IssueStateCategory = Schema.Literals(['open', 'closed']);
 export type IssueStateCategory = typeof IssueStateCategory.Type;
 
 export const IssueState = Schema.Struct({
@@ -53,14 +53,14 @@ export const IssueState = Schema.Struct({
 export type IssueState = typeof IssueState.Type;
 
 /** What a listing asks for: either category, or both. */
-export const IssueListState = Schema.Literals(["all", "open", "closed"]);
+export const IssueListState = Schema.Literals(['all', 'open', 'closed']);
 export type IssueListState = typeof IssueListState.Type;
 
-export const IssueInvolvement = Schema.Literals(["all", "assigned", "authored", "mentioned"]);
+export const IssueInvolvement = Schema.Literals(['all', 'assigned', 'authored', 'mentioned']);
 export type IssueInvolvement = typeof IssueInvolvement.Type;
 
 /** Newest first by the named date. */
-export const IssueListSort = Schema.Literals(["updated", "created"]);
+export const IssueListSort = Schema.Literals(['updated', 'created']);
 export type IssueListSort = typeof IssueListSort.Type;
 
 export const IssueReactionContent = PullRequestReactionContent;
@@ -141,7 +141,7 @@ export const IssueComment = Schema.Struct({
 export type IssueComment = typeof IssueComment.Type;
 
 /** Who a new comment is for where the issue has a customer: agents only, or the customer too. */
-export const IssueCommentAudience = Schema.Literals(["internal", "public"]);
+export const IssueCommentAudience = Schema.Literals(['internal', 'public']);
 export type IssueCommentAudience = typeof IssueCommentAudience.Type;
 
 /**
@@ -150,22 +150,22 @@ export type IssueCommentAudience = typeof IssueCommentAudience.Type;
  * than guessing.
  */
 export const IssueEventKind = Schema.Literals([
-  "closed",
-  "reopened",
-  "labeled",
-  "unlabeled",
-  "assigned",
-  "unassigned",
-  "renamed",
-  "referenced",
-  "state-changed",
+  'closed',
+  'reopened',
+  'labeled',
+  'unlabeled',
+  'assigned',
+  'unassigned',
+  'renamed',
+  'referenced',
+  'state-changed',
 ]);
 export type IssueEventKind = typeof IssueEventKind.Type;
 
 export const IssueEventReference = Schema.Struct({
   repository: TrimmedNonEmptyString,
   number: PositiveInt,
-  kind: Schema.Literals(["issue", "pull-request"]),
+  kind: Schema.Literals(['issue', 'pull-request']),
   url: TrimmedNonEmptyString,
 });
 export type IssueEventReference = typeof IssueEventReference.Type;
@@ -479,15 +479,15 @@ export const IssueCandidates = Schema.Struct({
 export type IssueCandidates = typeof IssueCandidates.Type;
 
 export const IssueUnavailableReason = Schema.Literals([
-  "tool-missing",
-  "unauthenticated",
-  "tracker-unsupported",
+  'tool-missing',
+  'unauthenticated',
+  'tracker-unsupported',
 ]);
 export type IssueUnavailableReason = typeof IssueUnavailableReason.Type;
 
 /** The tracker cannot be read at all for this project, as opposed to one request failing. */
 export class IssueUnavailableError extends Schema.TaggedError<IssueUnavailableError>()(
-  "IssueUnavailableError",
+  'IssueUnavailableError',
   {
     reason: IssueUnavailableReason,
     tracker: Schema.optional(IssueTrackerKind),
@@ -501,22 +501,22 @@ export class IssueUnavailableError extends Schema.TaggedError<IssueUnavailableEr
 
   override get message(): string {
     switch (this.reason) {
-      case "tool-missing":
-        return "The tool this tracker is read through is not installed or set up.";
-      case "unauthenticated":
-        return "This tracker has no working credentials.";
-      case "tracker-unsupported":
-        return "Issues cannot be browsed for this project yet.";
+      case 'tool-missing':
+        return 'The tool this tracker is read through is not installed or set up.';
+      case 'unauthenticated':
+        return 'This tracker has no working credentials.';
+      case 'tracker-unsupported':
+        return 'Issues cannot be browsed for this project yet.';
     }
   }
 }
 
 export class IssueOperationError extends Schema.TaggedError<IssueOperationError>()(
-  "IssueOperationError",
+  'IssueOperationError',
   {
     operation: Schema.String,
     detail: TrimmedNonEmptyString,
-    reason: Schema.optional(Schema.Literals(["not-found", "read-only", "rate-limited"])),
+    reason: Schema.optional(Schema.Literals(['not-found', 'read-only', 'rate-limited'])),
     retryAt: Schema.optional(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -689,10 +689,10 @@ export type IssueTrackerBindProjectInput = typeof IssueTrackerBindProjectInput.T
  * binding that could not be saved.
  */
 export class IssueTrackerConnectionError extends Schema.TaggedError<IssueTrackerConnectionError>()(
-  "IssueTrackerConnectionError",
+  'IssueTrackerConnectionError',
   {
     tracker: IssueTrackerKind,
-    reason: Schema.Literals(["unknown-tracker", "rejected", "failed"]),
+    reason: Schema.Literals(['unknown-tracker', 'rejected', 'failed']),
     detail: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),
   },

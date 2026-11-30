@@ -1,14 +1,14 @@
-import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import { UsageModelFilter } from "./usage.ts";
-import { containsSecretReference } from "./settingsSecretValue.ts";
-import { EnvironmentMachineKind, WorktreeSubmodules } from "./environment.ts";
-import { KeybindingShortcut } from "./keybindings.ts";
-import { type ProjectMutation } from "./project.ts";
-import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
+import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from './device.ts';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Struct from 'effect/Struct';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { UsageModelFilter } from './usage.ts';
+import { containsSecretReference } from './settingsSecretValue.ts';
+import { EnvironmentMachineKind, WorktreeSubmodules } from './environment.ts';
+import { KeybindingShortcut } from './keybindings.ts';
+import { type ProjectMutation } from './project.ts';
+import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from './browserProfile.ts';
 import {
   BrowserRecordingFrameRate,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
@@ -18,8 +18,8 @@ import {
   PreviewAppearancePreference,
   PreviewViewportSetting,
   PreviewZoomFactor,
-} from "./preview.ts";
-import { PullRequestMergeMethod } from "./pullRequest.ts";
+} from './preview.ts';
+import { PullRequestMergeMethod } from './pullRequest.ts';
 import {
   CloudSpeechModelId,
   SpeechAcceleration,
@@ -28,7 +28,7 @@ import {
   SpeechLanguage,
   SpeechModelUnloadTimeout,
   SpeechPostProcessingPromptSettings,
-} from "./speech.ts";
+} from './speech.ts';
 import {
   AuthAccessWriteScope,
   type AuthEnvironmentScope,
@@ -50,7 +50,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   AgentFeedbackMode,
   BackgroundActivityOverrides,
@@ -72,31 +72,31 @@ import {
   secretSetting,
   SettingsSecretValue,
   UsageLimitSourceId,
-} from "@consola/harness-core";
+} from '@consola/harness-core';
 
-export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
+export const TimestampFormat = Schema.Literals(['locale', '12-hour', '24-hour']);
 export type TimestampFormat = typeof TimestampFormat.Type;
-const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
+const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = 'locale';
 
-export const DiffLayout = Schema.Literals(["stacked", "split"]);
+export const DiffLayout = Schema.Literals(['stacked', 'split']);
 export type DiffLayout = typeof DiffLayout.Type;
-const DEFAULT_DIFF_LAYOUT: DiffLayout = "stacked";
+const DEFAULT_DIFF_LAYOUT: DiffLayout = 'stacked';
 
-export const SidebarProjectSortOrder = Schema.Literals(["updated_at", "created_at", "manual"]);
+export const SidebarProjectSortOrder = Schema.Literals(['updated_at', 'created_at', 'manual']);
 export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
-export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "updated_at";
+export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = 'updated_at';
 
-export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at"]);
+export const SidebarThreadSortOrder = Schema.Literals(['updated_at', 'created_at']);
 export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
-const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
+const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = 'updated_at';
 
 export const SidebarProjectGroupingMode = Schema.Literals([
-  "repository",
-  "repository_path",
-  "separate",
+  'repository',
+  'repository_path',
+  'separate',
 ]);
 export type SidebarProjectGroupingMode = typeof SidebarProjectGroupingMode.Type;
-const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = "repository";
+const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = 'repository';
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -111,25 +111,25 @@ const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
 export const SnoozePresetDay = Schema.Literals([
-  "today",
-  "tomorrow",
-  "monday",
-  "tuesday",
-  "wednesday",
-  "thursday",
-  "friday",
-  "saturday",
-  "sunday",
+  'today',
+  'tomorrow',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
 ]);
 export type SnoozePresetDay = typeof SnoozePresetDay.Type;
 /** `after` wakes a fixed time from now. `at` wakes at a local time; a weekday is its next occurrence after today. */
 export const SnoozePresetSetting = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("after"),
+    kind: Schema.Literal('after'),
     minutes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_SNOOZE_PRESET_MINUTES })),
   }),
   Schema.Struct({
-    kind: Schema.Literal("at"),
+    kind: Schema.Literal('at'),
     day: SnoozePresetDay,
     time: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
   }),
@@ -139,11 +139,11 @@ export const SnoozePresetSettings = Schema.Array(SnoozePresetSetting).check(
   Schema.isMaxLength(MAX_SNOOZE_PRESETS),
 );
 export const DEFAULT_SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
-  { kind: "after", minutes: 60 },
-  { kind: "after", minutes: 180 },
-  { kind: "at", day: "today", time: "18:00" },
-  { kind: "at", day: "tomorrow", time: "09:00" },
-  { kind: "at", day: "monday", time: "09:00" },
+  { kind: 'after', minutes: 60 },
+  { kind: 'after', minutes: 180 },
+  { kind: 'at', day: 'today', time: '18:00' },
+  { kind: 'at', day: 'tomorrow', time: '09:00' },
+  { kind: 'at', day: 'monday', time: '09:00' },
 ];
 
 export const MIN_GLASS_OPACITY = 40;
@@ -210,14 +210,14 @@ const DEFAULT_TERMINAL_FONT_SIZE: TerminalFontSize = 12;
 // "artwork" follows the running channel and shows nothing on Latest. The fixed artwork
 // modes let any channel opt into a specific channel's art.
 export const EnvironmentIdentificationMode = Schema.Literals([
-  "artwork",
-  "nightly-artwork",
-  "dev-artwork",
-  "pill",
-  "none",
+  'artwork',
+  'nightly-artwork',
+  'dev-artwork',
+  'pill',
+  'none',
 ]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
-export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
+export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = 'artwork';
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
@@ -227,48 +227,48 @@ export const SnapShotKeyChord = KeybindingShortcut.check(
       shortcut.shiftKey ||
       shortcut.altKey ||
       shortcut.modKey ||
-      "Snapshot shortcut requires a modifier.",
+      'Snapshot shortcut requires a modifier.',
   ),
 );
 export type SnapShotKeyChord = typeof SnapShotKeyChord.Type;
-export const SNAP_SHOT_MODIFIERS = ["shift", "meta", "control", "alt"] as const;
+export const SNAP_SHOT_MODIFIERS = ['shift', 'meta', 'control', 'alt'] as const;
 export const SnapShotModifier = Schema.Literals(SNAP_SHOT_MODIFIERS);
 export type SnapShotModifier = typeof SnapShotModifier.Type;
 export const SnapShotShortcut = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("both-shift-keys") }),
-  Schema.Struct({ kind: Schema.Literal("modifier-pair"), modifier: SnapShotModifier }),
+  Schema.Struct({ kind: Schema.Literal('both-shift-keys') }),
+  Schema.Struct({ kind: Schema.Literal('modifier-pair'), modifier: SnapShotModifier }),
   SnapShotKeyChord,
 ]);
 export type SnapShotShortcut = typeof SnapShotShortcut.Type;
-export const SnapShotSound = Schema.Literals(["soft-pop", "camera-shutter"]);
+export const SnapShotSound = Schema.Literals(['soft-pop', 'camera-shutter']);
 export type SnapShotSound = typeof SnapShotSound.Type;
-const DEFAULT_SNAP_SHOT_SOUND: SnapShotSound = "soft-pop";
+const DEFAULT_SNAP_SHOT_SOUND: SnapShotSound = 'soft-pop';
 
 export type SnapShotModifierPairShortcut = Extract<SnapShotShortcut, { readonly kind: string }>;
 
 export function isModifierPairShortcut(
   shortcut: SnapShotShortcut,
 ): shortcut is SnapShotModifierPairShortcut {
-  return "kind" in shortcut;
+  return 'kind' in shortcut;
 }
 
 export function snapShotShortcutModifierPair(
   shortcut: SnapShotModifierPairShortcut,
 ): SnapShotModifier {
-  return shortcut.kind === "both-shift-keys" ? "shift" : shortcut.modifier;
+  return shortcut.kind === 'both-shift-keys' ? 'shift' : shortcut.modifier;
 }
 
 const APPLE_MODIFIER_LABELS: Record<SnapShotModifier, string> = {
-  shift: "Shift",
-  meta: "Command",
-  control: "Control",
-  alt: "Option",
+  shift: 'Shift',
+  meta: 'Command',
+  control: 'Control',
+  alt: 'Option',
 };
 const OTHER_MODIFIER_LABELS: Record<SnapShotModifier, string> = {
-  shift: "Shift",
-  meta: "Super",
-  control: "Ctrl",
-  alt: "Alt",
+  shift: 'Shift',
+  meta: 'Super',
+  control: 'Ctrl',
+  alt: 'Alt',
 };
 
 export function snapShotModifierPairLabel(modifier: SnapShotModifier, apple: boolean): string {
@@ -276,27 +276,27 @@ export function snapShotModifierPairLabel(modifier: SnapShotModifier, apple: boo
   return `${label} + ${label}`;
 }
 const DEFAULT_SNAP_SHOT_SHORTCUT: SnapShotShortcut = {
-  kind: "both-shift-keys",
+  kind: 'both-shift-keys',
 };
 
 export const NotificationMode = Schema.Literals([
-  "off",
-  "notifications",
-  "sound",
-  "notifications-and-sound",
+  'off',
+  'notifications',
+  'sound',
+  'notifications-and-sound',
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
-export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
+export const QuitConfirmationMode = Schema.Literals(['direct', 'hold', 'double-click']);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
-const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
+const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = 'hold';
 
 const LegacyConfirmQuit = Schema.Boolean.pipe(
   Schema.decodeTo(
     QuitConfirmationMode,
     SchemaTransformation.transform({
-      decode: (confirmQuit): QuitConfirmationMode => (confirmQuit ? "hold" : "direct"),
-      encode: (mode) => mode === "hold",
+      decode: (confirmQuit): QuitConfirmationMode => (confirmQuit ? 'hold' : 'direct'),
+      encode: (mode) => mode === 'hold',
     }),
   ),
 );
@@ -312,7 +312,7 @@ export const DefaultThemePreference = Schema.String.check(Schema.isMaxLength(64)
 export type DefaultThemePreference = typeof DefaultThemePreference.Type;
 
 /** A mode clients apply once per set, like the default theme. Empty sets none. */
-export const DefaultAppearancePreference = Schema.Literals(["", "light", "dark", "system"]);
+export const DefaultAppearancePreference = Schema.Literals(['', 'light', 'dark', 'system']);
 export type DefaultAppearancePreference = typeof DefaultAppearancePreference.Type;
 
 export const DEFAULT_BROWSER_VIEWPORT: PreviewViewportSetting = FILL_PREVIEW_VIEWPORT;
@@ -321,32 +321,32 @@ export {
   BROWSER_RECORDING_FRAME_RATES,
   BrowserRecordingFrameRate,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
-} from "./preview.ts";
-export const BrowserLinkTarget = Schema.Literals(["system", "app"]);
+} from './preview.ts';
+export const BrowserLinkTarget = Schema.Literals(['system', 'app']);
 export type BrowserLinkTarget = typeof BrowserLinkTarget.Type;
-export const DEFAULT_BROWSER_LINK_TARGET: BrowserLinkTarget = "system";
+export const DEFAULT_BROWSER_LINK_TARGET: BrowserLinkTarget = 'system';
 /**
  * Where a plain click opens a subagent, a side chat or a linked environment's thread: beside the
  * thread you are in, or in its place. A modified click opens it in the other one.
  */
-export const SideThreadOpenTarget = Schema.Literals(["panel", "main"]);
+export const SideThreadOpenTarget = Schema.Literals(['panel', 'main']);
 export type SideThreadOpenTarget = typeof SideThreadOpenTarget.Type;
-const DEFAULT_SIDE_THREAD_OPEN_TARGET: SideThreadOpenTarget = "panel";
+const DEFAULT_SIDE_THREAD_OPEN_TARGET: SideThreadOpenTarget = 'panel';
 /**
  * What the address bar searches with when the input is not an address.
  * "custom" uses `browserCustomSearchUrl`, a template with `%s` for the query.
  */
 export const BrowserSearchEngine = Schema.Literals([
-  "duckduckgo",
-  "google",
-  "bing",
-  "brave",
-  "kagi",
-  "ecosia",
-  "custom",
+  'duckduckgo',
+  'google',
+  'bing',
+  'brave',
+  'kagi',
+  'ecosia',
+  'custom',
 ]);
 export type BrowserSearchEngine = typeof BrowserSearchEngine.Type;
-export const DEFAULT_BROWSER_SEARCH_ENGINE: BrowserSearchEngine = "duckduckgo";
+export const DEFAULT_BROWSER_SEARCH_ENGINE: BrowserSearchEngine = 'duckduckgo';
 export const BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH = 2048;
 export const BrowserCustomSearchUrl = Schema.String.check(
   Schema.isMaxLength(BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH),
@@ -357,36 +357,36 @@ export const LoadBalancingWeights = Schema.Record(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
 );
 
-export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
+export const DiffColorScheme = Schema.Literals(['red-green', 'blue-orange']);
 
-export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
+export const ChatWidth = Schema.Literals(['comfortable', 'wide', 'full']);
 export type ChatWidth = typeof ChatWidth.Type;
 
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
-export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
+export const HtmlPreviewWidth = Schema.Literals(['chat', 'wide', 'full']);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 
 /** How the composer shows reasoning effort: the level's name, or rising bars. */
-export const EffortDisplay = Schema.Literals(["label", "bars"]);
+export const EffortDisplay = Schema.Literals(['label', 'bars']);
 export type EffortDisplay = typeof EffortDisplay.Type;
 
-export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
+export const ToolCallVisibility = Schema.Literals(['showAll', 'hideSuccessful', 'hideAll', 'zen']);
 export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 
 /** What the open thread reads to a screen reader: turn status, the agent's in-between messages too, or every step. */
-export const ScreenReaderAnnouncements = Schema.Literals(["status", "messages", "everything"]);
+export const ScreenReaderAnnouncements = Schema.Literals(['status', 'messages', 'everything']);
 export type ScreenReaderAnnouncements = typeof ScreenReaderAnnouncements.Type;
 export type ModelPreferences = {
   readonly favorites: typeof ModelFavorites.Type;
   readonly providerModelPreferences: typeof ProviderModelPreferences.Type;
 };
 
-export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
+export const VoiceShortcutMode = Schema.Literals(['auto', 'hold', 'toggle']);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
 
 export const VoiceMicrophoneEntry = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("default") }),
-  Schema.Struct({ kind: Schema.Literal("device"), deviceId: Schema.String, label: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal('default') }),
+  Schema.Struct({ kind: Schema.Literal('device'), deviceId: Schema.String, label: Schema.String }),
 ]);
 export type VoiceMicrophoneEntry = typeof VoiceMicrophoneEntry.Type;
 
@@ -395,16 +395,16 @@ export type VoiceMicrophoneEntry = typeof VoiceMicrophoneEntry.Type;
  * the provider; an OpenRouter grant also names the exact model, since OpenRouter has no default.
  */
 export const VoiceTranscriptionDestination = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("environment"), environmentId: EnvironmentId }),
+  Schema.Struct({ kind: Schema.Literal('environment'), environmentId: EnvironmentId }),
   Schema.Struct({
-    kind: Schema.Literal("cloud"),
+    kind: Schema.Literal('cloud'),
     environmentId: EnvironmentId,
-    provider: Schema.Literals(["openai", "xai"]),
+    provider: Schema.Literals(['openai', 'xai']),
   }),
   Schema.Struct({
-    kind: Schema.Literal("cloud"),
+    kind: Schema.Literal('cloud'),
     environmentId: EnvironmentId,
-    provider: Schema.Literal("openrouter"),
+    provider: Schema.Literal('openrouter'),
     model: CloudSpeechModelId,
   }),
 ]);
@@ -412,17 +412,17 @@ export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination
 
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("off" as const)),
+    Schema.withDecodingDefault(Effect.succeed('off' as const)),
   ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffColorScheme: DiffColorScheme.pipe(
-    Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
+    Schema.withDecodingDefault(Effect.succeed('red-green' as const)),
   ),
-  chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
+  chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed('comfortable' as const))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
-    Schema.withDecodingDefault(Effect.succeed("chat" as const)),
+    Schema.withDecodingDefault(Effect.succeed('chat' as const)),
   ),
-  effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
+  effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed('label' as const))),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   appearanceContrast: AppearanceContrast.pipe(
@@ -461,7 +461,7 @@ export const ClientSettingsSchema = Schema.Struct({
 
   // Kept when the engine is switched away from "custom" so switching back restores it.
   browserCustomSearchUrl: BrowserCustomSearchUrl.pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.withDecodingDefault(Effect.succeed('')),
   ),
 
   browserAutoShowFloatingPreview: Schema.Boolean.pipe(
@@ -504,10 +504,10 @@ export const ClientSettingsSchema = Schema.Struct({
   fontSizeTerminal: TerminalFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TERMINAL_FONT_SIZE)),
   ),
-  fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  fontFamilyComposer: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  fontFamilySans: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  fontFamilyTerminal: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+  fontFamilyComposer: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+  fontFamilySans: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+  fontFamilyTerminal: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
 
   fontSmoothing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
@@ -530,11 +530,11 @@ export const ClientSettingsSchema = Schema.Struct({
   pullRequestLinksOpenInApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  sendShortcut: Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("enter")),
+  sendShortcut: Schema.Literals(['enter', 'mod-enter-multiline', 'mod-enter']).pipe(
+    Schema.withDecodingDefault(Effect.succeed('enter')),
   ),
-  followUpBehavior: Schema.Literals(["queue", "steer"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("steer")),
+  followUpBehavior: Schema.Literals(['queue', 'steer']).pipe(
+    Schema.withDecodingDefault(Effect.succeed('steer')),
   ),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
@@ -546,10 +546,10 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   toolCallVisibility: ToolCallVisibility.pipe(
-    Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
+    Schema.withDecodingDefault(Effect.succeed('showAll' as const)),
   ),
   screenReaderAnnouncements: ScreenReaderAnnouncements.pipe(
-    Schema.withDecodingDefault(Effect.succeed("status" as const)),
+    Schema.withDecodingDefault(Effect.succeed('status' as const)),
   ),
   screenReaderWindowTitle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // Retired Labs toggle. Still read as the default for the Usage item in threadDetailsItems.
@@ -577,13 +577,13 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMESTAMP_FORMAT)),
   ),
   // Superseded by voiceMicrophones; read only to seed an empty order.
-  voiceMicrophone: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  voiceMicrophone: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   // Device-local microphone order. Recording uses the first connected entry.
   voiceMicrophones: Schema.Array(VoiceMicrophoneEntry).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
-  voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
-  speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
+  voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed('auto'))),
+  speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed('auto'))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   speechSilenceFiltering: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -591,12 +591,12 @@ export const ClientSettingsSchema = Schema.Struct({
   speechRemoveFillerWords: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechPostProcessingPrompt: SpeechPostProcessingPromptSettings.pipe(
     Schema.withDecodingDefault(
-      Effect.succeed({ mode: "default" as const, customInstructions: "" }),
+      Effect.succeed({ mode: 'default' as const, customInstructions: '' }),
     ),
   ),
-  speechCorrectionWord: SpeechCorrectionCue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  speechCorrectionWord: SpeechCorrectionCue.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   // A locale code or "system". Open string so new locales and downgrades need no migration.
-  language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("en"))),
+  language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed('en'))),
   snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snapShotIncludeAccessibility: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -634,18 +634,18 @@ export const UsageModelPriceOverride = Schema.Struct({
 export type UsageModelPriceOverride = typeof UsageModelPriceOverride.Type;
 
 export const UsageLimitSourceConfig = Schema.Struct({
-  kind: Schema.Literals(["cliproxy", "http"]),
+  kind: Schema.Literals(['cliproxy', 'http']),
   label: Schema.optional(TrimmedNonEmptyString),
   url: TrimmedNonEmptyString,
   managementKey: SettingsSecretValue.pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.withDecodingDefault(Effect.succeed('')),
     secretSetting,
   ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 
-export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
+export const TextGeneratorKind = Schema.Literals(['openaiCompatible', 'anthropic']);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
 
 const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
@@ -654,7 +654,7 @@ const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
     try {
       const url = new URL(value);
       return (
-        (url.protocol === "http:" || url.protocol === "https:") &&
+        (url.protocol === 'http:' || url.protocol === 'https:') &&
         !url.username &&
         !url.password &&
         !url.search &&
@@ -671,7 +671,7 @@ export const TextGeneratorConfig = Schema.Struct({
   kind: TextGeneratorKind,
   label: Schema.optional(TrimmedNonEmptyString),
   baseUrl: TextGeneratorBaseUrl,
-  apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed("")), secretSetting),
+  apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed('')), secretSetting),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;
@@ -706,7 +706,7 @@ export const ListTextGeneratorModelsResult = Schema.Struct({
 export type ListTextGeneratorModelsResult = typeof ListTextGeneratorModelsResult.Type;
 
 export class TextGeneratorError extends Schema.TaggedError<TextGeneratorError>()(
-  "TextGeneratorError",
+  'TextGeneratorError',
   { detail: Schema.String },
 ) {
   override get message(): string {
@@ -714,7 +714,7 @@ export class TextGeneratorError extends Schema.TaggedError<TextGeneratorError>()
   }
 }
 
-export const SecretProviderKind = SecretProviderSlug.pipe(Schema.brand("SecretProviderKind"));
+export const SecretProviderKind = SecretProviderSlug.pipe(Schema.brand('SecretProviderKind'));
 export type SecretProviderKind = typeof SecretProviderKind.Type;
 
 export const SecretProviderLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
@@ -738,24 +738,24 @@ export const SourceControlHostSettings = Schema.Record(Schema.String, Schema.Unk
 export type SourceControlHostSettings = typeof SourceControlHostSettings.Type;
 
 export const ObservabilitySettings = Schema.Struct({
-  otlpTracesUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  otlpMetricsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  otlpLogsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  otlpTracesUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+  otlpMetricsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+  otlpLogsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
 export const SourceControlWritingStyleMode = Schema.Literals([
-  "repo_conventions",
-  "conventional_commits",
-  "custom",
+  'repo_conventions',
+  'conventional_commits',
+  'custom',
 ]);
 export type SourceControlWritingStyleMode = typeof SourceControlWritingStyleMode.Type;
 
 export const SourceControlWritingStyleSettings = Schema.Struct({
   mode: SourceControlWritingStyleMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("repo_conventions" as const)),
+    Schema.withDecodingDefault(Effect.succeed('repo_conventions' as const)),
   ),
-  customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   followChangeRequestTemplates: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -767,7 +767,7 @@ const LegacySourceControlWritingStyle = TrimmedString.pipe(
     Schema.toType(SourceControlWritingStyleSettings),
     SchemaTransformation.transform({
       decode: (value): SourceControlWritingStyleSettings => ({
-        mode: value.length > 0 ? "custom" : "repo_conventions",
+        mode: value.length > 0 ? 'custom' : 'repo_conventions',
         customInstructions: value,
         followChangeRequestTemplates: true,
       }),
@@ -783,7 +783,7 @@ const SourceControlWritingStyleSetting = Schema.Union([
   LegacySourceControlWritingStyle,
 ]);
 
-export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
+export const ResponseStreamingMode = Schema.Literals(['turn', 'paragraph']);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
 const StorageRetentionDays = Schema.NullOr(
@@ -794,15 +794,15 @@ const SettledWorktreeRetentionDays = Schema.NullOr(
 );
 
 export const WorktreeKeepWhen = Schema.Literals([
-  "any-local-files",
-  "uncommitted-changes",
-  "tracked-changes",
+  'any-local-files',
+  'uncommitted-changes',
+  'tracked-changes',
 ]);
 export type WorktreeKeepWhen = typeof WorktreeKeepWhen.Type;
 
 export const WorktreeCleanupRules = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
-    Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
+    Schema.withDecodingDefault(Effect.succeed('uncommitted-changes')),
   ),
   worktreeAfterDays: StorageRetentionDays,
   worktreeSettledAfterDays: SettledWorktreeRetentionDays.pipe(
@@ -816,40 +816,40 @@ export type WorktreeCleanupRules = typeof WorktreeCleanupRules.Type;
 
 export const WorktreeCleanup = Schema.NullOr(
   Schema.Union([
-    Schema.Struct({ mode: Schema.Literal("off") }),
-    Schema.Struct({ mode: Schema.Literal("custom"), rules: WorktreeCleanupRules }),
+    Schema.Struct({ mode: Schema.Literal('off') }),
+    Schema.Struct({ mode: Schema.Literal('custom'), rules: WorktreeCleanupRules }),
   ]),
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
-  "worktreeCleanup",
-  "defaultModelSelection",
-  "defaultRuntimeMode",
-  "defaultThreadEnvMode",
-  "newWorktreesStartFromOrigin",
-  "worktreeSubmodules",
-  "defaultAutoPull",
-  "defaultProjectScripts",
-  "enableAgentBrowserAccess",
-  "enableAgentDeviceAccess",
-  "textGenerationModelSelection",
-  "threadTitleInstructions",
-  "sourceControlWriterModelSelection",
-  "reviewGuideModelSelection",
-  "reviewGuideInstructions",
-  "sourceControlWritingStyle",
-  "removeAgentCreditsOnMerge",
-  "branchNamingMode",
-  "branchNamePrefix",
-  "branchNameInstructions",
-  "pullRequestMergeMethod",
-  "sidebarAutoSettleOnMerge",
-  "sidebarAutoSettleAfterDays",
-  "sidebarAutoSettleKeepPullRequests",
-  "continueThreadsAfterServerUpdate",
-  "responseStreamingMode",
-  "speechProjectCustomWords",
+  'worktreeCleanup',
+  'defaultModelSelection',
+  'defaultRuntimeMode',
+  'defaultThreadEnvMode',
+  'newWorktreesStartFromOrigin',
+  'worktreeSubmodules',
+  'defaultAutoPull',
+  'defaultProjectScripts',
+  'enableAgentBrowserAccess',
+  'enableAgentDeviceAccess',
+  'textGenerationModelSelection',
+  'threadTitleInstructions',
+  'sourceControlWriterModelSelection',
+  'reviewGuideModelSelection',
+  'reviewGuideInstructions',
+  'sourceControlWritingStyle',
+  'removeAgentCreditsOnMerge',
+  'branchNamingMode',
+  'branchNamePrefix',
+  'branchNameInstructions',
+  'pullRequestMergeMethod',
+  'sidebarAutoSettleOnMerge',
+  'sidebarAutoSettleAfterDays',
+  'sidebarAutoSettleKeepPullRequests',
+  'continueThreadsAfterServerUpdate',
+  'responseStreamingMode',
+  'speechProjectCustomWords',
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -891,17 +891,17 @@ export const ProjectSettingsOverrides = Schema.Struct({
   providerInstances: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, ProjectProviderInstanceOverride),
   ),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
+} satisfies Record<ProjectScopedServerSettingKey | 'providerInstances', unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
 export const keepUnknownOverrideKeys = <Entry extends Schema.Struct<Schema.Struct.Fields>>(
   entry: Entry,
 ): Schema.Codec<
-  Entry["Type"],
-  Entry["Encoded"],
-  Entry["DecodingServices"],
-  Entry["EncodingServices"]
+  Entry['Type'],
+  Entry['Encoded'],
+  Entry['DecodingServices'],
+  Entry['EncodingServices']
 > => Schema.StructWithRest(entry, [Schema.Record(Schema.String, Schema.Unknown)]);
 
 /** True if null stores an override; otherwise null removes it. */
@@ -913,11 +913,11 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
     [K in ProjectScopedServerSettingKey]: null extends ProjectSettingsOverrides[K] ? K : never;
   }[ProjectScopedServerSettingKey]
 >([
-  "defaultModelSelection",
-  "sourceControlWriterModelSelection",
-  "reviewGuideModelSelection",
-  "pullRequestMergeMethod",
-  "sidebarAutoSettleAfterDays",
+  'defaultModelSelection',
+  'sourceControlWriterModelSelection',
+  'reviewGuideModelSelection',
+  'pullRequestMergeMethod',
+  'sidebarAutoSettleAfterDays',
 ]);
 
 /** Reclaimable bytes from which the offline `t3 doctor` repair is worth suggesting. */
@@ -939,7 +939,7 @@ export const DatabaseStorageStatus = Schema.Struct({
 export type DatabaseStorageStatus = typeof DatabaseStorageStatus.Type;
 
 export class DatabaseReclaimError extends Schema.TaggedError<DatabaseReclaimError>()(
-  "DatabaseReclaimError",
+  'DatabaseReclaimError',
   { reason: Schema.String },
 ) {
   override get message() {
@@ -961,8 +961,8 @@ export function databaseReclaimMinutes(status: DatabaseStorageStatus): number {
 }
 
 export const StorageCleanupReportEntry = Schema.Struct({
-  kind: Schema.Literals(["worktree", "browser-artifacts", "logs"]),
-  outcome: Schema.Literals(["removed", "kept", "failed"]),
+  kind: Schema.Literals(['worktree', 'browser-artifacts', 'logs']),
+  outcome: Schema.Literals(['removed', 'kept', 'failed']),
   reason: Schema.String,
   path: Schema.NullOr(Schema.String),
   projectPath: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -973,7 +973,7 @@ export const StorageCleanupReportEntry = Schema.Struct({
 });
 export type StorageCleanupReportEntry = typeof StorageCleanupReportEntry.Type;
 export const StorageCleanupReport = Schema.Struct({
-  trigger: Schema.Literals(["automatic", "manual"]),
+  trigger: Schema.Literals(['automatic', 'manual']),
   startedAt: Schema.String,
   finishedAt: Schema.String,
   entries: Schema.Array(StorageCleanupReportEntry),
@@ -985,7 +985,7 @@ export type StorageCleanupReport = typeof StorageCleanupReport.Type;
 
 export const StorageCleanupSettings = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
-    Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
+    Schema.withDecodingDefault(Effect.succeed('uncommitted-changes')),
   ),
   worktreeAfterDays: StorageRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   worktreeSettledAfterDays: SettledWorktreeRetentionDays.pipe(
@@ -1009,11 +1009,11 @@ const WorkflowSkippedRunsKept = Schema.Int.check(
 
 const UsageHistoryRetentionDays = Schema.Union([
   Schema.Int.check(Schema.isGreaterThan(0)),
-  Schema.Literal("unlimited"),
+  Schema.Literal('unlimited'),
 ]);
 
 const CloudSpeechCredential = SettingsSecretValue.pipe(
-  Schema.withDecodingDefault(Effect.succeed("")),
+  Schema.withDecodingDefault(Effect.succeed('')),
 );
 export const CloudSpeechCredentials = Schema.Struct({
   openai: CloudSpeechCredential,
@@ -1030,7 +1030,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
   ),
 
-  worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -1038,11 +1038,11 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   responseStreamingMode: ResponseStreamingMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+    Schema.withDecodingDefault(Effect.succeed('paragraph' as const)),
   ),
   agentFeedback: Schema.Struct({
-    mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
-  }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
+    mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed('off' as const))),
+  }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: 'off' as const }))),
   enableProviderUpdateChecks: ProviderHostSettings.fields.enableProviderUpdateChecks,
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -1058,14 +1058,14 @@ export const ServerSettings = Schema.Struct({
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
+    Schema.withDecodingDefault(Effect.succeed({ openai: '', xai: '', openrouter: '' })),
   ),
   speechModelId: Schema.String.pipe(
-    Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),
+    Schema.withDecodingDefault(Effect.succeed('handy-computer/parakeet-unified-en-0.6b-gguf')),
   ),
-  speechAcceleration: SpeechAcceleration.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
+  speechAcceleration: SpeechAcceleration.pipe(Schema.withDecodingDefault(Effect.succeed('auto'))),
   speechModelUnloadTimeout: SpeechModelUnloadTimeout.pipe(
-    Schema.withDecodingDefault(Effect.succeed("min_15")),
+    Schema.withDecodingDefault(Effect.succeed('min_15')),
   ),
   // Vocabulary shared by everyone who dictates in a project; it lives with the project's environment.
   speechProjectCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1127,7 +1127,7 @@ export const ServerSettings = Schema.Struct({
     Schema.decodeTo(
       Schema.Array(Schema.String),
       SchemaTransformation.transform<ReadonlyArray<string>, ReadonlyArray<unknown>>({
-        decode: (values) => values.filter((value) => typeof value === "string"),
+        decode: (values) => values.filter((value) => typeof value === 'string'),
         encode: (values) => values,
       }),
     ),
@@ -1158,16 +1158,16 @@ export const ServerSettings = Schema.Struct({
   automaticGitFetchInterval: ProviderHostSettings.fields.automaticGitFetchInterval,
   providerHealthRefreshInterval: ProviderHostSettings.fields.providerHealthRefreshInterval,
   backgroundActivityProfile: ProviderHostSettings.fields.backgroundActivityProfile,
-  defaultTheme: DefaultThemePreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  defaultTheme: DefaultThemePreference.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   /** Distinguishes repeated sets of the same theme so clients apply each one. */
   defaultThemeSetAt: Schema.String.check(Schema.isMaxLength(64)).pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.withDecodingDefault(Effect.succeed('')),
   ),
   defaultAppearance: DefaultAppearancePreference.pipe(
-    Schema.withDecodingDefault(Effect.succeed("" as const)),
+    Schema.withDecodingDefault(Effect.succeed('' as const)),
   ),
   defaultAppearanceSetAt: Schema.String.check(Schema.isMaxLength(64)).pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.withDecodingDefault(Effect.succeed('')),
   ),
   environmentIcon: ForwardCompatibleNullable(EnvironmentMachineKind).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1181,29 +1181,29 @@ export const ServerSettings = Schema.Struct({
   worktreeSubmodules: ForwardCompatibleNullable(WorktreeSubmodules).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
-        instanceId: ProviderInstanceId.make("codex"),
+        instanceId: ProviderInstanceId.make('codex'),
         model: DEFAULT_TEXT_GENERATION_MODEL,
         options: [
           {
-            id: "reasoningEffort",
+            id: 'reasoningEffort',
             value: DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
           },
         ],
       }),
     ),
   ),
-  threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   branchNamingMode: BranchNamingMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("static" as const)),
+    Schema.withDecodingDefault(Effect.succeed('static' as const)),
   ),
-  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("t3"))),
-  branchNameInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed('t3'))),
+  branchNameInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   removeAgentCreditsOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sourceControlWritingStyle: SourceControlWritingStyleSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -1215,7 +1215,7 @@ export const ServerSettings = Schema.Struct({
   reviewGuideModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  reviewGuideInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  reviewGuideInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
 
   pullRequestMergeMethod: Schema.NullOr(PullRequestMergeMethod).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1261,22 +1261,22 @@ export type ServerSettings = typeof ServerSettings.Type;
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
-  if (config === null || typeof config !== "object" || Array.isArray(config)) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) {
     return undefined;
   }
   const enabled = (config as { readonly enabled?: unknown }).enabled;
-  return typeof enabled === "boolean" ? enabled : undefined;
+  return typeof enabled === 'boolean' ? enabled : undefined;
 };
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["cursor", "grok", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
+  ['cursor', 'grok', 'fx', 'kiro', 'muse', 'pi', 'opencode', 'antigravity'].map((driver) =>
     ProviderDriverKind.make(driver),
   ),
 );
 
 const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new Set(
-  ["codex", "claudeAgent"].map((instanceId) => ProviderInstanceId.make(instanceId)),
+  ['codex', 'claudeAgent'].map((instanceId) => ProviderInstanceId.make(instanceId)),
 );
 
 export const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
@@ -1286,7 +1286,7 @@ const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean =>
   !DEFAULT_DISABLED_PROVIDER_DRIVERS.has(driver);
 
 export const resolveProviderInstanceEnabled = (
-  instance: Pick<ProviderInstanceConfig, "driver" | "enabled" | "config">,
+  instance: Pick<ProviderInstanceConfig, 'driver' | 'enabled' | 'config'>,
 ): boolean => {
   const configEnabled = providerInstanceConfigEnabledFlag(instance.config);
   if (instance.enabled === false || configEnabled === false) {
@@ -1296,7 +1296,7 @@ export const resolveProviderInstanceEnabled = (
 };
 
 export const resolveProjectProviderInstanceEnabled = (
-  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, 'providerInstances' | 'projectSettingsOverrides'>,
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
 ): boolean => {
@@ -1315,7 +1315,7 @@ export const resolveProjectProviderInstanceEnabled = (
 
 /** The text generator a selection names, if any; it takes precedence over a provider instance. */
 export const textGeneratorForSelection = (
-  settings: Pick<ServerSettings, "textGenerators">,
+  settings: Pick<ServerSettings, 'textGenerators'>,
   instanceId: ProviderInstanceId,
 ): TextGeneratorConfig | undefined =>
   Object.hasOwn(settings.textGenerators, instanceId)
@@ -1326,7 +1326,7 @@ export const textGeneratorForSelection = (
 export const resolveTextGenerationSelectionEnabled = (
   settings: Pick<
     ServerSettings,
-    "providerInstances" | "projectSettingsOverrides" | "textGenerators"
+    'providerInstances' | 'projectSettingsOverrides' | 'textGenerators'
   >,
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
@@ -1334,17 +1334,17 @@ export const resolveTextGenerationSelectionEnabled = (
   textGeneratorForSelection(settings, instanceId)?.enabled ??
   resolveProjectProviderInstanceEnabled(settings, projectId, instanceId);
 
-type IdleCompactionSettings = Pick<ServerSettings, "compactIdleThreads" | "idleCompaction">;
+type IdleCompactionSettings = Pick<ServerSettings, 'compactIdleThreads' | 'idleCompaction'>;
 
 /** Sets the mode, and the legacy switch shipped clients still read alongside it. */
 export const withIdleCompaction = <S extends IdleCompactionSettings>(
   settings: S,
   mode: IdleCompactionMode,
-): S => ({ ...settings, idleCompaction: mode, compactIdleThreads: mode === "beforeCacheExpires" });
+): S => ({ ...settings, idleCompaction: mode, compactIdleThreads: mode === 'beforeCacheExpires' });
 
 /** Whether a server reads modes, rather than only the boolean switch from before them. */
 export const readsIdleCompactionModes = (settings: IdleCompactionSettings) =>
-  settings.idleCompaction !== undefined || typeof settings.compactIdleThreads === "string";
+  settings.idleCompaction !== undefined || typeof settings.compactIdleThreads === 'string';
 
 /**
  * The patch that sets `mode` in the form the server's settings show it reads:
@@ -1356,8 +1356,7 @@ export const idleCompactionPatch = (settings: IdleCompactionSettings, mode: Idle
     ? { idleCompaction: mode }
     : readsIdleCompactionModes(settings)
       ? { compactIdleThreads: mode }
-      : { compactIdleThreads: mode === "beforeCacheExpires" };
-
+      : { compactIdleThreads: mode === 'beforeCacheExpires' };
 
 export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences> & ClientSettings;
 export const DEFAULT_UNIFIED_SETTINGS: UnifiedSettings = {
@@ -1393,9 +1392,9 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeCleanup: Schema.optionalKey(
     Schema.NullOr(
       Schema.Union([
-        Schema.Struct({ mode: Schema.Literal("off") }),
+        Schema.Struct({ mode: Schema.Literal('off') }),
         Schema.Struct({
-          mode: Schema.Literal("custom"),
+          mode: Schema.Literal('custom'),
           rules: Schema.Struct({
             worktreeKeepWhen: Schema.optionalKey(WorktreeKeepWhen),
             worktreeAfterDays: Schema.optionalKey(StorageRetentionDays),
@@ -1569,7 +1568,7 @@ export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
 /** The theme service sets theme defaults after it validates them, so clients cannot. */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
-  Struct.omit(["defaultTheme", "defaultThemeSetAt", "defaultAppearance", "defaultAppearanceSetAt"]),
+  Struct.omit(['defaultTheme', 'defaultThemeSetAt', 'defaultAppearance', 'defaultAppearanceSetAt']),
 );
 
 /** The host runs saved project scripts, some without anyone asking: on worktree creation and on settle. */
@@ -1591,14 +1590,14 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (key === 'requireConnectDeviceApproval' || key === 'enablePreviewTunnel') {
       changesAccess = true;
     } else if (
-      key === "providers" ||
-      key === "providerInstances" ||
-      key === "usageLimitSources" ||
-      key === "textGenerators" ||
-      key === "secretProviders"
+      key === 'providers' ||
+      key === 'providerInstances' ||
+      key === 'usageLimitSources' ||
+      key === 'textGenerators' ||
+      key === 'secretProviders'
     ) {
       changesProviders = true;
     } else {
@@ -1624,7 +1623,7 @@ export function requiredScopesForServerSettingsPatch(
 export function requiredScopesForProjectMutation(
   mutation: ProjectMutation,
 ): ReadonlyArray<AuthEnvironmentScope> {
-  if (mutation.type === "project.delete" || mutation.scripts === undefined) {
+  if (mutation.type === 'project.delete' || mutation.scripts === undefined) {
     return [AuthOrchestrationOperateScope];
   }
   return [
@@ -1686,8 +1685,8 @@ export const ClientSettingsPatch = Schema.Struct({
   ),
   pullRequestLinksOpenInApp: Schema.optionalKey(Schema.Boolean),
   composerRichTextEnabled: Schema.optionalKey(Schema.Boolean),
-  sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
-  followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
+  sendShortcut: Schema.optionalKey(Schema.Literals(['enter', 'mod-enter-multiline', 'mod-enter'])),
+  followUpBehavior: Schema.optionalKey(Schema.Literals(['queue', 'steer'])),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),

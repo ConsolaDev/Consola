@@ -1,14 +1,14 @@
-import * as Schema from "effect/Schema";
-import { NonNegativeInt, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { NonNegativeInt, TrimmedNonEmptyString } from '@consola/conversation';
 
-export const VcsDriverKind = Schema.Literals(["git", "jj", "unknown"]);
+export const VcsDriverKind = Schema.Literals(['git', 'jj', 'unknown']);
 export type VcsDriverKind = typeof VcsDriverKind.Type;
 
 export const VcsFreshnessSource = Schema.Literals([
-  "live-local",
-  "cached-local",
-  "cached-remote",
-  "explicit-remote",
+  'live-local',
+  'cached-local',
+  'cached-remote',
+  'explicit-remote',
 ]);
 export type VcsFreshnessSource = typeof VcsFreshnessSource.Type;
 
@@ -25,7 +25,7 @@ export const VcsDriverCapabilities = Schema.Struct({
   supportsBookmarks: Schema.Boolean,
   supportsAtomicSnapshot: Schema.Boolean,
   supportsPushDefaultRemote: Schema.Boolean,
-  ignoreClassifier: Schema.Literals(["native", "git-compatible-fallback"]),
+  ignoreClassifier: Schema.Literals(['native', 'git-compatible-fallback']),
 });
 export type VcsDriverCapabilities = typeof VcsDriverCapabilities.Type;
 
@@ -74,10 +74,10 @@ export interface VcsProcessTimeoutFailure {
 }
 
 export const VcsProcessExitFailureKind = Schema.Literals([
-  "authentication",
-  "not-found",
-  "rate-limited",
-  "command-failed",
+  'authentication',
+  'not-found',
+  'rate-limited',
+  'command-failed',
 ]);
 export type VcsProcessExitFailureKind = typeof VcsProcessExitFailureKind.Type;
 
@@ -88,7 +88,7 @@ export interface VcsProcessExitFailure {
 }
 
 export class VcsProcessSpawnError extends Schema.TaggedError<VcsProcessSpawnError>()(
-  "VcsProcessSpawnError",
+  'VcsProcessSpawnError',
   {
     operation: Schema.String,
     command: Schema.String,
@@ -110,7 +110,7 @@ export class VcsProcessSpawnError extends Schema.TaggedError<VcsProcessSpawnErro
 }
 
 export class VcsProcessExitError extends Schema.TaggedError<VcsProcessExitError>()(
-  "VcsProcessExitError",
+  'VcsProcessExitError',
   {
     operation: Schema.String,
     command: Schema.String,
@@ -135,13 +135,13 @@ export class VcsProcessExitError extends Schema.TaggedError<VcsProcessExitError>
     options?: { readonly retryable?: boolean; readonly notFoundDetail?: string },
   ) {
     const detail =
-      failureKind === "authentication"
-        ? "Authentication failed."
-        : failureKind === "rate-limited"
-          ? "API rate limit exceeded."
-          : failureKind === "not-found"
-            ? (options?.notFoundDetail ?? "VCS resource not found.")
-            : "Process exited with a non-zero status.";
+      failureKind === 'authentication'
+        ? 'Authentication failed.'
+        : failureKind === 'rate-limited'
+          ? 'API rate limit exceeded.'
+          : failureKind === 'not-found'
+            ? (options?.notFoundDetail ?? 'VCS resource not found.')
+            : 'Process exited with a non-zero status.';
 
     return new VcsProcessExitError({
       ...context,
@@ -156,7 +156,7 @@ export class VcsProcessExitError extends Schema.TaggedError<VcsProcessExitError>
 }
 
 export class VcsProcessTimeoutError extends Schema.TaggedError<VcsProcessTimeoutError>()(
-  "VcsProcessTimeoutError",
+  'VcsProcessTimeoutError',
   {
     operation: Schema.String,
     command: Schema.String,
@@ -185,7 +185,7 @@ const VcsProcessBoundaryErrorFields = {
 };
 
 export class VcsProcessStdinWriteError extends Schema.TaggedError<VcsProcessStdinWriteError>()(
-  "VcsProcessStdinWriteError",
+  'VcsProcessStdinWriteError',
   {
     ...VcsProcessBoundaryErrorFields,
     stdinBytes: NonNegativeInt,
@@ -198,10 +198,10 @@ export class VcsProcessStdinWriteError extends Schema.TaggedError<VcsProcessStdi
 }
 
 export class VcsProcessOutputReadError extends Schema.TaggedError<VcsProcessOutputReadError>()(
-  "VcsProcessOutputReadError",
+  'VcsProcessOutputReadError',
   {
     ...VcsProcessBoundaryErrorFields,
-    stream: Schema.Literals(["stdout", "stderr", "exitCode"]),
+    stream: Schema.Literals(['stdout', 'stderr', 'exitCode']),
     cause: Schema.Defect(),
   },
 ) {
@@ -211,10 +211,10 @@ export class VcsProcessOutputReadError extends Schema.TaggedError<VcsProcessOutp
 }
 
 export class VcsProcessOutputLimitError extends Schema.TaggedError<VcsProcessOutputLimitError>()(
-  "VcsProcessOutputLimitError",
+  'VcsProcessOutputLimitError',
   {
     ...VcsProcessBoundaryErrorFields,
-    stream: Schema.Literals(["stdout", "stderr"]),
+    stream: Schema.Literals(['stdout', 'stderr']),
     maxBytes: NonNegativeInt,
     observedBytes: NonNegativeInt,
   },
@@ -225,7 +225,7 @@ export class VcsProcessOutputLimitError extends Schema.TaggedError<VcsProcessOut
 }
 
 export class VcsProcessMissingExitCodeError extends Schema.TaggedError<VcsProcessMissingExitCodeError>()(
-  "VcsProcessMissingExitCodeError",
+  'VcsProcessMissingExitCodeError',
   VcsProcessBoundaryErrorFields,
 ) {
   override get message(): string {
@@ -234,7 +234,7 @@ export class VcsProcessMissingExitCodeError extends Schema.TaggedError<VcsProces
 }
 
 export class VcsRepositoryDetectionError extends Schema.TaggedError<VcsRepositoryDetectionError>()(
-  "VcsRepositoryDetectionError",
+  'VcsRepositoryDetectionError',
   {
     operation: Schema.String,
     cwd: Schema.String,
@@ -248,7 +248,7 @@ export class VcsRepositoryDetectionError extends Schema.TaggedError<VcsRepositor
 }
 
 export class VcsUnsupportedOperationError extends Schema.TaggedError<VcsUnsupportedOperationError>()(
-  "VcsUnsupportedOperationError",
+  'VcsUnsupportedOperationError',
   {
     operation: Schema.String,
     kind: VcsDriverKind,
@@ -261,11 +261,11 @@ export class VcsUnsupportedOperationError extends Schema.TaggedError<VcsUnsuppor
 }
 
 export class VcsCheckpointStorageError extends Schema.TaggedError<VcsCheckpointStorageError>()(
-  "VcsCheckpointStorageError",
+  'VcsCheckpointStorageError',
   {
     operation: Schema.String,
     cwd: Schema.String,
-    stage: Schema.Literals(["isolate", "publish"]),
+    stage: Schema.Literals(['isolate', 'publish']),
     cause: Schema.Defect(),
   },
 ) {

@@ -1,13 +1,13 @@
-import * as Schema from "effect/Schema";
-import { IsoDateTime, TrimmedNonEmptyString } from "@consola/conversation";
-import { PullRequestReviewGuide } from "@consola/harness-core";
+import * as Schema from 'effect/Schema';
+import { IsoDateTime, TrimmedNonEmptyString } from '@consola/conversation';
+import { PullRequestReviewGuide } from '@consola/harness-core';
 
 export const PullRequestReviewGuideRun = Schema.Union([
-  Schema.TaggedStruct("Running", {
+  Schema.TaggedStruct('Running', {
     headSha: TrimmedNonEmptyString,
     startedAt: IsoDateTime,
   }),
-  Schema.TaggedStruct("Failed", {
+  Schema.TaggedStruct('Failed', {
     headSha: TrimmedNonEmptyString,
     failedAt: IsoDateTime,
     detail: TrimmedNonEmptyString,

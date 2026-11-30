@@ -1,22 +1,22 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import {
   type EnvironmentMachineKind,
   ExecutionEnvironmentDescriptor,
   ServerSelfUpdateMethod,
-} from "./environment.ts";
-import { AuthClientPresentationMetadata, ServerAuthDescriptor } from "./auth.ts";
+} from './environment.ts';
+import { AuthClientPresentationMetadata, ServerAuthDescriptor } from './auth.ts';
 import {
   KeybindingCommand,
   KeybindingValue,
   KeybindingWhen,
   ResolvedKeybindingsConfig,
-} from "./keybindings.ts";
-import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
-import { ManagedPolicySummary } from "./managedPolicy.ts";
-import { HostPressure } from "./resourceTelemetry.ts";
-import { ServerSettings } from "./settings.ts";
-import { DesktopUpdateChannelSchema } from "./ipc.ts";
+} from './keybindings.ts';
+import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from './editor.ts';
+import { ManagedPolicySummary } from './managedPolicy.ts';
+import { HostPressure } from './resourceTelemetry.ts';
+import { ServerSettings } from './settings.ts';
+import { DesktopUpdateChannelSchema } from './ipc.ts';
 import {
   ForwardCompatibleArray,
   IsoDateTime,
@@ -27,7 +27,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   ProviderRuntimeModeLimit,
   ServerProvider,
@@ -35,15 +35,15 @@ import {
   ServerProviderSlashCommand,
   ServerProviderWorkspaceSnapshot,
   UsageLimitSourceSnapshots,
-} from "@consola/harness-core";
+} from '@consola/harness-core';
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
-  kind: Schema.Literal("keybindings.malformed-config"),
+  kind: Schema.Literal('keybindings.malformed-config'),
   message: TrimmedNonEmptyString,
 });
 
 const KeybindingsInvalidEntryIssue = Schema.Struct({
-  kind: Schema.Literal("keybindings.invalid-entry"),
+  kind: Schema.Literal('keybindings.invalid-entry'),
   message: TrimmedNonEmptyString,
   index: Schema.Number,
 });
@@ -59,7 +59,7 @@ const ServerConfigIssues = ForwardCompatibleArray(ServerConfigIssue);
 export const PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS = 5 * 60_000;
 
 export function isProviderWorkspaceSnapshotCurrent(
-  snapshot: Pick<ServerProviderWorkspaceSnapshot, "checkedAt">,
+  snapshot: Pick<ServerProviderWorkspaceSnapshot, 'checkedAt'>,
   nowMs: number,
 ): boolean {
   return nowMs - Date.parse(snapshot.checkedAt) < PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS;
@@ -67,7 +67,7 @@ export function isProviderWorkspaceSnapshotCurrent(
 
 /** A pending snapshot keeps what it found before and is rescanned before its TTL. */
 export function isProviderWorkspaceSnapshotPending(
-  snapshot: Pick<ServerProviderWorkspaceSnapshot, "slashCommandsPending" | "modelsPending">,
+  snapshot: Pick<ServerProviderWorkspaceSnapshot, 'slashCommandsPending' | 'modelsPending'>,
 ): boolean {
   return snapshot.slashCommandsPending === true || snapshot.modelsPending === true;
 }
@@ -133,13 +133,13 @@ export const ServerProviders = ForwardCompatibleArray(ServerProvider);
 export type ServerProviders = typeof ServerProviders.Type;
 
 export const isProviderAvailable = (snapshot: ServerProvider): boolean =>
-  snapshot.availability !== "unavailable";
+  snapshot.availability !== 'unavailable';
 
 /** Legacy producers omit this field and support text generation. */
 export const isProviderTextGenerationCapable = (snapshot: ServerProvider): boolean =>
   snapshot.supportsTextGeneration !== false;
 
-export const OtlpEndpointSource = Schema.Literals(["environment", "bootstrap", "settings"]);
+export const OtlpEndpointSource = Schema.Literals(['environment', 'bootstrap', 'settings']);
 export type OtlpEndpointSource = typeof OtlpEndpointSource.Type;
 
 export const ServerObservability = Schema.Struct({
@@ -162,7 +162,7 @@ export const ServerObservability = Schema.Struct({
 });
 export type ServerObservability = typeof ServerObservability.Type;
 
-export const OtlpSignal = Schema.Literals(["traces", "metrics", "logs"]);
+export const OtlpSignal = Schema.Literals(['traces', 'metrics', 'logs']);
 export type OtlpSignal = typeof OtlpSignal.Type;
 
 export const OtlpEndpointCheckInput = Schema.Struct({
@@ -172,9 +172,9 @@ export const OtlpEndpointCheckInput = Schema.Struct({
 export type OtlpEndpointCheckInput = typeof OtlpEndpointCheckInput.Type;
 
 export const OtlpEndpointCheckResult = Schema.Union([
-  Schema.TaggedStruct("Accepted", { latencyMs: Schema.Number }),
-  Schema.TaggedStruct("Rejected", { status: Schema.Number }),
-  Schema.TaggedStruct("Unreachable", { timedOut: Schema.Boolean }),
+  Schema.TaggedStruct('Accepted', { latencyMs: Schema.Number }),
+  Schema.TaggedStruct('Rejected', { status: Schema.Number }),
+  Schema.TaggedStruct('Unreachable', { timedOut: Schema.Boolean }),
 ]);
 export type OtlpEndpointCheckResult = typeof OtlpEndpointCheckResult.Type;
 
@@ -194,20 +194,20 @@ export type ServerPrepareTriageResult = typeof ServerPrepareTriageResult.Type;
  * The prompt file links as a chip in the user's message; clients spot a triage
  * draft by it.
  */
-export const TRIAGE_PROMPT_FILE_NAME = "triage-playbook.md";
+export const TRIAGE_PROMPT_FILE_NAME = 'triage-playbook.md';
 
 export class ServerPrepareTriageError extends Schema.TaggedError<ServerPrepareTriageError>()(
-  "ServerPrepareTriageError",
+  'ServerPrepareTriageError',
   { cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "Could not write the triage session files.";
+    return 'Could not write the triage session files.';
   }
 }
 
 export const ServerTraceDiagnosticsErrorKind = Schema.Literals([
-  "trace-file-not-found",
-  "trace-file-read-failed",
+  'trace-file-not-found',
+  'trace-file-read-failed',
 ]);
 export type ServerTraceDiagnosticsErrorKind = typeof ServerTraceDiagnosticsErrorKind.Type;
 
@@ -288,7 +288,7 @@ export const ServerTraceDiagnosticsResult = Schema.Struct({
 });
 export type ServerTraceDiagnosticsResult = typeof ServerTraceDiagnosticsResult.Type;
 
-export const ServerProcessSignal = Schema.Literals(["SIGINT", "SIGKILL"]);
+export const ServerProcessSignal = Schema.Literals(['SIGINT', 'SIGKILL']);
 export type ServerProcessSignal = typeof ServerProcessSignal.Type;
 
 export const ServerProcessDiagnosticsEntry = Schema.Struct({
@@ -357,11 +357,11 @@ export const ServerProcessResourceHistorySummary = Schema.Struct({
 export type ServerProcessResourceHistorySummary = typeof ServerProcessResourceHistorySummary.Type;
 
 export const ServerProcessResourceHistoryFailureTag = Schema.Literals([
-  "ProcessDiagnosticsQueryTimeoutError",
-  "ProcessDiagnosticsQueryFailedError",
-  "ProcessDiagnosticsServerProcessSignalError",
-  "ProcessDiagnosticsNotDescendantError",
-  "ProcessDiagnosticsSignalFailedError",
+  'ProcessDiagnosticsQueryTimeoutError',
+  'ProcessDiagnosticsQueryFailedError',
+  'ProcessDiagnosticsServerProcessSignalError',
+  'ProcessDiagnosticsNotDescendantError',
+  'ProcessDiagnosticsSignalFailedError',
 ]);
 export type ServerProcessResourceHistoryFailureTag =
   typeof ServerProcessResourceHistoryFailureTag.Type;
@@ -420,7 +420,7 @@ export const THEME_CSS_MAX_LENGTH = 100_000;
 const environmentThemeFields = {
   version: Schema.optional(Schema.Literal(1)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(48)),
-  appearance: Schema.Literals(["light", "dark"]),
+  appearance: Schema.Literals(['light', 'dark']),
   /** Derive the palette from canvas/accent, then overlay colors; without them, colors is the palette. */
   canvas: Schema.optional(EnvironmentThemeColor),
   accent: Schema.optional(EnvironmentThemeColor),
@@ -454,7 +454,7 @@ export function environmentThemeFileHasColors(file: EnvironmentThemeFile): boole
 }
 
 /** tailnet means this machine's Tailscale interface; other private addresses are lan. */
-export const ServerDirectEndpointKind = Schema.Literals(["lan", "tailnet"]);
+export const ServerDirectEndpointKind = Schema.Literals(['lan', 'tailnet']);
 export type ServerDirectEndpointKind = typeof ServerDirectEndpointKind.Type;
 
 export const ServerDirectEndpoint = Schema.Struct({
@@ -556,11 +556,11 @@ export type ServerConfig = typeof ServerConfig.Type;
 
 export function resolveEnvironmentMachineKind(
   config: {
-    readonly environment: Pick<ExecutionEnvironmentDescriptor, "platform">;
-    readonly settings?: Pick<ServerSettings, "environmentIcon">;
+    readonly environment: Pick<ExecutionEnvironmentDescriptor, 'platform'>;
+    readonly settings?: Pick<ServerSettings, 'environmentIcon'>;
   } | null,
 ): EnvironmentMachineKind {
-  return config?.settings?.environmentIcon ?? config?.environment.platform.machine ?? "server";
+  return config?.settings?.environmentIcon ?? config?.environment.platform.machine ?? 'server';
 }
 
 const ServerUpsertKeybindingReplaceTarget = Schema.Struct({
@@ -622,14 +622,14 @@ export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpda
 
 export const ServerConfigStreamSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("snapshot"),
+  type: Schema.Literal('snapshot'),
   config: ServerConfig,
 });
 export type ServerConfigStreamSnapshotEvent = typeof ServerConfigStreamSnapshotEvent.Type;
 
 export const ServerConfigStreamKeybindingsUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("keybindingsUpdated"),
+  type: Schema.Literal('keybindingsUpdated'),
   payload: ServerConfigKeybindingsUpdatedPayload,
 });
 export type ServerConfigStreamKeybindingsUpdatedEvent =
@@ -637,7 +637,7 @@ export type ServerConfigStreamKeybindingsUpdatedEvent =
 
 export const ServerConfigStreamProviderStatusesEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("providerStatuses"),
+  type: Schema.Literal('providerStatuses'),
   payload: ServerConfigProviderStatusesPayload,
 });
 export type ServerConfigStreamProviderStatusesEvent =
@@ -645,7 +645,7 @@ export type ServerConfigStreamProviderStatusesEvent =
 
 export const ServerConfigStreamProviderStatusDeltasEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("providerStatusDeltas"),
+  type: Schema.Literal('providerStatusDeltas'),
   payload: ServerConfigProviderStatusDeltasPayload,
 });
 export type ServerConfigStreamProviderStatusDeltasEvent =
@@ -653,7 +653,7 @@ export type ServerConfigStreamProviderStatusDeltasEvent =
 
 export const ServerConfigStreamSettingsUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("settingsUpdated"),
+  type: Schema.Literal('settingsUpdated'),
   payload: ServerConfigSettingsUpdatedPayload,
 });
 export type ServerConfigStreamSettingsUpdatedEvent =
@@ -667,7 +667,7 @@ export type ServerConfigEnvironmentThemesUpdatedPayload =
 
 export const ServerConfigStreamEnvironmentThemesUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("environmentThemesUpdated"),
+  type: Schema.Literal('environmentThemesUpdated'),
   payload: ServerConfigEnvironmentThemesUpdatedPayload,
 });
 export type ServerConfigStreamEnvironmentThemesUpdatedEvent =
@@ -681,7 +681,7 @@ export type ServerConfigUsageLimitSourcesUpdatedPayload =
 
 export const ServerConfigStreamUsageLimitSourcesUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("usageLimitSourcesUpdated"),
+  type: Schema.Literal('usageLimitSourcesUpdated'),
   payload: ServerConfigUsageLimitSourcesUpdatedPayload,
 });
 export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
@@ -689,7 +689,7 @@ export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
 
 export const ServerConfigStreamHostPressureUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("hostPressureUpdated"),
+  type: Schema.Literal('hostPressureUpdated'),
   payload: HostPressure,
 });
 export type ServerConfigStreamHostPressureUpdatedEvent =
@@ -711,7 +711,7 @@ export const ServerSelfUpdateOutcome = Schema.Struct({
   id: TrimmedNonEmptyString,
   fromVersion: TrimmedNonEmptyString,
   targetVersion: TrimmedNonEmptyString,
-  status: Schema.Literals(["committed", "rolled-back", "failed"]),
+  status: Schema.Literals(['committed', 'rolled-back', 'failed']),
   reason: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ServerSelfUpdateOutcome = typeof ServerSelfUpdateOutcome.Type;
@@ -727,7 +727,7 @@ export const ServerLifecycleWelcomePayload = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   cwd: TrimmedNonEmptyString,
   projectName: TrimmedNonEmptyString,
-  bootstrapStatus: Schema.optional(Schema.Literals(["pending", "complete"])),
+  bootstrapStatus: Schema.optional(Schema.Literals(['pending', 'complete'])),
   bootstrapProjectId: Schema.optional(ProjectId),
   bootstrapThreadId: Schema.optional(ThreadId),
   bootstrapProjectCreated: Schema.optional(Schema.Boolean),
@@ -736,7 +736,7 @@ export const ServerLifecycleWelcomePayload = Schema.Struct({
 export type ServerLifecycleWelcomePayload = typeof ServerLifecycleWelcomePayload.Type;
 
 export const ServerLifecycleLegacyThreadMigrationPayload = Schema.Struct({
-  status: Schema.Union([Schema.Literal("running"), Schema.Literal("complete")]),
+  status: Schema.Union([Schema.Literal('running'), Schema.Literal('complete')]),
   totalThreadCount: NonNegativeInt,
 });
 export type ServerLifecycleLegacyThreadMigrationPayload =
@@ -745,7 +745,7 @@ export type ServerLifecycleLegacyThreadMigrationPayload =
 export const ServerLifecycleStreamWelcomeEvent = Schema.Struct({
   version: Schema.Literal(1),
   sequence: NonNegativeInt,
-  type: Schema.Literal("welcome"),
+  type: Schema.Literal('welcome'),
   payload: ServerLifecycleWelcomePayload,
 });
 export type ServerLifecycleStreamWelcomeEvent = typeof ServerLifecycleStreamWelcomeEvent.Type;
@@ -753,7 +753,7 @@ export type ServerLifecycleStreamWelcomeEvent = typeof ServerLifecycleStreamWelc
 export const ServerLifecycleStreamReadyEvent = Schema.Struct({
   version: Schema.Literal(1),
   sequence: NonNegativeInt,
-  type: Schema.Literal("ready"),
+  type: Schema.Literal('ready'),
   payload: ServerLifecycleReadyPayload,
 });
 export type ServerLifecycleStreamReadyEvent = typeof ServerLifecycleStreamReadyEvent.Type;
@@ -761,7 +761,7 @@ export type ServerLifecycleStreamReadyEvent = typeof ServerLifecycleStreamReadyE
 export const ServerLifecycleStreamLegacyThreadMigrationEvent = Schema.Struct({
   version: Schema.Literal(1),
   sequence: NonNegativeInt,
-  type: Schema.Literal("legacyThreadMigration"),
+  type: Schema.Literal('legacyThreadMigration'),
   payload: ServerLifecycleLegacyThreadMigrationPayload,
 });
 export type ServerLifecycleStreamLegacyThreadMigrationEvent =
@@ -787,7 +787,7 @@ export const ServerProviderUpdateInput = Schema.Struct({
 export type ServerProviderUpdateInput = typeof ServerProviderUpdateInput.Type;
 
 export class ServerProviderUpdateError extends Schema.TaggedError<ServerProviderUpdateError>()(
-  "ServerProviderUpdateError",
+  'ServerProviderUpdateError',
   {
     provider: ProviderDriverKind,
     reason: TrimmedNonEmptyString,
@@ -806,7 +806,7 @@ export const DatabaseMigrationProgress = Schema.Struct({
 export type DatabaseMigrationProgress = typeof DatabaseMigrationProgress.Type;
 
 export const ServerStartupStatus = Schema.Struct({
-  status: Schema.Literal("starting"),
+  status: Schema.Literal('starting'),
   migration: Schema.NullOr(DatabaseMigrationProgress),
 });
 export type ServerStartupStatus = typeof ServerStartupStatus.Type;
@@ -826,7 +826,7 @@ export const ServerNpmRelease = Schema.Struct({
 export type ServerNpmRelease = typeof ServerNpmRelease.Type;
 
 export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseError>()(
-  "ServerNpmReleaseError",
+  'ServerNpmReleaseError',
   { reason: Schema.String },
 ) {
   override get message(): string {
@@ -858,23 +858,23 @@ export const DesktopUpdateCommitInput = Schema.Struct({
 });
 export type DesktopUpdateCommitInput = typeof DesktopUpdateCommitInput.Type;
 
-export const ServerSelfUpdateProgressStage = Schema.Literals(["downloading", "installing"]);
+export const ServerSelfUpdateProgressStage = Schema.Literals(['downloading', 'installing']);
 export type ServerSelfUpdateProgressStage = typeof ServerSelfUpdateProgressStage.Type;
 
 export const ServerSelfUpdateProgressEvent = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("progress"),
+    type: Schema.Literal('progress'),
     stage: ServerSelfUpdateProgressStage,
   }),
   Schema.Struct({
-    type: Schema.Literal("complete"),
+    type: Schema.Literal('complete'),
     result: ServerSelfUpdateResult,
   }),
 ]);
 export type ServerSelfUpdateProgressEvent = typeof ServerSelfUpdateProgressEvent.Type;
 
 export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateError>()(
-  "ServerSelfUpdateError",
+  'ServerSelfUpdateError',
   {
     reason: TrimmedNonEmptyString,
     /** Set when the host's desktop app refused only because its build and saved tracks differ. */

@@ -1,10 +1,10 @@
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Scope from "effect/Scope";
-import * as Effect from "effect/Effect";
-import * as TxQueue from "effect/TxQueue";
-import * as TxRef from "effect/TxRef";
-import * as Tracer from "effect/Tracer";
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as Scope from 'effect/Scope';
+import * as Effect from 'effect/Effect';
+import * as TxQueue from 'effect/TxQueue';
+import * as TxRef from 'effect/TxRef';
+import * as Tracer from 'effect/Tracer';
 
 export interface DrainableWorker<A> {
   readonly enqueue: (item: A) => Effect.Effect<void>;
@@ -17,7 +17,7 @@ export interface DrainableWorker<A> {
  * closes instead of waiting on them. An item that fails or dies is logged and skipped; the worker
  * keeps processing later items and `drain` still resolves.
  */
-export const makeDrainableWorker = Effect.fn("DrainableWorker.makeDrainableWorker")(function* <
+export const makeDrainableWorker = Effect.fn('DrainableWorker.makeDrainableWorker')(function* <
   A,
   E,
   R,
@@ -50,7 +50,7 @@ export const makeDrainableWorker = Effect.fn("DrainableWorker.makeDrainableWorke
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.void
-            : Effect.logError("DrainableWorker item failed", cause),
+            : Effect.logError('DrainableWorker item failed', cause),
         ),
         Effect.ensuring(TxRef.update(outstanding, (n) => n - 1)),
       ),
@@ -59,7 +59,7 @@ export const makeDrainableWorker = Effect.fn("DrainableWorker.makeDrainableWorke
     Effect.forkScoped,
   );
 
-  const drain: DrainableWorker<A>["drain"] = TxRef.get(outstanding).pipe(
+  const drain: DrainableWorker<A>['drain'] = TxRef.get(outstanding).pipe(
     Effect.flatMap((n) => (n > 0 ? Effect.txRetry : Effect.void)),
     Effect.tx,
   );

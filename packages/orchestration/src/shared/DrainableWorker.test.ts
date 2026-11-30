@@ -1,25 +1,25 @@
-import { it } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Logger from "effect/Logger";
-import * as Scope from "effect/Scope";
+import { it } from '@effect/vitest';
+import { describe, expect } from 'vite-plus/test';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Logger from 'effect/Logger';
+import * as Scope from 'effect/Scope';
 
-import { makeDrainableWorker } from "./DrainableWorker.ts";
+import { makeDrainableWorker } from './DrainableWorker.ts';
 
 const captureErrorLogs = () => {
   const loggedErrors: Array<unknown> = [];
   const logger = Logger.make(({ logLevel, cause }) => {
-    if (logLevel === "Error") loggedErrors.push(Cause.squash(cause));
+    if (logLevel === 'Error') loggedErrors.push(Cause.squash(cause));
   });
   return { loggedErrors, loggerLayer: Logger.layer([logger], { mergeWithExisting: false }) };
 };
 
-describe("makeDrainableWorker", () => {
-  it.effect("logs a failed or defective item and keeps processing later items", () => {
+describe('makeDrainableWorker', () => {
+  it.effect('logs a failed or defective item and keeps processing later items', () => {
     const { loggedErrors, loggerLayer } = captureErrorLogs();
 
     return Effect.scoped(
@@ -29,27 +29,27 @@ describe("makeDrainableWorker", () => {
         const worker = yield* makeDrainableWorker((item: string) =>
           Effect.gen(function* () {
             yield* Deferred.succeed(workerFiber, yield* Effect.fiber);
-            if (item === "fail") return yield* Effect.fail("typed failure");
-            if (item === "die") return yield* Effect.die("defect");
-            if (item === "interrupt") return yield* Effect.interrupt;
+            if (item === 'fail') return yield* Effect.fail('typed failure');
+            if (item === 'die') return yield* Effect.die('defect');
+            if (item === 'interrupt') return yield* Effect.interrupt;
             processed.push(item);
           }),
         );
 
-        yield* worker.enqueue("fail");
-        yield* worker.enqueue("die");
-        yield* worker.enqueue("interrupt");
-        yield* worker.enqueue("ok");
+        yield* worker.enqueue('fail');
+        yield* worker.enqueue('die');
+        yield* worker.enqueue('interrupt');
+        yield* worker.enqueue('ok');
 
         yield* Effect.raceFirst(worker.drain, Fiber.await(yield* Deferred.await(workerFiber)));
 
-        expect(processed).toEqual(["ok"]);
-        expect(loggedErrors).toEqual(["typed failure", "defect"]);
+        expect(processed).toEqual(['ok']);
+        expect(loggedErrors).toEqual(['typed failure', 'defect']);
       }),
     ).pipe(Effect.provide(loggerLayer));
   });
 
-  it.effect("stops quietly when its scope closes during an item", () => {
+  it.effect('stops quietly when its scope closes during an item', () => {
     const { loggedErrors, loggerLayer } = captureErrorLogs();
 
     return Effect.gen(function* () {
@@ -64,23 +64,23 @@ describe("makeDrainableWorker", () => {
         }),
       ).pipe(Scope.provide(scope));
 
-      yield* worker.enqueue("block");
-      yield* worker.enqueue("later");
+      yield* worker.enqueue('block');
+      yield* worker.enqueue('later');
       const fiber = yield* Deferred.await(workerFiber);
       yield* Scope.close(scope, Exit.void);
 
       expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
-      expect(processed).toEqual(["block"]);
+      expect(processed).toEqual(['block']);
       expect(loggedErrors).toEqual([]);
 
-      yield* worker.enqueue("after close");
+      yield* worker.enqueue('after close');
       const drained = yield* Effect.forkChild(worker.drain, { startImmediately: true });
       expect(drained.pollUnsafe()).toEqual(Exit.void);
-      expect(processed).toEqual(["block"]);
+      expect(processed).toEqual(['block']);
     }).pipe(Effect.provide(loggerLayer));
   });
 
-  it.effect("waits for work enqueued during active processing before draining", () =>
+  it.effect('waits for work enqueued during active processing before draining', () =>
     Effect.gen(function* () {
       const processed: string[] = [];
       const firstStarted = yield* Deferred.make<void>();
@@ -90,12 +90,12 @@ describe("makeDrainableWorker", () => {
 
       const worker = yield* makeDrainableWorker((item: string) =>
         Effect.gen(function* () {
-          if (item === "first") {
+          if (item === 'first') {
             yield* Deferred.succeed(firstStarted, undefined).pipe(Effect.orDie);
             yield* Deferred.await(releaseFirst);
           }
 
-          if (item === "second") {
+          if (item === 'second') {
             yield* Deferred.succeed(secondStarted, undefined).pipe(Effect.orDie);
             yield* Deferred.await(releaseSecond);
           }
@@ -104,7 +104,7 @@ describe("makeDrainableWorker", () => {
         }),
       );
 
-      yield* worker.enqueue("first");
+      yield* worker.enqueue('first');
       yield* Deferred.await(firstStarted);
 
       const drained = yield* Deferred.make<void>();
@@ -114,7 +114,7 @@ describe("makeDrainableWorker", () => {
         ),
       );
 
-      yield* worker.enqueue("second");
+      yield* worker.enqueue('second');
       yield* Deferred.succeed(releaseFirst, undefined);
       yield* Deferred.await(secondStarted);
 
@@ -123,7 +123,7 @@ describe("makeDrainableWorker", () => {
       yield* Deferred.succeed(releaseSecond, undefined);
       yield* Deferred.await(drained);
 
-      expect(processed).toEqual(["first", "second"]);
+      expect(processed).toEqual(['first', 'second']);
     }),
   );
 
@@ -131,11 +131,11 @@ describe("makeDrainableWorker", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const traceIds: string[] = [];
-        const span = yield* Effect.makeSpan("owner");
+        const span = yield* Effect.makeSpan('owner');
         const worker = yield* makeDrainableWorker((_: number) =>
           Effect.currentSpan.pipe(
             Effect.flatMap((current) => Effect.sync(() => traceIds.push(current.traceId))),
-            Effect.withSpan("item"),
+            Effect.withSpan('item'),
             Effect.orDie,
           ),
         ).pipe(Effect.withParentSpan(span));

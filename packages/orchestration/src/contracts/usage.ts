@@ -1,12 +1,12 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   ForwardCompatibleArray,
   NonNegativeInt,
   ProviderDriverKind,
   ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
-import { UsageProviderKind, UsageSource, UsageTokenTotals } from "@consola/harness-core";
+} from '@consola/conversation';
+import { UsageProviderKind, UsageSource, UsageTokenTotals } from '@consola/harness-core';
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
@@ -16,14 +16,14 @@ export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
 const USAGE_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const UsageDay = TrimmedNonEmptyString.check(Schema.isPattern(USAGE_DAY_PATTERN)).pipe(
-  Schema.brand("UsageDay"),
+  Schema.brand('UsageDay'),
 );
 export type UsageDay = typeof UsageDay.Type;
 
-export const UsageResolution = Schema.Literals(["day", "hour"]);
+export const UsageResolution = Schema.Literals(['day', 'hour']);
 export type UsageResolution = typeof UsageResolution.Type;
 
-export const UsageCostSource = Schema.Literals(["providerReported", "modelPriced", "unpriced"]);
+export const UsageCostSource = Schema.Literals(['providerReported', 'modelPriced', 'unpriced']);
 export type UsageCostSource = typeof UsageCostSource.Type;
 
 export const UsageCategoryCost = Schema.Struct({
@@ -56,7 +56,7 @@ export const UsageBucket = Schema.Struct({
 });
 export type UsageBucket = typeof UsageBucket.Type;
 
-export const UsagePricingStatus = Schema.Literals(["fresh", "cached", "unavailable"]);
+export const UsagePricingStatus = Schema.Literals(['fresh', 'cached', 'unavailable']);
 export type UsagePricingStatus = typeof UsagePricingStatus.Type;
 
 export const UsagePricing = Schema.Struct({

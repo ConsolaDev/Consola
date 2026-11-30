@@ -1,4 +1,4 @@
-import { type Project } from "../contracts/index.ts";
+import { type Project } from '../contracts/index.ts';
 import {
   isListedThreadLineage,
   type EnvironmentId,
@@ -6,21 +6,19 @@ import {
   type OrchestrationV2ThreadShell,
   type RuntimeRequestId,
   type ThreadId,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import { monitorHoldsWakeCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
-import {
-  backgroundWorkHoldsCompletion,
-} from "@consola/harness-core/shared/orchestrationV2PendingBackgroundWork";
+} from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import { monitorHoldsWakeCompletion } from './orchestrationV2PendingBackgroundWork.ts';
+import { backgroundWorkHoldsCompletion } from '@consola/harness-core/shared/orchestrationV2PendingBackgroundWork';
 
 export type AgentAwarenessPhase =
-  | "starting"
-  | "running"
-  | "waiting_for_approval"
-  | "waiting_for_input"
-  | "completed"
-  | "failed"
-  | "stale";
+  | 'starting'
+  | 'running'
+  | 'waiting_for_approval'
+  | 'waiting_for_input'
+  | 'completed'
+  | 'failed'
+  | 'stale';
 
 export interface SubagentRequestAwareness {
   readonly requestId: RuntimeRequestId;
@@ -36,7 +34,7 @@ export interface SubagentRequestAwareness {
  * updates must keep these, or the parent's "Input needed" never appears or never clears.
  */
 export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
-  item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
+  item.type === 'secret_request' || item.type === 'link_request' || item.type === 'user_message';
 
 /**
  * Provider-native subagents ask on their parent. The coordinator answers child questions,
@@ -45,15 +43,15 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
 export function subagentAwaitsUser(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "creationSource" | "lineage" | "pendingRuntimeRequest"
+    'activityRunStatus' | 'creationSource' | 'lineage' | 'pendingRuntimeRequest'
   >,
 ): boolean {
   const kind = thread.pendingRuntimeRequest?.kind;
   return (
     kind !== undefined &&
-    kind !== "auth_refresh" &&
-    (kind !== "user_input" || thread.pendingRuntimeRequest?.userOnly === true) &&
-    thread.lineage.relationshipToParent === "subagent" &&
+    kind !== 'auth_refresh' &&
+    (kind !== 'user_input' || thread.pendingRuntimeRequest?.userOnly === true) &&
+    thread.lineage.relationshipToParent === 'subagent' &&
     !isProviderNativeSubagentThread(thread) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
     thread.activityRunStatus != null
@@ -82,21 +80,21 @@ function buildAgentAwarenessDeepLink(input: {
 
 export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
-  readonly project: Pick<Project, "title">;
+  readonly project: Pick<Project, 'title'>;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
-    | "activityRunStatus"
-    | "id"
-    | "lineage"
-    | "latestRunBackgroundWake"
-    | "latestRunStopRequested"
-    | "modelSelection"
-    | "pendingBackgroundTasks"
-    | "pendingRuntimeRequest"
-    | "settledOverride"
-    | "status"
-    | "title"
-    | "updatedAt"
+    | 'activityRunStatus'
+    | 'id'
+    | 'lineage'
+    | 'latestRunBackgroundWake'
+    | 'latestRunStopRequested'
+    | 'modelSelection'
+    | 'pendingBackgroundTasks'
+    | 'pendingRuntimeRequest'
+    | 'settledOverride'
+    | 'status'
+    | 'title'
+    | 'updatedAt'
   >;
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
@@ -112,23 +110,23 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-  if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  if (phase === 'completed' && thread.latestRunStopRequested === true) return null;
   // Resolve the phase first so live or waiting work stays visible after settlement.
   const runStatus = thread.activityRunStatus ?? thread.status;
   if (
-    thread.settledOverride === "settled" &&
-    (phase === "completed" ||
-      phase === "failed" ||
-      (phase === "running" && runStatus === "completed")) &&
+    thread.settledOverride === 'settled' &&
+    (phase === 'completed' ||
+      phase === 'failed' ||
+      (phase === 'running' && runStatus === 'completed')) &&
     !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
   ) {
     return null;
   }
   const detail =
-    phase === "completed"
-      ? "Review the completed task."
-      : phase === "failed"
-        ? "The agent run failed."
+    phase === 'completed'
+      ? 'Review the completed task.'
+      : phase === 'failed'
+        ? 'The agent run failed.'
         : undefined;
   return {
     environmentId,
@@ -151,59 +149,59 @@ export function projectThreadAwarenessV2(
 }
 
 function resolveThreadAwarenessPhaseV2(
-  thread: ProjectThreadAwarenessV2Input["thread"],
+  thread: ProjectThreadAwarenessV2Input['thread'],
   subagentRequest: SubagentRequestAwareness | null,
 ): AgentAwarenessPhase | null {
-  if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
+  if (thread.pendingRuntimeRequest?.kind === 'user_input') return 'waiting_for_input';
   if (
     thread.pendingRuntimeRequest !== null &&
-    thread.pendingRuntimeRequest.kind !== "auth_refresh"
+    thread.pendingRuntimeRequest.kind !== 'auth_refresh'
   ) {
-    return "waiting_for_approval";
+    return 'waiting_for_approval';
   }
   // The parent can finish its own turn while a delegated child keeps working,
   // so a child's request outranks the parent's run status.
   if (subagentRequest !== null) {
-    return subagentRequest.waitsForInput === true ? "waiting_for_input" : "waiting_for_approval";
+    return subagentRequest.waitsForInput === true ? 'waiting_for_input' : 'waiting_for_approval';
   }
   switch (thread.activityRunStatus ?? thread.status) {
-    case "preparing":
-    case "starting":
-      return "starting";
-    case "running":
-    case "waiting":
-      return "running";
-    case "completed":
+    case 'preparing':
+    case 'starting':
+      return 'starting';
+    case 'running':
+    case 'waiting':
+      return 'running';
+    case 'completed':
       return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
         monitorHoldsWakeCompletion(thread)
-        ? "running"
-        : "completed";
-    case "failed":
-      return "failed";
-    case "idle":
-    case "queued":
-    case "interrupted":
-    case "cancelled":
-    case "rolled_back":
+        ? 'running'
+        : 'completed';
+    case 'failed':
+      return 'failed';
+    case 'idle':
+    case 'queued':
+    case 'interrupted':
+    case 'cancelled':
+    case 'rolled_back':
       return null;
   }
 }
 
 function headlineForPhase(phase: AgentAwarenessPhase): string {
   switch (phase) {
-    case "starting":
-      return "Starting agent";
-    case "running":
-      return "Agent is working";
-    case "waiting_for_approval":
-      return "Approval needed";
-    case "waiting_for_input":
-      return "Waiting for input";
-    case "completed":
-      return "Agent finished";
-    case "failed":
-      return "Agent failed";
-    case "stale":
-      return "Update delayed";
+    case 'starting':
+      return 'Starting agent';
+    case 'running':
+      return 'Agent is working';
+    case 'waiting_for_approval':
+      return 'Approval needed';
+    case 'waiting_for_input':
+      return 'Waiting for input';
+    case 'completed':
+      return 'Agent finished';
+    case 'failed':
+      return 'Agent failed';
+    case 'stale':
+      return 'Update delayed';
   }
 }

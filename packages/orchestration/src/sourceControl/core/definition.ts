@@ -2,26 +2,23 @@ import {
   type PullRequestAction,
   type PullRequestReviewVerdict,
   type SourceControlProviderInfo,
-} from "../../contracts/index.ts";
-import {
-  secretSetting,
-  SettingsSecretValue,
-} from "@consola/harness-core";
+} from '../../contracts/index.ts';
+import { secretSetting, SettingsSecretValue } from '@consola/harness-core';
 import {
   type RepositoryIdentity,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 import {
   canonicalRepositoryPath,
   normalizeGitRemoteUrl,
   parseGitRemoteRepository,
-} from "../../shared/git.ts";
-import { userlessScpRemoteHost } from "../../shared/sourceControl.ts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
+} from '../../shared/git.ts';
+import { userlessScpRemoteHost } from '../../shared/sourceControl.ts';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 
 /**
  * The two strings are what `changeRequestHost` and the project's `repositoryIdentity` produce
@@ -60,7 +57,7 @@ export interface CommitLink {
   readonly authority?: string;
 }
 
-export interface CommitUrlInput extends Omit<ChangeRequestUrlInput, "number"> {
+export interface CommitUrlInput extends Omit<ChangeRequestUrlInput, 'number'> {
   readonly sha: string;
 }
 
@@ -83,7 +80,7 @@ export interface ChangeRequestUrlInput {
 
 export type ChangeRequestProjectIdentity = Pick<
   RepositoryIdentity,
-  "canonicalKey" | "locator" | "webUrl" | "displayName" | "owner" | "name"
+  'canonicalKey' | 'locator' | 'webUrl' | 'displayName' | 'owner' | 'name'
 >;
 
 export type ChangeRequestHostIdentity =
@@ -97,11 +94,11 @@ export type ChangeRequestHostIdentity =
 
 export type RepositorySelectorIdentity = Pick<
   RepositoryIdentity,
-  "provider" | "displayName" | "owner" | "name"
+  'provider' | 'displayName' | 'owner' | 'name'
 >;
 
 export type IssueScopeIdentity = RepositorySelectorIdentity &
-  Partial<Pick<RepositoryIdentity, "canonicalKey">>;
+  Partial<Pick<RepositoryIdentity, 'canonicalKey'>>;
 
 /** A git-host tracker a project's issues are read from and filed in. */
 export interface IssueBinding {
@@ -134,7 +131,7 @@ export interface SourceControlMediaUrl {
   /** A file name for the media, safe to put in a path or a download. */
   readonly fileName: string;
   /** How to preview a link to this URL. An opaque upload needs a content type check. */
-  readonly kind?: "image" | "video" | "unknown";
+  readonly kind?: 'image' | 'video' | 'unknown';
   /** Set when the bytes behind `fetchUrl` can never change, so a client may cache them by it. */
   readonly immutable?: true;
 }
@@ -146,7 +143,7 @@ export interface ReferenceAutolink {
   /** What to show for the link, which can be shorter than `text`, as for a commit SHA. */
   readonly label: string;
   readonly url: string;
-  readonly kind: "reference" | "commit" | "mention";
+  readonly kind: 'reference' | 'commit' | 'mention';
 }
 
 /**
@@ -182,7 +179,7 @@ export interface SourceControlIconPath {
   readonly d: string;
   /** Absent means unfilled. */
   readonly fill?: SourceControlIconPaint;
-  readonly fillRule?: "evenodd" | "nonzero";
+  readonly fillRule?: 'evenodd' | 'nonzero';
   readonly fillOpacity?: number;
   readonly stroke?: string;
   readonly strokeWidth?: number;
@@ -192,8 +189,8 @@ export interface SourceControlIconPath {
 export function isMonochromeSourceControlIcon(icon: SourceControlIcon): boolean {
   return icon.paths.every(
     (path) =>
-      (path.fill === undefined || path.fill === "currentColor") &&
-      (path.stroke === undefined || path.stroke === "currentColor"),
+      (path.fill === undefined || path.fill === 'currentColor') &&
+      (path.stroke === undefined || path.stroke === 'currentColor'),
   );
 }
 
@@ -283,7 +280,7 @@ export interface SourceControlDefinition {
   readonly publishDescription: string;
   readonly publishHost: (signedInHost: string | null) => string;
   readonly newRepositoryOwner: (account: string | null) => { readonly owner: string | null } | null;
-  readonly defaultCloneTransport: "https" | "ssh";
+  readonly defaultCloneTransport: 'https' | 'ssh';
   readonly changeRequestUrl: (input: ChangeRequestUrlInput) => string | null;
   readonly commitUrl?: (input: CommitUrlInput) => string | null;
   /** `known` is set when the caller already knows this host serves the URL's repository. */
@@ -347,7 +344,7 @@ export interface SourceControlDefinition {
    * so a page's size bounds the rows of every repository together. Absent means one read per
    * repository.
    */
-  readonly changeRequestListScope?: "host" | "repository";
+  readonly changeRequestListScope?: 'host' | 'repository';
   readonly reviewSummaryRequired: (verdict: PullRequestReviewVerdict) => boolean;
   readonly checkoutCommandArgument: (input: string) => string | null;
   readonly isChangeRequestReference: (url: string) => boolean;
@@ -414,7 +411,7 @@ export type SourceControlHostSettingsSchema = {
 const FULL_COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu;
 
 export function parseCommitPath(url: URL, route: RegExp): CommitLink | null {
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   const match = route.exec(url.pathname);
   const repository = match?.[1];
   const sha = match?.[2];
@@ -435,12 +432,12 @@ export function buildCommitUrl(
   if (!repository || !FULL_COMMIT_SHA.test(sha)) return null;
   try {
     const url = new URL(webUrl || `${remoteWebOrigin(host, remoteUrl)}/${repository}`);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     url.pathname = changeRequestUrlBelow(url.pathname, `${route}/${sha.toLowerCase()}`);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
     return url.toString();
   } catch {
     return null;
@@ -452,7 +449,7 @@ export function buildCommitUrl(
  * second the number.
  */
 export function parseChangeRequestPath(url: URL, route: RegExp): ParsedChangeRequestUrl | null {
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   const match = route.exec(url.pathname);
   const repository = match?.[1];
   const number = Number(match?.[2]);
@@ -468,7 +465,7 @@ export function parseChangeRequestPath(url: URL, route: RegExp): ParsedChangeReq
 
 /** Reads an issue from `url` with `route`, whose groups are the scope and the issue number. */
 export function parseIssuePath(url: URL, route: RegExp): IssueLink | null {
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   const match = route.exec(url.pathname);
   const scope = match?.[1];
   const number = Number(match?.[2]);
@@ -484,21 +481,21 @@ export function repositoryUrlFromPagePath(url: URL, route: RegExp): string | nul
   // Keeps the credentials and port a private clone relies on.
   const repositoryUrl = new URL(url);
   repositoryUrl.pathname = `/${repository}`;
-  repositoryUrl.search = "";
-  repositoryUrl.hash = "";
+  repositoryUrl.search = '';
+  repositoryUrl.hash = '';
   return repositoryUrl.href;
 }
 
 export function changeRequestUrlBelow(webUrl: string, route: string): string {
-  return `${webUrl.replace(/\/+$/u, "")}/${route}`;
+  return `${webUrl.replace(/\/+$/u, '')}/${route}`;
 }
 
 /** An HTTP remote on `host` names the server's web origin, port included; SSH remotes do not. */
 export function remoteWebOrigin(host: string, remoteUrl: string | undefined): string {
   try {
-    const remote = new URL(remoteUrl ?? "");
+    const remote = new URL(remoteUrl ?? '');
     if (
-      (remote.protocol === "http:" || remote.protocol === "https:") &&
+      (remote.protocol === 'http:' || remote.protocol === 'https:') &&
       (remote.hostname.toLowerCase() === host.toLowerCase() ||
         remote.host.toLowerCase() === host.toLowerCase())
     ) {
@@ -523,7 +520,7 @@ export function isChangeRequestAuthorityOfProject(
   if (link.authority === undefined) return true;
   try {
     const remote = new URL(identity.locator.remoteUrl);
-    if (remote.protocol === "http:" || remote.protocol === "https:") {
+    if (remote.protocol === 'http:' || remote.protocol === 'https:') {
       return remote.host.toLowerCase() === link.authority;
     }
   } catch {
@@ -537,7 +534,7 @@ export function projectChangeRequestHost<const Kind extends string | undefined>(
   identity: ChangeRequestHostIdentity,
   kind: Kind,
 ): string | Kind {
-  const host = identity?.canonicalKey?.split("/")[0]?.trim();
+  const host = identity?.canonicalKey?.split('/')[0]?.trim();
   return host === undefined || host.length === 0 ? kind : host.toLowerCase();
 }
 
@@ -572,22 +569,22 @@ export function isChangeRequestInProjectRepository(
 }
 
 function hasBracketedHost(text: string): boolean {
-  const atBracket = text.indexOf("@[");
+  const atBracket = text.indexOf('@[');
   const hostStart = atBracket >= 0 ? atBracket + 1 : 0;
-  return text.startsWith("[", hostStart) && text.includes("]", hostStart + 1);
+  return text.startsWith('[', hostStart) && text.includes(']', hostStart + 1);
 }
 
 // Follows Git's connect.c split (brackets on remote and host part) and ssh's last-"@" split.
 function scpRemoteHost(remote: string): string | null {
-  const colon = remote.indexOf(":");
-  if (colon < 0 || remote.includes("://")) return null;
-  const slash = remote.indexOf("/");
+  const colon = remote.indexOf(':');
+  if (colon < 0 || remote.includes('://')) return null;
+  const slash = remote.indexOf('/');
   if (slash >= 0 && slash < colon) return null;
   const userHost = remote.slice(0, colon);
   if (hasBracketedHost(remote) || hasBracketedHost(userHost)) return null;
-  if (userHost.startsWith("-") || remote.startsWith("-", colon + 1)) return null;
-  const at = userHost.lastIndexOf("@");
-  const host = at > 0 ? userHost.slice(at + 1) : "";
+  if (userHost.startsWith('-') || remote.startsWith('-', colon + 1)) return null;
+  const at = userHost.lastIndexOf('@');
+  const host = at > 0 ? userHost.slice(at + 1) : '';
   return host.trim().length > 0 ? host : null;
 }
 
@@ -602,7 +599,7 @@ export function parseGitRemoteHost(remoteUrl: string): GitRemoteHost | null {
   } else {
     try {
       const url = new URL(trimmed);
-      host = (url.protocol === "ssh:" ? url.hostname : url.host).toLowerCase();
+      host = (url.protocol === 'ssh:' ? url.hostname : url.host).toLowerCase();
     } catch {
       return null;
     }
@@ -612,7 +609,7 @@ export function parseGitRemoteHost(remoteUrl: string): GitRemoteHost | null {
   try {
     hostname = new URL(`https://${host}`).hostname.toLowerCase();
   } catch {
-    hostname = host.replace(/:\d+$/u, "").toLowerCase();
+    hostname = host.replace(/:\d+$/u, '').toLowerCase();
   }
   return { remoteUrl: trimmed, host, hostname };
 }
@@ -620,7 +617,7 @@ export function parseGitRemoteHost(remoteUrl: string): GitRemoteHost | null {
 /** What a remote on a host no definition claims reads as. */
 export function unknownRemoteProvider(remote: GitRemoteHost): SourceControlProviderInfo {
   return {
-    kind: SourceControlProviderKind.make("unknown"),
+    kind: SourceControlProviderKind.make('unknown'),
     name: remote.host,
     baseUrl: `https://${remote.host}`,
   };
@@ -628,7 +625,7 @@ export function unknownRemoteProvider(remote: GitRemoteHost): SourceControlProvi
 
 /** What `definition` alone makes of a remote, for a host's own code that asks only about itself. */
 export function recognizeRemoteWith(
-  definition: Pick<SourceControlDefinition, "recognizeRemote">,
+  definition: Pick<SourceControlDefinition, 'recognizeRemote'>,
   remoteUrl: string,
 ): SourceControlProviderInfo | null {
   const remote = parseGitRemoteHost(remoteUrl);
@@ -644,22 +641,22 @@ function defaultRepositorySelector(
 }
 
 export const UNKNOWN_SOURCE_CONTROL_CLIENT: SourceControlDefinition = {
-  kind: SourceControlProviderKind.make("unknown"),
-  label: "source control",
-  pickerLabel: "source control",
+  kind: SourceControlProviderKind.make('unknown'),
+  label: 'source control',
+  pickerLabel: 'source control',
   icon: null,
   changeRequest: {
-    shortLabel: "change request",
-    shortLabelWithArticle: "a change request",
-    singular: "change request",
-    plural: "change requests",
+    shortLabel: 'change request',
+    shortLabelWithArticle: 'a change request',
+    singular: 'change request',
+    plural: 'change requests',
   },
-  repositoryPathHint: "URL",
+  repositoryPathHint: 'URL',
   publicHost: null,
-  publishDescription: "Your signed-in server",
-  publishHost: (signedInHost) => signedInHost ?? "your server",
+  publishDescription: 'Your signed-in server',
+  publishHost: (signedInHost) => signedInHost ?? 'your server',
   newRepositoryOwner: () => null,
-  defaultCloneTransport: "ssh",
+  defaultCloneTransport: 'ssh',
   changeRequestUrl: () => null,
   parseChangeRequestUrl: () => null,
   changeRequestUrlFromReferenceAutolink: () => null,
@@ -673,12 +670,12 @@ export const UNKNOWN_SOURCE_CONTROL_CLIENT: SourceControlDefinition = {
   recognizeRemote: () => null,
   isChangeRequestInRepository: (identity, link) =>
     isChangeRequestInProjectRepository(
-      projectChangeRequestHost(identity, "unknown"),
+      projectChangeRequestHost(identity, 'unknown'),
       identity,
       link,
     ),
   canReadChangeRequestOnHost: (identity, link) =>
-    isChangeRequestOnProjectHost(projectChangeRequestHost(identity, "unknown"), identity, link),
+    isChangeRequestOnProjectHost(projectChangeRequestHost(identity, 'unknown'), identity, link),
 };
 
 export interface ParsedChangeRequest {
@@ -752,7 +749,7 @@ export interface SourceControlDefinitionRegistry {
 function httpUrl(value: string): URL | null {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
   } catch {
     return null;
   }
@@ -791,7 +788,7 @@ export function makeSourceControlDefinitionRegistry(
   const recognitionOrder = inOrder(definitions, options?.recognizeRemotesIn);
   // Keys persisted before paths had one spelling still compare equal.
   const canonicalKeyPath = (key: string) => {
-    const slash = key.indexOf("/");
+    const slash = key.indexOf('/');
     return slash < 0
       ? key
       : `${key.slice(0, slash)}/${canonicalRepositoryPath(key.slice(slash + 1))}`;
@@ -834,7 +831,7 @@ export function makeSourceControlDefinitionRegistry(
     projectChangeRequestHost(identity, kind);
   const issueBindings = (identity: RepositoryIdentity | null | undefined) => {
     const tracker = identity?.provider;
-    if (!identity || tracker === undefined || tracker === "unknown") return [];
+    if (!identity || tracker === undefined || tracker === 'unknown') return [];
     const scope = issueScope(identity);
     if (scope === null) return [];
     const host = changeRequestHost(identity, tracker);
@@ -858,7 +855,7 @@ export function makeSourceControlDefinitionRegistry(
     const originScope = issueScope({
       provider: tracker,
       canonicalKey: origin.canonicalKey,
-      displayName: origin.displayName ?? origin.canonicalKey.split("/").slice(1).join("/"),
+      displayName: origin.displayName ?? origin.canonicalKey.split('/').slice(1).join('/'),
     });
     if (originScope === null || originScope.toLowerCase() === scope.toLowerCase()) return [primary];
     return [primary, { tracker, host, scope: originScope }];
@@ -903,7 +900,7 @@ export function makeSourceControlDefinitionRegistry(
     },
     findByChangeRequestUrl: (url) => parseChangeRequestUrl(url)?.definition,
     hostLabelForChangeRequestUrl: (url) =>
-      parseChangeRequestUrl(url)?.definition.label ?? "the host",
+      parseChangeRequestUrl(url)?.definition.label ?? 'the host',
     isSameChangeRequest: (left, right) => {
       const a = parseChangeRequestUrl(left)?.link;
       const b = parseChangeRequestUrl(right)?.link;
@@ -933,7 +930,7 @@ export function makeSourceControlDefinitionRegistry(
       const owner = remote === null ? undefined : remoteOwner(remote);
       if (owner) return owner.repositoryUrlFromPage?.(url, true) ?? null;
       // Elsewhere a path ending in `.git` is already a clone URL, whatever routes it contains.
-      if (url.pathname.replace(/\/$/u, "").endsWith(".git")) return null;
+      if (url.pathname.replace(/\/$/u, '').endsWith('.git')) return null;
       // On an unrecognized host, only rewrite when every route that matches agrees. A route that
       // answers with the page itself says it may already be the clone URL.
       const [repositoryUrl, ...others] = new Set(
@@ -983,11 +980,11 @@ export function makeSourceControlDefinitionRegistry(
 export function readSourceControlHostSettings<S extends SourceControlHostSettingsSchema>(
   schema: S,
   saved: unknown,
-): S["Type"] {
-  const decode = Schema.decodeUnknownOption(schema as Schema.Decoder<S["Type"]>);
+): S['Type'] {
+  const decode = Schema.decodeUnknownOption(schema as Schema.Decoder<S['Type']>);
   const decoded = decode(saved ?? {});
-  if (decoded._tag === "Some") return decoded.value;
+  if (decoded._tag === 'Some') return decoded.value;
   const fallback = decode({});
-  if (fallback._tag === "Some") return fallback.value;
-  throw new Error("A source control host settings schema must decode an empty object.");
+  if (fallback._tag === 'Some') return fallback.value;
+  throw new Error('A source control host settings schema must decode an empty object.');
 }

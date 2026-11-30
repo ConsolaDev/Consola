@@ -1,4 +1,4 @@
-import { parseMarkdownFileLink } from "./markdownLinks.ts";
+import { parseMarkdownFileLink } from './markdownLinks.ts';
 
 export interface CodexFileCitationLink {
   readonly path: string;
@@ -16,8 +16,8 @@ function positiveInteger(value: string | null | undefined): number | undefined {
 }
 
 function citationLabel(path: string): string {
-  const normalized = path.replaceAll("\\", "/").replace(/\/+$/, "");
-  return normalized.slice(normalized.lastIndexOf("/") + 1) || normalized || "File";
+  const normalized = path.replaceAll('\\', '/').replace(/\/+$/, '');
+  return normalized.slice(normalized.lastIndexOf('/') + 1) || normalized || 'File';
 }
 
 const ABSOLUTE_OR_URI_PATH_PATTERN =
@@ -26,12 +26,12 @@ const COLON_BEFORE_SLASH_PATTERN = /^[^/]*:/;
 
 function markdownDestinationPath(path: string): string {
   const destination = path
-    .replaceAll("%", "%25")
-    .replaceAll("#", "%23")
-    .replaceAll("?", "%3F")
+    .replaceAll('%', '%25')
+    .replaceAll('#', '%23')
+    .replaceAll('?', '%3F')
     .replace(/^\s+|\s+$/g, (whitespace) => encodeURIComponent(whitespace));
   if (/^\/\/[^/\\]+[\\/][^/\\]/.test(path)) {
-    return `\\\\${destination.slice(2).replaceAll("/", "\\")}`;
+    return `\\\\${destination.slice(2).replaceAll('/', '\\')}`;
   }
   if (ABSOLUTE_OR_URI_PATH_PATTERN.test(path)) return destination;
   // Relative paths with a colon before the first slash look like URI schemes to HTML sanitizers.
@@ -57,18 +57,18 @@ export function resolveCodexFileCitationLink(
 }
 
 function markdownLabel(value: string): string {
-  return value.replace(/[\\[\]*_`~<&|]/g, "\\$&");
+  return value.replace(/[\\[\]*_`~<&|]/g, '\\$&');
 }
 
 function markdownDestination(value: string): string {
   return value
-    .replaceAll("\\", "%5C")
-    .replaceAll("&", "%26")
-    .replaceAll("<", "%3C")
-    .replaceAll(">", "%3E")
-    .replaceAll("|", "%7C")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
+    .replaceAll('\\', '%5C')
+    .replaceAll('&', '%26')
+    .replaceAll('<', '%3C')
+    .replaceAll('>', '%3E')
+    .replaceAll('|', '%7C')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A');
 }
 
 export function codexFileCitationMarkdown(citation: CodexFileCitationLink): string {

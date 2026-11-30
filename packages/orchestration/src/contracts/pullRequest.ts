@@ -1,7 +1,7 @@
-import * as Schema from "effect/Schema";
-import * as Effect from "effect/Effect";
-import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Schema from 'effect/Schema';
+import * as Effect from 'effect/Effect';
+import * as HttpServerRespondable from 'effect/http/HttpServerRespondable';
+import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import {
   ForwardCompatibleArray,
   GitRefName,
@@ -17,12 +17,12 @@ import {
   SourceControlProviderKind,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
+export const PullRequestInvolvement = Schema.Literals(['all', 'reviewing', 'authored']);
 export type PullRequestInvolvement = typeof PullRequestInvolvement.Type;
 
-export const PullRequestListState = Schema.Literals(["all", "open", "closed", "merged"]);
+export const PullRequestListState = Schema.Literals(['all', 'open', 'closed', 'merged']);
 export type PullRequestListState = typeof PullRequestListState.Type;
 
 const PullRequestQualifierValue = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
@@ -31,11 +31,11 @@ const PullRequestQualifierValues = Schema.Array(PullRequestQualifierValue).check
 );
 
 export const PullRequestListFilters = Schema.Struct({
-  draft: Schema.optional(Schema.Literals(["only", "hide"])),
+  draft: Schema.optional(Schema.Literals(['only', 'hide'])),
   review: Schema.optional(
-    Schema.Literals(["approved", "changes-requested", "review-required", "none"]),
+    Schema.Literals(['approved', 'changes-requested', 'review-required', 'none']),
   ),
-  checks: Schema.optional(Schema.Literals(["passing", "failing"])),
+  checks: Schema.optional(Schema.Literals(['passing', 'failing'])),
   /** GitHub label qualifiers: every group must match; any name within a group suffices. */
   labels: Schema.optional(Schema.Array(PullRequestQualifierValues).check(Schema.isMaxLength(10))),
   excludedLabels: Schema.optional(PullRequestQualifierValues),
@@ -45,32 +45,32 @@ export type PullRequestListFilters = typeof PullRequestListFilters.Type;
 
 /** `fast-forward` refuses unless the head contains the base, where `rebase` rewrites the branch onto it. */
 export const PullRequestMergeMethod = Schema.Literals([
-  "merge",
-  "squash",
-  "rebase",
-  "fast-forward",
+  'merge',
+  'squash',
+  'rebase',
+  'fast-forward',
 ]);
 export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
 
 export const PullRequestAction = Schema.Literals([
-  "merge",
-  "ready",
-  "draft",
-  "close",
-  "reopen",
-  "delete-branch",
-  "update-branch",
-  "enable-auto-merge",
-  "disable-auto-merge",
-  "revert",
-  "approve-workflows",
+  'merge',
+  'ready',
+  'draft',
+  'close',
+  'reopen',
+  'delete-branch',
+  'update-branch',
+  'enable-auto-merge',
+  'disable-auto-merge',
+  'revert',
+  'approve-workflows',
 ]);
 export type PullRequestAction = typeof PullRequestAction.Type;
 
-export const PullRequestUpdateMethod = Schema.Literals(["merge", "rebase"]);
+export const PullRequestUpdateMethod = Schema.Literals(['merge', 'rebase']);
 export type PullRequestUpdateMethod = typeof PullRequestUpdateMethod.Type;
 
-export const PullRequestBaseComparison = Schema.Literals(["up-to-date", "behind", "unknown"]);
+export const PullRequestBaseComparison = Schema.Literals(['up-to-date', 'behind', 'unknown']);
 export type PullRequestBaseComparison = typeof PullRequestBaseComparison.Type;
 
 export const PullRequestLabel = Schema.Struct({
@@ -81,13 +81,13 @@ export const PullRequestLabel = Schema.Struct({
 export type PullRequestLabel = typeof PullRequestLabel.Type;
 
 export const PullRequestCheckStatus = Schema.Literals([
-  "pending",
-  "action-required",
-  "success",
-  "failure",
-  "skipped",
-  "neutral",
-  "cancelled",
+  'pending',
+  'action-required',
+  'success',
+  'failure',
+  'skipped',
+  'neutral',
+  'cancelled',
 ]);
 export type PullRequestCheckStatus = typeof PullRequestCheckStatus.Type;
 
@@ -106,14 +106,14 @@ export const PullRequestCheck = Schema.Struct({
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 
 export const PullRequestReactionContent = Schema.Literals([
-  "thumbs-up",
-  "thumbs-down",
-  "laugh",
-  "hooray",
-  "confused",
-  "heart",
-  "rocket",
-  "eyes",
+  'thumbs-up',
+  'thumbs-down',
+  'laugh',
+  'hooray',
+  'confused',
+  'heart',
+  'rocket',
+  'eyes',
 ]);
 export type PullRequestReactionContent = typeof PullRequestReactionContent.Type;
 
@@ -127,9 +127,9 @@ export const PullRequestReaction = Schema.Struct({
 export type PullRequestReaction = typeof PullRequestReaction.Type;
 
 export const PullRequestCommentKind = Schema.Literals([
-  "issue-comment",
-  "review-comment",
-  "review",
+  'issue-comment',
+  'review-comment',
+  'review',
 ]);
 export type PullRequestCommentKind = typeof PullRequestCommentKind.Type;
 
@@ -148,10 +148,10 @@ export const PullRequestComment = Schema.Struct({
 });
 export type PullRequestComment = typeof PullRequestComment.Type;
 
-export const PullRequestDiffSide = Schema.Literals(["left", "right"]);
+export const PullRequestDiffSide = Schema.Literals(['left', 'right']);
 export type PullRequestDiffSide = typeof PullRequestDiffSide.Type;
 
-export const PullRequestReviewVerdict = Schema.Literals(["comment", "approve", "request-changes"]);
+export const PullRequestReviewVerdict = Schema.Literals(['comment', 'approve', 'request-changes']);
 export type PullRequestReviewVerdict = typeof PullRequestReviewVerdict.Type;
 
 export const PullRequestThreadComment = Schema.Struct({
@@ -193,7 +193,7 @@ export type PullRequestOverviewThread = typeof PullRequestOverviewThread.Type;
 
 export type PullRequestConversationThread = PullRequestReviewThread | PullRequestOverviewThread;
 
-export const PullRequestReviewerKind = Schema.Literals(["user", "team"]);
+export const PullRequestReviewerKind = Schema.Literals(['user', 'team']);
 export type PullRequestReviewerKind = typeof PullRequestReviewerKind.Type;
 
 export const PullRequestReviewerCandidate = Schema.Struct({
@@ -265,11 +265,11 @@ export const PullRequestReviewerCapabilities = Schema.Struct({
 });
 export type PullRequestReviewerCapabilities = typeof PullRequestReviewerCapabilities.Type;
 
-export const PullRequestViewedFilesStore = Schema.Literals(["host", "environment"]);
+export const PullRequestViewedFilesStore = Schema.Literals(['host', 'environment']);
 export type PullRequestViewedFilesStore = typeof PullRequestViewedFilesStore.Type;
 
 /** `#` references issues (and GitHub pull requests); `!` references GitLab merge requests. */
-export const PullRequestReferenceSigil = Schema.Literals(["#", "!"]);
+export const PullRequestReferenceSigil = Schema.Literals(['#', '!']);
 export type PullRequestReferenceSigil = typeof PullRequestReferenceSigil.Type;
 
 export const PullRequestCapabilities = Schema.Struct({
@@ -328,7 +328,7 @@ export const PullRequestMergeCapabilities = Schema.Struct({
   squash: Schema.Boolean,
   rebase: Schema.Boolean,
   /** Optional so servers that predate it still decode; absent means not allowed. */
-  "fast-forward": Schema.optional(Schema.Boolean),
+  'fast-forward': Schema.optional(Schema.Boolean),
 });
 export type PullRequestMergeCapabilities = typeof PullRequestMergeCapabilities.Type;
 
@@ -341,7 +341,7 @@ export const PullRequestStackMembership = Schema.Struct({
 export type PullRequestStackMembership = typeof PullRequestStackMembership.Type;
 
 /** Who can read a pull request on a host that can hide one in a public repository. */
-export const PullRequestVisibility = Schema.Literals(["public", "private"]);
+export const PullRequestVisibility = Schema.Literals(['public', 'private']);
 export type PullRequestVisibility = typeof PullRequestVisibility.Type;
 
 export const PullRequestListEntry = Schema.Struct({
@@ -570,7 +570,7 @@ export const PullRequestListStatsResult = Schema.Struct({
 });
 export type PullRequestListStatsResult = typeof PullRequestListStatsResult.Type;
 
-export const PullRequestFilterOptionKind = Schema.Literals(["labels", "authors", "references"]);
+export const PullRequestFilterOptionKind = Schema.Literals(['labels', 'authors', 'references']);
 export type PullRequestFilterOptionKind = typeof PullRequestFilterOptionKind.Type;
 
 /** Scoped like `PullRequestListInput`, so the options come from the repositories it lists. */
@@ -588,10 +588,10 @@ export type PullRequestFilterOptionsInput = typeof PullRequestFilterOptionsInput
 /** An issue or change request a composer can reference, with the text the host links. */
 export const PullRequestReferenceCandidate = Schema.Struct({
   reference: TrimmedNonEmptyString,
-  kind: Schema.Literals(["issue", "change-request"]),
+  kind: Schema.Literals(['issue', 'change-request']),
   number: PositiveInt,
   title: Schema.String,
-  state: Schema.Literals(["open", "closed", "merged"]),
+  state: Schema.Literals(['open', 'closed', 'merged']),
 });
 export type PullRequestReferenceCandidate = typeof PullRequestReferenceCandidate.Type;
 
@@ -705,7 +705,7 @@ export const PullRequestActivity = Schema.Struct({
 export type PullRequestActivity = typeof PullRequestActivity.Type;
 
 export const pullRequestConversationThreads = (
-  activity: Pick<PullRequestActivity, "reviewThreads" | "overviewThreads">,
+  activity: Pick<PullRequestActivity, 'reviewThreads' | 'overviewThreads'>,
 ): ReadonlyArray<PullRequestConversationThread> =>
   activity.overviewThreads === undefined || activity.overviewThreads.length === 0
     ? activity.reviewThreads
@@ -750,7 +750,7 @@ export type PullRequestDiffResult = typeof PullRequestDiffResult.Type;
 export const PullRequestDiffFileContentsInput = Schema.Struct({
   ...PullRequestRef.fields,
   commit: Schema.optional(TrimmedNonEmptyString),
-  changeType: Schema.Literals(["change", "rename-pure", "rename-changed", "new", "deleted"]),
+  changeType: Schema.Literals(['change', 'rename-pure', 'rename-changed', 'new', 'deleted']),
   oldPath: Schema.NonEmptyString,
   newPath: Schema.NonEmptyString,
 });
@@ -766,7 +766,7 @@ const MAX_FILE_PATH_LENGTH = 4096;
 // Preserve filename whitespace so viewed marks match host paths.
 const FilePath = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_FILE_PATH_LENGTH));
 
-export const PullRequestFileViewedState = Schema.Literals(["unviewed", "viewed", "dismissed"]);
+export const PullRequestFileViewedState = Schema.Literals(['unviewed', 'viewed', 'dismissed']);
 export type PullRequestFileViewedState = typeof PullRequestFileViewedState.Type;
 
 export const PullRequestFileViewed = Schema.Struct({
@@ -863,22 +863,22 @@ export type PullRequestUpdateInput = typeof PullRequestUpdateInput.Type;
 export const PullRequestCommentUpdateInput = Schema.Struct({
   ...PullRequestRef.fields,
   commentId: TrimmedNonEmptyString,
-  kind: Schema.Literals(["issue-comment", "review-comment"]),
+  kind: Schema.Literals(['issue-comment', 'review-comment']),
   body: CommentBody,
 });
 export type PullRequestCommentUpdateInput = typeof PullRequestCommentUpdateInput.Type;
 
 export const PullRequestReviewPosition = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("added"),
+    kind: Schema.Literal('added'),
     newLine: PositiveInt,
   }),
   Schema.Struct({
-    kind: Schema.Literal("deleted"),
+    kind: Schema.Literal('deleted'),
     oldLine: PositiveInt,
   }),
   Schema.Struct({
-    kind: Schema.Literal("context"),
+    kind: Schema.Literal('context'),
     oldLine: PositiveInt,
     newLine: PositiveInt,
     side: PullRequestDiffSide,
@@ -974,10 +974,10 @@ export type PullRequestLabelChangeInput = typeof PullRequestLabelChangeInput.Typ
  * rather than a tool they mean "no credential" and "a refused credential".
  */
 export const PullRequestUnavailableReason = Schema.Literals([
-  "cli-missing",
-  "cli-unauthenticated",
-  "provider-unsupported",
-  "repository-without-project",
+  'cli-missing',
+  'cli-unauthenticated',
+  'provider-unsupported',
+  'repository-without-project',
 ]);
 export type PullRequestUnavailableReason = typeof PullRequestUnavailableReason.Type;
 
@@ -997,7 +997,7 @@ export function resolvePullRequestAuthorFilter(
 }
 
 export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestUnavailableError>()(
-  "PullRequestUnavailableError",
+  'PullRequestUnavailableError',
   {
     reason: PullRequestUnavailableReason,
     provider: Schema.optional(SourceControlProviderKind),
@@ -1024,27 +1024,27 @@ export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestU
 
   override get message(): string {
     switch (this.reason) {
-      case "cli-missing":
-        return this.requirement ?? "The tool this host is read through is not installed or set up.";
-      case "cli-unauthenticated":
-        return this.requirement ?? "This host has no working credentials.";
-      case "provider-unsupported":
+      case 'cli-missing':
+        return this.requirement ?? 'The tool this host is read through is not installed or set up.';
+      case 'cli-unauthenticated':
+        return this.requirement ?? 'This host has no working credentials.';
+      case 'provider-unsupported':
         return "Change requests cannot be browsed for this project's host yet.";
-      case "repository-without-project":
+      case 'repository-without-project':
         if (this.host !== undefined) {
           return `No project in T3 Code is on ${this.host}. Add any ${this.host} project to read its change requests.`;
         }
-        return `${this.repository ?? "This repository"} is not a project in T3 Code. Add it as a project to read its change requests.`;
+        return `${this.repository ?? 'This repository'} is not a project in T3 Code. Add it as a project to read its change requests.`;
     }
   }
 }
 
 export class PullRequestOperationError extends Schema.TaggedError<PullRequestOperationError>()(
-  "PullRequestOperationError",
+  'PullRequestOperationError',
   {
     operation: Schema.String,
     detail: TrimmedNonEmptyString,
-    reason: Schema.optional(Schema.Literal("not-found")),
+    reason: Schema.optional(Schema.Literal('not-found')),
     listResult: Schema.optional(PullRequestListResult),
     cause: Schema.optional(Schema.Defect()),
   },

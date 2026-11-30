@@ -15,14 +15,8 @@ import type { SourceControlProviderDiscoveryItem } from '../contracts/index.ts';
 import * as BuiltInDrivers from './builtInDrivers.ts';
 import { sourceControlDefinitions } from './sourceControlDefinitions.ts';
 import * as SourceControlProvider from './core/SourceControlProvider.ts';
-import {
-  probeSourceControlProvider,
-  refineUnknownRemoteProvider,
-} from './core/discovery.ts';
-import type {
-  SourceControlProviderDiscoverySpec,
-  UnknownRemoteVerdict,
-} from './core/discovery.ts';
+import { probeSourceControlProvider, refineUnknownRemoteProvider } from './core/discovery.ts';
+import type { SourceControlProviderDiscoverySpec, UnknownRemoteVerdict } from './core/discovery.ts';
 import * as SourceControlHost from './core/SourceControlHost.ts';
 
 import * as ServerConfig from '../config.ts';

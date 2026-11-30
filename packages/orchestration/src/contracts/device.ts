@@ -1,26 +1,26 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import { ThreadId, TrimmedNonEmptyString, TrimmedString } from "@consola/conversation";
-import { SettingsSecretValue } from "@consola/harness-core";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { ThreadId, TrimmedNonEmptyString, TrimmedString } from '@consola/conversation';
+import { SettingsSecretValue } from '@consola/harness-core';
 
-export const DevicePlatform = Schema.Literals(["ios", "android"]);
+export const DevicePlatform = Schema.Literals(['ios', 'android']);
 export type DevicePlatform = typeof DevicePlatform.Type;
 
 export const DeviceHostId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 export type DeviceHostId = typeof DeviceHostId.Type;
 
-export const LOCAL_DEVICE_HOST_ID = "local" as DeviceHostId;
-export const LOCAL_DEVICE_HOST_LABEL = "This machine";
+export const LOCAL_DEVICE_HOST_ID = 'local' as DeviceHostId;
+export const LOCAL_DEVICE_HOST_LABEL = 'This machine';
 
 const ConfiguredDeviceHostId = DeviceHostId.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-  Schema.makeFilter((id) => id !== "local" || "The local host id is reserved."),
+  Schema.makeFilter((id) => id !== 'local' || 'The local host id is reserved.'),
 );
 
 export const SshDeviceHostConfig = Schema.Struct({
   // Hosts saved before Expo hosts existed carry no kind.
-  kind: Schema.Literal("ssh").pipe(Schema.withDecodingDefaultKey(Effect.succeed("ssh" as const))),
+  kind: Schema.Literal('ssh').pipe(Schema.withDecodingDefaultKey(Effect.succeed('ssh' as const))),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
   target: TrimmedNonEmptyString.check(Schema.isPattern(/^[^\s-][^\s]*$/)),
@@ -34,7 +34,7 @@ export type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
  * they stop, so every one is bounded. The Expo credential is not stored here.
  */
 export const EasDeviceHostConfig = Schema.Struct({
-  kind: Schema.Literal("eas"),
+  kind: Schema.Literal('eas'),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
   /** Expo project that sessions run under, when the project's app config does not name one. */
@@ -45,7 +45,7 @@ export const EasDeviceHostConfig = Schema.Struct({
    * This is `secretSetting` from settings.ts, which imports this module.
    */
   accessToken: SettingsSecretValue.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("")),
+    Schema.withDecodingDefaultKey(Effect.succeed('')),
     Schema.annotateKey({ settingsSecret: true }),
   ),
   /** Expo Simulators needs a paid Expo account, and allows sessions of at most 115 minutes. */
@@ -63,7 +63,7 @@ export const EasDeviceHostConfig = Schema.Struct({
   Schema.makeFilter(
     (host: { readonly idleMinutes: number; readonly maxSessionMinutes: number }) =>
       host.idleMinutes < host.maxSessionMinutes ||
-      "Idle minutes must be smaller than session minutes.",
+      'Idle minutes must be smaller than session minutes.',
   ),
 );
 export type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
@@ -73,7 +73,7 @@ export type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
  * T3 never installs Simlock; the gateway and its workers are the user's own.
  */
 export const SimlockDeviceHostConfig = Schema.Struct({
-  kind: Schema.Literal("simlock"),
+  kind: Schema.Literal('simlock'),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
   /** The gateway's origin, such as https://gateway.example.ts.net:4700. */
@@ -83,7 +83,7 @@ export const SimlockDeviceHostConfig = Schema.Struct({
    * secret provider to read it from.
    */
   agentToken: SettingsSecretValue.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("")),
+    Schema.withDecodingDefaultKey(Effect.succeed('')),
     Schema.annotateKey({ settingsSecret: true }),
   ),
   maxLeases: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
@@ -101,7 +101,7 @@ export type DeviceHostConfig = SshDeviceHostConfig | EasDeviceHostConfig | Simlo
 const uniqueHostIds = Schema.makeFilter(
   (hosts: ReadonlyArray<{ readonly id: string }>) =>
     new Set(hosts.map((host) => host.id)).size === hosts.length ||
-    "Device host ids must be unique.",
+    'Device host ids must be unique.',
 );
 
 export const SshDeviceHostConfigs = Schema.Array(SshDeviceHostConfig).check(uniqueHostIds);
@@ -125,7 +125,7 @@ export type DeviceEasAccountInput = typeof DeviceEasAccountInput.Type;
 
 export const DeviceEasAccount = Schema.Struct({
   signedInAs: Schema.String,
-  credentialSource: Schema.Literals(["settings", "env", "eas-login"]),
+  credentialSource: Schema.Literals(['settings', 'env', 'eas-login']),
   apps: Schema.Array(Schema.Struct({ id: Schema.String, fullName: Schema.String })),
 });
 export type DeviceEasAccount = typeof DeviceEasAccount.Type;
@@ -144,12 +144,12 @@ export const DeviceSimlockIdentity = Schema.Struct({
   /** The label the gateway gave the token. */
   signedInAs: Schema.String,
   /** `env`: this machine's AGENT_DEVICE_DAEMON_AUTH_TOKEN, used because it targets this gateway. */
-  tokenSource: Schema.Literals(["entered", "settings", "env"]),
+  tokenSource: Schema.Literals(['entered', 'settings', 'env']),
 });
 export type DeviceSimlockIdentity = typeof DeviceSimlockIdentity.Type;
 
 export class DeviceSimlockIdentityError extends Schema.TaggedError<DeviceSimlockIdentityError>()(
-  "DeviceSimlockIdentityError",
+  'DeviceSimlockIdentityError',
   { reason: Schema.String },
 ) {
   override get message(): string {
@@ -159,7 +159,7 @@ export class DeviceSimlockIdentityError extends Schema.TaggedError<DeviceSimlock
 
 /** Checking an Expo credential failed; no device host is involved yet. */
 export class DeviceEasAccountError extends Schema.TaggedError<DeviceEasAccountError>()(
-  "DeviceEasAccountError",
+  'DeviceEasAccountError',
   // No cause: this error reaches the browser, and the reason already says what Expo answered.
   { reason: Schema.String },
 ) {
@@ -213,15 +213,15 @@ const deviceHostSummaryFields = {
 };
 const MachineDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
-  kind: Schema.Literals(["local", "ssh"]),
+  kind: Schema.Literals(['local', 'ssh']),
 });
 const EasDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
-  kind: Schema.Literal("eas"),
+  kind: Schema.Literal('eas'),
 });
 const SimlockDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
-  kind: Schema.Literal("simlock"),
+  kind: Schema.Literal('simlock'),
 });
 export const DeviceHostSummary = Schema.Union([
   MachineDeviceHostSummary,
@@ -231,12 +231,12 @@ export const DeviceHostSummary = Schema.Union([
 export type DeviceHostSummary = typeof DeviceHostSummary.Type;
 
 export const DeviceHostStatus = Schema.Literals([
-  "disabled",
-  "idle",
-  "installing",
-  "starting",
-  "ready",
-  "failed",
+  'disabled',
+  'idle',
+  'installing',
+  'starting',
+  'ready',
+  'failed',
 ]);
 export type DeviceHostStatus = typeof DeviceHostStatus.Type;
 
@@ -312,13 +312,13 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
         ...state,
         hosts: state.hosts.filter(
           (host): host is typeof MachineDeviceHostSummary.Type =>
-            host.kind === "local" || host.kind === "ssh",
+            host.kind === 'local' || host.kind === 'ssh',
         ),
         easHosts: state.hosts.filter(
-          (host): host is typeof EasDeviceHostSummary.Type => host.kind === "eas",
+          (host): host is typeof EasDeviceHostSummary.Type => host.kind === 'eas',
         ),
         simlockHosts: state.hosts.filter(
-          (host): host is typeof SimlockDeviceHostSummary.Type => host.kind === "simlock",
+          (host): host is typeof SimlockDeviceHostSummary.Type => host.kind === 'simlock',
         ),
       }),
     }),
@@ -327,7 +327,7 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
 export type DeviceServiceState = typeof DeviceServiceState.Type;
 
 export const DeviceListInput = Schema.Struct({
-  updateTool: Schema.optional(Schema.Literals(["hub", "agent"])),
+  updateTool: Schema.optional(Schema.Literals(['hub', 'agent'])),
   inspectOnly: Schema.optional(Schema.Boolean),
   retryHostId: Schema.optional(DeviceHostId),
 });
@@ -367,26 +367,26 @@ export const DeviceShutdownInput = Schema.Struct({
 });
 export type DeviceShutdownInput = typeof DeviceShutdownInput.Type;
 
-export const DeviceAppearance = Schema.Literals(["light", "dark"]);
+export const DeviceAppearance = Schema.Literals(['light', 'dark']);
 export type DeviceAppearance = typeof DeviceAppearance.Type;
 
-export const DeviceTextSize = Schema.Literals(["small", "default", "large", "extra-large"]);
+export const DeviceTextSize = Schema.Literals(['small', 'default', 'large', 'extra-large']);
 export type DeviceTextSize = typeof DeviceTextSize.Type;
 
 export const DeviceColorFilter = Schema.Literals([
-  "none",
-  "grayscale",
-  "red-green",
-  "green-red",
-  "blue-yellow",
+  'none',
+  'grayscale',
+  'red-green',
+  'green-red',
+  'blue-yellow',
 ]);
 export type DeviceColorFilter = typeof DeviceColorFilter.Type;
 
 export const DeviceOrientation = Schema.Literals([
-  "portrait",
-  "landscape_left",
-  "portrait_upside_down",
-  "landscape_right",
+  'portrait',
+  'landscape_left',
+  'portrait_upside_down',
+  'landscape_right',
 ]);
 export type DeviceOrientation = typeof DeviceOrientation.Type;
 
@@ -398,7 +398,7 @@ export const DeviceSettings = Schema.Struct({
   reduceTransparency: Schema.optional(Schema.Boolean),
   showBorders: Schema.optional(Schema.Boolean),
   voiceOver: Schema.optional(Schema.Boolean),
-  liquidGlass: Schema.optional(Schema.Literals(["clear", "tinted"])),
+  liquidGlass: Schema.optional(Schema.Literals(['clear', 'tinted'])),
   colorFilter: Schema.optional(DeviceColorFilter),
   networkEnabled: Schema.optional(Schema.Boolean),
   location: Schema.optional(
@@ -424,17 +424,17 @@ export const DeviceDetail = Schema.Struct({
 export type DeviceDetail = typeof DeviceDetail.Type;
 
 export const DevicePermission = Schema.Literals([
-  "camera",
-  "microphone",
-  "photos",
-  "contacts",
-  "calendar",
-  "reminders",
-  "location",
-  "notifications",
-  "motion",
-  "media-library",
-  "faceid",
+  'camera',
+  'microphone',
+  'photos',
+  'contacts',
+  'calendar',
+  'reminders',
+  'location',
+  'notifications',
+  'motion',
+  'media-library',
+  'faceid',
 ]);
 export type DevicePermission = typeof DevicePermission.Type;
 
@@ -446,79 +446,79 @@ const DeviceTarget = {
 export const DeviceActionInput = Schema.Union([
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setAppearance"),
+    type: Schema.Literal('setAppearance'),
     value: DeviceAppearance,
   }),
-  Schema.Struct({ ...DeviceTarget, type: Schema.Literal("setTextSize"), value: DeviceTextSize }),
+  Schema.Struct({ ...DeviceTarget, type: Schema.Literal('setTextSize'), value: DeviceTextSize }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setToggle"),
+    type: Schema.Literal('setToggle'),
     setting: Schema.Literals([
-      "reduceMotion",
-      "increaseContrast",
-      "reduceTransparency",
-      "showBorders",
-      "voiceOver",
-      "networkEnabled",
+      'reduceMotion',
+      'increaseContrast',
+      'reduceTransparency',
+      'showBorders',
+      'voiceOver',
+      'networkEnabled',
     ]),
     value: Schema.Boolean,
   }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setLiquidGlass"),
-    value: Schema.Literals(["clear", "tinted"]),
+    type: Schema.Literal('setLiquidGlass'),
+    value: Schema.Literals(['clear', 'tinted']),
   }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setColorFilter"),
+    type: Schema.Literal('setColorFilter'),
     value: DeviceColorFilter,
   }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setOrientation"),
+    type: Schema.Literal('setOrientation'),
     value: DeviceOrientation,
   }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setLocation"),
+    type: Schema.Literal('setLocation'),
     latitude: Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 })),
     longitude: Schema.Number.check(Schema.isBetween({ minimum: -180, maximum: 180 })),
   }),
-  Schema.Struct({ ...DeviceTarget, type: Schema.Literal("clearLocation") }),
+  Schema.Struct({ ...DeviceTarget, type: Schema.Literal('clearLocation') }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("setPermission"),
+    type: Schema.Literal('setPermission'),
     appId: TrimmedNonEmptyString,
     permission: DevicePermission,
-    decision: Schema.Literals(["grant", "revoke", "reset"]),
+    decision: Schema.Literals(['grant', 'revoke', 'reset']),
   }),
-  Schema.Struct({ ...DeviceTarget, type: Schema.Literal("openUrl"), url: TrimmedNonEmptyString }),
+  Schema.Struct({ ...DeviceTarget, type: Schema.Literal('openUrl'), url: TrimmedNonEmptyString }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("launchApp"),
+    type: Schema.Literal('launchApp'),
     appId: TrimmedNonEmptyString,
   }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("terminateApp"),
+    type: Schema.Literal('terminateApp'),
     appId: TrimmedNonEmptyString,
   }),
-  Schema.Struct({ ...DeviceTarget, type: Schema.Literal("shake") }),
+  Schema.Struct({ ...DeviceTarget, type: Schema.Literal('shake') }),
   Schema.Struct({
     ...DeviceTarget,
-    type: Schema.Literal("sendPush"),
+    type: Schema.Literal('sendPush'),
     appId: TrimmedNonEmptyString,
     payload: Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)]),
   }),
 ]);
 export type DeviceActionInput = typeof DeviceActionInput.Type;
-export type DeviceActionType = DeviceActionInput["type"];
+export type DeviceActionType = DeviceActionInput['type'];
 
 export const DeviceDetailInput = Schema.Struct(DeviceTarget);
 export type DeviceDetailInput = typeof DeviceDetailInput.Type;
 
 export class DeviceHostUnavailableError extends Schema.TaggedError<DeviceHostUnavailableError>()(
-  "DeviceHostUnavailableError",
+  'DeviceHostUnavailableError',
   {
     hostId: DeviceHostId,
     /** The host's name in Settings, which the message shows instead of its id. */
@@ -533,7 +533,7 @@ export class DeviceHostUnavailableError extends Schema.TaggedError<DeviceHostUna
 }
 
 export class DevicePlatformUnavailableError extends Schema.TaggedError<DevicePlatformUnavailableError>()(
-  "DevicePlatformUnavailableError",
+  'DevicePlatformUnavailableError',
   {
     hostId: DeviceHostId,
     platform: DevicePlatform,
@@ -546,7 +546,7 @@ export class DevicePlatformUnavailableError extends Schema.TaggedError<DevicePla
 }
 
 export class DeviceNotFoundError extends Schema.TaggedError<DeviceNotFoundError>()(
-  "DeviceNotFoundError",
+  'DeviceNotFoundError',
   {
     hostId: DeviceHostId,
     deviceId: DeviceId,
@@ -557,18 +557,18 @@ export class DeviceNotFoundError extends Schema.TaggedError<DeviceNotFoundError>
   }
 }
 
-export class DeviceBootError extends Schema.TaggedError<DeviceBootError>()("DeviceBootError", {
+export class DeviceBootError extends Schema.TaggedError<DeviceBootError>()('DeviceBootError', {
   hostId: DeviceHostId,
   deviceId: DeviceId,
-  reason: Schema.Literals(["disk_space", "timeout", "launch_failed"]),
+  reason: Schema.Literals(['disk_space', 'timeout', 'launch_failed']),
   diagnostics: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
     const explanation = {
-      disk_space: "There is not enough free disk space on its device host.",
-      timeout: "The device did not become ready in time.",
-      launch_failed: "The simulator or emulator could not start.",
+      disk_space: 'There is not enough free disk space on its device host.',
+      timeout: 'The device did not become ready in time.',
+      launch_failed: 'The simulator or emulator could not start.',
     }[this.reason];
     const summary = `Device ${this.deviceId} failed to boot: ${explanation}`;
     return this.diagnostics
@@ -578,16 +578,16 @@ export class DeviceBootError extends Schema.TaggedError<DeviceBootError>()("Devi
 }
 
 export class DeviceOperationError extends Schema.TaggedError<DeviceOperationError>()(
-  "DeviceOperationError",
+  'DeviceOperationError',
   {
     operation: Schema.String,
     reason: Schema.Literals([
-      "command_failed",
-      "request_failed",
-      "invalid_payload",
-      "settings_failed",
-      "hub_rejected",
-      "package_manager_missing",
+      'command_failed',
+      'request_failed',
+      'invalid_payload',
+      'settings_failed',
+      'hub_rejected',
+      'package_manager_missing',
     ]),
     exitCode: Schema.optional(Schema.Number),
     cause: Schema.Defect(),
@@ -595,11 +595,11 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
 ) {
   override get message(): string {
     const explanation = {
-      command_failed: `The device command failed${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}.`,
-      request_failed: "Could not communicate with device support. Try refreshing devices.",
-      invalid_payload: "The device request could not be encoded.",
-      settings_failed: "Could not read or save device settings.",
-      hub_rejected: "The device hub could not complete the request.",
+      command_failed: `The device command failed${this.exitCode === undefined ? '' : ` (exit code ${this.exitCode})`}.`,
+      request_failed: 'Could not communicate with device support. Try refreshing devices.',
+      invalid_payload: 'The device request could not be encoded.',
+      settings_failed: 'Could not read or save device settings.',
+      hub_rejected: 'The device hub could not complete the request.',
       package_manager_missing:
         "Device support needs npm, which is not on the T3 server's PATH. Install npm (it comes with Node.js from nodejs.org), restart T3 Code, then retry.",
     }[this.reason];
@@ -608,15 +608,15 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
 }
 
 export class DeviceActionUnavailableError extends Schema.TaggedError<DeviceActionUnavailableError>()(
-  "DeviceActionUnavailableError",
+  'DeviceActionUnavailableError',
   {
     operation: Schema.String,
     platform: DevicePlatform,
-    reason: Schema.Literals(["unsupported", "helper_missing"]),
+    reason: Schema.Literals(['unsupported', 'helper_missing']),
   },
 ) {
   override get message(): string {
-    return this.reason === "helper_missing"
+    return this.reason === 'helper_missing'
       ? `Device ${this.operation} requires a helper missing from this install. Set up device support again.`
       : `Device ${this.operation} is not supported on ${this.platform}.`;
   }
@@ -643,16 +643,16 @@ export type DeviceToolListResult = typeof DeviceToolListResult.Type;
 export const DeviceToolOpenInput = Schema.Struct({
   deviceId: Schema.optional(
     DeviceId.annotate({
-      description: "Device id from `device_list`. Default: the booted or last used device.",
+      description: 'Device id from `device_list`. Default: the booted or last used device.',
     }),
   ),
   platform: Schema.optional(
     DevicePlatform.annotate({
-      description: "Needed with no `deviceId` when both platforms exist.",
+      description: 'Needed with no `deviceId` when both platforms exist.',
     }),
   ),
   hostId: Schema.optional(
-    DeviceHostId.annotate({ description: "Host from `device_list`. Default local." }),
+    DeviceHostId.annotate({ description: 'Host from `device_list`. Default local.' }),
   ),
 });
 export type DeviceToolOpenInput = typeof DeviceToolOpenInput.Type;
@@ -671,7 +671,7 @@ export type DeviceToolOpenResult = typeof DeviceToolOpenResult.Type;
 export const DeviceToolTargetInput = Schema.Struct({
   deviceId: Schema.optional(
     DeviceId.annotate({
-      description: "Device. Default: the last one opened here.",
+      description: 'Device. Default: the last one opened here.',
     }),
   ),
   hostId: Schema.optional(DeviceHostId),
@@ -681,7 +681,7 @@ export type DeviceToolTargetInput = typeof DeviceToolTargetInput.Type;
 export const DeviceToolScreenshotResult = Schema.Struct({
   device: DeviceSummary,
   screenshot: Schema.Struct({
-    mimeType: Schema.Literal("image/png"),
+    mimeType: Schema.Literal('image/png'),
     data: Schema.String,
     width: Schema.Int,
     height: Schema.Int,
@@ -692,20 +692,20 @@ export type DeviceToolScreenshotResult = typeof DeviceToolScreenshotResult.Type;
 export const DeviceToolCloseInput = Schema.Struct({
   deviceId: Schema.optional(
     DeviceId.annotate({
-      description: "Device to close. None: close all here.",
+      description: 'Device to close. None: close all here.',
     }),
   ),
   hostId: Schema.optional(DeviceHostId),
   shutdown: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Also turn it off. Default false.",
+      description: 'Also turn it off. Default false.',
     }),
   ),
 });
 export type DeviceToolCloseInput = typeof DeviceToolCloseInput.Type;
 
 export class DeviceToolUnavailableError extends Schema.TaggedError<DeviceToolUnavailableError>()(
-  "DeviceToolUnavailableError",
+  'DeviceToolUnavailableError',
   {
     reason: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -731,7 +731,7 @@ export function deviceToolInstallMessage(name: string, tool: DeviceToolVersion |
   if (!tool) return `Installing ${name}…`;
   const previous =
     tool.runningVersion ??
-    [...tool.installedVersions].sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+    [...tool.installedVersions].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
   return previous && !tool.installedVersions.includes(tool.requiredVersion)
     ? `Updating ${name} from ${previous} to ${tool.requiredVersion}…`
     : `Installing ${name} ${tool.requiredVersion}…`;

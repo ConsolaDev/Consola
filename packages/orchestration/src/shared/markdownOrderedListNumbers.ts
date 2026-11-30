@@ -1,5 +1,5 @@
-import type { Root } from "mdast";
-import type { Transformer } from "unified";
+import type { Root } from 'mdast';
+import type { Transformer } from 'unified';
 
 interface MarkdownListNode {
   readonly type: string;
@@ -21,7 +21,7 @@ const WRITTEN_NUMBER = /[ \t]*(\d{1,9})[.)]/y;
  */
 export function keepOrderedListNumbers(node: MarkdownListNode, source: string): void {
   if (!node.children) return;
-  if (node.type === "list" && node.ordered) {
+  if (node.type === 'list' && node.ordered) {
     let expected = node.start ?? 1;
     for (const item of node.children) {
       const offset = item.position?.start?.offset;

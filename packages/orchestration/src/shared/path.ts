@@ -1,11 +1,11 @@
-import { foldLatinDiacritics } from "@consola/harness-core/shared/path";
+import { foldLatinDiacritics } from '@consola/harness-core/shared/path';
 
 export function isWindowsDrivePath(value: string): boolean {
   return /^[a-zA-Z]:([/\\]|$)/.test(value);
 }
 
 export function isUncPath(value: string): boolean {
-  return value.startsWith("\\\\");
+  return value.startsWith('\\\\');
 }
 
 /**
@@ -28,27 +28,27 @@ export function isWindowsAbsolutePath(value: string): boolean {
 
 export function isExplicitRelativePath(value: string): boolean {
   return (
-    value === "." ||
-    value === ".." ||
-    value.startsWith("./") ||
-    value.startsWith("../") ||
-    value.startsWith(".\\") ||
-    value.startsWith("..\\")
+    value === '.' ||
+    value === '..' ||
+    value.startsWith('./') ||
+    value.startsWith('../') ||
+    value.startsWith('.\\') ||
+    value.startsWith('..\\')
   );
 }
 
 function isRootPath(value: string): boolean {
   // Bare C: means the current directory on C, not its root; require the drive separator.
-  return value === "/" || value === "\\" || /^[a-zA-Z]:[/\\]$/.test(value);
+  return value === '/' || value === '\\' || /^[a-zA-Z]:[/\\]$/.test(value);
 }
 
 function trimTrailingPathSeparators(value: string): string {
   if (value.length === 0 || isRootPath(value)) {
     return value;
   }
-  const trimmed = value.startsWith("/")
-    ? value.replace(/\/+$/g, "")
-    : value.replace(/[\\/]+$/g, "");
+  const trimmed = value.startsWith('/')
+    ? value.replace(/\/+$/g, '')
+    : value.replace(/[\\/]+$/g, '');
   if (trimmed.length === 0) {
     return value;
   }
@@ -62,7 +62,7 @@ export function normalizeProjectPathForDispatch(value: string): string {
 export function normalizeProjectPathForComparison(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);
   if (isWindowsDrivePath(normalized) || isUncPath(normalized)) {
-    return normalized.replaceAll("/", "\\").toLowerCase();
+    return normalized.replaceAll('/', '\\').toLowerCase();
   }
   return normalized;
 }
@@ -73,11 +73,11 @@ const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 export function newProjectFolderName(name: string): string {
   const slug = foldLatinDiacritics(name)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
     .slice(0, 64)
-    .replace(/-+$/, "");
-  if (slug.length === 0) return "project";
+    .replace(/-+$/, '');
+  if (slug.length === 0) return 'project';
   return WINDOWS_RESERVED_NAME.test(slug) ? `${slug}-project` : slug;
 }
 
@@ -90,20 +90,20 @@ export function stripSlashPrefixedWindowsDrive(path: string): string {
 
 export function fileBasename(path: string): string {
   const isPosix =
-    path.startsWith("/") &&
+    path.startsWith('/') &&
     !isNetworkPath(path) &&
     !SLASH_PREFIXED_WINDOWS_DRIVE_PATTERN.test(path);
-  const trimmed = path.replace(isPosix ? /\/+$/ : /[/\\]+$/, "");
+  const trimmed = path.replace(isPosix ? /\/+$/ : /[/\\]+$/, '');
   if (trimmed.length === 0) return path;
   const separatorIndex = isPosix
-    ? trimmed.lastIndexOf("/")
-    : Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+    ? trimmed.lastIndexOf('/')
+    : Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
   return separatorIndex >= 0 ? trimmed.slice(separatorIndex + 1) : trimmed;
 }
 
 /** A path's last segment composed to NFC for display: macOS stores many names in NFD. */
 export function fileDisplayName(path: string): string {
-  return fileBasename(path).normalize("NFC");
+  return fileBasename(path).normalize('NFC');
 }
 
 export function workspaceRelativeFilePath(
@@ -115,35 +115,35 @@ export function workspaceRelativeFilePath(
     isWindowsAbsolutePath(stripSlashPrefixedWindowsDrive(workspaceRoot)) ||
     (isNetworkPath(workspaceRoot) && isUncPath(path));
   const normalizedPath = caseInsensitive
-    ? stripSlashPrefixedWindowsDrive(path.replaceAll("\\", "/"))
+    ? stripSlashPrefixedWindowsDrive(path.replaceAll('\\', '/'))
     : path;
   const normalizedRoot = (
     caseInsensitive
-      ? stripSlashPrefixedWindowsDrive(workspaceRoot.replaceAll("\\", "/"))
+      ? stripSlashPrefixedWindowsDrive(workspaceRoot.replaceAll('\\', '/'))
       : workspaceRoot
-  ).replace(/\/+$/, "");
+  ).replace(/\/+$/, '');
   const pathForCompare = caseInsensitive ? normalizedPath.toLowerCase() : normalizedPath;
   const rootForCompare = caseInsensitive ? normalizedRoot.toLowerCase() : normalizedRoot;
-  if (pathForCompare.replace(/\/+$/, "") === rootForCompare) return ".";
+  if (pathForCompare.replace(/\/+$/, '') === rootForCompare) return '.';
   if (!pathForCompare.startsWith(`${rootForCompare}/`)) return null;
-  const relativePath = normalizedPath.slice(normalizedRoot.length + 1).replace(/^\/+/, "");
+  const relativePath = normalizedPath.slice(normalizedRoot.length + 1).replace(/^\/+/, '');
   // `/repo/../x` starts with the root but escapes it; the server rejects that as a workspace path.
   let depth = 0;
-  for (const segment of relativePath.split("/")) {
-    if (segment === "..") depth -= 1;
-    else if (segment.length > 0 && segment !== ".") depth += 1;
+  for (const segment of relativePath.split('/')) {
+    if (segment === '..') depth -= 1;
+    else if (segment.length > 0 && segment !== '.') depth += 1;
     if (depth < 0) return null;
   }
   return relativePath;
 }
 
 export function isAbsolutePath(value: string): boolean {
-  return value.startsWith("/") || isWindowsAbsolutePath(value);
+  return value.startsWith('/') || isWindowsAbsolutePath(value);
 }
 
 /** Both ~/ and ~\ home prefixes are expanded by the destination server. */
 export function isHostPath(value: string): boolean {
-  return isAbsolutePath(value) || value.startsWith("~/") || value.startsWith("~\\");
+  return isAbsolutePath(value) || value.startsWith('~/') || value.startsWith('~\\');
 }
 
 // Finder and Explorer copy a path ready for a shell: `'/a b'`, `/a\'s\ b`, or `"C:\a b"`.
@@ -152,7 +152,7 @@ const SHELL_ESCAPE = /\\([\s'"\\()[\]{}<>|&;$`!*?#~^=])/g;
 
 // Folder browsers only navigate `~/` home paths, so a pasted `~\` path is not a replacement.
 function isPastedFolderPath(value: string): boolean {
-  return isAbsolutePath(value) || value.startsWith("~/");
+  return isAbsolutePath(value) || value.startsWith('~/');
 }
 
 /**
@@ -168,7 +168,7 @@ export function resolvePastedPath(previous: string, next: string): string {
   const match = QUOTED_PATH_AT_END.exec(next);
   // Text before the quote that wasn't in the box is a search, not a folder to paste after.
   if (match && previous.startsWith(next.slice(0, match.index).trimEnd())) {
-    const quoted = match[1]?.replaceAll("'\\''", "'") ?? match[2] ?? "";
+    const quoted = match[1]?.replaceAll("'\\''", "'") ?? match[2] ?? '';
     if (isPastedFolderPath(quoted)) return quoted;
   }
 
@@ -177,12 +177,12 @@ export function resolvePastedPath(previous: string, next: string): string {
   const path = afterFolder ? next.slice(previous.length) : next;
   if (!isPastedFolderPath(path)) return next;
   // `\` separates folders in Windows paths, so it only escapes in `/` and `~/` paths.
-  return isWindowsAbsolutePath(path) ? path : path.replace(SHELL_ESCAPE, "$1");
+  return isWindowsAbsolutePath(path) ? path : path.replace(SHELL_ESCAPE, '$1');
 }
 
 export function resolveWorkspaceFilePath(path: string, workspaceRoot: string): string {
-  if (isAbsolutePath(path) || path.startsWith("~/") || path.startsWith("~\\")) return path;
+  if (isAbsolutePath(path) || path.startsWith('~/') || path.startsWith('~\\')) return path;
   const isWindows = isWindowsAbsolutePath(workspaceRoot);
-  const base = workspaceRoot.replace(isWindows ? /[/\\]+$/ : /\/+$/, "");
-  return isWindows ? `${base}\\${path.replaceAll("/", "\\")}` : `${base}/${path}`;
+  const base = workspaceRoot.replace(isWindows ? /[/\\]+$/ : /\/+$/, '');
+  return isWindows ? `${base}\\${path.replaceAll('/', '\\')}` : `${base}/${path}`;
 }

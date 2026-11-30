@@ -3,7 +3,7 @@ import {
   isAbsolutePath,
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
-} from "./path.ts";
+} from './path.ts';
 
 const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
 
@@ -20,13 +20,13 @@ export function parseFileUrlHref(
   // Chromium on Windows parses any one-letter scheme as a drive letter
   // (`new URL("d:x")` is `file:///D:/x`), so the protocol check alone would turn
   // such links into file links only on Windows.
-  if (!href.trim().toLowerCase().startsWith("file:")) return null;
+  if (!href.trim().toLowerCase().startsWith('file:')) return null;
   try {
     const parsed = new URL(href);
-    if (parsed.protocol.toLowerCase() !== "file:") return null;
+    if (parsed.protocol.toLowerCase() !== 'file:') return null;
 
     const host = parsed.hostname.toLowerCase();
-    let localHost = "";
+    let localHost = '';
     if (host && localHostname) {
       try {
         localHost = new URL(`file://${encodeURIComponent(localHostname)}/`).hostname;
@@ -34,9 +34,9 @@ export function parseFileUrlHref(
         // System hostnames need not be valid URL authorities; they cannot match a file URI.
       }
     }
-    const uncHostname = host === "localhost" || host === localHost ? "" : parsed.hostname;
+    const uncHostname = host === 'localhost' || host === localHost ? '' : parsed.hostname;
     const path = uncHostname
-      ? `\\\\${uncHostname}${parsed.pathname.replaceAll("/", "\\")}`
+      ? `\\\\${uncHostname}${parsed.pathname.replaceAll('/', '\\')}`
       : parsed.pathname;
     if (path.length === 0) return null;
     return { path: stripSlashPrefixedWindowsDrive(path), hash: parsed.hash };
@@ -53,7 +53,7 @@ export interface FilePathPosition {
   readonly endLine?: number;
 }
 
-export function splitFilePathPosition(path: string, hash = ""): FilePathPosition {
+export function splitFilePathPosition(path: string, hash = ''): FilePathPosition {
   const suffixMatch = path.match(POSITION_SUFFIX_CAPTURE_PATTERN);
   const match = suffixMatch ?? hash.match(POSITION_HASH_PATTERN);
   if (!match?.[1]) return { path };
@@ -71,16 +71,16 @@ export function splitFilePathPosition(path: string, hash = ""): FilePathPosition
 
 export function formatFilePathPosition(position: FilePathPosition): string {
   if (!position.line) return position.path;
-  return `${position.path}:${position.line}${position.column ? `:${position.column}` : ""}`;
+  return `${position.path}:${position.line}${position.column ? `:${position.column}` : ''}`;
 }
 
-export function joinPath(base: string, next: string, separator: "/" | "\\"): string {
-  if (separator === "\\") {
-    const cleanBase = base.replace(/[\\/]+$/, "");
-    return `${cleanBase}\\${next.replaceAll("/", "\\")}`;
+export function joinPath(base: string, next: string, separator: '/' | '\\'): string {
+  if (separator === '\\') {
+    const cleanBase = base.replace(/[\\/]+$/, '');
+    return `${cleanBase}\\${next.replaceAll('/', '\\')}`;
   }
-  const cleanBase = base.replace(/\/+$/, "");
-  return `${cleanBase}/${next.replace(/^\/+/, "")}`;
+  const cleanBase = base.replace(/\/+$/, '');
+  return `${cleanBase}/${next.replace(/^\/+/, '')}`;
 }
 
 function inferHomeFromCwd(cwd: string): string | undefined {
@@ -107,23 +107,23 @@ export function resolvePathLinkTarget(rawPath: string, cwd: string): string {
   const { path } = position;
 
   let resolvedPath = path;
-  if (path.startsWith("~/") || (isWindowsAbsolutePath(cwd) && path.startsWith("~\\"))) {
+  if (path.startsWith('~/') || (isWindowsAbsolutePath(cwd) && path.startsWith('~\\'))) {
     const home = inferHomeFromCwd(cwd);
     if (home) {
-      const separator: "/" | "\\" = isWindowsAbsolutePath(home) ? "\\" : "/";
+      const separator: '/' | '\\' = isWindowsAbsolutePath(home) ? '\\' : '/';
       resolvedPath = joinPath(home, path.slice(2), separator);
     }
   } else if (!isAbsolutePath(path)) {
-    const separator: "/" | "\\" = isWindowsAbsolutePath(cwd) ? "\\" : "/";
-    resolvedPath = joinPath(cwd, path.replace(/^(?:\.\/)+/, ""), separator);
+    const separator: '/' | '\\' = isWindowsAbsolutePath(cwd) ? '\\' : '/';
+    resolvedPath = joinPath(cwd, path.replace(/^(?:\.\/)+/, ''), separator);
   }
 
   return formatFilePathPosition({ ...position, path: resolvedPath });
 }
 
 function pathParentSegments(path: string): string[] {
-  const normalized = path.replaceAll("\\", "/");
-  const segments = normalized.split("/").filter((segment) => segment.length > 0);
+  const normalized = path.replaceAll('\\', '/');
+  const segments = normalized.split('/').filter((segment) => segment.length > 0);
   return segments.slice(0, -1);
 }
 
@@ -132,8 +132,8 @@ export function buildFileLinkParentSuffixByPath(
 ): Map<string, string> {
   const groups = new Map<string, Set<string>>();
   for (const filePath of filePaths) {
-    const normalizedPath = filePath.replaceAll("\\", "/");
-    const pathSegments = normalizedPath.split("/").filter((segment) => segment.length > 0);
+    const normalizedPath = filePath.replaceAll('\\', '/');
+    const pathSegments = normalizedPath.split('/').filter((segment) => segment.length > 0);
     const basename = pathSegments[pathSegments.length - 1];
     if (!basename) continue;
     const group = groups.get(basename) ?? new Set<string>();
@@ -152,7 +152,7 @@ export function buildFileLinkParentSuffixByPath(
     const suffixCounts = new Map<string, number>();
     for (const segments of parentSegmentsByPath.values()) {
       for (let depth = 1; depth <= segments.length; depth += 1) {
-        const suffix = segments.slice(-depth).join("/");
+        const suffix = segments.slice(-depth).join('/');
         suffixCounts.set(suffix, (suffixCounts.get(suffix) ?? 0) + 1);
       }
     }
@@ -161,7 +161,7 @@ export function buildFileLinkParentSuffixByPath(
       const segments = parentSegmentsByPath.get(filePath) ?? [];
       let resolvedDepth = segments.length;
       for (let depth = 1; depth <= segments.length; depth += 1) {
-        const candidate = segments.slice(-depth).join("/");
+        const candidate = segments.slice(-depth).join('/');
         if (suffixCounts.get(candidate) === 1) {
           resolvedDepth = depth;
           break;
@@ -169,7 +169,7 @@ export function buildFileLinkParentSuffixByPath(
       }
       if (segments.length === 0) continue;
       const suffixDepth = Math.min(segments.length, Math.max(resolvedDepth, 2));
-      suffixByPath.set(filePath, segments.slice(-suffixDepth).join("/"));
+      suffixByPath.set(filePath, segments.slice(-suffixDepth).join('/'));
     }
   }
 
@@ -180,18 +180,18 @@ export function fileLinkLabel(
   file: FilePathPosition,
   parentSuffixByPath: ReadonlyMap<string, string>,
 ): string {
-  const suffix = parentSuffixByPath.get(file.path.replaceAll("\\", "/"));
+  const suffix = parentSuffixByPath.get(file.path.replaceAll('\\', '/'));
   return (
     [
       fileBasename(file.path),
       suffix,
       file.line
-        ? `L${file.line}${file.endLine ? `–${file.endLine}` : file.column ? `:C${file.column}` : ""}`
+        ? `L${file.line}${file.endLine ? `–${file.endLine}` : file.column ? `:C${file.column}` : ''}`
         : undefined,
     ]
       .filter(Boolean)
-      .join(" · ")
+      .join(' · ')
       // macOS stores many names in NFD; compose them for display only.
-      .normalize("NFC")
+      .normalize('NFC')
   );
 }

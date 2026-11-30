@@ -1,13 +1,13 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
   ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
+export const AgentSessionSource = Schema.Literals(['claudeAgent', 'codex', 'pi']);
 export type AgentSessionSource = typeof AgentSessionSource.Type;
 
 export const AgentSessionImportSource = Schema.Struct({
@@ -60,7 +60,7 @@ export const AgentSessionImportInput = Schema.Struct({
 export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
 
 export class AgentSessionImportProjectNotFoundError extends Schema.TaggedError<AgentSessionImportProjectNotFoundError>()(
-  "AgentSessionImportProjectNotFoundError",
+  'AgentSessionImportProjectNotFoundError',
   { projectId: ProjectId },
 ) {
   override get message(): string {
@@ -69,7 +69,7 @@ export class AgentSessionImportProjectNotFoundError extends Schema.TaggedError<A
 }
 
 export class AgentSessionImportProjectChangedError extends Schema.TaggedError<AgentSessionImportProjectChangedError>()(
-  "AgentSessionImportProjectChangedError",
+  'AgentSessionImportProjectChangedError',
   { projectId: ProjectId },
 ) {
   override get message(): string {
@@ -84,9 +84,9 @@ export const AgentSessionImportResult = Schema.Struct({
 export type AgentSessionImportResult = typeof AgentSessionImportResult.Type;
 
 export class AgentSessionScanError extends Schema.TaggedError<AgentSessionScanError>()(
-  "AgentSessionScanError",
+  'AgentSessionScanError',
   {
-    operation: Schema.Literals(["read-settings", "read-projects"]),
+    operation: Schema.Literals(['read-settings', 'read-projects']),
     cause: Schema.Defect(),
   },
 ) {

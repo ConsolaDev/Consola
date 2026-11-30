@@ -3,11 +3,11 @@ import type {
   ThreadLinkedPullRequest,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-} from "@consola/conversation";
-import { canonicalRepositoryPath } from "../../shared/git.ts";
-import { visibleThreadPullRequests } from "../../shared/threadPullRequests.ts";
+} from '@consola/conversation';
+import { canonicalRepositoryPath } from '../../shared/git.ts';
+import { visibleThreadPullRequests } from '../../shared/threadPullRequests.ts';
 
-import type { SourceControlDefinitionRegistry } from "./definition.ts";
+import type { SourceControlDefinitionRegistry } from './definition.ts';
 
 type ThreadPullRequestKeySource = ThreadPullRequestKey & {
   readonly authority?: string;
@@ -15,7 +15,7 @@ type ThreadPullRequestKeySource = ThreadPullRequestKey & {
 };
 
 function isOpen(link: ThreadPullRequestLink): boolean {
-  return link.snapshot === null || link.snapshot.state === "open";
+  return link.snapshot === null || link.snapshot.state === 'open';
 }
 
 function latestUpdatedAt(link: ThreadPullRequestLink): number {
@@ -25,9 +25,9 @@ function latestUpdatedAt(link: ThreadPullRequestLink): number {
 }
 
 export type ThreadCurrentPullRequest =
-  | { readonly kind: "single"; readonly link: ThreadPullRequestLink }
+  | { readonly kind: 'single'; readonly link: ThreadPullRequestLink }
   | {
-      readonly kind: "stack";
+      readonly kind: 'stack';
       readonly open: ReadonlyArray<ThreadPullRequestLink>;
       readonly top: ThreadPullRequestLink;
     };
@@ -42,20 +42,20 @@ function layersFromTop(chain: ThreadPullRequestChain): Array<ThreadPullRequestLi
 }
 
 export interface ThreadPullRequestChain {
-  readonly kind: "native" | "derived";
+  readonly kind: 'native' | 'derived';
   readonly layers: ReadonlyArray<ThreadPullRequestLink>;
   /** One per layer: 0 for the base, parent's depth + 1 above it. Siblings share a depth. */
   readonly depths: ReadonlyArray<number>;
 }
 
 export type ThreadPullRequestBadge = {
-  readonly state: "open" | "closed" | "merged" | "draft";
+  readonly state: 'open' | 'closed' | 'merged' | 'draft';
 } & (
   | {
-      readonly kind: "stack";
+      readonly kind: 'stack';
       readonly layers: number;
     }
-  | { readonly kind: "pull-request"; readonly others: number }
+  | { readonly kind: 'pull-request'; readonly others: number }
 );
 
 /**
@@ -65,7 +65,7 @@ export type ThreadPullRequestBadge = {
 export function makeThreadPullRequests(
   registry: Pick<
     SourceControlDefinitionRegistry,
-    "parseChangeRequestUrl" | "canonicalRepositoryKey" | "findByRepositoryKey"
+    'parseChangeRequestUrl' | 'canonicalRepositoryKey' | 'findByRepositoryKey'
   >,
 ) {
   const parse = (url: string) => registry.parseChangeRequestUrl(url)?.link ?? null;
@@ -81,7 +81,7 @@ export function makeThreadPullRequests(
     const canonical = registry.canonicalRepositoryKey(
       `${(authority ?? key.host).trim().toLowerCase()}/${key.repository.trim().toLowerCase()}`,
     );
-    const separator = canonical.indexOf("/");
+    const separator = canonical.indexOf('/');
     return {
       host: canonical.slice(0, separator),
       repository: canonical.slice(separator + 1),
@@ -90,7 +90,7 @@ export function makeThreadPullRequests(
   }
 
   function legacyThreadPullRequestKey(
-    linked: Pick<ThreadLinkedPullRequest, "repository" | "number" | "url">,
+    linked: Pick<ThreadLinkedPullRequest, 'repository' | 'number' | 'url'>,
     fallbackHost?: string,
   ): ThreadPullRequestKey {
     const parsed = parse(linked.url);
@@ -107,11 +107,11 @@ export function makeThreadPullRequests(
       try {
         host = new URL(linked.url).hostname;
       } catch {
-        host = "unknown";
+        host = 'unknown';
       }
     }
     return {
-      host: host.trim().toLowerCase() || "unknown",
+      host: host.trim().toLowerCase() || 'unknown',
       repository: linked.repository.trim().toLowerCase(),
       number: linked.number,
     };
@@ -148,7 +148,7 @@ export function makeThreadPullRequests(
     const visible = visibleThreadPullRequests(links);
     if (visible.length === 0) return null;
     const open = visible.filter(isOpen);
-    if (open.length === 1) return { kind: "single", link: open[0]! };
+    if (open.length === 1) return { kind: 'single', link: open[0]! };
     const chains = resolveThreadPullRequestChains(visible);
     if (open.length > 1) {
       const openChains = chains
@@ -164,10 +164,10 @@ export function makeThreadPullRequests(
               }))
               .sort((left, right) => right.newestLinkedAt - left.newestLinkedAt)
               .flatMap((chain) => chain.layers);
-      return { kind: "stack", open: ordered, top: ordered[0]! };
+      return { kind: 'stack', open: ordered, top: ordered[0]! };
     }
     if (chains.length === 1) {
-      return { kind: "single", link: layersFromTop(chains[0]!)[0]! };
+      return { kind: 'single', link: layersFromTop(chains[0]!)[0]! };
     }
     let latest = visible[0]!;
     let latestTimestamp = latestUpdatedAt(latest);
@@ -179,7 +179,7 @@ export function makeThreadPullRequests(
         latestTimestamp = timestamp;
       }
     }
-    return { kind: "single", link: latest };
+    return { kind: 'single', link: latest };
   }
 
   function resolveThreadCurrentPullRequestLink(
@@ -187,7 +187,7 @@ export function makeThreadPullRequests(
   ): ThreadPullRequestLink | null {
     const current = resolveThreadCurrentPullRequest(links);
     if (current === null) return null;
-    return current.kind === "single" ? current.link : current.top;
+    return current.kind === 'single' ? current.link : current.top;
   }
 
   function resolveThreadPullRequestChains(
@@ -230,7 +230,7 @@ export function makeThreadPullRequests(
           (order.get(left.number) ?? layers.length) - (order.get(right.number) ?? layers.length),
       );
       for (const member of members) placed.add(threadPullRequestKeyOf(member));
-      chains.push({ kind: "native", layers: members, depths: members.map((_, index) => index) });
+      chains.push({ kind: 'native', layers: members, depths: members.map((_, index) => index) });
     }
 
     const remaining = visible.filter((link) => !placed.has(threadPullRequestKeyOf(link)));
@@ -277,11 +277,11 @@ export function makeThreadPullRequests(
           pending.push({ link: below[index]!, depth: next.depth + 1 });
         }
       }
-      if (layers.length > 0) chains.push({ kind: "derived", layers, depths });
+      if (layers.length > 0) chains.push({ kind: 'derived', layers, depths });
     }
     for (const link of remaining) {
       if (!placed.has(threadPullRequestKeyOf(link))) {
-        chains.push({ kind: "derived", layers: [link], depths: [0] });
+        chains.push({ kind: 'derived', layers: [link], depths: [0] });
       }
     }
     return chains;
@@ -292,19 +292,19 @@ export function makeThreadPullRequests(
   ): ThreadPullRequestBadge | null {
     const visible = visibleThreadPullRequests(pullRequests ?? []);
     if (visible.length === 0) return null;
-    const states = visible.map((link) => link.snapshot?.state ?? "open");
-    const state = visible.every((link) => link.snapshot?.state === "open" && link.snapshot.isDraft)
-      ? "draft"
-      : states.includes("open")
-        ? "open"
-        : states.every((entry) => entry === "merged")
-          ? "merged"
-          : "closed";
+    const states = visible.map((link) => link.snapshot?.state ?? 'open');
+    const state = visible.every((link) => link.snapshot?.state === 'open' && link.snapshot.isDraft)
+      ? 'draft'
+      : states.includes('open')
+        ? 'open'
+        : states.every((entry) => entry === 'merged')
+          ? 'merged'
+          : 'closed';
     const chains = resolveThreadPullRequestChains(visible);
     if (visible.length > 1 && chains.length === 1) {
-      return { kind: "stack", layers: visible.length, state };
+      return { kind: 'stack', layers: visible.length, state };
     }
-    return { kind: "pull-request", others: visible.length - 1, state };
+    return { kind: 'pull-request', others: visible.length - 1, state };
   }
 
   /** Older V2 event payloads stored one link; an explicit empty array means it was unlinked. */
@@ -320,8 +320,8 @@ export function makeThreadPullRequests(
           {
             ...legacyThreadPullRequestKey(linked),
             url: linked.url,
-            source: "manual",
-            linkedAt: "1970-01-01T00:00:00.000Z",
+            source: 'manual',
+            linkedAt: '1970-01-01T00:00:00.000Z',
             snapshot: null,
             stack: null,
           },
@@ -358,7 +358,7 @@ export interface PullRequestListLine {
   readonly link: ThreadPullRequestLink;
   readonly depth: number;
   readonly chainKey: string;
-  readonly stack: { readonly kind: ThreadPullRequestChain["kind"]; readonly size: number } | null;
+  readonly stack: { readonly kind: ThreadPullRequestChain['kind']; readonly size: number } | null;
 }
 
 function chainKeyOf(chain: ThreadPullRequestChain): string {

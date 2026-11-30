@@ -1,29 +1,29 @@
-import * as Schema from "effect/Schema";
-import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from '@consola/conversation';
 
 export const DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION = 1 as const;
 
-export const DesktopAppActivationPlatform = Schema.Literals(["darwin", "linux", "win32"]);
+export const DesktopAppActivationPlatform = Schema.Literals(['darwin', 'linux', 'win32']);
 export type DesktopAppActivationPlatform = typeof DesktopAppActivationPlatform.Type;
 
 export const DesktopAppActivationRequest = Schema.Struct({
   version: Schema.Literal(DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION),
   requestId: TrimmedNonEmptyString,
-  type: Schema.Literal("open-workspace"),
+  type: Schema.Literal('open-workspace'),
   workspaceRoot: TrimmedNonEmptyString,
   platform: DesktopAppActivationPlatform,
 });
 export type DesktopAppActivationRequest = typeof DesktopAppActivationRequest.Type;
 
 export const DesktopAppActivationErrorCode = Schema.Literals([
-  "invalid-request",
-  "renderer-unavailable",
-  "environment-unavailable",
-  "platform-mismatch",
-  "project-create-failed",
-  "thread-open-failed",
-  "request-timeout",
-  "internal-error",
+  'invalid-request',
+  'renderer-unavailable',
+  'environment-unavailable',
+  'platform-mismatch',
+  'project-create-failed',
+  'thread-open-failed',
+  'request-timeout',
+  'internal-error',
 ]);
 export type DesktopAppActivationErrorCode = typeof DesktopAppActivationErrorCode.Type;
 

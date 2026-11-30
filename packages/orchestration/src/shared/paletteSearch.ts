@@ -1,8 +1,8 @@
 /** Shared ranking keeps command palettes and MCP thread search consistent across surfaces. */
 
-import type { OrchestrationV2ThreadOpens } from "@consola/conversation";
+import type { OrchestrationV2ThreadOpens } from '@consola/conversation';
 
-import { WORKTREE_BRANCH_PREFIX } from "./git.ts";
+import { WORKTREE_BRANCH_PREFIX } from './git.ts';
 
 const ALPHANUMERIC = /[\p{L}\p{N}]/u;
 const LOWERCASE = /\p{Ll}/u;
@@ -38,10 +38,10 @@ const FIELD_CACHE_LIMIT = 100_000;
 function foldCharacter(character: string): string {
   // A typed straight apostrophe finds a curly one: iOS keyboards type "’".
   return character
-    .normalize("NFKD")
-    .replace(COMBINING_MARKS, "")
+    .normalize('NFKD')
+    .replace(COMBINING_MARKS, '')
     .toLowerCase()
-    .replace("ς", "σ")
+    .replace('ς', 'σ')
     .replace(/[‘’]/, "'");
 }
 
@@ -94,7 +94,7 @@ function isWordStart(
   return (
     (ALPHANUMERIC.test(character) || SYMBOL.test(character)) &&
     !afterApostrophe &&
-    (previous === "" ||
+    (previous === '' ||
       !ALPHANUMERIC.test(previous) ||
       (LOWERCASE.test(previous) && UPPERCASE.test(character)) ||
       // The last capital of an acronym starts the next word: "JSONSchema".
@@ -109,9 +109,9 @@ function foldSearchField(source: string): SearchField {
   const characters = Array.from(source);
   let index = 0;
   for (const [position, character] of characters.entries()) {
-    const previous = characters[position - 1] ?? "";
-    const next = characters[position + 1] ?? "";
-    if (isWordStart(characters[position - 2] ?? "", previous, character, next)) {
+    const previous = characters[position - 1] ?? '';
+    const next = characters[position + 1] ?? '';
+    if (isWordStart(characters[position - 2] ?? '', previous, character, next)) {
       wordStarts[index] = 1;
     }
     index += character.length;
@@ -153,10 +153,10 @@ function isExactQuery(query: string): boolean {
 }
 
 function foldQueryWords(query: string): string {
-  return foldInPlace(unwrapQuery(query).normalize("NFC"))
+  return foldInPlace(unwrapQuery(query).normalize('NFC'))
     .split(/\s+/)
     .filter((token) => token.length > 0)
-    .join(" ");
+    .join(' ');
 }
 
 /**
@@ -324,7 +324,7 @@ function matchJoinedWords(field: SearchField, token: string): TokenMatch | null 
       const end = wordEnd(field, at);
       if (rest.length <= end - at && field.text.startsWith(rest, at)) {
         runs.push({ start: at, end: at + rest.length });
-        rest = "";
+        rest = '';
       } else if (rest.startsWith(field.text.slice(at, end))) {
         runs.push({ start: at, end });
         rest = rest.slice(end - at);
@@ -392,7 +392,7 @@ function preparedField(weighted: WeightedSearchField): SearchField {
   return (weighted.prepared ??= prepareSearchField(weighted.value));
 }
 
-const FILLER_WORDS = new Set(["a", "an", "and", "for", "in", "of", "on", "the", "to", "with"]);
+const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with']);
 
 // Sorted, with overlapping ranges joined.
 function mergeRanges(ranges: ReadonlyArray<SearchRange>): SearchRange[] {
@@ -415,7 +415,7 @@ let lastQuery:
 
 function queryTokens(normalizedQuery: string) {
   if (lastQuery?.query !== normalizedQuery) {
-    const tokens = normalizedQuery.split(" ").filter((token) => token.length > 0);
+    const tokens = normalizedQuery.split(' ').filter((token) => token.length > 0);
     // A phrase-style query ("fix the sidebar") carries filler words a name may
     // leave out; they count where they match but are not required.
     lastQuery = {
@@ -458,7 +458,7 @@ function matchExactPhrase(
   fields: ReadonlyArray<WeightedSearchField>,
 ): SearchFieldsMatch | null {
   // An empty word would match everywhere, and loop forever in `findWholePhrase`.
-  const words = phrase.split(" ").filter((word) => word.length > 0);
+  const words = phrase.split(' ').filter((word) => word.length > 0);
   if (words.length === 0) return null;
   let best = 0;
   let primaryRange: SearchRange | undefined;
@@ -568,7 +568,7 @@ export function messageSearchTokens(query: string): {
   const tokens = unwrapQuery(query)
     // The index stores apostrophes straight, as `indexedMessageText` writes them.
     .replace(CURLY_APOSTROPHES, "'")
-    .normalize("NFC")
+    .normalize('NFC')
     .toLowerCase()
     .split(/\s+/)
     .filter((token) => token.length > 0);
@@ -594,10 +594,10 @@ export const EXACT_PHRASE_GAP = 16;
 // An exact pattern is global and leaves word boundaries to `findExactPhrase`.
 function wordsTogether(words: ReadonlyArray<string>, exact: boolean): RegExp | null {
   if (words.length < 2) return null;
-  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   return exact
-    ? new RegExp(escaped.join(`\\s{1,${EXACT_PHRASE_GAP}}`), "giu")
-    : new RegExp(`(?<![\\p{L}\\p{N}])${escaped.join("\\s+")}(?![\\p{L}\\p{N}])`, "iu");
+    ? new RegExp(escaped.join(`\\s{1,${EXACT_PHRASE_GAP}}`), 'giu')
+    : new RegExp(`(?<![\\p{L}\\p{N}])${escaped.join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
 }
 
 /**
@@ -628,10 +628,10 @@ function startsWordAt(text: string, index: number): boolean {
   // A token that opens with punctuation (such as ".ts") brings its own boundary.
   if (!ALPHANUMERIC.test(character) && !SYMBOL.test(character)) return true;
   return isWordStart(
-    text[index - 2] ?? "",
-    text[index - 1] ?? "",
+    text[index - 2] ?? '',
+    text[index - 1] ?? '',
     character,
-    text[index + 1] ?? "",
+    text[index + 1] ?? '',
   );
 }
 
@@ -727,7 +727,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
   const tokens = [...long, ...short].map((token) => ({
     token,
     // Marks go from the folded token: lowercasing "İ" adds one.
-    folded: foldInPlace(token).replace(COMBINING_MARKS, ""),
+    folded: foldInPlace(token).replace(COMBINING_MARKS, ''),
     nonAscii: NON_ASCII.test(token),
     mustStartWord: Array.from(token).length < MESSAGE_WORD_START_LENGTH,
     // Too short to search, so it only narrows: grading by it would reorder
@@ -738,7 +738,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
   // Accents typed or left out still read as written together: "cafe open"
   // in "Café open".
   const foldedPhrase = wordsTogether(
-    words.map((word) => foldInPlace(word).replace(COMBINING_MARKS, "")),
+    words.map((word) => foldInPlace(word).replace(COMBINING_MARKS, '')),
     exact,
   );
   const queryNonAscii = NON_ASCII.test(query);
@@ -836,14 +836,14 @@ export function findSearchTokenRanges(text: string, query: string): SearchRange[
   // Each word also without the dot lowercasing "İ" adds, which the text,
   // folded in place, does not have. Other marks stay: dropping a Hindi vowel
   // sign would leave a lone consonant lighting up word starts.
-  const undotted = (word: string) => word.replace(DOT_FROM_LOWERCASED_I, "");
+  const undotted = (word: string) => word.replace(DOT_FROM_LOWERCASED_I, '');
   // An exact query lights up only where its words are written together.
   if (exact && words.length > 1) {
     const folded = words.map((word) => foldInPlace(word));
     const bare = folded.map(undotted);
     const searched = foldInPlace(text);
     const ranges: SearchRange[] = [];
-    for (const phraseWords of bare.join(" ") === folded.join(" ") ? [folded] : [folded, bare]) {
+    for (const phraseWords of bare.join(' ') === folded.join(' ') ? [folded] : [folded, bare]) {
       const phrase = wordsTogether(phraseWords, true)!;
       for (
         let found = findExactPhrase(text, searched, phrase);
@@ -872,7 +872,7 @@ export function findSearchTokenRanges(text: string, query: string): SearchRange[
   for (const [token, needsWordStart] of tokens) {
     // A token that opens with punctuation brings its own boundary, as in scoring.
     const ownBoundary = !ALPHANUMERIC.test(token[0]!) && !SYMBOL.test(token[0]!);
-    for (let index = field.text.indexOf(token); index !== -1;) {
+    for (let index = field.text.indexOf(token); index !== -1; ) {
       // An exact single word lights up only as a whole word, as it matches.
       const skipped = exact
         ? !startsWordAt(text, index) || !endsWordAt(text, index + token.length)
@@ -965,7 +965,7 @@ export function recordThreadOpen(
   at: number,
   query: string | undefined,
 ): ThreadOpenStats {
-  const pick = pickedQuery(query ?? "");
+  const pick = pickedQuery(query ?? '');
   // Picks that no longer count are not kept or synced.
   const earlier = (previous?.picks ?? []).filter((entry) => at - entry.at <= PICK_WINDOW_MS);
   const picks = pick
@@ -1017,7 +1017,7 @@ function threadUsageBoost(thread: ThreadSearchSubject, now: number): number {
 const REFERENCE_PREFIX_MIN = 8;
 
 // A number is never cut short: ".../pull/2288" is not pull request 22889.
-const notCut = (text: string, end: number) => !DIGIT.test(text[end] ?? "");
+const notCut = (text: string, end: number) => !DIGIT.test(text[end] ?? '');
 
 // IDs and URLs have many word starts, so field matching would let short queries hit every thread.
 // Require a long prefix, or any long part containing a digit. Both are ASCII; lowercasing suffices.
@@ -1054,13 +1054,13 @@ function activePick(
   thread: ThreadSearchSubject,
   normalizedQuery: string,
   now: number,
-): ThreadOpenStats["picks"][number] | undefined {
+): ThreadOpenStats['picks'][number] | undefined {
   // Stored picks are cut to a length, so compare the query cut the same way.
   const query = pickedQuery(normalizedQuery);
   const prefix = query.length >= PICK_PREFIX_MIN_LENGTH;
   // The latest exact pick, else the latest pick the query starts.
-  let exact: ThreadOpenStats["picks"][number] | undefined;
-  let latest: ThreadOpenStats["picks"][number] | undefined;
+  let exact: ThreadOpenStats['picks'][number] | undefined;
+  let latest: ThreadOpenStats['picks'][number] | undefined;
   for (const pick of thread.opens?.picks ?? []) {
     if (now - pick.at > PICK_WINDOW_MS) continue;
     if (pick.query === query && (exact === undefined || pick.at > exact.at)) exact = pick;
@@ -1094,11 +1094,11 @@ export interface ThreadSearchMatch {
 }
 
 export type SearchMatchHintField =
-  | "pull-request"
-  | "branch"
-  | "project"
-  | "environment"
-  | "reference";
+  | 'pull-request'
+  | 'branch'
+  | 'project'
+  | 'environment'
+  | 'reference';
 
 export interface SearchMatchHint {
   readonly field: SearchMatchHintField;
@@ -1119,11 +1119,11 @@ const WORKTREE_BRANCH_PREFIX_PATTERN = new RegExp(
 // "t3-abcd" and "connect t3-abcd1234" still reach the stripped branch field.
 const FLAT_BRANCH_QUERY_PREFIX_PATTERN = new RegExp(
   `(^| )${WORKTREE_BRANCH_PREFIX}-(?=[0-9a-f]{1,8}(?: |$))`,
-  "g",
+  'g',
 );
 
 function searchableBranch(branch: string | null | undefined): string | null {
-  return branch ? branch.replace(WORKTREE_BRANCH_PREFIX_PATTERN, "") : null;
+  return branch ? branch.replace(WORKTREE_BRANCH_PREFIX_PATTERN, '') : null;
 }
 
 /**
@@ -1143,13 +1143,13 @@ function matchHint(
     readonly text: string | null | undefined;
   }> = [
     ...(thread.pullRequests ?? []).map((pullRequest) => ({
-      field: "pull-request" as const,
-      label: "PR",
-      text: `#${pullRequest.number}${pullRequest.title ? ` ${pullRequest.title}` : ""}`,
+      field: 'pull-request' as const,
+      label: 'PR',
+      text: `#${pullRequest.number}${pullRequest.title ? ` ${pullRequest.title}` : ''}`,
     })),
-    { field: "branch", label: "Branch", text: searchableBranch(thread.branch) },
-    { field: "project", label: "Project", text: thread.projectTitle },
-    { field: "environment", label: "Environment", text: thread.environmentLabel },
+    { field: 'branch', label: 'Branch', text: searchableBranch(thread.branch) },
+    { field: 'project', label: 'Project', text: thread.projectTitle },
+    { field: 'environment', label: 'Environment', text: thread.environmentLabel },
   ];
   const holds = (text: string, query: string) =>
     matchSearchFields(query, [{ value: text, weight: 1 }], { typos })?.primaryRanges;
@@ -1166,9 +1166,9 @@ function matchHint(
     (text): text is string => !!text,
   );
   const rest = normalizedQuery
-    .split(" ")
+    .split(' ')
     .filter((token) => !contexts.some((text) => holds(text, token)))
-    .join(" ");
+    .join(' ');
   return rest && rest !== normalizedQuery ? hintFor(rest) : undefined;
 }
 
@@ -1202,10 +1202,10 @@ function threadFieldQuery(normalizedQuery: string): string {
   if (lastFieldQuery?.query !== normalizedQuery) {
     const phrase = exactPhrase(normalizedQuery);
     const stripped = (phrase ?? normalizedQuery)
-      .replace(/^(?:pr|pull request|pull)\s*(?=#?\d)/, "")
-      .replace(/^#\s*/, "")
-      .replace(WORKTREE_BRANCH_PREFIX_PATTERN, "")
-      .replace(FLAT_BRANCH_QUERY_PREFIX_PATTERN, "$1");
+      .replace(/^(?:pr|pull request|pull)\s*(?=#?\d)/, '')
+      .replace(/^#\s*/, '')
+      .replace(WORKTREE_BRANCH_PREFIX_PATTERN, '')
+      .replace(FLAT_BRANCH_QUERY_PREFIX_PATTERN, '$1');
     lastFieldQuery = {
       query: normalizedQuery,
       fieldQuery: phrase === null || stripped.length === 0 ? stripped : `"${stripped}"`,
@@ -1246,14 +1246,14 @@ export function scoreThreadSearch(
   // its hint waits until the row is shown.
   const typos = options?.typos ?? false;
   const titleShowsMatch = match.primaryRanges.length > 0;
-  const checkHint = !titleShowsMatch && referenceMatch === null && fieldQuery.includes(" ");
+  const checkHint = !titleShowsMatch && referenceMatch === null && fieldQuery.includes(' ');
   const checkedHint = checkHint ? matchHint(fieldQuery, thread, typos) : undefined;
   if (checkHint && checkedHint === undefined) return null;
   const explain = titleShowsMatch
     ? undefined
     : (): SearchMatchHint | undefined =>
         referenceMatch
-          ? { field: "reference", label: "ID or link", text: normalizedQuery, ranges: [] }
+          ? { field: 'reference', label: 'ID or link', text: normalizedQuery, ranges: [] }
           : (checkedHint ?? matchHint(fieldQuery, thread, typos));
   const pick = options?.picks === false ? undefined : activePick(thread, normalizedQuery, now);
   return {
@@ -1328,7 +1328,7 @@ export function rankMessageMatches<
         right.pickedAt - left.pickedAt ||
         right.quality - left.quality ||
         right.score - left.score ||
-        (right.match.messageCreatedAt ?? "").localeCompare(left.match.messageCreatedAt ?? ""),
+        (right.match.messageCreatedAt ?? '').localeCompare(left.match.messageCreatedAt ?? ''),
     )
     .map(({ match }) => match);
 }
@@ -1448,9 +1448,9 @@ export function scoreSearchTerms(
   const words = exactPhrase(normalizedQuery) ?? normalizedQuery;
   // Filler words ("the ci") do not make a short query long.
   const meaningful = words
-    .split(" ")
+    .split(' ')
     .filter((token) => !FILLER_WORDS.has(token))
-    .join(" ");
+    .join(' ');
   const short = (meaningful || words).length < KEYWORD_QUERY_MIN_LENGTH;
   const match = matchSearchFields(
     normalizedQuery,

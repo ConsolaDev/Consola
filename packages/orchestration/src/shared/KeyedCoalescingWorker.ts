@@ -1,7 +1,7 @@
-import * as Scope from "effect/Scope";
-import * as Effect from "effect/Effect";
-import * as TxQueue from "effect/TxQueue";
-import * as TxRef from "effect/TxRef";
+import * as Scope from 'effect/Scope';
+import * as Effect from 'effect/Effect';
+import * as TxQueue from 'effect/TxQueue';
+import * as TxRef from 'effect/TxRef';
 
 export interface KeyedCoalescingWorker<K, V> {
   readonly enqueue: (key: K, value: V) => Effect.Effect<void>;
@@ -15,7 +15,7 @@ interface KeyedCoalescingWorkerState<K, V> {
 }
 
 export const makeKeyedCoalescingWorker = Effect.fn(
-  "KeyedCoalescingWorker.makeKeyedCoalescingWorker",
+  'KeyedCoalescingWorker.makeKeyedCoalescingWorker',
 )(function* <K, V, E, R>(options: {
   readonly merge: (current: V, next: V) => V;
   readonly process: (key: K, value: V) => Effect.Effect<void, E, R>;
@@ -79,7 +79,7 @@ export const makeKeyedCoalescingWorker = Effect.fn(
     Effect.forkScoped,
   );
 
-  const enqueue: KeyedCoalescingWorker<K, V>["enqueue"] = (key, value) =>
+  const enqueue: KeyedCoalescingWorker<K, V>['enqueue'] = (key, value) =>
     TxRef.modify(stateRef, (state) => {
       const latestByKey = new Map(state.latestByKey);
       const existing = latestByKey.get(key);
@@ -98,7 +98,7 @@ export const makeKeyedCoalescingWorker = Effect.fn(
       Effect.asVoid,
     );
 
-  const drainKey: KeyedCoalescingWorker<K, V>["drainKey"] = (key) =>
+  const drainKey: KeyedCoalescingWorker<K, V>['drainKey'] = (key) =>
     TxRef.get(stateRef).pipe(
       Effect.tap((state) =>
         state.latestByKey.has(key) || state.queuedKeys.has(key) || state.activeKeys.has(key)

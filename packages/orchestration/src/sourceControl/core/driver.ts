@@ -3,23 +3,23 @@ import type {
   SourceControlSignInError,
   SourceControlSignInPrompt,
   SourceControlSignInResult,
-} from "../../contracts/index.ts";
-import type { SourceControlProviderKind } from "@consola/conversation";
-import type * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import type { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-import * as Layer from "effect/Layer";
-import type * as Scope from "effect/Scope";
+} from '../../contracts/index.ts';
+import type { SourceControlProviderKind } from '@consola/conversation';
+import type * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import type { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
+import * as Layer from 'effect/Layer';
+import type * as Scope from 'effect/Scope';
 
-import type { SourceControlDefinition } from "./definition.ts";
+import type { SourceControlDefinition } from './definition.ts';
 
-import type { SourceControlProviderDiscoverySpec } from "./discovery.ts";
-import type { IssueTrackerApi } from "./IssueTracker.ts";
-import type { PullRequestProviderApi } from "./PullRequestProvider.ts";
-import type * as SourceControlHost from "./SourceControlHost.ts";
-import type * as SourceControlProvider from "./SourceControlProvider.ts";
-import type * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
+import type { SourceControlProviderDiscoverySpec } from './discovery.ts';
+import type { IssueTrackerApi } from './IssueTracker.ts';
+import type { PullRequestProviderApi } from './PullRequestProvider.ts';
+import type * as SourceControlHost from './SourceControlHost.ts';
+import type * as SourceControlProvider from './SourceControlProvider.ts';
+import type * as SourceControlRateLimit from './SourceControlRateLimit.ts';
 
 export interface SourceControlMediaRequest {
   /** A `fetchUrl` this host's definition returned from `mediaUrl`. */
@@ -46,11 +46,11 @@ export interface SourceControlSignIn {
   readonly access: (
     host: string,
     repository: string,
-  ) => Effect.Effect<SourceControlAppAccess["status"]>;
+  ) => Effect.Effect<SourceControlAppAccess['status']>;
 }
 
 export interface SourceControlDriverInstance {
-  readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
+  readonly sourceControl: SourceControlProvider.SourceControlProvider['Service'];
   readonly discovery: SourceControlProviderDiscoverySpec;
   /** Null for a host whose pull requests this build cannot read. */
   readonly pullRequests: PullRequestProviderApi | null;

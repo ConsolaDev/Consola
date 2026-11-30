@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-import * as Schema from "effect/Schema";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Semaphore from "effect/Semaphore";
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
+import * as Schema from 'effect/Schema';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Semaphore from 'effect/Semaphore';
 
 export interface RotatingFileSinkOptions {
   readonly filePath: string;
@@ -15,9 +15,9 @@ export interface RotatingFileSinkOptions {
 }
 
 export class RotatingFileSinkConfigurationError extends Schema.TaggedError<RotatingFileSinkConfigurationError>()(
-  "RotatingFileSinkConfigurationError",
+  'RotatingFileSinkConfigurationError',
   {
-    option: Schema.Literals(["maxBytes", "maxFiles"]),
+    option: Schema.Literals(['maxBytes', 'maxFiles']),
     received: Schema.Number,
     minimum: Schema.Number,
   },
@@ -28,9 +28,9 @@ export class RotatingFileSinkConfigurationError extends Schema.TaggedError<Rotat
 }
 
 export class RotatingFileSinkError extends Schema.TaggedError<RotatingFileSinkError>()(
-  "RotatingFileSinkError",
+  'RotatingFileSinkError',
   {
-    operation: Schema.Literals(["initialize", "read", "write", "rotate", "prune"]),
+    operation: Schema.Literals(['initialize', 'read', 'write', 'rotate', 'prune']),
     filePath: Schema.String,
     cause: Schema.Defect(),
   },
@@ -43,7 +43,7 @@ export class RotatingFileSinkError extends Schema.TaggedError<RotatingFileSinkEr
 const isRotatingFileSinkError = Schema.is(RotatingFileSinkError);
 
 const isFileNotFoundError = (cause: unknown): cause is NodeJS.ErrnoException =>
-  cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+  cause instanceof Error && 'code' in cause && cause.code === 'ENOENT';
 
 interface RotationFileSystem<E> {
   exists(path: string): Effect.Effect<boolean, E>;
@@ -60,13 +60,13 @@ const RotationPlan = Schema.fromJsonString(
 const decodeRotationPlan = Schema.decodeUnknownEffect(RotationPlan);
 const encodeRotationPlan = Schema.encodeEffect(RotationPlan);
 
-const ROTATION_SUFFIX = ".rotating";
+const ROTATION_SUFFIX = '.rotating';
 
 export function rotationSidecarBase(fileName: string): string | undefined {
   const index = fileName.lastIndexOf(ROTATION_SUFFIX);
   if (index < 0) return undefined;
   const suffix = fileName.slice(index + ROTATION_SUFFIX.length);
-  if (suffix === "" || suffix === ".oldest" || suffix === ".json" || suffix === ".json.tmp") {
+  if (suffix === '' || suffix === '.oldest' || suffix === '.json' || suffix === '.json.tmp') {
     return fileName.slice(0, index);
   }
 }
@@ -153,14 +153,14 @@ export class RotatingFileSink {
   constructor(options: RotatingFileSinkOptions) {
     if (options.maxBytes < 1) {
       throw new RotatingFileSinkConfigurationError({
-        option: "maxBytes",
+        option: 'maxBytes',
         received: options.maxBytes,
         minimum: 1,
       });
     }
     if (options.maxFiles < 1) {
       throw new RotatingFileSinkConfigurationError({
-        option: "maxFiles",
+        option: 'maxFiles',
         received: options.maxFiles,
         minimum: 1,
       });
@@ -175,7 +175,7 @@ export class RotatingFileSink {
       NodeFS.mkdirSync(NodePath.dirname(this.filePath), { recursive: true });
     } catch (cause) {
       throw new RotatingFileSinkError({
-        operation: "initialize",
+        operation: 'initialize',
         filePath: this.filePath,
         cause,
       });
@@ -184,7 +184,7 @@ export class RotatingFileSink {
       Effect.try({
         try: operation,
         catch: (cause) =>
-          new RotatingFileSinkError({ operation: "rotate", filePath: this.filePath, cause }),
+          new RotatingFileSinkError({ operation: 'rotate', filePath: this.filePath, cause }),
       });
     this.rotation = makeRotation(
       {
@@ -192,7 +192,7 @@ export class RotatingFileSink {
         isDirectory: (path) => run(() => NodeFS.lstatSync(path).isDirectory()),
         rename: (source, target) => run(() => NodeFS.renameSync(source, target)),
         remove: (path) => run(() => NodeFS.rmSync(path, { force: true })),
-        read: (path) => run(() => NodeFS.readFileSync(path, "utf8")),
+        read: (path) => run(() => NodeFS.readFileSync(path, 'utf8')),
         write: (path, content) => run(() => NodeFS.writeFileSync(path, content)),
       },
       this.filePath,
@@ -209,7 +209,7 @@ export class RotatingFileSink {
   }
 
   write(chunk: string | Buffer): void {
-    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
     if (buffer.length === 0) return;
 
     try {
@@ -234,7 +234,7 @@ export class RotatingFileSink {
       }
       if (this.throwOnError) {
         throw new RotatingFileSinkError({
-          operation: "write",
+          operation: 'write',
           filePath: this.filePath,
           cause,
         });
@@ -253,7 +253,7 @@ export class RotatingFileSink {
       if (this.throwOnError) {
         if (isRotatingFileSinkError(cause)) throw cause;
         throw new RotatingFileSinkError({
-          operation: "rotate",
+          operation: 'rotate',
           filePath: this.filePath,
           cause,
         });
@@ -277,7 +277,7 @@ export class RotatingFileSink {
     } catch (cause) {
       if (this.throwOnError) {
         throw new RotatingFileSinkError({
-          operation: "prune",
+          operation: 'prune',
           filePath: this.filePath,
           cause,
         });
@@ -293,7 +293,7 @@ export class RotatingFileSink {
         return 0;
       }
       throw new RotatingFileSinkError({
-        operation: "read",
+        operation: 'read',
         filePath: this.filePath,
         cause,
       });
@@ -302,33 +302,33 @@ export class RotatingFileSink {
 }
 
 export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
-  options: Omit<RotatingFileSinkOptions, "throwOnError">,
+  options: Omit<RotatingFileSinkOptions, 'throwOnError'>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (options.maxBytes < 1)
     return yield* new RotatingFileSinkConfigurationError({
-      option: "maxBytes",
+      option: 'maxBytes',
       received: options.maxBytes,
       minimum: 1,
     });
   if (options.maxFiles < 1)
     return yield* new RotatingFileSinkConfigurationError({
-      option: "maxFiles",
+      option: 'maxFiles',
       received: options.maxFiles,
       minimum: 1,
     });
-  const failure = (operation: RotatingFileSinkError["operation"]) => (cause: unknown) =>
+  const failure = (operation: RotatingFileSinkError['operation']) => (cause: unknown) =>
     new RotatingFileSinkError({ operation, filePath: options.filePath, cause });
   const directory = path.dirname(options.filePath);
   const basename = path.basename(options.filePath);
   yield* fs
     .makeDirectory(directory, { recursive: true })
-    .pipe(Effect.mapError(failure("initialize")));
+    .pipe(Effect.mapError(failure('initialize')));
   const rotation = makeRotation(
     {
       exists: fs.exists,
-      isDirectory: (path) => fs.lstat(path).pipe(Effect.map((stat) => stat.type === "Directory")),
+      isDirectory: (path) => fs.lstat(path).pipe(Effect.map((stat) => stat.type === 'Directory')),
       rename: fs.rename,
       remove: (path) => fs.remove(path, { force: true }),
       read: fs.readFileString,
@@ -350,19 +350,19 @@ export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
         continue;
       yield* fs.remove(path.join(directory, entry), { force: true });
     }
-  }).pipe(Effect.mapError(failure("prune")));
+  }).pipe(Effect.mapError(failure('prune')));
   if (!needsRecovery) yield* pruneOverflowBackups;
   const readSize = fs.stat(options.filePath).pipe(
     Effect.map((stat) => Number(stat.size)),
     Effect.catch((cause) =>
-      cause.reason._tag === "NotFound" ? Effect.succeed(0) : Effect.fail(failure("read")(cause)),
+      cause.reason._tag === 'NotFound' ? Effect.succeed(0) : Effect.fail(failure('read')(cause)),
     ),
   );
   let currentSize = yield* readSize;
   const semaphore = yield* Semaphore.make(1);
   const runRotation = (operation: typeof rotation.rotate) =>
     operation.pipe(
-      Effect.mapError(failure("rotate")),
+      Effect.mapError(failure('rotate')),
       Effect.tapError(() =>
         Effect.sync(() => {
           needsRecovery = true;
@@ -373,7 +373,7 @@ export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
     semaphore
       .withPermits(1)(
         Effect.gen(function* () {
-          const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+          const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
           if (buffer.length === 0) return;
           if (needsRecovery) {
             const recovered = yield* runRotation(rotation.recover);
@@ -386,8 +386,8 @@ export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
             currentSize = 0;
           }
           yield* fs
-            .writeFile(options.filePath, buffer, { flag: "a" })
-            .pipe(Effect.mapError(failure("write")));
+            .writeFile(options.filePath, buffer, { flag: 'a' })
+            .pipe(Effect.mapError(failure('write')));
           currentSize += buffer.length;
         }).pipe(
           Effect.tapError(() =>

@@ -1,14 +1,14 @@
 // A typed straight apostrophe finds a curly one: iOS keyboards type "’".
-const foldCharacters = (text: string) => text.replace(/ς/g, "σ").replace(/[‘’]/g, "'");
+const foldCharacters = (text: string) => text.replace(/ς/g, 'σ').replace(/[‘’]/g, "'");
 
 function foldThreadSearchCase(text: string): string {
   const lowered = foldCharacters(text.toLowerCase());
   if (lowered.length === text.length) return lowered;
 
-  let folded = "";
+  let folded = '';
   for (const character of text) {
     // Lowercasing İ adds a combining dot. Drop that expansion to preserve source offsets.
-    const loweredCharacter = foldCharacters(character.toLowerCase()).replace("i\u0307", "i");
+    const loweredCharacter = foldCharacters(character.toLowerCase()).replace('i\u0307', 'i');
     folded += loweredCharacter.length === character.length ? loweredCharacter : character;
   }
   return folded;

@@ -1,5 +1,5 @@
-import { keepLeadingWhitespace, keepsLeadingWhitespace } from "./markdownLeadingWhitespace.ts";
-import { keepOrderedListNumbers, keepsOrderedListNumbers } from "./markdownOrderedListNumbers.ts";
+import { keepLeadingWhitespace, keepsLeadingWhitespace } from './markdownLeadingWhitespace.ts';
+import { keepOrderedListNumbers, keepsOrderedListNumbers } from './markdownOrderedListNumbers.ts';
 
 interface MarkdownPosition {
   readonly start?: {
@@ -29,7 +29,7 @@ interface RecoveredMarkdown {
   readonly source: string;
 }
 
-const INLINE_PARSE_PREFIX = "t3-markdown-inline-prefix ";
+const INLINE_PARSE_PREFIX = 't3-markdown-inline-prefix ';
 
 function isSameLineOverIndentedCode(
   node: MarkdownAstNode,
@@ -37,9 +37,9 @@ function isSameLineOverIndentedCode(
   markdown: string,
 ): boolean {
   if (
-    node.type !== "code" ||
-    parent?.type !== "listItem" ||
-    typeof node.value !== "string" ||
+    node.type !== 'code' ||
+    parent?.type !== 'listItem' ||
+    typeof node.value !== 'string' ||
     !/^[\t ]/.test(node.value)
   ) {
     return false;
@@ -58,7 +58,7 @@ function isSameLineOverIndentedCode(
   }
 
   const sourceCharacter = markdown[nodeStart.offset];
-  return sourceCharacter !== "`" && sourceCharacter !== "~";
+  return sourceCharacter !== '`' && sourceCharacter !== '~';
 }
 
 function parseRecoveredMarkdown(value: string, parser: MarkdownParser, refs: string) {
@@ -67,16 +67,16 @@ function parseRecoveredMarkdown(value: string, parser: MarkdownParser, refs: str
   const document = parser.parse(source) as MarkdownAstNode;
   const blocks = document.children?.filter((n) => (n.position?.start?.offset ?? 0) >= refs.length);
   const paragraph = blocks?.[0];
-  const children = paragraph?.type === "paragraph" ? paragraph.children : undefined;
+  const children = paragraph?.type === 'paragraph' ? paragraph.children : undefined;
   const first = children?.[0];
   if (
     !blocks ||
     !children ||
-    first?.type !== "text" ||
-    typeof first.value !== "string" ||
+    first?.type !== 'text' ||
+    typeof first.value !== 'string' ||
     !first.value.startsWith(INLINE_PARSE_PREFIX)
   ) {
-    return { blocks: [{ type: "text", value }], source };
+    return { blocks: [{ type: 'text', value }], source };
   }
 
   const firstValue = first.value.slice(INLINE_PARSE_PREFIX.length);
@@ -84,7 +84,7 @@ function parseRecoveredMarkdown(value: string, parser: MarkdownParser, refs: str
     blocks: [
       {
         ...paragraph,
-        type: "paragraph",
+        type: 'paragraph',
         children: [...(firstValue ? [{ ...first, value: firstValue }] : []), ...children.slice(1)],
       },
       ...blocks.slice(1),
@@ -99,19 +99,19 @@ function parseRecoveredMarkdown(value: string, parser: MarkdownParser, refs: str
  * columns place them, since the recovered text is measured again from column zero.
  */
 export function expandIndentedCodeTabs(value: string, source: string, start: number): string {
-  if (!value.includes("\t")) return value;
+  if (!value.includes('\t')) return value;
   const columns = (text: string, from = 0) =>
-    [...text].reduce((col, c) => col + (c === "\t" ? 4 - (col % 4) : 1), from);
+    [...text].reduce((col, c) => col + (c === '\t' ? 4 - (col % 4) : 1), from);
   const marker = /^([-*+]|\d{1,9}[.)])/.exec(source.slice(start))![0];
   const before = source.slice(0, start);
-  const prefix = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
+  const prefix = before.slice(Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) + 1);
   const base = columns(prefix + marker) + 5;
   const end = columns(/^[\t ]*/.exec(value)![0], base);
   return value.replace(/^[\t ]+/gm, (indent) => {
     let col = base;
     let at = 0;
     while (at < indent.length && col < end) col = columns(indent[at++]!, col);
-    return " ".repeat(col - base) + indent.slice(at);
+    return ' '.repeat(col - base) + indent.slice(at);
   });
 }
 
@@ -120,7 +120,7 @@ function blocksFromIndentedCode(
   parser: MarkdownParser,
   refs: string,
 ): RecoveredMarkdown {
-  const value = typeof node.value === "string" ? node.value.trim() : "";
+  const value = typeof node.value === 'string' ? node.value.trim() : '';
   const recovered = parseRecoveredMarkdown(value, parser, refs);
   if (keepsOrderedListNumbers(parser)) {
     for (const block of recovered.blocks) keepOrderedListNumbers(block, recovered.source);
@@ -129,10 +129,10 @@ function blocksFromIndentedCode(
     // The trimmed first line sets where the item's content starts.
     const indent = /^[\t ]*/.exec(String(node.value))![0];
     const columns = [...indent].reduce(
-      (column, character) => (character === "\t" ? (Math.floor(column / 4) + 1) * 4 : column + 1),
+      (column, character) => (character === '\t' ? (Math.floor(column / 4) + 1) * 4 : column + 1),
       0,
     );
-    keepLeadingWhitespace({ type: "root", children: recovered.blocks }, recovered.source, columns);
+    keepLeadingWhitespace({ type: 'root', children: recovered.blocks }, recovered.source, columns);
   }
   const first = recovered.blocks[0];
   return {
@@ -147,13 +147,13 @@ function blocksFromIndentedCode(
 // CommonMark treats four or more spaces after a list marker as code.
 function attachListItemIndentationNormalizer(this: MarkdownParser) {
   return (tree: MarkdownAstNode, file: MarkdownFile) => {
-    if (typeof file.value !== "string") {
+    if (typeof file.value !== 'string') {
       return;
     }
     const markdown = file.value;
     const identifiers: string[] = [];
     const collect = (node: MarkdownAstNode) => {
-      if (node.type === "definition" && typeof node.identifier === "string") {
+      if (node.type === 'definition' && typeof node.identifier === 'string') {
         identifiers.push(node.identifier);
       }
       node.children?.forEach(collect);
@@ -163,16 +163,16 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
     // still comes from the document's own definition when mdast becomes hast. Stubs are limited
     // to labels the text can name, matched as mdast normalizes identifiers, to keep reparses small.
     const definitionsFor = (value: string) => {
-      if (identifiers.length === 0) return "";
+      if (identifiers.length === 0) return '';
       const text = value
-        .replace(/[\t\n\r ]+/g, " ")
+        .replace(/[\t\n\r ]+/g, ' ')
         .toLowerCase()
         .toUpperCase()
         .toLowerCase();
       return identifiers
         .filter((identifier) => text.includes(identifier))
         .map((identifier) => `[${identifier}]: <>\n\n`)
-        .join("");
+        .join('');
     };
 
     const visit = (node: MarkdownAstNode, source: string) => {

@@ -1,16 +1,16 @@
 // Reads secrets that settings point at through a configured secret provider. Each read, including
 // a failed one, is held for the server's life so rebuilds never re-prompt an unlock; `invalidate`
 // (the Settings refresh) and a `fresh` read are the only ways to read again.
-import type { ServerSettings } from "../../contracts/index.ts";
-import type { SecretReference } from "@consola/harness-core";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type { ServerSettings } from '../../contracts/index.ts';
+import type { SecretReference } from '@consola/harness-core';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
-import type { SecretProviderDriver, SecretProviderDriverServices } from "./driver.ts";
+import type { SecretProviderDriver, SecretProviderDriverServices } from './driver.ts';
 
 export class SecretResolver extends Context.Service<
   SecretResolver,
@@ -27,9 +27,9 @@ export class SecretResolver extends Context.Service<
     /** Forgets the given references, or every reference, so the next read asks the provider again. */
     readonly invalidate: (references?: ReadonlyArray<SecretReference>) => Effect.Effect<void>;
     /** The name the user gave a secret provider, or its id when it has none or is gone. */
-    readonly label: (provider: SecretReference["provider"]) => Effect.Effect<string>;
+    readonly label: (provider: SecretReference['provider']) => Effect.Effect<string>;
   }
->()("@consola/orchestration/secrets/core/SecretResolver") {}
+>()('@consola/orchestration/secrets/core/SecretResolver') {}
 
 const cacheKey = (reference: SecretReference) =>
   `${reference.provider}\u0000${reference.reference}`;
@@ -48,9 +48,9 @@ interface ReadablePlan {
   readonly configKey: string;
 }
 
-export const make = Effect.fn("SecretResolver.make")(function* (options: {
+export const make = Effect.fn('SecretResolver.make')(function* (options: {
   readonly drivers: ReadonlyArray<SecretProviderDriver>;
-  readonly secretProviders: Effect.Effect<ServerSettings["secretProviders"]>;
+  readonly secretProviders: Effect.Effect<ServerSettings['secretProviders']>;
 }) {
   const context = yield* Effect.context<SecretProviderDriverServices>();
   const driversByKind = new Map(
@@ -65,7 +65,7 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
   // Only a provider this build can read is cached; anything else fails fast and is checked again
   // on the next read.
   const planFor = (
-    providers: ServerSettings["secretProviders"],
+    providers: ServerSettings['secretProviders'],
     reference: SecretReference,
   ): ReadablePlan | undefined => {
     const provider = providers[reference.provider];
@@ -94,7 +94,7 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
     });
 
   // Cache hits answer without the lock, so a read waiting on an unlock never stalls a cached one.
-  const read: SecretResolver["Service"]["read"] = Effect.fn("SecretResolver.read")(function* (
+  const read: SecretResolver['Service']['read'] = Effect.fn('SecretResolver.read')(function* (
     references,
     readOptions,
   ) {
@@ -131,7 +131,7 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
           const values = yield* plan.driver.read(plan.config, [...byReference.keys()]);
           [...byReference.values()].forEach((sameReference, index) => {
             const value = values[index];
-            const readable = value !== undefined && value.trim() !== "";
+            const readable = value !== undefined && value.trim() !== '';
             for (const reference of sameReference) {
               answered.set(cacheKey(reference), value);
               if (!fresh || readable || !isCached(reference, plan)) {
@@ -147,7 +147,7 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
     );
   }, Effect.provideContext(context));
 
-  const invalidate: SecretResolver["Service"]["invalidate"] = (references) =>
+  const invalidate: SecretResolver['Service']['invalidate'] = (references) =>
     semaphore.withPermits(1)(
       Effect.sync(() => {
         if (references === undefined) cache.clear();
@@ -155,7 +155,7 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
       }),
     );
 
-  const label: SecretResolver["Service"]["label"] = (provider) =>
+  const label: SecretResolver['Service']['label'] = (provider) =>
     options.secretProviders.pipe(
       Effect.map(
         (providers) =>

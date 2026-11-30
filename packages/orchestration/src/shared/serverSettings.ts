@@ -1,4 +1,4 @@
-import type { ModelPreferences } from "../contracts/settings.ts";
+import type { ModelPreferences } from '../contracts/settings.ts';
 import {
   isProviderAvailable,
   isUnconfiguredDefaultInstanceEnabled,
@@ -12,19 +12,19 @@ import {
   ServerSettings,
   type ServerSettingsPatch,
   withIdleCompaction,
-} from "../contracts/index.ts";
+} from '../contracts/index.ts';
 import {
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-} from "@consola/conversation";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import { deepMerge } from "@consola/harness-core/shared/Struct";
-import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
-import { createModelSelection } from "@consola/harness-core/shared/model";
+} from '@consola/conversation';
+import * as Option from 'effect/Option';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
+import { deepMerge } from '@consola/harness-core/shared/Struct';
+import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';
+import { createModelSelection } from '@consola/harness-core/shared/model';
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -33,14 +33,14 @@ import {
   type ServerProvider,
   globalIdleCompaction,
   type IdleCompactionMode,
-} from "@consola/harness-core";
-import { readCustomModelEntries } from "@consola/harness-core/shared/model";
+} from '@consola/harness-core';
+import { readCustomModelEntries } from '@consola/harness-core/shared/model';
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
   normalizeServerBackgroundActivitySettings,
   resolveBackgroundActivitySettings,
-} from "@consola/harness-core/shared/backgroundActivitySettings";
+} from '@consola/harness-core/shared/backgroundActivitySettings';
 
 // Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(
@@ -67,19 +67,19 @@ export function isModelSelectionProviderEnabled(
 }
 
 const TEXT_GENERATION_FALLBACK_DRIVERS = [
-  "codex",
-  "claudeAgent",
-  "cursor",
-  "grok",
-  "muse",
-  "pi",
-  "opencode",
-  "antigravity",
+  'codex',
+  'claudeAgent',
+  'cursor',
+  'grok',
+  'muse',
+  'pi',
+  'opencode',
+  'antigravity',
 ].map((driver) => ProviderDriverKind.make(driver));
 
 /** Configured instances come after every default instance, so they only win when no default qualifies. */
 export function fallbackTextGenerationModelSelection(
-  providerInstances: ServerSettings["providerInstances"],
+  providerInstances: ServerSettings['providerInstances'],
   isEnabled: (instanceId: ProviderInstanceId, driver: ProviderDriverKind, model: string) => boolean,
   options?: { readonly defaultModelSelection?: ModelSelection | null },
 ): ModelSelection | null {
@@ -217,7 +217,7 @@ export function parsePersistedServerObservabilitySettings(
 }
 
 function shouldReplaceTextGenerationModelSelection(
-  patch: ServerSettingsPatch["textGenerationModelSelection"] | undefined,
+  patch: ServerSettingsPatch['textGenerationModelSelection'] | undefined,
 ): boolean {
   return Boolean(patch && (patch.instanceId !== undefined || patch.model !== undefined));
 }
@@ -290,7 +290,7 @@ function mergeProjectSettingsOverridesPatch(
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
       ...pickOverrideKeys(current[projectId], false),
       ...pickOverrideKeys(entry, true),
-      ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
+      ...(Object.hasOwn(entry, 'providerInstances') || storedProviderInstances === undefined
         ? {}
         : { providerInstances: storedProviderInstances }),
     });
@@ -299,14 +299,14 @@ function mergeProjectSettingsOverridesPatch(
 }
 
 export function deriveLegacyProjectOverrides(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, 'projectSettingsOverrides'>,
 ): Pick<
   ServerSettings,
-  "projectAgentBrowserAccessOverrides" | "projectAutoPullOverrides" | "projectScriptOverrides"
+  'projectAgentBrowserAccessOverrides' | 'projectAutoPullOverrides' | 'projectScriptOverrides'
 > {
   const projectAgentBrowserAccessOverrides: Record<string, boolean> = {};
   const projectAutoPullOverrides: Record<string, boolean> = {};
-  const projectScriptOverrides: Record<string, ServerSettings["defaultProjectScripts"] | null> = {};
+  const projectScriptOverrides: Record<string, ServerSettings['defaultProjectScripts'] | null> = {};
   for (const [projectId, entry] of Object.entries(settings.projectSettingsOverrides)) {
     if (entry.enableAgentBrowserAccess !== undefined) {
       projectAgentBrowserAccessOverrides[projectId] = entry.enableAgentBrowserAccess;
@@ -322,7 +322,7 @@ export function deriveLegacyProjectOverrides(
 }
 
 function translateLegacyProjectOverridePatch(
-  current: Pick<ServerSettings, "projectSettingsOverrides">,
+  current: Pick<ServerSettings, 'projectSettingsOverrides'>,
   patch: ServerSettingsPatch,
 ): ServerSettingsPatch {
   const {
@@ -363,9 +363,9 @@ function translateLegacyProjectOverridePatch(
       entries.set(projectId, Object.keys(entry).length === 0 ? null : entry);
     }
   };
-  applyKey(projectAgentBrowserAccessOverrides, "enableAgentBrowserAccess");
-  applyKey(projectAutoPullOverrides, "defaultAutoPull");
-  applyKey(projectScriptOverrides, "defaultProjectScripts");
+  applyKey(projectAgentBrowserAccessOverrides, 'enableAgentBrowserAccess');
+  applyKey(projectAutoPullOverrides, 'defaultAutoPull');
+  applyKey(projectScriptOverrides, 'defaultProjectScripts');
   return {
     ...rest,
     projectSettingsOverrides: Object.fromEntries(entries),
@@ -383,9 +383,9 @@ function patchedIdleCompaction(
   if (patch.idleCompaction !== undefined) return patch.idleCompaction;
   const legacy = patch.compactIdleThreads;
   if (legacy === undefined) return globalIdleCompaction(current);
-  if (typeof legacy === "string") return legacy;
-  if (legacy) return "beforeCacheExpires";
-  return globalIdleCompaction(current) === "off" ? "off" : "onReturn";
+  if (typeof legacy === 'string') return legacy;
+  if (legacy) return 'beforeCacheExpires';
+  return globalIdleCompaction(current) === 'off' ? 'off' : 'onReturn';
 }
 
 export function applyServerSettingsPatch(
@@ -426,7 +426,7 @@ export function applyServerSettingsPatch(
           schemaVersion: 1 as const,
           profile:
             automaticGitFetchInterval !== undefined || providerHealthRefreshInterval !== undefined
-              ? ("custom" as const)
+              ? ('custom' as const)
               : backgroundActivityProfile,
           ...(automaticGitFetchInterval !== undefined || providerHealthRefreshInterval !== undefined
             ? { baseProfile: backgroundActivityProfile }
@@ -441,10 +441,10 @@ export function applyServerSettingsPatch(
       : automaticGitFetchInterval !== undefined || providerHealthRefreshInterval !== undefined
         ? {
             schemaVersion: 1 as const,
-            profile: "custom" as const,
+            profile: 'custom' as const,
             baseProfile: getBackgroundActivityBaseProfile(currentBackgroundActivity),
             overrides: {
-              ...(currentBackgroundActivity.profile === "custom"
+              ...(currentBackgroundActivity.profile === 'custom'
                 ? currentBackgroundActivity.overrides
                 : {}),
               ...(automaticGitFetchInterval !== undefined ? { automaticGitFetchInterval } : {}),
@@ -515,9 +515,9 @@ export function applyServerSettingsPatch(
       ? {}
       : {
           worktreeCleanup:
-            worktreeCleanupPatch?.mode === "custom"
+            worktreeCleanupPatch?.mode === 'custom'
               ? {
-                  mode: "custom" as const,
+                  mode: 'custom' as const,
                   rules: {
                     worktreeKeepWhen: next.storageCleanup.worktreeKeepWhen,
                     worktreeAfterDays: next.storageCleanup.worktreeAfterDays,
@@ -525,7 +525,7 @@ export function applyServerSettingsPatch(
                     worktreeOnMerge: next.storageCleanup.worktreeOnMerge,
                     worktreeOnDelete: next.storageCleanup.worktreeOnDelete,
                     worktreeUnchanged: next.storageCleanup.worktreeUnchanged,
-                    ...(current.worktreeCleanup?.mode === "custom"
+                    ...(current.worktreeCleanup?.mode === 'custom'
                       ? current.worktreeCleanup.rules
                       : {}),
                     ...worktreeCleanupPatch.rules,
@@ -556,7 +556,7 @@ export function applyServerSettingsPatch(
             ...current.previousWorktreesDirectories.filter(
               (directory) => directory !== patch.worktreesDirectory,
             ),
-            ...(current.worktreesDirectory !== "" &&
+            ...(current.worktreesDirectory !== '' &&
             !current.previousWorktreesDirectories.includes(current.worktreesDirectory)
               ? [current.worktreesDirectory]
               : []),
@@ -690,7 +690,7 @@ export function applyServerSettingsPatch(
 }
 
 export function resolveModelPreferences(
-  settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,
+  settings: Pick<ServerSettings, 'favorites' | 'providerModelPreferences'>,
   legacy: Partial<ModelPreferences> = {},
 ): ModelPreferences {
   return {
@@ -702,7 +702,7 @@ export function resolveModelPreferences(
 
 /** Empty legacy values do not claim ownership before another client can migrate its saved list. */
 export function modelPreferencesMigrationPatch(
-  settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,
+  settings: Pick<ServerSettings, 'favorites' | 'providerModelPreferences'>,
   legacy: Partial<ModelPreferences>,
 ): ServerSettingsPatch | null {
   const favorites =

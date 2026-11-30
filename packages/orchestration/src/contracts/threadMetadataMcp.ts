@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   CommandId,
   IsoDateTime,
@@ -7,7 +7,7 @@ import {
   ThreadLinkedPullRequest,
   ThreadTitleRegeneration,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export function hasOnlyPairedSurrogates(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -26,7 +26,7 @@ export function hasOnlyPairedSurrogates(value: string): boolean {
 }
 
 const ThreadMetadataTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({
-  description: "New concise display title. Required only when action is rename.",
+  description: 'New concise display title. Required only when action is rename.',
 });
 
 const ThreadMetadataClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
@@ -34,12 +34,12 @@ const ThreadMetadataClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLe
     Schema.makeFilter((value) =>
       hasOnlyPairedSurrogates(value)
         ? true
-        : "clientRequestId must contain valid paired Unicode surrogates.",
+        : 'clientRequestId must contain valid paired Unicode surrogates.',
     ),
   )
-  .annotate({ description: "Stable idempotency key to reuse when retrying this mutation." });
+  .annotate({ description: 'Stable idempotency key to reuse when retrying this mutation.' });
 
-export const ThreadMetadataMcpAction = Schema.Literals(["rename", "regenerate_title"]);
+export const ThreadMetadataMcpAction = Schema.Literals(['rename', 'regenerate_title']);
 export type ThreadMetadataMcpAction = typeof ThreadMetadataMcpAction.Type;
 
 export const ThreadMetadataMcpUpdateInput = Schema.Struct({
@@ -49,9 +49,9 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
   clientRequestId: Schema.optional(ThreadMetadataClientRequestId),
 }).check(
   Schema.makeFilter((input) =>
-    (input.action === "rename") === (input.title !== undefined)
+    (input.action === 'rename') === (input.title !== undefined)
       ? true
-      : "rename requires title; regenerate_title does not accept one.",
+      : 'rename requires title; regenerate_title does not accept one.',
   ),
 );
 export type ThreadMetadataMcpUpdateInput = typeof ThreadMetadataMcpUpdateInput.Type;

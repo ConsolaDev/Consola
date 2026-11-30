@@ -1,16 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
-import * as Schema from "effect/Schema";
+import { describe, expect, it } from 'vite-plus/test';
+import * as Schema from 'effect/Schema';
 
-import { type CommandId, ProjectId } from "@consola/conversation";
+import { type CommandId, ProjectId } from '@consola/conversation';
 import {
   ProviderInstanceEnvironment,
   globalIdleCompaction,
   resolveIdleCompaction,
-} from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@consola/conversation";
+} from '@consola/harness-core';
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import {
   ClientSettingsSchema,
   ClientSettingsPatch,
@@ -24,8 +21,8 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
-} from "./settings.ts";
-import { ClaudeSettings } from "@consola/harness-core";
+} from './settings.ts';
+import { ClaudeSettings } from '@consola/harness-core';
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
@@ -49,16 +46,16 @@ it("drops theme defaults from a client's settings patch", () => {
   expect(
     decodeClientServerSettingsPatch({
       newWorktreesStartFromOrigin: false,
-      defaultTheme: "grove",
-      defaultThemeSetAt: "2026-11-13T00:00:00.000Z",
-      defaultAppearance: "dark",
-      defaultAppearanceSetAt: "2026-11-13T00:00:00.000Z",
+      defaultTheme: 'grove',
+      defaultThemeSetAt: '2026-11-13T00:00:00.000Z',
+      defaultAppearance: 'dark',
+      defaultAppearanceSetAt: '2026-11-13T00:00:00.000Z',
     }),
   ).toEqual({ newWorktreesStartFromOrigin: false });
 });
 
-describe("storage cleanup settings", () => {
-  it("keeps cleanup disabled for existing installations", () => {
+describe('storage cleanup settings', () => {
+  it('keeps cleanup disabled for existing installations', () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
     expect(decodeServerSettings({}).storageCleanup).toEqual({
       worktreeAfterDays: null,
@@ -66,22 +63,22 @@ describe("storage cleanup settings", () => {
       worktreeOnMerge: false,
       worktreeOnDelete: false,
       worktreeUnchanged: false,
-      worktreeKeepWhen: "uncommitted-changes",
+      worktreeKeepWhen: 'uncommitted-changes',
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
     });
   });
 
-  it("accepts partial custom patches but requires complete stored project rules", () => {
+  it('accepts partial custom patches but requires complete stored project rules', () => {
     expect(
       decodeServerSettingsPatch({
-        worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } },
+        worktreeCleanup: { mode: 'custom', rules: { worktreeAfterDays: 8 } },
       }),
-    ).toEqual({ worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } } });
+    ).toEqual({ worktreeCleanup: { mode: 'custom', rules: { worktreeAfterDays: 8 } } });
     expect(() =>
       decodeServerSettings({
         projectSettingsOverrides: {
-          project: { worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } } },
+          project: { worktreeCleanup: { mode: 'custom', rules: { worktreeAfterDays: 8 } } },
         },
       }),
     ).toThrow();
@@ -90,7 +87,7 @@ describe("storage cleanup settings", () => {
         projectSettingsOverrides: {
           project: {
             worktreeCleanup: {
-              mode: "custom",
+              mode: 'custom',
               rules: {
                 worktreeAfterDays: null,
                 worktreeOnMerge: false,
@@ -100,17 +97,17 @@ describe("storage cleanup settings", () => {
             },
           },
         },
-      }).projectSettingsOverrides[ProjectId.make("project")]?.worktreeCleanup,
+      }).projectSettingsOverrides[ProjectId.make('project')]?.worktreeCleanup,
     ).toMatchObject({
-      mode: "custom",
-      rules: { worktreeSettledAfterDays: null, worktreeKeepWhen: "uncommitted-changes" },
+      mode: 'custom',
+      rules: { worktreeSettledAfterDays: null, worktreeKeepWhen: 'uncommitted-changes' },
     });
   });
 
-  it("decodes older custom rules with the default local-file policy", () => {
+  it('decodes older custom rules with the default local-file policy', () => {
     const settings = decodeServerSettings({
       worktreeCleanup: {
-        mode: "custom",
+        mode: 'custom',
         rules: {
           worktreeAfterDays: 8,
           worktreeOnMerge: false,
@@ -120,129 +117,129 @@ describe("storage cleanup settings", () => {
       },
     });
     expect(settings.worktreeCleanup).toMatchObject({
-      rules: { worktreeKeepWhen: "uncommitted-changes" },
+      rules: { worktreeKeepWhen: 'uncommitted-changes' },
     });
     expect(
-      decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: "tracked-changes" } }),
-    ).toEqual({ storageCleanup: { worktreeKeepWhen: "tracked-changes" } });
+      decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: 'tracked-changes' } }),
+    ).toEqual({ storageCleanup: { worktreeKeepWhen: 'tracked-changes' } });
     expect(() =>
-      decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: "unknown" } }),
+      decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: 'unknown' } }),
     ).toThrow();
   });
 });
 
-describe("ClientSettings terminal close confirmation", () => {
-  it("keeps confirmation enabled for settings without a saved preference", () => {
+describe('ClientSettings terminal close confirmation', () => {
+  it('keeps confirmation enabled for settings without a saved preference', () => {
     expect(decodeClientSettings({}).confirmTerminalClose).toBe(true);
   });
 });
 
-describe("ServerSettings usage price overrides", () => {
+describe('ServerSettings usage price overrides', () => {
   const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 
-  it("rejects empty model IDs and incomplete input/output pricing", () => {
+  it('rejects empty model IDs and incomplete input/output pricing', () => {
     for (const usagePriceOverrides of [
-      { " ": prices },
-      { "example-model": { inputCostPerMillionTokens: 2 } },
-      { "example-model": { outputCostPerMillionTokens: 8 } },
+      { ' ': prices },
+      { 'example-model': { inputCostPerMillionTokens: 2 } },
+      { 'example-model': { outputCostPerMillionTokens: 8 } },
     ]) {
       expect(() => decodeServerSettingsPatch({ usagePriceOverrides })).toThrow();
     }
   });
 
-  it("ignores an invalid model filter without dropping the other settings", () => {
-    const valid = { include: [{ provider: "newer-provider", model: "orbit-1" }] };
+  it('ignores an invalid model filter without dropping the other settings', () => {
+    const valid = { include: [{ provider: 'newer-provider', model: 'orbit-1' }] };
     expect(decodeServerSettings({ usageModelFilter: valid }).usageModelFilter).toEqual(valid);
     const settings = decodeServerSettings({
-      usageModelFilter: { exclude: [{ model: "" }] },
-      usageModelAliases: { "drift-9": "orbit-1" },
+      usageModelFilter: { exclude: [{ model: '' }] },
+      usageModelAliases: { 'drift-9': 'orbit-1' },
     });
     expect(settings.usageModelFilter).toBeUndefined();
-    expect(settings.usageModelAliases).toEqual({ "drift-9": "orbit-1" });
+    expect(settings.usageModelAliases).toEqual({ 'drift-9': 'orbit-1' });
   });
 });
 
-it("drops a hand-edited non-string hidden tag and keeps the rest of the settings", () => {
+it('drops a hand-edited non-string hidden tag and keeps the rest of the settings', () => {
   const settings = decodeServerSettings({
-    hiddenThreadTags: ["private", 123],
+    hiddenThreadTags: ['private', 123],
     hideTaggedThreads: true,
   });
-  expect(settings.hiddenThreadTags).toEqual(["private"]);
+  expect(settings.hiddenThreadTags).toEqual(['private']);
   expect(settings.hideTaggedThreads).toBe(true);
 });
 
-describe("ServerSettings secret providers", () => {
+describe('ServerSettings secret providers', () => {
   const onePassword = (account: string) => ({
-    kind: "one_password",
-    label: "Personal",
+    kind: 'one_password',
+    label: 'Personal',
     config: { account },
   });
 
-  it("keeps an unknown kind or a longer label from invalidating the rest of the settings", () => {
-    const openbao = { kind: "openbao", label: "V".repeat(65), config: { address: "https://x" } };
+  it('keeps an unknown kind or a longer label from invalidating the rest of the settings', () => {
+    const openbao = { kind: 'openbao', label: 'V'.repeat(65), config: { address: 'https://x' } };
     const decoded = decodeServerSettings({
-      worktreesDirectory: "/work",
-      secretProviders: { vault: openbao, personal: onePassword("my.1password.com") },
+      worktreesDirectory: '/work',
+      secretProviders: { vault: openbao, personal: onePassword('my.1password.com') },
     });
-    expect(decoded.worktreesDirectory).toBe("/work");
+    expect(decoded.worktreesDirectory).toBe('/work');
     expect(encodeServerSettings(decoded).secretProviders).toEqual({
       vault: openbao,
-      personal: onePassword("my.1password.com"),
+      personal: onePassword('my.1password.com'),
     });
   });
 
-  it("accepts slug ids and null removals but no id that is not a slug", () => {
+  it('accepts slug ids and null removals but no id that is not a slug', () => {
     expect(
       decodeServerSettingsPatch({
-        secretProviders: { "1password": onePassword("my.1password.com"), work: null },
+        secretProviders: { '1password': onePassword('my.1password.com'), work: null },
       }).secretProviders,
-    ).toEqual({ "1password": onePassword("my.1password.com"), work: null });
-    for (const id of ["", "My Vault", "a/b", "-vault"]) {
+    ).toEqual({ '1password': onePassword('my.1password.com'), work: null });
+    for (const id of ['', 'My Vault', 'a/b', '-vault']) {
       expect(() =>
-        decodeServerSettingsPatch({ secretProviders: { [id]: onePassword("my.1password.com") } }),
+        decodeServerSettingsPatch({ secretProviders: { [id]: onePassword('my.1password.com') } }),
       ).toThrow();
     }
     expect(() =>
       decodeServerSettingsPatch({
-        secretProviders: { work: { ...onePassword("my.1password.com"), label: "V".repeat(65) } },
+        secretProviders: { work: { ...onePassword('my.1password.com'), label: 'V'.repeat(65) } },
       }),
     ).toThrow();
   });
 
-  it("stores a provider environment secret reference in a layout older builds still decode", () => {
+  it('stores a provider environment secret reference in a layout older builds still decode', () => {
     const providerInstances = (secret: unknown) => ({
       codex: {
-        driver: "codex",
+        driver: 'codex',
         environment: [
-          { name: "OPENAI_API_KEY", sensitive: true, value: "", secret },
-          { name: "BASE_URL", value: "https://example.test" },
+          { name: 'OPENAI_API_KEY', sensitive: true, value: '', secret },
+          { name: 'BASE_URL', value: 'https://example.test' },
         ],
       },
     });
-    const secret = { provider: "personal", reference: "op://Private/OpenAI/credential" };
+    const secret = { provider: 'personal', reference: 'op://Private/OpenAI/credential' };
     const environment = decodeServerSettings({ providerInstances: providerInstances(secret) })
-      .providerInstances[ProviderInstanceId.make("codex")]?.environment;
+      .providerInstances[ProviderInstanceId.make('codex')]?.environment;
     expect(environment).toEqual([
-      { name: "OPENAI_API_KEY", value: secret, sensitive: true },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+      { name: 'OPENAI_API_KEY', value: secret, sensitive: true },
+      { name: 'BASE_URL', value: 'https://example.test', sensitive: false },
     ]);
 
     const encoded = encodeProviderInstanceEnvironment(environment ?? []);
     expect(encoded).toEqual([
-      { name: "OPENAI_API_KEY", value: "", sensitive: true, secret },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+      { name: 'OPENAI_API_KEY', value: '', sensitive: true, secret },
+      { name: 'BASE_URL', value: 'https://example.test', sensitive: false },
     ]);
     expect(decodeProviderInstanceEnvironment(encoded)).toEqual(environment);
     expect(decodeStringOnlyEnvironment(encoded)).toEqual([
-      { name: "OPENAI_API_KEY", value: "", sensitive: true },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+      { name: 'OPENAI_API_KEY', value: '', sensitive: true },
+      { name: 'BASE_URL', value: 'https://example.test', sensitive: false },
     ]);
 
     for (const invalid of [
-      { provider: "My Vault", reference: "op://a/b/c" },
-      { provider: "personal", reference: " " },
-      { provider: "personal", reference: "op://Private/OpenAI\n/credential" },
-      { provider: "personal", reference: "x".repeat(1025) },
+      { provider: 'My Vault', reference: 'op://a/b/c' },
+      { provider: 'personal', reference: ' ' },
+      { provider: 'personal', reference: 'op://Private/OpenAI\n/credential' },
+      { provider: 'personal', reference: 'x'.repeat(1025) },
     ]) {
       expect(() =>
         decodeServerSettings({ providerInstances: providerInstances(invalid) }),
@@ -251,94 +248,94 @@ describe("ServerSettings secret providers", () => {
   });
 });
 
-describe("custom model settings", () => {
+describe('custom model settings', () => {
   const capabilities = {
     optionDescriptors: [
       {
-        id: "effort",
-        label: "Reasoning",
-        type: "select",
-        options: [{ id: "high", label: "High", isDefault: true }],
+        id: 'effort',
+        label: 'Reasoning',
+        type: 'select',
+        options: [{ id: 'high', label: 'High', isDefault: true }],
       },
     ],
   };
 
-  it("accepts legacy bare slugs alongside full entries", () => {
+  it('accepts legacy bare slugs alongside full entries', () => {
     const decoded = decodeClaudeSettings({
-      customModels: ["bare-slug", { slug: "named", name: "Named", capabilities }],
+      customModels: ['bare-slug', { slug: 'named', name: 'Named', capabilities }],
     });
     expect(decoded.customModels).toEqual([
-      "bare-slug",
-      { slug: "named", name: "Named", capabilities },
+      'bare-slug',
+      { slug: 'named', name: 'Named', capabilities },
     ]);
   });
 });
 
-describe("resolveIdleCompaction", () => {
-  it("lets a Claude instance override the global default", () => {
+describe('resolveIdleCompaction', () => {
+  it('lets a Claude instance override the global default', () => {
     const settings = decodeServerSettings({
-      idleCompaction: "off",
+      idleCompaction: 'off',
       providerInstances: {
-        claude_work: { driver: "claudeAgent", config: { idleCompaction: "onReturn" } },
-        claude_personal: { driver: "claudeAgent" },
+        claude_work: { driver: 'claudeAgent', config: { idleCompaction: 'onReturn' } },
+        claude_personal: { driver: 'claudeAgent' },
       },
     });
-    expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_work"))).toBe(
-      "onReturn",
+    expect(resolveIdleCompaction(settings, ProviderInstanceId.make('claude_work'))).toBe(
+      'onReturn',
     );
-    expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_personal"))).toBe("off");
-    expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claudeAgent"))).toBe("off");
+    expect(resolveIdleCompaction(settings, ProviderInstanceId.make('claude_personal'))).toBe('off');
+    expect(resolveIdleCompaction(settings, ProviderInstanceId.make('claudeAgent'))).toBe('off');
   });
 
-  it("reads the mode from the legacy switch, in either form servers saved it", () => {
+  it('reads the mode from the legacy switch, in either form servers saved it', () => {
     expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: true }))).toBe(
-      "beforeCacheExpires",
+      'beforeCacheExpires',
     );
-    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: "off" }))).toBe("off");
-    expect(globalIdleCompaction(decodeServerSettings({}))).toBe("onReturn");
+    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: 'off' }))).toBe('off');
+    expect(globalIdleCompaction(decodeServerSettings({}))).toBe('onReturn');
   });
 
-  it("keeps the legacy switch a boolean, as shipped clients decode it", () => {
+  it('keeps the legacy switch a boolean, as shipped clients decode it', () => {
     const encode = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
-    for (const mode of ["onReturn", "beforeCacheExpires", "off"] as const) {
+    for (const mode of ['onReturn', 'beforeCacheExpires', 'off'] as const) {
       const encoded = encode(withIdleCompaction(DEFAULT_SERVER_SETTINGS, mode)) as {
         readonly compactIdleThreads: unknown;
         readonly idleCompaction: unknown;
       };
-      expect(encoded.compactIdleThreads).toBe(mode === "beforeCacheExpires");
+      expect(encoded.compactIdleThreads).toBe(mode === 'beforeCacheExpires');
       expect(encoded.idleCompaction).toBe(mode);
     }
   });
 
-  it("patches the field the server reads", () => {
+  it('patches the field the server reads', () => {
     expect(
-      idleCompactionPatch({ compactIdleThreads: false, idleCompaction: "onReturn" }, "off"),
+      idleCompactionPatch({ compactIdleThreads: false, idleCompaction: 'onReturn' }, 'off'),
     ).toEqual({
-      idleCompaction: "off",
+      idleCompaction: 'off',
     });
-    expect(idleCompactionPatch({ compactIdleThreads: "onReturn" }, "off")).toEqual({
-      compactIdleThreads: "off",
+    expect(idleCompactionPatch({ compactIdleThreads: 'onReturn' }, 'off')).toEqual({
+      compactIdleThreads: 'off',
     });
-    expect(idleCompactionPatch({ compactIdleThreads: false }, "beforeCacheExpires")).toEqual({
+    expect(idleCompactionPatch({ compactIdleThreads: false }, 'beforeCacheExpires')).toEqual({
       compactIdleThreads: true,
     });
   });
 });
 
-describe("ClientSettings notifications", () => {
-  it("requires opt-in when existing settings omit notification preferences", () => {
-    expect(decodeClientSettings({}).notificationMode).toBe("off");
+describe('ClientSettings notifications', () => {
+  it('requires opt-in when existing settings omit notification preferences', () => {
+    expect(decodeClientSettings({}).notificationMode).toBe('off');
     expect(decodeClientSettings({}).inAppNotificationsEnabled).toBe(false);
-    expect(decodeClientSettingsPatch({})).not.toHaveProperty("inAppNotificationsEnabled");
-    expect(decodeClientSettingsPatch({})).not.toHaveProperty("notificationMode");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty('inAppNotificationsEnabled');
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty('notificationMode');
   });
 });
 
-describe("ClientSettings quit confirmation", () => {
+describe('ClientSettings quit confirmation', () => {
   it.each([
-    [true, "hold"],
-    [false, "direct"],
-  ] as const)("migrates the legacy %s value to %s", (legacyValue, mode) => {
+    [true, 'hold'],
+    [false, 'direct'],
+  ] as const)('migrates the legacy %s value to %s', (legacyValue, mode) => {
     const settings = decodeClientSettings({ confirmQuit: legacyValue });
 
     expect(settings.confirmQuit).toBe(mode);
@@ -346,14 +343,14 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
-describe("provider enabled defaults", () => {
-  it("resolves instance enabled state with explicit false winning", () => {
-    const grok = ProviderDriverKind.make("grok");
-    const codex = ProviderDriverKind.make("codex");
+describe('provider enabled defaults', () => {
+  it('resolves instance enabled state with explicit false winning', () => {
+    const grok = ProviderDriverKind.make('grok');
+    const codex = ProviderDriverKind.make('codex');
     expect(resolveProviderInstanceEnabled({ driver: grok, config: {} })).toBe(false);
     expect(resolveProviderInstanceEnabled({ driver: codex, config: {} })).toBe(true);
     expect(
-      resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("ollama"), config: {} }),
+      resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make('ollama'), config: {} }),
     ).toBe(true);
     expect(resolveProviderInstanceEnabled({ driver: grok, enabled: true, config: {} })).toBe(true);
     expect(resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: {} })).toBe(
@@ -369,39 +366,39 @@ describe("provider enabled defaults", () => {
   });
 });
 
-describe("ServerSettings worktree defaults", () => {
-  it("defaults the thread env mode to inherit and keeps stored values", () => {
+describe('ServerSettings worktree defaults', () => {
+  it('defaults the thread env mode to inherit and keeps stored values', () => {
     expect(decodeServerSettings({}).defaultThreadEnvMode).toBeNull();
-    expect(decodeServerSettings({ defaultThreadEnvMode: "worktree" }).defaultThreadEnvMode).toBe(
-      "worktree",
+    expect(decodeServerSettings({ defaultThreadEnvMode: 'worktree' }).defaultThreadEnvMode).toBe(
+      'worktree',
     );
     expect(
-      decodeServerSettings({ defaultThreadEnvMode: "remote" }).defaultThreadEnvMode,
+      decodeServerSettings({ defaultThreadEnvMode: 'remote' }).defaultThreadEnvMode,
     ).toBeNull();
     expect(
       decodeServerSettingsPatch({ defaultThreadEnvMode: null }).defaultThreadEnvMode,
     ).toBeNull();
   });
 
-  it("keeps an inherited thread env mode off the wire for older clients", () => {
+  it('keeps an inherited thread env mode off the wire for older clients', () => {
     const encode = Schema.encodeSync(ServerSettings);
-    expect("defaultThreadEnvMode" in encode(decodeServerSettings({}))).toBe(false);
+    expect('defaultThreadEnvMode' in encode(decodeServerSettings({}))).toBe(false);
     expect(
-      encode(decodeServerSettings({ defaultThreadEnvMode: "worktree" })).defaultThreadEnvMode,
-    ).toBe("worktree");
+      encode(decodeServerSettings({ defaultThreadEnvMode: 'worktree' })).defaultThreadEnvMode,
+    ).toBe('worktree');
   });
 });
 
-describe("ServerSettings.sourceControlWritingStyle", () => {
+describe('ServerSettings.sourceControlWritingStyle', () => {
   it.each([
-    { legacy: "", mode: "repo_conventions", customInstructions: "" },
-    { legacy: " \t\n ", mode: "repo_conventions", customInstructions: "" },
+    { legacy: '', mode: 'repo_conventions', customInstructions: '' },
+    { legacy: ' \t\n ', mode: 'repo_conventions', customInstructions: '' },
     {
-      legacy: "  Prefer concise wording.\nKeep issue references.  ",
-      mode: "custom",
-      customInstructions: "Prefer concise wording.\nKeep issue references.",
+      legacy: '  Prefer concise wording.\nKeep issue references.  ',
+      mode: 'custom',
+      customInstructions: 'Prefer concise wording.\nKeep issue references.',
     },
-  ])("normalizes legacy writing style $legacy in snapshots only", ({ legacy, ...expected }) => {
+  ])('normalizes legacy writing style $legacy in snapshots only', ({ legacy, ...expected }) => {
     const style = { ...expected, followChangeRequestTemplates: true };
     for (const [input, normalized] of [
       [{ sourceControlWritingStyle: legacy }, { sourceControlWritingStyle: style }],
@@ -418,9 +415,9 @@ describe("ServerSettings.sourceControlWritingStyle", () => {
   });
 });
 
-describe("ServerSettings environment icon", () => {
-  it("decodes a kind from a newer server as null instead of failing the snapshot", () => {
-    expect(decodeServerSettings({ environmentIcon: "toaster" }).environmentIcon).toBeNull();
+describe('ServerSettings environment icon', () => {
+  it('decodes a kind from a newer server as null instead of failing the snapshot', () => {
+    expect(decodeServerSettings({ environmentIcon: 'toaster' }).environmentIcon).toBeNull();
   });
 });
 
@@ -433,39 +430,39 @@ const decodeOlderDeviceHostSettings = Schema.decodeUnknownSync(
   }),
 );
 
-it("keeps Expo hosts out of the SSH host list servers and clients before Expo hosts decode", () => {
+it('keeps Expo hosts out of the SSH host list servers and clients before Expo hosts decode', () => {
   const settings = decodeDeviceHostSettings({
-    deviceHosts: [{ id: "mini", label: "Mac mini", target: "user@mini" }],
-    easDeviceHosts: [{ kind: "eas", id: "eas", label: "Expo Simulators" }],
+    deviceHosts: [{ id: 'mini', label: 'Mac mini', target: 'user@mini' }],
+    easDeviceHosts: [{ kind: 'eas', id: 'eas', label: 'Expo Simulators' }],
   });
   const wire = encodeServerSettings(settings);
   expect(decodeOlderDeviceHostSettings(wire).deviceHosts).toEqual([
-    { id: "mini", target: "user@mini" },
+    { id: 'mini', target: 'user@mini' },
   ]);
-  expect(settings.easDeviceHosts.map((host) => host.id)).toEqual(["eas"]);
+  expect(settings.easDeviceHosts.map((host) => host.id)).toEqual(['eas']);
 });
 
-it("validates remote device hosts and rejects ambiguous host ids", () => {
-  const host = { id: "mini", label: "Mac mini", target: "user@mini", port: 2222 };
+it('validates remote device hosts and rejects ambiguous host ids', () => {
+  const host = { id: 'mini', label: 'Mac mini', target: 'user@mini', port: 2222 };
   // Hosts saved before Expo hosts existed have no `kind`; they are SSH hosts.
   expect(decodeDeviceHostSettings({ deviceHosts: [host] }).deviceHosts).toEqual([
-    { kind: "ssh", ...host },
+    { kind: 'ssh', ...host },
   ]);
   expect(() => decodeDeviceHostSettings({ deviceHosts: [host, host] })).toThrow();
-  expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, id: "local" }] })).toThrow();
+  expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, id: 'local' }] })).toThrow();
   expect(() =>
-    decodeDeviceHostSettings({ deviceHosts: [{ ...host, target: "-oProxyCommand=bad" }] }),
+    decodeDeviceHostSettings({ deviceHosts: [{ ...host, target: '-oProxyCommand=bad' }] }),
   ).toThrow();
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
-describe("ServerSettings project overrides across versions", () => {
-  it("sends back an override key from a newer server when an older client edits the entry", () => {
-    const projectId = ProjectId.make("project-a");
+describe('ServerSettings project overrides across versions', () => {
+  it('sends back an override key from a newer server when an older client edits the entry', () => {
+    const projectId = ProjectId.make('project-a');
     // As an older client reads a newer server's settings, with one key it does not know.
     const entry = decodeServerSettings({
       projectSettingsOverrides: {
-        [projectId]: { defaultAutoPull: true, addedByNewerServer: { mode: "kept" } },
+        [projectId]: { defaultAutoPull: true, addedByNewerServer: { mode: 'kept' } },
       },
     }).projectSettingsOverrides[projectId];
 
@@ -475,20 +472,20 @@ describe("ServerSettings project overrides across versions", () => {
 
     expect(decodeServerSettingsPatch(sent).projectSettingsOverrides?.[projectId]).toEqual({
       defaultAutoPull: false,
-      addedByNewerServer: { mode: "kept" },
+      addedByNewerServer: { mode: 'kept' },
     });
   });
 });
 
-describe("resolveProjectProviderInstanceEnabled", () => {
-  const projectId = "project-a" as ProjectId;
-  const instanceId = ProviderInstanceId.make("codex_work");
+describe('resolveProjectProviderInstanceEnabled', () => {
+  const projectId = 'project-a' as ProjectId;
+  const instanceId = ProviderInstanceId.make('codex_work');
 
-  it("lets a project disable an instance the machine enabled", () => {
+  it('lets a project disable an instance the machine enabled', () => {
     const settings: ServerSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [instanceId]: { driver: ProviderDriverKind.make('codex'), enabled: true },
       },
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
@@ -498,29 +495,29 @@ describe("resolveProjectProviderInstanceEnabled", () => {
   });
 });
 
-describe("requiredScopesForProjectMutation", () => {
-  it("adds the settings scope only when a mutation carries scripts", () => {
-    const projectId = "project-1" as ProjectId;
-    const commandId = "command-1" as CommandId;
+describe('requiredScopesForProjectMutation', () => {
+  it('adds the settings scope only when a mutation carries scripts', () => {
+    const projectId = 'project-1' as ProjectId;
+    const commandId = 'command-1' as CommandId;
     expect(
-      requiredScopesForProjectMutation({ type: "project.update", commandId, projectId }),
-    ).toEqual(["orchestration:operate"]);
+      requiredScopesForProjectMutation({ type: 'project.update', commandId, projectId }),
+    ).toEqual(['orchestration:operate']);
     expect(
       requiredScopesForProjectMutation({
-        type: "project.update",
+        type: 'project.update',
         commandId,
         projectId,
         scripts: [],
       }),
-    ).toEqual(["orchestration:operate", "settings:write"]);
+    ).toEqual(['orchestration:operate', 'settings:write']);
   });
 });
 
-describe("voice settings", () => {
-  it("does not import voice consent from ordinary device preferences", () => {
+describe('voice settings', () => {
+  it('does not import voice consent from ordinary device preferences', () => {
     const imported = {
-      voiceTranscriptionEnvironmentId: "env-1",
-      voiceTranscriptionDestination: { kind: "environment", environmentId: "env-1" },
+      voiceTranscriptionEnvironmentId: 'env-1',
+      voiceTranscriptionDestination: { kind: 'environment', environmentId: 'env-1' },
       speechPostProcessingEnabled: true,
     };
     expect(decodeClientSettings({}).speechSilenceFiltering).toBe(true);
@@ -538,16 +535,16 @@ describe("voice settings", () => {
     }
   });
 
-  it("keeps the correction cue personal and project vocabulary on the environment", () => {
-    expect(decodeClientSettings({}).speechCorrectionWord).toBe("");
-    expect(() => decodeClientSettingsPatch({ speechCorrectionWord: "x".repeat(51) })).toThrow();
+  it('keeps the correction cue personal and project vocabulary on the environment', () => {
+    expect(decodeClientSettings({}).speechCorrectionWord).toBe('');
+    expect(() => decodeClientSettingsPatch({ speechCorrectionWord: 'x'.repeat(51) })).toThrow();
     expect(DEFAULT_SERVER_SETTINGS.speechProjectCustomWords).toEqual([]);
-    expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain("speechProjectCustomWords");
+    expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain('speechProjectCustomWords');
   });
 });
 
-describe("server model preferences", () => {
-  it("distinguishes unmigrated lists from deliberately cleared lists", () => {
+describe('server model preferences', () => {
+  it('distinguishes unmigrated lists from deliberately cleared lists', () => {
     expect(decodeServerSettings({})).toMatchObject({
       favorites: null,
       providerModelPreferences: null,

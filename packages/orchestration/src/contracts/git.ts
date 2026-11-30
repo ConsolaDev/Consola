@@ -1,7 +1,7 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
-import { VcsDriverKind } from "./vcs.ts";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import { SourceControlProviderError, SourceControlProviderInfo } from './sourceControl.ts';
+import { VcsDriverKind } from './vcs.ts';
 import {
   ForwardCompatibleOptional,
   GitRefName,
@@ -10,66 +10,66 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
-import { TextGenerationError } from "@consola/harness-core";
+} from '@consola/conversation';
+import { TextGenerationError } from '@consola/harness-core';
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 const GitFilePath = Schema.String.check(Schema.isNonEmpty());
 const GIT_LIST_BRANCHES_MAX_LIMIT = 200;
 
 export const GitStackedAction = Schema.Literals([
-  "commit",
-  "push",
-  "create_pr",
-  "commit_push",
-  "commit_push_pr",
+  'commit',
+  'push',
+  'create_pr',
+  'commit_push',
+  'commit_push_pr',
 ]);
 export type GitStackedAction = typeof GitStackedAction.Type;
-export const GitActionProgressPhase = Schema.Literals(["branch", "commit", "push", "pr"]);
+export const GitActionProgressPhase = Schema.Literals(['branch', 'commit', 'push', 'pr']);
 export type GitActionProgressPhase = typeof GitActionProgressPhase.Type;
 export const GitActionProgressKind = Schema.Literals([
-  "action_started",
-  "phase_started",
-  "hook_started",
-  "hook_output",
-  "hook_finished",
-  "action_finished",
-  "action_failed",
+  'action_started',
+  'phase_started',
+  'hook_started',
+  'hook_output',
+  'hook_finished',
+  'action_finished',
+  'action_failed',
 ]);
 export type GitActionProgressKind = typeof GitActionProgressKind.Type;
-export const GitActionProgressStream = Schema.Literals(["stdout", "stderr"]);
+export const GitActionProgressStream = Schema.Literals(['stdout', 'stderr']);
 export type GitActionProgressStream = typeof GitActionProgressStream.Type;
 const GitCommitStepStatus = Schema.Literals([
-  "created",
-  "skipped_no_changes",
-  "skipped_not_requested",
+  'created',
+  'skipped_no_changes',
+  'skipped_not_requested',
 ]);
 const GitPushStepStatus = Schema.Literals([
-  "pushed",
-  "skipped_not_requested",
-  "skipped_up_to_date",
+  'pushed',
+  'skipped_not_requested',
+  'skipped_up_to_date',
 ]);
-const GitBranchStepStatus = Schema.Literals(["created", "skipped_not_requested"]);
-const GitPrStepStatus = Schema.Literals(["created", "opened_existing", "skipped_not_requested"]);
-const VcsStatusChangeRequestState = Schema.Literals(["open", "closed", "merged"]);
+const GitBranchStepStatus = Schema.Literals(['created', 'skipped_not_requested']);
+const GitPrStepStatus = Schema.Literals(['created', 'opened_existing', 'skipped_not_requested']);
+const VcsStatusChangeRequestState = Schema.Literals(['open', 'closed', 'merged']);
 const GitPullRequestReference = TrimmedNonEmptyStringSchema;
-const GitPullRequestState = Schema.Literals(["open", "closed", "merged"]);
-const GitPreparePullRequestThreadMode = Schema.Literals(["local", "worktree"]);
+const GitPullRequestState = Schema.Literals(['open', 'closed', 'merged']);
+const GitPreparePullRequestThreadMode = Schema.Literals(['local', 'worktree']);
 export const GitRunStackedActionToastRunAction = Schema.Struct({
   kind: GitStackedAction,
 });
 export type GitRunStackedActionToastRunAction = typeof GitRunStackedActionToastRunAction.Type;
 const GitRunStackedActionToastCta = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("none"),
+    kind: Schema.Literal('none'),
   }),
   Schema.Struct({
-    kind: Schema.Literal("open_pr"),
+    kind: Schema.Literal('open_pr'),
     label: TrimmedNonEmptyStringSchema,
     url: Schema.String,
   }),
   Schema.Struct({
-    kind: Schema.Literal("run_action"),
+    kind: Schema.Literal('run_action'),
     label: TrimmedNonEmptyStringSchema,
     action: GitRunStackedActionToastRunAction,
   }),
@@ -149,7 +149,7 @@ export const VcsListRefsInput = Schema.Struct({
   query: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(256))),
   cursor: Schema.optional(NonNegativeInt),
   includeMatchingRemoteRefs: Schema.optional(Schema.Boolean),
-  refKind: Schema.optional(Schema.Literals(["all", "local", "remote"])),
+  refKind: Schema.optional(Schema.Literals(['all', 'local', 'remote'])),
   refresh: Schema.optional(Schema.Boolean),
   limit: Schema.optional(
     PositiveInt.check(Schema.isLessThanOrEqualTo(GIT_LIST_BRANCHES_MAX_LIMIT)),
@@ -280,14 +280,14 @@ export const VcsRefreshStatusResult = Schema.Struct({
 export type VcsRefreshStatusResult = typeof VcsRefreshStatusResult.Type;
 
 export const VcsStatusStreamEvent = Schema.Union([
-  Schema.TaggedStruct("snapshot", {
+  Schema.TaggedStruct('snapshot', {
     local: VcsStatusLocalResult,
     remote: Schema.NullOr(VcsStatusRemoteResult),
   }),
-  Schema.TaggedStruct("localUpdated", {
+  Schema.TaggedStruct('localUpdated', {
     local: VcsStatusLocalResult,
   }),
-  Schema.TaggedStruct("remoteUpdated", {
+  Schema.TaggedStruct('remoteUpdated', {
     remote: Schema.NullOr(VcsStatusRemoteResult),
   }),
 ]);
@@ -357,7 +357,7 @@ export const GitRunStackedActionResult = Schema.Struct({
 export type GitRunStackedActionResult = typeof GitRunStackedActionResult.Type;
 
 export const VcsPullResult = Schema.Struct({
-  status: Schema.Literals(["pulled", "skipped_up_to_date"]),
+  status: Schema.Literals(['pulled', 'skipped_up_to_date']),
   refName: GitRefName,
   upstreamRef: GitRefName.pipe(Schema.NullOr),
 });
@@ -367,23 +367,23 @@ export type VcsPullResult = typeof VcsPullResult.Type;
 // reason reaches the error and its diagnostic suffix; newer, unknown reasons
 // decode as absent through GitCommandError.
 export const GitCommandFailureReason = Schema.Literals([
-  "authentication_failed",
-  "branch_already_exists",
-  "branch_checked_out_in_worktree",
-  "config_locked",
-  "host_key_unverified",
-  "not_a_repository",
-  "path_already_exists",
-  "push_rejected_by_remote",
-  "push_rejected_non_fast_forward",
-  "ref_name_conflict",
-  "ref_not_found",
-  "remote_unreachable",
-  "tag_would_be_clobbered",
+  'authentication_failed',
+  'branch_already_exists',
+  'branch_checked_out_in_worktree',
+  'config_locked',
+  'host_key_unverified',
+  'not_a_repository',
+  'path_already_exists',
+  'push_rejected_by_remote',
+  'push_rejected_non_fast_forward',
+  'ref_name_conflict',
+  'ref_not_found',
+  'remote_unreachable',
+  'tag_would_be_clobbered',
 ]);
 export type GitCommandFailureReason = typeof GitCommandFailureReason.Type;
 
-export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitCommandError", {
+export class GitCommandError extends Schema.TaggedError<GitCommandError>()('GitCommandError', {
   operation: Schema.String,
   command: Schema.String,
   cwd: Schema.String,
@@ -397,12 +397,12 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    const reason = this.reason === undefined ? "" : ` (${this.reason})`;
+    const reason = this.reason === undefined ? '' : ` (${this.reason})`;
     return `Git command failed in ${this.operation} (${this.cwd}): ${this.detail}${reason}`;
   }
 }
 
-export class GitManagerError extends Schema.TaggedError<GitManagerError>()("GitManagerError", {
+export class GitManagerError extends Schema.TaggedError<GitManagerError>()('GitManagerError', {
   operation: Schema.String,
   cwd: Schema.String,
   detail: Schema.String,
@@ -414,7 +414,7 @@ export class GitManagerError extends Schema.TaggedError<GitManagerError>()("GitM
 }
 
 export class GitPullRequestMaterializationError extends Schema.TaggedError<GitPullRequestMaterializationError>()(
-  "GitPullRequestMaterializationError",
+  'GitPullRequestMaterializationError',
   {
     cwd: TrimmedNonEmptyStringSchema,
     pullRequestNumber: PositiveInt,
@@ -446,42 +446,42 @@ const GitActionProgressBase = Schema.Struct({
 
 const GitActionStartedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("action_started"),
+  kind: Schema.Literal('action_started'),
   phases: Schema.Array(GitActionProgressPhase),
 });
 const GitActionPhaseStartedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("phase_started"),
+  kind: Schema.Literal('phase_started'),
   phase: GitActionProgressPhase,
   label: TrimmedNonEmptyStringSchema,
 });
 const GitActionHookStartedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("hook_started"),
+  kind: Schema.Literal('hook_started'),
   hookName: TrimmedNonEmptyStringSchema,
 });
 const GitActionHookOutputEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("hook_output"),
+  kind: Schema.Literal('hook_output'),
   hookName: Schema.NullOr(TrimmedNonEmptyStringSchema),
   stream: GitActionProgressStream,
   text: TrimmedNonEmptyStringSchema,
 });
 const GitActionHookFinishedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("hook_finished"),
+  kind: Schema.Literal('hook_finished'),
   hookName: TrimmedNonEmptyStringSchema,
   exitCode: Schema.NullOr(Schema.Int),
   durationMs: Schema.NullOr(NonNegativeInt),
 });
 const GitActionFinishedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("action_finished"),
+  kind: Schema.Literal('action_finished'),
   result: GitRunStackedActionResult,
 });
 const GitActionFailedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,
-  kind: Schema.Literal("action_failed"),
+  kind: Schema.Literal('action_failed'),
   phase: Schema.NullOr(GitActionProgressPhase),
   message: TrimmedNonEmptyStringSchema,
   createdBranch: Schema.optional(GitRefName),

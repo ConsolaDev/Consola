@@ -1,9 +1,9 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 const OAUTH_SCOPE_TOKEN = /^[\u0021\u0023-\u005b\u005d-\u007e]+$/u;
 
 export class OAuthScopeEncodingError extends Schema.TaggedError<OAuthScopeEncodingError>()(
-  "OAuthScopeEncodingError",
+  'OAuthScopeEncodingError',
   {
     scopes: Schema.Array(Schema.String),
     invalidScopes: Schema.Array(Schema.String),
@@ -11,7 +11,7 @@ export class OAuthScopeEncodingError extends Schema.TaggedError<OAuthScopeEncodi
   },
 ) {
   override get message(): string {
-    return "OAuth scopes must be non-empty, syntactically valid, and unique.";
+    return 'OAuth scopes must be non-empty, syntactically valid, and unique.';
   }
 }
 
@@ -20,7 +20,7 @@ export function parseOAuthScope(value: string): ReadonlyArray<string> | null {
     return null;
   }
 
-  const scopes = value.split(" ");
+  const scopes = value.split(' ');
   if (scopes.some((scope) => !OAUTH_SCOPE_TOKEN.test(scope))) {
     return null;
   }
@@ -44,7 +44,7 @@ export function encodeOAuthScope(scopes: ReadonlyArray<string>): string {
       duplicateScopes: [...duplicateScopes],
     });
   }
-  return scopes.join(" ");
+  return scopes.join(' ');
 }
 
 export function oauthScopeSetEquals(value: string, expectedScopes: ReadonlyArray<string>): boolean {

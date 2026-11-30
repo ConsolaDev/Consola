@@ -1,19 +1,19 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaAST from "effect/SchemaAST";
-import { SecretReference, SettingsSecretValue } from "@consola/harness-core";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaAST from 'effect/SchemaAST';
+import { SecretReference, SettingsSecretValue } from '@consola/harness-core';
 
 export const isSecretReference = Schema.is(SecretReference);
 
 /** Whether a reference appears anywhere in `value`, such as a settings patch or an RPC payload. */
 export function containsSecretReference(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
+  if (value === null || typeof value !== 'object') return false;
   if (isSecretReference(value)) return true;
   return Object.values(value).some(containsSecretReference);
 }
 
 export class SettingsSecretUnresolvedError extends Schema.TaggedError<SettingsSecretUnresolvedError>()(
-  "SettingsSecretUnresolvedError",
+  'SettingsSecretUnresolvedError',
   { provider: Schema.String },
 ) {
   override get message(): string {
@@ -39,7 +39,7 @@ export const requireSettingsSecretLiteral = (
               : undefined) || value.provider,
         }),
       )
-    : Effect.succeed(value ?? "");
+    : Effect.succeed(value ?? '');
 
 export function acceptsSecretReference(schema: Schema.Top): boolean {
   return Schema.resolveAnnotationsKey(schema)?.settingsSecretReference === true;
@@ -60,7 +60,7 @@ interface SecretReferenceField {
 function secretReferenceSettingsFields(schema: Schema.Top): ReadonlyArray<SecretReferenceField> {
   if (!SchemaAST.isObjects(schema.ast)) return [];
   return schema.ast.propertySignatures.flatMap<SecretReferenceField>(({ name, type }) => {
-    if (typeof name !== "string") return [];
+    if (typeof name !== 'string') return [];
     if (declaresSecretReference(type)) return [{ field: name, keyed: false }];
     return SchemaAST.isObjects(type) &&
       type.indexSignatures.some((signature) => declaresSecretReference(signature.type))
@@ -84,14 +84,14 @@ export function secretReferencesInSettings(
   schema: Schema.Top,
   settings: unknown,
 ): ReadonlyArray<SettingsSecretReference> {
-  if (settings === null || typeof settings !== "object") return [];
+  if (settings === null || typeof settings !== 'object') return [];
   const values = settings as Readonly<Record<string, unknown>>;
   return secretReferenceSettingsFields(schema).flatMap<SettingsSecretReference>(
     ({ field, keyed }) => {
       const value = values[field];
       if (!keyed)
         return isSecretReference(value) ? [{ field, key: undefined, reference: value }] : [];
-      if (value === null || typeof value !== "object") return [];
+      if (value === null || typeof value !== 'object') return [];
       return Object.entries(value).flatMap(([key, entry]) =>
         isSecretReference(entry) ? [{ field, key, reference: entry }] : [],
       );
@@ -112,7 +112,7 @@ export function withSettingsSecrets<Settings extends Readonly<Record<string, unk
 }
 
 export const SecretSourceCheckResult = Schema.Union([
-  Schema.TaggedStruct("Resolved", {}),
-  Schema.TaggedStruct("Failed", { detail: Schema.String }),
+  Schema.TaggedStruct('Resolved', {}),
+  Schema.TaggedStruct('Failed', { detail: Schema.String }),
 ]);
 export type SecretSourceCheckResult = typeof SecretSourceCheckResult.Type;

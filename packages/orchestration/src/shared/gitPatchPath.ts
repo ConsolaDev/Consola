@@ -1,18 +1,18 @@
 const ESCAPE_BY_CHARACTER = new Map([
   ['"', '\\"'],
-  ["\\", "\\\\"],
-  ["\u0007", "\\a"],
-  ["\b", "\\b"],
-  ["\t", "\\t"],
-  ["\n", "\\n"],
-  ["\v", "\\v"],
-  ["\f", "\\f"],
-  ["\r", "\\r"],
+  ['\\', '\\\\'],
+  ['\u0007', '\\a'],
+  ['\b', '\\b'],
+  ['\t', '\\t'],
+  ['\n', '\\n'],
+  ['\v', '\\v'],
+  ['\f', '\\f'],
+  ['\r', '\\r'],
 ]);
 
 const CHARACTER_BY_ESCAPE: Record<string, number> = {
   '"': 0x22,
-  "\\": 0x5c,
+  '\\': 0x5c,
   a: 0x07,
   b: 0x08,
   f: 0x0c,
@@ -29,11 +29,11 @@ const BACKSLASH = 0x5c;
 
 const utf8 = new TextEncoder();
 // A leading U+FEFF is part of the filename, not an encoding marker.
-const fromUtf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+const fromUtf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** Include the a/ or b/ prefix in the quoted token, as Git does. */
 export function quoteGitPatchPath(path: string): string {
-  let body = "";
+  let body = '';
   let quoting = false;
   for (const character of path) {
     const escape = ESCAPE_BY_CHARACTER.get(character);
@@ -44,7 +44,7 @@ export function quoteGitPatchPath(path: string): string {
     }
     const code = character.codePointAt(0) ?? 0;
     if (code < LOWEST_PRINTABLE || code === DELETE_CHARACTER) {
-      body += `\\${code.toString(8).padStart(3, "0")}`;
+      body += `\\${code.toString(8).padStart(3, '0')}`;
       quoting = true;
       continue;
     }
@@ -55,25 +55,25 @@ export function quoteGitPatchPath(path: string): string {
 
 // Octal escapes represent bytes; rejoin before UTF-8 decoding.
 function unescapeBody(body: string): string {
-  if (!body.includes("\\")) return body;
+  if (!body.includes('\\')) return body;
   const bytes: Array<number> = [];
   // Encode literal runs together to preserve surrogate pairs.
-  let literal = "";
+  let literal = '';
   const flush = () => {
     if (literal.length === 0) return;
     bytes.push(...utf8.encode(literal));
-    literal = "";
+    literal = '';
   };
   let at = 0;
   while (at < body.length) {
     const character = body.charAt(at);
-    if (character !== "\\") {
+    if (character !== '\\') {
       literal += character;
       at += 1;
       continue;
     }
     const escaped = body.charAt(at + 1);
-    if (escaped === "") {
+    if (escaped === '') {
       flush();
       bytes.push(BACKSLASH);
       break;

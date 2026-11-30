@@ -1,9 +1,9 @@
-import type { ServerProviderSkill } from "@consola/harness-core";
+import type { ServerProviderSkill } from '@consola/harness-core';
 
-export type InlineSkill = Pick<ServerProviderSkill, "name" | "displayName">;
+export type InlineSkill = Pick<ServerProviderSkill, 'name' | 'displayName'>;
 
 export function formatProviderSkillDisplayName(
-  skill: Pick<ServerProviderSkill, "name"> & { readonly displayName?: string | null | undefined },
+  skill: Pick<ServerProviderSkill, 'name'> & { readonly displayName?: string | null | undefined },
 ): string {
   return skill.displayName?.trim() || skill.name;
 }
@@ -17,7 +17,7 @@ export function* matchInlineSkills<Skill extends InlineSkill>(
 ) {
   const byName = new Map<string, Skill | undefined>();
   for (const match of text.matchAll(SKILL_TOKEN_REGEX)) {
-    const name = match[2] ?? "";
+    const name = match[2] ?? '';
     if (!byName.has(name)) {
       byName.set(
         name,

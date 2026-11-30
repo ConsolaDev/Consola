@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   AuthEnvironmentScope,
   AuthMcpClientAccess,
@@ -6,7 +6,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -28,7 +28,7 @@ export const PeerLink = Schema.Struct({
 export type PeerLink = typeof PeerLink.Type;
 
 /** Whether a link can be used now, as worked out when it is listed. */
-export const PeerLinkStatus = Schema.Literals(["reachable", "unreachable", "expired"]);
+export const PeerLinkStatus = Schema.Literals(['reachable', 'unreachable', 'expired']);
 export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 
 export const PeerLinkSummary = Schema.Struct({
@@ -76,17 +76,17 @@ export const PeerLinkRemoveResult = Schema.Struct({
 export type PeerLinkRemoveResult = typeof PeerLinkRemoveResult.Type;
 
 /** Why linking or calling a peer failed, in words a user can act on. */
-export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLinkError", {
+export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()('PeerLinkError', {
   reason: Schema.Literals([
-    "unreachable",
-    "not_a_t3_environment",
-    "incompatible",
-    "self",
-    "pairing_rejected",
-    "expired",
-    "unknown_link",
-    "storage",
-    "disabled",
+    'unreachable',
+    'not_a_t3_environment',
+    'incompatible',
+    'self',
+    'pairing_rejected',
+    'expired',
+    'unknown_link',
+    'storage',
+    'disabled',
   ]),
   message: Schema.String,
   /** The environment that answered at the addresses of the one the user picked, when one did. */
@@ -95,25 +95,25 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
 }) {}
 
 /** What went wrong with one link, as a batch reports it per machine. */
-export type PeerLinkFailureKind = "unreachable" | "code_refused" | "wrong_environment" | "other";
+export type PeerLinkFailureKind = 'unreachable' | 'code_refused' | 'wrong_environment' | 'other';
 
 export const peerLinkFailureKind = (
-  error: Pick<PeerLinkError, "reason" | "answeredAs">,
+  error: Pick<PeerLinkError, 'reason' | 'answeredAs'>,
 ): PeerLinkFailureKind =>
   error.answeredAs !== undefined
-    ? "wrong_environment"
-    : error.reason === "unreachable" || error.reason === "not_a_t3_environment"
-      ? "unreachable"
-      : error.reason === "pairing_rejected"
-        ? "code_refused"
-        : "other";
+    ? 'wrong_environment'
+    : error.reason === 'unreachable' || error.reason === 'not_a_t3_environment'
+      ? 'unreachable'
+      : error.reason === 'pairing_rejected'
+        ? 'code_refused'
+        : 'other';
 
 /**
  * Where an environment serves one of its threads to an environment linked to it, signed in with
  * the link's own session as on `/mcp`. The stream carries the same items the owner's thread
  * subscription does; history pages and item detail are the owner's too.
  */
-const PEER_LINK_THREAD_ROUTE_PREFIX = "/api/links/thread";
+const PEER_LINK_THREAD_ROUTE_PREFIX = '/api/links/thread';
 export const PEER_LINK_THREAD_STREAM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/stream`;
 export const PEER_LINK_THREAD_HISTORY_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/history`;
 export const PEER_LINK_THREAD_ITEM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/item`;
@@ -143,19 +143,19 @@ export type PeerLinkThreadItemInput = typeof PeerLinkThreadItemInput.Type;
 
 /** Why a linked environment's thread could not be read, with the reason in words. */
 export class PeerLinkThreadReadError extends Schema.TaggedError<PeerLinkThreadReadError>()(
-  "PeerLinkThreadReadError",
+  'PeerLinkThreadReadError',
   {
     reason: Schema.Literals([
       /** Linked environments is off here. */
-      "disabled",
-      "unknown_link",
-      "expired",
+      'disabled',
+      'unknown_link',
+      'expired',
       /** The linked environment no longer accepts the link, or refuses the read. */
-      "rejected",
-      "unreachable",
-      "thread_not_found",
+      'rejected',
+      'unreachable',
+      'thread_not_found',
       /** The linked environment runs a version that does not serve its threads to a link. */
-      "incompatible",
+      'incompatible',
     ]),
     /** What this environment calls the linked one, when it still has the link. */
     label: Schema.NullOr(Schema.String),
@@ -193,23 +193,23 @@ const peerLinkClientPairingTarget = {
  */
 export const PeerLinkClientPairingResult = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("credential"),
+    type: Schema.Literal('credential'),
     ...peerLinkClientPairingTarget,
     credential: TrimmedNonEmptyString,
     expiresAt: Schema.DateTimeUtc,
   }),
   Schema.Struct({
-    type: Schema.Literal("unsupported"),
+    type: Schema.Literal('unsupported'),
     ...peerLinkClientPairingTarget,
     reason: Schema.Literals([
       /** The link is below full access, so it may not hand out a client's access. */
-      "link_access",
+      'link_access',
       /** The linked environment runs a version from before this. */
-      "version",
+      'version',
       /** The linked environment refused: the beta is off there, or its policy forbids pairing. */
-      "refused",
+      'refused',
       /** This environment could not reach the linked one; the client still might. */
-      "unreachable",
+      'unreachable',
     ]),
   }),
 ]);
@@ -245,7 +245,7 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
   turnItemId: TurnItemId,
   answer: Schema.Union([
     Schema.Struct({
-      type: Schema.Literal("link"),
+      type: Schema.Literal('link'),
       /** The machine the user picked, when they picked one rather than typing an address. */
       environmentId: Schema.optionalKey(EnvironmentId),
       /** What the client calls that machine. */
@@ -256,17 +256,17 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       pairingCode: TrimmedNonEmptyString,
     }),
     /** Answers with a machine this environment is already linked to, as it is. */
-    Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),
-    Schema.Struct({ type: Schema.Literal("decline") }),
+    Schema.Struct({ type: Schema.Literal('use-existing'), environmentId: EnvironmentId }),
+    Schema.Struct({ type: Schema.Literal('decline') }),
   ]),
 });
 export type PeerLinkRequestAnswerInput = typeof PeerLinkRequestAnswerInput.Type;
 
 const PEER_LINK_REQUEST_FAILURE_MESSAGES = {
-  load_failed: "Could not load the link request.",
-  not_found: "This link request no longer exists.",
-  already_answered: "This link request was already answered.",
-  record_failed: "Could not update the link request.",
+  load_failed: 'Could not load the link request.',
+  not_found: 'This link request no longer exists.',
+  already_answered: 'This link request was already answered.',
+  record_failed: 'Could not update the link request.',
 } as const;
 
 export const PeerLinkRequestFailureReason = Schema.Literals(
@@ -281,7 +281,7 @@ export type PeerLinkRequestFailureReason = typeof PeerLinkRequestFailureReason.T
  * other environment refused is not this error: the card records it as failed.
  */
 export class PeerLinkRequestError extends Schema.TaggedError<PeerLinkRequestError>()(
-  "PeerLinkRequestError",
+  'PeerLinkRequestError',
   {
     reason: PeerLinkRequestFailureReason,
     cause: Schema.optionalKey(Schema.Defect()),

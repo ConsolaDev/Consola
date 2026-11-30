@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema } from 'effect';
 import {
   PREVIEW_VIEWPORT_MAX_AREA,
   PreviewRenderedViewportSize,
@@ -6,54 +6,54 @@ import {
   PreviewViewportPresetId,
   PreviewViewportSetting,
   PreviewViewportSize,
-} from "./preview.ts";
-import { BrowserProfileId } from "./browserProfile.ts";
+} from './preview.ts';
+import { BrowserProfileId } from './browserProfile.ts';
 import {
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 const BoundedUrl = Schema.String.check(Schema.isTrimmed())
   .check(Schema.isNonEmpty())
   .check(Schema.isMaxLength(2048));
-const URL_GUIDANCE = "Absolute http(s) URL, or a bare host (https; http for loopback).";
+const URL_GUIDANCE = 'Absolute http(s) URL, or a bare host (https; http for loopback).';
 const PROFILE_GUIDANCE =
   "Profile id or name from preview_status, for a new tab. Default: the user's. A tab keeps its profile.";
 const OptionalTimeoutMs = Schema.optional(
   Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThanOrEqualTo(60_000)),
-).annotate({ description: "Default 15000." });
+).annotate({ description: 'Default 15000.' });
 
 export const PREVIEW_AUTOMATION_V1_OPERATIONS = [
-  "status",
-  "open",
-  "navigate",
-  "snapshot",
-  "click",
-  "type",
-  "press",
-  "scroll",
-  "evaluate",
-  "waitFor",
-  "recordingStart",
-  "recordingStop",
+  'status',
+  'open',
+  'navigate',
+  'snapshot',
+  'click',
+  'type',
+  'press',
+  'scroll',
+  'evaluate',
+  'waitFor',
+  'recordingStart',
+  'recordingStop',
 ] as const;
 
 const PREVIEW_AUTOMATION_OPERATIONS = [
   ...PREVIEW_AUTOMATION_V1_OPERATIONS,
-  "resize",
-  "setColorScheme",
+  'resize',
+  'setColorScheme',
 ] as const;
 
 export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   ...PREVIEW_AUTOMATION_OPERATIONS,
-  "dialog",
-  "close",
-  "upload",
-  "hover",
-  "select",
-  "drag",
+  'dialog',
+  'close',
+  'upload',
+  'hover',
+  'select',
+  'drag',
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -65,7 +65,7 @@ const PreviewAutomationTabTargetFields = {
 export const PreviewAutomationTabTargetInput = Schema.Struct(PreviewAutomationTabTargetFields);
 export type PreviewAutomationTabTargetInput = typeof PreviewAutomationTabTargetInput.Type;
 
-export const PreviewAutomationTabOwner = Schema.Literals(["agent", "human", "unclaimed"]);
+export const PreviewAutomationTabOwner = Schema.Literals(['agent', 'human', 'unclaimed']);
 
 export const PreviewAutomationProfile = Schema.Struct({
   id: BrowserProfileId,
@@ -160,17 +160,17 @@ export const PreviewAutomationOpenInput = Schema.Struct({
   }),
   open: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Show the preview to the user. Default true. False for background only.",
+      description: 'Show the preview to the user. Default true. False for background only.',
     }),
   ),
   show: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Old alias for `open`.",
+      description: 'Old alias for `open`.',
     }),
   ),
   reuseExistingTab: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Reuse `tabId`, or your current tab. Default true. False makes a new tab.",
+      description: 'Reuse `tabId`, or your current tab. Default true. False makes a new tab.',
     }),
   ),
   profileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))).annotate({
@@ -180,31 +180,31 @@ export const PreviewAutomationOpenInput = Schema.Struct({
   Schema.makeFilter(
     (input) =>
       !(input.tabId !== undefined && input.reuseExistingTab === false) ||
-      "tabId cannot be combined with reuseExistingTab=false.",
+      'tabId cannot be combined with reuseExistingTab=false.',
   ),
 );
 export type PreviewAutomationOpenInput = typeof PreviewAutomationOpenInput.Type;
 
 export const BrowserNavigationTarget = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("url"),
+    kind: Schema.Literal('url'),
     url: BoundedUrl.annotate({
       description: `Website URL. ${URL_GUIDANCE}`,
     }),
   }),
   Schema.Struct({
-    kind: Schema.Literal("environment-port"),
+    kind: Schema.Literal('environment-port'),
     port: Schema.Int.check(Schema.isGreaterThan(0))
       .check(Schema.isLessThan(65_536))
-      .annotate({ description: "Dev-server port here." }),
+      .annotate({ description: 'Dev-server port here.' }),
     protocol: Schema.optional(
-      Schema.Literals(["http", "https"]).annotate({
-        description: "Default http.",
+      Schema.Literals(['http', 'https']).annotate({
+        description: 'Default http.',
       }),
     ),
     path: Schema.optional(
       Schema.String.annotate({
-        description: "Path, query, and fragment, such as /settings?tab=account.",
+        description: 'Path, query, and fragment, such as /settings?tab=account.',
       }),
     ),
   }),
@@ -217,7 +217,7 @@ export const PreviewAutomationNavigateInput = Schema.Struct({
     description: `Website URL. ${URL_GUIDANCE} For public pages.`,
   }),
   target: Schema.optional(BrowserNavigationTarget),
-  readiness: Schema.optional(Schema.Literals(["load", "domContentLoaded", "none"])).annotate({
+  readiness: Schema.optional(Schema.Literals(['load', 'domContentLoaded', 'none'])).annotate({
     description: "Default 'load'. 'none': return at once.",
   }),
   timeoutMs: OptionalTimeoutMs,
@@ -225,36 +225,36 @@ export const PreviewAutomationNavigateInput = Schema.Struct({
   Schema.makeFilter(
     (input) =>
       Number(input.url !== undefined) + Number(input.target !== undefined) === 1 ||
-      "Provide exactly one of url or target.",
+      'Provide exactly one of url or target.',
   ),
 );
 export type PreviewAutomationNavigateInput = typeof PreviewAutomationNavigateInput.Type;
 
 export const PreviewAutomationResizeInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
-  mode: Schema.Literals(["fill", "freeform", "preset"]),
+  mode: Schema.Literals(['fill', 'freeform', 'preset']),
   preset: Schema.optional(PreviewViewportPresetId),
   width: Schema.optional(PreviewViewportSize.fields.width),
   height: Schema.optional(PreviewViewportSize.fields.height),
-  orientation: Schema.optional(Schema.Literals(["portrait", "landscape"])),
+  orientation: Schema.optional(Schema.Literals(['portrait', 'landscape'])),
   timeoutMs: OptionalTimeoutMs,
 }).check(
   Schema.makeFilter((input) => {
     const hasPreset = input.preset !== undefined;
     const hasWidth = input.width !== undefined;
     const hasHeight = input.height !== undefined;
-    if (hasWidth !== hasHeight) return "Custom dimensions require both width and height.";
-    if (input.mode === "fill") {
+    if (hasWidth !== hasHeight) return 'Custom dimensions require both width and height.';
+    if (input.mode === 'fill') {
       return !hasPreset && !hasWidth && input.orientation === undefined
         ? true
-        : "Fill mode does not accept a preset, dimensions, or orientation.";
+        : 'Fill mode does not accept a preset, dimensions, or orientation.';
     }
-    if (input.mode === "freeform") {
+    if (input.mode === 'freeform') {
       if (!hasWidth || !hasHeight || hasPreset || input.orientation !== undefined) {
-        return "Freeform mode requires width and height and does not accept a preset or orientation.";
+        return 'Freeform mode requires width and height and does not accept a preset or orientation.';
       }
     } else if (!hasPreset || hasWidth || hasHeight) {
-      return "Preset mode requires a preset and does not accept custom dimensions.";
+      return 'Preset mode requires a preset and does not accept custom dimensions.';
     }
     if (hasWidth && hasHeight && input.width! * input.height! > PREVIEW_VIEWPORT_MAX_AREA) {
       return `Custom viewport area must not exceed ${PREVIEW_VIEWPORT_MAX_AREA} pixels.`;
@@ -268,13 +268,13 @@ export const PreviewAutomationResizeResult = Schema.Struct({
   tabId: PreviewTabId,
   setting: PreviewViewportSetting,
   viewport: Schema.optional(PreviewRenderedViewportSize).annotate({
-    description: "Viewport size after the resize. Omitted when it could not be measured.",
+    description: 'Viewport size after the resize. Omitted when it could not be measured.',
   }),
 });
 export type PreviewAutomationResizeResult = typeof PreviewAutomationResizeResult.Type;
 
 // Mirrors DesktopPreviewColorScheme without importing ipc.ts.
-export const PreviewAutomationColorScheme = Schema.Literals(["system", "light", "dark"]);
+export const PreviewAutomationColorScheme = Schema.Literals(['system', 'light', 'dark']);
 export type PreviewAutomationColorScheme = typeof PreviewAutomationColorScheme.Type;
 
 export const PreviewAutomationSetColorSchemeInput = Schema.Struct({
@@ -313,22 +313,22 @@ const singlePointerTarget = Schema.makeFilter(
       Number(input.selector !== undefined) + Number(input.locator !== undefined);
     const hasX = input.x !== undefined;
     const hasY = input.y !== undefined;
-    if (hasX !== hasY) return "Coordinates require both x and y.";
+    if (hasX !== hasY) return 'Coordinates require both x and y.';
     const coordinateModes = hasX && hasY ? 1 : 0;
-    return selectorModes + coordinateModes === 1 || "Provide exactly one target.";
+    return selectorModes + coordinateModes === 1 || 'Provide exactly one target.';
   },
 );
 
 export const PreviewAutomationClickInput = Schema.Struct({
   ...PointerTargetFields,
   button: Schema.optional(
-    Schema.Literals(["left", "right", "middle"]).annotate({
-      description: "Button. Default left. Right opens the menu.",
+    Schema.Literals(['left', 'right', 'middle']).annotate({
+      description: 'Button. Default left. Right opens the menu.',
     }),
   ),
   clickCount: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })).annotate({
-      description: "1 click, 2 double, 3 triple. Default 1.",
+      description: '1 click, 2 double, 3 triple. Default 1.',
     }),
   ),
 }).check(singlePointerTarget);
@@ -343,21 +343,21 @@ export const PreviewAutomationSelectInput = Schema.Struct({
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator),
   values: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({
-    description: "Empty clears it.",
+    description: 'Empty clears it.',
   }),
   timeoutMs: OptionalTimeoutMs,
 }).check(
   Schema.makeFilter(
     (input) =>
       Number(input.selector !== undefined) + Number(input.locator !== undefined) === 1 ||
-      "Provide exactly one of selector or locator.",
+      'Provide exactly one of selector or locator.',
   ),
 );
 export type PreviewAutomationSelectInput = typeof PreviewAutomationSelectInput.Type;
 
 export const PreviewAutomationSelectResult = Schema.Struct({
   selected: Schema.Array(Schema.String).annotate({
-    description: "The values of the options now selected.",
+    description: 'The values of the options now selected.',
   }),
 });
 export type PreviewAutomationSelectResult = typeof PreviewAutomationSelectResult.Type;
@@ -375,14 +375,14 @@ export const PreviewAutomationUploadInput = Schema.Struct({
   paths: Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(20)),
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator).annotate({
-    description: "Set files on this <input type=file> instead of the open picker.",
+    description: 'Set files on this <input type=file> instead of the open picker.',
   }),
   timeoutMs: OptionalTimeoutMs,
 }).check(
   Schema.makeFilter(
     (input) =>
       !(input.selector !== undefined && input.locator !== undefined) ||
-      "Provide at most one of selector or locator.",
+      'Provide at most one of selector or locator.',
   ),
 );
 export type PreviewAutomationUploadInput = typeof PreviewAutomationUploadInput.Type;
@@ -394,7 +394,7 @@ export const PreviewAutomationTypeInput = Schema.Struct({
   locator: Schema.optional(Locator),
   clear: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Clear the input first. Default false.",
+      description: 'Clear the input first. Default false.',
     }),
   ),
   timeoutMs: OptionalTimeoutMs,
@@ -402,7 +402,7 @@ export const PreviewAutomationTypeInput = Schema.Struct({
   Schema.makeFilter(
     (input) =>
       !(input.selector !== undefined && input.locator !== undefined) ||
-      "Provide at most one of selector or locator.",
+      'Provide at most one of selector or locator.',
   ),
 );
 export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
@@ -410,7 +410,7 @@ export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
 export const PreviewAutomationPressInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
   key: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
-  modifiers: Schema.optional(Schema.Array(Schema.Literals(["Alt", "Control", "Meta", "Shift"]))),
+  modifiers: Schema.optional(Schema.Array(Schema.Literals(['Alt', 'Control', 'Meta', 'Shift']))),
 });
 export type PreviewAutomationPressInput = typeof PreviewAutomationPressInput.Type;
 
@@ -423,9 +423,9 @@ export const PreviewAutomationScrollInput = Schema.Struct({
 }).check(
   Schema.makeFilter((input) => {
     if (input.selector !== undefined && input.locator !== undefined) {
-      return "Provide at most one of selector or locator.";
+      return 'Provide at most one of selector or locator.';
     }
-    return input.deltaX !== undefined || input.deltaY !== undefined || "Provide deltaX or deltaY.";
+    return input.deltaX !== undefined || input.deltaY !== undefined || 'Provide deltaX or deltaY.';
   }),
 );
 export type PreviewAutomationScrollInput = typeof PreviewAutomationScrollInput.Type;
@@ -446,21 +446,21 @@ export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
 /** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({
   action: Schema.Literals([
-    "click",
-    "type",
-    "hover",
-    "select",
-    "drag",
-    "upload",
-    "press",
-    "scroll",
+    'click',
+    'type',
+    'hover',
+    'select',
+    'drag',
+    'upload',
+    'press',
+    'scroll',
   ]),
   ...PreviewAutomationTabTargetFields,
   locator: Schema.optional(Locator),
   selector: Schema.optional(LegacySelector),
   x: Schema.optional(Schema.Finite),
   y: Schema.optional(Schema.Finite),
-  button: Schema.optional(Schema.Literals(["left", "right", "middle"])),
+  button: Schema.optional(Schema.Literals(['left', 'right', 'middle'])),
   clickCount: Schema.optional(Schema.Int),
   text: Schema.optional(Schema.String),
   clear: Schema.optional(Schema.Boolean),
@@ -481,7 +481,7 @@ export const PreviewAutomationEvaluateInput = Schema.Struct({
   expression: Schema.String.check(Schema.isTrimmed())
     .check(Schema.isNonEmpty())
     .check(Schema.isMaxLength(64_000)),
-  awaitPromise: Schema.optional(Schema.Boolean.annotate({ description: "Default true." })),
+  awaitPromise: Schema.optional(Schema.Boolean.annotate({ description: 'Default true.' })),
 });
 export type PreviewAutomationEvaluateInput = typeof PreviewAutomationEvaluateInput.Type;
 
@@ -490,21 +490,21 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator),
   text: Schema.optional(TrimmedNonEmptyString).annotate({
-    description: "Case counts.",
+    description: 'Case counts.',
   }),
   urlIncludes: Schema.optional(TrimmedNonEmptyString),
   timeoutMs: OptionalTimeoutMs,
 }).check(
   Schema.makeFilter((input) => {
     if (input.selector !== undefined && input.locator !== undefined) {
-      return "Provide at most one of selector or locator.";
+      return 'Provide at most one of selector or locator.';
     }
     return (
       input.selector !== undefined ||
       input.locator !== undefined ||
       input.text !== undefined ||
       input.urlIncludes !== undefined ||
-      "Provide at least one wait condition."
+      'Provide at least one wait condition.'
     );
   }),
 );
@@ -531,7 +531,7 @@ export type PreviewAutomationNetworkEntry = typeof PreviewAutomationNetworkEntry
 export const PreviewAutomationActionEvent = Schema.Struct({
   id: Schema.String,
   action: Schema.String,
-  status: Schema.Literals(["running", "succeeded", "failed", "interrupted"]),
+  status: Schema.Literals(['running', 'succeeded', 'failed', 'interrupted']),
   startedAt: Schema.String,
   completedAt: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
@@ -549,7 +549,7 @@ export const PreviewAutomationSnapshot = Schema.Struct({
   networkEntries: Schema.Array(PreviewAutomationNetworkEntry),
   actionTimeline: Schema.Array(PreviewAutomationActionEvent),
   screenshot: Schema.Struct({
-    mimeType: Schema.Literal("image/png"),
+    mimeType: Schema.Literal('image/png'),
     data: Schema.String,
     width: Schema.Int,
     height: Schema.Int,
@@ -642,11 +642,11 @@ export type PreviewAutomationRequest = typeof PreviewAutomationRequest.Type;
 
 export const PreviewAutomationStreamEvent = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("connected"),
+    type: Schema.Literal('connected'),
     connectionId: PreviewAutomationConnectionId,
   }),
   Schema.Struct({
-    type: Schema.Literal("request"),
+    type: Schema.Literal('request'),
     connectionId: PreviewAutomationConnectionId,
     request: PreviewAutomationRequest,
   }),
@@ -677,9 +677,9 @@ const McpCapabilityErrorFields = {
 };
 
 export class PreviewAutomationUnavailableError extends Schema.TaggedError<PreviewAutomationUnavailableError>()(
-  "PreviewAutomationUnavailableError",
+  'PreviewAutomationUnavailableError',
   {
-    capability: Schema.Literal("preview"),
+    capability: Schema.Literal('preview'),
     ...McpCapabilityErrorFields,
   },
 ) {
@@ -689,7 +689,7 @@ export class PreviewAutomationUnavailableError extends Schema.TaggedError<Previe
 }
 
 export class McpCapabilityUnavailableError extends Schema.TaggedError<McpCapabilityUnavailableError>()(
-  "McpCapabilityUnavailableError",
+  'McpCapabilityUnavailableError',
   {
     capability: TrimmedNonEmptyString,
     ...McpCapabilityErrorFields,
@@ -708,7 +708,7 @@ const PreviewAutomationScopeErrorFields = {
   providerInstanceId: ProviderInstanceId,
 };
 
-export const SERVER_BROWSER_AUTOMATION_CLIENT_ID = "server-browser";
+export const SERVER_BROWSER_AUTOMATION_CLIENT_ID = 'server-browser';
 
 const PreviewAutomationRequestErrorFields = {
   ...PreviewAutomationScopeErrorFields,
@@ -723,7 +723,7 @@ const PreviewAutomationRemoteDiagnosticFields = {
   remoteTag: TrimmedNonEmptyString,
   remoteMessageLength: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   remoteDetailKind: Schema.optional(
-    Schema.Literals(["null", "array", "object", "string", "number", "boolean"]),
+    Schema.Literals(['null', 'array', 'object', 'string', 'number', 'boolean']),
   ),
   cause: Schema.Defect(),
 };
@@ -732,13 +732,13 @@ const PreviewAutomationOptionalRemoteDiagnosticFields = {
   remoteTag: Schema.optional(TrimmedNonEmptyString),
   remoteMessageLength: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   remoteDetailKind: Schema.optional(
-    Schema.Literals(["null", "array", "object", "string", "number", "boolean"]),
+    Schema.Literals(['null', 'array', 'object', 'string', 'number', 'boolean']),
   ),
   cause: Schema.optional(Schema.Defect()),
 };
 
 export class PreviewAutomationNoAvailableHostError extends Schema.TaggedError<PreviewAutomationNoAvailableHostError>()(
-  "PreviewAutomationNoAvailableHostError",
+  'PreviewAutomationNoAvailableHostError',
   {
     ...PreviewAutomationScopeErrorFields,
     clientId: Schema.optional(TrimmedNonEmptyString),
@@ -755,7 +755,7 @@ export class PreviewAutomationNoAvailableHostError extends Schema.TaggedError<Pr
 }
 
 export class PreviewAutomationUnsupportedClientError extends Schema.TaggedError<PreviewAutomationUnsupportedClientError>()(
-  "PreviewAutomationUnsupportedClientError",
+  'PreviewAutomationUnsupportedClientError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -767,7 +767,7 @@ export class PreviewAutomationUnsupportedClientError extends Schema.TaggedError<
 }
 
 export class PreviewAutomationTabNotFoundError extends Schema.TaggedError<PreviewAutomationTabNotFoundError>()(
-  "PreviewAutomationTabNotFoundError",
+  'PreviewAutomationTabNotFoundError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -781,11 +781,11 @@ export class PreviewAutomationTabNotFoundError extends Schema.TaggedError<Previe
 }
 
 export const PreviewAutomationSnapshotStage = Schema.Literals([
-  "metrics",
-  "frames",
-  "page state",
-  "screenshot",
-  "accessibility tree",
+  'metrics',
+  'frames',
+  'page state',
+  'screenshot',
+  'accessibility tree',
 ]);
 
 export const PreviewAutomationTimeoutDetail = Schema.Struct({
@@ -794,7 +794,7 @@ export const PreviewAutomationTimeoutDetail = Schema.Struct({
 });
 
 export class PreviewAutomationTimeoutError extends Schema.TaggedError<PreviewAutomationTimeoutError>()(
-  "PreviewAutomationTimeoutError",
+  'PreviewAutomationTimeoutError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationOptionalRemoteDiagnosticFields,
@@ -805,27 +805,27 @@ export class PreviewAutomationTimeoutError extends Schema.TaggedError<PreviewAut
   override get message(): string {
     const summary = `Preview automation ${this.operation} timed out after ${this.timeoutMs}ms.`;
     const stages = this.pendingStages?.length
-      ? ` Waiting for: ${this.pendingStages.join(", ")}.`
-      : "";
-    const reason = this.reason === undefined ? "" : ` ${this.reason}`;
+      ? ` Waiting for: ${this.pendingStages.join(', ')}.`
+      : '';
+    const reason = this.reason === undefined ? '' : ` ${this.reason}`;
     return `${summary}${stages}${reason}`;
   }
 }
 
 export const PreviewAutomationControlReason = Schema.Literals([
-  "agentMismatch",
-  "unclaimedTab",
-  "humanControl",
-  "tabRequired",
-  "closed",
-  "interrupted",
-  "dialogPending",
-  "tabLimit",
+  'agentMismatch',
+  'unclaimedTab',
+  'humanControl',
+  'tabRequired',
+  'closed',
+  'interrupted',
+  'dialogPending',
+  'tabLimit',
 ]);
 export type PreviewAutomationControlReason = typeof PreviewAutomationControlReason.Type;
 
 export class PreviewAutomationControlInterruptedError extends Schema.TaggedError<PreviewAutomationControlInterruptedError>()(
-  "PreviewAutomationControlInterruptedError",
+  'PreviewAutomationControlInterruptedError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -833,27 +833,27 @@ export class PreviewAutomationControlInterruptedError extends Schema.TaggedError
   },
 ) {
   override get message(): string {
-    if (this.reason === "agentMismatch")
-      return "This browser tab belongs to another agent session or a human. Open your own tab.";
-    if (this.reason === "unclaimedTab")
-      return "This tab has no agent owner. Ask the user to close it in the browser panel.";
-    if (this.reason === "humanControl")
-      return "A human controls this browser tab. Wait until they release control.";
-    if (this.reason === "tabRequired")
-      return "Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.";
-    if (this.reason === "dialogPending")
-      return "A browser dialog is pending. Read preview_status and resolve it with preview_dialog.";
-    if (this.reason === "tabLimit")
-      return "Too many server browser tabs are open. Close one with t3_preview_close, or reuse a tabId from preview_status tabs.";
-    if (this.reason === "closed") return "This browser tab is closed. Call preview_open.";
-    if (this.reason === "interrupted")
-      return "Browser control changed. Take a fresh snapshot before trying again.";
+    if (this.reason === 'agentMismatch')
+      return 'This browser tab belongs to another agent session or a human. Open your own tab.';
+    if (this.reason === 'unclaimedTab')
+      return 'This tab has no agent owner. Ask the user to close it in the browser panel.';
+    if (this.reason === 'humanControl')
+      return 'A human controls this browser tab. Wait until they release control.';
+    if (this.reason === 'tabRequired')
+      return 'Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.';
+    if (this.reason === 'dialogPending')
+      return 'A browser dialog is pending. Read preview_status and resolve it with preview_dialog.';
+    if (this.reason === 'tabLimit')
+      return 'Too many server browser tabs are open. Close one with t3_preview_close, or reuse a tabId from preview_status tabs.';
+    if (this.reason === 'closed') return 'This browser tab is closed. Call preview_open.';
+    if (this.reason === 'interrupted')
+      return 'Browser control changed. Take a fresh snapshot before trying again.';
     return `Preview automation ${this.operation} was interrupted on client ${this.clientId}.`;
   }
 }
 
 export class PreviewAutomationExecutionError extends Schema.TaggedError<PreviewAutomationExecutionError>()(
-  "PreviewAutomationExecutionError",
+  'PreviewAutomationExecutionError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -868,23 +868,23 @@ export class PreviewAutomationExecutionError extends Schema.TaggedError<PreviewA
 }
 
 export class PreviewAutomationInvalidSelectorError extends Schema.TaggedError<PreviewAutomationInvalidSelectorError>()(
-  "PreviewAutomationInvalidSelectorError",
+  'PreviewAutomationInvalidSelectorError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
-    selectorKind: Schema.optional(Schema.Literals(["locator", "selector"])),
+    selectorKind: Schema.optional(Schema.Literals(['locator', 'selector'])),
     selectorLength: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     staleRef: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {
     if (this.staleRef)
-      return "This element ref is stale. Navigation, dialogs, and new snapshots replace refs; take a fresh snapshot and use its refs.";
+      return 'This element ref is stale. Navigation, dialogs, and new snapshots replace refs; take a fresh snapshot and use its refs.';
     if (this.selectorKind !== undefined && this.selectorLength !== undefined) {
       const guidance =
-        this.selectorKind === "locator"
-          ? "Use aria-ref=<ref> from the latest snapshot or a Playwright role/text selector; put CSS in selector."
-          : "selector takes CSS; use locator for aria-ref=<ref>, role, or text targets.";
+        this.selectorKind === 'locator'
+          ? 'Use aria-ref=<ref> from the latest snapshot or a Playwright role/text selector; put CSS in selector.'
+          : 'selector takes CSS; use locator for aria-ref=<ref>, role, or text targets.';
       return `Preview automation ${this.operation} received an invalid ${this.selectorKind} (${this.selectorLength} characters). ${guidance}`;
     }
     return `Preview automation ${this.operation} received an invalid selector.`;
@@ -892,16 +892,16 @@ export class PreviewAutomationInvalidSelectorError extends Schema.TaggedError<Pr
 }
 
 export class PreviewAutomationTargetNotEditableError extends Schema.TaggedError<PreviewAutomationTargetNotEditableError>()(
-  "PreviewAutomationTargetNotEditableError",
+  'PreviewAutomationTargetNotEditableError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
-    selectorKind: Schema.optional(Schema.Literals(["focused-element", "locator", "selector"])),
+    selectorKind: Schema.optional(Schema.Literals(['focused-element', 'locator', 'selector'])),
     selectorLength: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   },
 ) {
   override get message(): string {
-    if (this.selectorKind === "focused-element") {
+    if (this.selectorKind === 'focused-element') {
       return `Preview automation ${this.operation} requires an editable focused element.`;
     }
     if (this.selectorKind !== undefined && this.selectorLength !== undefined) {
@@ -912,7 +912,7 @@ export class PreviewAutomationTargetNotEditableError extends Schema.TaggedError<
 }
 
 export class PreviewAutomationResultTooLargeError extends Schema.TaggedError<PreviewAutomationResultTooLargeError>()(
-  "PreviewAutomationResultTooLargeError",
+  'PreviewAutomationResultTooLargeError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -929,7 +929,7 @@ export class PreviewAutomationResultTooLargeError extends Schema.TaggedError<Pre
 }
 
 export class PreviewAutomationClientDisconnectedError extends Schema.TaggedError<PreviewAutomationClientDisconnectedError>()(
-  "PreviewAutomationClientDisconnectedError",
+  'PreviewAutomationClientDisconnectedError',
   PreviewAutomationRequestErrorFields,
 ) {
   override get message(): string {
@@ -938,7 +938,7 @@ export class PreviewAutomationClientDisconnectedError extends Schema.TaggedError
 }
 
 export class PreviewAutomationRequestQueueClosedError extends Schema.TaggedError<PreviewAutomationRequestQueueClosedError>()(
-  "PreviewAutomationRequestQueueClosedError",
+  'PreviewAutomationRequestQueueClosedError',
   PreviewAutomationRequestErrorFields,
 ) {
   override get message(): string {
@@ -947,7 +947,7 @@ export class PreviewAutomationRequestQueueClosedError extends Schema.TaggedError
 }
 
 export class PreviewAutomationRemoteUnavailableError extends Schema.TaggedError<PreviewAutomationRemoteUnavailableError>()(
-  "PreviewAutomationRemoteUnavailableError",
+  'PreviewAutomationRemoteUnavailableError',
   {
     ...PreviewAutomationRequestErrorFields,
     ...PreviewAutomationRemoteDiagnosticFields,
@@ -959,7 +959,7 @@ export class PreviewAutomationRemoteUnavailableError extends Schema.TaggedError<
 }
 
 export class PreviewAutomationMalformedResponseError extends Schema.TaggedError<PreviewAutomationMalformedResponseError>()(
-  "PreviewAutomationMalformedResponseError",
+  'PreviewAutomationMalformedResponseError',
   PreviewAutomationRequestErrorFields,
 ) {
   override get message(): string {
@@ -968,41 +968,41 @@ export class PreviewAutomationMalformedResponseError extends Schema.TaggedError<
 }
 
 export class PreviewAutomationRecordingTransferError extends Schema.TaggedError<PreviewAutomationRecordingTransferError>()(
-  "PreviewAutomationRecordingTransferError",
+  'PreviewAutomationRecordingTransferError',
   {
     threadId: ThreadId,
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    return "Preview recording could not be saved to the agent environment.";
+    return 'Preview recording could not be saved to the agent environment.';
   }
 }
 
 export class PreviewAutomationRecordingDesktopUpdateRequiredError extends Schema.TaggedError<PreviewAutomationRecordingDesktopUpdateRequiredError>()(
-  "PreviewAutomationRecordingDesktopUpdateRequiredError",
+  'PreviewAutomationRecordingDesktopUpdateRequiredError',
   { threadId: ThreadId, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "Update the desktop app to transfer recordings. The recording remains on the desktop.";
+    return 'Update the desktop app to transfer recordings. The recording remains on the desktop.';
   }
 }
 
 export class PreviewAutomationRecordingTooLargeError extends Schema.TaggedError<PreviewAutomationRecordingTooLargeError>()(
-  "PreviewAutomationRecordingTooLargeError",
+  'PreviewAutomationRecordingTooLargeError',
   { threadId: ThreadId, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "The recording exceeds 50 MiB. Make a shorter recording.";
+    return 'The recording exceeds 50 MiB. Make a shorter recording.';
   }
 }
 
 export class PreviewAutomationRecordingDeadlineExpiredError extends Schema.TaggedError<PreviewAutomationRecordingDeadlineExpiredError>()(
-  "PreviewAutomationRecordingDeadlineExpiredError",
+  'PreviewAutomationRecordingDeadlineExpiredError',
   { threadId: ThreadId, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "The recording transfer deadline expired.";
+    return 'The recording transfer deadline expired.';
   }
 }
 
@@ -1031,7 +1031,7 @@ export type PreviewAutomationError = typeof PreviewAutomationError.Type;
 export const PreviewUrlResolution = Schema.Struct({
   requestedUrl: Schema.String,
   resolvedUrl: Schema.String,
-  resolutionKind: Schema.Literals(["direct", "direct-private-network"]),
+  resolutionKind: Schema.Literals(['direct', 'direct-private-network']),
   environmentId: EnvironmentId,
 });
 export type PreviewUrlResolution = typeof PreviewUrlResolution.Type;

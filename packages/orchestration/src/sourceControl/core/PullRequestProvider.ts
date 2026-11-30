@@ -1,6 +1,6 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import type * as Stream from "effect/Stream";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import type * as Stream from 'effect/Stream';
 import type {
   PullRequestStackMembership,
   PullRequestAction,
@@ -36,7 +36,7 @@ import type {
   PullRequestUpdateMethod,
   PullRequestViewerPermissions,
   PullRequestVisibility,
-} from "../../contracts/index.ts";
+} from '../../contracts/index.ts';
 import type {
   PullRequestActor,
   PullRequestChecksState,
@@ -44,21 +44,21 @@ import type {
   PullRequestReviewDecision,
   PullRequestState,
   SourceControlProviderKind,
-} from "@consola/conversation";
-import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@consola/conversation";
+} from '@consola/conversation';
+import { SourceControlProviderKind as SourceControlProviderKindSchema } from '@consola/conversation';
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
-  "PullRequestProviderError",
+  'PullRequestProviderError',
   {
     provider: SourceControlProviderKindSchema,
     operation: Schema.String,
     reason: Schema.Literals([
-      "missing-tool",
-      "unauthenticated",
-      "forbidden",
-      "rate-limited",
-      "not-found",
-      "failed",
+      'missing-tool',
+      'unauthenticated',
+      'forbidden',
+      'rate-limited',
+      'not-found',
+      'failed',
     ]),
     detail: Schema.String,
     retryAt: Schema.optional(Schema.Number),
@@ -83,7 +83,7 @@ export interface ProviderChangeRequestWatchFingerprint {
 }
 
 export interface PullRequestProviderFailure {
-  readonly reason: PullRequestProviderError["reason"];
+  readonly reason: PullRequestProviderError['reason'];
   readonly retryAt?: number | undefined;
   readonly accessHint?: string | undefined;
 }
@@ -186,7 +186,7 @@ export interface ProviderListCursor {
 }
 
 /** One search spans several repositories, so the rows seen at the boundary name theirs. */
-export interface ProviderAcrossListCursor extends Omit<ProviderListCursor, "seenAt"> {
+export interface ProviderAcrossListCursor extends Omit<ProviderListCursor, 'seenAt'> {
   readonly seenAt?: ReadonlyArray<ProviderRepositoryNumber> | undefined;
 }
 
@@ -248,8 +248,8 @@ export function tailLogLines(
   text: string,
   lines: number,
 ): { readonly log: string; readonly truncated: boolean } {
-  const all = text.replace(/\n$/, "").split("\n");
-  const log = all.slice(-lines).join("\n");
+  const all = text.replace(/\n$/, '').split('\n');
+  const log = all.slice(-lines).join('\n');
   return log.length > LOG_TAIL_MAX_CHARS
     ? { log: log.slice(-LOG_TAIL_MAX_CHARS), truncated: true }
     : { log, truncated: all.length > lines };
@@ -440,7 +440,7 @@ export interface PullRequestProviderApi {
 
   readonly getChangeRequestChecks?: (
     input: ProviderRepositoryRef & { readonly number: number },
-  ) => Effect.Effect<Omit<PullRequestChecks, "observedAt">, PullRequestProviderError>;
+  ) => Effect.Effect<Omit<PullRequestChecks, 'observedAt'>, PullRequestProviderError>;
 
   readonly getChangeRequest: (
     input: ProviderRepositoryRef & { readonly number: number },
@@ -459,7 +459,7 @@ export interface PullRequestProviderApi {
   readonly getChangeRequestPreview?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<
-    Omit<PullRequestPreview, "projectId" | "repository">,
+    Omit<PullRequestPreview, 'projectId' | 'repository'>,
     PullRequestProviderError
   >;
 
@@ -526,7 +526,7 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & {
       readonly number: number;
       readonly commit?: string | undefined;
-      readonly changeType: "change" | "rename-pure" | "rename-changed" | "new" | "deleted";
+      readonly changeType: 'change' | 'rename-pure' | 'rename-changed' | 'new' | 'deleted';
       readonly oldPath: string;
       readonly newPath: string;
     },
@@ -606,7 +606,7 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & {
       readonly number: number;
       readonly commentId: string;
-      readonly kind: "issue-comment" | "review-comment";
+      readonly kind: 'issue-comment' | 'review-comment';
       readonly body: string;
     },
   ) => Effect.Effect<void, PullRequestProviderError>;

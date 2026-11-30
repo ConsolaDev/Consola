@@ -1,16 +1,16 @@
-import * as Config from "effect/Config";
-import * as ConfigProvider from "effect/ConfigProvider";
-import * as Data from "effect/Data";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 
-import type { OtlpEndpointSource } from "../contracts/index.ts";
+import type { OtlpEndpointSource } from '../contracts/index.ts';
 
-import { OtlpHeadersFromString, OtlpProtocol, type SignalExport } from "./observability.ts";
+import { OtlpHeadersFromString, OtlpProtocol, type SignalExport } from './observability.ts';
 
-type OtlpSignalName = "TRACES" | "METRICS" | "LOGS";
+type OtlpSignalName = 'TRACES' | 'METRICS' | 'LOGS';
 
 export type OtelSignal = Data.TaggedEnum<{
   Unset: {};
@@ -35,7 +35,7 @@ export interface OtelEnvironment {
 
 const blankAsUnset = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
-  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+  return trimmed === undefined || trimmed === '' ? undefined : trimmed;
 };
 
 interface Flag {
@@ -67,7 +67,7 @@ const flag = (
       Config.String(name).pipe(
         Config.map((raw): Flag => {
           const value = raw.trim();
-          return value === ""
+          return value === ''
             ? { value: undefined }
             : { value: undefined, warning: invalid(value) };
         }),
@@ -77,10 +77,10 @@ const flag = (
   );
 
 // `Config.Boolean`'s literals, which effect does not export on their own.
-const T3CODE_TRUE = ["true", "yes", "on", "1", "y"];
-const T3CODE_FALSE = ["false", "no", "off", "0", "n"];
+const T3CODE_TRUE = ['true', 'yes', 'on', '1', 'y'];
+const T3CODE_FALSE = ['false', 'no', 'off', '0', 'n'];
 
-const RESOURCE_ATTRIBUTES = "OTEL_RESOURCE_ATTRIBUTES";
+const RESOURCE_ATTRIBUTES = 'OTEL_RESOURCE_ATTRIBUTES';
 
 interface ResourceAttributes {
   readonly value: Readonly<Record<string, string>>;
@@ -96,10 +96,12 @@ const resourceAttributes = Config.Record(
   Config.orElse(() =>
     Config.String(RESOURCE_ATTRIBUTES).pipe(
       // The value is left out because attributes can carry credentials.
-      Config.map((): ResourceAttributes => ({
-        value: {},
-        warning: `${RESOURCE_ATTRIBUTES} is not a list of percent-encoded key=value pairs and was ignored`,
-      })),
+      Config.map(
+        (): ResourceAttributes => ({
+          value: {},
+          warning: `${RESOURCE_ATTRIBUTES} is not a list of percent-encoded key=value pairs and was ignored`,
+        }),
+      ),
     ),
   ),
   Config.withDefault<ResourceAttributes>({ value: {} }),
@@ -131,10 +133,10 @@ const readOrWarn = <A>(
 
 const parseHttpUrl = (raw: string) =>
   Option.liftThrowable((value: string) => new URL(value))(raw).pipe(
-    Option.filter((url) => url.protocol === "http:" || url.protocol === "https:"),
+    Option.filter((url) => url.protocol === 'http:' || url.protocol === 'https:'),
   );
 
-const NOT_EXPORTED = "so the signals it configures are not exported";
+const NOT_EXPORTED = 'so the signals it configures are not exported';
 
 const endpoint = (name: string) =>
   readOrWarn(name, parseHttpUrl, `${name} is not an http or https URL, ${NOT_EXPORTED}`);
@@ -155,9 +157,9 @@ const headers = (name: string) =>
     `${name} is not a list of key=value pairs with percent-encoded values, ${NOT_EXPORTED}`,
   );
 
-type Exporter = "otlp" | "none";
+type Exporter = 'otlp' | 'none';
 
-const EXPORTERS: ReadonlySet<string> = new Set<Exporter>(["otlp", "none"]);
+const EXPORTERS: ReadonlySet<string> = new Set<Exporter>(['otlp', 'none']);
 
 const isExporter = (entry: string): entry is Exporter => EXPORTERS.has(entry);
 
@@ -165,18 +167,18 @@ const exporter = (name: string): Config.Config<Setting<Exporter>> =>
   Config.String(name).pipe(
     Config.option,
     Config.map((option): Setting<Exporter> => {
-      const entries = (Option.getOrUndefined(option) ?? "")
-        .split(",")
+      const entries = (Option.getOrUndefined(option) ?? '')
+        .split(',')
         .map((entry) => entry.trim().toLowerCase())
-        .filter((entry) => entry !== "");
+        .filter((entry) => entry !== '');
       const ignored = [...new Set(entries.filter((entry) => !isExporter(entry)))];
       const known = new Set(entries.filter(isExporter));
-      const value = known.has("otlp") ? "otlp" : known.has("none") ? "none" : undefined;
+      const value = known.has('otlp') ? 'otlp' : known.has('none') ? 'none' : undefined;
       return ignored.length === 0
         ? { value }
         : {
             value,
-            warning: `${name} names ${ignored.join(", ")}, which T3 Code does not export to, so ${ignored.length === 1 ? "it was" : "they were"} ignored`,
+            warning: `${name} names ${ignored.join(', ')}, which T3 Code does not export to, so ${ignored.length === 1 ? 'it was' : 'they were'} ignored`,
           };
     }),
   );
@@ -203,7 +205,7 @@ const claimed = <A>(own: Setting<A>, generic: Setting<A>) => (isClaimed(own) ? o
 /** Appends the signal's path, keeping the query an intake may take its API key in. */
 const withSignalPath = (signal: OtlpSignalName, base: URL) => {
   const url = new URL(base);
-  const slash = url.pathname.endsWith("/") ? "" : "/";
+  const slash = url.pathname.endsWith('/') ? '' : '/';
   url.pathname += `${slash}v1/${signal.toLowerCase()}`;
   return url;
 };
@@ -219,7 +221,7 @@ const signal = (
   own: Settings,
   generic: Settings,
 ): ResolvedSignal => {
-  if (exporter.value === "none") {
+  if (exporter.value === 'none') {
     return { signal: OtelSignal.Off(), used: [exporter] };
   }
   const resolved = endpointSignal(name, own, generic);
@@ -243,8 +245,8 @@ const endpointSignal = (name: OtlpSignalName, own: Settings, generic: Settings):
   return {
     signal: OtelSignal.Export({
       url: url.toString(),
-      variable: ownEndpoint ? `OTEL_EXPORTER_OTLP_${name}_ENDPOINT` : "OTEL_EXPORTER_OTLP_ENDPOINT",
-      protocol: protocol.value ?? "http/protobuf",
+      variable: ownEndpoint ? `OTEL_EXPORTER_OTLP_${name}_ENDPOINT` : 'OTEL_EXPORTER_OTLP_ENDPOINT',
+      protocol: protocol.value ?? 'http/protobuf',
       headers: headers.value,
     }),
     used,
@@ -253,16 +255,16 @@ const endpointSignal = (name: OtlpSignalName, own: Settings, generic: Settings):
 
 const sdkFlags = {
   t3: flag(
-    "T3CODE_OTEL_SDK_DISABLED",
+    'T3CODE_OTEL_SDK_DISABLED',
     T3CODE_TRUE,
     T3CODE_FALSE,
     (value) => `T3CODE_OTEL_SDK_DISABLED=${value} is not a yes or a no and was ignored`,
   ),
   // OTEL booleans are true only for case-insensitive true; warn on unrecognized values.
   spec: flag(
-    "OTEL_SDK_DISABLED",
-    ["true"],
-    ["false"],
+    'OTEL_SDK_DISABLED',
+    ['true'],
+    ['false'],
     (value) =>
       `OTEL_SDK_DISABLED=${value} was read as false; the OpenTelemetry specification recognizes only the string true, so use OTEL_SDK_DISABLED=true or T3CODE_OTEL_SDK_DISABLED to say it any other way`,
   ),
@@ -271,14 +273,14 @@ const sdkFlags = {
 export const load: Effect.Effect<OtelEnvironment> = Config.all({
   ...sdkFlags,
   resource: resourceAttributes,
-  generic: settings("OTEL_EXPORTER_OTLP_"),
-  traces: settings("OTEL_EXPORTER_OTLP_TRACES_"),
-  metrics: settings("OTEL_EXPORTER_OTLP_METRICS_"),
-  logs: settings("OTEL_EXPORTER_OTLP_LOGS_"),
+  generic: settings('OTEL_EXPORTER_OTLP_'),
+  traces: settings('OTEL_EXPORTER_OTLP_TRACES_'),
+  metrics: settings('OTEL_EXPORTER_OTLP_METRICS_'),
+  logs: settings('OTEL_EXPORTER_OTLP_LOGS_'),
   exporters: Config.all({
-    traces: exporter("OTEL_TRACES_EXPORTER"),
-    metrics: exporter("OTEL_METRICS_EXPORTER"),
-    logs: exporter("OTEL_LOGS_EXPORTER"),
+    traces: exporter('OTEL_TRACES_EXPORTER'),
+    metrics: exporter('OTEL_METRICS_EXPORTER'),
+    logs: exporter('OTEL_LOGS_EXPORTER'),
   }),
 }).pipe(
   Effect.map(({ t3, spec, resource, generic, exporters, ...own }) => {
@@ -286,9 +288,9 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
     const signals = disabled
       ? undefined
       : {
-          traces: signal("TRACES", exporters.traces, own.traces, generic),
-          metrics: signal("METRICS", exporters.metrics, own.metrics, generic),
-          logs: signal("LOGS", exporters.logs, own.logs, generic),
+          traces: signal('TRACES', exporters.traces, own.traces, generic),
+          metrics: signal('METRICS', exporters.metrics, own.metrics, generic),
+          logs: signal('LOGS', exporters.logs, own.logs, generic),
         };
     const used = new Set(
       signals === undefined ? [] : Object.values(signals).flatMap((resolved) => resolved.used),
@@ -302,8 +304,8 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
     if (disabled) {
       warnings.push(
         t3.value
-          ? "T3CODE_OTEL_SDK_DISABLED is set, so no telemetry is exported, whatever configured it"
-          : "OTEL_SDK_DISABLED is set, so no telemetry is exported, whatever configured it; set T3CODE_OTEL_SDK_DISABLED=false to export anyway",
+          ? 'T3CODE_OTEL_SDK_DISABLED is set, so no telemetry is exported, whatever configured it'
+          : 'OTEL_SDK_DISABLED is set, so no telemetry is exported, whatever configured it; set T3CODE_OTEL_SDK_DISABLED=false to export anyway',
       );
     }
     return {
@@ -320,36 +322,36 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
 
 // Variables CI services set on their runners. `CI=false` or `CI=0` means not CI.
 const CI_VARIABLES = [
-  "CI",
-  "GITHUB_ACTIONS",
-  "GITLAB_CI",
-  "CIRCLECI",
-  "TRAVIS",
-  "BUILDKITE",
-  "JENKINS_URL",
-  "TEAMCITY_VERSION",
-  "TF_BUILD",
-  "BITBUCKET_BUILD_NUMBER",
-  "CODEBUILD_BUILD_ID",
-  "DRONE",
-  "APPVEYOR",
+  'CI',
+  'GITHUB_ACTIONS',
+  'GITLAB_CI',
+  'CIRCLECI',
+  'TRAVIS',
+  'BUILDKITE',
+  'JENKINS_URL',
+  'TEAMCITY_VERSION',
+  'TF_BUILD',
+  'BITBUCKET_BUILD_NUMBER',
+  'CODEBUILD_BUILD_ID',
+  'DRONE',
+  'APPVEYOR',
 ] as const;
 
 /** CI runs are not installs, so telemetry is off there unless `T3CODE_TELEMETRY_ENABLED` says otherwise. */
 export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
   CI_VARIABLES.some((name) => {
     const value = env[name]?.trim().toLowerCase();
-    return value !== undefined && value !== "" && value !== "false" && value !== "0";
+    return value !== undefined && value !== '' && value !== 'false' && value !== '0';
   });
 
 /** The cross-tool `DO_NOT_TRACK=1` convention turns off product analytics and relay tracing. */
 export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
-  T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
+  T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? '');
 
 export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) =>
   Config.all({
     ...sdkFlags,
-    telemetry: flag("T3CODE_TELEMETRY_ENABLED", T3CODE_TRUE, T3CODE_FALSE, String),
+    telemetry: flag('T3CODE_TELEMETRY_ENABLED', T3CODE_TRUE, T3CODE_FALSE, String),
   }).pipe(
     Effect.map(
       ({ telemetry, t3, spec }) =>
@@ -362,7 +364,7 @@ export const isRelayTracingEnabled = (env: Readonly<Record<string, string | unde
     Effect.runSync,
   );
 
-export type SignalName = "traces" | "metrics" | "logs";
+export type SignalName = 'traces' | 'metrics' | 'logs';
 
 export interface SignalEndpoint {
   readonly url: string;
@@ -386,7 +388,7 @@ export const resolveSignalEndpoint = (
     return {
       url: t3Url,
       export: t3.export,
-      source: "environment",
+      source: 'environment',
       variable: `T3CODE_OTLP_${signal.toUpperCase()}_URL`,
     };
   }
@@ -394,7 +396,7 @@ export const resolveSignalEndpoint = (
     Export: ({ url, variable, protocol, headers }): SignalEndpoint => ({
       url,
       export: { protocol, headers, exportIntervalMs: t3.export.exportIntervalMs },
-      source: "environment",
+      source: 'environment',
       variable,
     }),
     Off: () => undefined,
@@ -404,7 +406,7 @@ export const resolveSignalEndpoint = (
       // the desktop's own.
       const url = blankAsUnset(fallback.bootstrapUrl) ?? settingsUrl;
       if (url === undefined) return undefined;
-      return { url, export: t3.export, source: url === settingsUrl ? "settings" : "bootstrap" };
+      return { url, export: t3.export, source: url === settingsUrl ? 'settings' : 'bootstrap' };
     },
   });
 };
@@ -416,7 +418,7 @@ export const layerResourceAttributes = (attributes: Readonly<Record<string, stri
       env: {
         [RESOURCE_ATTRIBUTES]: Object.entries(attributes)
           .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-          .join(","),
+          .join(','),
       },
       preserveEmptyStrings: true,
     }),

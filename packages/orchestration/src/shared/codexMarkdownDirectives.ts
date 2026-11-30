@@ -1,27 +1,27 @@
-import { directiveFromMarkdown } from "mdast-util-directive";
-import { directive } from "micromark-extension-directive";
+import { directiveFromMarkdown } from 'mdast-util-directive';
+import { directive } from 'micromark-extension-directive';
 import {
   markdownLineEnding,
   unicodePunctuation,
   unicodeWhitespace,
-} from "micromark-util-character";
-import type { Construct, Extension, Tokenizer } from "micromark-util-types";
-import remarkParse from "remark-parse";
-import { unified, type Processor } from "unified";
+} from 'micromark-util-character';
+import type { Construct, Extension, Tokenizer } from 'micromark-util-types';
+import remarkParse from 'remark-parse';
+import { unified, type Processor } from 'unified';
 
 import {
   codexArtifactTemplatePresentationLabel,
   resolveCodexArtifactTemplate,
   type CodexArtifactTemplate,
-} from "./codexArtifactTemplates.ts";
-import { codexFileCitationMarkdown, resolveCodexFileCitationLink } from "./codexFileCitations.ts";
+} from './codexArtifactTemplates.ts';
+import { codexFileCitationMarkdown, resolveCodexFileCitationLink } from './codexFileCitations.ts';
 
 const COLON = 58;
 const DASH = 45;
 const UNDERSCORE = 95;
-const CODEX_FILE_CITATION_NAME = "codex-file-citation";
-const CODEX_FOLLOW_UP_NAME = "codex-followup";
-const CODEX_ARTIFACT_TEMPLATE_NAME = "artifact-template";
+const CODEX_FILE_CITATION_NAME = 'codex-file-citation';
+const CODEX_FOLLOW_UP_NAME = 'codex-followup';
+const CODEX_ARTIFACT_TEMPLATE_NAME = 'artifact-template';
 
 interface MarkdownPosition {
   readonly start: { readonly offset?: number };
@@ -50,9 +50,9 @@ interface MarkdownFile {
 }
 
 export type CodexArtifactTemplateMarkdownSegment =
-  | { readonly kind: "markdown"; readonly markdown: string; readonly sourceOffset: number }
+  | { readonly kind: 'markdown'; readonly markdown: string; readonly sourceOffset: number }
   | {
-      readonly kind: "artifact-template";
+      readonly kind: 'artifact-template';
       readonly sourceOffset: number;
       readonly template: CodexArtifactTemplate;
     };
@@ -81,7 +81,7 @@ function directiveNameGate(markerCount: number, name: string): Construct {
 
     function marker(code: number | null) {
       if (code !== COLON) return nok(code);
-      if (markerIndex === 0) effects.enter("data");
+      if (markerIndex === 0) effects.enter('data');
       effects.consume(code);
       markerIndex += 1;
       return markerIndex === markerCount ? nameCharacter : marker;
@@ -95,7 +95,7 @@ function directiveNameGate(markerCount: number, name: string): Construct {
     }
 
     function afterName(code: number | null) {
-      effects.exit("data");
+      effects.exit('data');
       return directiveNameEnds(code) ? ok(code) : nok(code);
     }
   };
@@ -142,28 +142,28 @@ const CODEX_DIRECTIVE_FROM_MARKDOWN = directiveFromMarkdown();
 function sourceForNode(node: MarkdownAstNode, source: string): string {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
-  return start === undefined || end === undefined ? "" : source.slice(start, end);
+  return start === undefined || end === undefined ? '' : source.slice(start, end);
 }
 
 function textContent(node: MarkdownAstNode): string {
-  return node.value ?? (node.children ?? []).map(textContent).join("");
+  return node.value ?? (node.children ?? []).map(textContent).join('');
 }
 
-function sourceForDirective(node: MarkdownAstNode, source: string, marker: ":" | "::"): string {
-  const prefix = `${marker}${node.name ?? ""}`;
+function sourceForDirective(node: MarkdownAstNode, source: string, marker: ':' | '::'): string {
+  const prefix = `${marker}${node.name ?? ''}`;
   const slicedSource = sourceForNode(node, source);
   if (slicedSource.startsWith(prefix)) return slicedSource;
 
-  const label = node.children?.length ? `[${textContent(node)}]` : "";
+  const label = node.children?.length ? `[${textContent(node)}]` : '';
   const attributes = Object.entries(node.attributes ?? {}).map(([name, value]) =>
     value === null ? name : `${name}=${JSON.stringify(value)}`,
   );
-  return `${prefix}${label}${attributes.length === 0 ? "" : `{${attributes.join(" ")}}`}`;
+  return `${prefix}${label}${attributes.length === 0 ? '' : `{${attributes.join(' ')}}`}`;
 }
 
 function restoreTextDirective(node: MarkdownAstNode, source: string): void {
-  node.type = "text";
-  node.value = sourceForDirective(node, source, ":");
+  node.type = 'text';
+  node.value = sourceForDirective(node, source, ':');
   delete node.name;
   delete node.attributes;
   delete node.url;
@@ -172,10 +172,10 @@ function restoreTextDirective(node: MarkdownAstNode, source: string): void {
 }
 
 function restoreLeafDirective(node: MarkdownAstNode, source: string): void {
-  const value = sourceForDirective(node, source, "::");
-  node.type = "paragraph";
+  const value = sourceForDirective(node, source, '::');
+  node.type = 'paragraph';
   node.children = [
-    { type: "text", value, ...(node.position === undefined ? {} : { position: node.position }) },
+    { type: 'text', value, ...(node.position === undefined ? {} : { position: node.position }) },
   ];
   delete node.name;
   delete node.attributes;
@@ -191,9 +191,9 @@ function renderFileCitation(node: MarkdownAstNode, source: string, insideLink: b
     return;
   }
 
-  node.type = "link";
+  node.type = 'link';
   node.url = citation.href;
-  node.children = [{ type: "text", value: citation.label }];
+  node.children = [{ type: 'text', value: citation.label }];
   node.data = { codexFileCitationMarkdown: codexFileCitationMarkdown(citation) };
   delete node.name;
   delete node.attributes;
@@ -206,7 +206,7 @@ function renderFollowUp(node: MarkdownAstNode, source: string): void {
     return;
   }
 
-  node.data = { codexFollowUp: true, hName: "span" };
+  node.data = { codexFollowUp: true, hName: 'span' };
   delete node.name;
   delete node.attributes;
 }
@@ -218,13 +218,13 @@ function renderArtifactTemplate(node: MarkdownAstNode, source: string): void {
     return;
   }
 
-  node.type = "paragraph";
+  node.type = 'paragraph';
   node.children = [];
   node.data = {
     codexArtifactTemplate: template,
-    hName: "div",
+    hName: 'div',
     hProperties: {
-      dataCodexArtifactTemplate: "true",
+      dataCodexArtifactTemplate: 'true',
       dataArtifactKind: template.artifactKind,
       dataDisplayName: template.displayName,
       ...(template.galleryKind === undefined ? {} : { dataGalleryKind: template.galleryKind }),
@@ -239,19 +239,19 @@ function renderArtifactTemplate(node: MarkdownAstNode, source: string): void {
 }
 
 function transformCodexDirectives(node: MarkdownAstNode, source: string, insideLink = false): void {
-  if (node.type === "textDirective" && node.name === CODEX_FILE_CITATION_NAME) {
+  if (node.type === 'textDirective' && node.name === CODEX_FILE_CITATION_NAME) {
     renderFileCitation(node, source, insideLink);
     return;
   }
-  if (node.type === "textDirective" && node.name === CODEX_FOLLOW_UP_NAME) {
+  if (node.type === 'textDirective' && node.name === CODEX_FOLLOW_UP_NAME) {
     renderFollowUp(node, source);
   }
-  if (node.type === "leafDirective" && node.name === CODEX_ARTIFACT_TEMPLATE_NAME) {
+  if (node.type === 'leafDirective' && node.name === CODEX_ARTIFACT_TEMPLATE_NAME) {
     renderArtifactTemplate(node, source);
     return;
   }
 
-  const childrenInsideLink = insideLink || node.type === "link" || node.type === "linkReference";
+  const childrenInsideLink = insideLink || node.type === 'link' || node.type === 'linkReference';
   for (const child of node.children ?? []) {
     transformCodexDirectives(child, source, childrenInsideLink);
   }
@@ -358,7 +358,7 @@ export function splitCodexArtifactTemplateMarkdown(
   markdown: string,
 ): ReadonlyArray<CodexArtifactTemplateMarkdownSegment> {
   if (!markdown.includes(`::${CODEX_ARTIFACT_TEMPLATE_NAME}`)) {
-    return [{ kind: "markdown", markdown, sourceOffset: 0 }];
+    return [{ kind: 'markdown', markdown, sourceOffset: 0 }];
   }
 
   const matches: DirectiveMatch[] = [];
@@ -370,7 +370,7 @@ export function splitCodexArtifactTemplateMarkdown(
     )
     .sort((left, right) => left.start - right.start);
   if (templates.length === 0) {
-    return [{ kind: "markdown", markdown, sourceOffset: 0 }];
+    return [{ kind: 'markdown', markdown, sourceOffset: 0 }];
   }
 
   const segments: CodexArtifactTemplateMarkdownSegment[] = [];
@@ -378,20 +378,20 @@ export function splitCodexArtifactTemplateMarkdown(
   for (const match of templates) {
     if (match.start > cursor) {
       segments.push({
-        kind: "markdown",
+        kind: 'markdown',
         markdown: markdown.slice(cursor, match.start),
         sourceOffset: cursor,
       });
     }
     segments.push({
-      kind: "artifact-template",
+      kind: 'artifact-template',
       sourceOffset: match.start,
       template: match.template,
     });
     cursor = match.end;
   }
   if (cursor < markdown.length) {
-    segments.push({ kind: "markdown", markdown: markdown.slice(cursor), sourceOffset: cursor });
+    segments.push({ kind: 'markdown', markdown: markdown.slice(cursor), sourceOffset: cursor });
   }
   return segments;
 }

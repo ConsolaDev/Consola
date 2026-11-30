@@ -1,6 +1,6 @@
-import * as Mac from "effect/crypto/Mac";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
+import * as Mac from 'effect/crypto/Mac';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
 
 /** Accept previous/current windows for token lifetime and the next window for WSL clock lag. */
 export const DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -18,11 +18,11 @@ const deriveToken = Effect.fnUntraced(function* (secret: string, window: number)
   return Hex.encode(yield* mac.sign(key, utf8(`t3-desktop-bootstrap:${window}`)));
 }, Effect.orDie);
 
-export const currentDesktopBootstrapToken = Effect.fn("desktopBootstrapToken.current")(
+export const currentDesktopBootstrapToken = Effect.fn('desktopBootstrapToken.current')(
   (secret: string, nowMs: number) => deriveToken(secret, windowIndex(nowMs)),
 );
 
-export const isValidDesktopBootstrapToken = Effect.fn("desktopBootstrapToken.isValid")(function* (
+export const isValidDesktopBootstrapToken = Effect.fn('desktopBootstrapToken.isValid')(function* (
   secret: string,
   token: string,
   nowMs: number,

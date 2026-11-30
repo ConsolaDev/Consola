@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import {
   EnvironmentId,
   ForwardCompatibleOptional,
@@ -7,34 +7,34 @@ import {
   RepositoryIdentity,
   ThreadId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 /** Wire shapes a client understands, comma-separated; a client that omits one gets the older shape. */
-export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
+export const CLIENT_CAPABILITIES_QUERY_PARAM = 'clientCapabilities';
 /** Secret fields may hold a secret provider reference instead of a string. */
-export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
+export const SETTINGS_SECRET_REFERENCES_CAPABILITY = 'settingsSecretReferences';
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
-export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = 'httpUsageLimitSources';
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
-  "darwin",
-  "linux",
-  "windows",
-  "unknown",
+  'darwin',
+  'linux',
+  'windows',
+  'unknown',
 ]);
 export type ExecutionEnvironmentPlatformOs = typeof ExecutionEnvironmentPlatformOs.Type;
 
-export const ExecutionEnvironmentPlatformArch = Schema.Literals(["arm64", "x64", "other"]);
+export const ExecutionEnvironmentPlatformArch = Schema.Literals(['arm64', 'x64', 'other']);
 export type ExecutionEnvironmentPlatformArch = typeof ExecutionEnvironmentPlatformArch.Type;
 
 export const ENVIRONMENT_MACHINE_KINDS = [
-  "server",
-  "cloud",
-  "linux",
-  "desktop",
-  "laptop",
-  "mac-mini",
-  "mac-studio",
+  'server',
+  'cloud',
+  'linux',
+  'desktop',
+  'laptop',
+  'mac-mini',
+  'mac-studio',
 ] as const;
 export const EnvironmentMachineKind = Schema.Literals(ENVIRONMENT_MACHINE_KINDS);
 export type EnvironmentMachineKind = typeof EnvironmentMachineKind.Type;
@@ -46,22 +46,22 @@ export const ExecutionEnvironmentPlatform = Schema.Struct({
   machine: ForwardCompatibleOptional(EnvironmentMachineKind),
 });
 
-export const WorktreeSubmodules = Schema.Literals(["recursive", "top-level", "none"]);
+export const WorktreeSubmodules = Schema.Literals(['recursive', 'top-level', 'none']);
 export type WorktreeSubmodules = typeof WorktreeSubmodules.Type;
 export type ExecutionEnvironmentPlatform = typeof ExecutionEnvironmentPlatform.Type;
 
-export const ServerSelfUpdateMethod = Schema.Literals(["boot-service", "respawn", "desktop-app"]);
+export const ServerSelfUpdateMethod = Schema.Literals(['boot-service', 'respawn', 'desktop-app']);
 export type ServerSelfUpdateMethod = typeof ServerSelfUpdateMethod.Type;
 
 // Not trimmed: a path that differs from the installed one would update the wrong home.
 const InstalledPath = Schema.String.check(Schema.isNonEmpty());
 
 export const ServerInstallation = Schema.Union([
-  Schema.Struct({ kind: Schema.Literals(["npx", "pnpm-dlx", "bunx"]) }),
-  Schema.Struct({ kind: Schema.Literal("npm-global"), prefix: TrimmedNonEmptyString }),
+  Schema.Struct({ kind: Schema.Literals(['npx', 'pnpm-dlx', 'bunx']) }),
+  Schema.Struct({ kind: Schema.Literal('npm-global'), prefix: TrimmedNonEmptyString }),
   // A launcher (script, or a legacy symlink) into a downloaded runtime, as the install script and `t3 update` leave.
   Schema.Struct({
-    kind: Schema.Literal("t3-launcher"),
+    kind: Schema.Literal('t3-launcher'),
     launcher: InstalledPath,
     baseDir: InstalledPath,
   }),
@@ -69,9 +69,9 @@ export const ServerInstallation = Schema.Union([
 export type ServerInstallation = typeof ServerInstallation.Type;
 
 export const ServerSelfUpdateCapability = Schema.Literals([
-  "boot-service",
-  "respawn",
-  "desktop-managed",
+  'boot-service',
+  'respawn',
+  'desktop-managed',
 ]);
 export type ServerSelfUpdateCapability = typeof ServerSelfUpdateCapability.Type;
 

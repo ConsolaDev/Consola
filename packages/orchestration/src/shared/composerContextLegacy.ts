@@ -5,10 +5,10 @@ import {
   type PreviewAnnotationContextRecord,
   ReviewCommentContextRecord,
   type TerminalContextRecord,
-} from "@consola/conversation";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
-import { formatComposerContextReference } from "./composerContextReferences.ts";
+import { formatComposerContextReference } from './composerContextReferences.ts';
 
 /** Converts in memory on read; never rewrites event history. */
 
@@ -17,7 +17,7 @@ export interface UpgradedLegacyContext {
   records: ComposerContextRecord[];
 }
 
-const PLACEHOLDER = "￼";
+const PLACEHOLDER = '￼';
 const TRAILING_TERMINAL =
   /\n*<terminal_context>\n((?:(?!\n<\/terminal_context>)[\s\S])*)\n<\/terminal_context>\s*$/;
 const TRAILING_ELEMENT =
@@ -28,7 +28,7 @@ const REVIEW_OR_CONTEXT_BLOCK =
   /<review_comment\b([^>]*)>|^<(terminal_context|element_context|preview_annotation)>\n[\s\S]*?\n<\/\2>/gm;
 const REVIEW_ATTRIBUTE = /([a-zA-Z][a-zA-Z0-9_-]*)="([^"]*)"/g;
 const REVIEW_FENCE = /(`{3,})([^\s`]*)[^\n]*\n([\s\S]*?)\n\1/g;
-const REVIEW_TOKEN = "\uE000";
+const REVIEW_TOKEN = '\uE000';
 const LEGACY_MARKERS =
   /<(?:terminal_context|element_context|preview_annotation|review_comment)\b|￼/;
 const isReviewCommentContextRecord = Schema.is(ReviewCommentContextRecord);
@@ -46,26 +46,26 @@ function parseEntries(block: string): ParsedEntry[] | null {
   let current: { header: string; bodyLines: string[] } | null = null;
   const commit = () => {
     if (!current) return;
-    entries.push({ header: current.header, body: current.bodyLines.join("\n").trimEnd() });
+    entries.push({ header: current.header, body: current.bodyLines.join('\n').trimEnd() });
     current = null;
   };
-  for (const line of block.split("\n")) {
+  for (const line of block.split('\n')) {
     const headerMatch = /^- (.+):$/.exec(line);
     if (headerMatch) {
       commit();
       current = { header: headerMatch[1]!, bodyLines: [] };
       continue;
     }
-    if (current && line.startsWith("  ")) current.bodyLines.push(line.slice(2));
+    if (current && line.startsWith('  ')) current.bodyLines.push(line.slice(2));
     else if (line.trim().length > 0) return null;
-    else if (current) current.bodyLines.push("");
+    else if (current) current.bodyLines.push('');
   }
   commit();
   return entries;
 }
 
 function inlineTerminalLabel(record: TerminalContextRecord): string {
-  const slug = record.terminalLabel.trim().toLowerCase().replace(/\s+/g, "-");
+  const slug = record.terminalLabel.trim().toLowerCase().replace(/\s+/g, '-');
   const range =
     record.lineStart === record.lineEnd
       ? `${record.lineStart}`
@@ -85,15 +85,15 @@ function terminalRecord(entry: ParsedEntry, index: number): TerminalContextRecor
   const lineStart = Number(header[2] ?? header[3]);
   const lineEnd = Number(header[2] ?? header[4]);
   const text = entry.body
-    .split("\n")
-    .map((line) => line.replace(/^\d+ \| ?/, ""))
-    .join("\n");
+    .split('\n')
+    .map((line) => line.replace(/^\d+ \| ?/, ''))
+    .join('\n');
   return {
     version: 1,
-    contextId: legacyId("terminal", index),
-    kind: "terminal",
+    contextId: legacyId('terminal', index),
+    kind: 'terminal',
     label: entry.header,
-    terminalId: terminalLabel.toLowerCase().replace(/\s+/g, "-"),
+    terminalId: terminalLabel.toLowerCase().replace(/\s+/g, '-'),
     terminalLabel,
     lineStart,
     lineEnd,
@@ -101,7 +101,7 @@ function terminalRecord(entry: ParsedEntry, index: number): TerminalContextRecor
   };
 }
 
-function parseSource(location: string): ElementContextRecord["source"] {
+function parseSource(location: string): ElementContextRecord['source'] {
   const match = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(location);
   if (!match || !match[1]) return null;
   return {
@@ -119,8 +119,8 @@ function elementRecord(entry: ParsedEntry, index: number): ElementContextRecord 
   const fields: Record<string, string> = {};
   const sections: Record<string, string[]> = {};
   let section: string | null = null;
-  for (const line of entry.body.split("\n")) {
-    if (section && (line.startsWith("  ") || line.length === 0)) {
+  for (const line of entry.body.split('\n')) {
+    if (section && (line.startsWith('  ') || line.length === 0)) {
       sections[section]!.push(line.slice(2));
       continue;
     }
@@ -138,51 +138,51 @@ function elementRecord(entry: ParsedEntry, index: number): ElementContextRecord 
   }
   return {
     version: 1,
-    contextId: legacyId("element", index),
-    kind: "element",
+    contextId: legacyId('element', index),
+    kind: 'element',
     label: `<${inner}>`,
-    pageUrl: fields.url ?? "",
+    pageUrl: fields.url ?? '',
     pageTitle: null,
     tagName: inner.toLowerCase(),
     selector: fields.selector ?? null,
-    htmlPreview: (sections.html ?? []).join("\n").trimEnd(),
+    htmlPreview: (sections.html ?? []).join('\n').trimEnd(),
     componentName: /[A-Z]/.test(inner) ? inner : null,
     source: fields.source ? parseSource(fields.source) : null,
-    styles: (sections.styles ?? []).join("\n").trimEnd(),
+    styles: (sections.styles ?? []).join('\n').trimEnd(),
   };
 }
 
 function previewRecord(body: string, index: number): PreviewAnnotationContextRecord | null {
-  const lines = body.split("\n");
+  const lines = body.split('\n');
   // Preserve multiline comments, including blank lines and markup, until the next field or context block.
-  const FIELD_PREFIXES = ["Preview annotation:", "Id: ", "Page: ", "Comment: ", "Targets: "];
+  const FIELD_PREFIXES = ['Preview annotation:', 'Id: ', 'Page: ', 'Comment: ', 'Targets: '];
   const BLOCK_DELIMITER =
     /^<\/?(?:terminal_context|element_context|preview_annotation|review_comment)\b/;
   const isFieldStart = (line: string) =>
     FIELD_PREFIXES.some((candidate) => line.startsWith(candidate)) ||
-    line === "Requested visual changes:" ||
+    line === 'Requested visual changes:' ||
     BLOCK_DELIMITER.test(line) ||
-    line === "The attached screenshot is the annotated preview crop.";
+    line === 'The attached screenshot is the annotated preview crop.';
   const read = (prefix: string) => {
     const start = lines.findIndex((line) => line.startsWith(prefix));
-    if (start < 0) return "";
+    if (start < 0) return '';
     let end = start + 1;
     while (end < lines.length && !isFieldStart(lines[end]!)) end += 1;
-    return [lines[start]!.slice(prefix.length), ...lines.slice(start + 1, end)].join("\n").trim();
+    return [lines[start]!.slice(prefix.length), ...lines.slice(start + 1, end)].join('\n').trim();
   };
-  const styleHeading = lines.indexOf("Requested visual changes:");
+  const styleHeading = lines.indexOf('Requested visual changes:');
   const styleChanges: string[] = [];
   if (styleHeading >= 0) {
     for (const line of lines.slice(styleHeading + 1)) {
-      if (!line.startsWith("- ")) break;
+      if (!line.startsWith('- ')) break;
       styleChanges.push(line.slice(2));
     }
   }
-  const page = read("Page: ");
+  const page = read('Page: ');
   const pageIsUrl = /^https?:\/\//i.test(page);
-  const elements: NonNullable<PreviewAnnotationContextRecord["elements"]>[number][] = [];
+  const elements: NonNullable<PreviewAnnotationContextRecord['elements']>[number][] = [];
   for (const match of body.matchAll(/<element_context>\n([\s\S]*?)\n<\/element_context>/g)) {
-    const entries = parseEntries(match[1] ?? "");
+    const entries = parseEntries(match[1] ?? '');
     if (entries === null) return null;
     for (const entry of entries) {
       const record = elementRecord(entry, elements.length + 1);
@@ -199,14 +199,14 @@ function previewRecord(body: string, index: number): PreviewAnnotationContextRec
   }
   return {
     version: 1,
-    contextId: legacyId("preview-annotation", index),
-    kind: "preview-annotation",
-    label: page || "Preview annotation",
-    annotationId: read("Id: "),
-    pageUrl: pageIsUrl ? page : (elements[0]?.pageUrl ?? ""),
+    contextId: legacyId('preview-annotation', index),
+    kind: 'preview-annotation',
+    label: page || 'Preview annotation',
+    annotationId: read('Id: '),
+    pageUrl: pageIsUrl ? page : (elements[0]?.pageUrl ?? ''),
     pageTitle: pageIsUrl ? null : page || null,
-    comment: read("Comment: "),
-    targetSummary: read("Targets: "),
+    comment: read('Comment: '),
+    targetSummary: read('Targets: '),
     styleChanges,
     ...(elements.length > 0 ? { elements } : {}),
   };
@@ -214,10 +214,10 @@ function previewRecord(body: string, index: number): PreviewAnnotationContextRec
 
 function unescapeAttribute(value: string): string {
   return value
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&");
+    .replace(/&amp;/g, '&');
 }
 
 function reviewRecord(
@@ -227,33 +227,33 @@ function reviewRecord(
 ): ReviewCommentContextRecord | null {
   const attributes: Record<string, string> = {};
   for (const match of rawAttributes.matchAll(REVIEW_ATTRIBUTE)) {
-    attributes[match[1]!] = unescapeAttribute(match[2] ?? "");
+    attributes[match[1]!] = unescapeAttribute(match[2] ?? '');
   }
   const filePath = attributes.filePath;
   const sectionId = attributes.sectionId;
   const startIndex = attributes.startIndex;
   const endIndex = attributes.endIndex;
-  if (!filePath || !sectionId || !/^\d+$/.test(startIndex ?? "") || !/^\d+$/.test(endIndex ?? "")) {
+  if (!filePath || !sectionId || !/^\d+$/.test(startIndex ?? '') || !/^\d+$/.test(endIndex ?? '')) {
     return null;
   }
   const fences = Array.from(rawBody.matchAll(REVIEW_FENCE));
   const fence = fences.at(-1);
-  const rangeLabel = attributes.rangeLabel?.trim() || "line";
+  const rangeLabel = attributes.rangeLabel?.trim() || 'line';
   const basename = filePath.split(/[\\/]/).at(-1) ?? filePath;
   return {
     version: 1,
-    contextId: legacyId("review-comment", index),
-    kind: "review-comment",
+    contextId: legacyId('review-comment', index),
+    kind: 'review-comment',
     label: `${basename} ${rangeLabel}`,
     sectionId,
-    sectionTitle: attributes.sectionTitle?.trim() || "Review",
+    sectionTitle: attributes.sectionTitle?.trim() || 'Review',
     filePath,
     startIndex: Math.min(Number(startIndex), Number(endIndex)),
     endIndex: Math.max(Number(startIndex), Number(endIndex)),
     rangeLabel,
     text: rawBody.slice(0, fence?.index ?? rawBody.length).trim(),
-    diff: fence?.[3] ?? "",
-    fenceLanguage: fence?.[2]?.trim() || "diff",
+    diff: fence?.[3] ?? '',
+    fenceLanguage: fence?.[2]?.trim() || 'diff',
   };
 }
 
@@ -263,7 +263,7 @@ function stripTrailing(
 ): { text: string; match: RegExpExecArray } | null {
   const match = pattern.exec(text);
   if (!match) return null;
-  return { text: text.slice(0, match.index).replace(/\n+$/, ""), match };
+  return { text: text.slice(0, match.index).replace(/\n+$/, ''), match };
 }
 
 /** Review source can contain literal closing tags inside its dynamically sized code fence. */
@@ -302,7 +302,7 @@ function replaceReviewBlocks(
     if (consumed < bodyStart) break;
   }
   parts.push(text.slice(consumed));
-  return parts.join("");
+  return parts.join('');
 }
 
 export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext {
@@ -316,7 +316,7 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
   // A literal private-use token in the message must never be mistaken for our placeholder.
   let reviewToken = REVIEW_TOKEN;
   while (text.includes(reviewToken)) reviewToken += reviewToken;
-  const reviewTokenPattern = new RegExp(`${reviewToken}(\\d+)${reviewToken}`, "g");
+  const reviewTokenPattern = new RegExp(`${reviewToken}(\\d+)${reviewToken}`, 'g');
   const trailingReviewTokenPattern = new RegExp(`(?:\\s*${reviewToken}\\d+${reviewToken})+\\s*$`);
 
   let rest = replaceReviewBlocks(text, (whole, attributes, rawBody) => {
@@ -346,12 +346,12 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     const preview = stripTrailing(rest, TRAILING_PREVIEW);
     if (preview) {
       rest = preview.text;
-      previewBodies.unshift(preview.match[1] ?? "");
+      previewBodies.unshift(preview.match[1] ?? '');
       continue;
     }
     const element = stripTrailing(rest, TRAILING_ELEMENT);
     if (element) {
-      const entries = parseEntries(element.match[1] ?? "");
+      const entries = parseEntries(element.match[1] ?? '');
       if (!entries?.length || entries.some((entry) => elementRecord(entry, 1) === null))
         return { text, records: [] };
       rest = element.text;
@@ -360,7 +360,7 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     }
     const terminal = stripTrailing(rest, TRAILING_TERMINAL);
     if (terminal) {
-      const entries = parseEntries(terminal.match[1] ?? "");
+      const entries = parseEntries(terminal.match[1] ?? '');
       if (!entries?.length || entries.some((entry) => terminalRecord(entry, 1) === null))
         return { text, records: [] };
       rest = terminal.text;
@@ -389,10 +389,10 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
   );
 
   let placeholderIndex = 0;
-  body = body.replace(new RegExp(PLACEHOLDER, "g"), () => {
+  body = body.replace(new RegExp(PLACEHOLDER, 'g'), () => {
     const record = terminals[placeholderIndex];
     placeholderIndex += 1;
-    return record ? formatComposerContextReference(record) : "";
+    return record ? formatComposerContextReference(record) : '';
   });
 
   const placedTerminals = new Set(terminals.slice(0, placeholderIndex));
@@ -426,8 +426,8 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     appended.length === 0
       ? body
       : body.length > 0
-        ? `${body}\n\n${appended.join(" ")}`
-        : appended.join(" ");
+        ? `${body}\n\n${appended.join(' ')}`
+        : appended.join(' ');
 
   const records = [...terminals, ...elements, ...previews, ...reviews];
   // Conversion is atomic: keep the source if any record would be dropped on the wire.

@@ -1,8 +1,8 @@
-import * as Schema from "effect/Schema";
-import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from '@consola/conversation';
 
 /** `git` folders are repositories with their own history; `plain` folders are only files. */
-export const WorkspaceFolderState = Schema.Literals(["git", "plain", "missing"]);
+export const WorkspaceFolderState = Schema.Literals(['git', 'plain', 'missing']);
 export type WorkspaceFolderState = typeof WorkspaceFolderState.Type;
 
 export const WorkspaceFolder = Schema.Struct({
@@ -36,7 +36,7 @@ export const WorkspaceScannedFolder = Schema.Struct({
   name: TrimmedNonEmptyString,
   isGitRepository: Schema.Boolean,
   /** `child` sits one level under the scanned folder; `code-workspace` came from that file. */
-  source: Schema.Literals(["child", "code-workspace"]),
+  source: Schema.Literals(['child', 'code-workspace']),
 });
 export type WorkspaceScannedFolder = typeof WorkspaceScannedFolder.Type;
 
@@ -101,7 +101,7 @@ export const WorkspaceAddTaskFolderRepositoryInput = Schema.Struct({
 export type WorkspaceAddTaskFolderRepositoryInput =
   typeof WorkspaceAddTaskFolderRepositoryInput.Type;
 
-export const WorktreeLayoutCommandKind = Schema.Literals(["create", "remove"]);
+export const WorktreeLayoutCommandKind = Schema.Literals(['create', 'remove']);
 export type WorktreeLayoutCommandKind = typeof WorktreeLayoutCommandKind.Type;
 
 /** One of a project's `worktreeLayout` commands, as its `t3.json` holds it now. */
@@ -136,8 +136,8 @@ export const WorkspaceApproveLayoutCommandsInput = Schema.Struct({
 });
 export type WorkspaceApproveLayoutCommandsInput = typeof WorkspaceApproveLayoutCommandsInput.Type;
 
-export class TaskFolderError extends Schema.TaggedError<TaskFolderError>()("TaskFolderError", {
-  operation: Schema.Literals(["plan", "create", "add-repository", "remove", "read", "approve"]),
+export class TaskFolderError extends Schema.TaggedError<TaskFolderError>()('TaskFolderError', {
+  operation: Schema.Literals(['plan', 'create', 'add-repository', 'remove', 'read', 'approve']),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {
@@ -147,9 +147,9 @@ export class TaskFolderError extends Schema.TaggedError<TaskFolderError>()("Task
 }
 
 export class WorkspaceFoldersError extends Schema.TaggedError<WorkspaceFoldersError>()(
-  "WorkspaceFoldersError",
+  'WorkspaceFoldersError',
   {
-    operation: Schema.Literals(["list", "scan"]),
+    operation: Schema.Literals(['list', 'scan']),
     detail: Schema.String,
   },
 ) {

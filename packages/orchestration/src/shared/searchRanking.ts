@@ -12,10 +12,10 @@ export function normalizeSearchQuery(
 ): string {
   const trimmed = input.trim();
   if (!trimmed) {
-    return "";
+    return '';
   }
   return options?.trimLeadingPattern
-    ? trimmed.replace(options.trimLeadingPattern, "").toLowerCase()
+    ? trimmed.replace(options.trimLeadingPattern, '').toLowerCase()
     : trimmed.toLowerCase();
 }
 
@@ -120,7 +120,7 @@ export function scoreQueryMatch(input: {
     const boundaryIndex = findBoundaryMatchIndex(
       value,
       query,
-      input.boundaryMarkers ?? [" ", "-", "_", "/"],
+      input.boundaryMarkers ?? [' ', '-', '_', '/'],
     );
     if (boundaryIndex !== null) {
       return input.boundaryBase + (ignorePosition ? 0 : boundaryIndex * 2) + penalty;
