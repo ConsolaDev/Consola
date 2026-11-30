@@ -4,8 +4,10 @@
  * under it) and the readers of their bodies. Main is the only client: the socket is `0600` in a
  * `0700` folder, so no credential travels (`machine/adapters/machineServer.ts`).
  */
+import type { RuntimeMode } from '@consola/conversation';
 import { isFolderAnswer } from '@consola/runner-protocol';
 import type { FolderAnswer } from '@consola/runner-protocol';
+import { isRuntimeMode } from './openingMode.ts';
 import { readHarnessRecord } from './harnessRecord.ts';
 import type { HarnessRecord } from './harnessRecord.ts';
 
@@ -35,9 +37,11 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const ATTACHMENT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$/;
 
 /**
- * Opening a session: its id, its folder, the harness record it runs on, if any its model, and, if
- * the person gave one, their answer for the folder (`FolderAnswer`, which main keeps: may the
- * folder's own settings load? `machine/core/folderTrust.ts`).
+ * Opening a session: its id, its folder, the harness record it runs on, if any its model, if the
+ * person gave one their answer for the folder (`FolderAnswer`, which main keeps: may the folder's
+ * own settings load? `machine/core/folderTrust.ts`), and the access mode a new thread opens in
+ * (the person's last choice, which main keeps; `openingRuntimeMode` makes it one the harness
+ * offers, and a thread the record holds keeps its own).
  */
 export type OpenRequest = {
   readonly sessionId: string;
@@ -45,6 +49,7 @@ export type OpenRequest = {
   readonly harness: HarnessRecord;
   readonly model?: string;
   readonly folderAnswer?: FolderAnswer;
+  readonly runtimeMode?: RuntimeMode;
 };
 
 /**
@@ -68,7 +73,10 @@ export function readOpenRequest(value: unknown): OpenRequest | { readonly proble
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { problem: 'The request must be a JSON object.' };
   }
-  const { sessionId, cwd, harness, model, folderAnswer } = value as Record<string, unknown>;
+  const { sessionId, cwd, harness, model, folderAnswer, runtimeMode } = value as Record<
+    string,
+    unknown
+  >;
   if (!isSessionId(sessionId)) {
     return { problem: 'sessionId must be letters, digits, ".", ":", "-" and "_", 200 at most.' };
   }
@@ -81,6 +89,12 @@ export function readOpenRequest(value: unknown): OpenRequest | { readonly proble
   if (folderAnswer !== undefined && !isFolderAnswer(folderAnswer)) {
     return { problem: 'folderAnswer, when given, must be "yes" or "no".' };
   }
+  if (runtimeMode !== undefined && !isRuntimeMode(runtimeMode)) {
+    return {
+      problem:
+        'runtimeMode, when given, must be "approval-required", "auto-accept-edits", "auto" or "full-access".',
+    };
+  }
   const record = readHarnessRecord(harness);
   if ('problem' in record) return record;
   return {
@@ -89,6 +103,7 @@ export function readOpenRequest(value: unknown): OpenRequest | { readonly proble
     harness: record,
     ...(model === undefined ? {} : { model }),
     ...(folderAnswer === undefined ? {} : { folderAnswer }),
+    ...(runtimeMode === undefined ? {} : { runtimeMode }),
   };
 }
 

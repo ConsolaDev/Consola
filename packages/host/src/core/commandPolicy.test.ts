@@ -3,6 +3,8 @@ import {
   claimsHostId,
   decideCommand,
   decideQueuedRun,
+  decideRuntimeModeChange,
+  MACHINE_HOST_COMMANDS,
   hostRefusalWords,
   NO_LONGER_QUEUED,
   USAGE_LIMIT_HOLDS_QUEUE,
@@ -45,6 +47,35 @@ describe('decideCommand', () => {
       'runtime-request.respond',
       'thread.model-selection.set',
     ]);
+  });
+
+  it('does not offer a change of the access mode on the session host, a cloud session or an agent run', () => {
+    expect(decideCommand('thread.runtime-mode.set')).toBe('not-offered');
+    expect(decideCommand('thread.runtime-mode.set', OFFERED_COMMANDS)).toBe('not-offered');
+  });
+
+  it('offers the machine host the session’s commands and the person’s change of the access mode, nothing more', () => {
+    expect(decideCommand('thread.runtime-mode.set', MACHINE_HOST_COMMANDS)).toBe('run');
+    expect([...MACHINE_HOST_COMMANDS].sort()).toEqual(
+      [...OFFERED_COMMANDS, 'thread.runtime-mode.set'].sort(),
+    );
+    expect(decideCommand('thread.interaction-mode.set', MACHINE_HOST_COMMANDS)).toBe('not-offered');
+    expect(decideCommand('thread.fork', MACHINE_HOST_COMMANDS)).toBe('not-offered');
+  });
+});
+
+describe('decideRuntimeModeChange', () => {
+  it('changes the mode between turns, whatever the harness', () => {
+    expect(decideRuntimeModeChange({ turnActive: false, endsSession: true })).toBe('run');
+    expect(decideRuntimeModeChange({ turnActive: false, endsSession: false })).toBe('run');
+  });
+
+  it('changes it during a turn where the harness changes it in place (Codex)', () => {
+    expect(decideRuntimeModeChange({ turnActive: true, endsSession: false })).toBe('run');
+  });
+
+  it('waits for the turn where the change would end the session it runs in (Claude)', () => {
+    expect(decideRuntimeModeChange({ turnActive: true, endsSession: true })).toBe('would-end-turn');
   });
 });
 

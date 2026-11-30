@@ -1,8 +1,9 @@
 /**
- * The commands of t3's chat RPC that one Consola session runs: a message, a stop, an answer, the
- * model, and the queue behind a turn (resuming the queue a stop held, or one run of it, and
- * removing a queued message). Everything else t3 can do to a thread (fork, rollback, archive,
- * rename, editing a queued message or steering with one) is the product's, not this host's.
+ * The commands of t3's chat RPC that one Consola session runs, on either program: a message, a
+ * stop, an answer, the model, and the queue behind a turn (resuming the queue a stop held, or one
+ * run of it, and removing a queued message). Everything else t3 can do to a thread (fork,
+ * rollback, archive, rename, editing a queued message or steering with one) is the product's, not
+ * this host's. The session host offers these alone (`OpenPolicy.commands`).
  */
 export const OFFERED_COMMANDS: ReadonlySet<string> = new Set([
   'message.dispatch',
@@ -14,9 +15,51 @@ export const OFFERED_COMMANDS: ReadonlySet<string> = new Set([
   'thread.model-selection.set',
 ]);
 
-export function decideCommand(type: string): 'run' | 'not-offered' {
-  return OFFERED_COMMANDS.has(type) ? 'run' : 'not-offered';
+/**
+ * The machine host's commands: the session's (`OFFERED_COMMANDS`), and the person's change of a
+ * running thread's access mode (`thread.runtime-mode.set`), which the desktop's switcher sends.
+ * Only the person's choice there moves a thread's mode once it opened; the host never moves it.
+ * The session host does not offer it: a cloud session's mode is not set in its chat, and an
+ * agent run's is part of its design.
+ */
+export const MACHINE_HOST_COMMANDS: ReadonlySet<string> = new Set([
+  ...OFFERED_COMMANDS,
+  'thread.runtime-mode.set',
+]);
+
+/** Whether a client's command is one `offered` (a program's list: the session host's by default). */
+export function decideCommand(
+  type: string,
+  offered: ReadonlySet<string> = OFFERED_COMMANDS,
+): 'run' | 'not-offered' {
+  return offered.has(type) ? 'run' : 'not-offered';
 }
+
+/** What a change of a thread's access mode (`thread.runtime-mode.set`) is checked by. */
+export interface RuntimeModeChange {
+  /** A run of the thread owns its provider turn now: preparing, starting, running or waiting. */
+  readonly turnActive: boolean;
+  /**
+   * A live provider session of the thread cannot change its mode in place
+   * (`supportsRuntimeModeSwitchInSession` false, as Claude's): the orchestrator ends it, and the
+   * next turn starts the CLI again, in the new mode, on the same conversation.
+   */
+  readonly endsSession: boolean;
+}
+
+/**
+ * Whether a client may change a thread's access mode now. A harness that changes it in place
+ * (Codex) takes it at any time: the turn under way keeps the mode it started in, and the next
+ * turn runs in the new one. One that cannot (Claude) has its session ended by the change, which
+ * would end a turn under way with it, so the change waits for the turn to end.
+ */
+export function decideRuntimeModeChange(change: RuntimeModeChange): 'run' | 'would-end-turn' {
+  return change.turnActive && change.endsSession ? 'would-end-turn' : 'run';
+}
+
+/** The host's words for a change of mode refused while a turn runs (`decideRuntimeModeChange`). */
+export const RUNTIME_MODE_WAITS_FOR_TURN =
+  'This harness restarts its session to change the access mode, which would end the turn under way. Change it once the turn ends, or stop the turn first.';
 
 /** What of a client's command can name a provider instance: any of t3's commands is one. */
 export type InstanceNaming = {

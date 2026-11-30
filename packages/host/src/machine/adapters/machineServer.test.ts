@@ -706,6 +706,102 @@ describe('the machine host', () => {
   );
 
   it(
+    "opens a new thread in the access mode main asks for, keeps a recorded thread's own, and changes a running thread's mode on the person's command",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const folders = new Map<string, string>();
+      const open = (sessionId: string, extra: Record<string, unknown> = {}) => {
+        const cwd = folders.get(sessionId) ?? folder('mh-mode-');
+        folders.set(sessionId, cwd);
+        return call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd,
+          harness,
+          folderAnswer: 'no',
+          ...extra,
+        });
+      };
+      const modeOf = (sessionId: string) =>
+        withSession(socketPath, sessionId, (client) =>
+          projectionOf(client, sessionId).pipe(
+            Effect.map((projection) => projection.thread.runtimeMode),
+          ),
+        );
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      // No mode asked for (no choice made yet): the thread asks before it acts.
+      expect((await open('session-sprocket-plain')).status).toBe(201);
+      expect(await modeOf('session-sprocket-plain')).toBe('approval-required');
+      // The person's last choice: Claude offers every mode, so the thread opens in it.
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'auto-accept-edits' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('auto-accept-edits');
+      // A mode that is none of the wire's is main's mistake, refused in words.
+      expect(await open('session-sprocket-odd', { runtimeMode: 'bypassPermissions' })).toEqual({
+        status: 400,
+        json: {
+          error:
+            'runtimeMode, when given, must be "approval-required", "auto-accept-edits", "auto" or "full-access".',
+        },
+      });
+
+      // The person's switcher: the machine host offers the change, and the thread takes it.
+      const changed = await withSession(socketPath, 'session-sprocket-edits', (client) =>
+        Effect.gen(function* () {
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'thread.runtime-mode.set',
+            commandId: CommandId.make('command-sprocket-mode'),
+            threadId: ThreadId.make('session-sprocket-edits'),
+            runtimeMode: 'full-access',
+          });
+          for (;;) {
+            const projection = yield* projectionOf(client, 'session-sprocket-edits');
+            if (projection.thread.runtimeMode === 'full-access') return projection.thread;
+            yield* Effect.sleep(Duration.millis(50));
+          }
+        }),
+      );
+      expect(changed.runtimeMode).toBe('full-access');
+      // Another session's thread is not this socket's to change.
+      const elsewhere = await withSession(socketPath, 'session-sprocket-plain', (client) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: 'thread.runtime-mode.set',
+          commandId: CommandId.make('command-sprocket-elsewhere'),
+          threadId: ThreadId.make('session-sprocket-edits'),
+          runtimeMode: 'approval-required',
+        }).pipe(Effect.flip),
+      );
+      expect(elsewhere.message).toBe('This host runs one thread, not session-sprocket-edits.');
+      expect(await stopMachine(started)).toBe(0);
+
+      // After a restart a recorded thread keeps the mode it had, whatever main asks for now.
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'approval-required' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('full-access');
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
     async () => {
       const scope = await Effect.runPromise(Scope.make());

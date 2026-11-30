@@ -824,6 +824,47 @@ describe('ThreadRuntime', () => {
     );
 
     it(
+      'refuses thread.runtime-mode.set on the session host, an agent run’s full access included, before the orchestrator sees it',
+      () =>
+        withState(
+          (stateDir) =>
+            Effect.gen(function* () {
+              const runtime = yield* ThreadRuntime.ThreadRuntime;
+              const person = sessionSpec('host', stateDir);
+              const { handle: own } = yield* runtime.openWith(person, ThreadRuntime.NOTHING_ADDED);
+              // An agent run's addition opens its thread in full access (`AGENT_RUN_RUNTIME_MODE`).
+              const run = { ...sessionSpec('host', stateDir), sessionId: 'session-agent-run' };
+              const { handle: agentRun } = yield* runtime.openWith(run, {
+                runtimeMode: 'full-access',
+                open: () => Effect.succeed(null),
+              });
+              expect(own.snapshot().thread.runtimeMode).toBe('approval-required');
+              expect(agentRun.snapshot().thread.runtimeMode).toBe('full-access');
+              for (const [spec, handle, to] of [
+                [person, own, 'full-access'],
+                [run, agentRun, 'approval-required'],
+              ] as const) {
+                const before = handle.snapshotSequence();
+                const exit = yield* handle
+                  .dispatch({
+                    type: 'thread.runtime-mode.set',
+                    commandId: CommandId.make(`command:${spec.sessionId}:mode`),
+                    threadId: ThreadId.make(spec.sessionId),
+                    runtimeMode: to,
+                  })
+                  .pipe(Effect.exit);
+                const error = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+                expect(Option.getOrUndefined(error)).toBeInstanceOf(ThreadRuntime.NotOfferedError);
+                expect(handle.snapshotSequence()).toBe(before);
+              }
+              expect(agentRun.snapshot().thread.runtimeMode).toBe('full-access');
+            }).pipe(Effect.scoped, Effect.provide(ThreadRuntime.layer({ stateDir }))),
+          {},
+        ).pipe(Effect.runPromise),
+      REPLAY_TIMEOUT_MS,
+    );
+
+    it(
       'takes an uploaded image into a message as the host stored it, and its record keeps it; refuses one it never stored',
       () =>
         withHostSession({}, ({ spec, handle }) =>
