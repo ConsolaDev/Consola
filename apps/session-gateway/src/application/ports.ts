@@ -3,6 +3,7 @@
 import type { ConversationRecordAppDocument, HostHeaders } from '@consola/runner-protocol';
 import type { AppDocumentGrantClaims } from '../domain/appDocuments.js';
 import type { PassClaims } from '../domain/pass.js';
+import type { LinkCookieClaims, SandboxLinkGrantClaims } from '../domain/sandboxLinks.js';
 
 /** Where a running session's host is, and what its sandbox needs on every request. */
 export type HostRoute = { readonly hostUrl: string; readonly headers: HostHeaders };
@@ -61,6 +62,46 @@ export interface GrantVerifier {
   verify(token: string): Promise<AppDocumentGrantClaims | null>;
 }
 
+/** Where a sandbox link's port is, and what its sandbox needs on every request (42.49, CON-217). */
+export type LinkRoute = { readonly url: string; readonly headers: HostHeaders };
+
+/**
+ * The API's answer for a link, for one person: where it is; `refused`, no running session has
+ * that link or the person may not open it (the API says which to nobody); or `unavailable`, the
+ * API did not answer.
+ */
+export type LinkAnswer =
+  | { readonly kind: 'link'; readonly route: LinkRoute }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'unavailable' };
+
+/** Sandbox links, from the API, with the gateway's own secret. */
+export interface SandboxLinks {
+  /**
+   * Where `port` of `sessionId`'s sandbox is, for `personId`, read live: only while the session
+   * runs and the person may open the link. Never throws.
+   */
+  route(sessionId: string, port: number, personId: string): Promise<LinkAnswer>;
+}
+
+/**
+ * Checks a link's grant's signature with the API's public key, offline, and reads it
+ * (`readLinkGrant`): its claims, or null for anything the API did not sign as a link's grant.
+ * Never throws.
+ */
+export interface LinkGrantVerifier {
+  verify(token: string): Promise<SandboxLinkGrantClaims | null>;
+}
+
+/**
+ * The gateway's own cookie on a link's origin: made for claims, and read back only when the
+ * gateway made it (its MAC checked in constant time). Never throws.
+ */
+export interface LinkCookies {
+  make(claims: LinkCookieClaims): Promise<string>;
+  read(value: string): Promise<LinkCookieClaims | null>;
+}
+
 /** A socket the gateway holds: the session it reaches, for the person whose pass opened it. */
 export type SocketCheck = { readonly sessionId: string; readonly personId: string };
 
@@ -103,6 +144,16 @@ export interface AddressTags {
 export interface Clock {
   /** The time now, in milliseconds since the epoch. */
   nowMs(): number;
+}
+
+/**
+ * Runs something later, for what the core watches over time: a sandbox link's answer still being
+ * relayed, which is ended once its person may no longer open the link (42.49, CON-217). The
+ * composition's runs on the runtime's timers; a test's runs when the test says.
+ */
+export interface Timers {
+  /** Runs `run` once, `ms` from now; the answer cancels it. */
+  after(ms: number, run: () => void): () => void;
 }
 
 /**

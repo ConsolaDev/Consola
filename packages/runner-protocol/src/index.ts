@@ -144,9 +144,11 @@ export {
   type RecordSeal,
   readCellMessage,
   readRunnerMessage,
+  readSandboxLinkReport,
   RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   type RunnerHello,
   type RunnerMessage,
+  type SandboxLinkReport,
   SESSION_STATUSES,
   type SessionStart,
   type SessionStatus,
@@ -164,6 +166,23 @@ export {
 } from './pass.js';
 export { isStorableText } from './read.js';
 export type { ReadResult } from './read.js';
+export {
+  isLinkPort,
+  readSandboxLinkGrantClaims,
+  SANDBOX_LINK_GRANT_AUDIENCE,
+  SANDBOX_LINK_GRANT_MAX_LIFETIME_SECONDS,
+  SANDBOX_LINK_GRANT_PARAM,
+  SANDBOX_LINK_GRANT_TYPE,
+  SANDBOX_LINK_PLACEHOLDER,
+  SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
+  type SandboxLinkGrant,
+  type SandboxLinkGrantClaims,
+  sandboxLinkGrantClaims,
+  sandboxLinkGrantUrl,
+  sandboxLinkLabel,
+  sandboxLinkOfLabel,
+} from './sandboxLink.js';
 export { REDACTED, readSessionLine, type SessionLine } from './sessionLine.js';
 export {
   readSessionTemplate,

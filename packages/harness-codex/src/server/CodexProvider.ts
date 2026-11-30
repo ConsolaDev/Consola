@@ -148,8 +148,8 @@ const CODEX_CLIENT_NAME = 'Consola';
 const CODEX_ORIGINATOR = 'T3 Code';
 /**
  * The client version Codex is told at `initialize`, beside Consola's name: t3's server version at
- * the last copy (`vendor/t3code/apps/server/package.json`), which it read from its own manifest,
- * the release of t3's code Consola runs.
+ * the last copy of t3 (`c1bc3845`), which it read from its own manifest, the release of t3's code
+ * Consola runs.
  */
 export const CODEX_CLIENT_VERSION = '0.1.13';
 // Handshake plus account/models/skills requests can exceed the shared 10s probe budget.

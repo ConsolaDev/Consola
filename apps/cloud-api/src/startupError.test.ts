@@ -128,6 +128,7 @@ describe('describeStartupFailure', () => {
         secret,
         addressTemplate: 'https://{session}.sessions.sprocket.test',
         appDocumentsTemplate: null,
+        sandboxLinksTemplate: null,
       },
     };
     const failure = new Error(`the gateway presented ${secret}`);

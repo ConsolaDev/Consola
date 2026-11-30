@@ -386,6 +386,7 @@ describe('loadConfig, the session gateway', () => {
       secret: GATEWAY_SECRET,
       addressTemplate,
       appDocumentsTemplate: null,
+      sandboxLinksTemplate: null,
     });
   });
 
@@ -404,6 +405,7 @@ describe('loadConfig, the session gateway', () => {
       secret: GATEWAY_SECRET,
       addressTemplate: 'http://{session}.sessions.localhost:3200',
       appDocumentsTemplate,
+      sandboxLinksTemplate: null,
     });
     expect(
       loadConfig({
@@ -440,6 +442,74 @@ describe('loadConfig, the session gateway', () => {
       /^APP_DOCUMENTS_URL: must be an http or https origin/,
     ],
   ])('refuses APP_DOCUMENTS_URL %s', (_what, env, problem) => {
+    expect(failureOf({ ...valid, ...env }).problems).toEqual([expect.stringMatching(problem)]);
+  });
+
+  it.each([
+    ['https://{link}.links.sprocket.example', 'https://{link}.links.sprocket.example'],
+    ['http://{link}.links.localhost:3200/', 'http://{link}.links.localhost:3200'],
+  ])('reads SANDBOX_LINKS_URL %s beside the gateway', (url, sandboxLinksTemplate) => {
+    const gateway = {
+      ...valid,
+      GATEWAY_SECRET,
+      SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+      APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+    };
+    expect(loadConfig({ ...gateway, SANDBOX_LINKS_URL: url }).gateway).toEqual({
+      secret: GATEWAY_SECRET,
+      addressTemplate: 'http://{session}.sessions.localhost:3200',
+      appDocumentsTemplate: 'http://{session}.apps.localhost:3200',
+      sandboxLinksTemplate,
+    });
+    expect(
+      loadConfig({ ...gateway, SANDBOX_LINKS_URL: '' }).gateway?.sandboxLinksTemplate,
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      'without the gateway',
+      { SANDBOX_LINKS_URL: 'https://{link}.links.sprocket.example' },
+      /^SANDBOX_LINKS_URL: needs GATEWAY_SECRET and SESSION_GATEWAY_URL/,
+    ],
+    [
+      "on the sessions' own host",
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        SANDBOX_LINKS_URL: 'http://{link}.sessions.localhost:3300',
+      },
+      /^SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL/,
+    ],
+    [
+      "on app documents' host",
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+        SANDBOX_LINKS_URL: 'http://{link}.apps.localhost:3200',
+      },
+      /^SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL/,
+    ],
+    [
+      "with the sessions' placeholder",
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        SANDBOX_LINKS_URL: 'http://{session}.links.localhost:3200',
+      },
+      /^SANDBOX_LINKS_URL: must be an http or https origin whose host starts with \{link\}\./,
+    ],
+    [
+      'that is no template',
+      {
+        GATEWAY_SECRET,
+        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+        SANDBOX_LINKS_URL: 'https://links.sprocket.example',
+      },
+      /^SANDBOX_LINKS_URL: must be an http or https origin/,
+    ],
+  ])('refuses SANDBOX_LINKS_URL %s', (_what, env, problem) => {
     expect(failureOf({ ...valid, ...env }).problems).toEqual([expect.stringMatching(problem)]);
   });
 

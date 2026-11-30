@@ -19,7 +19,7 @@ one place that checks, limits and cuts a chat's connections.
 It is deployed apart from the API (`apps/cloud-api`), which deploys many times
 a day: whatever holds the open chats must be what changes least. So the
 gateway knows no workspaces, factories or Slack, has no database, and asks the
-API only three things (`apps/cloud-api/AGENTS.md`, "The session gateway"), with
+API only four things (`apps/cloud-api/AGENTS.md`, "The session gateway"), with
 a secret of its own (`GATEWAY_SECRET`):
 
 - **where a session's host is** (`GET /api/gateway/sessions/{id}/route`):
@@ -43,7 +43,16 @@ a secret of its own (`GATEWAY_SECRET`):
   `appDocumentMismatch`: its UTF-8's length, and its SHA-256 with WebCrypto):
   a document that is not the one its entry names is `refused`, never served.
   The gateway serves it on the session's app origin (below, "How an app
-  document goes", 42.45, CON-213).
+  document goes", 42.45, CON-213);
+- **a running session's sandbox link, for a person**
+  (`GET /api/gateway/sessions/{id}/links/{port}?personId=…`, 42.49, CON-217):
+  the address the sandbox's provider exposed that port at and the headers it
+  needs (its credential), answered only while the session runs and the person
+  may open the link, read live (still a member of the session's workspace, and
+  the session's person or the link shared with the workspace). A 404 is a
+  refusal, whatever its reason. `createSandboxLinks` (`adapters/api/sessionApi.ts`,
+  the `SandboxLinks` port) reads the answer as strictly as a route (below, "How
+  a sandbox link goes").
 
 It never tells the browser anything of the API or the sandbox, and it relays
 bytes: an open chat depends on the gateway and the host alone.
@@ -241,22 +250,177 @@ an app origin:
 A live session's documents are in its sandbox alone until its record is
 sealed, so the API gives no address for one, and its apps show as plain rows.
 
+## How a sandbox link goes
+
+A sandbox link (42.49, CON-217, Linear "42.49 Consola's own tools as apps: a
+sandbox link card", https://linear.app/consola/issue/CON-217) is a server an
+agent runs in a running session's sandbox on a port of its own (a dev server,
+a preview), which it asked for with Consola's `consola_sandbox_link` tool and
+the conversation shows as a card. The sandbox stays locked: the browser
+reaches the port only here, on an origin of the link's own,
+`SANDBOX_LINKS_URL` with `<session id>-<port>` as the first label of the host
+(`https://<id>-<port>.links.<domain>`; `http://<id>-<port>.links.localhost:3200`
+in development), under a host name neither the sessions' addresses nor the app
+origins use (`config.ts` refuses either). So a link's page, which is the
+agent's to write and untrusted, reads no cookie or storage of the web app, a
+session's address, an app document or another link, and a link origin never
+reaches a session's host, nor a session's address a link
+(`createGateway`'s `handle`, by the host's suffix). The label needs no tag:
+nothing past it is reached without a grant or the gateway's cookie, both
+checked offline.
+
+A browser's visit carries no header, so a person's first visit carries a
+**grant** in its address (`SANDBOX_LINK_GRANT_PARAM`, `consola_link_grant`),
+which the API signs when the person's page asks it for the link's address
+(`POST /api/cloud-sessions/{id}/links/{port}/address`): the protocol's
+`SandboxLinkGrantClaims` (`sub` the person, `sid` the session, `port`), for a
+minute, EdDSA with the pass key under `SANDBOX_LINK_GRANT_TYPE` and an `aud`
+of its own, so no pass or app document grant is one, nor one either of them.
+The gateway trades it for a **cookie of its own** on the link's origin, which
+every later request carries.
+
+In order (`application/sandboxLinks.ts`, `sandboxLinkServer`), for a request at
+a link's origin:
+
+1. **The address.** Its label is read with the protocol's `sandboxLinkOfLabel`
+   (`domain/sandboxLinks.ts`' `sandboxLinkOfHost`); a host under the links'
+   name that names no link is 404, and nothing is asked of anyone.
+2. **Who sent it** (`mayReachLink`), before anything else. Every link's origin
+   is one site with every other's (`*.links.<domain>` is one site unless it is
+   on the Public Suffix List, and `*.links.localhost` always is), so
+   `SameSite=Lax` lets one link's page send another link's cookie: a page an
+   agent in one session wrote could post, as the person, to another session's
+   link (theirs, or a teammate's they were shared), and read the answer where
+   that server allows it. So a request goes on only when:
+   - the browser says it came from the link's own origin or from no page
+     (`Sec-Fetch-Site` `same-origin` or `none`), or sends no fetch metadata at
+     all, as an older browser does;
+   - it is a top-level visit: a `GET` or `HEAD` navigation of the window
+     itself (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`), which
+     takes the person to the page and is the page's to answer; never a frame,
+     in which another link's page could lay its own over the link's and time
+     the person's press;
+   - or it was sent from a link of the same session, by its `Origin`, or by
+     its `Referer` when it has none (a frontend on one port calling, or
+     framing, its own server on another).
+
+   Everything else (another session's page, another site, the web app, a
+   sender hidden by `Origin: null` or no referrer) is 403, logged by the
+   session's id and port alone, and reaches nothing.
+3. **A first visit** (`?consola_link_grant=`): `GET` or `HEAD` alone (405), its
+   grant checked offline (`adapters/pass`'s `createLinkGrantVerifier`, EdDSA
+   alone, `readLinkGrant`), then `judgeLinkGrant`: its `sid` and `port` the
+   address's, `exp <= now` expired, the pass's skew for `iat` only. Any refusal
+   is 401, and the API is not asked. A grant is taken once (`usedGrants`, by
+   its signature, kept until it would expire, at most `LINK_USED_GRANTS_MAX`
+   live ones, past which a visit is 429 rather than a used grant forgotten): the
+   same grant again is 401, so one a log or a leak kept opens nothing. Several
+   gateways do not share what they took. Then the API is asked whether the grant's
+   person may open the link now (404 if not, 503 while it does not answer),
+   and the visit is answered `303` to the same place without the grant (a path
+   of the same origin, never `//…`, `withoutGrant`), with `Set-Cookie:
+   __Host-consola-link=…; Path=/; Max-Age=3600; HttpOnly; Secure;
+   SameSite=Lax`, `no-store` and `no-referrer`. The grant never reaches the
+   page or the sandbox.
+4. **The cookie** (`LINK_COOKIE`, `__Host-consola-link`): `__Host-`, so the
+   browser takes it only `Secure`, on `/`, with no `Domain`, and no other host
+   can set one for this one; `HttpOnly`, so the page's script never reads it;
+   `Lax`, so a visit from the web app's page carries it. Its value is
+   `base64url(JSON { sid, port, sub, exp })`, a dot, and the `base64url` of the
+   HMAC-SHA256 of the first part under a key derived from `GATEWAY_SECRET`
+   (HKDF-SHA256, no salt, `consola sandbox link cookie v1`, 32 bytes;
+   `adapters/cookie/linkCookies.ts`, WebCrypto, compared in constant time), so
+   only the gateway makes one; it lives an hour (`LINK_COOKIE_SECONDS`), then
+   the next visit is granted again. Only cookies of exactly that name are
+   read, a few at most (`LINK_COOKIE_TRIES`), and one counts only for the
+   address's session and port, unexpired (`judgeLinkCookie`). With none, a
+   visit (`GET`, `HEAD`) is sent `303` to the web app's page for the link
+   (`grantPage`: `<WEB_URL>/#/links/<session id>/<port>`), which asks the API
+   for a grant for whoever is signed in there and comes back with it;
+   anything else is 401.
+5. **Bounds**: each person's requests through links, across them all
+   (`LINK_REQUESTS_PER_SECOND` 50, `LINK_REQUEST_BURST` 200: a page's scripts
+   and images; 429 past them), and a request's body (`LINK_BODY_MAX_BYTES`,
+   8 MiB; 413).
+6. **The API's word**, for the cookie's person, live (the fourth ask, above),
+   kept a little per link and person (`linkRouteBook`): a route for
+   `LINK_ROUTE_FRESH_MS` (10 s), so a page's many requests ask once and a
+   person removed, a link narrowed or a session ended is shut out within that;
+   a refusal for `LINK_REFUSED_FOR_MS` (5 s); one lookup per link and person at
+   a time; at most `LINK_ROUTES_MAX` held. A refusal is 404 and takes the
+   cookie away (`Max-Age=0`); no answer is 503.
+7. **Forwarding** to the link's address (the path joined as text and checked to
+   stay at that origin), with the browser's end-to-end headers and cookies but
+   the gateway's own, and the sandbox's headers added (`towardLink`); never a
+   hop's, a proxy's (`x-forwarded-*`) or the browser's `accept-encoding`. So
+   the person's credential never reaches the sandbox, and the sandbox's never
+   reaches the browser. Back (`fromLink`), the page's own headers and status as
+   they are (its redirects and errors are the page's), less a hop's, the
+   server's (`server`, `via`, `alt-svc`) and the provider's (`e2b-*`,
+   `x-e2b-*`); its `Set-Cookie`s each as a header of its own (the Node adapter
+   writes `getSetCookie()`), less any that names the gateway's cookie, in any
+   case, has no name (sent back as its value alone, `=__Host-consola-link=x`
+   would read as the gateway's), or carries a `Domain` (which would set it for
+   every link's host); and an absolute `Location` on the sandbox's own origin
+   as the same path on the link's, so the sandbox's address never reaches the
+   browser. Nothing answering on the port is the gateway's 502. No CORS header
+   is added.
+8. **An answer still streaming** (a server's events, a long poll) is watched
+   (`watched`): every `LINK_ROUTE_FRESH_MS` the link is looked up again for its
+   person (step 6, so the API is asked once the last answer is stale), and the
+   answer ends, cut off, once they may no longer open it (removed, the link
+   narrowed, the session ended); while the API does not answer it goes on, as a
+   socket does. The check runs on the `Timers` port (the composition's runtime
+   timers, a test's own), and stops when the answer ends either way.
+
+**Not yet**: a WebSocket through a link (a dev server's hot reload) is refused
+(404) at a link's origin; the page loads, and reloads by hand (CON-261).
+
+**A separate site is required, not advised.** The links' host must be on a
+registrable domain of its own, or a name on the Public Suffix List, and never
+share a site with the web app or the API (`*.links.consola.dev` beside
+`app.consola.dev` would). The reason: a link's page is the agent's, and its
+script can set a cookie for its parent domain (`document.cookie = '…;
+Domain=…'`), which the gateway's `Set-Cookie` filter cannot see. On a site
+shared with the web app, such a page could shadow Better Auth's session cookie
+(its name has no `__Host-` prefix), so the person would be signed in as
+someone else (a login CSRF), or flood the web app's domain with cookies until
+it answers no request; and the web app's `SameSite=Lax` cookies would go with
+its requests and frames. On a public suffix, a page sets cookies only for its
+own host. Without it, every link is still one site with every other (step 2
+is what stops one link's page from acting on another's). The config refuses
+the plain mistakes it can see (a links host under or above the sessions' or
+the app origins', or holding the web app's host), but not a shared registrable
+domain, which needs the Public Suffix List. It also needs a wildcard DNS name
+and certificate (`*.links.<domain>`), and any access log in front of it must
+drop `?consola_link_grant=`.
+
+**In development**, `*.links.localhost` is one site with the web app's
+`localhost:5175`: fine on a developer's machine, never a deployment. The
+gateway's cookie is `Secure` on `http://`, which Chrome and Firefox take on
+`localhost` and its subdomains; Safari does not, so a link opened in Safari in
+development is sent to the web app for a grant again and again. Use another
+browser locally.
+
 ## What is never logged or forwarded
 
 The gateway's secret goes only to the API, in a header, with redirects
 refused. A pass goes only to the session's host, in the header it came in. A
-sandbox's headers go only to its host, never to the browser. None of them, nor
-a ticket, a grant, a grant's person or a byte of an app document, is ever
-logged: a line names a session's id and what became of it (`Log`), and an
+sandbox's headers go only to its host (or its link's port), never to the
+browser. A link's cookie goes to no sandbox: it is taken out of every request
+the gateway forwards there. None of them, nor a ticket, a grant, a grant's
+person, a link's cookie or a byte of an app document, is ever logged: a line
+names a session's id (and a link's port) and what became of it (`Log`), and an
 error's name, never its message.
 
 A grant travels in an app document's address (`?grant=`), since a frame
-loads by address alone. The gateway never logs a URL, but whatever stands in
+loads by address alone, and a link's first visit carries one too
+(`?consola_link_grant=`). The gateway never logs a URL, but whatever stands in
 front of it may: the edge, a load balancer or a proxy that writes access logs
-must strip the query string (or at least `grant`) of every request to an app
-origin. A logged grant gives no one more than the document it names, for at
-most a minute and only while its person still sees the session, but it is
-still a credential.
+must strip the query string (or at least `grant` and `consola_link_grant`) of
+every request to an app origin or a link's. A logged grant gives no one more
+than the document or the link it names, for at most a minute and only while
+its person still may open it, but it is still a credential.
 
 ## The rings
 
@@ -267,11 +431,15 @@ it.
 
 - `src/domain/` holds the rules and the values they speak of: which session an
   address names, what a request needs, the pass's rules, which headers cross,
-  the gateway's own answers and its bounds (`limits.ts`).
+  a sandbox link's address, grant, cookie and headers (`sandboxLinks.ts`), the
+  gateway's own answers and its bounds (`limits.ts`).
 - `src/application/` holds the use cases (`createGateway`, `routeBook`,
-  `ticketBook`, `revocations`, `socketWatch`, `appDocumentServer`) and the
-  ports they need (`ports.ts`: `SessionApi`, `PassVerifier`, `AppDocuments`,
-  `GrantVerifier`, `Upstream`, `Clock`, `Log`).
+  `ticketBook`, `revocations`, `socketWatch`, `appDocumentServer`,
+  `sandboxLinkServer`), what forwarding needs (`forwarding.ts`: a bounded body,
+  a path kept at its target's origin) and the ports they need (`ports.ts`:
+  `SessionApi`, `PassVerifier`, `AppDocuments`, `GrantVerifier`,
+  `SandboxLinks`, `LinkGrantVerifier`, `LinkCookies`, `Upstream`, `Clock`,
+  `Log`).
 - Both use web-standard values alone (`Request`, `Response`, `Headers`, `URL`,
   streams): no package but `@consola/runner-protocol` (MIT, no I/O: the pass's
   and a grant's claims and a host's headers, read as the API and the host read
@@ -288,8 +456,9 @@ it.
   own folder; a deployment that copies packages into `node_modules`, where
   Node strips no types, bundles the gateway instead.
 - `src/adapters/api` (the API over an `openapi-fetch` client), `adapters/pass` (jose over
-  WebCrypto: passes and app documents' grants), `adapters/address` (the address tags, WebCrypto) and
-  `adapters/upstream` (the hosts over `fetch`) use what every web-standard
+  WebCrypto: passes, app documents' grants and links' grants), `adapters/address` (the address
+  tags, WebCrypto), `adapters/cookie` (a link's cookie, WebCrypto) and
+  `adapters/upstream` (the hosts and links' ports over `fetch`) use what every web-standard
   runtime has: no `node:` builtin and no Node global.
 - `src/adapters/node` is the one place that is Node's: its HTTP server and the
   socket relay over `ws`.
@@ -328,8 +497,8 @@ its own answers are the few fixed ones in `domain/answers.ts`.
 the key:
 
 - `GATEWAY_SECRET`: the API's `GATEWAY_SECRET`, at least 32 printable
-  characters with no space. It is also what the address tags' key is derived
-  from.
+  characters with no space. It is also what the address tags' key, and links'
+  cookies' key, are derived from (each under its own HKDF `info`).
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
 - `SESSION_GATEWAY_URL`: the API's `SESSION_GATEWAY_URL`, whose host after
   `{session}` is the suffix every session's address ends with.
@@ -337,17 +506,22 @@ the key:
   Web Key on one line; one with a private part (`d`) is refused, so the gateway
   never holds what signs a pass. `pnpm --filter @consola/session-gateway
   pass-key:public` prints it from `apps/cloud-api/.env`.
-- `APP_DOCUMENTS_URL` and `WEB_URL`, both or neither (no app documents): the
-  API's `APP_DOCUMENTS_URL`, whose host after `{session}` is the suffix every
-  session's app origin ends with (never `SESSION_GATEWAY_URL`'s), and the web
-  app's origin (the API's `PUBLIC_URL`), the one page that may frame a
-  document (`frame-ancestors`). In production the app origins belong on a
+- `APP_DOCUMENTS_URL` (optional): the API's `APP_DOCUMENTS_URL`, whose host
+  after `{session}` is the suffix every session's app origin ends with (never
+  `SESSION_GATEWAY_URL`'s). In production the app origins belong on a
   registrable domain of their own, as user content is served, so no cookie of
   the web app's domain is ever sent to them; the gateway reads none anyway.
   They need a wildcard DNS name and certificate (`*.apps.<domain>`), and any
   access log in front of them must drop `?grant=` (above).
-- `PORT` (3200) and `HOST` (`127.0.0.1`): where it listens, for sessions and
-  app documents alike.
+- `SANDBOX_LINKS_URL` (optional, 42.49): the API's `SANDBOX_LINKS_URL`, whose
+  host after `{link}` is the suffix every link's origin ends with (never the
+  sessions' or the app origins'; "How a sandbox link goes").
+- `WEB_URL`: the web app's origin (the API's `PUBLIC_URL`), required with
+  either of the two above and refused with neither: the one page that may
+  frame an app document (`frame-ancestors`), and where a link's visit with no
+  cookie is sent to be granted one.
+- `PORT` (3200) and `HOST` (`127.0.0.1`): where it listens, for sessions, app
+  documents and links alike.
 
 ## Tests
 
@@ -380,7 +554,41 @@ sockets' check are tested alone (`domain/domain.test.ts`, a grant's judging
 included, `application/application.test.ts`), and so are the adapters
 (`adapters/adapters.test.ts`: `none` and HMAC passes refused, a grant and a
 pass never taken for each other, a private key refused, the API's answers
-read strictly).
+read strictly; a link's grant verifier, the cookie's key and MAC, and a link's
+route asked for its person).
+
+`src/sandboxLinks.test.ts` (42.49) drives sandbox links the same way, between
+a stand-in for a dev server in a locked sandbox, the stand-in API and a
+session's host, on a clock of the test's: a first visit with a grant answered
+`303` with the gateway's cookie and the same place without the grant, the API
+asked for the grant's person and nothing reaching the sandbox; a visit never
+sent to another host (`//…`); a grant of another key, session or port, expired,
+from the future, of another `typ`, a pass or an app document's grant refused
+with no API call; a grant taken by a visit alone; no cookie for a person the
+API refuses, 503 while it does not answer; with the cookie, the page reached
+with the sandbox's credential and the person's other cookies, never the
+gateway's cookie or a proxy's headers, and back with the page's own cookie
+alone (the gateway's and a `Domain=` one dropped), no `server` or provider's
+headers and no CORS; a form's body, a redirect to the sandbox's own address put
+on the link's origin, a `204`; another port's or session's link refusing the
+cookie; the cookie shut out and taken away once the API says no (past the held
+route), 503 while it does not answer, expired after its hour; 502 when nothing
+answers; no cookie sent to the web app's page on a visit, 401 otherwise, a
+forged cookie no cookie; each person's bounds; a host under the links' name
+that names no link 404, and a socket there refused; and a session's address
+never serving a link. Who sent a request: the link's own page, no page and a
+visit (a top-level `GET` navigation from anywhere) reach the sandbox; another
+session's page posting to the link as the person (a form, a fetch, an image
+read by its `Referer`, its frame of the link, `Origin: null`, no referrer at
+all), another site and the web app are 403 and reach nothing; a page of the same session on another port reaches
+it, by `Origin` or `Referer`; another site's script takes no grant, which stays
+good for the visit. A grant opens the link once: the same grant again is 401,
+the API not asked. An answer still streaming (a server's events), on timers of
+the test's, goes on while the link stays open to its person and is cut off once
+the API says no more; an answer that ends by itself is no longer watched.
+`domain/sandboxLinks.test.ts` holds the rules alone (`mayReachLink`, a cookie
+with no name dropped); `config.test.ts` refuses a links host under or above the
+sessions' or app origins', or holding the web app's.
 
 `src/appDocumentFrame.test.ts` loads a saved document in a real browser
 (Playwright's Chromium; `pnpm --filter @consola/session-gateway setup:browser`

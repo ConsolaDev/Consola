@@ -1,3 +1,4 @@
+import { SANDBOX_LINK_PLACEHOLDER } from './domain/sandboxLinks.js';
 import { hostSuffixOf, SESSION_PLACEHOLDER } from './domain/sessionHost.js';
 
 /**
@@ -24,6 +25,13 @@ export type GatewayConfig = {
    * origin (the API's `PUBLIC_URL`), the one page that may frame a document. Both, or neither.
    */
   appDocuments: { template: string; hostSuffix: string; webOrigin: string } | null;
+  /**
+   * Sandbox links (42.49, CON-217), or null when the gateway serves none: `SANDBOX_LINKS_URL`, the
+   * API's own, whose host after `{link}` is the suffix every link's origin ends with
+   * (`.links.localhost`), never the sessions' or the app documents'; and `WEB_URL`, the web app's
+   * origin, where a visit with no cookie is sent to be granted one.
+   */
+  links: { template: string; hostSuffix: string; webOrigin: string } | null;
   /** `PORT` (3200 when unset) and `HOST` (`127.0.0.1` when unset): where the gateway listens. */
   port: number;
   host: string;
@@ -46,6 +54,14 @@ export class ConfigError extends Error {
 /** What a header carries: printable ASCII and no space, since `Bearer <secret>` splits on one. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
 const MIN_SECRET_LENGTH = 32;
+
+/**
+ * Whether two hosts' suffixes (each starting with a dot) are one or one sits under the other: a
+ * host under both would be read as either's, so one of them would never be reached.
+ */
+function nests(suffix: string, other: string | null): boolean {
+  return other !== null && (suffix.endsWith(other) || other.endsWith(suffix));
+}
 
 /** An http(s) origin with no path, query or hash beyond a single `/`, returned without it. */
 function originOf(value: string): string | null {
@@ -117,13 +133,19 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
   }
 
   const documentsTemplate = value('APP_DOCUMENTS_URL').replace(/\/$/, '');
+  const linksTemplate = value('SANDBOX_LINKS_URL').replace(/\/$/, '');
   const webText = value('WEB_URL');
+  const webOrigin = originOf(webText);
   let appDocuments: GatewayConfig['appDocuments'] = null;
-  if (documentsTemplate === '' && webText !== '') {
-    problems.push('APP_DOCUMENTS_URL: is required when WEB_URL is set: app documents need both');
-  } else if (documentsTemplate !== '') {
-    const documentsSuffix = hostSuffixOf(documentsTemplate);
-    const webOrigin = originOf(webText);
+  let links: GatewayConfig['links'] = null;
+  if (documentsTemplate === '' && linksTemplate === '' && webText !== '') {
+    problems.push(
+      'APP_DOCUMENTS_URL: is required when WEB_URL is set: app documents need both (or SANDBOX_LINKS_URL, for sandbox links)',
+    );
+  }
+  const documentsSuffix =
+    documentsTemplate === '' ? null : hostSuffixOf(documentsTemplate, SESSION_PLACEHOLDER);
+  if (documentsTemplate !== '') {
     if (documentsSuffix === null) {
       problems.push(
         `APP_DOCUMENTS_URL: must be the API’s APP_DOCUMENTS_URL, an http or https origin whose host starts with ${SESSION_PLACEHOLDER}., such as http://${SESSION_PLACEHOLDER}.apps.localhost:3200`,
@@ -133,14 +155,32 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
         'APP_DOCUMENTS_URL: must name another host than SESSION_GATEWAY_URL: app documents need an origin of their own',
       );
     }
-    if (webOrigin === null) {
-      problems.push(
-        'WEB_URL: must be the web app’s origin (the API’s PUBLIC_URL), an http or https origin such as http://localhost:5175: the one page that may frame an app document',
-      );
-    }
     if (documentsSuffix !== null && webOrigin !== null) {
       appDocuments = { template: documentsTemplate, hostSuffix: documentsSuffix, webOrigin };
     }
+  }
+  if (linksTemplate !== '') {
+    const linksSuffix = hostSuffixOf(linksTemplate, SANDBOX_LINK_PLACEHOLDER);
+    if (linksSuffix === null) {
+      problems.push(
+        `SANDBOX_LINKS_URL: must be the API’s SANDBOX_LINKS_URL, an http or https origin whose host starts with ${SANDBOX_LINK_PLACEHOLDER}., such as http://${SANDBOX_LINK_PLACEHOLDER}.links.localhost:3200`,
+      );
+    } else if (nests(linksSuffix, hostSuffix) || nests(linksSuffix, documentsSuffix)) {
+      problems.push(
+        'SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL, neither under nor above theirs: sandbox links need origins of their own',
+      );
+    } else if (webOrigin !== null && `.${new URL(webOrigin).hostname}`.endsWith(linksSuffix)) {
+      problems.push(
+        'SANDBOX_LINKS_URL: must not hold the web app’s host (WEB_URL) under it: a link’s page is the sandbox’s, never the web app’s',
+      );
+    } else if (webOrigin !== null) {
+      links = { template: linksTemplate, hostSuffix: linksSuffix, webOrigin };
+    }
+  }
+  if ((documentsTemplate !== '' || linksTemplate !== '') && webOrigin === null) {
+    problems.push(
+      'WEB_URL: must be the web app’s origin (the API’s PUBLIC_URL), an http or https origin such as http://localhost:5175: the one page that may frame an app document, and where a sandbox link sends a visit to be granted one',
+    );
   }
 
   const portText = value('PORT');
@@ -158,6 +198,7 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
     hostSuffix: hostSuffix as string,
     passPublicKey: passPublicKey as Record<string, unknown>,
     appDocuments,
+    links,
     port,
     host,
   };

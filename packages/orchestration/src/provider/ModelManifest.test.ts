@@ -1,4 +1,4 @@
-// Consola's file (vendor/t3code/UPSTREAM.md, "Forked out of this folder", 42.12). t3 tested this
+// Consola's file (42.12, when Codex was forked into its harness). t3 tested this
 // fallback through Codex's installation ("uses bundled Codex compatibility when the remote
 // manifest omits its policy", in CodexInstallation.test.ts). Since Codex left for
 // `@consola/harness-codex`, its installation asks the host to rate a version

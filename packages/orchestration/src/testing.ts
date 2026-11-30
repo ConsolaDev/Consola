@@ -1,4 +1,4 @@
-// Consola's entry (vendor/t3code/UPSTREAM.md): t3's shared orchestrator replay
+// Consola's entry (42.14): t3's shared orchestrator replay
 // testkit and its fixtures, from the lifted server files, under t3's names.
 // For tests only: it builds t3's OrchestratorV2 over SQLite.
 export * from './orchestration-v2/testkit/OrchestratorScenario.ts';

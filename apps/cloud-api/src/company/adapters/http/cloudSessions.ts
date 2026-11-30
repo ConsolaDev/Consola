@@ -12,24 +12,36 @@ import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
   ConversationRecordStore,
+  SandboxLinkPorts,
+  SandboxLinkStore,
 } from '../../application/ports.js';
+import {
+  listSandboxLinks,
+  sandboxLinkAddress,
+  setSandboxLinkScope,
+} from '../../application/sandboxLinks.js';
 import { appDocumentAddress, getSessionRecord } from '../../application/sessionRecords.js';
 import type { SessionRecordAnswer } from '../../application/sessionRecords.js';
+import { isSandboxLinkScope, readLinkPort } from '../../domain/sandboxLink.js';
 import { behindCaller } from './caller.js';
 import type { CallerCheck } from './caller.js';
 import {
   getCloudSession,
   getCloudSessionOptions,
+  getCloudSessionLinks,
   getCloudSessionRecord,
   listCloudSessions,
   postCloudSession,
   postCloudSessionAppDocumentAddress,
+  postCloudSessionLinkAddress,
   postCloudSessionPass,
   postCloudSessionStop,
+  putCloudSessionLinkScope,
 } from './contract.js';
 
 const NO_RUNNER = { error: 'no_runner' } as const;
 const NOT_FOUND = { error: 'not_found' } as const;
+const NO_LINK_ORIGIN = { error: 'no_link_origin' } as const;
 
 /** A sealed record never changes, and is the person's to keep: no shared cache holds it. */
 const SEALED_RECORD_CACHE = 'private, immutable';
@@ -79,9 +91,17 @@ export function cloudSessionRoutes(
     ports: CloudSessionPorts;
     records: ConversationRecordStore;
     appDocuments: AppDocumentAddressPorts['appDocuments'];
+    links: SandboxLinkStore;
+    sandboxLinks: SandboxLinkPorts['sandboxLinks'];
   },
 ): void {
   const { caller, ports, records, appDocuments } = deps;
+  const linkPorts: SandboxLinkPorts = {
+    sessions: ports.sessions,
+    clock: ports.clock,
+    links: deps.links,
+    sandboxLinks: deps.sandboxLinks,
+  };
   app.openapi(behindCaller(caller, getCloudSessionOptions), (c) => {
     const answer = sessionOptions(ports, c.var.caller);
     if (answer.kind === 'no_runner') return c.json(NO_RUNNER, 503);
@@ -194,6 +214,57 @@ export function cloudSessionRoutes(
         return c.json(NOT_FOUND, 404);
       case 'no_app_origin':
         return c.json({ error: 'no_app_origin' } as const, 503);
+    }
+  });
+
+  // Sandbox links (42.49, CON-217): a link's address carries a grant, so no answer is kept by a
+  // cache, nor any of these, which say who may open what.
+  app.openapi(behindCaller(caller, getCloudSessionLinks), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const answer = await listSandboxLinks(linkPorts, c.var.caller, c.req.valid('param').sessionId);
+    switch (answer.kind) {
+      case 'ok':
+        return c.json({ links: answer.links }, 200);
+      case 'not_found':
+        return c.json(NOT_FOUND, 404);
+      case 'no_link_origin':
+        return c.json(NO_LINK_ORIGIN, 503);
+    }
+  });
+
+  app.openapi(behindCaller(caller, putCloudSessionLinkScope), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const { sessionId, port: portParam } = c.req.valid('param');
+    const { scope } = c.req.valid('json');
+    if (!isSandboxLinkScope(scope)) return c.json({ error: 'invalid_request' } as const, 400);
+    const port = readLinkPort(portParam);
+    if (port === null) return c.json(NOT_FOUND, 404);
+    const answer = await setSandboxLinkScope(linkPorts, c.var.caller, sessionId, port, scope);
+    switch (answer.kind) {
+      case 'ok':
+        return c.json(answer.link, 200);
+      case 'not_found':
+        return c.json(NOT_FOUND, 404);
+      case 'link_ended':
+        return c.json({ error: 'link_ended' } as const, 409);
+      case 'no_link_origin':
+        return c.json(NO_LINK_ORIGIN, 503);
+    }
+  });
+
+  app.openapi(behindCaller(caller, postCloudSessionLinkAddress), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const { sessionId, port: portParam } = c.req.valid('param');
+    const port = readLinkPort(portParam);
+    if (port === null) return c.json(NOT_FOUND, 404);
+    const answer = await sandboxLinkAddress(linkPorts, c.var.caller, sessionId, port);
+    switch (answer.kind) {
+      case 'ok':
+        return c.json({ url: answer.url, expiresAt: answer.expiresAt }, 200);
+      case 'not_found':
+        return c.json(NOT_FOUND, 404);
+      case 'no_link_origin':
+        return c.json(NO_LINK_ORIGIN, 503);
     }
   });
 }

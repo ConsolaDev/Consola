@@ -465,7 +465,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
     ['server/CodexDriver.ts', '@consola/harness-testing/TestProviderHost', false],
     ['server/CodexDriver.ts', '@consola/harness-core/src/index.ts', false],
     ['server/CodexDriver.ts', '../../harness-core/src/server/ProviderHost.ts', false],
-    ['server/CodexDriver.ts', '../../../vendor/t3code/apps/server/src/config.ts', false],
+    ['server/CodexDriver.ts', '../../../orchestration/src/config.ts', false],
     ['server/CodexAdapterV2.ts', '@anthropic-ai/claude-agent-sdk', false],
     ['server/CodexAdapterV2.ts', '@cursor/sdk', false],
     ['server/CodexAdapterV2.ts', 'vite-plus/test', false],

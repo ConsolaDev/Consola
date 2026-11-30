@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import { browserBundleGuard } from '../../tools/closed-source-sdks.mjs';
 import { thirdPartyNotices } from './build/thirdPartyNotices';
-import { imageSourcePolicy } from './src/domain/contentSecurity';
+import { FRAME_REFUSAL_HEADERS, imageSourcePolicy } from './src/domain/contentSecurity';
 
 function commit(): string {
   try {
@@ -57,7 +57,10 @@ export default defineConfig({
     // The page and the API share one origin: `/api` goes to `cloud-api`, so the session cookie
     // is first-party and the API needs no CORS. The forwarded headers tell it the page's host.
     proxy: { '/api': { target: 'http://127.0.0.1:3100', xfwd: true } },
+    // No page may frame the app (`FRAME_REFUSAL_HEADERS`).
+    headers: { ...FRAME_REFUSAL_HEADERS },
   },
+  preview: { headers: { ...FRAME_REFUSAL_HEADERS } },
   define: {
     __CONSOLA_COMMIT__: JSON.stringify(commit()),
   },

@@ -157,6 +157,24 @@ other cases), so the developer's `.env` fills none. The case needs
 (macOS's, systemd-resolved's) do; where it does not, it is skipped, and says
 so on stderr.
 
+The sandbox link's case (42.49, CON-217) restarts the app with a gateway and
+`SANDBOX_LINKS_URL` (`http://{link}.links.localhost:<port>`), starts the
+runner again with its sandboxes running the stand-in host with `--link`
+(`@consola/runner`'s `src/testing/standInHost.ts`: a page on a port of its
+own, and its `sandbox-link` line, as the host prints one for the agent's
+`consola_sandbox_link`), and starts the gateway as it is built. The app lists
+the link for the person, at `<session id>-<port>.links.localhost`, theirs alone
+and open until the session ends; the address the person is given carries a
+grant, which the gateway trades for its own HttpOnly cookie with a redirect;
+with it the page answers, the gateway's cookie never reaching the sandbox and
+the page unable to set it, or one for every link; a redirect to the sandbox's
+own address comes back as the link's; without it a visit goes to the web
+app's `#/links/<session id>/<port>`; the grant opens no other port's link;
+the app gives the gateway the link's route only for the person; the person
+shares it with the workspace and narrows it back; and once the session stops,
+the app lists it ended, gives no address and no route, and the gateway opens
+it no more. Like the gateway's case, it needs `*.localhost` to resolve.
+
 ## Rules
 
 - **No CLI of the developer's runs.** The test process takes the host's setup

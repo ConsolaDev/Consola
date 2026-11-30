@@ -26,6 +26,7 @@ import { openSessionChat, openStoredSessionChat } from '../services/sessionChat'
 import type { SessionChat as Chat, SessionChatView } from '../services/sessionChat';
 import { useComposerDraft } from './composerDrafts';
 import { useModelFavourites } from './useModelFavourites';
+import { useSandboxLinks } from './useSandboxLinks';
 import type { ChatAccess, ChatConnect } from './useCloudSession';
 
 /** The ways into a chat this module opens: live with its host, or read from its record alone. */
@@ -53,6 +54,7 @@ export function SessionChat({
   ended,
   connect,
   agent = null,
+  readsLinks,
   onShowsConversation,
 }: {
   sessionId: string;
@@ -66,6 +68,11 @@ export function SessionChat({
    * composer says the model and where it is set, and offers no other.
    */
   agent?: string | null;
+  /**
+   * Whether its sandbox links are read for the cards of the agent's link tool (42.49, CON-217): a
+   * person's own session. An agent run keeps none.
+   */
+  readsLinks: boolean;
   /** Told whether the chat has a conversation to show (a projection), as that changes. */
   onShowsConversation?: (shows: boolean) => void;
 }) {
@@ -105,6 +112,8 @@ export function SessionChat({
           sessionId={sessionId}
           workspaceId={workspaceId}
           agent={agent}
+          ended={ended}
+          readsLinks={readsLinks}
           onShowsConversation={onShowsConversation}
         />
       )}
@@ -142,12 +151,16 @@ function ChatView({
   sessionId,
   workspaceId,
   agent,
+  ended,
+  readsLinks,
   onShowsConversation,
 }: {
   chat: Chat;
   sessionId: string;
   workspaceId: string;
   agent: string | null;
+  ended: boolean;
+  readsLinks: boolean;
   onShowsConversation: ((shows: boolean) => void) | undefined;
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
@@ -157,6 +170,7 @@ function ChatView({
     () => appHostOf(chat, workspaceId, sessionId, keptAppDocumentIds(kept)),
     [chat, workspaceId, sessionId, kept],
   );
+  const sandboxLinks = useSandboxLinks(workspaceId, sessionId, ended, readsLinks);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
   const [favourites, changeFavourites] = useModelFavourites();
@@ -195,6 +209,7 @@ function ChatView({
           error={conversation?.error ?? null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
           appHost={appHost}
+          sandboxLinks={sandboxLinks}
         />
       </div>
       {conversation && (

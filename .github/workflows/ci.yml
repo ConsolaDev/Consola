@@ -37,7 +37,6 @@ jobs:
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
       website: ${{ steps.scope.outputs.website }}
-      vendor: ${{ steps.scope.outputs.vendor }}
       packages: ${{ steps.scope.outputs.packages }}
     steps:
       - uses: actions/checkout@v4
@@ -201,31 +200,6 @@ jobs:
             apps/website/playwright-report
             apps/website/test-results
 
-  # t3code's packages, copied into vendor/t3code (vendor/t3code/UPSTREAM.md),
-  # checked with their own scripts, effect-tsgo and Vite+, in one job rather
-  # than one each. On Linux, where t3 runs them: a few of their tests assume
-  # it (a /tmp that is not a symlink, a copy of /usr/bin/printenv that still
-  # runs), and fail on macOS. The root scripts (package.json) hold the
-  # filters, so a local run checks what CI checks.
-  vendor:
-    name: Vendored t3code
-    needs: changes
-    if: needs.changes.outputs.vendor == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Typecheck
-        run: pnpm run typecheck:vendor
-      # The lifted t3 server files left for packages/orchestration
-      # (@consola/orchestration, 42.14), which the `package` job checks like
-      # every other workspace package.
-      - name: Test
-        run: pnpm run test:vendor
-
   # Every other workspace package, one job each, so a new package is checked
   # without being named here. Turborepo builds the packages a task depends on
   # first (`dependsOn: ["^build"]` in turbo.json).
@@ -276,7 +250,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependency-review, desktop, website, vendor, package]
+    needs: [changes, lint, dependency-review, desktop, website, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -26,6 +26,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
+import { SANDBOX_LINK_SCOPES } from '../../domain/sandboxLink.js';
+import type { SandboxLinkScope } from '../../domain/sandboxLink.js';
 import type { Sealed } from '../../domain/slack.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import type { RecordSealer } from '../../domain/sessionRecord.js';
@@ -354,6 +356,45 @@ export const cloudSessions = pgTable(
   (table) => [
     index('cloud_session_owner').on(table.workspaceId, table.personId, table.createdAt),
     index('cloud_session_workspace').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+/**
+ * A person's cloud session's sandbox links (42.49, CON-217; `domain/sandboxLink.ts`), one row per
+ * port its runner exposed, made from the runner's report and gone with the session. `url` is the
+ * sandbox's address for the port and `host_headers` the credential a request there needs, sealed
+ * under `SESSION_SECRETS_KEY` as `cloud_session.host_headers` is; neither ever reaches a browser.
+ * `scope` is who may open it, which only the session's person changes (`scope_changed_by`, their id
+ * alone, with no foreign key: rule 2). `ends_by` is when the sandbox ends at the latest, its
+ * runner's cap; a link ends with its session, sooner when the session does.
+ */
+export const cloudSessionLinks = pgTable(
+  'cloud_session_link',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    port: integer('port').notNull(),
+    url: text('url').notNull(),
+    hostHeaders: text('host_headers').$type<Sealed>(),
+    endsBy: bigint('ends_by', { mode: 'number' }).notNull(),
+    scope: text('scope').$type<SandboxLinkScope>().notNull().default('person'),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    scopeChangedAt: bigint('scope_changed_at', { mode: 'number' }),
+    scopeChangedBy: text('scope_changed_by'),
+  },
+  (table) => [
+    primaryKey({ name: 'cloud_session_link_pk', columns: [table.sessionId, table.port] }),
+    foreignKey({
+      name: 'cloud_session_link_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [cloudSessions.id],
+    }).onDelete('cascade'),
+    check('cloud_session_link_port_check', sql`${table.port} between 1 and 65535`),
+    check('cloud_session_link_scope_check', oneOf(table.scope, SANDBOX_LINK_SCOPES)),
+    check(
+      'cloud_session_link_scope_change_check',
+      sql`(${table.scopeChangedAt} is null) = (${table.scopeChangedBy} is null)`,
+    ),
   ],
 );
 

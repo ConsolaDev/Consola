@@ -92,6 +92,8 @@ export interface FakeProviderOptions {
   readonly capabilities?: readonly SandboxCapability[];
   /** Asked before each sandbox starts: a message makes `create` fail with it, as a `provider` error. */
   readonly failCreate?: (options: CreateSandboxOptions) => string | null | undefined;
+  /** The ports the fake says its own services hold (E2B's daemon, say). None when absent. */
+  readonly reservedPorts?: readonly number[];
 }
 
 /** One sandbox the fake made, as it is now. */
@@ -131,6 +133,7 @@ export interface FakeCommandRecord {
 }
 
 export class FakeProvider implements SandboxProvider {
+  readonly reservedPorts: readonly number[];
   readonly pausing?: ProviderPausing;
   readonly snapshots?: ProviderSnapshots;
   readonly keepAlive?: ProviderKeepAlive;
@@ -150,6 +153,7 @@ export class FakeProvider implements SandboxProvider {
     }
     this.programs = new Map(Object.entries(options.programs ?? {}));
     this.failCreate = options.failCreate;
+    this.reservedPorts = [...(options.reservedPorts ?? [])];
 
     const capabilities = new Set<string>(options.capabilities ?? []);
     for (const name of capabilities) {

@@ -13,11 +13,9 @@
     "dev:website": "turbo run dev --filter=@consola/website",
     "dev:cloud": "turbo run dev --filter=@consola/cloud-api --filter=@consola/cloud-web",
     "dev:cloud:all": "node tools/dev-cloud.mjs",
-    "build": "turbo run build --filter='!./vendor/**'",
-    "test": "turbo run test --filter='!./vendor/**'",
-    "test:vendor": "pnpm --filter './vendor/t3code/packages/*' test",
-    "typecheck": "turbo run typecheck --filter='!./vendor/**'",
-    "typecheck:vendor": "pnpm --filter './vendor/t3code/packages/*' typecheck",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
     "lint": "biome check . && pnpm run lint:oxlint",
     "lint:oxlint": "turbo run build --filter='./packages/*' --output-logs=errors-only && oxlint",
     "lint:fix": "biome check --write .",
@@ -36,6 +34,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@cloudflare/oxlint-config": "0.2.0",
+    "@effect/tsgo": "0.67.1",
     "oxlint": "1.94.0",
     "tsrs": "7.1.0-beta.tsrs4",
     "turbo": "2.11.3"

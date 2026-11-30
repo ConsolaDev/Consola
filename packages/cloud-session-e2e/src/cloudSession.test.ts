@@ -43,6 +43,7 @@ import {
   RUNNER_SECRET_VARIABLES,
   STAND_IN_HOST,
 } from '@consola/runner/src/testing/localProvider.ts';
+import { STAND_IN_LINK_PAGE } from '@consola/runner/src/testing/standInLink.ts';
 import {
   STAND_IN_RECORD_NOTICE,
   STAND_IN_RECORD_STARTED_AT,
@@ -369,6 +370,9 @@ const gatewayTemplate = (gateway: AppGateway) =>
 const appDocumentsTemplate = (gateway: AppGateway) =>
   `http://{session}.apps.localhost:${gateway.port}`;
 
+/** Where the gateway serves sandbox links, each on its own origin (`<session id>-<port>`). */
+const linksTemplate = (gateway: AppGateway) => `http://{link}.links.localhost:${gateway.port}`;
+
 /**
  * Every variable the app reads (`config.ts`), set here: `main.ts` loads `apps/cloud-api/.env`
  * for any left unset, and a worktree's is the developer's own. An empty one is unset to the app,
@@ -406,6 +410,7 @@ const appEnvironment = (
   GATEWAY_SECRET: gateway === null ? '' : GATEWAY_SECRET,
   SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
   APP_DOCUMENTS_URL: gateway === null ? '' : appDocumentsTemplate(gateway),
+  SANDBOX_LINKS_URL: gateway === null ? '' : linksTemplate(gateway),
 });
 
 /** Starts the app on `port` (a free one when not named), once it listens. */
@@ -515,7 +520,7 @@ const signIn = async (on: Machine): Promise<SignedIn> => {
 
 /** Asks the app's API as the person signed in, from the page of their workspace. */
 const askApp = async <A>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
 ): Promise<Answer<A>> => {
@@ -1337,6 +1342,7 @@ const startGatewayProcess = async (gateway: AppGateway): Promise<Started> => {
     API_URL: app.url,
     SESSION_GATEWAY_URL: gatewayTemplate(gateway),
     APP_DOCUMENTS_URL: appDocumentsTemplate(gateway),
+    SANDBOX_LINKS_URL: linksTemplate(gateway),
     WEB_URL: WEB_ORIGIN,
     PASS_PUBLIC_KEY: JSON.stringify({
       kty: passPrivateKey.kty,
@@ -1458,6 +1464,167 @@ describe('a cloud session through the session gateway', () => {
         return descriptor.status === 200 ? undefined : descriptor.status;
       }, 'the gateway to stop reaching the ended session');
       expectNothingSecretPrinted([pass, ...client.passes], client);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/** A sandbox link as the app lists it (42.49, CON-217). */
+type SandboxLink = {
+  readonly port: number;
+  readonly url: string;
+  readonly scope: 'person' | 'workspace';
+  readonly endsBy: number;
+  readonly state: 'open' | 'ended';
+  readonly canShare: boolean;
+};
+
+/** The session gateway's own cookie on a link's origin, which no sandbox ever sees. */
+const LINK_COOKIE = '__Host-consola-link';
+
+describe('a sandbox link through the session gateway', () => {
+  it.skipIf(!LOCALHOST_RESOLVES)(
+    "opens the port the sandbox asked a link for, for the session's person, on an origin of its own, and not once the session ends",
+    async () => {
+      const gateway: AppGateway = { port: await freePort() };
+      await restartApp(gateway);
+      // This case's sandboxes run the runner's stand-in host with `--link`: it serves a page on a
+      // port of its own and asks for its link, as the host does when the agent calls
+      // `consola_sandbox_link`.
+      const before = current().runner;
+      before.child.kill('SIGTERM');
+      expect(await before.exited).toEqual({ code: 0, signal: null });
+      const runner = startRunner(current().machine, current().app, [...STAND_IN_HOST, '--link']);
+      cloud = { ...current(), runner };
+      await untilRunnerConnected(runner);
+      await startGatewayProcess(gateway);
+
+      const { id } = await startSession();
+      expect(await sessionOnceNot(id, 'starting')).toMatchObject({ status: 'running' });
+      const sandbox = sandboxProcesses();
+
+      // The runner exposed the port and told the app, which lists the link for the person alone,
+      // at its own origin on the gateway, never the sandbox's.
+      const link = await waitFor(async () => {
+        const answer = await askApp<{ links: SandboxLink[] }>(
+          'GET',
+          `/api/cloud-sessions/${id}/links`,
+        );
+        return answer.status === 200 ? answer.body.links[0] : undefined;
+      }, 'the link to be kept');
+      const origin = `http://${id}-${link.port}.links.localhost:${gateway.port}`;
+      expect(link).toEqual({
+        port: link.port,
+        url: origin,
+        scope: 'person',
+        endsBy: expect.any(Number),
+        state: 'open',
+        canShare: true,
+      });
+      expect(link.endsBy).toBeGreaterThan(Math.floor(Date.now() / 1000));
+
+      // The person's first visit carries a minute's grant, which the gateway trades for its own
+      // cookie and the same address without the grant.
+      const address = await askApp<{ url: string; expiresAt: number }>(
+        'POST',
+        `/api/cloud-sessions/${id}/links/${link.port}/address`,
+      );
+      expect(address.status).toBe(200);
+      const first = new URL(address.body.url);
+      expect(first.origin).toBe(origin);
+      const grant = first.searchParams.get('consola_link_grant') ?? '';
+      expect(grant).not.toBe('');
+      const visit = await fetch(address.body.url, { redirect: 'manual' });
+      expect(visit.status).toBe(303);
+      // A path on the link's own origin: behind a TLS edge the gateway sees `http:`, so it never
+      // writes its own origin out.
+      expect(visit.headers.get('location')).toBe('/');
+      const [setCookie = ''] = visit.headers.getSetCookie();
+      expect(setCookie).toMatch(new RegExp(`^${LINK_COOKIE}=[^;]+;`));
+      expect(setCookie).toMatch(/HttpOnly/i);
+      expect(setCookie).toMatch(/Secure/i);
+      expect(setCookie).toMatch(/SameSite=Lax/i);
+      const cookie = setCookie.split(';')[0] ?? '';
+
+      // With it, the page the sandbox serves: the gateway's cookie never reaches the sandbox, the
+      // page's own cookie does, and the page can set neither the gateway's cookie nor one for
+      // every link.
+      const page = await fetch(`${origin}/catalog?view=grid`, {
+        headers: { cookie: `${cookie}; preview=sprocket` },
+        redirect: 'manual',
+      });
+      expect(page.status).toBe(200);
+      const body = await page.text();
+      expect(body).toContain(STAND_IN_LINK_PAGE);
+      expect(body).toContain('"path":"/catalog?view=grid"');
+      expect(body).toContain('"cookie":"preview=sprocket"');
+      expect(body).not.toContain(LINK_COOKIE);
+      const pageCookies = page.headers.getSetCookie();
+      expect(pageCookies.some((set) => set.startsWith('preview=sprocket'))).toBe(true);
+      expect(
+        pageCookies.some((set) => set.toLowerCase().startsWith(LINK_COOKIE.toLowerCase())),
+      ).toBe(false);
+      expect(pageCookies.some((set) => /domain=/i.test(set))).toBe(false);
+      // A redirect to the sandbox's own address comes back as the link's.
+      const away = await fetch(`${origin}/away`, { headers: { cookie }, redirect: 'manual' });
+      expect(away.status).toBe(302);
+      expect(away.headers.get('location')).toBe('/landed');
+
+      // Without the cookie, a visit goes to the web app, which asks the app for a grant; the
+      // grant opens no other port's link.
+      const bare = await fetch(`${origin}/`, { redirect: 'manual' });
+      expect(bare.status).toBe(303);
+      expect(bare.headers.get('location')).toBe(`${WEB_ORIGIN}/#/links/${id}/${link.port}`);
+      const otherPort = link.port === 65_535 ? link.port - 1 : link.port + 1;
+      const elsewhere = await fetch(
+        `http://${id}-${otherPort}.links.localhost:${gateway.port}/?consola_link_grant=${grant}`,
+        { redirect: 'manual' },
+      );
+      expect(elsewhere.status).toBe(401);
+
+      // The app tells the gateway the link's way in only for a person who may open it.
+      const routeFor = (personId: string) =>
+        fetch(
+          `${current().app.url}/api/gateway/sessions/${id}/links/${link.port}?personId=${personId}`,
+          { headers: { authorization: `Bearer ${GATEWAY_SECRET}` } },
+        );
+      expect((await routeFor(PERSON.id)).status).toBe(200);
+      expect((await routeFor('person-stranger')).status).toBe(404);
+
+      // Sharing wider is the person's choice, through the app with their cookie.
+      const shared = await askApp<SandboxLink>(
+        'PUT',
+        `/api/cloud-sessions/${id}/links/${link.port}/scope`,
+        { scope: 'workspace' },
+      );
+      expect(shared).toEqual({ status: 200, body: { ...link, scope: 'workspace' } });
+      const narrowed = await askApp<SandboxLink>(
+        'PUT',
+        `/api/cloud-sessions/${id}/links/${link.port}/scope`,
+        { scope: 'person' },
+      );
+      expect(narrowed.body.scope).toBe('person');
+
+      // The session ends: the link ends with it, at the app and at the gateway.
+      const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
+      expect(stopped.status).toBe(202);
+      await noneAlive(sandbox, "the sandbox's processes to end");
+      const ended = await askApp<{ links: SandboxLink[] }>(
+        'GET',
+        `/api/cloud-sessions/${id}/links`,
+      );
+      expect(ended.body.links).toEqual([{ ...link, state: 'ended', canShare: false }]);
+      const after = await askApp<unknown>(
+        'POST',
+        `/api/cloud-sessions/${id}/links/${link.port}/address`,
+      );
+      expect(after.status).toBe(404);
+      expect((await routeFor(PERSON.id)).status).toBe(404);
+      await waitFor(async () => {
+        const late = await fetch(`${origin}/`, { headers: { cookie }, redirect: 'manual' });
+        return late.status === 404 ? true : undefined;
+      }, 'the gateway to stop opening the ended link');
+      expectNothingSecretPrinted([grant, cookie.slice(LINK_COOKIE.length + 1)]);
     },
     TEST_TIMEOUT_MS,
   );

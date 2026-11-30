@@ -9,10 +9,10 @@ Paths below are relative to `packages/harness-testing`.
 
 What harness tests run against: replays of recorded provider transcripts, fake
 CLIs, a provider host for tests, and two fixture helpers. It is t3code's
-`provider-testing`, forked out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`,
-"Forked out of this folder") by 42.6 (Linear CON-174) of project 42 ("The t3 fork"). It comes first
-among the harnesses, so each later fork (`harness-acp`, 42.7, and the harnesses
-after it, CON-175 to CON-181) points its tests at it.
+`provider-testing`, forked out of the last copy of t3 by 42.6 (Linear CON-174)
+of project 42 ("The t3 fork"). It comes first among the harnesses, so each
+later fork (`harness-acp`, 42.7, and the harnesses after it, CON-175 to
+CON-181) points its tests at it.
 
 It is for tests only. No package lists it outside `devDependencies`, and
 nothing that ships imports it (below).
@@ -57,31 +57,28 @@ package has no root.
   (Windows needs Developer Mode or elevation), probed once as the module
   loads, for a test to skip its symlink fixtures.
 
-The last two are copies of `shared`'s `testing/gitRepositoryEnv.ts` and
-`testing/symlinks.ts`, which stay in `shared` while the copy still reads them:
-`gitRepositoryEnv` through the setup file t3's root test config runs
-(`shared/src/testing/gitEnv.ts`), `symlinks` in vendored tests (Codex's
-`CodexHomeLayout.test.ts`, `ssh`'s and `source-control-github`'s). A forked
-package's tests take them from
-here, never from `shared`, and never make another copy: a fork that brings such
-a test points its import at `@consola/harness-testing/symlinks` or
+The last two are copies of t3's `shared` (`testing/gitRepositoryEnv.ts` and
+`testing/symlinks.ts`), which went with t3's copy. A forked package's tests
+take them from here and never make another copy: a fork's test points its
+import at `@consola/harness-testing/symlinks` or
 `@consola/harness-testing/gitRepositoryEnv`, as Cursor's `adapter.test.ts` and
-`skills.test.ts` do (`symlinks`), and Muse's and Cursor's setup files
-(`gitEnv.ts`, `gitRepositoryEnv`), since 42.10. (harness-core keeps its own copies
-in `src/testing/`: it cannot import this package, which imports it.)
+`skills.test.ts` and Codex's `CodexHomeLayout.test.ts` do (`symlinks`), and
+Muse's and Cursor's setup files (`gitEnv.ts`, `gitRepositoryEnv`), since
+42.10. (harness-core keeps its own copies in `src/testing/`: it cannot import
+this package, which imports it.)
 
-Who uses it: the provider packages' tests and the lifted server's test kits and
-tests under `vendor/t3code` (which move with each harness as it forks), the
-tests of `harness-muse` and `harness-cursor` (42.10, on `TestProviderHost`,
-Muse's on `fakeCli` too), and `@consola/host`'s `src/testing/replay.ts`
-(`checkpointWorkspace`). Later harnesses' tests run on it: the ACP harnesses
-(42.8: `harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`)
-on `TestProviderHost` and `fakeCli` (`harness-acp`, 42.7, their shared adapter,
-reads only `gitRepositoryEnv`, in its test setup: its tests build what else
-they need, as `provider-acp`'s did), `harness-opencode`, `harness-pi` (42.9) on
-`TestProviderHost`, and
-`harness-claude` and `harness-codex` (42.11, 42.12) on the replay files, through
-their replay fixtures and test kits.
+Who uses it: the harnesses' tests, the orchestration's replay test kits and
+tests (`src/orchestration-v2/testkit/`, which came from t3's lifted server),
+the tests of `harness-muse` and `harness-cursor` (42.10, on
+`TestProviderHost`, Muse's on `fakeCli` too), and `@consola/host`'s
+`src/testing/replay.ts` (`checkpointWorkspace`). Later harnesses' tests run on
+it: the ACP harnesses (42.8: `harness-grok`, `harness-kiro`, `harness-fx` and
+`harness-acp-registry`) on `TestProviderHost` and `fakeCli` (`harness-acp`,
+42.7, their shared adapter, reads only `gitRepositoryEnv`, in its test setup:
+its tests build what else they need, as `provider-acp`'s did),
+`harness-opencode`, `harness-pi` (42.9) on `TestProviderHost`, and
+`harness-claude` and `harness-codex` (42.11, 42.12) on the replay files,
+through their replay fixtures and test kits.
 
 ## Where each file came from
 
@@ -98,14 +95,14 @@ with these changes:
   copy of `shared`'s `testing/symlinks.ts`), for the harnesses' forked tests.
 - **New:** `src/testing/`, copies of the setup files t3's root test config ran
   for the package (`longTempDir.ts`, `providerEnv.ts`, `gitEnv.ts`), as
-  harness-core has; `vite.config.ts`, `tsconfig.json` and
-  `tsconfig.effect.json` (below); `src/boundary.test.ts` (below).
+  harness-core has; `vite.config.ts` and `tsconfig.json` (below);
+  `src/boundary.test.ts` (below).
 
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
 temporary folders' prefixes (`consola-provider-host-`). What keeps t3's name
-keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP
-server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`,
-…), which models are taught and records hold.
+keeps it for a reason (root `AGENTS.md`, "The packages forked out of t3code"):
+above all the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold.
 
 ## The rule
 
@@ -126,38 +123,37 @@ server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`,
 Tests and `src/testing/` may also import the package's `devDependencies`.
 
 **It stays in tests.** That is checked across the workspace, in CI's `lint`
-job, which runs on every pull request: `.github/scripts/check-test-only-packages.mjs`
-fails when any workspace package (Consola's or a copied one) lists it in
-`dependencies`, `optionalDependencies`, `peerDependencies` or a bundled list,
-whether by its name, under an alias (`"kit": "npm:@consola/harness-testing@*"`,
+job, which runs on every pull request:
+`.github/scripts/check-test-only-packages.mjs` fails when any workspace package
+lists it in `dependencies`, `optionalDependencies`, `peerDependencies` or a
+bundled list, whether by its name, under an alias
+(`"kit": "npm:@consola/harness-testing@*"`,
 `workspace:@consola/harness-testing@*`) or by a path to its folder (`link:`,
-`file:`, `portal:`, `workspace:../harness-testing`). Where inside a package it may be imported is that package's boundary test's to
-say: `@consola/host`'s lets its `testing` ring and its tests name it, and no
-other ring.
+`file:`, `portal:`, `workspace:../harness-testing`). Where inside a package it
+may be imported is that package's boundary test's to say: `@consola/host`'s
+lets its `testing` ring and its tests name it, and no other ring.
 
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests and `effect-tsgo` for types, over the vendored
-`tsconfig.base.json`, as harness-core does:
+Vite+ for tests and `effect-tsgo` (a root devDependency) for types, over the
+root's `tsconfig.base.json`, as harness-core does:
 
 - `vite.config.ts`: t3's test settings (a node environment, 60 s timeouts, the
   timers it fakes, no retries) and its setup files, from `src/testing/`;
-- `tsconfig.json` extends `tsconfig.effect.json`, a copy of t3's Effect
-  language service rules, whose overrides match paths from the file that
-  declares them. t3's named `packages/provider-testing/**/*` among the test
-  kits (`effectFnOpportunity` off); the copy names `src/**/*` there, since the
-  whole package is one.
+- `tsconfig.json` extends the root's base alone. t3 named
+  `packages/provider-testing/**/*` among the test kits (`effectFnOpportunity`
+  off); the root's base names `packages/harness-testing/src/**/*` there, since
+  the whole package is one.
 
 ```bash
 pnpm --filter @consola/harness-testing test        # vp test run
 pnpm --filter @consola/harness-testing typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects every vendored package whose tests import it, so CI's `vendor` job runs
-too. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like Consola's own
-code (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
-rules t3's code has a backlog of warn in the forks alone, each with its Linear
-issue beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

@@ -255,8 +255,6 @@ describe('a request', () => {
     for (const [what, headers, reason] of refusals) {
       for (const [method, path] of [
         ['POST', '/api/auth/websocket-ticket/rpc'],
-        ['GET', '/api/auth/session'],
-        ['GET', '/api/orchestration/shell'],
         ['POST', '/agent-run/follow-ups'],
         ['GET', '/mcp'],
       ] as const) {
@@ -324,7 +322,7 @@ describe('a request', () => {
     const pass = await signPass(keys, { sessionId: SESSION });
     // A pass for the session itself opens nothing at an address the API never gave out.
     const forged = `${SESSION}-0123456789abcdef0123.sessions.localhost`;
-    const refused = await ask('GET', '/api/auth/session', {
+    const refused = await ask('POST', '/api/auth/websocket-ticket/rpc', {
       address: forged,
       headers: bearer(pass),
     });
@@ -371,7 +369,7 @@ describe('a request', () => {
   it('that the sandbox’s provider answers, or that redirects elsewhere, is the gateway’s 502, naming nothing of the provider', async () => {
     api.routes.set(SESSION, { hostUrl: host.hostUrl, headers: { [SANDBOX_HEADER]: 'wrong' } });
     const pass = await signPass(keys, { sessionId: SESSION });
-    const locked = await ask('GET', '/api/auth/session', { headers: bearer(pass) });
+    const locked = await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(pass) });
     expect(locked.status).toBe(502);
     expect(locked.body).not.toContain('Sandbox');
     expect(locked.headers['x-e2b-sandbox']).toBeUndefined();
@@ -381,7 +379,9 @@ describe('a request', () => {
       headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
     });
     // The route was doubted, so the next request asks the API again and finds the right one.
-    expect((await ask('GET', '/api/auth/session', { headers: bearer(pass) })).status).toBe(200);
+    expect(
+      (await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(pass) })).status,
+    ).toBe(200);
     const moved = await ask('GET', '/elsewhere', { headers: bearer(pass) });
     expect(moved.status).toBe(502);
     expect(moved.headers.location).toBeUndefined();
@@ -391,7 +391,9 @@ describe('a request', () => {
     expect((await ask('GET', '/.well-known/consola/environment')).status).toBe(200);
     await api.stop();
     const pass = await signPass(keys, { sessionId: SESSION });
-    expect((await ask('GET', '/api/auth/session', { headers: bearer(pass) })).status).toBe(200);
+    expect(
+      (await ask('POST', '/api/auth/websocket-ticket/rpc', { headers: bearer(pass) })).status,
+    ).toBe(200);
     await api.start();
   });
 });

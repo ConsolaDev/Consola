@@ -49,6 +49,7 @@ describe('readHostLine', () => {
       'record-done',
       'record-event',
       'record-head',
+      'sandbox-link',
       'status',
       'title',
     ]);

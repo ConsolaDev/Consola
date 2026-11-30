@@ -1,7 +1,8 @@
 import { compactVerify, importJWK } from 'jose';
-import type { GrantVerifier, PassVerifier } from '../../application/ports.js';
+import type { GrantVerifier, LinkGrantVerifier, PassVerifier } from '../../application/ports.js';
 import { readGrant } from '../../domain/appDocuments.js';
 import { readPass } from '../../domain/pass.js';
+import { readLinkGrant } from '../../domain/sandboxLinks.js';
 
 /** The one signature a pass may carry: EdDSA over Ed25519, as the API signs and the host checks. */
 const PASS_ALGORITHM = 'EdDSA';
@@ -36,6 +37,17 @@ export async function createGrantVerifier(
   publicJwk: Record<string, unknown>,
 ): Promise<GrantVerifier> {
   return { verify: await signedBy(publicJwk, readGrant) };
+}
+
+/**
+ * Sandbox links' grants (42.49, CON-217), checked as passes are, with the same key, then read by
+ * the link grant's rules (`readLinkGrant`): its `typ` and `aud` are its own, so it is never a pass
+ * or an app document's grant, nor either one a link's. A grant is never logged.
+ */
+export async function createLinkGrantVerifier(
+  publicJwk: Record<string, unknown>,
+): Promise<LinkGrantVerifier> {
+  return { verify: await signedBy(publicJwk, readLinkGrant) };
 }
 
 /**

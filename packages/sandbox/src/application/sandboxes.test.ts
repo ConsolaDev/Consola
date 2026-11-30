@@ -97,6 +97,17 @@ describe('sandboxesFrom refuses a malformed request before the provider sees it'
     expect(calls).toEqual(['create base']);
   });
 
+  it("refuses exposing a port the provider's own service holds, asking the provider nothing", async () => {
+    const { calls, sandboxes } = spy({}, { reservedPorts: [49_983] });
+    expect(sandboxes.reservedPorts).toEqual([49_983]);
+    const sandbox = await sandboxes.create({ template: 'base' });
+    await expect(sandbox.exposePort(49_983)).rejects.toEqual(coded('invalid'));
+    await sandbox.exposePort(5173);
+    expect(calls).toEqual(['create base', 'exposePort 5173']);
+    // A provider that names none reserves none.
+    expect(spy().sandboxes.reservedPorts).toEqual([]);
+  });
+
   it.each([
     ['no template', { template: '' }],
     ['a bad variable name', { template: 'base', env: { '1X': 'a' } }],

@@ -310,11 +310,10 @@ const LAYERS: Layer[] = [
 const NEVER = ['@consola/*'];
 
 /**
- * t3's copy (`vendor/t3code`: its packages and its lifted server, `t3`), which no file imports,
- * tests included: what the host runs is Consola's packages, which since 42.54 (CON-222) take
- * nothing from the copy either.
+ * t3's own packages and its server (`t3`), which no file imports, tests included: what the host
+ * runs is Consola's packages, the forks out of t3 among them.
  */
-const T3_COPY = ['@t3tools/*', 't3'];
+const T3_PACKAGES = ['@t3tools/*', 't3'];
 
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test\.(?:[cm]?[jt]s|tsx)$/.test(file);
@@ -579,7 +578,7 @@ function violationsOf(file: string, source: string): string[] {
       const reached = layerOf(target);
       return !reached || !own?.reaches.includes(reached.at);
     }
-    if (T3_COPY.some((pattern) => matches(pattern, specifier))) return true;
+    if (T3_PACKAGES.some((pattern) => matches(pattern, specifier))) return true;
     if (
       NEVER.some((pattern) => matches(pattern, specifier)) &&
       !consolaAllowedIn(file).some((entry) =>
@@ -670,8 +669,8 @@ describe('the dependency rule', () => {
     ['core/x.test.ts', '../../../desktop/src/x.ts', false],
     ['runtime/x.ts', '../core/commandPolicy.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', false],
-    // t3's copy: no ring names it, tests included, but t3's client in `testing` and the tests;
-    // what the host took from it comes from the orchestration (`serverWire.ts`, `config.ts`).
+    // t3's packages: no ring names them, tests included, t3's client among them; what the host
+    // took from them comes from the orchestration (`serverWire.ts`, `config.ts`).
     ['runtime/x.ts', '@t3tools/shared/FeatureFlags', false],
     ['runtime/x.ts', '@t3tools/source-control-core/server/SourceControlRateLimit', false],
     ['adapters/x.ts', '@t3tools/contracts', false],
@@ -1076,7 +1075,7 @@ describe('the package', () => {
 
   it('depends on nothing of t3’s copy, tests included', () => {
     const fromCopy = (names: Record<string, string>) =>
-      Object.keys(names).filter((name) => T3_COPY.some((pattern) => matches(pattern, name)));
+      Object.keys(names).filter((name) => T3_PACKAGES.some((pattern) => matches(pattern, name)));
     expect(fromCopy(manifest.dependencies)).toEqual([]);
     expect(fromCopy(manifest.devDependencies)).toEqual([]);
   });

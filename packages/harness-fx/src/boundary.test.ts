@@ -26,11 +26,11 @@ import { describe, expect, it } from 'vite-plus/test';
  * No file, tests included, imports another workspace package than `@consola/harness-core`,
  * `@consola/conversation`, `@consola/acp-protocol` and `@consola/harness-acp`, each by its name or
  * an entry point, never a path inside it: no `@t3tools/*` package (t3's contracts or shared), no
- * lifted server (`t3`), no other harness, nothing from `vendor/t3code`. Tests and their kits
- * (`*.test.ts`, `*.testkit.ts`, `*.fixture.ts`, a `testing/` or `testFixtures/` folder) may also
- * import `@consola/harness-testing`, the package's `devDependencies` and Node's builtins by any
- * name; no file leaves `src/`, and no source file imports test code. Every Effect key it declares
- * starts with the package's name.
+ * lifted server (`t3`), no other harness. Tests and their kits (`*.test.ts`, `*.testkit.ts`,
+ * `*.fixture.ts`, a `testing/` or `testFixtures/` folder) may also import
+ * `@consola/harness-testing`, the package's `devDependencies` and Node's builtins by any name; no
+ * file leaves `src/`, and no source file imports test code. Every Effect key it declares starts
+ * with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -469,7 +469,7 @@ describe("the package is FX's harness, over the shared ACP adapter, harness-core
     ['server.ts', './server/driver.ts', true],
     ['testing.ts', './server/adapter.ts', true],
     ['server/driver.ts', '@noble/hashes/sha2', false],
-    // Never another workspace package, a path inside an allowed one, t3's copy or an SDK.
+    // Never another workspace package, a path inside an allowed one, t3's packages or an SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@t3tools/provider-acp/server/adapter', false],

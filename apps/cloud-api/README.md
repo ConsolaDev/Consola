@@ -454,6 +454,7 @@ Two variables in `.env`, both or neither:
 | `GATEWAY_SECRET` | What the gateway presents to the API's gateway routes, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The gateway's `GATEWAY_SECRET` holds the same value; it also signs each session's address. |
 | `SESSION_GATEWAY_URL` | Where a session is reached on the gateway, with `{session}` as the first label of its host: `http://{session}.sessions.localhost:3200` here, which every browser sends to this machine with no DNS. |
 | `APP_DOCUMENTS_URL` | Optional, beside both: where the gateway serves an ended session's saved MCP app documents, each session's on an origin of its own, under another host than `SESSION_GATEWAY_URL`'s: `http://{session}.apps.localhost:3200` here. Unset, a stored conversation's apps are plain rows. In production, a registrable domain of its own, so no cookie of the web app's domain ever reaches it. |
+| `SANDBOX_LINKS_URL` | Optional, beside both: where the gateway serves a session's sandbox links (a server the agent runs in the sandbox, which it asked a link for), each on an origin of its own (`<session id>-<port>`), with `{link}` as the first label of its host, under another host than `SESSION_GATEWAY_URL`'s and `APP_DOCUMENTS_URL`'s: `http://{link}.links.localhost:3200` here. Unset, no link is offered. In production it must be a registrable domain of its own, or a Public Suffix List entry, never one site with the web app or the API (a link's page can set cookies for its parent domain). Safari takes no `Secure` cookie on `http://localhost`, so open links in another browser locally. |
 | `RESEND_API_KEY` | Resend's API key, which sends the invitations' email and the sign-in codes. Set it with `EMAIL_FROM`, both or neither; with neither, no email is sent, and nobody signs in with a code. |
 | `EMAIL_FROM` | The sender of those emails, an address Resend has verified: `Consola <invites@example.com>`. |
 
@@ -465,8 +466,9 @@ have public ports, or on this machine. The gateway asks the API where a
 session's host is (`GET /api/gateway/sessions/<id>/route`), whether its
 sockets may stay open (`POST /api/gateway/sockets/check`) and, with
 `APP_DOCUMENTS_URL`, an ended session's saved app document for a person
-(`GET /api/gateway/sessions/<id>/app-documents/<attachment id>`), all with that
-secret; `LOCAL_SANDBOXES=true` lets it reach sandboxes on this machine.
+(`GET /api/gateway/sessions/<id>/app-documents/<attachment id>`) and, with
+`SANDBOX_LINKS_URL`, where a sandbox link's traffic goes for a person
+(`GET /api/gateway/sessions/<id>/links/<port>`), all with that secret; `LOCAL_SANDBOXES=true` lets it reach sandboxes on this machine.
 `pnpm dev:cloud:all` hands the gateway `APP_DOCUMENTS_URL` and `PUBLIC_URL` (as
 `WEB_URL`, the one page that may frame a document) when `.env` sets the first.
 

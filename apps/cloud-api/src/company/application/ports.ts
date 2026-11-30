@@ -12,6 +12,7 @@ import type {
   HostHeaders,
   PassClaims,
   RecordBatch,
+  SandboxLinkGrantClaims,
   Repository,
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
@@ -23,6 +24,7 @@ import type {
   RecordSealing,
   SessionRecord,
 } from '../domain/sessionRecord.js';
+import type { SandboxLink, SandboxLinkScope } from '../domain/sandboxLink.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
 import type {
@@ -348,6 +350,55 @@ export type AppDocumentGrantSigner = {
 };
 
 /**
+ * Signs sandbox links' grants (42.49, CON-217) with the app's pass key, which the session gateway
+ * holds the public half of: never a pass or an app document's grant, since its `typ` and `aud` are
+ * its own.
+ */
+export type SandboxLinkGrantSigner = {
+  /** The grant for `claims`: a compact JWS, EdDSA, with `typ` `SANDBOX_LINK_GRANT_TYPE`. */
+  sign(claims: SandboxLinkGrantClaims): Promise<string>;
+};
+
+/**
+ * Where the app keeps each session's sandbox links (`domain/sandboxLink.ts`), with the headers its
+ * sandbox needs for each port sealed beside it, never riding with a link. Every method throws when
+ * the database does not answer.
+ */
+export type SandboxLinkStore = {
+  /**
+   * Keeps a runner's report of a link: a new port while the session holds fewer than `max`, or a
+   * port it holds already, whose address, headers and end are replaced and whose scope is kept.
+   * `full` when the session holds `max` other ports, and nothing was kept.
+   */
+  keep(
+    link: Pick<SandboxLink, 'workspaceId' | 'sessionId' | 'port' | 'url' | 'endsBy'> & {
+      hostHeaders: Sealed | null;
+      now: number;
+    },
+    max: number,
+  ): Promise<'kept' | 'full'>;
+  /** The session's links in the workspace, by port. */
+  list(workspaceId: string, sessionId: string): Promise<SandboxLink[]>;
+  /**
+   * One link, whoever's, with its sandbox's sealed headers: for the gateway's route to it, never
+   * for a person's request.
+   */
+  findWithHeaders(
+    sessionId: string,
+    port: number,
+  ): Promise<{ link: SandboxLink; hostHeaders: Sealed | null } | null>;
+  /** One link of the session, in the workspace, or null. */
+  find(workspaceId: string, sessionId: string, port: number): Promise<SandboxLink | null>;
+  /** Sets who may open a link, by whom and when; the link as it now is, or null for none. */
+  setScope(
+    workspaceId: string,
+    sessionId: string,
+    port: number,
+    change: { scope: SandboxLinkScope; by: string; at: number },
+  ): Promise<SandboxLink | null>;
+};
+
+/**
  * Where the session gateway serves a session's saved app documents: an origin of their own per
  * session (`APP_DOCUMENTS_URL`, with the session's id and its address tag), never the page's or a
  * session's gateway address. Null for an id that cannot be a host's label.
@@ -510,6 +561,29 @@ export type AppDocumentAddressPorts = Pick<CloudSessionPorts, 'sessions' | 'cloc
 };
 
 /**
+ * What keeping a runner's report of a sandbox link needs (42.49, CON-217): the sessions (whose
+ * runner a report must come from), where links are kept, the sealer of a sandbox's headers, the
+ * time, and a log that hears ids alone.
+ */
+export type SandboxLinkReportPorts = Pick<
+  CloudSessionPorts,
+  'sessions' | 'clock' | 'sessionSecrets'
+> & {
+  links: SandboxLinkStore;
+  report: (line: string) => void;
+};
+
+/**
+ * What a person's sandbox link routes need (42.49, CON-217): the sessions, the links, the time,
+ * and, when the deployment serves links (`SANDBOX_LINKS_URL`), where (`template`) and, with a pass
+ * key, with what grant.
+ */
+export type SandboxLinkPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
+  links: SandboxLinkStore;
+  sandboxLinks: { template: string; grants: SandboxLinkGrantSigner | null } | null;
+};
+
+/**
  * What the session gateway's routes need: the sessions, who is in which workspace, the opener of
  * a host's headers, and which host addresses the deployment calls (`hostAddressAllowed`), so a
  * gateway is never routed to an address the app itself would not call.
@@ -523,6 +597,8 @@ export type GatewayPorts = {
   report: (line: string) => void;
   /** The MCP app documents sealed records keep beside them. */
   records: Pick<ConversationRecordStore, 'appDocumentOf'>;
+  /** Sessions' sandbox links, with their sandboxes' sealed headers (42.49, CON-217). */
+  links: Pick<SandboxLinkStore, 'findWithHeaders'>;
 };
 
 /**

@@ -89,12 +89,22 @@ The app is built in layers, and imports point inward only.
   ended session's record as the page words it, `RecordStanding`,
   `RecordCutOff`, `RecordNotice` and `recordNoticeOf`, and the app
   documents its sealed record keeps, `KeptDocumentsStanding`,
-  `keptAppDocumentsOf` and `keptAppDocumentIds`), the models the person
-  starred in its model picker as this browser stores them
-  (`modelFavourites.ts`: `ModelFavourite`, `readFavouritesText`,
-  `favouritesText`, `FAVOURITES_KEPT`) and the
+  `keptAppDocumentsOf` and `keptAppDocumentIds`); a session's sandbox
+  links (`sandboxLinks.ts`: the contract's link types, the answers, the
+  page that opens one, `linkRouteOfHash` and `hashOfLink`, an address read
+  strictly, `linkAddressOf`, when the links are read, `nextLinksRead`, and
+  the sentences, `scopeRefusalWords` and `linkPageView`; see "Sandbox
+  links"), the models the person starred in its model picker as this
+  browser stores them (`modelFavourites.ts`: `ModelFavourite`,
+  `readFavouritesText`, `favouritesText`, `FAVOURITES_KEPT`) and the
   page's image policy (`contentSecurity.ts`: `APP_IMAGE_SOURCES`,
-  `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`); where the
+  `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`) and its
+  refusal to be framed (`FRAME_REFUSAL_HEADERS`: `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY`, which work only as headers, so Vite's dev server and
+  preview send them, `build/viteConfig.test.ts`, and so must whatever serves the
+  built page, whose configuration this repository does not hold: a sandbox
+  link's page, which an agent writes, must never draw the signed-in app under
+  it and time a person's press on its "Share with your workspace"); where the
   running source is (`source.ts`); and how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
@@ -119,7 +129,8 @@ The app is built in layers, and imports point inward only.
   "Sessions"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
-  `mcpConnections.ts`: `mcpConnectionsService`), Better
+  `mcpConnections.ts`: `mcpConnectionsService`; `sandboxLinks.ts`:
+  `sandboxLinksService`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
   `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
   `signInWithAnotherAccount`), the
@@ -132,7 +143,8 @@ The app is built in layers, and imports point inward only.
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
   `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
-  `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`), whether the
+  `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
+  `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`), whether the
   page is in view (`pageVisibility.ts`), how this browser's platform writes a
   shortcut's modifier (`keyboard.ts`: `shortcutModifier`, `⌘` or `Ctrl+`),
   and the browser's storage, for a
@@ -147,7 +159,7 @@ The app is built in layers, and imports point inward only.
 - `src/ui/` holds the React screens (`App.tsx` and the cards beside it:
   `SignInScreen` with `SignInMethods`, `CodeField` and `useSignInMethods`
   (see "Signing in"), `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
-  Slack's `SlackLinkPage`, an invite's `InvitePage` and `InvitesCard`, and the narrow page's topbar with
+  Slack's `SlackLinkPage`, a sandbox link's `SandboxLinkPage`, an invite's `InvitePage` and `InvitesCard`, and the narrow page's topbar with
   `SignOutButton`), the dashboard (`Dashboard.tsx` with its
   sidebar's workspace menu, `WorkspaceSwitcher`, and `AccountMenu`, its list
   of sections `sections.tsx` with each section's page, such as
@@ -173,7 +185,8 @@ The app is built in layers, and imports point inward only.
   and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
-  goes beside them (`usePoll.ts`: `usePoll`, `useNow`). A screen asks a
+  goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
+  a session's links for its chat). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
 - `build/` holds the build's own code (`thirdPartyNotices.ts`, which
@@ -792,6 +805,42 @@ id, and every status is the API's.
   window over its port); this page adds no `message` listener of its own, and
   one it ever adds must check `event.source`, since an app can post to the
   page's window.
+- **Sandbox links** (42.49, CON-217). The agent asks for a link to a server it
+  runs in the sandbox with Consola's `consola_sandbox_link` tool, and its row
+  is drawn as `conversation-ui`'s card ("Sandbox links" in its `AGENTS.md`),
+  from what this page hands the timeline (`sandboxLinks`,
+  `ui/useSandboxLinks.ts`), never from the row:
+  - **The links** are the API's (`GET /api/cloud-sessions/{sessionId}/links`,
+    `sandboxLinksService.loadLinks`, each read strictly): each link's origin on
+    the session gateway (`SANDBOX_LINKS_URL`), who may open it, when it ends,
+    whether it ended, and whether this person may change who opens it. They
+    are read every `LINKS_POLL_MS` (5 s) while the session runs, once more as
+    it ends, then no more (`nextLinksRead`), never while the tab is hidden
+    (`usePoll`), and only on a person's own session's page (`readsLinks`): an
+    agent run keeps none, so its rows stay plain. A read that fails keeps
+    what the cards show, and the object handed in changes only when the
+    links do.
+  - **Open** is a plain link, in a new tab, to this page's own
+    `#/links/<session id>/<port>` (`hashOfLink`), never to an address with a
+    grant. That page (`ui/SandboxLinkPage.tsx`, before the dashboard in
+    `App.tsx`, whoever is signed in) asks the API for the link's address as
+    the person, in the workspace they have open
+    (`POST /api/cloud-sessions/{sessionId}/links/{port}/address`,
+    `sandboxLinksService.linkAddress`), and goes there in its place
+    (`goToLink`, `location.replace`) once `linkAddressOf` takes it: an
+    absolute http(s) address with no credentials, on a host that is not this
+    page's. It shows nothing of the link before the API answers. Signed out,
+    it signs in back to itself, every way the API offers; a link the person
+    may not open, or that ended, is `LINK_NOT_OPEN_WORDS`, a deployment with
+    none `LINKS_NOT_SET_UP_WORDS`, and another tab's switch is said
+    (`linkPageView`). The session gateway sends a visitor with no cookie of
+    its own to the same page, so a teammate given a shared link's address
+    opens it the same way.
+  - **Who may open it** is the session's person's choice on the card alone
+    (`PUT /api/cloud-sessions/{sessionId}/links/{port}/scope`,
+    `sandboxLinksService.setScope`): a change settles once the links were read
+    again, so the card shows it, and a refusal becomes the card's words
+    (`scopeRefusalWords`). No agent reaches it: the tool takes a port alone.
 - **What the chat says of its connection** (`ChatConnection`): nothing while
   it connects or is up (the timeline says "Loading the conversation…" or
   "Reconnecting…" itself); the client's words and "Trying again…" while it
@@ -1529,7 +1578,10 @@ descriptor read), and one opened from the record alone asks no pass at all; a ch
 against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
-reads the drafts' store, with no React; `oldChatLeftovers.test.ts` sweeps
+reads the drafts' store, with no React; `sandboxLinks.test.ts` (the
+service's and the domain's) reads each answer strictly, an address on the
+page's host, `javascript:` or with credentials refused, the link page's
+states and when links are read; `oldChatLeftovers.test.ts` sweeps
 stand-in stores; `build/thirdPartyNotices.test.ts` writes the notices of
 package folders it makes, and fails as the build does on each kind of
 missing licence. Screens are checked by running the

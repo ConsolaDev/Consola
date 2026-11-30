@@ -135,3 +135,53 @@ export function documentTooMany(): Response {
 export function documentBroken(): Response {
   return documentAnswer(502, 'The app document is not the one its tool saved.');
 }
+
+// A sandbox link's origin (42.49, CON-217): the gateway's own answers there are a line of plain
+// text, as an app origin's are, never the page's; the rest is the page's own.
+
+/** No such link at this address, or it is not (or no longer) open to the person. */
+export function linkNotFound(headers: Record<string, string> = {}): Response {
+  return documentAnswer(404, 'There is no such link, or it is not open to you.', headers);
+}
+
+/** A grant or cookie that does not open this link, on what is no visit (a form's post, say). */
+export function linkRefused(): Response {
+  return documentAnswer(401, 'This link needs a grant of its own, and this one is not.');
+}
+
+/** A request another site's page sent, which never carries a link's cookie on (`mayReachLink`). */
+export function linkForbidden(): Response {
+  return documentAnswer(403, 'This link takes requests from its own pages alone.');
+}
+
+/** A grant is taken by a visit alone. */
+export function linkMethodRefused(): Response {
+  return documentAnswer(405, 'A link is opened by visiting it.', { allow: 'GET, HEAD' });
+}
+
+export function linkUnavailable(): Response {
+  return documentAnswer(503, 'The link cannot be opened now.', { 'retry-after': '2' });
+}
+
+export function linkTooMany(): Response {
+  return documentAnswer(429, 'Too many requests were made through this link.', {
+    'retry-after': '1',
+  });
+}
+
+export function linkTooLarge(): Response {
+  return documentAnswer(413, 'The request is too large for a link.');
+}
+
+/** Nothing answered on the link's port in the sandbox. */
+export function linkUnreachable(): Response {
+  return documentAnswer(502, 'Nothing in the sandbox answered on this link’s port.');
+}
+
+/** A redirect the gateway makes itself at a link's origin: no body, no caching, no referrer. */
+export function linkRedirect(location: string, headers: Record<string, string> = {}): Response {
+  return new Response(null, {
+    status: 303,
+    headers: { location, 'referrer-policy': 'no-referrer', ...NO_STORE, ...headers },
+  });
+}

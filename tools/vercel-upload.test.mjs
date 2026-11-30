@@ -36,7 +36,7 @@ test('run, it copies the real upload into an empty folder: the site and what it 
       'apps/website/package.json',
       'apps/desktop/src/renderer/App.tsx',
       'packages/conversation-ui/package.json',
-      'vendor/t3code/tsconfig.base.json',
+      'tsconfig.base.json',
     ]) {
       assert.ok(existsSync(join(folder, file)), `${file} is uploaded`);
     }

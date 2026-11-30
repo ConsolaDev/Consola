@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { conversationRecordHead, REDACTED } from '@consola/runner-protocol';
+import { conversationRecordHead, REDACTED, SANDBOX_PROVIDER_PORTS } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -47,12 +47,11 @@ const LINE_TIMEOUT = Duration.seconds(60);
 const TEST_TIMEOUT_MS = 150_000;
 
 /**
- * Modules no runner loads, by the URL a module loads from: t3's vendored packages and server
- * files, the agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration,
- * the harnesses, the protocol clients, the conversation packages and the chat view).
+ * Modules no runner loads, by the URL a module loads from: t3's packages and server files, the
+ * agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration, the harnesses,
+ * the protocol clients, the conversation packages and the chat view).
  */
 const AGENT_CODE: readonly RegExp[] = [
-  /\/vendor\/t3code\//,
   /@t3tools[/+]/,
   /@anthropic-ai[/+]claude-agent-sdk/,
   /@cursor[/+]sdk/,
@@ -463,7 +462,7 @@ describe('consola-runner', () => {
   );
 
   it(
-    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or vendored t3',
+    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or t3 package',
     () =>
       Effect.gen(function* () {
         const cell = yield* fakeRunnerCell;
@@ -812,6 +811,13 @@ describe('productionProvider', () => {
     expect(await productionProvider({})).toBeNull();
     expect(await productionProvider({ E2B_API_KEY: '' })).toBeNull();
     expect(await productionProvider({ E2B_API_KEY: '  ' })).toBeNull();
+  });
+
+  it("reserves no port the protocol leaves out, so the host refuses the agent every port E2B's services hold", async () => {
+    const provider = await productionProvider({ E2B_API_KEY: 'e2b_sprocket_0123456789' });
+    const reserved = provider?.reservedPorts ?? [];
+    expect(reserved.length).toBeGreaterThan(0);
+    for (const port of reserved) expect(SANDBOX_PROVIDER_PORTS).toContain(port);
   });
 
   it('holds E2B_API_KEY among the secrets the runner scrubs', () => {

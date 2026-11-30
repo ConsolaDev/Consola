@@ -14,7 +14,16 @@ export type ToolListing = {
   readonly inputSchema: {
     readonly type: 'object';
     readonly properties: Readonly<
-      Record<string, { readonly type: 'string'; readonly description: string }>
+      Record<
+        string,
+        | { readonly type: 'string'; readonly description: string }
+        | {
+            readonly type: 'integer';
+            readonly description: string;
+            readonly minimum?: number;
+            readonly maximum?: number;
+          }
+      >
     >;
     readonly required: readonly string[];
   };

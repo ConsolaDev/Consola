@@ -5,7 +5,12 @@ import {
   readHostHeaders,
 } from '@consola/runner-protocol';
 import createClient from 'openapi-fetch';
-import type { AppDocuments, SessionApi, SocketVerdict } from '../../application/ports.js';
+import type {
+  AppDocuments,
+  SandboxLinks,
+  SessionApi,
+  SocketVerdict,
+} from '../../application/ports.js';
 import { appDocumentMismatch } from '../../domain/appDocuments.js';
 import type { paths } from './apiContract.js';
 
@@ -119,6 +124,53 @@ export function createAppDocuments(options: {
  * and an answer is read up to `ANSWER_MAX_BYTES`. A redirect is never followed, so the secret goes
  * to the API alone. Nothing is logged: not the secret, and not a route's headers.
  */
+/**
+ * Sandbox links (42.49, CON-217), from the API's gateway route
+ * (`GET /api/gateway/sessions/{sessionId}/links/{port}?personId=…`, the `SandboxLinks` port): a
+ * link's address and the headers its sandbox needs, answered only while the session runs and the
+ * person may open the link, which the API reads live. The answer is read strictly: an address
+ * that is no origin, or headers no host takes, are no route (`unavailable`). A 404 is `refused`,
+ * whatever the reason; anything else, or no answer within the timeout, `unavailable`. Its headers
+ * are a credential: nothing here logs them.
+ */
+export function createSandboxLinks(options: {
+  apiUrl: string;
+  secret: string;
+  timeoutMs?: number;
+}): SandboxLinks {
+  const timeoutMs = options.timeoutMs ?? API_CALL_TIMEOUT_MS;
+  const client = createClient<paths>({ baseUrl: options.apiUrl });
+  return {
+    async route(sessionId, port, personId) {
+      let response: Response;
+      try {
+        ({ response } = await client.GET('/api/gateway/sessions/{sessionId}/links/{port}', {
+          params: { path: { sessionId, port: String(port) }, query: { personId } },
+          headers: { authorization: `Bearer ${options.secret}`, accept: 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(timeoutMs),
+          parseAs: 'stream',
+        }));
+      } catch {
+        return { kind: 'unavailable' };
+      }
+      if (response.status === 404) {
+        await response.body?.cancel().catch(() => undefined);
+        return { kind: 'refused' };
+      }
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        return { kind: 'unavailable' };
+      }
+      const body = await jsonOf(response.body);
+      if (!isRecord(body) || !isHostUrl(body.url)) return { kind: 'unavailable' };
+      const headers = readHostHeaders(body.headers);
+      if (!headers.ok) return { kind: 'unavailable' };
+      return { kind: 'link', route: { url: body.url, headers: headers.value } };
+    },
+  };
+}
+
 export function createSessionApi(options: {
   apiUrl: string;
   secret: string;

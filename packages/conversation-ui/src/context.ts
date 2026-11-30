@@ -2,6 +2,7 @@ import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
 import type { ConversationAppHost } from './apps/appHost.ts';
+import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
 
@@ -19,6 +20,12 @@ export interface ConversationViewSettings {
    * it, a tool with an app is drawn as a plain row.
    */
   readonly appHost?: ConversationAppHost | undefined;
+  /**
+   * The session's sandbox links and the person's choice of who opens them
+   * (`links/sandboxLinks.ts`, 42.49, CON-217). Without it, Consola's sandbox link tool is drawn as
+   * a plain row.
+   */
+  readonly sandboxLinks?: ConversationSandboxLinks | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

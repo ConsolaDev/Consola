@@ -22,9 +22,11 @@ import type {
   RecordCopyPorts,
   RunnerChannel,
   RunnerUpdatePorts,
+  SandboxLinkStore,
   SessionStartRequest,
 } from '../../application/ports.js';
 import { runnerConnected } from '../../application/runners.js';
+import { keepSandboxLink } from '../../application/sandboxLinks.js';
 import { receiveRecordMessage, sealUnclaimedRecords } from '../../application/sessionRecords.js';
 import { noRunner } from './noRunner.js';
 
@@ -162,6 +164,8 @@ export function createRunnerSocket(deps: {
   ports: RunnerUpdatePorts;
   /** Where each session's record is kept as its runner copies it out. */
   records: ConversationRecordStore;
+  /** Where each session's sandbox links are kept as its runner reports them (42.49, CON-217). */
+  links: SandboxLinkStore;
   report?: (line: string) => void;
   /** `RUNNER_QUEUED_MAX_BYTES` unless a test lowers it. */
   queuedMaxBytes?: number;
@@ -303,8 +307,19 @@ export function createRunnerSocket(deps: {
       report("The cell dropped an update from a runner's socket that no longer serves it.");
       return;
     }
+    const runner = { workspaceId, runnerId: connection.offer.runnerId };
     try {
-      await applyRunnerUpdate(ports, { workspaceId, runnerId: connection.offer.runnerId }, message);
+      await applyRunnerUpdate(ports, runner, message);
+      // A link rides beside the update's other fields, under the same rule: the session's own
+      // runner, read again by `keepSandboxLink`.
+      if (message.link !== undefined) {
+        await keepSandboxLink(
+          { ...ports, links: deps.links, report },
+          runner,
+          message.sessionId,
+          message.link,
+        );
+      }
     } catch (error) {
       report(`The cell could not apply a runner's update: ${describe(error)}`);
     }

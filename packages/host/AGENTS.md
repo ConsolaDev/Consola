@@ -61,11 +61,14 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `sessionHostSpec.ts`: the core's `SessionSpec`, which may be an agent run),
   an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`, and
   `followUp.ts`, a person's follow-up as the orchestrator
-  reads it; "Agent runs"), and the record's copy on stdout (`recordCopy.ts`:
-  which line may go next, and what `record-done` says; "The record").
-- `session/runtime/`: an agent run (`agentRun.ts`), and how the session host
+  reads it; "Agent runs"), the record's copy on stdout (`recordCopy.ts`:
+  which line may go next, and what `record-done` says; "The record"), and the
+  sandbox link tool (`sandboxLink.ts`: its listing, its arguments, which port
+  may be asked for, its answers; "Consola's MCP server and its apps").
+- `session/runtime/`: an agent run (`agentRun.ts`), how the session host
   opens its session (`agentRunSession.ts`: `openSession`, the core's session
-  with Consola's MCP server and the run added to it, `SessionHandle`).
+  with Consola's MCP server and the run added to it, `SessionHandle`), and the
+  sandbox link tool for a session (`sandboxLinks.ts`).
 - `session/adapters/`: its server behind a pass (`sessionServer.ts`,
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
@@ -231,8 +234,7 @@ selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run the runtime may (`runtime` and
 `adapters`, the session's two, `testing`, `session/bin.ts`), never a `core` ring; the
-harnesses the host
-registers that have left the copy, `@consola/harness-acp-registry`,
+harnesses the host registers, `@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
 and `@consola/harness-pi` (MIT; Claude and Codex forked out of t3's lifted
 server, the others out of `provider-acp-registry`, `provider-opencode` and
@@ -274,16 +276,15 @@ imports `@consola/sandbox/e2b` to build the session template, so
 test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
 functions), the one path out of `src/` the boundary test lets a file take.
 
-No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
-as `t3`), tests included, and `package.json`'s `dependencies` and
-`devDependencies` name none of it (`T3_COPY` in `boundary.test.ts`, and its
-`the package` case): what the host
-runs is Consola's packages, which since 42.54 (CON-222) take nothing from the
-copy either: what the orchestration used of it is its own now. Its tests used t3's client, `@t3tools/client-runtime`, a
-devDependency, until 42.55 (CON-223) removed it: `testing/hostClient.ts` is a
-raw client of the host's wire, and `rpcServer.test.ts` calls the ticket route
-through t3's `EnvironmentHttpApi` contract, which the orchestration's
-`serverWire.ts` exports.
+No file imports t3's own packages (`@t3tools/*`, or t3's server as `t3`),
+tests included, and `package.json`'s `dependencies` and `devDependencies` name
+none of them (`T3_PACKAGES` in `boundary.test.ts`, and its `the package` case):
+what the host runs is Consola's packages, forked out of t3, and the copy of t3
+they were forked out of went in 42.56 (CON-224). Its tests used t3's client,
+`@t3tools/client-runtime`, a devDependency, until 42.55 (CON-223) removed it:
+`testing/hostClient.ts` is a raw client of the host's wire, and
+`rpcServer.test.ts` calls the ticket route through t3's `EnvironmentHttpApi`
+contract, which the orchestration's `serverWire.ts` exports.
 
 ## The shared core
 
@@ -303,7 +304,7 @@ What both programs run, and all they share:
 - the command policy and the session spec (`core/`).
 
 It imports `@consola/orchestration`, the harness packages, `harness-core`,
-`conversation` and `runner-protocol`, and nothing of t3's copy. It knows neither
+`conversation` and `runner-protocol`, and no package of t3's. It knows neither
 program; a program builds on it at three seams:
 
 - **What it adds to a session.** `ThreadRuntime.openWith(spec, addition)`
@@ -349,10 +350,10 @@ never lifted: the small helpers `ws.ts` kept to itself are plain host code,
 written as `ws.ts` has them (providers without their workspace snapshots, less
 its machine-catalog branches; provider changes as deltas; the protocol check and
 its `426` answer; the client's settings capabilities; t3's RPC server options
-and provider-status debounce; the frame-parts wrapping of the socket).
-`vendor/t3code/UPSTREAM.md` ("The host RPC server lift") records what they were
-diffed against at the last copy. A helper that lives in a module of its own is
-imported from the orchestration (`socketHeartbeat.ts`, `rpcInitialItems.ts`).
+and provider-status debounce; the frame-parts wrapping of the socket). They
+were last diffed against `ws.ts` at the last copy of t3 (t3's `c1bc3845`). A
+helper that lives in a module of its own is imported from the orchestration
+(`socketHeartbeat.ts`, `rpcInitialItems.ts`).
 
 ## The thread runtime
 
@@ -942,7 +943,7 @@ Per driver (lines at t3's `c1bc3845`):
   (`:139`). The database read has no file system seam, so usage access is
   what keeps it closed; until the last copy (`c1bc3845`), when t3 had no such
   gate, Consola's copy of the driver passed `enabled: false` to the read (a
-  local change, dropped then, `vendor/t3code/UPSTREAM.md`).
+  local change, dropped then).
 - **Codex** (`packages/harness-codex/src/server/`, lines as at t3's `c1bc3845`,
   before the files moved there). In its default (`existing`) mode t3 reads no login: usage and
   reset credits go through `codex app-server` (`CodexDriver.ts:371-400`), and
@@ -1205,7 +1206,7 @@ kits (`@consola/harness-testing`, any `…/testing`
 entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
 `boundary.test.ts` refuses them anywhere else. It knows a kit by those names alone
 (`TEST_KITS`): a package that exports one under another name (a harness's `fixtures` entry,
-say) must extend `TEST_KITS` in the same change. Codex's app-server replay left the copy with its
+say) must extend `TEST_KITS` in the same change. Codex's app-server replay left t3's copy with its
 package and is `@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
 (`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
 file here imports it, tests included.
@@ -1237,7 +1238,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `{"type":"title","title":"…"}` and
   `{"type":"status","status":"working"|"waiting"|"idle"}` as they change, and
   `{"type":"exit","reason":"idle"}`; for an agent run, `{"type":"agent-run",…}`
-  as its report changes ("Agent runs"); and the session's record, `record-head`,
+  as its report changes ("Agent runs"); `{"type":"sandbox-link","port":<n>}`
+  each time the agent asks for a port's link ("Consola's MCP server and its
+  apps"); and the session's record, `record-head`,
   `record-event` lines (each saved MCP app document's `record-app-document` and
   `record-app-document-chunk` lines among them) and `record-done` ("The
   record", below). What the runner
@@ -1603,6 +1606,23 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   a text node, never as markup: no `innerHTML`, nothing fetched, called or sent to the model
   (`core/consolaApps.test.ts` holds that to the documents' text; the desktop's
   `consola-apps.spec.ts` draws markup a tool returned as text, with nothing run).
+- **A sandbox link** (42.49, CON-217): `consola_sandbox_link` (`session/core/sandboxLink.ts`,
+  `session/runtime/sandboxLinks.ts`), for the session host alone, and only for an interactive
+  session a cell started (`--pass-public-key`, never `--dev`, which has no runner to hear it, and
+  never an agent run, whose links no person would own), listed after the apps (`extra`). The agent
+  asks for a link to a server it runs in the sandbox by its port and nothing else: the tool takes
+  no scope, so who may open the link is never the agent's to say. The host refuses its own port,
+  the sandbox provider's own (`runner-protocol`'s `SANDBOX_PROVIDER_PORTS`: E2B's daemon, envd,
+  on 49983, which would hand whoever opens its link the whole sandbox; the host names no
+  provider, so the protocol holds the list, and the runner refuses them too) and more than
+  `SANDBOX_LINKS_PER_SESSION_MAX` ports, answers a port asked for before without
+  asking again, and prints a `sandbox-link` line for the rest, which its runner reads
+  (`packages/runner/AGENTS.md`, "What a line becomes"); the model is told the person sees the
+  link on a card, never the link itself. It declares no `ui://` document: the card is Consola's
+  own view (`@consola/conversation-ui`, "Sandbox links"), drawn from what the cloud app says of the
+  session's links, since a live cloud session draws no app and the card's facts and its sharing
+  choice must not come from the sandbox. The machine host does not list it: a Mac session's
+  servers are on the person's own loopback, with no sandbox to cross and nobody to share with.
 - **The session host** serves it on its own port, beside the pass's routes (`/mcp`, the session
   access's `route`), an agent run's tools listed after the apps (`extra`). An interactive session's
   credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so no harness adds
@@ -1657,7 +1677,11 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   Consola's, from a stand-in and from the host's own server on its loopback port: both apps
   captured from `t3-code`, saved, served with no domain in their policy, and each row read whole
   with its tool's result) and `runtime/consolaMcp.test.ts` (a credential's bounded wait for the
-  port).
+  port). The sandbox link tool: `session/core/sandboxLink.test.ts` (its listing names no one, its
+  arguments, which port may be asked for, the provider's own refused), `session/runtime/sandboxLinks.test.ts` (each port asked
+  for once, a refusal asks nothing, a call meanwhile answered as linked) and
+  `session/adapters/mcpRoute.test.ts` (listed after the apps, a call over `/mcp` asks the runner,
+  the host's own port refused).
 
 ## The runner
 
@@ -2129,7 +2153,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
 
 ```bash
 pnpm --filter @consola/host test        # vp test run (Vite+), config in vite.config.ts
-pnpm --filter @consola/host typecheck   # effect-tsgo, hoisted by publicHoistPattern
+pnpm --filter @consola/host typecheck   # effect-tsgo (a root devDependency), over the root's tsconfig.base.json
 node packages/host/src/session/main.ts session --dev --harness claude --cwd <folder>   # from the repo root
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock

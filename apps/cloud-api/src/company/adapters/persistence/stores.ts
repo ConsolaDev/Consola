@@ -4,6 +4,7 @@ import type {
   FactoryStore,
   HealthProbe,
   RunStore,
+  SandboxLinkStore,
   TeamStore,
 } from '../../application/ports.js';
 import { createCloudSessionStore } from './cloudSessions.js';
@@ -12,6 +13,7 @@ import type { Database } from './database.js';
 import { createFactoryStore } from './factories.js';
 import { createHealthProbe } from './healthProbe.js';
 import { createRunStore } from './runs.js';
+import { createSandboxLinkStore } from './sandboxLinks.js';
 import { createTeamStore } from './teams.js';
 
 /** Every port the use cases need, on one Drizzle database. */
@@ -22,6 +24,7 @@ export function createDrizzleStores(db: Database): {
   runs: RunStore;
   cloudSessions: CloudSessionStore;
   conversationRecords: ConversationRecordStore;
+  sandboxLinks: SandboxLinkStore;
 } {
   return {
     health: createHealthProbe(db),
@@ -30,5 +33,6 @@ export function createDrizzleStores(db: Database): {
     runs: createRunStore(db),
     cloudSessions: createCloudSessionStore(db),
     conversationRecords: createConversationRecordStore(db),
+    sandboxLinks: createSandboxLinkStore(db),
   };
 }

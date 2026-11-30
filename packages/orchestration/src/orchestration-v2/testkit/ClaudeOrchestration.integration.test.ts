@@ -1,4 +1,4 @@
-// Consola's file (vendor/t3code/UPSTREAM.md, "Forked out of this folder", harness-claude): a case
+// Consola's file (42.11, when Claude was forked into `@consola/harness-claude`): a case
 // of t3's `ClaudeAdapterV2.test.ts` that needs the orchestration, kept with it when Claude's
 // adapter left for `@consola/harness-claude`, whose own tests run every other case: it replays
 // task-tool frames through the orchestrator and reads the projected plan. A second case, which

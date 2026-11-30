@@ -8,9 +8,9 @@
 import cloudflare from '@cloudflare/oxlint-config';
 import { defineConfig } from 'oxlint';
 
-// The packages forked out of t3code's copy (vendor/t3code/UPSTREAM.md, "Forked out of this
-// folder"): t3's code, Consola's since the fork, linted like the rest since 42.52 (Linear CON-220).
-// `tools/format-forks/` reads this list too.
+// The packages forked out of t3code (MIT, each with t3's notice in its LICENSE): t3's code,
+// Consola's since the fork, linted like the rest since 42.52 (Linear CON-220), with the backlog
+// below. `tools/format-forks/` reads this list too.
 export const FORKS = [
   'packages/acp-protocol/**',
   'packages/codex-protocol/**',
@@ -31,8 +31,6 @@ export default defineConfig({
     '.claude/**',
     '.worktrees/**',
     'apps/desktop/tests/fixtures/stub-gh/**',
-    // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
-    'vendor/**',
     // Generated from each protocol's release and formatted by its generator, then compared byte
     // for byte by `generate:check`.
     'packages/acp-protocol/src/_generated/**',

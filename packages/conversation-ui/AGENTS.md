@@ -36,6 +36,7 @@ import '@consola/conversation-ui/styles.css';
       status={state.thread ?? undefined}
       error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
+      sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -105,8 +106,8 @@ composer in the same context the timeline makes.
   and a `lib` of ES2022 or later (`Object.hasOwn`, `replaceAll`).
 - The app's page should also set a content security policy with an `img-src`
   of the same origins, as a wall behind the view's own image policy (below).
-- `ConversationViewContext` carries the image policy and the attachment
-  preview to every row; `Markdown` and `TurnItemView` read it, so a view
+- `ConversationViewContext` carries the image policy, the attachment
+  preview, the app host and the sandbox links to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
 
 ## What it draws
@@ -137,6 +138,9 @@ label, a question's answer).
   `harness-core`'s `mcpAppFromToolItem`) draws in a sandboxed frame when the
   embedding app hands the view an `appHost` ("MCP apps" below); without one,
   or when the app cannot be drawn, its tool is a plain tool row.
+- **Consola's sandbox link tool** (`consola_sandbox_link`) draws Consola's own
+  card when the embedding app hands the view `sandboxLinks` ("Sandbox links"
+  below); without it, a plain tool row.
 - **An app's message** (a user message whose `context.app` names one) says it
   was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
   never as the person's own.
@@ -533,6 +537,55 @@ Consola's window, and it can show text someone else wrote.
   keeping an app across a row the list stops drawing (scrolled far away, the
   frame is dropped and drawn again when it comes back, reloading the app).
 
+## Sandbox links
+
+In a cloud session the agent can ask for a link to a server it runs in its
+sandbox (a dev server, a preview) with Consola's `consola_sandbox_link` tool
+(42.49, Linear CON-217). The view draws Consola's own card in that tool's row's
+place (`links/SandboxLinkCard.tsx`), not an MCP app's frame: a live cloud
+session draws no app (its documents are served only once its record is
+sealed), and the card shows facts the sandbox cannot be trusted with and offers
+a choice only the person may make.
+
+```tsx
+<ConversationTimeline
+  projection={projection}
+  sandboxLinks={{
+    links,  // SandboxLinkFacts[] as the app read them; undefined until the first read
+    openHref: (port) => `${origin}/#/links/${sessionId}/${port}`,  // the app's own page
+    setScope: (port, scope) => api.setScope(sessionId, port, scope).then(readAgain),
+  }}
+/>
+```
+
+- **The row gives the port and nothing else.** `@consola/conversation`'s
+  `sandboxLinkPortOf` finds the tool's row (`mcp__t3-code__consola_sandbox_link`
+  as Claude names it, `t3-code.consola_sandbox_link` and its `-direct` server as
+  Codex does) and reads its input's port. An agent can write any row, so the
+  card draws nothing of its output: the link's address, who may open it, when
+  it ends and whether it ended are the app's (`ConversationSandboxLinks.links`,
+  `SandboxLinkFacts`), read from its own server. A port with no facts says it
+  is waiting while the app has not read the links or the row runs, and then
+  that no link has been made for it. A failed call is its plain row, and so is
+  the tool without `sandboxLinks`.
+- **The address is text**, never a link to it. Open is the app's own page
+  (`openHref`), which asks the server for the link's address when the person
+  opens it, so no address that carries a grant is ever in the page; it is
+  drawn only for an absolute http or https address with no credentials, or a
+  `#/` route of the page (`openHrefAllowed`), and opens apart
+  (`target="_blank" rel="noopener noreferrer"`). An ended link has no Open.
+- **Who may open it is the person's choice.** For the session's own person
+  (`canShare`) while the link is open, "Share with your workspace" asks first,
+  in place (a `fieldset` saying everyone in the workspace will be able to open
+  the port's link until the session ends): the keyboard goes to Cancel as the
+  question opens, never to its yes, and Share stays disabled for
+  `SANDBOX_LINK_ARMING_MS` (700 ms) once drawn, then takes only a press that
+  began on it, or the keyboard, as an app's question does. A shared link has
+  "Only me", which narrows it at once. `setScope` sends the choice; the card
+  shows the change once the app has read the links again, never before. One
+  change at a time (`aria-disabled` while it is on its way), and a refusal is
+  said in words under the control.
+
 ## The look
 
 `src/styles.css`, every rule scoped to `.consola-conversation` (the root the
@@ -612,9 +665,8 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
   virtualizer, `hast`'s types). So no `orchestration`, host, runner,
-  `harness-*` server or test code, nothing from `vendor/t3code`, no `node:`
-  builtin, no SDK, no `effect` module (the
-  composer needs none: it runs no effect, the app's runner does);
+  `harness-*` server or test code, no `node:` builtin, no SDK, no `effect`
+  module (the composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
@@ -631,8 +683,8 @@ included. It asks first the rule every browser build of Consola's runs
 (`tools/closed-source-sdks.mjs`, `browserImportRefusal` and
 `browserFileRefusal`: no closed-source agent SDK, no harness's Node side,
 nothing that runs the harnesses), then refuses what the view alone may not
-reach (a Node builtin, the runner, the copy of t3, `conversation-client`'s way
-to a host).
+reach (a Node builtin, the runner and the sandbox, `conversation-client`'s
+way to a host).
 `build/browserGuard.test.ts` builds `src/index.ts` as an embedder's bundler
 would (React, React DOM and Radix Themes left to the page) through the guard,
 and checks the output names no closed-source SDK; fixtures show the guard
@@ -710,6 +762,17 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   `ui://` document is captured, saved, served from where it was saved, drawn,
   and its read-only call goes through the host to its own server and back, a
   tool hidden from it refused.
+  The sandbox link card (`links/SandboxLinkCard.browser.test.tsx`): drawn for
+  Claude's and Codex's names of the tool from the facts alone, nothing of the
+  row's output; a hostile address (`javascript:`, markup) is text, and Open is
+  only `openHref`'s, apart, and none for a `javascript:`, `data:`, relative or
+  credentialed address; Share asks first, is not answered by a press before it
+  is armed, and calls `setScope` once; Cancel calls nothing and gives the
+  keyboard back; Only me narrows without asking; a refusal is said and one
+  press at a time; no choice for someone who may not make it; an ended link,
+  a link still read or waited for and none made; a failed call, the tool
+  without `sandboxLinks`, another tool and a port no link takes are plain
+  rows; and the timeline carries `sandboxLinks` to the row.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a

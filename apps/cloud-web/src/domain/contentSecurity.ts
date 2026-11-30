@@ -24,3 +24,16 @@ export const APP_IMAGE_SOURCES: readonly string[] = [
 export function imageSourcePolicy(): string {
   return ['img-src', ...APP_IMAGE_SOURCES, ...CONVERSATION_IMAGE_ORIGINS].join(' ');
 }
+
+/**
+ * The headers by which the app refuses to be framed by any page, its own included: no page may
+ * draw it under its own, and so time a person's press on it (a sandbox link's page, which an agent
+ * writes, would otherwise frame a signed-in app and overlay its "Share with your workspace").
+ * `frame-ancestors` works only as a header (a `<meta>` policy leaves it out), so whatever serves
+ * the page sends them: Vite's dev server and preview (`vite.config.ts`), and any host it is
+ * deployed on. `X-Frame-Options` is for browsers that read no `frame-ancestors`.
+ */
+export const FRAME_REFUSAL_HEADERS: Readonly<Record<string, string>> = {
+  'Content-Security-Policy': "frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+};
