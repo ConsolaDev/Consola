@@ -2,7 +2,7 @@
   "name": "@consola/orchestration",
   "version": "0.1.13",
   "private": true,
-  "description": "t3code's orchestration: turns harness events into a thread's record (orchestration-v2, its persistence, the git it runs, its MCP apps), naming no harness: the host hands it the drivers. A fork of what was left of t3code's lifted server.",
+  "description": "t3code's orchestration: turns harness events into a thread's record (orchestration-v2, its persistence, the git it runs, its MCP apps), naming no harness: the host hands it the drivers. A fork of what was left of t3code's lifted server, with what it uses of t3's contracts and shared.",
   "license": "MIT",
   "type": "module",
   "exports": {
