@@ -234,8 +234,7 @@ selection) every ring may name, and whose Node side
 (`@consola/harness-core/server/…`: the driver and adapter contracts, the
 provider host, `HostProcess`) the rings that run the runtime may (`runtime` and
 `adapters`, the session's two, `testing`, `session/bin.ts`), never a `core` ring; the
-harnesses the host
-registers that have left the copy, `@consola/harness-acp-registry`,
+harnesses the host registers, `@consola/harness-acp-registry`,
 `@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
 and `@consola/harness-pi` (MIT; Claude and Codex forked out of t3's lifted
 server, the others out of `provider-acp-registry`, `provider-opencode` and
@@ -277,16 +276,15 @@ imports `@consola/sandbox/e2b` to build the session template, so
 test may (`machine/machineStage.test.ts` runs `scripts/stage-machine.ts`'s
 functions), the one path out of `src/` the boundary test lets a file take.
 
-No file imports t3's copy (`vendor/t3code`: `@t3tools/*`, or the lifted server
-as `t3`), tests included, and `package.json`'s `dependencies` and
-`devDependencies` name none of it (`T3_COPY` in `boundary.test.ts`, and its
-`the package` case): what the host
-runs is Consola's packages, which since 42.54 (CON-222) take nothing from the
-copy either: what the orchestration used of it is its own now. Its tests used t3's client, `@t3tools/client-runtime`, a
-devDependency, until 42.55 (CON-223) removed it: `testing/hostClient.ts` is a
-raw client of the host's wire, and `rpcServer.test.ts` calls the ticket route
-through t3's `EnvironmentHttpApi` contract, which the orchestration's
-`serverWire.ts` exports.
+No file imports t3's own packages (`@t3tools/*`, or t3's server as `t3`),
+tests included, and `package.json`'s `dependencies` and `devDependencies` name
+none of them (`T3_PACKAGES` in `boundary.test.ts`, and its `the package` case):
+what the host runs is Consola's packages, forked out of t3, and the copy of t3
+they were forked out of went in 42.56 (CON-224). Its tests used t3's client,
+`@t3tools/client-runtime`, a devDependency, until 42.55 (CON-223) removed it:
+`testing/hostClient.ts` is a raw client of the host's wire, and
+`rpcServer.test.ts` calls the ticket route through t3's `EnvironmentHttpApi`
+contract, which the orchestration's `serverWire.ts` exports.
 
 ## The shared core
 
@@ -306,7 +304,7 @@ What both programs run, and all they share:
 - the command policy and the session spec (`core/`).
 
 It imports `@consola/orchestration`, the harness packages, `harness-core`,
-`conversation` and `runner-protocol`, and nothing of t3's copy. It knows neither
+`conversation` and `runner-protocol`, and no package of t3's. It knows neither
 program; a program builds on it at three seams:
 
 - **What it adds to a session.** `ThreadRuntime.openWith(spec, addition)`
@@ -352,10 +350,10 @@ never lifted: the small helpers `ws.ts` kept to itself are plain host code,
 written as `ws.ts` has them (providers without their workspace snapshots, less
 its machine-catalog branches; provider changes as deltas; the protocol check and
 its `426` answer; the client's settings capabilities; t3's RPC server options
-and provider-status debounce; the frame-parts wrapping of the socket).
-`vendor/t3code/UPSTREAM.md` ("The host RPC server lift") records what they were
-diffed against at the last copy. A helper that lives in a module of its own is
-imported from the orchestration (`socketHeartbeat.ts`, `rpcInitialItems.ts`).
+and provider-status debounce; the frame-parts wrapping of the socket). They
+were last diffed against `ws.ts` at the last copy of t3 (t3's `c1bc3845`). A
+helper that lives in a module of its own is imported from the orchestration
+(`socketHeartbeat.ts`, `rpcInitialItems.ts`).
 
 ## The thread runtime
 
@@ -945,7 +943,7 @@ Per driver (lines at t3's `c1bc3845`):
   (`:139`). The database read has no file system seam, so usage access is
   what keeps it closed; until the last copy (`c1bc3845`), when t3 had no such
   gate, Consola's copy of the driver passed `enabled: false` to the read (a
-  local change, dropped then, `vendor/t3code/UPSTREAM.md`).
+  local change, dropped then).
 - **Codex** (`packages/harness-codex/src/server/`, lines as at t3's `c1bc3845`,
   before the files moved there). In its default (`existing`) mode t3 reads no login: usage and
   reset credits go through `codex app-server` (`CodexDriver.ts:371-400`), and
@@ -1208,7 +1206,7 @@ kits (`@consola/harness-testing`, any `…/testing`
 entry, any `testkit` module) are imported only from `*.test.ts` files and `src/testing/`;
 `boundary.test.ts` refuses them anywhere else. It knows a kit by those names alone
 (`TEST_KITS`): a package that exports one under another name (a harness's `fixtures` entry,
-say) must extend `TEST_KITS` in the same change. Codex's app-server replay left the copy with its
+say) must extend `TEST_KITS` in the same change. Codex's app-server replay left t3's copy with its
 package and is `@consola/codex-protocol/replay` now: like the rest of the forked protocol clients
 (`@consola/acp-protocol`, `@consola/codex-protocol`), a Consola package no ring names, so no
 file here imports it, tests included.
@@ -2155,7 +2153,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
 
 ```bash
 pnpm --filter @consola/host test        # vp test run (Vite+), config in vite.config.ts
-pnpm --filter @consola/host typecheck   # effect-tsgo, hoisted by publicHoistPattern
+pnpm --filter @consola/host typecheck   # effect-tsgo (a root devDependency), over the root's tsconfig.base.json
 node packages/host/src/session/main.ts session --dev --harness claude --cwd <folder>   # from the repo root
 pnpm --filter @consola/host bundle      # dist/session/consola-host.mjs ("The bundle and the session template")
 node packages/host/src/machine/main.ts --state-dir <dir>   # the machine host, on <dir>/socket/host.sock

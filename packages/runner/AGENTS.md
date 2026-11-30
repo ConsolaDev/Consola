@@ -35,11 +35,11 @@ package, and no host.
   `@consola/runner-protocol`, `@consola/sandbox`, `effect`,
   `@effect/platform-node` and `ws`, and no field names agent code
   (`boundary.test.ts`, "the package").
-- **Its imports.** No file, tests included, imports t3's vendored packages or
-  the lifted server (`@t3tools/*`, `t3`, anything under `vendor/t3code`), the
-  Claude Agent SDK or the Cursor SDK, t3's protocol clients (`effect-acp`,
-  `effect-codex-app-server`, and their forks `@consola/acp-protocol` and
-  `@consola/codex-protocol`), `@consola/orchestration`, a `@consola/harness-*`
+- **Its imports.** No file, tests included, imports t3's packages or its
+  server (`@t3tools/*`, `t3`), the Claude Agent SDK or the Cursor SDK, t3's
+  protocol clients (`effect-acp`, `effect-codex-app-server`, and their forks
+  `@consola/acp-protocol` and `@consola/codex-protocol`),
+  `@consola/orchestration`, a `@consola/harness-*`
   package or a `@consola/conversation*` package (`isAgentCode`). Only a test may name `@consola/host`, by path into its
   testing ring; none does today.
 - **What it loads.** `bin.test.ts` starts the real bin, on E2B, with
@@ -112,15 +112,13 @@ To add a ring, add a row to `LAYERS` and a case to the table in
 the agent-code rule. `scripts/`, outside `src/` and the rings, holds
 `agent-run-smoke.ts` ("An agent run's sandbox", below).
 
-The tooling is the host's: Effect 4, Vite+ (`vp test run`) and `effect-tsgo`,
-whose configuration `tsconfig.json` takes from `vendor/t3code/`'s
-`tsconfig.base.json`, as the host and `@consola/cloud-session-e2e` do (the
-end-to-end test checks the runner's testing files under its own), and its
+The tooling is the host's: Effect 4, Vite+ (`vp test run`) and `effect-tsgo`
+(a root devDependency), whose configuration `tsconfig.json` takes from the
+root's `tsconfig.base.json`, as the host and `@consola/cloud-session-e2e` do
+(the end-to-end test checks the runner's testing files under its own), and its
 `effect`, `@effect/platform-node`, `@types/node` and `vite-plus` versions are
-t3's `catalog:` entries in `pnpm-workspace.yaml`. That is configuration only:
-no file imports anything from `vendor/`. Before `vendor/t3code` goes (CON-224),
-the base configuration moves out of it, for the host, the end-to-end test and
-the runner, and those catalog entries stay.
+the `catalog:` entries in `pnpm-workspace.yaml`, at t3's values when its
+packages were forked. That is configuration only: no file imports t3's code.
 
 ## The command
 

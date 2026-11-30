@@ -47,12 +47,11 @@ const LINE_TIMEOUT = Duration.seconds(60);
 const TEST_TIMEOUT_MS = 150_000;
 
 /**
- * Modules no runner loads, by the URL a module loads from: t3's vendored packages and server
- * files, the agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration,
- * the harnesses, the protocol clients, the conversation packages and the chat view).
+ * Modules no runner loads, by the URL a module loads from: t3's packages and server files, the
+ * agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration, the harnesses,
+ * the protocol clients, the conversation packages and the chat view).
  */
 const AGENT_CODE: readonly RegExp[] = [
-  /\/vendor\/t3code\//,
   /@t3tools[/+]/,
   /@anthropic-ai[/+]claude-agent-sdk/,
   /@cursor[/+]sdk/,
@@ -463,7 +462,7 @@ describe('consola-runner', () => {
   );
 
   it(
-    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or vendored t3',
+    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or t3 package',
     () =>
       Effect.gen(function* () {
         const cell = yield* fakeRunnerCell;

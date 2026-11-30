@@ -10,9 +10,9 @@ are relative to `packages/harness-cursor`.
 Cursor as a harness: its driver and run adapter over the Cursor SDK
 (`@cursor/sdk`), with its sign-in, status, skills, usage and text generation,
 and what a browser shows of it. It is t3code's `provider-cursor`, forked out of
-the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder")
-by 42.10 (Linear CON-178) of project 42 ("The t3 fork"), with Muse Code's
-(`packages/harness-muse`) in the same change.
+the last copy of t3 (at t3's `c1bc3845`) by 42.10 (Linear CON-178) of project
+42 ("The t3 fork"), with Muse Code's (`packages/harness-muse`) in the same
+change.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -104,7 +104,7 @@ with these changes:
   package reads.
 - `src/usageWindows.ts` is `shared`'s `usageLimits.ts` `CURSOR_USAGE_WINDOWS`,
   which the server's usage limits and `shared`'s views read; `./client`
-  exports it, and `shared` imports it from there.
+  exports it, and `shared` imported it from there until 42.54 (CON-222).
 - `skills.test.ts` and `adapter.test.ts` take `symlinksSupported` from
   `@consola/harness-testing/symlinks`, where they took `shared`'s
   `testing/symlinks`.
@@ -112,15 +112,15 @@ with these changes:
   `0.0.0`, `vp test run`), `src/testing/` (the setup files t3's root test
   config ran for the package: `longTempDir.ts` and `providerEnv.ts`, copies of
   harness-testing's, and `gitEnv.ts`, over
-  `@consola/harness-testing/gitRepositoryEnv`), `vite.config.ts`,
-  `tsconfig.json` and `tsconfig.effect.json` (as `packages/harness-muse` has
-  them), and `src/boundary.test.ts` (below).
+  `@consola/harness-testing/gitRepositoryEnv`), `vite.config.ts` and
+  `tsconfig.json` (as `packages/harness-muse` has them), and
+  `src/boundary.test.ts` (below).
 
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
 temporary folders' prefixes (`consola-cursor-text-`). What keeps t3's name keeps
-it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
-t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
-which models are taught and records hold.
+it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above
+all the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold.
 
 ## The rule
 
@@ -131,7 +131,7 @@ which models are taught and records hold.
   entry point it exports, never a path inside it, but the tests and
   `src/testing/`, which may also import `@consola/harness-testing`'s entry
   points: no `@t3tools/*` (t3's `contracts`, `shared`, the lifted server), no
-  other harness, nothing from `vendor/t3code`, nothing outside `src/`;
+  other harness, nothing outside `src/`;
 - the client side imports only harness-core's contract side (its root,
   `client`, `modelShortName` and `shared/` entry points), the wire, the modules
   of `effect` it lists (`CLIENT_EFFECT_MODULES`: `effect/Effect` and
@@ -160,34 +160,36 @@ Tests and `src/testing/` may also reach the machine and import the package's
 ## How it is imported
 
 By name, `@consola/harness-cursor/<entry>`, with a `workspace:*` dependency:
-`@consola/conversation-client` (`providerClients.ts`, the client) and, under
-`vendor/t3code`, `shared` (`usageLimits.ts`, the client's usage windows). The
+`@consola/conversation-client` alone (`providerClients.ts`, the client). The
 lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
 `provider/ProviderOrchestrationAdapterInfrastructure.ts` the SDK's service and
-runner, `policy/managedProviders.ts` and `settingsSecrets.ts` the client) and
-`client-runtime` (`providerClients.ts`, the client) imported it too, until
-42.14 (CON-182) and 42.55 (CON-223). The orchestration names no harness, and
-the host registers its harnesses itself, never this one.
+runner, `policy/managedProviders.ts` and `settingsSecrets.ts` the client)
+imported it too until 42.14 (CON-182), t3's `shared` (`usageLimits.ts`, the
+client's usage windows) until 42.54 (CON-222) and `client-runtime`
+(`providerClients.ts`, the client) until 42.55 (CON-223). The orchestration
+names no harness, and the host registers its harnesses itself, never this
+one.
 
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests and `effect-tsgo` for types, over the vendored
-`tsconfig.base.json`, as harness-core does: `vite.config.ts` keeps t3's test
-settings and its setup files, from `src/testing/`, and `tsconfig.json` extends
-`tsconfig.effect.json`, a copy of t3's Effect language service rules.
+Vite+ for tests and `effect-tsgo` (a root devDependency) for types, as
+harness-core does: `vite.config.ts` keeps t3's test settings and its setup
+files, from `src/testing/`, and `tsconfig.json` extends the root's
+`tsconfig.base.json`, t3's compiler options and Effect language service rules,
+whose overrides reach this package's tests and test kits.
 
 ```bash
 pnpm --filter @consola/harness-cursor test        # vp test run
 pnpm --filter @consola/harness-cursor typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it affects
-the vendored packages that import it, so CI's `vendor` job runs too. Its tests load
-the SDK only through `server/sdk.ts`, as the code does (some stand in for the
-loader: `vi.mock("./sdk.ts")`, a fake `createRequire`), and run a fake worker in a
-child Node process where the runner needs one. Since 42.52 (CON-220), Biome, Oxlint
-and CodeQL read it like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in the
-forks alone, each with its Linear issue beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Its tests load the SDK only through `server/sdk.ts`, as
+the code does (some stand in for the loader: `vi.mock("./sdk.ts")`, a fake
+`createRequire`), and run a fake worker in a child Node process where the
+runner needs one. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like
+Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

@@ -406,9 +406,9 @@ Each part is built in rings, and imports point inward only.
   the health check are handed what they need. `persistence/` imports only
   the two parts' `adapters/persistence` and `shared/`, and no HTTP, auth or
   token library. `testing/` is imported only by tests.
-- No file, tests included, imports another app or a workspace package
-  (`@consola/*`, `consola`, the desktop, or a copied t3code package,
-  `@t3tools/*` and `t3`), with two exceptions, the shared
+- No file, tests included, imports another app, a workspace package
+  (`@consola/*`, `consola`, the desktop) or one of t3's own packages
+  (`@t3tools/*` and `t3`, its server), with two exceptions, the shared
   packages, which `company` alone may import, from any layer, `domain` and
   `application` included, and the ring's own tests too. Only an entry point
   counts: a path inside one is refused.
@@ -431,11 +431,11 @@ Each part is built in rings, and imports point inward only.
   `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
   `orchestration`, every `harness-*`, the agent CLIs' protocols, the
   closed-source agent SDKs the harnesses drive and their platform
-  packages (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), and the copied
-  t3code packages, `@t3tools/*` and anything under `vendor/t3code/`, until
-  CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
-  its frame, with `@consola/runner-protocol`, so a new kind of item needs no
-  deploy of the app (below, "An ended session's record").
+  packages (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), and t3's own
+  packages they came from, `@t3tools/*` and `t3`). The app keeps a session's
+  record as opaque JSON and reads only its frame, with
+  `@consola/runner-protocol`, so a new kind of item needs no deploy of the app
+  (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
   together the way `compose.ts` does. Test code is a test (`*.test.ts`) or a
   test's helpers (`*.test-helpers.ts`, beside the module they help test, such

@@ -125,6 +125,7 @@ test('a change to what every check depends on checks everything', () => {
     'package.json',
     'pnpm-workspace.yaml',
     'patches/@xterm__xterm@6.0.0.patch',
+    'tsconfig.base.json',
     'turbo.json',
   ]) {
     assert.deepEqual(checks(pr([file])), everything, file);
@@ -155,27 +156,4 @@ test('a change to no package checks no package', () => {
   const result = pr(['README.md', 'AGENTS.md', '.github/workflows/cla.yml']);
   assert.deepEqual(checks(result), { desktop: false, website: false, packages: [] });
   assert.equal(result.reason, 'This change affects no package.');
-});
-
-// The copied t3code packages (vendor/t3code), which have a job of their own.
-const vendored = ['@t3tools/contracts', 't3'];
-const withOwnJobs = [...all, '@consola/host', ...vendored];
-const jobs = ({ vendor, packages }) => ({ vendor, packages });
-
-test('a push checks the vendored packages in their own job', () => {
-  assert.deepEqual(
-    jobs(scope({ event: 'push', changedFiles: [], affected: [], all: withOwnJobs, vendored })),
-    { vendor: true, packages: [...everything.packages, '@consola/host'].sort() },
-  );
-});
-
-test('a change to a vendored package runs the vendor job, never one job per copied package', () => {
-  const result = scope({
-    event: 'pull_request',
-    changedFiles: ['vendor/t3code/packages/contracts/src/index.ts'],
-    affected: ['@consola/host', '@t3tools/contracts', 't3'],
-    all: withOwnJobs,
-    vendored,
-  });
-  assert.deepEqual(jobs(result), { vendor: true, packages: ['@consola/host'] });
 });

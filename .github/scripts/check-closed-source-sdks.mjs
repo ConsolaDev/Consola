@@ -1,7 +1,7 @@
 // Checks that each closed-source agent SDK is an ordinary dependency of its own harness and of
 // nothing else (root `AGENTS.md`, "Licensing"; `tools/closed-source-sdks.mjs` lists every place an
-// SDK may go and what checks it). In every workspace package's `package.json` (the root, Consola's
-// own and the copied t3code packages):
+// SDK may go and what checks it). In every workspace package's `package.json` (the root's
+// included):
 //
 // - the harness that drives an SDK (`SDK_HARNESSES`) lists it in `dependencies`, so whatever
 //   installs the harness installs the SDK from npm, at the version the lockfile resolves;

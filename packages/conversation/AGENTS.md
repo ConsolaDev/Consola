@@ -9,8 +9,8 @@ are relative to `packages/conversation`.
 
 A conversation's wire: what a host and its clients say to each other about a
 thread. It is t3code's thread protocol, which Consola keeps as its own, forked
-out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this
-folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
+out of the last copy of t3 by 42.2 (Linear CON-170) of project 42 ("The t3
+fork"; root `AGENTS.md`, "The packages forked out of t3code"):
 
 - the thread's ids (`ThreadId`, `TurnItemId`, `CommandId`, …);
 - t3's 26 item kinds (`OrchestrationV2TurnItem`), the thread's projection, its
@@ -49,13 +49,13 @@ the wire is the same: a client of t3's speaks to a host built on this package.
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages, and the
 notes Consola puts before a message it did not take from the person (`[Consola:
 the agent in Consola thread … sent this message, not the user.]`, t3's `[T3
-Code: …]`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
-"Vendored t3code"): above all the MCP server t3's adapters give an agent
-(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
-records hold. `quoteMcpAppText` still escapes a line that opens as t3's note as
-well as Consola's, since histories and records hold t3's. Field names on the
-wire stay t3's (`t3McpApp` beside an app's tool result, the `<t3_context>`
-envelope), as a client of t3's reads them.
+Code: …]`). What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The
+packages forked out of t3code"): above all the MCP server t3's adapters give
+an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are
+taught and records hold. `quoteMcpAppText` still escapes a line that opens as
+t3's note as well as Consola's, since histories and records hold t3's. Field
+names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
+`<t3_context>` envelope), as a client of t3's reads them.
 
 - **From `contracts`, whole:** `assistantCitations.ts`, `baseSchemas.ts`,
   `chatAttachment.ts`, `checkpointDiff.ts`, `composerContext.ts`, `mcpApps.ts`,
@@ -117,8 +117,7 @@ The harness parts of `contracts` (each harness's settings, the provider and
 instance shapes, usage limits) went to `@consola/harness-core` in 42.3
 (CON-171, `packages/harness-core/AGENTS.md`), which imports this package; this
 package never imports it. What the orchestration used of the rest of
-`contracts` and `shared` moved into it in 42.54 (CON-222), and the copy holds
-neither any more.
+`contracts` and `shared` moved into it in 42.54 (CON-222).
 
 ## How it is imported
 
@@ -145,20 +144,21 @@ neither any more.
   the fold), and so do the orchestration's `ThreadLiveEventCoalescer.test.ts`
   and the host's `testing/conversationRecord.ts`.
 
-Everything that speaks the wire imports it: `@consola/host`, the copied t3
-packages and lifted server under `vendor/t3code` (the orchestration and the
-providers), `@consola/cloud-session-e2e`'s test, `@consola/harness-core`,
-`@consola/harness-testing` (the replay transcript's shapes, which its reader
-decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
-on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,
-`harness-acp-registry`), `@consola/harness-opencode` and `harness-pi`, and
-`conversation-client` (42.24, CON-192), which reads a stored record back
-(`state/conversation.ts`, 42.27, CON-195). The session gateway
-(`apps/session-gateway`) imports `@consola/conversation/mcpApp` alone, for
-`mcpAppDocumentResponse`, with which it answers an ended session's saved app
-documents (42.45, CON-213): its core is web-standard, so it holds that module
-to its one import (`effect/Predicate`), and a change that gives `mcpApp.ts`
-another import fails the gateway's boundary test.
+Everything that speaks the wire imports it: `@consola/host`,
+`@consola/orchestration`, `@consola/cloud-session-e2e`'s test,
+`@consola/harness-core`, `@consola/harness-testing` (the replay transcript's
+shapes, which its reader decodes), `@consola/harness-acp` (the shared ACP
+adapter), the ACP harnesses on it (`@consola/harness-grok`, `harness-kiro`,
+`harness-fx`, `harness-acp-registry`), `@consola/harness-opencode`,
+`harness-pi`, `harness-muse`, `harness-cursor`, `harness-claude`,
+`harness-codex` and `harness-antigravity`, and `conversation-client` (42.24,
+CON-192), which reads a stored record back (`state/conversation.ts`, 42.27,
+CON-195). The session gateway (`apps/session-gateway`) imports
+`@consola/conversation/mcpApp` alone, for `mcpAppDocumentResponse`, with which
+it answers an ended session's saved app documents (42.45, CON-213): its core
+is web-standard, so it holds that module to its one import
+(`effect/Predicate`), and a change that gives `mcpApp.ts` another import fails
+the gateway's boundary test.
 
 ## An ended session's record
 
@@ -334,9 +334,8 @@ file imports another workspace package or leaves `src/`.
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo`
-(hoisted, `pnpm-workspace.yaml`) for types, over the vendored
-`tsconfig.base.json`.
+Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo` (a
+root devDependency) for types, over the root's `tsconfig.base.json`.
 
 ```bash
 pnpm --filter @consola/conversation test        # vp test run
@@ -347,9 +346,9 @@ Both read `@consola/runner-protocol` from its `dist/`: build it first
 (`pnpm --filter @consola/runner-protocol build`), or run them through
 Turborepo, which does.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Since 42.52
-(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
-(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
-t3's code has a backlog of warn in the forks alone, each with its Linear issue
-beside it (`oxlint.config.mts`, `FORKS`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

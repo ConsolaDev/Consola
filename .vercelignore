@@ -85,12 +85,6 @@
 !packages/harness-opencode/**
 !packages/harness-pi
 !packages/harness-pi/**
-# The compiler options the forks' tsconfig.json extends: without them Vite compiles their files
+# The compiler options the packages' tsconfig.json extends: without them Vite compiles their files
 # with none of t3's settings (useDefineForClassFields, verbatimModuleSyntax).
-!vendor
-!vendor/t3code
-!vendor/t3code/tsconfig.base.json
-!vendor/t3code/tsconfig.effect.json
-# pnpm-workspace.yaml names vendor/t3code a workspace project, so once its folder is here, pnpm's
-# frozen install needs its package.json, or it refuses.
-!vendor/t3code/package.json
+!tsconfig.base.json

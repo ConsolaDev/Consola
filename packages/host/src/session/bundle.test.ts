@@ -43,7 +43,7 @@ const DIST = join(PACKAGE, 'dist', 'session');
 const BUNDLE = join(DIST, 'consola-host.mjs');
 const HISTORY_WORKER = join(DIST, 'claude-history-worker.mjs');
 const METAFILE = join(DIST, 'consola-host.meta.json');
-/** What t3 requires at run time from beside the bundle, which the template installs there. */
+/** What the bundle requires at run time from beside it, which the template installs there. */
 const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 const TEMPLATE = join(PACKAGE, 'sandbox-template');
 const START_SCRIPT = join(TEMPLATE, 'consola-session-start');
@@ -207,13 +207,16 @@ const runTimeRequiresOf = (text: string): string[] => {
   return [...targets].sort();
 };
 
-/** Where `name` is installed for t3's server (the lifted `t3` package), as a real path. */
+/** Where `name` is installed for the package in `from`, as a real path. */
 const installedFor = (from: string, name: string): string =>
   dirname(realpathSync(createRequire(join(from, 'package.json')).resolve(`${name}/package.json`)));
 
+/** The orchestration, which depends on fff-node: the bundle's copy of it is the orchestration's. */
+const ORCHESTRATION = join(PACKAGE, '..', 'orchestration');
+
 /**
- * A folder as the template's `/opt/consola`: the two files, and, unless `bare`, the packages t3
- * requires at run time, each the workspace's own (patched as pnpm installs it), in
+ * A folder as the template's `/opt/consola`: the two files, and, unless `bare`, the packages the
+ * bundle requires at run time, each the workspace's own (patched as pnpm installs it), in
  * `node_modules`. Nothing else of the workspace is reachable from it.
  */
 const optFolder = ({ bare = false }: { readonly bare?: boolean } = {}): string => {
@@ -221,8 +224,7 @@ const optFolder = ({ bare = false }: { readonly bare?: boolean } = {}): string =
   copyFileSync(BUNDLE, join(opt, 'consola-host.mjs'));
   copyFileSync(HISTORY_WORKER, join(opt, 'claude-history-worker.mjs'));
   if (bare) return opt;
-  const server = join(PACKAGE, 'node_modules', 't3');
-  const fff = installedFor(server, '@ff-labs/fff-node');
+  const fff = installedFor(ORCHESTRATION, '@ff-labs/fff-node');
   const installed: Record<string, string> = {
     '@ff-labs/fff-node': fff,
     'ffi-rs': installedFor(fff, 'ffi-rs'),
@@ -417,7 +419,7 @@ describe('the host bundle', () => {
   );
 
   it(
-    'does not start without the packages t3 requires beside it, which the template installs',
+    'does not start without the packages it requires beside it, which the template installs',
     async () => {
       const host = startNode(join(optFolder({ bare: true }), 'consola-host.mjs'), [
         'session',
@@ -522,7 +524,7 @@ describe('the consola-session template', () => {
   });
 
   it('installs beside the bundle the run-time packages the workspace runs it with, fff-node patched as pnpm patches it', () => {
-    const fff = installedFor(join(PACKAGE, 'node_modules', 't3'), '@ff-labs/fff-node');
+    const fff = installedFor(ORCHESTRATION, '@ff-labs/fff-node');
     const installed: Record<string, string> = {
       '@ff-labs/fff-node': fff,
       'ffi-rs': installedFor(fff, 'ffi-rs'),

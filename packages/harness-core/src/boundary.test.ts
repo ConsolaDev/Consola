@@ -19,10 +19,10 @@ import { describe, expect, it } from 'vite-plus/test';
  *   snapshots, the CLI helpers). It may also import Node's builtins and reach the machine.
  *
  * Neither side imports another package than `effect` and `@consola/conversation`: no other
- * workspace package (`@consola/*`, `@t3tools/*`), nothing from `vendor/t3code`, no SDK. Every
- * Effect key it declares starts with the package's name. Tests (and `testing/`, their setup)
- * may reach the machine and import the package's `devDependencies`, but no file, tests included,
- * imports another workspace package or leaves `src/`, and no source file imports test code.
+ * workspace package (`@consola/*`, `@t3tools/*`), no SDK. Every Effect key it declares starts with
+ * the package's name. Tests (and `testing/`, their setup) may reach the machine and import the
+ * package's `devDependencies`, but no file, tests included, imports another workspace package or
+ * leaves `src/`, and no source file imports test code.
  */
 
 const SRC = import.meta.dirname;
@@ -502,7 +502,7 @@ describe('the package is what a harness builds on: a contract side and a Node si
     ['server/driver.ts', '@anthropic-ai/claude-agent-sdk', false],
     ['server/driver.ts', '@cursor/sdk', false],
     ['server/driver.ts', 'effect-acp', false],
-    // No side reaches another workspace package, t3's copy, test code or out of src/.
+    // No side reaches another workspace package, t3's packages, test code or out of src/.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/HostProcess', false],
     ['settings.ts', '@t3tools/provider-core/client', false],

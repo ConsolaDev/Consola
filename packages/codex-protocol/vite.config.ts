@@ -2,7 +2,7 @@ import { defineConfig } from 'vite-plus';
 
 // The test options of t3's root `vite.config.ts`, which this package borrowed
 // (`--config ../../vite.config.ts`) while it was
-// `vendor/t3code/packages/effect-codex-app-server`. Left out: t3's task cache, its
+// t3's `effect-codex-app-server`, copied into Consola. Left out: t3's task cache, its
 // package list and its three setup files (`@t3tools/shared`'s long temporary folder
 // on Windows, provider variables and git variables), which nothing here reads: the
 // tests start only this package's own mock peer and never a real `codex`.

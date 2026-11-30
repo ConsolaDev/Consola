@@ -85,10 +85,6 @@ export async function startFakeHost(): Promise<FakeHost> {
         json(200, { ticket, expiresAt: new Date(Date.now() + 30_000).toISOString() });
         return;
       }
-      if (request.method === 'GET' && path === '/api/auth/session') {
-        json(200, { authenticated: true });
-        return;
-      }
       if (request.method === 'POST' && path === '/echo') {
         json(200, { echoed: body });
         return;

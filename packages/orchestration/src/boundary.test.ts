@@ -15,10 +15,10 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - A source file imports, among packages, only what the orchestration builds on
  *   (`@consola/harness-core`, `@consola/conversation`, `effect` and its Node platform), the
- *   libraries its files use (`LIBRARIES`) and Node's builtins by their `node:` names: nothing of
- *   t3's copy (`vendor/t3code`), whose `contracts` and `shared` it holds what it uses of since
- *   42.54 (CON-222). Never a harness (`@consola/harness-*` but harness-core), the Claude Agent
- *   SDK or the Cursor SDK, and never test code.
+ *   libraries its files use (`LIBRARIES`) and Node's builtins by their `node:` names. It holds
+ *   what it uses of t3's `contracts` and `shared` since 42.54 (CON-222). Never a harness
+ *   (`@consola/harness-*` but harness-core), the Claude Agent SDK or the Cursor SDK, and never
+ *   test code.
  * - Test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/` and the `testing` entry) may
  *   also import the package's `devDependencies`, among them a harness's replay kit by its
  *   `testing` entry alone (`@consola/harness-claude/testing`), never its `server` or `client`.
@@ -420,12 +420,12 @@ describe('the package', () => {
     devDependencies: Record<string, string>;
   };
 
-  it('is private, MIT, with t3 LICENSE', () => {
+  it("is private, MIT, with t3's notice in its LICENSE", () => {
     expect(manifest.name).toBe('@consola/orchestration');
     expect(manifest.private).toBe(true);
     expect(manifest.license).toBe('MIT');
-    expect(readFileSync(join(PACKAGE, 'LICENSE'), 'utf8')).toBe(
-      readFileSync(join(REPO, 'vendor/t3code/LICENSE'), 'utf8'),
+    expect(readFileSync(join(PACKAGE, 'LICENSE'), 'utf8')).toMatch(
+      /^MIT License\n\nCopyright \(c\) 2026 T3 Tools Inc\.\n/,
     );
   });
 

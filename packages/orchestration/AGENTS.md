@@ -24,8 +24,8 @@ import ("What it cut", below): t3's `contracts` (`src/contracts/`) and `shared`
 `src/sourceControl/github/`) and `secret-provider-core`'s resolver
 (`src/secrets/core/`).
 
-It is what was left of t3's server, which Track 0 lifted into
-`vendor/t3code/apps/server` (the `t3` package) and re-exported from
+It is what was left of t3's server, which Track 0 lifted into t3's copy (its
+`apps/server`, the `t3` package) and re-exported from
 `@t3tools/server-orchestration`, once Claude, Codex and Antigravity had left it
 for their harnesses. 42.14 (Linear CON-182) of project 42 ("The t3 fork") moved
 the tree here whole, at the same layout, and cut it down: both of those are
@@ -115,8 +115,8 @@ and the scenario types, `ProviderReplayHarness`, `ProviderReplayFixtures`,
 A module under `testkit/`, a `….testkit.ts` and `./testing` are test kits: the
 host's boundary test lets only its tests and `testing` ring name them.
 
-The host names nothing of t3's copy (42.17, CON-185), so what it took from it
-comes from here:
+The host imports no t3 package (since 42.17, CON-185), so what it took from
+t3's copy comes from here:
 
 - `serverWire.ts`: t3's server wire beyond the thread, which the host serves its
   clients with (`WsRpcGroup` and `WS_METHODS`, the server config and its stream
@@ -150,8 +150,8 @@ pull request sync (`orchestration-v2/ThreadSettlementService.ts`,
 `PullRequestSyncReactor.ts`), which only `ProjectionSettlement.test.ts` and
 `SubagentProjection.test.ts` reach.
 
-42.54 (CON-222) cut what the fork left behind in t3's copy, and the
-orchestration was the last to import it, so `vendor/t3code/packages` is empty:
+42.54 (CON-222) cut what the fork left behind in t3's copy (the orchestration
+was the last to import it, so 42.56, CON-224, then removed the copy):
 
 - **t3's devices** (`device/`, with its Expo GraphQL modules), which only
   `orchestration-v2/ResourceCleanupService.ts`'s `layer` reached, and no host
@@ -207,7 +207,7 @@ orchestration was the last to import it, so `vendor/t3code/packages` is empty:
   (`@ff-labs/fff-node`, `character-entities`, `character-entities-legacy`,
   `ffi-rs`, and the markdown pipeline, character widths and signatures its
   `shared/` uses: `LIBRARIES` in the test), Node's builtins by their `node:`
-  names, and nothing of t3's copy; never a `@consola/harness-*` package but
+  names, and no `@t3tools/*` package; never a `@consola/harness-*` package but
   harness-core, the Claude Agent SDK or the Cursor SDK, and never test code;
 - test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/`,
   `src/testing.ts`) may also import its `devDependencies` (the test runners,
@@ -220,7 +220,9 @@ orchestration was the last to import it, so `vendor/t3code/packages` is empty:
 - every Effect key starts with `@consola/orchestration/` (effect-tsgo's
   `deterministicKeys` checks the path part too);
 - `package.json` is private and MIT, and its `dependencies` name no harness,
-  no SDK and nothing off those lists.
+  no SDK and nothing off those lists; its `LICENSE` begins with t3's MIT
+  notice (`MIT License`, `Copyright (c) 2026 T3 Tools Inc.`), as each
+  harness's does.
 
 ## Its tests
 
@@ -250,25 +252,27 @@ quotes overflow macOS's smaller stack in unified's walk
 (`shared/threadLinks.test.ts`).
 
 The toolchain is t3's, as the harnesses': Effect 4, Vite+ for tests and
-`effect-tsgo` for types, over the vendored `tsconfig.base.json` with a copy of
-t3's Effect rules (`tsconfig.effect.json`); `vite.config.ts` keeps t3's test
-settings and its setup files (`src/testing/`).
+`effect-tsgo` (a root devDependency) for types, over the root's
+`tsconfig.base.json` alone, t3's compiler options and Effect rules, whose
+overrides for tests and test kits match paths from the root, so they reach the
+package's tests and `testkit/`; `vite.config.ts` keeps t3's test settings and
+its setup files (`src/testing/`).
 
 ```bash
 pnpm --filter @consola/orchestration test        # vp test run
 pnpm --filter @consola/orchestration typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`) and `pnpm test` runs it. Since 42.52 (CON-220),
-Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
-backlog of warn in the forks alone, each with its Linear issue beside it
-(`oxlint.config.mts`, `FORKS`). 42.51 (CON-219) gave t3's names in it Consola's
-(identifiers, messages, metrics, temporary folders' prefixes, the variables the
-harnesses and it share). What keeps t3's name keeps it for a reason (root
-`AGENTS.md`, "Vendored t3code"): `_t3/` option ids, the MCP server `t3-code` and its
-tools, `t3.json`, `refs/t3/` checkpoints, the variables t3's own tools read
-(`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and t3's own product areas, which the
-plan leaves behind (`cloud/`, `cli/`, `desktopUpdate/`, `telemetry/`,
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`) and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`). 42.51 (CON-219) gave t3's names in it Consola's (identifiers,
+messages, metrics, temporary folders' prefixes, the variables the harnesses and
+it share). What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The
+packages forked out of t3code"): `_t3/` option ids, the MCP server `t3-code`
+and its tools, `t3.json`, `refs/t3/` checkpoints, the variables t3's own tools
+read (`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and t3's own product areas,
+which the plan leaves behind (`cloud/`, `cli/`, `desktopUpdate/`, `telemetry/`,
 `serviceLauncher.ts`).
