@@ -210,6 +210,10 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
       };
     },
     runCommand: async (command) => ({ sequence: run(thread, command) }),
+    // No demo thread carries an MCP app: none has a document to serve (a tool row that named
+    // one would be drawn plain), and none can call for one of an app's commands.
+    runAppCommand: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
+    appDocumentUrl: async () => undefined,
     // The demo's threads never ask about a folder, refuse, or lose their connection.
     answerFolder: async () => {},
     retry: () => {},

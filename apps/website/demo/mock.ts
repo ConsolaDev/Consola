@@ -961,13 +961,13 @@ export function installMock() {
   const conversationAPI: Window['conversationAPI'] = {
     openPort: async () => ({
       status: 'unavailable',
-      reason: 'The demo runs no conversations.',
+      reason: 'The demo has no machine host.',
     }),
     answerFolder: async () => ({
       status: 'refused',
-      reason: 'The demo runs no conversations.',
+      reason: 'The demo has no machine host.',
     }),
-    // No conversation runs, so no app document is served.
+    // No host runs, so no app document is served.
     appDocumentAddress: async () => null,
   };
   // The demo has no secrets: no automation names one, and nothing is bound.
