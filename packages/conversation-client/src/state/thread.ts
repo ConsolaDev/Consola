@@ -83,10 +83,26 @@ export const initialConversationThreadState = (threadId: ThreadId): Conversation
   error: null,
 });
 
+export interface FollowThreadOptions {
+  /**
+   * What to keep of the projection after each item that changes it, for a follower that reads a
+   * few facts of the thread rather than drawing it: desktop main's (42.38), which follows every
+   * conversation open on its host for as long as Consola runs and so keeps only what its facts
+   * read, rather than every turn's every item. It sees the whole projection the item made, and
+   * the next item is applied to what it kept, so what it keeps must hold every entity the facts
+   * read (the reducer upserts each entity whole, so a dropped one comes back with its next
+   * update). A view keeps everything: the default.
+   */
+  readonly retain?: (
+    projection: OrchestrationV2ThreadProjection,
+  ) => OrchestrationV2ThreadProjection;
+}
+
 /** The state after `item`: the reducer's projection, and `live` on the host's completion marker. */
 export function applyConversationThreadItem(
   state: ConversationThreadState,
   item: OrchestrationV2ThreadStreamItem,
+  retain?: FollowThreadOptions['retain'],
 ): ConversationThreadState {
   if (item.kind === 'synchronized') {
     return {
@@ -97,7 +113,9 @@ export function applyConversationThreadItem(
     };
   }
   const stream = applyThreadStreamItem(state.stream, item);
-  return stream === state.stream ? state : { ...state, stream };
+  if (stream === state.stream) return state;
+  if (retain === undefined || stream.projection === null) return { ...state, stream };
+  return { ...state, stream: { ...stream, projection: retain(stream.projection) } };
 }
 
 const errorText = (cause: Cause.Cause<unknown>): string => {
@@ -109,10 +127,11 @@ const errorText = (cause: Cause.Cause<unknown>): string => {
 
 /**
  * Follows `threadId` on the supervisor's sessions, in the caller's scope: the subscription runs
- * until the scope closes.
+ * until the scope closes. `options.retain` cuts down what is kept of the thread (above).
  */
 export const followThread = Effect.fn('ConversationThread.follow')(function* (
   threadId: ThreadId,
+  options: FollowThreadOptions = {},
 ): Effect.fn.Return<
   ConversationThread,
   never,
@@ -161,7 +180,9 @@ export const followThread = Effect.fn('ConversationThread.follow')(function* (
       })),
   }).pipe(
     Stream.runForEach(([_input, item]) =>
-      SubscriptionRef.update(state, (current) => applyConversationThreadItem(current, item)),
+      SubscriptionRef.update(state, (current) =>
+        applyConversationThreadItem(current, item, options.retain),
+      ),
     ),
     Effect.forkScoped,
   );

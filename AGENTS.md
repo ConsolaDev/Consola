@@ -51,7 +51,9 @@ pnpm run build:renderer   # Renderer (Vite) only
 
 Only the renderer hot-reloads. `src/main`, `src/preload` and the packages main
 loads (`packages/factory-spec`, `packages/automation-engine`) are compiled and
-loaded once per launch, so `scripts/dev-electron.cjs` restarts Electron when
+loaded once per launch, and so is main's conversation follower, one bundle of
+`@consola/conversation-client` that `dev:follower` rebuilds as it or the
+client changes; so `scripts/dev-electron.cjs` restarts Electron when
 their output changes — otherwise a new UI ends up talking to a main process
 built hours earlier, and the mismatch reads as a renderer bug. It restarts only
 when the code the app loads actually changes: compiled tests (`*.test.js`) and
@@ -268,7 +270,7 @@ packages' tests use. Before changing it, or adding a provider, read
 - `sessionTitles/` - Names sessions automatically: `SessionNamer`, title text and prompts
 - `worktreeCleanup/` - Removes Consola's worktrees when their work is done, and rebuilds them: `policy.judge`, `WorktreeExecutor`, `WorktreeRebuilder`, the sweep
 - `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDriver` over `CdpRelay`, `browserTools`
-- `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`
+- `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`; and follows each conversation open there for main itself: `ConversationFollowers`, the bundled `follower/`
 
 ### Renderer Organization
 - `components/` - React components with co-located `styles.css`
@@ -886,7 +888,9 @@ socket is running any binary as the person, so:
   dropped. The field is fixed
   for the session's life (absent from `allowedSessionUpdates`); sessions main
   launches itself (work items, `consola_start_session`, conductors, steps)
-  stay terminals for now. Only such a session is opened on the host.
+  stay terminals: each delivers its first prompt by typing it into a
+  terminal, and moving them is a change of its own. Only such a session is
+  opened on the host.
 - **A conversation never gets a terminal.** `TerminalManager.refuseLaunch`
   refuses one for it, from a pane (`TERMINAL_CREATE`) or from main
   (`startHeadless`), `WorkspaceService.updateSession` never marks it
@@ -1058,13 +1062,46 @@ socket is running any binary as the person, so:
   again, or for the pane to be shown again, which asks again (a worktree
   that could not be rebuilt or a folder not there yet may not last);
   `unavailable` is tried again with backoff.
+- **Main follows every open conversation itself** (42.38, CON-206), with or
+  without a window on it, since a turn runs on in the host after its pane
+  closes: `ConversationFollowers` gives each session `ConversationService`
+  has open (`openSessions`, `onOpenedChange`) a headless
+  `@consola/conversation-client` on ports of main's own, relayed to the
+  session's socket as a window's are; it sends nothing. Main's CommonJS
+  cannot load the client's TypeScript source, so the follower
+  (`machineHost/follower/conversationFollower.ts`) is one CommonJS bundle of
+  its own (`scripts/bundle-follower.mjs`, run by `build:main`, beside main's
+  compiled `machineHost/`), loaded at run time through `followerContract.ts`,
+  which imports nothing; rerun the script after changing it in development.
+  Without the bundle, conversations go unfollowed and read as `exited`. The
+  follower reads each change of the thread down to `ConversationFacts`
+  (`conversationFacts`): a turn under way is `working`, an approval or a
+  question the composer would show is `needs-attention`, otherwise `ready`;
+  a turn that failed on a usage limit, or on anything else; the first
+  message; the title the host generated (the one that sets `titleRenamed`
+  false); and how often the person acted (a message sent from a composer, a
+  request answered). `attention/ConversationAttention` hands them on: a
+  status change to the receivers a terminal's steady status has
+  (`TurnActivity`, `SessionSource`, `UsageLimitService`), unheld, since a
+  thread is exact; a usage-limit stop once per run, and a failure, but none
+  recorded before main began following it; the first message and title to
+  the `SessionNamer`; the person's act to the `Snoozer`. `sessionStatus`
+  reads a followed conversation's status before any terminal's, and one main
+  does not follow is `exited`, as a terminal that is not running is. The one
+  command a follower carries is a conductor's `send_prompt` to a conversation
+  in its group (`ConversationFollowers.send`): queued behind whatever runs
+  (`dispatchMode: 'queue'`), so it never steers a turn or answers a
+  question, and sent as `creationSource: 'mcp'`, so it is never the person's
+  act; a conversation not open on the host refuses it.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
-  window, `machineConversation.test.ts`), which main's CommonJS resolution
-  cannot, so `tsconfig.main.json` leaves them out and
-  `tsconfig.machine-tests.json` checks them. The desktop E2E
-  `machine-host.spec.ts` runs the port's whole way in the real app, over a
+  window, `machineConversation.test.ts`; main's attention, snoozes, usage
+  limits and names from replays of t3's `simple`, `tool_call_denied_write`
+  and `usage_limit` fixtures, `conversationFollower.test.ts`), which main's
+  CommonJS resolution cannot, so `tsconfig.main.json` leaves them out, with
+  the follower's source, and `tsconfig.machine-tests.json` checks them. The
+  desktop E2E `machine-host.spec.ts` runs the port's whole way in the real app, over a
   stand-in host (`tests/fixtures/machine-host.cjs`), and refuses an
   interactive session that ran in a terminal in a run with no host
   (CON-204). `conversation.spec.ts`
@@ -1074,8 +1111,10 @@ socket is running any binary as the person, so:
   folder question answered, a message answered, a switch away while the
   turn runs (the replay paced, `CONSOLA_TEST_REPLAY_PACE_MS`) and back that
   ends nothing, starts no terminal and opens no second port (main counts
-  the ports it hands out in a test run), and a settle that shelves the
-  conversation, still called New Session, rather than delete it as empty;
+  the ports it hands out in a test run), main reading the session working
+  while the turn runs and finished after it, the session named from its
+  thread, and a settle that shelves the conversation rather than delete it
+  as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
   `mcp-app.spec.ts` runs the same host over its MCP app replay
@@ -1523,8 +1562,10 @@ by that id (`ClaudeSessionIndex`, `readFirstPrompt`, `readCliNameSince`,
 `readConversation`) reads a conversation, and each reader refuses one rather
 than take "not found" for "empty": the empty-session reaper keeps it
 (`mayBeEmpty`), so a settled conversation is shelved, never deleted;
-Regenerate title and a harness switch refuse it in words. Main does not
-follow a conversation's thread yet (CON-206).
+Regenerate title and a harness switch refuse it in words. Main follows its
+thread instead (42.38): its first message and the title the host generated
+name it ("Session Names"), and its turns give it attention ("Conversations
+Run on the Machine Host").
 
 ### Session Names
 
@@ -1540,6 +1581,13 @@ name. A name given inside the CLI is adopted as user-set (`readCliNameSince`),
 but only a change after the first read counts: a fork's inherited title is a
 baseline, never adopted, while a brand-new session still called "New Session"
 starts with an empty baseline.
+
+A conversation on the machine host has no transcript under its id: main's
+follower reads its thread instead (`SessionNamer.conversationChanged`). The
+stand-in comes from the thread's first message, then the title the host
+generated for the thread on its own instance takes its place, by the same
+compare-and-set, only over that stand-in and never while the workspace has
+titles off; Consola makes no title call of its own for it.
 
 The title call is one throwaway non-interactive call (`generateText`) from the
 home directory, with no tools, no hooks and no persistence. It is never a
@@ -2122,7 +2170,10 @@ back the two changes that are usually noise: a `ready` inside a turn
 screen reads as turns). `HookInputs.turn` says which side of a turn a change
 is on; without hooks only the drop is held. `needs-attention` and `exited`
 are never delayed, and prompt delivery and the renderer's terminal status
-still read the terminal's own.
+still read the terminal's own. A conversation on the machine host has no
+screen and no hooks: its thread says exactly where its turn stands, so its
+status reaches the same receivers unheld (`ConversationAttention`, under
+"Conversations Run on the Machine Host").
 
 A row sits in the section its attention says, the open row included: pinning
 a stopped row under Working made the section state something false. The
@@ -2176,7 +2227,11 @@ the wake is written first. A question already open when the person snoozed
 stays snoozed ("ask me later"); an agent may not snooze one at all. Finishing
 work, opening the session, a queued prompt, a paste and an agent's prompt
 never wake it. Only the person's keys on `TERMINAL_INPUT` do: Enter,
-or a key pressed at a question that then goes away. Snoozing never touches a
+or a key pressed at a question that then goes away; in a conversation, a
+message the person sent from its composer or a request they answered
+(`personActed`), never an agent's or an app's message. A conversation's new
+question is an edge into `needs-attention` like a screen's, so it wakes the
+snooze first too. Snoozing never touches a
 PTY, and nothing is ever typed at a wake.
 
 Undo restores only the fields an action wrote (`seenAt` and the shelving
@@ -2188,12 +2243,16 @@ working, and a whole-record restore would erase a finish written in between.
 Two questions, kept apart. *When did this session stop on a limit?* comes from
 the session: a `turn-failed` hook with `limit` (Claude's `StopFailure`), or the
 CLI's own notice on screen (`UsageLimitReporting.showsLimitNotice`, given the
-raw screen text because notices are matched at a line's start). *When does it
+raw screen text because notices are matched at a line's start); for a
+conversation on the machine host, its thread (a turn that failed on a usage
+limit, `threadStopped`, once per run, signal `thread`). *When does it
 reset?* comes only from the harness's CLI (`UsageLimitReporting.read`: Claude's
 `get_usage` control request, Codex's `account/rateLimits/read`), through
 `HarnessLimitsCache`, keyed like capabilities. A notice limits nothing until
 the CLI confirms a used-up window that binds the session, since the agent may
-have printed those words itself. No session lends another its reset.
+have printed those words itself. A thread's own reset time is never read:
+the harness's CLI is asked, as for a hook. No session lends another its
+reset.
 
 One rule reads every CLI's windows (`shared/usageLimits.ts`). An answer the
 mapper does not recognise throws, and a used-up window with no time leaves no

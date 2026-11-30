@@ -37,8 +37,11 @@ export interface SessionUsageLimit {
   stoppedAt: number;
   /** Absent when no used-up window that binds the session carried a time. */
   resetsAt?: number;
-  /** What said it stopped: a hook the CLI posted, or its notice on screen. */
-  signal: 'hook' | 'notice';
+  /**
+   * What said it stopped: a hook the CLI posted, its notice on screen, or a conversation's thread
+   * (a turn that failed on a usage limit, 42.38).
+   */
+  signal: 'hook' | 'notice' | 'thread';
   /** The binding window's id, when one was found. */
   window?: string;
 }

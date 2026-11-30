@@ -241,13 +241,21 @@ export class Snoozer {
     return { applied, refused, memento };
   }
 
-  /** A terminal started asking something. A new question always ends a snooze. */
-  public raisedHand(instanceId: string): void {
+  /**
+   * A session started asking something. A new question always ends a snooze. `askedAt` is when
+   * the question was asked, where the session knows it (a conversation's thread does, and keeps
+   * a question open across a restart of its host or of Consola): one asked before the snooze
+   * began is the question the person snoozed at, not a new one, and leaves the snooze alone.
+   */
+  public raisedHand(instanceId: string, askedAt?: number): void {
     if (this.stopped) return;
     // A key pressed at the last question answered that one, not this.
     this.answering.delete(instanceId);
     const tree = this.snoozedTreeOfInstance(instanceId);
-    if (tree) this.wakeTrees([tree], 'question');
+    if (!tree) return;
+    const located = findSessionByInstanceId(this.deps.getWorkspaces(), instanceId);
+    if (askedAt !== undefined && located && !this.isNews(tree, located.session.id, askedAt)) return;
+    this.wakeTrees([tree], 'question');
   }
 
   /** A terminal stopped asking. If the person had pressed a key at it, that was their answer. */
@@ -273,6 +281,19 @@ export class Snoozer {
       return;
     }
     if (isPersonKey(data) && this.deps.isAsking(instanceId)) this.answering.add(instanceId);
+  }
+
+  /**
+   * The person sent a conversation a message, or answered its question, from its composer
+   * (42.38): as Enter in a terminal, it ends the conversation's snooze. An agent's or an app's
+   * message never reaches here.
+   */
+  public personActed(instanceId: string): void {
+    if (this.stopped) return;
+    const tree = this.snoozedTreeOfInstance(instanceId);
+    if (!tree) return;
+    this.answering.delete(instanceId);
+    this.wakeTrees([tree], 'hold');
   }
 
   /** A turn failed or the CLI quit on an error. Old news, from before the snooze, is ignored. */

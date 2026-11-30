@@ -3,6 +3,7 @@ import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panel
 import { checkoutPathForSession, scopeForSession } from '../../../shared/workspace';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { useHarnessStore } from '../../stores/harnessStore';
+import { useAttentionStore } from '../../stores/attentionStore';
 import { useGitStatusAutoRefresh } from '../../stores/gitStatusStore';
 import { useCheckout } from '../../stores/checkoutStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
@@ -131,7 +132,13 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
   // Git status follows the checkout the session runs in. A worktree has its
   // own branch, index and changes, so its scope's path would report a
   // different checkout than the one the agent is editing.
-  useGitStatusAutoRefresh(scope?.isGitRepo || session?.cwd || session?.agentCwd ? cwd : null);
+  // A turn that ends may have changed it, so it is read again as the session stops working,
+  // a terminal's or a conversation's (main's derived attention).
+  const working = useAttentionStore((state) => state.attention[sessionId] === 'working');
+  useGitStatusAutoRefresh(
+    scope?.isGitRepo || session?.cwd || session?.agentCwd ? cwd : null,
+    working,
+  );
 
   // Record that this tab has launched, so reopening it resumes the
   // conversation instead of trying to create a session ID Claude already has.

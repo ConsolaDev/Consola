@@ -15,15 +15,19 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * ends the conversation nor starts a terminal: the turn ran on, the window's client stayed
  * connected (main handed out one port), and the other session's draft is where it was left,
  * after a switch to another workspace and back too.
- * Settled by hand, the conversation
- * is shelved, never deleted as empty: it is still called New Session, since nothing names a
- * conversation yet, and the CLI wrote no transcript under its id.
+ *
+ * Main follows the conversation itself (42.38, CON-206): while its turn runs the session reads as
+ * working, and once it is over as finished, never exited; and the session, still called New
+ * Session, takes the title the host generated for its thread. Settled by hand, the conversation is
+ * shelved, never deleted as empty.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
 /** The `simple` fixture's message and the answer it records (t3's `SIMPLE_PROMPT`). */
 const MESSAGE = 'Respond with the following text: fixture simple ok';
 const ANSWER = 'fixture simple ok';
+/** The title the replay's host generates for the thread (`@consola/host`'s `replayTitleOn`). */
+const TITLE = 'Sprocket replay title on harness-sprocket, 1';
 
 /** A `claude` that says its version, as the host's probes ask, and fails anything else. */
 const FAKE_CLAUDE = [
@@ -131,6 +135,13 @@ test('a new session is a conversation on the machine host, which runs on while i
     await expect(pane(page).getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 30_000 });
     const sent = Date.now();
     expect(await answer.count()).toBe(0);
+    // Main follows the turn itself: the session is working, as a terminal's would be.
+    const attentionOf = (sessionId: string) =>
+      page.evaluate(
+        async (id) => (await window.attentionAPI.getSnapshot()).attention[id],
+        sessionId,
+      );
+    await expect.poll(() => attentionOf(made.first.id), { timeout: 10_000 }).toBe('working');
 
     // Away to the other session, in the same folder, while the turn runs: its answer is kept, so
     // it opens at once.
@@ -141,9 +152,16 @@ test('a new session is a conversation on the machine host, which runs on while i
     // Away until the turn has played to its end in the host.
     await page.waitForTimeout(Math.max(0, sent + TURN_MS - Date.now()));
 
+    // Main named the session from its thread meanwhile, and its turn is over: finished (seen or
+    // not, as the test window's focus has it), never exited.
+    await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => attentionOf(made.first.id), { timeout: 30_000 })
+      .toMatch(/^(ready|done)$/);
+
     // And back: the turn ran on while the pane was away, its answer is drawn from what the window
     // held, and the window's client stayed connected all along: main handed out no second port.
-    await sessionRow(page, 'New Session').click();
+    await sessionRow(page, TITLE).click();
     await expect(answer).toHaveText(ANSWER, { timeout: 10_000 });
     await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 });
     await expect(pane(page).getByRole('button', { name: 'Stop' })).toHaveCount(0);
