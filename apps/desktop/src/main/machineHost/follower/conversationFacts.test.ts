@@ -67,6 +67,7 @@ const request = (id: string, status: string, capability = 'live') => ({
   id,
   status,
   createdAt: AT,
+  resolvedAt: status === 'resolved' ? LATER : null,
   responseCapability:
     capability === 'not_resumable' ? { type: capability, reason: 'gone' } : { type: capability },
 });
@@ -76,6 +77,7 @@ const message = (id: string, overrides: Record<string, unknown> = {}) => ({
   text: `text of ${id}`,
   createdBy: 'user',
   creationSource: 'web',
+  createdAt: AT,
   ...overrides,
 });
 
@@ -88,7 +90,7 @@ describe('conversationFacts', () => {
       failure: null,
       firstMessage: null,
       generatedTitle: null,
-      personActions: 0,
+      lastPersonActAt: null,
       hasRuns: false,
     });
   });
@@ -217,21 +219,28 @@ describe('conversationFacts', () => {
     ).toBeNull();
   });
 
-  it('counts the person’s messages and answers, never an app’s, an agent’s or a notification', () => {
-    const facts = conversationFacts(
-      projection({
-        messages: [
-          message('a'),
-          message('b', { context: { app: { name: 'board' } } }),
-          message('c', { createdBy: 'agent' }),
-          message('d', { creationSource: 'server' }),
-          message('e', { notification: { kind: 'command' } }),
-          message('f', { role: 'assistant' }),
-        ],
-        requests: [request('req-1', 'resolved'), request('req-2', 'cancelled')],
-      }),
-    );
-    expect(facts.personActions).toBe(2);
+  it('dates the person’s latest message or answer, never an app’s, an agent’s or a notification', () => {
+    const LATEST = DateTime.makeUnsafe('2026-11-29T10:09:00.000Z');
+    const others = [
+      message('b', { context: { app: { name: 'board' } }, createdAt: LATEST }),
+      message('c', { createdBy: 'agent', createdAt: LATEST }),
+      message('d', { creationSource: 'server', createdAt: LATEST }),
+      message('e', { notification: { kind: 'command' }, createdAt: LATEST }),
+      message('f', { role: 'assistant', createdAt: LATEST }),
+    ];
+    // The person's message, at AT, is their latest act until they answer a request, at LATER.
+    expect(
+      conversationFacts(projection({ messages: [message('a'), ...others] })).lastPersonActAt,
+    ).toBe(DateTime.toEpochMillis(AT));
+    expect(
+      conversationFacts(
+        projection({
+          messages: [message('a'), ...others],
+          requests: [request('req-1', 'resolved'), request('req-2', 'cancelled')],
+        }),
+      ).lastPersonActAt,
+    ).toBe(DateTime.toEpochMillis(LATER));
+    expect(conversationFacts(projection({ messages: others })).lastPersonActAt).toBeNull();
   });
 
   it('reads a failed turn as a failure with its end, and tells equal readings apart', () => {

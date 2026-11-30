@@ -44,10 +44,10 @@ export interface ConversationFacts {
   /** The title the host generated for the thread, once it has (never its seed or a rename). */
   readonly generatedTitle: string | null;
   /**
-   * How many times the person has acted in it: messages they sent from the composer, and
-   * requests they answered. It only grows; a rise is the person's own act.
+   * When the person last acted in it (epoch ms): a message they sent from the composer, or a
+   * request they answered. A later time is the person's own act.
    */
-  readonly personActions: number;
+  readonly lastPersonActAt: number | null;
   /** Whether the thread has had a turn at all. */
   readonly hasRuns: boolean;
 }

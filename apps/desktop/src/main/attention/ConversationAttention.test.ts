@@ -12,7 +12,7 @@ const FACTS: ConversationFacts = {
   failure: null,
   firstMessage: null,
   generatedTitle: null,
-  personActions: 0,
+  lastPersonActAt: null,
   hasRuns: false,
 };
 const facts = (overrides: Partial<ConversationFacts> = {}): ConversationFacts => ({
@@ -106,7 +106,7 @@ describe('ConversationAttention', () => {
     const stop = { runId: 'run-1', at: 2000 };
     attention.facts('c', facts({ status: 'working' }), 1000);
     attention.facts('c', facts({ limitStop: stop }), 1000);
-    attention.facts('c', facts({ limitStop: stop, personActions: 0 }), 1000);
+    attention.facts('c', facts({ limitStop: stop, lastPersonActAt: null }), 1000);
     attention.facts('c', facts({ limitStop: stop, firstMessage: 'hi' }), 1000);
     attention.facts('c', facts({ status: 'working' }), 1000);
     expect(calls.filter((call) => call.startsWith('limit'))).toEqual([
@@ -132,18 +132,24 @@ describe('ConversationAttention', () => {
   it('ends a snooze on a failed turn, once per run', () => {
     attention.facts('c', facts({ status: 'working' }), 0);
     attention.facts('c', facts({ failure: { runId: 'run-1', at: 3000 } }), 0);
-    attention.facts('c', facts({ failure: { runId: 'run-1', at: 3000 }, personActions: 0 }), 0);
+    attention.facts('c', facts({ failure: { runId: 'run-1', at: 3000 }, lastPersonActAt: null }), 0);
     expect(calls.filter((call) => call.startsWith('failed'))).toEqual(['failed c 3000']);
   });
 
-  it('hears the person’s act only as a rise, never the count it starts from', () => {
-    attention.facts('c', facts({ personActions: 3 }));
-    attention.facts('c', facts({ personActions: 3, status: 'working' }));
-    attention.facts('c', facts({ personActions: 4, status: 'working' }));
+  it('hears the person’s act only as a later act, never the one it starts from', () => {
+    attention.facts('c', facts({ lastPersonActAt: 3000 }));
+    attention.facts('c', facts({ lastPersonActAt: 3000, status: 'working' }));
+    attention.facts('c', facts({ lastPersonActAt: 4000, status: 'working' }));
     expect(calls.filter((call) => call.startsWith('person'))).toEqual(['person inst-c']);
     // The person's act comes before the edge it causes.
-    attention.facts('c', facts({ personActions: 5, status: 'ready' }));
+    attention.facts('c', facts({ lastPersonActAt: 5000, status: 'ready' }));
     expect(calls.slice(-2)).toEqual(['person inst-c', 'emit inst-c ready']);
+  });
+
+  it('hears the first act of a conversation that had none', () => {
+    attention.facts('c', facts());
+    attention.facts('c', facts({ lastPersonActAt: 1000, status: 'working' }));
+    expect(calls.filter((call) => call.startsWith('person'))).toEqual(['person inst-c']);
   });
 
   it('tells the namer the first message and the generated title as they change', () => {

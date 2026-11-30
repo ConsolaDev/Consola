@@ -50,7 +50,12 @@ import type { UsageLimitsStateFile } from '../usageLimits/UsageLimitService';
 import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
-import { conversationFacts, followConversation } from './follower/conversationFollower';
+import {
+  conversationFacts,
+  followConversation,
+  readConversation,
+} from './follower/conversationFollower';
+import { retainForFacts } from './follower/retainForFacts';
 import type { ConversationFacts } from './followerContract';
 import { machineHostFolders } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
@@ -166,6 +171,20 @@ async function waitForAsync<A>(
     if (done(value)) return value;
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}: ${String(value)}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/**
+ * What main's follower keeps of each state of the thread the window saw (`retainForFacts`)
+ * reads the same facts as the whole state.
+ */
+function expectKeptReadsTheSame(conversation: Conversation): void {
+  const now = Date.now();
+  expect(conversation.seen.length).toBeGreaterThan(0);
+  for (const projection of conversation.seen) {
+    expect(readConversation(retainForFacts(projection), now).facts).toEqual(
+      readConversation(projection, now).facts,
+    );
   }
 }
 
@@ -559,6 +578,7 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       expect(conversation.names).toEqual([standInName(fixtureText), titled]);
       expect(titled).toBe((await conversation.projection())?.thread.title);
       expect(conversation.session().nameIsUserSet).toBeUndefined();
+      expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,
   );
@@ -618,7 +638,11 @@ describe('main follows a conversation on the machine host (replayed)', () => {
 
       await conversation.decline();
       await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
-      expect(conversation.facts.at(-1)?.personActions).toBeGreaterThanOrEqual(2);
+      // The person's last act is the answer, after the message that started the turn.
+      expect(conversation.facts.at(-1)?.lastPersonActAt).toBeGreaterThan(
+        conversation.facts.find((read) => read.lastPersonActAt !== null)?.lastPersonActAt ?? 0,
+      );
+      expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,
   );
@@ -640,13 +664,14 @@ describe('main follows a conversation on the machine host (replayed)', () => {
         text: conversation.text,
         creationSource: 'mcp',
       });
-      expect(conversation.facts.at(-1)?.personActions).toBe(0);
+      expect(conversation.facts.at(-1)?.lastPersonActAt).toBeNull();
       // Its first message seeded the thread's title, as the composer's does.
       await waitFor(
         'the generated title',
         () => conversation.session().name,
         (name) => name === projection?.thread.title && name !== standInName(conversation.text),
       );
+      expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,
   );
@@ -701,6 +726,7 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       expect(statuses).toContain('working');
       expect(statuses.at(-1)).toBe('ready');
       expect(conversation.notified).toEqual([]);
+      expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,
   );
@@ -730,6 +756,7 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       expect(failed?.type === 'error' ? failed.failure.resetAt : 'none').toBeNull();
       expect(conversation.usageLimits.resetFor(sessionId)).toBe(limit?.resetsAt);
       expect(conversation.facts.filter((read) => read.limitStop !== null)).not.toEqual([]);
+      expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,
   );

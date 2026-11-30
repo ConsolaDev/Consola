@@ -96,7 +96,11 @@ export class ConversationAttention {
     this.byInstance.set(instanceId, next);
 
     // The person's act first: a question they answered ends a snooze before its edge is read.
-    if (previous && next.personActions > previous.personActions) {
+    if (
+      previous &&
+      next.lastPersonActAt !== null &&
+      next.lastPersonActAt > (previous.lastPersonActAt ?? Number.NEGATIVE_INFINITY)
+    ) {
       this.deps.snoozer.personActed(instanceId);
     }
     if (previous?.status !== next.status) this.deps.emit(instanceId, next.status);

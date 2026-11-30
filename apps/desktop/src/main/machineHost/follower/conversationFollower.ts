@@ -28,6 +28,7 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Stream from 'effect/Stream';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
+import { isPersonMessage, retainForFacts, WAITING_ITEM } from './retainForFacts';
 import type {
   ConversationFacts,
   ConversationFollower,
@@ -58,10 +59,6 @@ const SEND_TIMEOUT = Duration.seconds(30);
 
 /** A run under way, as the composer counts one (`@consola/conversation-ui`'s `composerFacts`). */
 const ACTIVE_RUN: ReadonlySet<string> = new Set(['preparing', 'starting', 'running', 'waiting']);
-/** A request item that still waits for its answer. */
-const WAITING_ITEM: ReadonlySet<string> = new Set(['pending', 'waiting', 'running']);
-/** Where a message the person sends from a composer comes from. */
-const PERSON_SOURCES: ReadonlySet<string> = new Set(['web', 'mobile']);
 
 const epochMs = (at: DateTime.Utc | null, fallback: DateTime.Utc): number =>
   DateTime.toEpochMillis(at ?? fallback);
@@ -120,24 +117,25 @@ function generatedTitleOf(projection: OrchestrationV2ThreadProjection): string |
     : null;
 }
 
-/** The person's acts in the thread: messages they sent from a composer, and requests answered. */
-function personActionsOf(projection: OrchestrationV2ThreadProjection): number {
-  let acts = 0;
+/**
+ * When the person last acted in the thread (epoch ms): a message they sent from a composer, or a
+ * request answered. A time rather than a count, so it reads the same of the little the follower
+ * keeps (`retainForFacts`) as of the whole thread.
+ */
+function lastPersonActAtOf(projection: OrchestrationV2ThreadProjection): number | null {
+  let last: number | null = null;
+  const saw = (at: number) => {
+    last = last === null ? at : Math.max(last, at);
+  };
   for (const message of projection.messages) {
-    if (
-      message.role === 'user' &&
-      message.createdBy === 'user' &&
-      PERSON_SOURCES.has(message.creationSource) &&
-      message.context?.app === undefined &&
-      message.notification === undefined
-    ) {
-      acts += 1;
-    }
+    if (isPersonMessage(message)) saw(DateTime.toEpochMillis(message.createdAt));
   }
   for (const request of projection.runtimeRequests) {
-    if (request.status === 'resolved') acts += 1;
+    if (request.status === 'resolved' && request.resolvedAt !== null) {
+      saw(DateTime.toEpochMillis(request.resolvedAt));
+    }
   }
-  return acts;
+  return last;
 }
 
 /**
@@ -211,7 +209,7 @@ export function readConversation(
       failure: limited === null && latest?.status === 'failed' ? stopOf(latest) : null,
       firstMessage: firstMessageOf(projection),
       generatedTitle: generatedTitleOf(projection),
-      personActions: personActionsOf(projection),
+      lastPersonActAt: lastPersonActAtOf(projection),
       hasRuns: projection.runs.length > 0,
     },
     readAgainAt: owesWake ? wakeDue : null,
@@ -237,7 +235,7 @@ export function sameFacts(a: ConversationFacts, b: ConversationFacts): boolean {
     sameStop(a.failure, b.failure) &&
     a.firstMessage === b.firstMessage &&
     a.generatedTitle === b.generatedTitle &&
-    a.personActions === b.personActions &&
+    a.lastPersonActAt === b.lastPersonActAt &&
     a.hasRuns === b.hasRuns
   );
 }
@@ -306,7 +304,10 @@ export function followConversation(options: FollowConversationOptions): Conversa
   };
   runtime.runFork(
     Effect.gen(function* () {
-      const thread = yield* followThread(ThreadId.make(options.hostSessionId));
+      // Followed for as long as the session is open, so only what the facts read is kept.
+      const thread = yield* followThread(ThreadId.make(options.hostSessionId), {
+        retain: retainForFacts,
+      });
       yield* thread.projections.pipe(
         Stream.runForEach((projection) => Effect.sync(() => read(projection))),
       );

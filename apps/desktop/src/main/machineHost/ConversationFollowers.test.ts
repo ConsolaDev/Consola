@@ -10,7 +10,7 @@ const FACTS: ConversationFacts = {
   failure: null,
   firstMessage: 'hi',
   generatedTitle: null,
-  personActions: 1,
+  lastPersonActAt: 1000,
   hasRuns: true,
 };
 
