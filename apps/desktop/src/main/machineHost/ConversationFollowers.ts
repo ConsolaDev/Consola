@@ -94,7 +94,7 @@ export class ConversationFollowers {
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         this.log(`A prompt to a conversation was not delivered: ${reason}`);
-        throw new Error(`The conversation did not take the prompt: ${reason}`, { cause: error });
+        throw new Error(`The conversation did not take the prompt: ${reason}`);
       }
       return true;
     }
