@@ -7,10 +7,15 @@
  * before the socket is answered (`httpSession: null`).
  *
  * Any program or page on the Mac can reach a loopback port, so `/mcp` admits only a thread's bearer
- * token, which only the CLI it was issued to holds, refuses anything a browser sends (an `Origin`)
- * or that names another `Host` than `127.0.0.1:<port>` (a name rebound to loopback), and answers
- * no CORS (`adapters/mcpHttp.ts`). What a token reaches is its own session's: Consola's app tools,
- * which read its checkout and change nothing.
+ * token, refuses anything a browser sends (an `Origin`) or that names another `Host` than
+ * `127.0.0.1:<port>` (a name rebound to loopback), answers no CORS, and lets a thread have
+ * `MCP_IN_FLIGHT_PER_THREAD` requests in flight (`adapters/mcpHttp.ts`). The token goes to its CLI
+ * over a channel no other account on the Mac can read, never a command line, which `ps` shows
+ * every account: Claude's over its stdin (the `mcp_set_servers` control request; t3's query runner
+ * keeps `mcpServers` out of the SDK's `--mcp-config`), Codex's in `thread/start` and an ACP agent's
+ * in `session/new` (both over stdin), OpenCode's through its loopback API (`mcp.add`), and Pi's in
+ * its environment (`ps` shows no other account's). What a token reaches is its own session's:
+ * Consola's app tools, which read its checkout and change nothing.
  */
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';

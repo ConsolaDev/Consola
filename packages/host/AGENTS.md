@@ -1687,16 +1687,28 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   connection is HTTP to an address, never a Unix socket. That port serves `/mcp` alone: every
   other path is a `404`, a socket is refused (`4401`), and no call before the socket is answered.
   Any program or page on the Mac reaches a loopback port, so `/mcp` admits only a provider
-  session's token, which only the CLI it was issued to holds, refuses what a page sends (an
-  `Origin`) or a `Host` that is not `127.0.0.1:<port>` (a name rebound to loopback), and sends no
-  CORS. What a token reaches is its own session's checkout, read, and nothing else.
+  session's token, refuses what a page sends (an `Origin`) or a `Host` that is not
+  `127.0.0.1:<port>` (a name rebound to loopback), sends no CORS, and answers `429` to a thread
+  with `MCP_IN_FLIGHT_PER_THREAD` (4) requests already in flight. What a token reaches is its own
+  session's checkout, read, and nothing else.
+- **Where a token travels.** Only the CLI it was issued to holds it, and no other account on the
+  machine can read it: it goes over a channel `ps` does not show, never a command line (macOS's
+  `ps` shows every account's command lines, and no other account's environment). Claude's goes
+  over the CLI's stdin, as the `mcp_set_servers` control request: t3's query runner
+  (`packages/harness-claude`, `layerQueryRunner`) takes `mcpServers` out of the SDK's options, so
+  the SDK never writes `--mcp-config`, and its test "sends MCP servers over stdin, not argv or the
+  environment" holds the spawn to it. Codex's goes in `thread/start` and an ACP agent's in
+  `session/new`, both over stdin; OpenCode's through its loopback API (`mcp.add`); Pi's in its
+  environment (`CONSOLA_MCP_BEARER_TOKEN`), which its own commands inherit. The person's own
+  programs can read any of these, as they can read the host's memory: the token keeps out other
+  accounts and pages, not the person's user.
 - **Replays keep the stand-in**: a recording holds no MCP server, so `testing/replaySession.ts` and
   `testing/replayMachine.ts` run with `consolaApps: false` (`SessionOptions`, `MachineOptions`).
   Consola's apps are replayed as a stand-in server instead (`testing/mcpAppReplay.ts`,
   `replayConsolaApps`, below).
 - **Tests**: `core/consolaApps.test.ts` (the listings, the documents, the answers),
   `adapters/mcpHttp.test.ts` (the endpoint: refusals before the body, `Origin` and `Host`, the
-  resources, the answers), `runtime/checkoutChanges.test.ts` (a real checkout: staged, unstaged,
+  cap on requests in flight, the resources, the answers), `runtime/checkoutChanges.test.ts` (a real checkout: staged, unstaged,
   renamed, untracked and ignored files, no commit, no checkout, and a folder whose git config names
   a filesystem monitor, an external diff and a text conversion, none of which runs),
   `machine/adapters/mcpListener.test.ts` (the loopback port: a credential as t3 asks for one, the
@@ -1868,7 +1880,7 @@ own:
 
 | | session host | machine host |
 | --- | --- | --- |
-| Who may connect | a pass, then a ticket, on a port | desktop main, over a Unix socket only the person's user can open |
+| Who may connect | a pass, then a ticket, on a port; a session's CLI to `/mcp` with its token | desktop main, over a Unix socket only the person's user can open; a session's CLI to `/mcp` on a loopback port, with its token |
 | Sessions per process | one | many, on one composition |
 | Where the record lives | t3's in-memory SQLite | t3's SQLite file in the state folder, kept |
 | What goes out | the lines on stdout the runner reads | nothing: one ready line for main |

@@ -10,8 +10,9 @@
  * browser sends gets that far: a method other than `POST` is `405`; a request carrying an `Origin`
  * (a page's: the CLI sends none) or naming another `Host` than the endpoint was issued with
  * (`127.0.0.1:<port>`, so a name rebound to loopback is refused) is `403`; a missing or wrong
- * token `401`; all before the body is read. The token says which thread is calling (compared in
- * constant time), and is never logged or echoed. Each JSON-RPC message is answered as
+ * token `401`; a thread with `MCP_IN_FLIGHT_PER_THREAD` requests already in flight `429`; all
+ * before the body is read. The token says which thread is calling (compared in constant time), and
+ * is never logged or echoed. Each JSON-RPC message is answered as
  * `core/mcpProtocol.ts` reads it; a body of notifications alone is `202` with nothing in it, and no
  * stream is ever opened (`GET` is `405`, as MCP lets a server that offers none answer). No CORS.
  */
@@ -40,11 +41,29 @@ export { MCP_PATH } from '../runtime/consolaMcp.ts';
 /** The largest request body `/mcp` reads: a tool call's brief or artifact, with room to spare. */
 const MCP_BODY_MAX = ByteSize.mebibytes(4);
 
+/**
+ * The most requests one thread's tokens may have in flight at once. A tool call can run git with
+ * up to 32 MiB of output per stream (`runtime/checkoutChanges.ts`), so a client that fires calls
+ * without waiting gets `429` past this rather than as many reads as it sends.
+ */
+export const MCP_IN_FLIGHT_PER_THREAD = 4;
+
+/** Each server's requests in flight, per calling thread. */
+const inFlightByServer = new WeakMap<McpToolServer, Map<ThreadId, number>>();
+
+const inFlightOf = (server: McpToolServer): Map<ThreadId, number> => {
+  const known = inFlightByServer.get(server);
+  if (known !== undefined) return known;
+  const fresh = new Map<ThreadId, number>();
+  inFlightByServer.set(server, fresh);
+  return fresh;
+};
+
 /** The token in an `Authorization: Bearer <token>` header, or `''`. */
 const bearerToken = (request: HttpServerRequest.HttpServerRequest): string => {
   const header = request.headers.authorization ?? '';
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return match?.[1]?.trim() ?? '';
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match?.[1] ?? '';
 };
 
 /**
@@ -110,6 +129,28 @@ const parseJson = (
   }
 };
 
+/** A request whose token was good: its body, read up to `MCP_BODY_MAX`, and its answers. */
+const answerAuthorized = Effect.fn('answerAuthorized')(function* (
+  server: McpToolServer,
+  request: HttpServerRequest.HttpServerRequest,
+  caller: ThreadId,
+) {
+  const body = yield* request.text.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, MCP_BODY_MAX),
+    Effect.result,
+  );
+  if (body._tag === 'Failure') return HttpServerResponse.empty({ status: 413 });
+  const parsed = parseJson(body.success);
+  if (!parsed.ok) return jsonAnswer(mcpError(null, 'Parse error'), 400);
+  const batch = Array.isArray(parsed.value);
+  const messages: readonly unknown[] = batch ? (parsed.value as unknown[]) : [parsed.value];
+  const answers = (yield* Effect.forEach(messages, (message) =>
+    answerOne(server, caller, message),
+  )).filter((answer) => answer !== null);
+  if (answers.length === 0) return HttpServerResponse.empty({ status: 202 });
+  return jsonAnswer(batch ? answers : answers[0]);
+});
+
 /**
  * Answers one request to `/mcp`: the method, where it comes from and the token first, then the
  * body. A failure of the host's own is logged (no token in it) and answered `500`.
@@ -125,20 +166,21 @@ export const serveMcp = Effect.fn('serveMcp')(
     }
     const caller = server.threadForToken(bearerToken(request));
     if (caller === null) return HttpServerResponse.empty({ status: 401 });
-    const body = yield* request.text.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, MCP_BODY_MAX),
-      Effect.result,
+    const inFlight = inFlightOf(server);
+    const running = inFlight.get(caller) ?? 0;
+    if (running >= MCP_IN_FLIGHT_PER_THREAD) {
+      return HttpServerResponse.empty({ status: 429, headers: { 'retry-after': '1' } });
+    }
+    inFlight.set(caller, running + 1);
+    return yield* answerAuthorized(server, request, caller).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          const left = (inFlight.get(caller) ?? 1) - 1;
+          if (left <= 0) inFlight.delete(caller);
+          else inFlight.set(caller, left);
+        }),
+      ),
     );
-    if (body._tag === 'Failure') return HttpServerResponse.empty({ status: 413 });
-    const parsed = parseJson(body.success);
-    if (!parsed.ok) return jsonAnswer(mcpError(null, 'Parse error'), 400);
-    const batch = Array.isArray(parsed.value);
-    const messages: readonly unknown[] = batch ? (parsed.value as unknown[]) : [parsed.value];
-    const answers = (yield* Effect.forEach(messages, (message) =>
-      answerOne(server, caller, message),
-    )).filter((answer) => answer !== null);
-    if (answers.length === 0) return HttpServerResponse.empty({ status: 202 });
-    return jsonAnswer(batch ? answers : answers[0]);
   },
   Effect.catchCause((cause) =>
     Effect.logError('A /mcp request failed; answered 500.', cause).pipe(

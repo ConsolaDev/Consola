@@ -1051,10 +1051,14 @@ socket is running any binary as the person, so:
   a `ui://` document with no domain in its policy, so it can reach nothing,
   shows what its tool returned as text (never markup), calls no tool, and
   still answers the model in text. The machine host serves it on a loopback
-  port of its own, `/mcp` alone, to a provider session's bearer token, and
-  refuses any request with an `Origin` or another `Host`: a CLI reaches an
-  MCP server over HTTP, never a Unix socket, so this is the one port it
-  opens, and main does not see it. `consola-apps.spec.ts` draws both in the
+  port of its own, `/mcp` alone, to a provider session's bearer token, which
+  reaches its CLI over stdin or the CLI's own API (Pi's in its environment),
+  never a command line another account's `ps` would show; it refuses any
+  request with an `Origin` or another `Host`, and caps each thread's requests
+  in flight: a CLI reaches an MCP server over HTTP, never a Unix socket, so
+  this is the one port it opens, and main does not see it. Only a server
+  that serves t3's orchestration (an agent run's) gets t3's instructions
+  naming its tools, in every harness. `consola-apps.spec.ts` draws both in the
   real app over the host's replay, with markup in what the tools returned
   shown as text and nothing run.
 - **A conversation outlives its pane**, as a terminal does ("Terminals

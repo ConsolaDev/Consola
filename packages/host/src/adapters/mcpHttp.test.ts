@@ -8,7 +8,7 @@ import { ARTIFACT_APP_URI, CHANGES_APP_URI, CONSOLA_APP_TOOLS } from '../core/co
 import { toolValue } from '../core/mcpProtocol.ts';
 import { consolaToolServer } from '../runtime/consolaMcp.ts';
 import type { McpToolServer } from '../runtime/consolaMcp.ts';
-import { MCP_PATH, serveMcp } from './mcpHttp.ts';
+import { MCP_IN_FLIGHT_PER_THREAD, MCP_PATH, serveMcp } from './mcpHttp.ts';
 
 const TOKEN = 'a-token-for-the-sprocket-orchestrator';
 const ORCHESTRATOR = ThreadId.make('session-sprocket-run');
@@ -68,6 +68,47 @@ const bearer = { authorization: `Bearer ${TOKEN}` };
 const listTools = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
 
 describe('serveMcp', () => {
+  it('answers 429 past the requests a thread may have in flight, and frees each as it ends', async () => {
+    const release = Promise.withResolvers<void>();
+    let started = 0;
+    const server: McpToolServer = consolaToolServer({
+      mcp: {
+        threadForToken: (token: string) => (token === TOKEN ? ORCHESTRATOR : null),
+        expectedHost: () => HOST,
+      },
+      folderOf: () => null,
+      extra: {
+        tools: [],
+        callTool: () =>
+          Effect.sync(() => {
+            started += 1;
+          }).pipe(
+            Effect.andThen(Effect.promise(() => release.promise)),
+            Effect.as(toolValue({ status: 'done' })),
+          ),
+      },
+    });
+    const slowCall = {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'delegate_task', arguments: {} },
+    };
+    const running = Array.from({ length: MCP_IN_FLIGHT_PER_THREAD }, () =>
+      answer(server, post(slowCall, bearer)),
+    );
+    await expect.poll(() => started).toBe(MCP_IN_FLIGHT_PER_THREAD);
+    // One more from the same thread is refused before its body is read.
+    expect(await answer(server, post(slowCall, bearer))).toEqual({
+      status: 429,
+      body: null,
+    });
+    expect(started).toBe(MCP_IN_FLIGHT_PER_THREAD);
+    release.resolve();
+    for (const done of await Promise.all(running)) expect(done.status).toBe(200);
+    expect((await answer(server, post(listTools, bearer))).status).toBe(200);
+  });
+
   it('refuses a request with no token, a wrong one, or another method, before reading anything', async () => {
     const { server, calls } = fakeServer();
     expect(await answer(server, post(listTools))).toEqual({ status: 401, body: null });
