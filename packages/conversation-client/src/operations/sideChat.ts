@@ -64,6 +64,9 @@ export type SideChatStart =
   | { readonly started: true; readonly threadId: ThreadId }
   | { readonly started: false; readonly reason: string | null };
 
+const notStarted = (reason: string | null): SideChatStart => ({ started: false, reason });
+const startedOn = (threadId: ThreadId): SideChatStart => ({ started: true, threadId });
+
 /** The words for a step's failure: the host's or the client's own, else t3's for the step. */
 const failureWords = (exit: Exit.Exit<unknown, unknown>, fallback: string): string => {
   if (Exit.isSuccess(exit)) return fallback;
@@ -85,14 +88,13 @@ export const startSideChat = Effect.fn('SideChat.start')(function* (input: Start
     title: SIDE_CHAT_TITLE,
   }).pipe(Effect.exit);
   if (Exit.isFailure(fork)) {
-    return { started: false, reason: failureWords(fork, SIDE_CHAT_WORDS.fork) } as SideChatStart;
+    return notStarted(failureWords(fork, SIDE_CHAT_WORDS.fork));
   }
   // Drops the empty side chat a failed start leaves behind; one that got its message stays.
   const discard = deleteThread({ threadId: targetThreadId, onlyIfUnused: true }).pipe(
     Effect.ignore,
   );
-  const failed = (reason: string) =>
-    Effect.as(discard, { started: false, reason } as SideChatStart);
+  const failed = (reason: string) => Effect.as(discard, notStarted(reason));
 
   // It reached this client once the host served it: followed until the host says it is caught
   // up, or refused it.
@@ -135,7 +137,7 @@ export const startSideChat = Effect.fn('SideChat.start')(function* (input: Start
     }).pipe(Effect.exit);
     if (Exit.isFailure(turn)) return yield* failed(failureWords(turn, SIDE_CHAT_WORDS.message));
   }
-  return { started: true, threadId: targetThreadId } as SideChatStart;
+  return startedOn(targetThreadId);
 });
 
 /**
@@ -146,7 +148,7 @@ export const makeSideChatStarter = () => {
   let starting = false;
   const start = (input: StartSideChatInput) =>
     Effect.suspend(() => {
-      if (starting) return Effect.succeed({ started: false, reason: null } as SideChatStart);
+      if (starting) return Effect.succeed(notStarted(null));
       starting = true;
       return startSideChat(input).pipe(
         Effect.ensuring(
