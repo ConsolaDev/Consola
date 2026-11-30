@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@consola/conversation";
 import * as DateTime from "effect/DateTime";
-import { compactT3McpToolOutput } from "@consola/harness-core/shared/toolOutput";
+import { compactConsolaMcpToolOutput } from "@consola/harness-core/shared/toolOutput";
 
 import {
   viewedImageMarkdownSource,
@@ -167,7 +167,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       resolveWorkEntryToolPresentation({
         label: `T3-code.${tool}`,
         toolLifecycleStatus: "completed",
-        toolData: { output: compactT3McpToolOutput(`t3-code.${tool}`, output) },
+        toolData: { output: compactConsolaMcpToolOutput(`t3-code.${tool}`, output) },
       })?.displayName;
     expect(row("pull_request_create", { number: 470, created: false })).toBe(
       "Found 1 open pull request",

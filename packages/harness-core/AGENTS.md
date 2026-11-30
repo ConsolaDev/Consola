@@ -73,9 +73,10 @@ contract other people build against (root `AGENTS.md`, "Licensing").
 
 A browser reads the contract side only. `conversation-client` (42.24) may read
 this package's root, `client` and `shared/` entry points, never `server/`, and
-`@consola/agent-ui`'s build refuses `@consola/harness-core/server/…` as it
-refuses a server SDK, naming the file (`serverSdkGuard`), so nothing a browser
-bundles reaches the Node side.
+every browser build Consola makes refuses `@consola/harness-core/server/…` as
+it refuses a closed-source SDK, naming the file (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`; `@consola/agent-ui`'s `serverSdkGuard` too,
+until it goes), so nothing a browser bundles reaches the Node side.
 
 ### What a harness reads of the host's settings
 
@@ -112,8 +113,7 @@ import of the server.
 
 ## Where each file came from
 
-Names, tags and schemas are t3's, unchanged but where listed here. t3's names
-stay until 42.51 (CON-219).
+Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-219) gave t3's names in it Consola's: identifiers and constants (`CONSOLA_MCP_TOOLS`, `CONSOLA_ORCHESTRATION_INSTRUCTIONS`, …), file names (`shared/consolaMcpToolPresentation.ts`), environment variables, messages and the instructions an agent is given. What keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and records hold. So do the credential owner `"t3"` on the wire (`credentialOwner`, read by t3's copied views) and the variables the copy reads in the same process (`T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`, `T3CODE_RELEASE_BASE_URL`).
 
 - **From `provider-core`, whole** (`git mv`, its history follows): `client.ts`,
   `modelShortName.ts` and `server/`, with their tests.
@@ -147,7 +147,7 @@ stay until 42.51 (CON-219).
   - whole: `model`, `toolOutput`, `toolActivity`, `schemaJson`, `cliRelease`,
     `KeyedLock`, `Struct`, `Array`, `hostClassification`, `mediaPreview`,
     `video`, `grepOutput`, `windowsSystem`, `semver`, `cliArgs`,
-    `oauthCallback`, `t3McpToolPresentation`, `backgroundActivitySettings`,
+    `oauthCallback`, `consolaMcpToolPresentation`, `backgroundActivitySettings`,
     `appImageRuntimeEnv`, `relaySigning` (in `shared/`); `HostProcess`,
     `shell`, `AgentScope`, `nodeRuntime`, `atomicWrite`, `symlink`,
     `nodeSqliteClient`, `envTrampoline`, `Net`, `PtyAdapter` (in `server/`);
@@ -166,7 +166,7 @@ stay until 42.51 (CON-219).
   - with the tests of those that moved whole (`model`, `toolOutput` and its
     MCP app cases, `toolActivity`, `schemaJson`, `cliRelease`, `KeyedLock`,
     `hostClassification`, `video`, `grepOutput`, `semver`, `cliArgs`,
-    `relaySigning`, `t3McpToolPresentation`, `AgentScope`, `nodeRuntime`,
+    `relaySigning`, `consolaMcpToolPresentation`, `AgentScope`, `nodeRuntime`,
     `atomicWrite`, `nodeSqliteClient`, `Net`, `shell`). `shell.test.ts`'s case
     that decodes a desktop telemetry message, which is `contracts`', stayed in
     `shared` as `shellEnvironmentMessage.test.ts`.

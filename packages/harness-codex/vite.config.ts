@@ -20,7 +20,7 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 // (`vendor/t3code/apps/server/vitest.config.ts`, over t3's root config) before the fork, so this
 // keeps its test settings, as harness-core's does: a node environment, its timeouts, the timers it
 // fakes, no retries, and its setup files, copied into src/testing/ (a long temporary folder on
-// Windows, no provider credential or T3 state from the shell that runs them, no inherited GIT_DIR).
+// Windows, no provider credential or Consola state from the shell that runs them, no inherited GIT_DIR).
 export default defineConfig({
   test: {
     environment: 'node',

@@ -173,7 +173,10 @@ shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
 the others the SDK runs through node, such as npm's `cli.js`) is there when it
 is a file, read from the session's folder, since it is neither executable nor
 on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
-alone.
+alone, and every browser build Consola makes fails on an import of the SDK, or
+of this package's `server` or `testing` (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`). The SDK is a `dependencies` entry of this
+package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as
@@ -223,8 +226,12 @@ Claude spawns through it). `src/claudeCompaction.ts` came from t3's `shared`.
   the port scanner's test layer, and `DEFAULT_PROVIDER_HOST_SETTINGS` where
   they took `contracts`' `DEFAULT_SERVER_SETTINGS`.
 
-t3's names (`T3_CODE_…`, `t3-claude-` temporary folders, `T3CODE_THREAD_ID`)
-stay until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers (`CONSOLA_…`
+constants), messages, the variable an agent's commands are given
+(`CONSOLA_THREAD_ID`) and temporary folders' prefixes (`consola-claude-`). What
+keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored t3code"):
+above all the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold.
 
 ### What stayed with the orchestration
 

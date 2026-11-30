@@ -25,7 +25,7 @@ export interface ProviderHostPaths {
  * one of them starts stays attributed to its thread (`trackAgent`) after the shell that launched
  * it exits or the agent settles.
  */
-export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
+export const AGENT_THREAD_ENV = "CONSOLA_THREAD_ID";
 
 /** An MCP tool's `ui://` document, as a harness read it through the CLI's own MCP connection. */
 export interface McpAppSnapshotInput {
@@ -85,7 +85,7 @@ export class ProviderHost extends Context.Service<
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     /**
      * Counts a running agent for local server discovery, so listeners carrying its
-     * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
+     * CONSOLA_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
     /**

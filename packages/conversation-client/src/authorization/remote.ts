@@ -178,11 +178,11 @@ const invalidJson = (requestUrl: string) => (cause: unknown) =>
     cause,
   });
 
-/** What a host says about itself, at `GET /.well-known/t3/environment`, asked with no pass. */
+/** What a host says about itself, at `GET /.well-known/consola/environment`, asked with no pass. */
 export const fetchRemoteEnvironmentDescriptor = Effect.fn(
   "conversationClient.authorization.fetchRemoteEnvironmentDescriptor",
 )(function* (input: { readonly httpBaseUrl: string; readonly timeoutMs?: number }) {
-  const requestUrl = environmentEndpointUrl(input.httpBaseUrl, "/.well-known/t3/environment");
+  const requestUrl = environmentEndpointUrl(input.httpBaseUrl, "/.well-known/consola/environment");
   return yield* executeEnvironmentHttpRequest(
     requestUrl,
     input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,

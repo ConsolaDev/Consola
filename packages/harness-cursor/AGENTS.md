@@ -54,10 +54,14 @@ Three things keep it where it belongs:
   is used (`loadCursorSdk`, `loadCursorSqlite`). Every other file names the SDK
   as types alone (`import type`, `typeof import()`), so importing a module of
   this package loads no SDK code. `src/boundary.test.ts` keeps it so.
-- **The browser reads the client side only.** `@consola/agent-ui`'s build
-  refuses `@consola/harness-cursor/server…` and `/testing`, naming the file
-  (`serverSdkGuard`), and fails on any `@cursor/sdk` import; CI greps its
-  `dist/` for the SDK's name too.
+- **The browser reads the client side only.** Every browser build Consola
+  makes refuses `@consola/harness-cursor/server…` and `/testing`, and any
+  `@cursor/sdk` import (its platform packages too), naming the file
+  (`browserBundleGuard`, `tools/closed-source-sdks.mjs`), and CI reads each
+  build's output for the SDK's name or a string of its code
+  (`SDK_FINGERPRINTS`); `@consola/agent-ui`'s build refuses it too
+  (`serverSdkGuard`) until it goes. The SDK is a `dependencies` entry of this
+  package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 - **The host's bundles refuse the Node side** (above).
 
 t3's patch to it (`patches/@cursor__sdk@1.5.2.patch`, which among its changes
@@ -113,8 +117,11 @@ with these changes:
   `tsconfig.json` and `tsconfig.effect.json` (as `packages/harness-muse` has
   them), and `src/boundary.test.ts` (below).
 
-Names, messages and temporary folders' prefixes are t3's ("T3 Code", `t3-code`,
-`t3-cursor-text-`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+temporary folders' prefixes (`consola-cursor-text-`). What keeps t3's name keeps
+it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
+t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
+which models are taught and records hold.
 
 ## The rule
 

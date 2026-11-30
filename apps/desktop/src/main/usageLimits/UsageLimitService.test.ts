@@ -133,6 +133,42 @@ describe('a hook says a turn stopped on a limit', () => {
   });
 });
 
+describe('a conversation’s thread says a turn failed on a usage limit (42.38)', () => {
+  it('limits the session from the run’s end, then learns the reset from the CLI, never the thread', async () => {
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 - 1000 });
+    expect(service.state().sessions.s1).toEqual({ stoppedAt: T0 - 1000, signal: 'thread' });
+    expect(snoozer.usageLimitStopped).toHaveBeenCalledWith('s1', { at: T0 - 1000 });
+    await settle();
+    expect(reads).toBe(1);
+    expect(service.resetFor('s1')).toBe(T0 + 2 * HOUR);
+    expect(service.state().sessions.s1).toMatchObject({ signal: 'thread', window: 'five_hour' });
+  });
+
+  it('records each run’s stop once, across a restart too', async () => {
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 });
+    await settle();
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 });
+    expect(snoozer.usageLimitStopped).toHaveBeenCalledTimes(1);
+    build();
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 });
+    expect(snoozer.usageLimitStopped).toHaveBeenCalledTimes(1);
+    expect(service.state().sessions.s1).toMatchObject({ signal: 'thread' });
+    // Another run's stop is a new one.
+    service.threadStopped('inst-1', { runId: 'run-2', at: T0 + 10 });
+    expect(snoozer.usageLimitStopped).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends when a later turn runs, and only a limit its thread recorded', async () => {
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 });
+    await settle();
+    service.threadCleared('inst-1');
+    expect(service.state().sessions).toEqual({});
+    service.hookStopped('inst-1');
+    service.threadCleared('inst-1');
+    expect(service.state().sessions.s1).toMatchObject({ signal: 'hook' });
+  });
+});
+
 describe('the CLI’s notice on screen', () => {
   it('limits only once the CLI confirms a used-up window', async () => {
     answer = below;

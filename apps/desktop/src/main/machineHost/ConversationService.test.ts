@@ -12,7 +12,11 @@ import {
 } from './ConversationService';
 import type { ConversationServiceDeps, ConversationWindow } from './ConversationService';
 import type { MachineHostState } from './MachineHostProcess';
-import type { MachineOpenAnswer, MachineOpenRequest } from './machineHostClient';
+import type {
+  MachineAppDocument,
+  MachineOpenAnswer,
+  MachineOpenRequest,
+} from './machineHostClient';
 import type { Relay } from './relay';
 
 const SOCKET = '/tmp/consola-test/host.sock';
@@ -128,6 +132,17 @@ function setUp(setup: Setup = {}) {
         closed.push(id);
         return true;
       }),
+      appDocument: vi.fn(
+        async (
+          _socket: string,
+          _hostSessionId: string,
+          _attachmentId: string,
+        ): Promise<MachineAppDocument> => ({
+          status: 'document',
+          body: Buffer.from('<p>Sprocket</p>'),
+          policy: "sandbox allow-scripts allow-forms; default-src 'none'",
+        }),
+      ),
     },
     locate: (sessionId) => {
       for (const candidate of workspaces) {
@@ -620,5 +635,73 @@ describe('ConversationService', () => {
     setup.service.hostEnded();
     await setup.service.prune(new Map());
     expect(setup.closed).toEqual(['host-two', 'host-one']);
+  });
+
+  it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const setup = setUp({ workspaces: [workspace([one])] });
+    const seen: string[][] = [];
+    const stop = setup.service.onOpenedChange(() =>
+      seen.push([...setup.service.openSessions().keys()]),
+    );
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    // A second port to the same session opens nothing new.
+    await setup.service.openPort(setup.window(7), 'one', 'b');
+    setup.service.hostEnded();
+    setup.service.hostEnded();
+    expect(seen).toEqual([['host-one'], []]);
+    await setup.service.openPort(setup.window(7), 'one', 'c');
+    await setup.service.prune(new Map());
+    expect(seen).toEqual([['host-one'], [], ['host-one'], []]);
+    stop();
+    await setup.service.openPort(setup.window(7), 'one', 'd');
+    expect(seen).toHaveLength(4);
+  });
+
+  describe('a window with the session open (42.43, CON-211)', () => {
+    it('is one that holds its workspace and a port main relays to it', async () => {
+      const { service, window, relays } = setUp();
+      expect(service.isOpenIn(window(), 'session-1')).toBe(false);
+      await service.openPort(window(), 'session-1', 'ask-1');
+      expect(service.isOpenIn(window(), 'session-1')).toBe(true);
+      // Another window, one that moved to another workspace, another session: none has it open.
+      expect(service.isOpenIn(window(8), 'session-1')).toBe(false);
+      expect(service.isOpenIn(window(7, 'ws-other'), 'session-1')).toBe(false);
+      expect(service.isOpenIn(window(), 'session-nobody')).toBe(false);
+      // Its port closing closes it.
+      relays[0]?.close();
+      await relays[0]?.closed;
+      await Promise.resolve();
+      expect(service.isOpenIn(window(), 'session-1')).toBe(false);
+    });
+
+    it('is no longer one once it left its workspace, or the session was deleted', async () => {
+      const { service, window, setWorkspaces } = setUp();
+      await service.openPort(window(), 'session-1', 'ask-1');
+      service.detachWindow(7);
+      await Promise.resolve();
+      expect(service.isOpenIn(window(), 'session-1')).toBe(false);
+      await service.openPort(window(), 'session-1', 'ask-2');
+      expect(service.isOpenIn(window(), 'session-1')).toBe(true);
+      setWorkspaces([workspace([])]);
+      expect(service.isOpenIn(window(), 'session-1')).toBe(false);
+    });
+
+    it("reads a saved document of the session's thread on the host, by its id there", async () => {
+      const { service, deps } = setUp();
+      await expect(service.appDocument('session-1', 'thread-html-1')).resolves.toMatchObject({
+        status: 'document',
+      });
+      expect(deps.calls.appDocument).toHaveBeenCalledWith(
+        SOCKET,
+        hostSessionIdOf(session()),
+        'thread-html-1',
+      );
+      await expect(service.appDocument('session-nobody', 'thread-html-1')).resolves.toEqual({
+        status: 'none',
+        reason: 'There is no such session.',
+      });
+      expect(deps.calls.appDocument).toHaveBeenCalledTimes(1);
+    });
   });
 });

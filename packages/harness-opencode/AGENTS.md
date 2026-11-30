@@ -82,8 +82,11 @@ follows), with these changes:
   `src/boundary.test.ts` (below).
 
 `server/driver.ts`, the usage-access gate's file, is t3's byte for byte.
-Names, messages and temporary folders' prefixes are t3's (`T3 Code`, `t3-`)
-until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+temporary folders' prefixes (`consola-…`). What keeps t3's name keeps it for a
+reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server t3's
+adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which
+models are taught and records hold.
 
 `pnpm-workspace.yaml` overrides `effect` under `@opencode/client`,
 `@opencode/protocol` and `@opencode/schema` to the workspace's Effect: OpenCode
@@ -118,10 +121,13 @@ Tests, their kits (`*.testkit.ts`, `*.fixture.ts`) and `src/testing/` may also
 import `@consola/harness-testing`, the package's `devDependencies` and its
 SDKs. `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
-bundle never takes the server side: `@consola/agent-ui`'s build lets in only a
-harness's `client` and `settings` entries, and refuses every other entry and any
-path to one of its other files (`serverSdkGuard`). A new client entry joins its
-`HARNESS_CLIENT_ENTRIES`, and this package's `CLIENT_FILES`.
+bundle never takes the server side: every browser build Consola makes lets in
+only a harness's `client` and `settings` entries, and refuses every other entry
+and any file under its `src/server…` or `src/testing…` however it was reached
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders. A new
+client entry joins `HARNESS_CLIENT_ENTRIES` there, and this package's
+`CLIENT_FILES`.
 
 ## Toolchain and checks
 

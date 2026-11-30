@@ -73,8 +73,15 @@ these changes:
   `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
   `src/boundary.test.ts` (below).
 
-Names, environment variables and messages are t3's (`T3_MCP_URL`,
-`T3CODE_THREAD_ID`, `T3 Code`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and the
+variables Pi's extension reads (`CONSOLA_MCP_URL`, `CONSOLA_MCP_BEARER_TOKEN`,
+`CONSOLA_PI_RUNTIME_MODE`, `CONSOLA_THREAD_ID`), written by the same package.
+What keeps t3's name keeps it for a reason (root `AGENTS.md`, "Vendored
+t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and
+its tools (`t3_thread_send`, …), which models are taught and records hold. The
+file the harness writes Pi's extension to (`pi-consola-mcp-extension.ts`) and the
+command the extension registers (`/consola-service-tier`) are Consola's, as both
+are written afresh at every launch.
 
 ## The rule
 
@@ -103,10 +110,13 @@ Tests, their kits (`*.testkit.ts`) and `src/testing/` may also import
 `@consola/harness-testing` and the package's `devDependencies`.
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
-bundle never takes the server side: `@consola/agent-ui`'s build lets in only a
-harness's `client` and `settings` entries, and refuses every other entry and any
-path to one of its other files (`serverSdkGuard`). A new client entry joins its
-`HARNESS_CLIENT_ENTRIES`, and this package's `CLIENT_FILES`.
+bundle never takes the server side: every browser build Consola makes lets in
+only a harness's `client` and `settings` entries, and refuses every other entry
+and any file under its `src/server…` or `src/testing…` however it was reached
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders. A new
+client entry joins `HARNESS_CLIENT_ENTRIES` there, and this package's
+`CLIENT_FILES`.
 
 ## Toolchain and checks
 

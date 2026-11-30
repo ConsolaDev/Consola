@@ -311,6 +311,16 @@ describe('Snoozer waking early', () => {
     expect(ledger.get('x')?.settleHoldAt).toBe(T0);
   });
 
+  it('the person’s act in a conversation wakes it with no mark, as Enter does (42.38)', () => {
+    snoozer.snooze('w1', ['p'], T0 + DAY, { by: 'person' });
+    snoozer.personActed('inst-x');
+    expect(attention('p')).toBe('snoozed');
+    // A child's act brings its whole tree back.
+    snoozer.personActed('inst-k');
+    expect(attention('p')).toBe('ready');
+    expect(ledger.get('p')?.wakeCause).toBeUndefined();
+  });
+
   it('a key at a question wakes it when the question goes away, and not before', () => {
     status('inst-x', 'needs-attention');
     snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });
@@ -319,6 +329,17 @@ describe('Snoozer waking early', () => {
     status('inst-x', 'working');
     expect(attention('x')).toBe('working');
     expect(ledger.get('x')?.wakeCause).toBeUndefined();
+  });
+
+  it('a question asked before the snooze leaves it alone; one asked after wakes it (42.38)', () => {
+    status('inst-x', 'needs-attention');
+    snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });
+    // Main follows the conversation again after a restart: the thread still asks the question
+    // the person snoozed at.
+    snoozer.raisedHand('inst-x', T0 - 1000);
+    expect(attention('x')).toBe('snoozed');
+    snoozer.raisedHand('inst-x', T0 + 1);
+    expect(ledger.get('x')?.wakeCause).toBe('question');
   });
 
   it('a new question forgets a key pressed at the last one', () => {

@@ -3,8 +3,14 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Logger from 'effect/Logger';
 import { describe, expect, it } from 'vite-plus/test';
-import { RPC_TICKET_PATH, serveHostHttp } from './hostHttp.ts';
+import {
+  DESCRIPTOR_PATH,
+  RPC_TICKET_PATH,
+  serveHostHttp,
+  T3_CLIENT_DESCRIPTOR_PATH,
+} from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
+import { hostEnvironment } from './rpcServer.ts';
 
 const PASS = 'a-pass-for-session-sprocket';
 
@@ -42,6 +48,33 @@ describe('serveHostHttp', () => {
     expect(logged[0]).toContain(`Host HTTP POST ${RPC_TICKET_PATH} failed; answered 500.`);
     expect(logged[0]).toContain('the verifier broke on [pass]');
     expect(logged[0]).not.toContain(PASS);
+  });
+
+  it.each([
+    ["Consola's route", DESCRIPTOR_PATH],
+    ["t3's route, for t3's own client", T3_CLIENT_DESCRIPTOR_PATH],
+  ])('answers the descriptor at %s, with no pass', async (_name, path) => {
+    expect(DESCRIPTOR_PATH).toBe('/.well-known/consola/environment');
+    const host: HostHttp = {
+      ...brokenHost,
+      environment: hostEnvironment({ sessionId: 'session-sprocket', namesMachine: false }),
+    };
+    const url = new URL(`http://127.0.0.1:7420${path}`);
+    const request = HttpServerRequest.fromWeb(new Request(url));
+
+    const response = HttpServerResponse.toWeb(
+      await Effect.runPromise(
+        serveHostHttp(host, url).pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      environmentId: 'session-sprocket',
+      label: 'Consola host',
+    });
   });
 
   it.each([['/api/orchestration/shell'], ['/api/orchestration/threads/session-sprocket/bounded']])(

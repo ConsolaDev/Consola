@@ -12,9 +12,12 @@
  *   anywhere in the app, inside the asar archive too (the Claude Agent SDK's own executables,
  *   `@anthropic-ai/claude-agent-sdk-<platform>`, `@anthropic-ai/claude-code`, at any folder name,
  *   or a `cli.js` in the SDK's folder), since the SDK runs the person's own `claude` and Consola
- *   never ships Claude Code; on a machine host that is not there whole (every package the stage
- *   plans for the architecture, `planMachineStage`, the native builds among them); and on a native
- *   build in it for another architecture.
+ *   never ships Claude Code; on a closed-source SDK anywhere but the machine host's own
+ *   `node_modules` (in the archive, nested in another package, or under another folder name),
+ *   since main reaches one only through the machine host (`tools/closed-source-sdks.mjs`); on a
+ *   machine host that is not there whole (every package the stage plans for the architecture,
+ *   `planMachineStage`, the native builds among them); and on a native build in it for another
+ *   architecture.
  */
 import { spawnSync } from 'node:child_process';
 import {
@@ -29,6 +32,7 @@ import {
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractFile, listPackage } from '@electron/asar';
+import { sdkOfPackage } from '../../../tools/closed-source-sdks.mjs';
 
 const DESKTOP = join(import.meta.dirname, '..');
 const HOST_STAGE = join(DESKTOP, '..', '..', 'packages', 'host', 'scripts', 'stage-machine.ts');
@@ -196,6 +200,42 @@ function claudeCodeProblem(path, readName) {
   return `${at} is Claude Code (its package.json names ${name}), ${NEVER_SHIPPED}`;
 }
 
+/** The last two folders of a path, as a scoped package's name (`@cursor/sdk`), or `undefined`. */
+function scopedNameAt(path) {
+  const parts = path.split('/');
+  return parts.length >= 2 && parts.at(-2).startsWith('@') ? parts.slice(-2).join('/') : undefined;
+}
+
+/**
+ * What is wrong with a path in the app when it holds a closed-source SDK, or `undefined`: an SDK's
+ * folder (or one of its platform packages') anywhere but the machine host's own `node_modules`
+ * (`allowedAt`, the folder's path there), or a `package.json` naming one at another folder name
+ * (an alias). Claude Code's own packages are `claudeCodeProblem`'s.
+ */
+function sdkProblem(path, readName, allowedAt) {
+  const folderName = scopedNameAt(path);
+  if (
+    folderName !== undefined &&
+    sdkOfPackage(folderName) !== null &&
+    !CLAUDE_CODE_PACKAGE.test(folderName) &&
+    path !== `${allowedAt}/${folderName}`
+  ) {
+    return `${path} is ${folderName}, a closed-source SDK, outside the machine host's node_modules: desktop main reaches it only through the machine host.`;
+  }
+  if (path !== 'package.json' && !path.endsWith('/package.json')) return undefined;
+  const name = readName();
+  const at = path.slice(0, -'/package.json'.length);
+  if (
+    typeof name !== 'string' ||
+    sdkOfPackage(name) === null ||
+    CLAUDE_CODE_PACKAGE.test(name) ||
+    at.endsWith(`/${name}`)
+  ) {
+    return undefined;
+  }
+  return `${at} is ${name} (its package.json names it), a closed-source SDK under another name: desktop main reaches it only through the machine host.`;
+}
+
 /** A `package.json`'s `name`, or `undefined` when it holds none it can read. */
 function nameIn(text) {
   try {
@@ -213,24 +253,29 @@ function appBundleIn(appOutDir) {
 /**
  * What is wrong with an app laid out in `appOutDir` and packed for `arch` (`arm64` or `x64`), in
  * words: Claude Code anywhere in it (on disk or in an asar archive, by folder or by its
- * `package.json`'s `name`); a machine host in its resources that is missing a file or one of
+ * `package.json`'s `name`); a closed-source SDK anywhere but the machine host's `node_modules`,
+ * found the same ways; a machine host in its resources that is missing a file or one of
  * `packages` (what the stage plans for `arch`), or holds a link; and a native build in the
  * machine host for another architecture. Empty when nothing is.
  */
 export function packedAppProblems(appOutDir, { arch, packages }) {
   if (!(arch in CPU_TYPES)) throw new Error(`An app is packed for arm64 or x64, not ${arch}.`);
   const problems = [];
+  const app = appBundleIn(appOutDir);
+  const sdksAt = `${app}/Contents/Resources/${MACHINE_HOST_RESOURCE}/node_modules`;
+  const check = (path, readName) => {
+    for (const problem of [claudeCodeProblem(path, readName), sdkProblem(path, readName, sdksAt)]) {
+      if (problem !== undefined) problems.push(problem);
+    }
+  };
   const entries = walk(appOutDir);
   for (const entry of entries) {
     const file = !entry.directory && !entry.link;
-    const problem = claudeCodeProblem(entry.path, () =>
-      file ? nameIn(readFileSync(entry.file, 'utf8')) : undefined,
-    );
-    if (problem !== undefined) problems.push(problem);
+    check(entry.path, () => (file ? nameIn(readFileSync(entry.file, 'utf8')) : undefined));
     if (entry.path.endsWith('.asar') && file) {
       for (const inside of listPackage(entry.file, { isPack: false }).sort()) {
         const path = inside.split(sep).join('/').replace(/^\//, '');
-        const insideProblem = claudeCodeProblem(`${entry.path}/${path}`, () => {
+        check(`${entry.path}/${path}`, () => {
           try {
             return nameIn(extractFile(entry.file, path.split('/').join(sep)).toString('utf8'));
           } catch {
@@ -238,11 +283,9 @@ export function packedAppProblems(appOutDir, { arch, packages }) {
             return undefined;
           }
         });
-        if (insideProblem !== undefined) problems.push(insideProblem);
       }
     }
   }
-  const app = appBundleIn(appOutDir);
   const host =
     app === undefined
       ? undefined

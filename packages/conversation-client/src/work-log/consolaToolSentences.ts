@@ -1,20 +1,20 @@
 import { msg } from "../i18n.ts";
 
 /**
- * Whole sentences for each T3 MCP tool row, keyed by the tool's labels from
- * `@consola/harness-core/shared/t3McpToolPresentation`. Resolve with `{ status }`, and for
+ * Whole sentences for each Consola MCP tool row, keyed by the tool's labels from
+ * `@consola/harness-core/shared/consolaMcpToolPresentation`. Resolve with `{ status }`, and for
  * `changeRequest` also `{ changeRequest, number }`.
  */
-export interface T3ToolSentence {
+export interface ConsolaToolSentence {
   readonly detail: string;
   readonly changeRequest?: string;
 }
 
-export function t3ToolSentence(labels: ReadonlyArray<string>): T3ToolSentence | undefined {
-  return T3_TOOL_SENTENCES.get(labels.join("\n"));
+export function consolaToolSentence(labels: ReadonlyArray<string>): ConsolaToolSentence | undefined {
+  return CONSOLA_TOOL_SENTENCES.get(labels.join("\n"));
 }
 
-const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T3ToolSentence>([
+const CONSOLA_TOOL_SENTENCES: ReadonlyMap<string, ConsolaToolSentence> = new Map<string, ConsolaToolSentence>([
   [
     "Link\nLinking\nLinked\na pull request",
     {
@@ -242,50 +242,50 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nConsola threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
+        "{status, select, inProgress {Creating Consola threads} completed {Created Consola threads} failed {Failed to create Consola threads} declined {Declined to create Consola threads} stopped {Stopped creating Consola threads} other {Creating Consola threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Consola thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting a T3 thread} completed {Started a T3 thread} failed {Failed to start a T3 thread} declined {Declined to start a T3 thread} stopped {Stopped starting a T3 thread} other {Starting a T3 thread}}",
+        "{status, select, inProgress {Starting a Consola thread} completed {Started a Consola thread} failed {Failed to start a Consola thread} declined {Declined to start a Consola thread} stopped {Stopped starting a Consola thread} other {Starting a Consola thread}}",
       ),
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nConsola threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing T3 threads} completed {Listed T3 threads} failed {Failed to list T3 threads} declined {Declined to list T3 threads} stopped {Stopped listing T3 threads} other {Listing T3 threads}}",
+        "{status, select, inProgress {Listing Consola threads} completed {Listed Consola threads} failed {Failed to list Consola threads} declined {Declined to list Consola threads} stopped {Stopped listing Consola threads} other {Listing Consola threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Consola thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading a T3 thread} completed {Read a T3 thread} failed {Failed to read a T3 thread} declined {Declined to read a T3 thread} stopped {Stopped reading a T3 thread} other {Reading a T3 thread}}",
+        "{status, select, inProgress {Reading a Consola thread} completed {Read a Consola thread} failed {Failed to read a Consola thread} declined {Declined to read a Consola thread} stopped {Stopped reading a Consola thread} other {Reading a Consola thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Consola thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to a T3 thread} completed {Sent to a T3 thread} failed {Failed to send to a T3 thread} declined {Declined to send to a T3 thread} stopped {Stopped sending to a T3 thread} other {Sending to a T3 thread}}",
+        "{status, select, inProgress {Sending to a Consola thread} completed {Sent to a Consola thread} failed {Failed to send to a Consola thread} declined {Declined to send to a Consola thread} stopped {Stopped sending to a Consola thread} other {Sending to a Consola thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Consola thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for a T3 thread} completed {Waited for a T3 thread} failed {Failed to wait for a T3 thread} declined {Declined to wait for a T3 thread} stopped {Stopped waiting for a T3 thread} other {Waiting for a T3 thread}}",
+        "{status, select, inProgress {Waiting for a Consola thread} completed {Waited for a Consola thread} failed {Failed to wait for a Consola thread} declined {Declined to wait for a Consola thread} stopped {Stopped waiting for a Consola thread} other {Waiting for a Consola thread}}",
       ),
     },
   ],
@@ -306,10 +306,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Consola thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting a T3 thread} completed {Requested an interrupt of a T3 thread} failed {Failed to interrupt a T3 thread} declined {Declined to interrupt a T3 thread} stopped {Stopped interrupting a T3 thread} other {Interrupting a T3 thread}}",
+        "{status, select, inProgress {Interrupting a Consola thread} completed {Requested an interrupt of a Consola thread} failed {Failed to interrupt a Consola thread} declined {Declined to interrupt a Consola thread} stopped {Stopped interrupting a Consola thread} other {Interrupting a Consola thread}}",
       ),
     },
   ],
@@ -682,10 +682,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nConsola thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating T3 thread metadata} completed {Updated T3 thread metadata} failed {Failed to update T3 thread metadata} declined {Declined to update T3 thread metadata} stopped {Stopped updating T3 thread metadata} other {Updating T3 thread metadata}}",
+        "{status, select, inProgress {Updating Consola thread metadata} completed {Updated Consola thread metadata} failed {Failed to update Consola thread metadata} declined {Declined to update Consola thread metadata} stopped {Stopped updating Consola thread metadata} other {Updating Consola thread metadata}}",
       ),
     },
   ],

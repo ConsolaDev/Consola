@@ -32,7 +32,7 @@ export const bundledAntigravityAdvisory = (
     status,
     message:
       status === "broken"
-        ? `This provider version is known to be incompatible with this T3 Code release. Use ${RECOMMENDED_RANGE}.`
+        ? `This provider version is known to be incompatible with this Consola release. Use ${RECOMMENDED_RANGE}.`
         : null,
     recommendedVersion: null,
     recommendedRange: RECOMMENDED_RANGE,

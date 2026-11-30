@@ -512,7 +512,12 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 
 **The bundle.** `build/browserGuard.ts` checks what the boundary test cannot
 see, every module a browser bundle of the view reaches, other packages'
-included, as `agent-ui`'s `serverSdkGuard` does for its own:
+included. It asks first the rule every browser build of Consola's runs
+(`tools/closed-source-sdks.mjs`, `browserImportRefusal` and
+`browserFileRefusal`: no closed-source agent SDK, no harness's Node side,
+nothing that runs the harnesses), then refuses what the view alone may not
+reach (a Node builtin, the runner, the copy of t3, `conversation-client`'s way
+to a host).
 `build/browserGuard.test.ts` builds `src/index.ts` as an embedder's bundler
 would (React, React DOM and Radix Themes left to the page) through the guard,
 and checks the output names no closed-source SDK; fixtures show the guard

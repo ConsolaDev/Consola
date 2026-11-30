@@ -6,8 +6,9 @@
  * handler and answers with t3's own schemas, so t3's unchanged client reads them as it reads t3's
  * server:
  *
- * - `GET /.well-known/t3/environment`: the environment's descriptor, unauthenticated as in t3
- *   (`http.ts` `layerServerEnvironmentHttpApi`, `"descriptor"`).
+ * - `GET /.well-known/consola/environment`: the environment's descriptor, unauthenticated as in
+ *   t3 (`http.ts` `layerServerEnvironmentHttpApi`, `"descriptor"`, at t3's
+ *   `/.well-known/t3/environment`, which the host also answers for t3's own client).
  * - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <credential>`: a ticket for
  *   the socket (`auth/http.ts` `"webSocketTicketFor"`, `EnvironmentAuth.issueWebSocketTicket`),
  *   which the program issues (the session host's: never the pass, but random, in memory, good for
@@ -73,7 +74,14 @@ import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { shellHttpAnswer } from './hostShell.ts';
 
-export const DESCRIPTOR_PATH = '/.well-known/t3/environment';
+/** Where a client reads the environment's descriptor (`@consola/conversation-client`'s). */
+export const DESCRIPTOR_PATH = '/.well-known/consola/environment';
+/**
+ * The same descriptor where t3's own client reads it (`@t3tools/client-runtime`, which
+ * `testing/t3Client.ts` and `@consola/agent-ui`'s copied chat connect with), until t3's client
+ * goes (42.55, CON-223). The session gateway forwards only `DESCRIPTOR_PATH` without a pass.
+ */
+export const T3_CLIENT_DESCRIPTOR_PATH = '/.well-known/t3/environment';
 export const SESSION_PATH = '/api/auth/session';
 export const RPC_TICKET_PATH = '/api/auth/websocket-ticket/rpc';
 export const SHELL_PATH = '/api/orchestration/shell';
@@ -282,7 +290,12 @@ export const serveHostHttp = (http: HostHttp, url: URL) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const path = url.pathname;
-      if (path === DESCRIPTOR_PATH && request.method === 'GET') return yield* descriptor(http);
+      if (
+        (path === DESCRIPTOR_PATH || path === T3_CLIENT_DESCRIPTOR_PATH) &&
+        request.method === 'GET'
+      ) {
+        return yield* descriptor(http);
+      }
       if (path === SESSION_PATH && request.method === 'GET') {
         return yield* sessionState(http, bearerCredential(request));
       }

@@ -21,6 +21,12 @@ with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
 `@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
+Desktop main follows each conversation open on the machine host over it too, headless, in Node,
+on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
+for main's CommonJS), for attention, snoozes, usage limits and names. It keeps only what those
+read of each thread (`followThread`'s `retain`), since it follows every open conversation for as
+long as Consola runs. The one command it sends is a conductor's prompt, queued behind whatever
+runs (`startThreadTurn`, `creationSource: 'mcp'`); it never answers a request or stops a turn.
 `@consola/cloud-session-e2e` drives a cloud session end to end through it as a
 page does (the built cloud app's pass and record routes, the session gateway, a
 runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
@@ -90,7 +96,7 @@ There is no root export; import the narrowest subpath, as in t3.
   folded as a terminal shows it), `./user-message` (a sent message's file
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
-  summary types), `./t3ToolSummary`: the presentation helpers a view draws a
+  summary types), `./consolaToolSummary`: the presentation helpers a view draws a
   timeline with.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
@@ -146,7 +152,7 @@ case, `gateway: true`) or a sandbox's own:
   names the host by its label, never the address, which may carry a
   credential.
 - **Each attempt** reads the host's descriptor with no pass (`GET
-  /.well-known/t3/environment`: a host that serves another session, or another
+  /.well-known/consola/environment`: a host that serves another session, or another
   orchestration protocol, is refused before any pass is sent), asks for a
   socket ticket with the pass (`POST /api/auth/websocket-ticket/rpc`,
   `Authorization: Bearer`), and opens `/ws` with the ticket alone (`wsTicket`),
@@ -263,7 +269,12 @@ structs ignore the rest of t3's `ServerConfig`).
 stream item with t3's reducer, and marks the thread `live` at the host's
 completion marker; an unreadable chunk asks for a snapshot next. Once the
 supervisor's session is gone the thread is `reconnecting` (its projection
-kept) until the next session subscribes again. A host serves
+kept) until the next session subscribes again. `followThread(threadId, {
+retain })` keeps only what `retain` answers of each projection an item makes,
+and applies the next item to that: a follower that reads a few facts rather
+than drawing the thread (desktop main's) keeps a few entities, not every turn.
+The reducer upserts each entity whole, so a dropped one comes back with its
+next update. A host serves
 its thread's live methods and no reads besides (no `getThreadProjection`), so a
 command that looks at the thread first takes the projection the client
 follows.
@@ -389,8 +400,8 @@ fork drops or what a browser bundle may not hold:
 - **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
   names itself `consola`, offers downloads only when it is handed a
   `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
-  `itemDetail`, `presentation`, `scrollAnchor`, `t3ToolSentences`,
-  `toolPresentation`, `userInput`), `t3ToolSummary.ts`, `providerClients.ts`,
+  `itemDetail`, `presentation`, `scrollAnchor`, `consolaToolSentences`,
+  `toolPresentation`, `userInput`), `consolaToolSummary.ts`, `providerClients.ts`,
   `state/threadStream.ts`, `state/orchestrationV2Projection.ts`,
   `state/threadHistoryMerge.ts`, `state/pendingUserInput.ts`,
   `state/turnItemPresentation.ts`, `state/orchestrationV2TestFixtures.ts`,
@@ -431,7 +442,8 @@ fork drops or what a browser bundle may not hold:
   `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
   host's replay session, below), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
-  stored record's every state, on the test clock), `gateway.test.ts` (through
+  stored record's every state, on the test clock), `state/thread.test.ts`
+  (`followThread`'s `retain`), `gateway.test.ts` (through
   the session gateway, below), `connection/messagePort.test.ts`,
   `connection/host.test.ts`, `connection/pass.test.ts` and
   `connection/address.test.ts` (the driver's pass and address, on the test
@@ -478,8 +490,12 @@ fork drops or what a browser bundle may not hold:
   render clock), and the pull request, issue, review and source-control
   helpers only t3's views use.
 - **Changed:** every Effect key starts with `@consola/conversation-client/`
-  (t3's with `@t3tools/client-runtime/`). t3's other names stay until 42.51
-  (CON-219).
+  (t3's with `@t3tools/client-runtime/`). 42.51 (CON-219) gave t3's
+  other names in it Consola's (`consolaToolSummary.ts`, `work-log/consolaToolSentences.ts`,
+  `summarizeConsolaToolCalls`, …), and the descriptor's route is Consola's
+  (`/.well-known/consola/environment`). What keeps t3's name keeps it for a
+  reason (root `AGENTS.md`, "Vendored t3code"): the MCP tools' names it
+  presents (`t3_thread_send`, …) and the wire's field names.
 
 ## The rule
 

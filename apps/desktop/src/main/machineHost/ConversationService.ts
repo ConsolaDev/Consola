@@ -8,6 +8,7 @@ import type {
 import { MACHINE_DRIVERS } from '../../shared/machineConversation';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import type {
+  MachineAppDocument,
   MachineHarnessRecord,
   MachineHostCalls,
   MachineOpenAnswer,
@@ -200,6 +201,7 @@ export class ConversationService {
   private readonly pending = new Map<string, Pending>();
   private readonly relaysByWindow = new Map<number, Set<Relay>>();
   private readonly relaysBySession = new Map<string, Set<Relay>>();
+  private readonly openedListeners = new Set<() => void>();
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -279,7 +281,9 @@ export class ConversationService {
       return gaveUp(after);
     }
     this.pending.delete(sessionId);
+    const known = this.opened.has(hostSessionId);
     this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
+    if (!known) this.openedChanged();
     if ('reason' in after) return gaveUp(after);
 
     const { local, remote } = this.deps.channel();
@@ -293,7 +297,7 @@ export class ConversationService {
     if ('reason' in last) {
       relay.close();
       if (last.ofSession) {
-        this.opened.delete(hostSessionId);
+        if (this.opened.delete(hostSessionId)) this.openedChanged();
         await this.closeOnHost(socketPath, hostSessionId);
       }
       return gaveUp(last);
@@ -354,18 +358,65 @@ export class ConversationService {
     for (const [hostSessionId, opened] of gone) {
       this.opened.delete(hostSessionId);
       this.closeRelaysOf(opened.sessionId);
+      this.openedChanged();
       if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
     }
   }
 
   /** The host ended: nothing main opened is open any more (its sockets closed with it). */
   public hostEnded(): void {
+    if (this.opened.size === 0) return;
     this.opened.clear();
+    this.openedChanged();
   }
 
-  /** The sessions main has open on the host, by host id (for main's own followers, later). */
+  /** The sessions main has open on the host, by host id: what main's followers follow. */
   public openSessions(): ReadonlyMap<string, Readonly<Opened>> {
     return this.opened;
+  }
+
+  /** Hears every change of `openSessions()`, after it is made. Answers the way to stop. */
+  public onOpenedChange(listener: () => void): () => void {
+    this.openedListeners.add(listener);
+    return () => {
+      this.openedListeners.delete(listener);
+    };
+  }
+
+  private openedChanged(): void {
+    for (const listener of [...this.openedListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        this.log(`A listener of the open sessions failed: ${words(error)}`);
+      }
+    }
+  }
+
+  /**
+   * Whether `window` has the session's conversation open now: it holds the session's workspace,
+   * and a port main relays to the session is open in it (42.43, CON-211: only such a window may
+   * load the session's app documents).
+   */
+  public isOpenIn(window: ConversationWindow, sessionId: string): boolean {
+    if ('reason' in this.heldBy(window, sessionId)) return false;
+    const inWindow = this.relaysByWindow.get(window.id);
+    const ofSession = this.relaysBySession.get(sessionId);
+    if (!inWindow || !ofSession) return false;
+    for (const relay of inWindow) if (ofSession.has(relay)) return true;
+    return false;
+  }
+
+  /**
+   * One of the session's saved MCP app documents, as the host serves it: only one the session's
+   * thread on the host drew (its id there is `hostSessionIdOf`), with the policy its tool
+   * declared. Throws in words when the host is not there or answers what main cannot read.
+   */
+  public async appDocument(sessionId: string, attachmentId: string): Promise<MachineAppDocument> {
+    const located = this.deps.locate(sessionId);
+    if (!located) return { status: 'none', reason: 'There is no such session.' };
+    const socketPath = await this.deps.host.ready();
+    return this.deps.calls.appDocument(socketPath, hostSessionIdOf(located.session), attachmentId);
   }
 
   private async closeFolderLoading(folder: string): Promise<void> {
@@ -378,6 +429,7 @@ export class ConversationService {
     for (const [hostSessionId, opened] of loading) {
       this.opened.delete(hostSessionId);
       this.closeRelaysOf(opened.sessionId);
+      this.openedChanged();
       if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
     }
   }

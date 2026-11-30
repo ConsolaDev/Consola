@@ -1,13 +1,13 @@
 // Grok's model and effort wire contract (grok 1.0.41): per-model efforts on `models`, a
 // `thought_level` option `reasoning_effort`, and `config_option_update` after set_model.
-// T3_GROK_MOCK_PROTOCOL picks the protocol (default 1); T3_GROK_MOCK_REJECT_EFFORT names
+// CONSOLA_GROK_MOCK_PROTOCOL picks the protocol (default 1); CONSOLA_GROK_MOCK_REJECT_EFFORT names
 // an advertised effort Grok refuses.
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
 
 const sessionId = "grok-model-selection-session";
-const protocolVersion = Number(process.env.T3_GROK_MOCK_PROTOCOL ?? "1");
-const rejectedEffort = process.env.T3_GROK_MOCK_REJECT_EFFORT;
+const protocolVersion = Number(process.env.CONSOLA_GROK_MOCK_PROTOCOL ?? "1");
+const rejectedEffort = process.env.CONSOLA_GROK_MOCK_REJECT_EFFORT;
 const models = {
   "grok-4.6": { efforts: ["xhigh", "high", "medium", "low"], defaultEffort: "xhigh" },
   "grok-4.6-fast": { efforts: ["high", "low"], defaultEffort: "high" },
@@ -49,8 +49,8 @@ const switchTo = (modelId, effort) => {
 
 for await (const line of NodeReadline.createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
-  if (process.env.T3_ACP_REQUEST_LOG_PATH) {
-    NodeFS.appendFileSync(process.env.T3_ACP_REQUEST_LOG_PATH, `${line}\n`);
+  if (process.env.CONSOLA_ACP_REQUEST_LOG_PATH) {
+    NodeFS.appendFileSync(process.env.CONSOLA_ACP_REQUEST_LOG_PATH, `${line}\n`);
   }
   if (request.id === undefined) continue;
   const fail = (message) =>

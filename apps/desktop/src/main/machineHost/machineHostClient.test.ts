@@ -3,16 +3,22 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MCP_APP_FRAME_SANDBOX, mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import * as hostRequests from '@consola/host/src/machine/core/requests.ts';
 import * as runnerProtocol from '@consola/runner-protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  APP_DOCUMENT_HEADERS,
+  APP_DOCUMENT_MAX_BYTES,
+  APP_DOCUMENT_SANDBOX,
+  APP_DOCUMENTS_SEGMENT,
   MACHINE_SESSIONS_PATH,
   MachineHostCallFailed,
   SESSION_QUERY_PARAM,
   closeMachineSession,
   listMachineSessions,
   openMachineSession,
+  readMachineAppDocument,
   readOpenAnswer,
 } from './machineHostClient';
 
@@ -44,6 +50,28 @@ async function serve(
       const { status, body: reply } = answer(call);
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(reply === undefined ? '' : JSON.stringify(reply));
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(socketPath, done));
+  return { socketPath, seen };
+}
+
+/** A stand-in for the host that answers every call with `status`, `headers` and `body` as given. */
+async function serveRaw(
+  answer: (url: string) => { status: number; headers: Record<string, string>; body: string },
+): Promise<{ socketPath: string; seen: string[] }> {
+  const dir = mkdtempSync(join(tmpdir(), 'consola-mhc-'));
+  made.push(dir);
+  const socketPath = join(dir, 'host.sock');
+  const seen: string[] = [];
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    seen.push(`${request.method} ${request.url}`);
+    request.resume();
+    request.on('end', () => {
+      const { status, headers, body } = answer(request.url ?? '');
+      response.writeHead(status, headers);
+      response.end(body);
     });
   });
   servers.push(server);
@@ -86,6 +114,20 @@ describe("main's calls to the machine host", () => {
   it("names the host's own routes", () => {
     expect(MACHINE_SESSIONS_PATH).toBe(hostRequests.MACHINE_SESSIONS_PATH);
     expect(SESSION_QUERY_PARAM).toBe(hostRequests.SESSION_QUERY_PARAM);
+    expect(APP_DOCUMENTS_SEGMENT).toBe(hostRequests.APP_DOCUMENTS_SEGMENT);
+  });
+
+  it("holds an app document's answer to mcpAppDocumentResponse's sandbox and headers", () => {
+    expect(APP_DOCUMENT_SANDBOX).toBe(MCP_APP_FRAME_SANDBOX);
+    const { 'Content-Security-Policy': policy, ...rest } = mcpAppDocumentResponse({
+      html: '<p>Sprocket</p>',
+      csp: undefined,
+    }).headers;
+    expect(APP_DOCUMENT_HEADERS).toEqual(rest);
+    expect(policy?.startsWith(`sandbox ${APP_DOCUMENT_SANDBOX}; `)).toBe(true);
+    expect(APP_DOCUMENT_MAX_BYTES).toBe(
+      runnerProtocol.CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES + 64 * 1024,
+    );
   });
 
   it('opens a session over the socket and reads the session it answers', async () => {
@@ -210,5 +252,84 @@ describe("main's calls to the machine host", () => {
     await expect(
       listMachineSessions(join(tmpdir(), 'consola-no-such-host.sock')),
     ).rejects.toBeInstanceOf(MachineHostCallFailed);
+  });
+
+  describe('an app document', () => {
+    const served = mcpAppDocumentResponse({
+      html: '<!doctype html><p>Sprocket scrape</p>',
+      csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+    });
+
+    it("is the host's answer: its bytes and its policy, asked by the host's session id", async () => {
+      const { socketPath, seen } = await serveRaw(() => ({
+        status: 200,
+        headers: served.headers,
+        body: served.body,
+      }));
+      const document = await readMachineAppDocument(socketPath, '6f1c2b9e', 'thread-html-1');
+      expect(document.status).toBe('document');
+      if (document.status !== 'document') return;
+      expect(document.body.toString('utf8')).toBe(served.body);
+      expect(document.policy).toBe(served.headers['Content-Security-Policy']);
+      expect(seen).toEqual(['GET /machine/sessions/6f1c2b9e/app-documents/thread-html-1']);
+      // The host reads the path main asks as the document it names.
+      expect(hostRequests.appDocumentOfPath(seen[0]?.slice('GET '.length) ?? '')).toEqual({
+        sessionId: '6f1c2b9e',
+        attachmentId: 'thread-html-1',
+      });
+    });
+
+    it("is none, in the host's words, when the host has none for the session", async () => {
+      const { socketPath } = await serveRaw(() => ({
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ error: 'Session 6f1c2b9e has no app document thread-html-1.' }),
+      }));
+      await expect(
+        readMachineAppDocument(socketPath, '6f1c2b9e', 'thread-html-1'),
+      ).resolves.toEqual({
+        status: 'none',
+        reason: 'Session 6f1c2b9e has no app document thread-html-1.',
+      });
+    });
+
+    it('fails, never served, without a header main sends, without the sandbox, or past the cap', async () => {
+      const without = (name: string) => {
+        const headers: Record<string, string> = { ...served.headers };
+        delete headers[name];
+        return headers;
+      };
+      const answers = [
+        { status: 200, headers: without('X-Content-Type-Options'), body: served.body },
+        { status: 200, headers: without('Cache-Control'), body: served.body },
+        {
+          status: 200,
+          headers: { ...served.headers, 'Content-Type': 'text/html' },
+          body: served.body,
+        },
+        {
+          status: 200,
+          headers: { ...served.headers, 'Content-Security-Policy': "default-src 'none'" },
+          body: served.body,
+        },
+        {
+          status: 200,
+          headers: {
+            ...served.headers,
+            'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-same-origin; x',
+          },
+          body: served.body,
+        },
+        { status: 200, headers: served.headers, body: 'x'.repeat(APP_DOCUMENT_MAX_BYTES + 1) },
+        { status: 500, headers: {}, body: '' },
+        { status: 404, headers: {}, body: 'not json' },
+      ];
+      for (const answer of answers) {
+        const { socketPath } = await serveRaw(() => answer);
+        await expect(
+          readMachineAppDocument(socketPath, '6f1c2b9e', 'thread-html-1'),
+        ).rejects.toBeInstanceOf(MachineHostCallFailed);
+      }
+    });
   });
 });

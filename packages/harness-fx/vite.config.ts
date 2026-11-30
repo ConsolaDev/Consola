@@ -8,7 +8,7 @@ const setupFile = (name: string): string =>
 // (`vendor/t3code/vite.config.ts`) before the fork, so this keeps its test settings, as
 // harness-core's and harness-testing's do: a node environment, its timeouts, the timers it fakes,
 // no retries, and its setup files, in src/testing/ (a long temporary folder on Windows, no
-// provider credential or T3 state from the shell that runs them, no inherited GIT_DIR, unset by
+// provider credential or Consola state from the shell that runs them, no inherited GIT_DIR, unset by
 // harness-testing's gitRepositoryEnv).
 export default defineConfig({
   test: {

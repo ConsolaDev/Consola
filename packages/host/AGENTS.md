@@ -89,9 +89,12 @@ package's: its bundle holds the core and `session/`, never `machine/`,
 core's, and its own bin and wiring ("The machine host", below):
 
 - `machine/core/` (pure, held to what `core` is held to): a harness record and
-  the instance it becomes (`harnessRecord.ts`), and desktop main's requests
-  (`requests.ts`).
-- `machine/runtime/`: its sessions on one composition (`machineSessions.ts`).
+  the instance it becomes (`harnessRecord.ts`), desktop main's requests
+  (`requests.ts`), and which saved app document a session may hand main
+  (`appDocuments.ts`).
+- `machine/runtime/`: its sessions on one composition (`machineSessions.ts`),
+  and whether an id is a saved app document of a session's thread
+  (`appDocuments.ts`, over the orchestration's attachment ids).
 - `machine/adapters/`: its server on a Unix socket (`machineServer.ts`, over
   the core's `listenHost`), and its state folder, made private and locked
   (`stateFolder.ts`).
@@ -113,9 +116,13 @@ No ring of either program reaches the other's, and no core ring reaches either.
   node), `replayMachine.ts` (the machine host's command over a replay, which
   `machine/adapters/machineServer.test.ts` starts with node; with
   `CONSOLA_TEST_OUTBOUND_FILE=<file>` it appends every frame the replay's
-  adapter sends the SDK to that file, a JSON line each, and with
+  adapter sends the SDK to that file, a JSON line each; with
   `CONSOLA_TEST_REPLAY_PACE_MS` each recorded frame waits before it is
-  emitted, as `replaySession.ts`'s does: `pacedTranscript`),
+  emitted, as `replaySession.ts`'s does: `pacedTranscript`; and with
+  `CONSOLA_TEST_MCP_APP=<file>`, or for the MCP app fixture, every instance's
+  CLI answers its MCP connection for the stand-in server, as
+  `replaySession.ts` does: the machine host's app document route's test and
+  the desktop's `mcp-app.spec.ts` use it),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as t3's client folds the live stream;
@@ -690,15 +697,19 @@ port does not close an idle chat.
   its session's scopes (it asks for a new ticket for every connection it
   opens). The host answers each as t3's handler does, with t3's schemas, and
   the pass is the bearer token, the only credential the host takes:
-  - `GET /.well-known/t3/environment`: the descriptor (the config's
-    environment, above), unauthenticated as in t3. It names the session id
+  - `GET /.well-known/consola/environment`: the descriptor (the config's
+    environment, above), unauthenticated as in t3, which serves it at
+    `/.well-known/t3/environment`; the host answers that too
+    (`T3_CLIENT_DESCRIPTOR_PATH`), for t3's own client (`testing/t3Client.ts`,
+    `@consola/agent-ui`'s chat) until it goes. It names the session id
     and `Consola host`. Since anyone who reaches the port reads it, a host
     bound past loopback (a sandbox's public port) names no platform or
     version: `os` `unknown`, `arch` `other`, `serverVersion` `unknown`
     (`GENERIC_SERVER_VERSION`; t3's client only shows it, and whether it can
     talk to a host is the orchestration protocol's to say). On loopback or
-    with `--dev` it names its own and t3's server version
-    (`sessionHostEnvironment`, over the core's `hostEnvironment`).
+    with `--dev` it names its own platform and the host's version
+    (`HOST_VERSION`, `package.json`'s; `sessionHostEnvironment`, over the
+    core's `hostEnvironment`).
     The config a pass holder reads carries the same environment.
   - `POST /api/auth/websocket-ticket/rpc` with `Authorization: Bearer <pass>`:
     `{ ticket, expiresAt }`, a new ticket (above), `expiresAt` its own end.
@@ -1228,8 +1239,9 @@ isolate that process, not the runtime's options, in two layers:
   home of the process's; every CLI config, login or install variable is
   deleted (the ones t3's five drivers and the install probes read, listed in
   `machine.ts` from their source: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-  `OPENCODE_*`, `PI_CODING_AGENT_DIR`, `MISE_*`, `VP_HOME`, API keys, …, and
-  every variable under t3's own test prefixes, `ANTHROPIC_`, `CLAUDE_`,
+  `OPENCODE_*`, `PI_CODING_AGENT_DIR`, `MISE_*`, `VP_HOME`, API keys, …, the
+  variables of t3's that 42.51 named Consola's, `CONSOLA_THREAD_ID` and the rest,
+  and every variable under t3's own test prefixes, `ANTHROPIC_`, `CLAUDE_`,
   `CODEX_`, `OPENAI_`, `T3CODE_`); and `PATH` becomes a trap: fake `claude`,
   `codex`, `opencode` and `pi` before `/usr/bin:/bin`. A CLI started outside a
   test's own machine (from an environment copied as a module loaded, or by
@@ -1792,8 +1804,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   that needs it for a child sets it itself, as Claude's history worker does.
 
 - **The rings.** `machine/core/` is pure: a harness record and the instances it becomes
-  (`harnessRecord.ts`), main's requests (`requests.ts`) and the folder-trust rule
-  (`folderTrust.ts`). `machine/runtime/machineSessions.ts` holds the sessions,
+  (`harnessRecord.ts`), main's requests (`requests.ts`), the folder-trust rule
+  (`folderTrust.ts`) and which saved app document a session may hand main
+  (`appDocuments.ts`). `machine/runtime/machineSessions.ts` holds the sessions,
+  `machine/runtime/appDocuments.ts` checks an app document's id against its thread,
   `machine/runtime/folderTrust.ts` reads what each CLI's record says of a folder,
   `machine/adapters/machineServer.ts` the server and
   `machine/adapters/stateFolder.ts` the state folder, `machine/bin.ts` the
@@ -1824,9 +1838,24 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   another harness or folder, or a folder that waits for the person's answer, with the question
   (below, "Folder trust"), `413` past `MACHINE_REQUEST_MAX_BYTES`, which holds while the body is
   read, a chunked one included); `DELETE /machine/sessions/<id>` closes one (`204`, or `404` when
-  none is open). A refusal's body is `@consola/runner-protocol`'s `MachineRefusal`
-  (`{ error, question? }`). Opening an open session again on the same harness and folder answers
-  it as it is, where the folder-trust rule lets it go on.
+  none is open); `GET /machine/sessions/<id>/app-documents/<attachment id>` (42.43, CON-211)
+  answers an MCP app's document the orchestration saved for that open session's thread
+  (`ThreadHandle.appDocument`), as `@consola/conversation/mcpApp`'s `mcpAppDocumentResponse`
+  answers it (the frame's bootstraps, its sandbox and the policy the tool declared), for desktop
+  main to serve on its own scheme. Every session shares the composition's attachments folder, so
+  the id alone finds nothing: a tool row of that session's thread must name it
+  (`machine/core/appDocuments.ts`, `savedAppOf`, `mcpAppFromToolItem` as the session host's record
+  finds one), whose app gives the policy. A row alone is not enough, since a tool's output is the
+  tool's to write (Codex's MCP tools are not checked for a forged app, as Claude's are), so the id
+  must also be a document the orchestration saved for that thread
+  (`machine/runtime/appDocuments.ts`, `threadAppOf`: its thread part the thread's,
+  `parseThreadSegmentFromAttachmentId`, as `threadHtmlRenderAttachmentIds` checks one, and its kind
+  `McpAppSnapshot`'s `-html`), never another thread's, an image or an upload; anything else (a
+  session not open, such an id, a document no row names, one not saved or not UTF-8) is a `404`,
+  and any method but `GET` a `405`. A refusal's
+  body is `@consola/runner-protocol`'s `MachineRefusal` (`{ error, question? }`). Opening an open
+  session again on the same harness and folder answers it as it is, where the folder-trust rule
+  lets it go on.
 - **Reaching the socket is running any binary as the person.** An open names its harness record
   whole, `binaryPath` included, and the host runs that binary with the person's user, environment
   and login. The socket is the person's alone, so this is no wider than their own shell, but it
@@ -2036,7 +2065,11 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   with `--agents team.json` refused, and with an absolute path opened); Codex's gate floor (a
   fake Codex 0.171.0 refused in a folder its `config.toml` does not trust, its version asked of
   the record's binary once for two opens, then opened once the record trusts the folder, and a
-  changed binary, 0.172.10, asked again and opened in an untrusted one); the state
+  changed binary, 0.172.10, asked again and opened in an untrusted one); an MCP app's saved
+  document (the MCP app replay) served to its own session exactly as `mcpAppDocumentResponse`
+  answers it, with its tool's policy, and a `404` for another session's thread, an id no row
+  names and a closed session (`machine/runtime/appDocuments.test.ts`: a row naming another
+  thread's document, an upload or an image of its own, refused); the state
   folder's modes, its fresh settings and its lock; and the refusals (a harness it does not run, a
   bad body, a chunked one past the cap). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in

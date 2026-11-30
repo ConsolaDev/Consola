@@ -63,8 +63,11 @@ Every file of `provider-kiro`, moved whole (`git mv`, its history follows) but
   `vite.config.ts`, `tsconfig.json` and `tsconfig.effect.json` (below);
   `src/boundary.test.ts` (below).
 
-Names, environment variables, log labels and messages are t3's until 42.51
-(CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
+variables, log labels, messages and the client name. What keeps t3's name keeps
+it for a reason (root `AGENTS.md`, "Vendored t3code"): above all the MCP server
+t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
+which models are taught and records hold.
 
 ## The rule
 
@@ -97,9 +100,11 @@ or `testFixtures/` folder) and `src/testing/` may also import
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
 bundle never takes the server side: `client-runtime` reads only the `client`
-entry point, and `@consola/agent-ui`'s build refuses every entry of a harness
-package but `client` and `settings`, and any path to its other files
-(`serverSdkGuard`).
+entry point, and every browser build Consola makes refuses every entry of a
+harness package but `client` and `settings`, and any file under its
+`src/server…` or `src/testing…` however it was reached, naming the file
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders.
 
 ## Toolchain and checks
 

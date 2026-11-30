@@ -74,6 +74,10 @@ jobs:
       # devDependencies alone, so nothing that ships installs it.
       - name: Test-only packages
         run: node .github/scripts/check-test-only-packages.mjs
+      # A closed-source agent SDK is a dependency of its own harness and of
+      # no other package (tools/closed-source-sdks.mjs).
+      - name: Closed-source SDKs
+        run: node .github/scripts/check-closed-source-sdks.mjs
       - name: Repository scripts' tests
         run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs'
 
@@ -113,6 +117,11 @@ jobs:
         run: pnpm --filter consola test
       - name: Build
         run: pnpm --filter consola build
+      # No closed-source agent SDK in the renderer's bundle, its lazy chunks
+      # included (tools/closed-source-sdks.mjs). The build refuses an import
+      # of one; this reads what it wrote.
+      - name: No closed-source SDK in the renderer
+        run: pnpm --filter consola run check:browser-bundle
 
   # Not yet one of the checks `CI` waits on: main has known failures. Once it
   # passes on main, add it to `CI`'s needs so it blocks merges.
@@ -165,10 +174,20 @@ jobs:
       # bridge it lacks.
       - name: Typecheck
         run: pnpm --filter @consola/website typecheck
-      # No pull request waits on Vercel's deploy, so this is the build that
-      # catches a broken site before it merges.
-      - name: Build
-        run: pnpm --filter @consola/website build
+      # No pull request waits on Vercel's deploy, and one that touches only the
+      # desktop or a package its renderer bundles gets no preview, so this is
+      # the build that catches a broken site before it merges: Vercel's, from
+      # the files `.vercelignore` uploads alone, installed and built with
+      # vercel.json's commands (on the workspace's own pnpm, the same version).
+      # Then no closed-source agent SDK in what it wrote
+      # (tools/closed-source-sdks.mjs, which the upload carries).
+      - name: Build as Vercel does
+        run: |
+          node tools/vercel-upload.mjs "$RUNNER_TEMP/vercel"
+          cd "$RUNNER_TEMP/vercel"
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @consola/website build
+          pnpm --filter @consola/website run check:browser-bundle
       - name: Install Chromium
         run: pnpm --filter @consola/website exec playwright install --with-deps chromium
       - name: Test
@@ -308,6 +327,12 @@ jobs:
         run: pnpm --filter "$PACKAGE" run --if-present generate:check
       - name: Build
         run: pnpm exec turbo run build --filter="$PACKAGE" --env-mode=loose
+      # A package that builds a browser bundle (apps/cloud-web) checks what
+      # it wrote holds no closed-source agent SDK, by name or by a string of
+      # its code (tools/closed-source-sdks.mjs), beside the guard its build
+      # runs. Packages without the script skip it.
+      - name: No closed-source SDK in a browser bundle
+        run: pnpm --filter "$PACKAGE" run --if-present check:browser-bundle
 
   ci:
     name: CI
