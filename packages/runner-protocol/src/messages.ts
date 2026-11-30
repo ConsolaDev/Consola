@@ -10,6 +10,7 @@ import { readHostHeaders } from './hostHeaders.js';
 import type { HostHeaders } from './hostHeaders.js';
 import { fieldProblem, isId, isRecord, isWholeNumber, read, refused, utf8Length } from './read.js';
 import type { ReadResult } from './read.js';
+import { isLinkPort } from './sandboxLink.js';
 
 /**
  * The largest frame either side of the runner's socket sends or reads, in bytes: room for a
@@ -115,7 +116,43 @@ export type SessionUpdate = {
   error?: string;
   /** What the runner says of the session's agent run, for a session started as one. */
   agentRun?: AgentRunReport;
+  /**
+   * A port the runner exposed because the session's host asked for a link to it (42.49,
+   * CON-217): the provider's address and headers for that port, said again after every `hello`.
+   */
+  link?: SandboxLinkReport;
 };
+
+/**
+ * A sandbox link as the runner reports it (`sandboxLink.ts`): the port, where the provider exposed
+ * it (`url`, an origin as `isHostUrl` reads one) and what every request there must carry
+ * (`headers`, a locked sandbox's credential, as `hostHeaders`), and when the sandbox ends at the
+ * latest (`endsBy`, whole seconds since the epoch: the session's start and the runner's lifetime
+ * cap), so no link is ever said to outlive its sandbox. Who may open it is the cell's to say: the
+ * report carries no one.
+ */
+export type SandboxLinkReport = {
+  port: number;
+  url: string;
+  headers: HostHeaders;
+  endsBy: number;
+};
+
+/** Reads a runner's report of a sandbox link, strictly; a refusal names the field. */
+export function readSandboxLinkReport(value: unknown): ReadResult<SandboxLinkReport> {
+  if (!isRecord(value)) return refused('`link` is not an object');
+  const fields = fieldProblem(value, ['port', 'url', 'headers', 'endsBy'], '`link`');
+  if (fields !== null) return refused(fields);
+  const { port, url, headers, endsBy } = value;
+  if (!isLinkPort(port)) return refused("`link`'s `port` is not a port from 1 to 65535");
+  if (!isHostUrl(url)) return refused("`link`'s `url` is not the origin of a sandbox's port");
+  const headersRead = readHostHeaders(headers, 'link.headers');
+  if (!headersRead.ok) return headersRead;
+  if (!isWholeNumber(endsBy) || endsBy <= 0) {
+    return refused("`link`'s `endsBy` is not a time in whole seconds");
+  }
+  return read({ port, url, headers: headersRead.value, endsBy });
+}
 
 /**
  * A part of an ended session's record, as one batch carries it: what the record gained since the
@@ -313,6 +350,7 @@ const UPDATE_FIELDS = [
   'title',
   'error',
   'agentRun',
+  'link',
 ] as const;
 
 function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate> {
@@ -322,7 +360,7 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
   if (extra !== undefined) {
     return refused(`the update has \`${extra}\`, which the protocol does not name`);
   }
-  const { sessionId, status, hostUrl, hostHeaders, title, error, agentRun } = message;
+  const { sessionId, status, hostUrl, hostHeaders, title, error, agentRun, link } = message;
   if (!isId(sessionId)) return refused("`sessionId` is not a session's id");
   const update: SessionUpdate = { type: 'session.update', sessionId };
   if (status !== undefined) {
@@ -352,6 +390,11 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
     const report = readAgentRunReport(agentRun);
     if (!report.ok) return refused(`\`agentRun\` is not an agent run's report: ${report.reason}`);
     update.agentRun = report.value;
+  }
+  if (link !== undefined) {
+    const report = readSandboxLinkReport(link);
+    if (!report.ok) return report;
+    update.link = report.value;
   }
   return read(update);
 }

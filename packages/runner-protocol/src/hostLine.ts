@@ -12,6 +12,7 @@ import type {
 } from './conversationRecord.js';
 import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
+import { isLinkPort } from './sandboxLink.js';
 
 /**
  * What a session is doing, as its host says it in a `status` line: `waiting` while a runtime
@@ -55,6 +56,9 @@ export type HostRecordDone = {
  * - `exit`: the host is stopping by itself (`idle`). The process exits 0 once it has stopped.
  * - `agent-run`: for a session started as an agent run, the run's report as it changes
  *   (`AgentRunReport`, its fields beside `type`).
+ * - `sandbox-link`: the agent asked, through Consola's `consola_sandbox_link` tool, for a link to
+ *   a server on `port` in the sandbox (`sandboxLink.ts`). The runner exposes the port and reports
+ *   the link; who may open it is the cloud app's to say, never the line's.
  * - The session's record, which the runner copies out to the cell (`RecordBatch`), in this order:
  *   `record-head` once (`conversationRecordHead`), then `record-event` for each event the session's
  *   own thread stores, what is stored when it starts and each new one after, in order, with none
@@ -79,6 +83,8 @@ export type HostLine =
   | { type: 'status'; status: HostSessionStatus }
   | { type: 'exit'; reason: 'idle' }
   | ({ type: 'agent-run' } & AgentRunReport)
+  /** The agent asked for a link to `port` (42.49, CON-217). */
+  | { type: 'sandbox-link'; port: number }
   | { type: 'record-head'; head: ConversationRecordHead }
   /** One stored event, a JSON value the line never opens. */
   | { type: 'record-event'; event: unknown }
@@ -95,6 +101,7 @@ export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
   'status',
   'exit',
   'agent-run',
+  'sandbox-link',
   'record-head',
   'record-event',
   'record-app-document',
@@ -105,8 +112,7 @@ export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
 
-const isPort = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
+const isPort = isLinkPort;
 
 type Line = Record<string, unknown>;
 
@@ -116,6 +122,14 @@ function readReady(line: Line): ReadResult<HostLine> {
   const { port } = line;
   if (!isPort(port)) return refused('`port` is not a port from 1 to 65535');
   return read({ type: 'ready', port });
+}
+
+function readSandboxLink(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'port'], 'the `sandbox-link` line');
+  if (fields !== null) return refused(fields);
+  const { port } = line;
+  if (!isLinkPort(port)) return refused('`port` is not a port from 1 to 65535');
+  return read({ type: 'sandbox-link', port });
 }
 
 function readDevPass(line: Line): ReadResult<HostLine> {
@@ -238,6 +252,8 @@ export function readHostLine(json: unknown): ReadResult<HostLine> {
       return readExit(json);
     case 'agent-run':
       return readAgentRunLine(json);
+    case 'sandbox-link':
+      return readSandboxLink(json);
     case 'record-head':
       return readRecordHead(json);
     case 'record-event':
