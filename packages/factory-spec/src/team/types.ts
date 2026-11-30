@@ -108,11 +108,36 @@ export type PullRequestEvent = {
 };
 
 /**
- * A request someone made of a factory in Slack, by mentioning its bot or by sending it a direct
- * message, as `planSlackRequest` reads it. The caller has checked who wrote it.
+ * One message of the Slack thread a request was made in, written before the request's own.
+ * Text from outside the factory.
+ */
+export type SlackThreadMessage = {
+  /** Who wrote it: their Slack user id (`U0123ABCD`), or null for an app that posts as no user. */
+  author: string | null;
+  /** Whether the factory's own bot wrote it: what Consola posted for the factory. */
+  fromBot: boolean;
+  /** When it was written, as an ISO 8601 time. */
+  at: string;
+  /** What it says, as Slack holds its text. */
+  text: string;
+};
+
+/**
+ * The Slack thread a request was made in, as far as the caller read it: its messages before the
+ * request's own, oldest first, and how many earlier ones were left out before the first of them.
+ */
+export type SlackThread = {
+  messages: SlackThreadMessage[];
+  leftOut: number;
+};
+
+/**
+ * A request someone made of a factory in Slack, by mentioning its bot, by sending it a direct
+ * message, or by writing in a thread where the bot answered before, as `planSlackRequest` reads
+ * it. The caller has checked who wrote it.
  */
 export type SlackRequest = {
-  kind: 'mention' | 'dm';
+  kind: 'mention' | 'dm' | 'reply';
   /** The message as its author wrote it, without the bot's mention. Text from outside the factory. */
   text: string;
   /** Who wrote it: their Slack user id, such as `U0123ABCD`. */
@@ -126,6 +151,11 @@ export type SlackRequest = {
    * factory that names none: the run starts in an empty folder, with no git credentials.
    */
   repository: string | null;
+  /**
+   * The thread the message was written in, when it was written in one: what was said there before
+   * it, as context. Absent for a message that starts a thread, or when the thread could not be read.
+   */
+  thread?: SlackThread;
 };
 
 export type AgentRunPlan = {

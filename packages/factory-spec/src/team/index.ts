@@ -10,6 +10,8 @@ export type {
   ListFilter,
   PullRequestEvent,
   SlackRequest,
+  SlackThread,
+  SlackThreadMessage,
   TeamAgent,
   TeamAutomation,
   TeamFile,

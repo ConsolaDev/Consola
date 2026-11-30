@@ -244,6 +244,8 @@ export {
   type ListFilter,
   type PullRequestEvent,
   type SlackRequest,
+  type SlackThread,
+  type SlackThreadMessage,
   type TeamAgent,
   type TeamAutomation,
   type TeamFile,
