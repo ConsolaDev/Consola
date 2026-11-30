@@ -1,17 +1,17 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertSemanticProjectionIntegrity,
   assertUserMessagesInclude,
   backgroundNotifications,
   projectionFor,
-} from "../shared.ts";
-import { CLAUDE_BACKGROUND_MONITOR_WAKE_PROMPT } from "./input.ts";
+} from '../shared.ts';
+import { CLAUDE_BACKGROUND_MONITOR_WAKE_PROMPT } from './input.ts';
 
-const MONITOR_TASK_ID = "b1htjkjev";
+const MONITOR_TASK_ID = 'b1htjkjev';
 
 // Claude reports Monitors as local_bash; only the launching tool call distinguishes them from background Bash.
 export function assertClaudeBackgroundMonitorWakeOutput(
@@ -22,19 +22,19 @@ export function assertClaudeBackgroundMonitorWakeOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "completed"],
+    runStatuses: ['completed', 'completed'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertUserMessagesInclude(projection, [CLAUDE_BACKGROUND_MONITOR_WAKE_PROMPT]);
   const monitorItem = projection.turnItems.find(
-    (item) => item.nativeItemRef?.nativeId === "toolu_019b4EUbhEcYP4TS7vZn27N1",
+    (item) => item.nativeItemRef?.nativeId === 'toolu_019b4EUbhEcYP4TS7vZn27N1',
   );
   assert.isDefined(monitorItem);
 
   const rosterTasks = result.domainEvents
     .flatMap((event) =>
-      event.type === "provider-thread.updated" ? (event.payload.pendingBackgroundTasks ?? []) : [],
+      event.type === 'provider-thread.updated' ? (event.payload.pendingBackgroundTasks ?? []) : [],
     )
     .filter((task) => task.taskId === MONITOR_TASK_ID);
   // The first roster precedes task_started linking the Monitor call, so that entry reads command.
@@ -44,11 +44,11 @@ export function assertClaudeBackgroundMonitorWakeOutput(
     if (runId !== undefined) assert.equal(runId, monitorItem?.runId);
     assert.deepEqual(task, {
       taskId: MONITOR_TASK_ID,
-      description: "Background monitor test",
-      kind: "monitor",
+      description: 'Background monitor test',
+      kind: 'monitor',
       awaited: true,
-      nativeItemId: "toolu_019b4EUbhEcYP4TS7vZn27N1",
-      command: "sleep 8 && echo MONITOR_DONE",
+      nativeItemId: 'toolu_019b4EUbhEcYP4TS7vZn27N1',
+      command: 'sleep 8 && echo MONITOR_DONE',
       itemId: monitorItem?.id,
       sourceThreadId: monitorItem?.threadId,
     });
@@ -58,18 +58,18 @@ export function assertClaudeBackgroundMonitorWakeOutput(
   assert.deepEqual(backgroundNotifications(projection), [
     {
       summary: 'Monitor "Background monitor test" finished',
-      outcome: "completed",
-      source: { kind: "monitor" },
+      outcome: 'completed',
+      source: { kind: 'monitor' },
     },
   ]);
 
   const [rootRun, wakeRun] = projection.runs;
   const assistantTexts = (runId: string | undefined) =>
     projection.turnItems.flatMap((item) =>
-      item.runId === runId && item.type === "assistant_message" ? [item.text.trim()] : [],
+      item.runId === runId && item.type === 'assistant_message' ? [item.text.trim()] : [],
     );
-  assert.deepEqual(assistantTexts(rootRun?.id), ["STARTED"]);
-  assert.deepEqual(assistantTexts(wakeRun?.id), ["WAKE_DONE"]);
+  assert.deepEqual(assistantTexts(rootRun?.id), ['STARTED']);
+  assert.deepEqual(assistantTexts(wakeRun?.id), ['WAKE_DONE']);
 
   assert.lengthOf(projection.subagents, 0);
 }

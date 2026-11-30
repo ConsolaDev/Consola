@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import * as Schema from 'effect/Schema';
+import { UsageLimitSourceId } from './usageLimitSourceId.ts';
 import {
   ForwardCompatibleArray,
   IsoDateTime,
@@ -7,12 +7,12 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 /** Stable per-provider ids let sparse updates merge with full probes. */
 export const ServerProviderUsageWindow = Schema.Struct({
   id: TrimmedNonEmptyString,
-  kind: Schema.Literals(["session", "weekly", "monthly", "other"]),
+  kind: Schema.Literals(['session', 'weekly', 'monthly', 'other']),
   label: TrimmedNonEmptyString,
   /** When present, this limit applies only to these provider model IDs. */
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
@@ -57,11 +57,11 @@ export const ServerProviderUsageLimits = Schema.Struct({
       url: TrimmedNonEmptyString,
     }),
   ),
-  /** Limits need T3 to read the provider's sign-in, and the user has not allowed usage access yet. */
+  /** Limits need Consola to read the provider's sign-in, and the user has not allowed usage access yet. */
   needsUsageAccess: Schema.optional(Schema.Literal(true)),
   unavailable: Schema.optional(
     Schema.Struct({
-      reason: Schema.Literals(["unsupported", "probeFailed"]),
+      reason: Schema.Literals(['unsupported', 'probeFailed']),
       message: Schema.optional(TrimmedNonEmptyString),
     }),
   ),
@@ -108,7 +108,7 @@ export const HttpQuotaResponse = Schema.Struct({
 
 export const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
-  kind: Schema.Literals(["cliproxy", "http"]),
+  kind: Schema.Literals(['cliproxy', 'http']),
   label: TrimmedNonEmptyString,
   /** Origin of the hub, which also serves the agents sent through it. */
   origin: Schema.optional(TrimmedNonEmptyString),
@@ -117,7 +117,7 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   checkedAt: IsoDateTime,
   accounts: ForwardCompatibleArray(UsageLimitSourceAccount),
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
-  /** Hub provider names of enabled accounts that T3 Code cannot read. */
+  /** Hub provider names of enabled accounts that Consola cannot read. */
   unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   error: Schema.optional(TrimmedNonEmptyString),
 });
@@ -144,7 +144,7 @@ export const ProviderConsumeResetCreditInput = Schema.Union([
 export type ProviderConsumeResetCreditInput = typeof ProviderConsumeResetCreditInput.Type;
 
 export class UsageLimitSourceError extends Schema.TaggedError<UsageLimitSourceError>()(
-  "UsageLimitSourceError",
+  'UsageLimitSourceError',
   { detail: Schema.String },
 ) {
   override get message(): string {
@@ -153,10 +153,10 @@ export class UsageLimitSourceError extends Schema.TaggedError<UsageLimitSourceEr
 }
 
 export const ProviderConsumeResetCreditOutcome = Schema.Literals([
-  "reset",
-  "nothingToReset",
-  "noCredit",
-  "alreadyRedeemed",
+  'reset',
+  'nothingToReset',
+  'noCredit',
+  'alreadyRedeemed',
 ]);
 export type ProviderConsumeResetCreditOutcome = typeof ProviderConsumeResetCreditOutcome.Type;
 

@@ -1,53 +1,57 @@
+import { isToolLifecycleItemType } from '@consola/harness-core';
+import type { RuntimeItemStatus } from '@consola/harness-core';
+import { isOrchestrationV2WorkActive } from '@consola/conversation';
+import type {
+  ToolActivitySource,
+  ToolActivitySurface,
+  ToolActivityIcon,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
 import {
-  isToolLifecycleItemType,
-  type RuntimeItemStatus,
-} from "@consola/harness-core";
+  resolveConsolaMcpSummaryAction,
+  resolveConsolaMcpToolDefinition,
+} from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import type {
+  ConsolaMcpToolDefinition,
+  ConsolaMcpToolSummaryAction,
+} from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
+import { formatTokens } from '../shared/usageFormat.ts';
+import { linksAsText } from '../shared/markdownLinks.ts';
+import { withoutLastWord } from '@consola/harness-core/shared/textScan';
 import {
-  isOrchestrationV2WorkActive,
-  type ToolActivitySource,
-  type ToolActivitySurface,
-  type ToolActivityIcon,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
-} from "@consola/conversation";
-import {
-  resolveT3McpSummaryAction,
-  resolveT3McpToolDefinition,
-  type T3McpToolDefinition,
-  type T3McpToolSummaryAction,
-} from "@consola/harness-core/shared/t3McpToolPresentation";
-import { isWorkspaceImagePreviewPath } from "@consola/harness-core/shared/mediaPreview";
-import { formatTokens } from "../shared/usageFormat.ts";
-import { classifyToolActivity, collectToolFilePaths } from "@consola/harness-core/shared/toolActivity";
-import { toolOutputIndicatesFailure } from "@consola/harness-core/shared/toolOutput";
+  classifyToolActivity,
+  collectToolFilePaths,
+} from '@consola/harness-core/shared/toolActivity';
+import { toolOutputIndicatesFailure } from '@consola/harness-core/shared/toolOutput';
 
 import {
-  summarizeT3ToolCalls,
-  t3ToolOutcomeLabel,
-  t3ToolResultIndicatesFailure,
-  type T3ToolSummaryCall,
-} from "../t3ToolSummary.ts";
-import { mFallback, msg } from "../i18n.ts";
-import { t3ToolSentence } from "./t3ToolSentences.ts";
-import { changeRequestUrlTarget, DEFAULT_CHANGE_REQUEST_LABEL } from "./changeRequestLabel.ts";
-import type { MFunctionType } from "../i18n.ts";
+  summarizeConsolaToolCalls,
+  consolaToolOutcomeLabel,
+  consolaToolResultIndicatesFailure,
+} from '../consolaToolSummary.ts';
+import type { ConsolaToolSummaryCall } from '../consolaToolSummary.ts';
+import { mFallback, msg } from '../i18n.ts';
+import { consolaToolSentence } from './consolaToolSentences.ts';
+import { changeRequestUrlTarget, DEFAULT_CHANGE_REQUEST_LABEL } from './changeRequestLabel.ts';
+import type { MFunctionType } from '../i18n.ts';
 
-export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
+export type WorkLogToolLifecycleStatus = RuntimeItemStatus | 'stopped' | 'idle';
 
 /** Which tool rows a thread shows: t3's `ToolCallVisibility` setting (`contracts`' `settings.ts`). */
-export type ToolCallVisibility = "showAll" | "hideSuccessful" | "hideAll" | "zen";
+export type ToolCallVisibility = 'showAll' | 'hideSuccessful' | 'hideAll' | 'zen';
 
 export function toolItemForDisplay(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
-    case "command_execution":
-    case "dynamic_tool": {
+    case 'command_execution':
+    case 'dynamic_tool': {
       const { output: _output, ...displayItem } = item;
       return displayItem;
     }
-    case "file_change": {
+    case 'file_change': {
       const { diffStr, oldStr: _oldStr, newStr: _newStr, ...displayItem } = item;
       // A failed edit's diffStr holds the provider's error, not a diff.
-      return item.status === "failed" && diffStr?.trim()
+      return item.status === 'failed' && diffStr?.trim()
         ? { ...displayItem, diffStr }
         : displayItem;
     }
@@ -57,15 +61,15 @@ export function toolItemForDisplay(item: OrchestrationV2TurnItem): Orchestration
 }
 
 type CompactionLabelItem = Pick<
-  Extract<OrchestrationV2TurnItem, { type: "compaction" }>,
-  "status" | "beforeTokenCount" | "afterTokenCount"
+  Extract<OrchestrationV2TurnItem, { type: 'compaction' }>,
+  'status' | 'beforeTokenCount' | 'afterTokenCount'
 >;
 
 export function contextCompactionTokenCounts(
   item: CompactionLabelItem,
 ): { readonly before: string; readonly after: string } | null {
   if (
-    item.status === "running" ||
+    item.status === 'running' ||
     item.beforeTokenCount === undefined ||
     item.afterTokenCount === undefined
   ) {
@@ -78,31 +82,32 @@ export function contextCompactionLabel(
   item: CompactionLabelItem,
   resolve: MFunctionType = mFallback,
 ): string {
-  if (item.status === "failed") return resolve(msg("Context compaction failed"));
-  if (item.status === "cancelled" || item.status === "interrupted")
-    return resolve(msg("Context compaction stopped"));
-  if (isOrchestrationV2WorkActive(item.status)) return resolve(msg("Compacting context"));
+  if (item.status === 'failed') return resolve(msg('Context compaction failed'));
+  if (item.status === 'cancelled' || item.status === 'interrupted') {
+    return resolve(msg('Context compaction stopped'));
+  }
+  if (isOrchestrationV2WorkActive(item.status)) return resolve(msg('Compacting context'));
   const tokens = contextCompactionTokenCounts(item);
   return tokens
-    ? resolve(msg("Context compacted {before} → {after} tokens", tokens))
-    : resolve(msg("Context compacted"));
+    ? resolve(msg('Context compacted {before} → {after} tokens', tokens))
+    : resolve(msg('Context compacted'));
 }
 
 export interface WorkLogPresentationEntry {
-  readonly questionAnswer?: import("@consola/conversation").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import('@consola/conversation').UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly label: string;
-  readonly tone: "thinking" | "tool" | "info" | "error";
+  readonly tone: 'thinking' | 'tool' | 'info' | 'error';
   readonly command?: string;
   readonly rawCommand?: string;
   readonly detail?: string;
   readonly viewedImagePath?: string;
-  readonly changedFiles?: ReadonlyArray<string>;
+  readonly changedFiles?: readonly string[];
   readonly toolTitle?: string;
   readonly toolData?: unknown;
   readonly requestKind?: string;
-  readonly itemType?: OrchestrationV2TurnItem["type"];
+  readonly itemType?: OrchestrationV2TurnItem['type'];
   readonly toolLifecycleStatus?: WorkLogToolLifecycleStatus;
   readonly structuredPayload?: OrchestrationV2TurnItem;
   readonly toolSource?: ToolActivitySource;
@@ -111,80 +116,80 @@ export interface WorkLogPresentationEntry {
 }
 
 export type ToolGroupAction =
-  | "link-pr"
-  | "unlink-pr"
-  | "list-prs"
-  | "watch-pr"
-  | "unwatch-pr"
-  | "read"
-  | "edit"
-  | "command"
-  | "thread-create"
-  | "browser"
-  | "device"
-  | "code-search"
-  | "search"
-  | "other"
-  | "update";
+  | 'link-pr'
+  | 'unlink-pr'
+  | 'list-prs'
+  | 'watch-pr'
+  | 'unwatch-pr'
+  | 'read'
+  | 'edit'
+  | 'command'
+  | 'thread-create'
+  | 'browser'
+  | 'device'
+  | 'code-search'
+  | 'search'
+  | 'other'
+  | 'update';
 
 export type ToolGroupSummaryKind =
-  | "pull-request"
+  | 'pull-request'
   | ToolGroupAction
-  | "dynamic-tool"
-  | "reasoning"
-  | "agent-tool"
-  | "tone-tool"
-  | "mixed";
+  | 'dynamic-tool'
+  | 'reasoning'
+  | 'agent-tool'
+  | 'tone-tool'
+  | 'mixed';
 
 export function normalizeCompactToolLabel(value: string): string {
-  return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
+  return withoutLastWord(value, /^(?:complete|completed)$/i).trim();
 }
 
 function workEntryToolName(
-  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, 'label' | 'toolTitle' | 'toolData' | 'structuredPayload'>,
 ): string | undefined {
   const item = entry.structuredPayload;
-  if (item?.type === "dynamic_tool" && item.toolName) return item.toolName;
+  if (item?.type === 'dynamic_tool' && item.toolName) return item.toolName;
   const data = asRecord(entry.toolData);
-  if (typeof data?.server === "string" && typeof data.tool === "string") {
+  if (typeof data?.server === 'string' && typeof data.tool === 'string') {
     return `${data.server}.${data.tool}`;
   }
-  if (typeof data?.toolName === "string") return data.toolName;
-  return resolveT3McpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
+  if (typeof data?.toolName === 'string') return data.toolName;
+  return resolveConsolaMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
 function workEntryToolInput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, 'toolData' | 'structuredPayload'>,
 ): unknown {
   const item = entry.structuredPayload;
   const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
+  return item?.type === 'dynamic_tool'
     ? item.input
     : (data?.arguments ?? data?.input ?? data?.rawInput);
 }
 
 function workEntryToolOutput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, 'toolData' | 'structuredPayload'>,
 ): unknown {
   const item = entry.structuredPayload;
   const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
+  return item?.type === 'dynamic_tool'
     ? item.output
     : (data?.output ?? data?.result ?? data?.rawOutput ?? data?.content);
 }
 
-function t3ToolStatusKey(status: string | undefined) {
-  return status === "inProgress" ||
-    status === "completed" ||
-    status === "failed" ||
-    status === "declined" ||
-    status === "stopped"
+function consolaToolStatusKey(status: string | undefined) {
+  return status === 'inProgress' ||
+    status === 'completed' ||
+    status === 'failed' ||
+    status === 'declined' ||
+    status === 'stopped'
     ? status
-    : "other";
+    : 'other';
 }
 
-function resolveT3McpToolPresentation(
-  definition: T3McpToolDefinition | null,
+function resolveConsolaMcpToolPresentation(
+  definition: ConsolaMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
   resolve: MFunctionType,
@@ -193,41 +198,41 @@ function resolveT3McpToolPresentation(
   const detail = definition.labels[3];
 
   const actionKind =
-    definition.summaryAction === "link-pr" ||
-    definition.summaryAction === "unlink-pr" ||
-    definition.summaryAction === "list-prs" ||
-    definition.summaryAction === "watch-pr" ||
-    definition.summaryAction === "unwatch-pr"
+    definition.summaryAction === 'link-pr' ||
+    definition.summaryAction === 'unlink-pr' ||
+    definition.summaryAction === 'list-prs' ||
+    definition.summaryAction === 'watch-pr' ||
+    definition.summaryAction === 'unwatch-pr'
       ? definition.summaryAction
       : undefined;
   const payload = asRecord(data);
   const input =
     asRecord(payload?.arguments) ?? asRecord(payload?.input) ?? asRecord(payload?.rawInput);
-  const urlTarget = typeof input?.url === "string" ? changeRequestUrlTarget(input.url) : null;
+  const urlTarget = typeof input?.url === 'string' ? changeRequestUrlTarget(input.url) : null;
   const number = urlTarget?.number ?? input?.number;
   const shortLabel = urlTarget?.shortLabel ?? DEFAULT_CHANGE_REQUEST_LABEL;
   const pullRequestNumber =
     actionKind !== undefined &&
-    actionKind !== "list-prs" &&
-    typeof number === "number" &&
+    actionKind !== 'list-prs' &&
+    typeof number === 'number' &&
     Number.isSafeInteger(number) &&
     number > 0
       ? number
       : null;
-  const sentence = t3ToolSentence(definition.labels);
-  const statusKey = t3ToolStatusKey(status);
-  // A tool added to the shared table after `t3ToolSentences.ts` was generated.
+  const sentence = consolaToolSentence(definition.labels);
+  const statusKey = consolaToolStatusKey(status);
+  // A tool added to the shared table after `consolaToolSentences.ts` was generated.
   const [action, running, completed] = definition.labels;
   const fallbackVerb =
-    status === "inProgress"
+    status === 'inProgress'
       ? running
-      : status === "completed"
+      : status === 'completed'
         ? completed
-        : status === "failed"
+        : status === 'failed'
           ? `Failed to ${action.toLowerCase()}`
-          : status === "declined"
+          : status === 'declined'
             ? `Declined to ${action.toLowerCase()}`
-            : status === "stopped"
+            : status === 'stopped'
               ? `Stopped ${running.toLowerCase()}`
               : running;
   const displayName =
@@ -248,11 +253,11 @@ function resolveT3McpToolPresentation(
 }
 
 export function liveActivityToolStatus(status: string | undefined, presentTense: boolean) {
-  if (status === "failed" || status === "declined" || status === "stopped" || status === "idle") {
+  if (status === 'failed' || status === 'declined' || status === 'stopped' || status === 'idle') {
     return status;
   }
-  if (presentTense || status === "inProgress") return "inProgress";
-  return "completed";
+  if (presentTense || status === 'inProgress') return 'inProgress';
+  return 'completed';
 }
 
 export function genericCommandStatusLabel(
@@ -260,29 +265,29 @@ export function genericCommandStatusLabel(
   resolve: MFunctionType = mFallback,
 ) {
   return resolve(
-    status === "inProgress"
-      ? msg("Running command")
-      : status === "failed"
-        ? msg("Failed command")
-        : status === "declined"
-          ? msg("Declined command")
-          : status === "stopped"
-            ? msg("Stopped command")
-            : msg("Ran command"),
+    status === 'inProgress'
+      ? msg('Running command')
+      : status === 'failed'
+        ? msg('Failed command')
+        : status === 'declined'
+          ? msg('Declined command')
+          : status === 'stopped'
+            ? msg('Stopped command')
+            : msg('Ran command'),
   );
 }
 
-const GENERIC_COMMAND_TITLES = new Set(["Ran command", "Run command", "Command"]);
+const GENERIC_COMMAND_TITLES = new Set(['Ran command', 'Run command', 'Command']);
 
 export function commandlessCommandLabel(
   entry: Pick<
     WorkLogPresentationEntry,
-    "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
+    'itemType' | 'command' | 'toolTitle' | 'label' | 'structuredPayload'
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
   resolve: MFunctionType = mFallback,
 ): string | null {
-  if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
+  if (entry.itemType !== 'command_execution' || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
   const title = (
     entry.structuredPayload ? entry.structuredPayload.title : entry.toolTitle || entry.label
@@ -295,43 +300,43 @@ export function commandlessCommandLabel(
 export function resolveWorkEntryToolPresentation(
   entry: Pick<
     WorkLogPresentationEntry,
-    "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
+    'label' | 'toolTitle' | 'toolData' | 'toolLifecycleStatus' | 'structuredPayload'
   >,
-  fallbackStatus?: "inProgress" | "completed",
+  fallbackStatus?: 'inProgress' | 'completed',
   resolve: MFunctionType = mFallback,
 ) {
-  const definition = resolveT3McpToolDefinition(
+  const definition = resolveConsolaMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
   );
   const output = workEntryToolOutput(entry);
-  const failed = definition !== null && t3ToolResultIndicatesFailure(output);
+  const failed = definition !== null && consolaToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  const presentation = resolveT3McpToolPresentation(
+  const presentation = resolveConsolaMcpToolPresentation(
     definition,
-    failed ? "failed" : status,
+    failed ? 'failed' : status,
     entry.toolData,
     resolve,
   );
-  if (definition === null || presentation === null || failed || status !== "completed") {
+  if (definition === null || presentation === null || failed || status !== 'completed') {
     return presentation;
   }
-  const outcomeLabel = t3ToolOutcomeLabel(
+  const outcomeLabel = consolaToolOutcomeLabel(
     definition.summaryAction,
-    { input: workEntryToolInput(entry), output, outcome: "completed" },
+    { input: workEntryToolInput(entry), output, outcome: 'completed' },
     resolve,
   );
   return outcomeLabel === undefined ? presentation : { ...presentation, displayName: outcomeLabel };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
-  if (entry.tone === "tool" || entry.tone === "thinking" || entry.tone === "error") return true;
+  if (entry.tone === 'tool' || entry.tone === 'thinking' || entry.tone === 'error') return true;
   if (entry.command !== undefined && entry.command.trim().length > 0) return true;
   if (entry.requestKind !== undefined) return true;
   return entry.itemType !== undefined && isToolLifecycleItemType(entry.itemType);
@@ -342,24 +347,24 @@ function workEntryIndicatesToolFailureFromOutput(
   includeCommand: boolean,
 ): boolean {
   if (
-    entry.tone === "error" ||
-    entry.toolLifecycleStatus === "failed" ||
-    entry.toolLifecycleStatus === "declined"
+    entry.tone === 'error' ||
+    entry.toolLifecycleStatus === 'failed' ||
+    entry.toolLifecycleStatus === 'declined'
   ) {
     return true;
   }
   // Reasoning detail is the model's own prose (often tens of KB), not tool
   // output: scanning it is slow on long threads and misreads phrases like
   // "that exit code 2 is expected" as a failed tool.
-  if (!workLogEntryIsToolLike(entry) || entry.itemType === "reasoning") return false;
+  if (!workLogEntryIsToolLike(entry) || entry.itemType === 'reasoning') return false;
   if (
-    resolveT3McpToolDefinition(workEntryToolName(entry)) &&
-    t3ToolResultIndicatesFailure(workEntryToolOutput(entry))
+    resolveConsolaMcpToolDefinition(workEntryToolName(entry)) &&
+    consolaToolResultIndicatesFailure(workEntryToolOutput(entry))
   ) {
     return true;
   }
   const item = entry.structuredPayload;
-  if (item?.type === "command_execution") {
+  if (item?.type === 'command_execution') {
     // The exit code outranks text in the output or the command itself.
     if (item.exitCode !== undefined) return item.exitCode !== 0;
     if (item.outputIndicatesFailure) return true;
@@ -368,8 +373,8 @@ function workEntryIndicatesToolFailureFromOutput(
     }
   }
   const output = includeCommand
-    ? [entry.detail, entry.command].filter(Boolean).join("\n")
-    : (entry.detail ?? "");
+    ? [entry.detail, entry.command].filter(Boolean).join('\n')
+    : (entry.detail ?? '');
   return output.length > 0 && toolOutputIndicatesFailure(output);
 }
 
@@ -390,70 +395,73 @@ function checksFor(entry: WorkLogPresentationEntry) {
 }
 
 export function workEntryIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).failure ??= workEntryIndicatesToolFailureFromOutput(entry, true));
 }
 
 export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).displayFailure ??= workEntryIndicatesToolFailureFromOutput(
     entry,
     false,
   ));
 }
 
-const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemType"]> = new Set([
-  "command_execution",
-  "file_change",
-  "file_search",
-  "web_search",
-  "dynamic_tool",
+const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry['itemType']> = new Set([
+  'command_execution',
+  'file_change',
+  'file_search',
+  'web_search',
+  'dynamic_tool',
 ]);
 
 export function workEntryHiddenByToolCallVisibility(
   entry: WorkLogPresentationEntry,
   visibility: ToolCallVisibility,
 ): boolean {
-  if (visibility === "showAll" || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
-  if (visibility !== "hideSuccessful") return true;
-  return entry.toolLifecycleStatus === "completed" && !workEntryDisplayIndicatesToolFailure(entry);
+  if (visibility === 'showAll' || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
+  if (visibility !== 'hideSuccessful') return true;
+  return entry.toolLifecycleStatus === 'completed' && !workEntryDisplayIndicatesToolFailure(entry);
 }
 
 function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean {
   return (
-    entry.itemType === "file_search" ||
-    (entry.itemType === "web_search" &&
+    entry.itemType === 'file_search' ||
+    (entry.itemType === 'web_search' &&
       /\bgrep\b/i.test(normalizeCompactToolLabel(entry.toolTitle ?? entry.label)))
   );
 }
 
 export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
+  // biome-ignore lint/suspicious/noAssignInExpressions: works the check out on first use and keeps it
   return (checksFor(entry).action ??= computeToolGroupAction(entry));
 }
 
 function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
-  if (entry.itemType === "thread_created") return "thread-create";
+  if (entry.itemType === 'thread_created') return 'thread-create';
   const presentation = resolveWorkEntryToolPresentation(entry);
   if (presentation?.action !== undefined) return presentation.action;
-  if (presentation?.icon === "browser") return "browser";
-  if (presentation?.icon === "device") return "device";
-  if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
-  if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
-    return workLogEntryIsToolLike(entry) ? "other" : "update";
+  if (presentation?.icon === 'browser') return 'browser';
+  if (presentation?.icon === 'device') return 'device';
+  if (entry.requestKind === 'file-read' || entry.viewedImagePath !== undefined) return 'read';
+  if (entry.itemType === 'approval_request' || entry.itemType === 'user_input_request') {
+    return workLogEntryIsToolLike(entry) ? 'other' : 'update';
   }
   const data = asRecord(entry.toolData) ?? {};
   const toolName =
-    entry.structuredPayload?.type === "dynamic_tool"
+    entry.structuredPayload?.type === 'dynamic_tool'
       ? entry.structuredPayload.toolName
-      : typeof data.toolName === "string"
+      : typeof data.toolName === 'string'
         ? data.toolName
         : entry.toolTitle;
   const classified = classifyToolActivity({
     itemType:
-      entry.itemType === "command_execution" ||
-      entry.itemType === "file_change" ||
-      entry.itemType === "web_search"
+      entry.itemType === 'command_execution' ||
+      entry.itemType === 'file_change' ||
+      entry.itemType === 'web_search'
         ? entry.itemType
-        : entry.itemType === "dynamic_tool"
-          ? "dynamic_tool_call"
+        : entry.itemType === 'dynamic_tool'
+          ? 'dynamic_tool_call'
           : undefined,
     title: entry.toolTitle ?? entry.label,
     data: {
@@ -461,25 +469,25 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
       ...(toolName ? { toolName } : {}),
     },
   });
-  if (classified === "read") return "read";
-  if (classified === "file_change" || entry.itemType === "file_change") return "edit";
-  if (classified === "command" || entry.itemType === "command_execution" || entry.command) {
-    return "command";
+  if (classified === 'read') return 'read';
+  if (classified === 'file_change' || entry.itemType === 'file_change') return 'edit';
+  if (classified === 'command' || entry.itemType === 'command_execution' || entry.command) {
+    return 'command';
   }
-  if (classified === "search") {
-    return entry.itemType === "web_search" && !workLogEntryIsLocalCodeSearch(entry)
-      ? "search"
-      : "code-search";
+  if (classified === 'search') {
+    return entry.itemType === 'web_search' && !workLogEntryIsLocalCodeSearch(entry)
+      ? 'search'
+      : 'code-search';
   }
-  if (workLogEntryIsLocalCodeSearch(entry)) return "code-search";
-  if (entry.itemType === "web_search") return "search";
-  if ((entry.changedFiles?.length ?? 0) > 0) return "edit";
-  return workLogEntryIsToolLike(entry) ? "other" : "update";
+  if (workLogEntryIsLocalCodeSearch(entry)) return 'code-search';
+  if (entry.itemType === 'web_search') return 'search';
+  if ((entry.changedFiles?.length ?? 0) > 0) return 'edit';
+  return workLogEntryIsToolLike(entry) ? 'other' : 'update';
 }
 
 export function workEntryViewedImagePath(entry: WorkLogPresentationEntry): string | null {
   // The file may not exist until the call runs, and an open row never retries a failed asset URL.
-  return entry.toolLifecycleStatus === "failed" || entry.toolLifecycleStatus === "inProgress"
+  return entry.toolLifecycleStatus === 'failed' || entry.toolLifecycleStatus === 'inProgress'
     ? null
     : viewedImagePathOf(entry);
 }
@@ -494,7 +502,7 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
     return viewedImagePath;
   }
   const detail = entry.detail?.trim();
-  return toolGroupAction(entry) === "read" &&
+  return toolGroupAction(entry) === 'read' &&
     detail !== undefined &&
     !/[\r\n]/.test(detail) &&
     isWorkspaceImagePreviewPath(detail)
@@ -504,7 +512,7 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
 
 /** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): string[] {
   return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
 }
@@ -517,14 +525,14 @@ export interface ViewedImage {
 
 /** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
 export function workEntriesViewedImages(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): ViewedImage[] {
   const pendingByPath = new Map<string, boolean>();
   for (const entry of entries) {
-    if (entry.toolLifecycleStatus === "failed") continue;
+    if (entry.toolLifecycleStatus === 'failed') continue;
     const path = viewedImagePathOf(entry);
     if (path === null) continue;
-    const pending = entry.toolLifecycleStatus === "inProgress";
+    const pending = entry.toolLifecycleStatus === 'inProgress';
     pendingByPath.set(path, (pendingByPath.get(path) ?? true) && pending);
   }
   return [...pendingByPath].map(([path, pending]) => ({ path, pending }));
@@ -535,25 +543,25 @@ export function workEntriesViewedImages(
  * resolution would decode or split off, so a name like Grok's `sessions/%2FUsers...` survives.
  */
 export function viewedImageMarkdownSource(path: string): string {
-  return /^file:/i.test(path) ? path : path.replace(/[%#?]/g, encodeURIComponent);
+  return /^file:/i.test(path) ? path : path.replaceAll(/[%#?]/g, encodeURIComponent);
 }
 
 function toolGroupEntryFiles(
-  action: "edit" | "read",
+  action: 'edit' | 'read',
   entry: WorkLogPresentationEntry,
-): ReadonlyArray<string> {
-  if (action === "edit") return entry.changedFiles ?? [];
+): readonly string[] {
+  if (action === 'edit') return entry.changedFiles ?? [];
   const item = entry.structuredPayload;
   return collectToolFilePaths(
-    item?.type === "dynamic_tool" ? { input: item.input } : entry.toolData,
+    item?.type === 'dynamic_tool' ? { input: item.input } : entry.toolData,
   );
 }
 
 function toolGroupActionCount(
   action: ToolGroupAction,
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): number {
-  if (action !== "edit" && action !== "read") return entries.length;
+  if (action !== 'edit' && action !== 'read') return entries.length;
   const files = new Set<string>();
   let entriesWithoutFiles = 0;
   for (const entry of entries) {
@@ -573,164 +581,164 @@ function toolGroupActionLabel(
   resolve: MFunctionType,
 ): string {
   switch (action) {
-    case "link-pr":
+    case 'link-pr':
       return resolve(
         msg(
-          "{count, plural, one {Linked {count} pull request} other {Linked {count} pull requests}}",
+          '{count, plural, one {Linked {count} pull request} other {Linked {count} pull requests}}',
           {
             count,
           },
         ),
       );
-    case "unlink-pr":
+    case 'unlink-pr':
       return resolve(
         msg(
-          "{count, plural, one {Unlinked {count} pull request} other {Unlinked {count} pull requests}}",
+          '{count, plural, one {Unlinked {count} pull request} other {Unlinked {count} pull requests}}',
           { count },
         ),
       );
-    case "watch-pr":
+    case 'watch-pr':
       return resolve(
         msg(
-          "{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}",
+          '{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}',
           { count },
         ),
       );
-    case "unwatch-pr":
+    case 'unwatch-pr':
       return resolve(
         msg(
-          "{count, plural, one {Stopped watching {count} pull request} other {Stopped watching {count} pull requests}}",
+          '{count, plural, one {Stopped watching {count} pull request} other {Stopped watching {count} pull requests}}',
           { count },
         ),
       );
-    case "list-prs":
+    case 'list-prs':
       return resolve(
         msg(
-          "{count, plural, =1 {Checked linked pull requests} other {Checked linked pull requests {count} times}}",
+          '{count, plural, =1 {Checked linked pull requests} other {Checked linked pull requests {count} times}}',
           { count },
         ),
       );
-    case "read":
+    case 'read':
       return resolve(
-        msg("{count, plural, one {Read {count} file} other {Read {count} files}}", { count }),
+        msg('{count, plural, one {Read {count} file} other {Read {count} files}}', { count }),
       );
-    case "edit":
+    case 'edit':
       return resolve(
-        msg("{count, plural, one {Changed {count} file} other {Changed {count} files}}", { count }),
+        msg('{count, plural, one {Changed {count} file} other {Changed {count} files}}', { count }),
       );
-    case "command":
+    case 'command':
       return resolve(
-        msg("{count, plural, one {Ran {count} command} other {Ran {count} commands}}", { count }),
+        msg('{count, plural, one {Ran {count} command} other {Ran {count} commands}}', { count }),
       );
-    case "thread-create":
+    case 'thread-create':
       return resolve(
-        msg("{count, plural, one {Created {count} thread} other {Created {count} threads}}", {
+        msg('{count, plural, one {Created {count} thread} other {Created {count} threads}}', {
           count,
         }),
       );
-    case "device":
+    case 'device':
       return resolve(
         msg(
-          "{count, plural, one {Used device controls {count} time} other {Used device controls {count} times}}",
+          '{count, plural, one {Used device controls {count} time} other {Used device controls {count} times}}',
           { count },
         ),
       );
-    case "browser":
+    case 'browser':
       return resolve(
-        msg("{count, plural, one {Used browser {count} time} other {Used browser {count} times}}", {
+        msg('{count, plural, one {Used browser {count} time} other {Used browser {count} times}}', {
           count,
         }),
       );
-    case "search":
+    case 'search':
       return resolve(
         msg(
-          "{count, plural, one {Searched the web {count} time} other {Searched the web {count} times}}",
+          '{count, plural, one {Searched the web {count} time} other {Searched the web {count} times}}',
           { count },
         ),
       );
-    case "code-search":
+    case 'code-search':
       return resolve(
         msg(
-          "{count, plural, one {Searched code {count} time} other {Searched code {count} times}}",
+          '{count, plural, one {Searched code {count} time} other {Searched code {count} times}}',
           { count },
         ),
       );
-    case "other":
+    case 'other':
       return resolve(
-        msg("{count, plural, one {Used {count} tool} other {Used {count} tools}}", { count }),
+        msg('{count, plural, one {Used {count} tool} other {Used {count} tools}}', { count }),
       );
-    case "update":
+    case 'update':
       return resolve(
-        msg("{count, plural, one {Received {count} update} other {Received {count} updates}}", {
+        msg('{count, plural, one {Received {count} update} other {Received {count} updates}}', {
           count,
         }),
       );
   }
 }
 
-function joinClauses(items: ReadonlyArray<string>, resolve: MFunctionType): string {
-  if (items.length < 2) return items[0] ?? "";
+function joinClauses(items: readonly string[], resolve: MFunctionType): string {
+  if (items.length < 2) return items[0] ?? '';
   if (items.length === 2) {
-    return resolve(msg("{first} and {second}", { first: items[0]!, second: items[1]! }));
+    return resolve(msg('{first} and {second}', { first: items[0]!, second: items[1]! }));
   }
   return resolve(
-    msg("{items}, and {last}", { items: items.slice(0, -1).join(", "), last: items.at(-1)! }),
+    msg('{items}, and {last}', { items: items.slice(0, -1).join(', '), last: items.at(-1)! }),
   );
 }
 
-function t3ToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
+function consolaToolSummaryCall(entry: WorkLogPresentationEntry): ConsolaToolSummaryCall {
   return {
     input: workEntryToolInput(entry),
     output: workEntryToolOutput(entry),
     outcome:
-      entry.toolLifecycleStatus === "failed" ||
-      entry.toolLifecycleStatus === "declined" ||
-      entry.tone === "error"
-        ? "failed"
-        : entry.toolLifecycleStatus === "completed"
-          ? "completed"
-          : "unfinished",
+      entry.toolLifecycleStatus === 'failed' ||
+      entry.toolLifecycleStatus === 'declined' ||
+      entry.tone === 'error'
+        ? 'failed'
+        : entry.toolLifecycleStatus === 'completed'
+          ? 'completed'
+          : 'unfinished',
   };
 }
 
-function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction): number {
+function summaryActionPriority(action: ToolGroupAction | ConsolaMcpToolSummaryAction): number {
   switch (action) {
-    case "command":
-    case "edit":
-    case "delegate":
-    case "task-cancel":
-    case "thread-create":
-    case "thread-send":
-    case "thread-interrupt":
-    case "workflow-stop":
-    case "background-wait":
-    case "schedule-create":
-    case "schedule-update":
-    case "schedule-delete":
-    case "schedule-run":
-    case "thread-configure":
-    case "thread-fork":
-    case "thread-merge":
-    case "thread-organize":
-    case "thread-update":
-    case "queue-edit":
-    case "queue-cancel":
-    case "queue-reorder":
-    case "queue-steer":
-    case "question-respond":
-    case "worktree-handoff":
-    case "project-create":
-    case "project-update":
-    case "project-delete":
-    case "project-clone":
-    case "environment-update":
-    case "theme-set":
-    case "attachment-prepare":
-    case "attachment-discard":
-    case "attachment-send":
+    case 'command':
+    case 'edit':
+    case 'delegate':
+    case 'task-cancel':
+    case 'thread-create':
+    case 'thread-send':
+    case 'thread-interrupt':
+    case 'workflow-stop':
+    case 'background-wait':
+    case 'schedule-create':
+    case 'schedule-update':
+    case 'schedule-delete':
+    case 'schedule-run':
+    case 'thread-configure':
+    case 'thread-fork':
+    case 'thread-merge':
+    case 'thread-organize':
+    case 'thread-update':
+    case 'queue-edit':
+    case 'queue-cancel':
+    case 'queue-reorder':
+    case 'queue-steer':
+    case 'question-respond':
+    case 'worktree-handoff':
+    case 'project-create':
+    case 'project-update':
+    case 'project-delete':
+    case 'project-clone':
+    case 'environment-update':
+    case 'theme-set':
+    case 'attachment-prepare':
+    case 'attachment-discard':
+    case 'attachment-send':
       return 0;
-    case "other":
-    case "update":
+    case 'other':
+    case 'update':
       return 2;
     default:
       return 1;
@@ -738,53 +746,57 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
 }
 
 export function summarizeToolGroup(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
   resolve: MFunctionType = mFallback,
 ): {
   summary: string;
   hasFailure: boolean;
 } {
-  const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
+  const toolEntries = entries.filter((entry) => entry.itemType !== 'reasoning');
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
       summary:
         entries.length === 1
-          ? resolve(msg("Thought", { $context: "noun, a reasoning step" }))
-          : resolve(msg("Thought (×{count})", { count: entries.length })),
+          ? resolve(msg('Thought', { $context: 'noun, a reasoning step' }))
+          : resolve(msg('Thought (×{count})', { count: entries.length })),
       hasFailure: false,
     };
   }
   entries = toolEntries;
   const groups = new Map<
-    ToolGroupAction | T3McpToolSummaryAction,
+    ToolGroupAction | ConsolaMcpToolSummaryAction,
     {
       action: ToolGroupAction;
-      t3Action: T3McpToolSummaryAction | null;
+      consolaAction: ConsolaMcpToolSummaryAction | null;
       entries: WorkLogPresentationEntry[];
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const t3Action = resolveT3McpSummaryAction(
+    const consolaAction = resolveConsolaMcpSummaryAction(
       workEntryToolName(entry),
-      t3ToolSummaryCall(entry).input,
+      consolaToolSummaryCall(entry).input,
     );
-    if (entry.toolSource && t3Action === null) {
+    if (entry.toolSource && consolaAction === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;
     }
     const action = toolGroupAction(entry);
-    const key = t3Action ?? action;
+    const key = consolaAction ?? action;
     const group = groups.get(key);
     if (group) group.entries.push(entry);
-    else groups.set(key, { action, t3Action, entries: [entry] });
+    else groups.set(key, { action, consolaAction, entries: [entry] });
   }
   const summaries = [...groups].map(([action, group], index) => ({
     index,
     count: group.entries.length,
     priority: summaryActionPriority(action),
-    ...(group.t3Action
-      ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
+    ...(group.consolaAction
+      ? summarizeConsolaToolCalls(
+          group.consolaAction,
+          group.entries.map(consolaToolSummaryCall),
+          resolve,
+        )
       : {
           label: toolGroupActionLabel(
             group.action,
@@ -803,22 +815,22 @@ export function summarizeToolGroup(
     const sourceValues = [...sources.values()];
     const sourceNames = [...new Set(sourceValues.map((source) => source.name))];
     const names = joinClauses(sourceNames, resolve);
-    const allIntegrations = sourceValues.every((source) => source.kind === "integration");
+    const allIntegrations = sourceValues.every((source) => source.kind === 'integration');
     labels.unshift(
       allIntegrations
         ? resolve(
             msg(
-              "{count, plural, =1 {Used {names} integration} other {Used {names} integrations}}",
+              '{count, plural, =1 {Used {names} integration} other {Used {names} integrations}}',
               { count: sourceNames.length, names },
             ),
           )
-        : resolve(msg("Used {names}", { names })),
+        : resolve(msg('Used {names}', { names })),
     );
   }
   const sourcedCount = entries.filter(
     (entry) =>
       entry.toolSource !== undefined &&
-      resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
+      resolveConsolaMcpToolDefinition(workEntryToolName(entry)) === null,
   ).length;
   const remainingCount =
     entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);
@@ -826,7 +838,7 @@ export function summarizeToolGroup(
     labels.push(
       resolve(
         msg(
-          "{count, plural, one {Performed {count} other action} other {Performed {count} other actions}}",
+          '{count, plural, one {Performed {count} other action} other {Performed {count} other actions}}',
           { count: remainingCount },
         ),
       ),
@@ -840,40 +852,40 @@ export function summarizeToolGroup(
 }
 
 export function toolGroupSummaryKind(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  entries: readonly WorkLogPresentationEntry[],
 ): ToolGroupSummaryKind {
-  const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
-  if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
+  const toolEntries = entries.filter((entry) => entry.itemType !== 'reasoning');
+  if (entries.length > 0 && toolEntries.length === 0) return 'reasoning';
   entries = toolEntries;
   if (
     entries.length > 0 &&
-    entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === "pull-request")
-  )
-    return "pull-request";
+    entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === 'pull-request')
+  ) {
+    return 'pull-request';
+  }
   const actions = new Set(entries.map(toolGroupAction));
-  if (actions.size !== 1) return "mixed";
+  if (actions.size !== 1) return 'mixed';
   const action = actions.values().next().value!;
-  if (action !== "other") return action;
+  if (action !== 'other') return action;
   const fallbackKinds = new Set(
     entries.map((entry): ToolGroupSummaryKind => {
-      if (entry.itemType === "dynamic_tool") return "dynamic-tool";
-      if (entry.itemType === "subagent") return "agent-tool";
-      if (entry.tone === "thinking") return "agent-tool";
-      if (entry.tone === "tool") return "tone-tool";
-      return "other";
+      if (entry.itemType === 'dynamic_tool') return 'dynamic-tool';
+      if (entry.itemType === 'subagent') return 'agent-tool';
+      if (entry.tone === 'thinking') return 'agent-tool';
+      if (entry.tone === 'tool') return 'tone-tool';
+      return 'other';
     }),
   );
-  return fallbackKinds.size === 1 ? fallbackKinds.values().next().value! : "mixed";
+  return fallbackKinds.size === 1 ? fallbackKinds.values().next().value! : 'mixed';
 }
 
 export function liveThoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
-  const text = (heading ?? markdown)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
-    .replace(/`+|\*\*|~~/g, "")
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
-    .replace(/\s+/g, " ")
+  const text = linksAsText(heading ?? markdown)
+    .replaceAll(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, '')
+    .replaceAll(/`+|\*\*|~~/g, '')
+    .replaceAll(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, '$1$2')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   if (heading !== undefined) return text;
   // CJK sentences end in full-width marks with no space after them.

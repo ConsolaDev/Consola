@@ -1,30 +1,32 @@
 import {
   isOrchestrationV2WorkActive,
   OrchestrationV2CommandOutputError,
-  type OrchestrationV2CommandOutputFrame,
-  type OrchestrationV2SubscribeCommandOutputInput,
-  type OrchestrationV2TurnItem,
-} from "@consola/conversation";
+} from '@consola/conversation';
+import type {
+  OrchestrationV2CommandOutputFrame,
+  OrchestrationV2SubscribeCommandOutputInput,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,
   normalizeTerminalOutput,
-  type TerminalOutputState,
   TERMINAL_OUTPUT_TAIL_CHARS,
   terminalOutputResumeText,
-} from "@t3tools/shared/terminalOutput";
-import { commandItemOutput } from "@t3tools/shared/commandOutput";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
+} from '../shared/terminalOutput.ts';
+import type { TerminalOutputState } from '../shared/terminalOutput.ts';
+import { commandItemOutput } from '../shared/commandOutput.ts';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
-import * as EventSink from "./EventSink.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+import * as EventSink from './EventSink.ts';
+import * as ProjectionStore from './ProjectionStore.ts';
 
 /** Output bypasses orchestration events; expanded rows receive tails, coalesced appends, then persisted output. */
 
@@ -60,7 +62,7 @@ export interface CommandOutputHubShape {
 }
 
 export class CommandOutputHub extends Context.Service<CommandOutputHub, CommandOutputHubShape>()(
-  "@consola/orchestration/orchestration-v2/CommandOutputHub",
+  '@consola/orchestration/orchestration-v2/CommandOutputHub',
 ) {}
 
 const isCommandOutputError = Schema.is(OrchestrationV2CommandOutputError);
@@ -73,12 +75,12 @@ function persistedCommandOutput(output: string | undefined): {
   readonly text: string;
   readonly truncated: boolean;
 } {
-  if (output === undefined) return { text: "", truncated: false };
+  if (output === undefined) return { text: '', truncated: false };
   let source = output;
   if (output.length > MAX_FINAL_SOURCE_CHARS) {
     // Cut at a newline to avoid splitting escape sequences.
     source = output.slice(output.length - MAX_FINAL_SOURCE_CHARS);
-    const newline = source.indexOf("\n");
+    const newline = source.indexOf('\n');
     if (newline !== -1 && newline + 1 < source.length) source = source.slice(newline + 1);
   }
   const normalized = normalizeTerminalOutput(source);
@@ -119,7 +121,7 @@ export const make = Effect.gen(function* () {
           if (subscriber.pendingAppend.length > COMMAND_OUTPUT_MAX_APPEND_CHARS) {
             subscriber.needsReplace = true;
             subscriber.overflowed = true;
-            subscriber.pendingAppend = "";
+            subscriber.pendingAppend = '';
           }
         }
         return Queue.offer(subscriber.wake, undefined);
@@ -127,7 +129,7 @@ export const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const append: CommandOutputHubShape["append"] = ({ chunk, ...target }) =>
+  const append: CommandOutputHubShape['append'] = ({ chunk, ...target }) =>
     Effect.suspend(() => {
       if (chunk.length === 0) return Effect.void;
       const key = commandKey(target);
@@ -136,13 +138,13 @@ export const make = Effect.gen(function* () {
         // Eviction invalidates viewers' state; resync on their next frame.
         for (const subscriber of subscribers.get(oldest) ?? []) {
           subscriber.needsReplace = true;
-          subscriber.pendingAppend = "";
+          subscriber.pendingAppend = '';
         }
       });
       return wakeAll(key, chunk);
     });
 
-  const finish: CommandOutputHubShape["finish"] = (target) =>
+  const finish: CommandOutputHubShape['finish'] = (target) =>
     Effect.sync(() => {
       const key = commandKey(target);
       const tail = tails.get(key);
@@ -151,13 +153,13 @@ export const make = Effect.gen(function* () {
       setBounded(finished, key, tail, MAX_FINISHED_COMMANDS);
     });
 
-  const subscribe: CommandOutputHubShape["subscribe"] = (target) =>
+  const subscribe: CommandOutputHubShape['subscribe'] = (target) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const key = commandKey(target);
         const wake = yield* Queue.sliding<void>(1);
         const subscriber: Subscriber = {
-          pendingAppend: "",
+          pendingAppend: '',
           needsReplace: true,
           overflowed: false,
           wake,
@@ -178,10 +180,10 @@ export const make = Effect.gen(function* () {
         // Persisted items provide settlement and final output; snapshot-only providers (ACP, Pi) also stream here.
         let snapshotOutput: string | undefined;
         let lost: Cause.Cause<unknown> | undefined;
-        let settled: Extract<OrchestrationV2TurnItem, { type: "command_execution" }> | undefined;
+        let settled: Extract<OrchestrationV2TurnItem, { type: 'command_execution' }> | undefined;
         const observe = (item: OrchestrationV2TurnItem | undefined) =>
           Effect.suspend(() => {
-            if (item === undefined || item.type !== "command_execution") return Effect.void;
+            if (item === undefined || item.type !== 'command_execution') return Effect.void;
             if (!isOrchestrationV2WorkActive(item.status)) {
               settled = item;
             } else if (item.output !== undefined && item.output !== snapshotOutput) {
@@ -197,11 +199,11 @@ export const make = Effect.gen(function* () {
           .stream({
             threadId: target.threadId,
             afterSequence: fromSequence,
-            eventType: "turn-item.updated",
+            eventType: 'turn-item.updated',
           })
           .pipe(
             Stream.runForEach((stored) =>
-              stored.event.type === "turn-item.updated" && stored.event.payload.id === target.itemId
+              stored.event.type === 'turn-item.updated' && stored.event.payload.id === target.itemId
                 ? observe(stored.event.payload)
                 : Effect.void,
             ),
@@ -215,10 +217,10 @@ export const make = Effect.gen(function* () {
           );
         const item = yield* projections.getTurnItem(target);
         // Non-command rows would hold output subscriptions open forever.
-        if (item === null || item.type !== "command_execution") {
+        if (item === null || item.type !== 'command_execution') {
           return yield* new OrchestrationV2CommandOutputError({
             threadId: target.threadId,
-            message: "No such command.",
+            message: 'No such command.',
           });
         }
         yield* observe(item);
@@ -248,14 +250,14 @@ export const make = Effect.gen(function* () {
           if (settled !== undefined) {
             if (settled.output === undefined && tail !== undefined) {
               return {
-                kind: "replace",
+                kind: 'replace',
                 text: tail.text,
                 truncated: tail.truncated,
                 running: false,
               };
             }
             return {
-              kind: "replace",
+              kind: 'replace',
               ...persistedCommandOutput(commandItemOutput(settled)),
               running: false,
             };
@@ -264,24 +266,24 @@ export const make = Effect.gen(function* () {
             if (subscriber.overflowed) throttle = COMMAND_OUTPUT_REPLACE_INTERVAL_MS;
             subscriber.needsReplace = false;
             subscriber.overflowed = false;
-            subscriber.pendingAppend = "";
+            subscriber.pendingAppend = '';
             if (tail === undefined) {
-              return { kind: "replace", ...persistedCommandOutput(snapshotOutput), running: true };
+              return { kind: 'replace', ...persistedCommandOutput(snapshotOutput), running: true };
             }
             // Include terminal state so clients interpret later appends identically.
             return {
-              kind: "replace",
+              kind: 'replace',
               text: terminalOutputResumeText(tail),
               truncated: tail.truncated,
               running: true,
             };
           }
           const text = subscriber.pendingAppend;
-          subscriber.pendingAppend = "";
-          return { kind: "append", text, truncated: tail.truncated, running: true };
+          subscriber.pendingAppend = '';
+          return { kind: 'append', text, truncated: tail.truncated, running: true };
         });
         return Stream.fromEffectRepeat(nextFrame).pipe(
-          Stream.filter((frame) => frame.kind !== "append" || frame.text.length > 0),
+          Stream.filter((frame) => frame.kind !== 'append' || frame.text.length > 0),
           Stream.takeUntil((frame) => !frame.running),
         );
       }).pipe(
@@ -290,7 +292,7 @@ export const make = Effect.gen(function* () {
             ? cause
             : new OrchestrationV2CommandOutputError({
                 threadId: target.threadId,
-                message: "Failed to read command output.",
+                message: 'Failed to read command output.',
                 cause,
               }),
         ),

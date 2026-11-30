@@ -1,11 +1,11 @@
-import { EnvironmentId, ProviderInstanceId } from "@consola/conversation";
-import * as Schema from "effect/Schema";
-import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
-import { oauthCallbackUrl } from "@consola/harness-core/shared/oauthCallback";
+import { EnvironmentId, ProviderInstanceId } from '@consola/conversation';
+import * as Schema from 'effect/Schema';
+import { providerAuthReturnUrl } from './providerAuthReturnUrl.ts';
+import { oauthCallbackUrl } from '@consola/harness-core/shared/oauthCallback';
 
 export const CodexAuthHandoff = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),
-  returnUrl: Schema.String.check(Schema.isMaxLength(4_096)),
+  returnUrl: Schema.String.check(Schema.isMaxLength(4096)),
   environmentId: EnvironmentId,
   instanceId: ProviderInstanceId,
   flowId: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
@@ -28,45 +28,48 @@ export function codexAuthorizationRequest(value: string) {
   const url = new URL(value);
   if (
     value.length > 16_384 ||
-    url.origin !== "https://auth.openai.com" ||
-    url.pathname !== "/api/accounts/authorize" ||
+    url.origin !== 'https://auth.openai.com' ||
+    url.pathname !== '/api/accounts/authorize' ||
     url.username ||
     url.password ||
     url.hash
-  )
-    throw new Error("Invalid ChatGPT sign-in request.");
+  ) {
+    throw new Error('Invalid ChatGPT sign-in request.');
+  }
   const single = (key: string) => {
     const values = url.searchParams.getAll(key);
-    if (values.length !== 1 || !values[0]) throw new Error("Invalid ChatGPT sign-in request.");
+    if (values.length !== 1 || !values[0]) throw new Error('Invalid ChatGPT sign-in request.');
     return values[0];
   };
-  const redirectUri = single("redirect_uri");
+  const redirectUri = single('redirect_uri');
   const redirect = new URL(redirectUri);
-  const state = single("state");
+  const state = single('state');
   if (
     !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/auth\/callback$/u.test(redirectUri) ||
     Number(redirect.port) > 65_535 ||
     !/^[\w-]{16,128}$/u.test(state) ||
-    single("response_type") !== "code" ||
-    single("code_challenge_method") !== "S256" ||
-    !/^[\w-]{43}$/u.test(single("code_challenge")) ||
-    !/^(dynamic_agent_client|oaiapp_[\w-]+)$/u.test(single("client_id"))
-  )
-    throw new Error("Invalid ChatGPT sign-in request.");
+    single('response_type') !== 'code' ||
+    single('code_challenge_method') !== 'S256' ||
+    !/^[\w-]{43}$/u.test(single('code_challenge')) ||
+    !/^(dynamic_agent_client|oaiapp_[\w-]+)$/u.test(single('client_id'))
+  ) {
+    throw new Error('Invalid ChatGPT sign-in request.');
+  }
   return { authorizationUrl: url.toString(), redirectUri, state };
 }
 
 export function codexCallbackUrl(value: string, redirectUri: string, state: string) {
   const callback = oauthCallbackUrl(value, redirectUri, state);
-  const clients = callback.searchParams.getAll("client_id");
-  if (clients.length > 1 || (clients.length === 1 && !/^oaiapp_[\w-]+$/u.test(clients[0]!)))
-    throw new Error("This redirect URL does not belong to the current sign-in.");
+  const clients = callback.searchParams.getAll('client_id');
+  if (clients.length > 1 || (clients.length === 1 && !/^oaiapp_[\w-]+$/u.test(clients[0]!))) {
+    throw new Error('This redirect URL does not belong to the current sign-in.');
+  }
   return callback;
 }
 
 export function codexAuthHandoffUrl(input: CodexAuthHandoff, development = false) {
-  const url = new URL(`${development ? "t3code-dev" : "t3code"}://auth/codex`);
-  url.searchParams.set("request", encodeHandoff(input));
+  const url = new URL(`${development ? 't3code-dev' : 't3code'}://auth/codex`);
+  url.searchParams.set('request', encodeHandoff(input));
   return url.toString();
 }
 
@@ -75,16 +78,17 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
     const url = new URL(value);
     if (
       value.length > 32_768 ||
-      url.protocol !== (development ? "t3code-dev:" : "t3code:") ||
-      url.host !== "auth" ||
-      url.pathname !== "/codex" ||
+      url.protocol !== (development ? 't3code-dev:' : 't3code:') ||
+      url.host !== 'auth' ||
+      url.pathname !== '/codex' ||
       url.username ||
       url.password ||
       url.hash ||
-      url.searchParams.getAll("request").length !== 1
-    )
+      url.searchParams.getAll('request').length !== 1
+    ) {
       return undefined;
-    const input = decodeHandoff(url.searchParams.get("request"));
+    }
+    const input = decodeHandoff(url.searchParams.get('request'));
     codexAuthorizationRequest(input.authorizationUrl);
     if (!providerAuthReturnUrl(input.returnUrl)) return undefined;
     return input;
@@ -98,7 +102,7 @@ export function codexAuthDeliveryUrl(input: CodexAuthHandoff, callbackUrl: strin
   const request = codexAuthorizationRequest(input.authorizationUrl);
   codexCallbackUrl(callbackUrl, request.redirectUri, request.state);
   const destination = providerAuthReturnUrl(input.returnUrl);
-  if (!destination) throw new Error("Invalid T3 Code return address.");
+  if (!destination) throw new Error('Invalid Consola return address.');
   const url = new URL(destination);
   const delivery = {
     environmentId: input.environmentId,
@@ -114,8 +118,8 @@ export function codexAuthDeliveryUrl(input: CodexAuthHandoff, callbackUrl: strin
 export function readCodexAuthDelivery(value: string) {
   try {
     const url = new URL(value);
-    if (!url.hash.startsWith("#codex-auth=") || url.hash.length > 32_768) return undefined;
-    const input = decodeDelivery(decodeURIComponent(url.hash.slice("#codex-auth=".length)));
+    if (!url.hash.startsWith('#codex-auth=') || url.hash.length > 32_768) return undefined;
+    const input = decodeDelivery(decodeURIComponent(url.hash.slice('#codex-auth='.length)));
     const destination = providerAuthReturnUrl(value);
     if (!destination) return undefined;
     const returnUrl = new URL(destination);

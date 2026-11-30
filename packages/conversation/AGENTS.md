@@ -9,8 +9,8 @@ are relative to `packages/conversation`.
 
 A conversation's wire: what a host and its clients say to each other about a
 thread. It is t3code's thread protocol, which Consola keeps as its own, forked
-out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this
-folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
+out of the last copy of t3 by 42.2 (Linear CON-170) of project 42 ("The t3
+fork"; root `AGENTS.md`, "The packages forked out of t3code"):
 
 - the thread's ids (`ThreadId`, `TurnItemId`, `CommandId`, …);
 - t3's 26 item kinds (`OrchestrationV2TurnItem`), the thread's projection, its
@@ -31,7 +31,12 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
 - the envelope of an ended session's record (`conversationRecord.ts`, 42.4,
   CON-172): what is kept of a conversation once its host has gone, its events
   around `@consola/runner-protocol`'s frame ("An ended session's record",
-  below).
+  below);
+- the reducer a client applies to what the wire sends
+  (`orchestrationV2Projection.ts`: `applyOrchestrationV2ProjectionEvent`) and
+  the stream's fold over it (`applyThreadStreamItem`,
+  `initialThreadStreamState`, `ThreadStreamState`), so every reader of a
+  thread's stream folds it the same way (42.55, CON-223).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and it
 is a contract other people build against (root `AGENTS.md`, "Licensing"). The
@@ -41,7 +46,16 @@ record's envelope is Consola's own code, MIT like the rest.
 
 Names, tags, schemas and files are t3's, unchanged but where listed here, so
 the wire is the same: a client of t3's speaks to a host built on this package.
-t3's names stay until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages, and the
+notes Consola puts before a message it did not take from the person (`[Consola:
+the agent in Consola thread … sent this message, not the user.]`, t3's `[T3
+Code: …]`). What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The
+packages forked out of t3code"): above all the MCP server t3's adapters give
+an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are
+taught and records hold. `quoteMcpAppText` still escapes a line that opens as
+t3's note as well as Consola's, since histories and records hold t3's. Field
+names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
+`<t3_context>` envelope), as a client of t3's reads them.
 
 - **From `contracts`, whole:** `assistantCitations.ts`, `baseSchemas.ts`,
   `chatAttachment.ts`, `checkpointDiff.ts`, `composerContext.ts`, `mcpApps.ts`,
@@ -68,9 +82,20 @@ t3's names stay until 42.51 (CON-219).
 - **Their tests** came with them. `mcpApp.test.ts`'s cases for `shared`'s
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
+- **From `conversation-client`, moved** (42.55, CON-223):
+  `orchestrationV2Projection.ts` with its test, and `threadPullRequestLink.ts`
+  beside it, `@consola/conversation-client`'s fork of `client-runtime`'s
+  `state/orchestrationV2Projection.ts` and `state/threadPullRequestLink.ts`,
+  and the fold of its `state/threadStream.ts`. The orchestration's
+  `ThreadLiveEventCoalescer.test.ts` and the host's record tests fold with
+  the client's own reducer, and neither may depend on `conversation-client`
+  (it devDepends on the host, which depends on the orchestration: a cycle).
+  `conversation-client`'s `state/thread-stream` re-exports the fold, so it
+  exports the same names as before.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
-  has no counterpart of, and the frame cap in `socketFrameParts.ts` (42.26,
-  CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
+  has no counterpart of; `attachmentUpload.ts` and its test (CON-232, "An
+  attachment's upload", below); and the frame cap in `socketFrameParts.ts`
+  (42.26, CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
   `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
   `splitSocketFrame` counts it. A transport with no cap of its own (the
@@ -91,8 +116,8 @@ t3's names stay until 42.51 (CON-219).
 The harness parts of `contracts` (each harness's settings, the provider and
 instance shapes, usage limits) went to `@consola/harness-core` in 42.3
 (CON-171, `packages/harness-core/AGENTS.md`), which imports this package; this
-package never imports it. What is left of `contracts` and `shared` after the
-port is 42.54's (CON-222).
+package never imports it. What the orchestration used of the rest of
+`contracts` and `shared` moved into it in 42.54 (CON-222).
 
 ## How it is imported
 
@@ -103,17 +128,37 @@ port is 42.54's (CON-222).
   its own, as `@t3tools/shared/<helper>` was (`package.json` `exports`).
 - `@consola/conversation/conversationRecord`: the record's envelope, an entry
   point of its own, so the barrel stays what `contracts` exported.
+- `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
+  point of its own for the same reason.
+- `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
+  wire names it (42.49, CON-217, Consola's own, with no import):
+  `CONSOLA_MCP_SERVER` (`t3-code`), `SANDBOX_LINK_TOOL`
+  (`consola_sandbox_link`) and `sandboxLinkPortOf`, the port a tool row asked
+  for when the row is that tool, as Claude (`mcp__t3-code__…`) or Codex
+  (`t3-code.…`, `t3-code-direct.…`) names it. The host lists the tool by that
+  name and `@consola/conversation-ui` finds its row by it; only the port is
+  read from a row.
+- `@consola/conversation/orchestrationV2Projection`: the reducer and the
+  stream's fold, an entry point of its own for the same reason.
+  `conversation-client` folds with it (its `state/thread-stream` re-exports
+  the fold), and so do the orchestration's `ThreadLiveEventCoalescer.test.ts`
+  and the host's `testing/conversationRecord.ts`.
 
-Everything that speaks the wire imports it: `@consola/host`, the copied t3
-packages and lifted server under `vendor/t3code` (the orchestration and the
-providers), `@consola/agent-ui`'s copy of t3's chat,
-`@consola/cloud-session-e2e`'s test, `@consola/harness-core`,
-`@consola/harness-testing` (the replay transcript's shapes, which its reader
-decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
-on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,
-`harness-acp-registry`), `@consola/harness-opencode` and `harness-pi`, and
-`conversation-client` (42.24, CON-192), which reads a stored record back
-(`state/conversation.ts`, 42.27, CON-195).
+Everything that speaks the wire imports it: `@consola/host`,
+`@consola/orchestration`, `@consola/cloud-session-e2e`'s test,
+`@consola/harness-core`, `@consola/harness-testing` (the replay transcript's
+shapes, which its reader decodes), `@consola/harness-acp` (the shared ACP
+adapter), the ACP harnesses on it (`@consola/harness-grok`, `harness-kiro`,
+`harness-fx`, `harness-acp-registry`), `@consola/harness-opencode`,
+`harness-pi`, `harness-muse`, `harness-cursor`, `harness-claude`,
+`harness-codex` and `harness-antigravity`, and `conversation-client` (42.24,
+CON-192), which reads a stored record back (`state/conversation.ts`, 42.27,
+CON-195). The session gateway (`apps/session-gateway`) imports
+`@consola/conversation/mcpApp` alone, for `mcpAppDocumentResponse`, with which
+it answers an ended session's saved app documents (42.45, CON-213): its core
+is web-standard, so it holds that module to its one import
+(`effect/Predicate`), and a change that gives `mcpApp.ts` another import fails
+the gateway's boundary test.
 
 ## An ended session's record
 
@@ -140,10 +185,9 @@ version, format, cut-off reasons and document descriptor.
 the thread's creation (`thread.created`), and a sequence only grows: the
 host's store numbers every thread's events together, so they need not be
 consecutive. Only the session's own thread: `ThreadHandle.events` is that
-thread's, while the host's shell view (`ThreadShellView.events`) also yields
-an agent run's dispatched agents' threads, which a writer reading it must
-leave out (the reader refuses an event of another thread). Project 41 makes
-each agent a run of its own, with its own record.
+thread's, and an agent run's dispatched agents' threads, which the host's
+store holds beside it, stay out (the reader refuses an event of another
+thread). Project 41 makes each agent a run of its own, with its own record.
 
 **What the record keeps is the wire's projection.** The events are projected
 for the wire as the host's socket sends them: command output and large diffs
@@ -205,6 +249,49 @@ policy list full) is under `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES`.
 Keeping a record is not resuming it: a conversation that outlives its sandbox
 is project 27's (and, for an orchestrator, CON-39's).
 
+## An attachment's upload
+
+A message names its attachments by the ids its host stored them under
+(`ChatAttachment`); the bytes go up first, never inside the message's frame,
+since a message with several 10 MiB images would pass the 16 MiB a frame may
+carry (`SOCKET_FRAME_MAX_BYTES`) and the socket would close. t3 persists a
+message's images inside one request (`assets.persistChatAttachments`) and a
+file over HTTP to a signed URL; neither reaches a session's host through a
+port the desktop relays, so Consola's upload is its own
+(`src/attachmentUpload.ts`, CON-232), over the conversation's own connection:
+
+- **One method**, `attachments.upload` (`AttachmentUploadRpcGroup`, which a
+  host merges beside t3's group and `conversation-client` beside the
+  thread's): one chunk per request, at most
+  `ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES` (512 KiB, about 700 KB of base64 in its
+  frame), with the upload's description on every chunk. The client names the
+  upload (`uploadId`, a v4 UUID, never a path) and sends a first chunk with
+  no bytes to ask how much the host holds; the host answers `receiving` with
+  its count, or `stored` with the attachment, which it answers again for the
+  same id, so a message sent again uploads nothing twice and a chunk lost with
+  its socket goes again from where the host got to.
+- **What may be attached** is the wire's limits: an image of the four raster
+  types every provider reads (PNG, JPEG, GIF, WebP; never SVG) up to 10 MiB, a
+  file of any type up to 50 MiB (one that says it is an image, an SVG say, is
+  stored as `application/octet-stream`: the host checks no file's bytes, and
+  never lets one pass for an image), a name of at most 255 characters on one
+  plain line (no control character, no line or paragraph separator, no
+  invisible formatting character such as a right-to-left override: a name is
+  shown, and quoted in the agent's prompt by harness-core's
+  `quoteAttachmentName`),
+  at most 100 per message, 80 MiB of images together, and
+  `ATTACHMENT_MESSAGE_MAX_BYTES` (128 MiB) of attachments in all, of which a
+  host holds at least twice unsent, so a whole message always uploads.
+  `attachmentRefusal` and `attachmentsRefusal` say why in words, before any
+  byte is sent; `messageAttachmentLimitRefusal` is the rule on what one
+  message (or one answer) carries together, which the host asks again of
+  what a message names, as it stored them; `attachmentTypeOf` says which a
+  file is sent as.
+- **A refusal** is `AttachmentUploadError` with its `reason` (`too-large`,
+  `not-an-image`, `not-this-thread`, `conflict`, `busy`, `failed`). What the
+  host checks besides is the host's (`packages/host/AGENTS.md`,
+  "Attachments").
+
 ## The rule
 
 The package is a contract: it does no I/O and loads anywhere, a browser
@@ -247,9 +334,8 @@ file imports another workspace package or leaves `src/`.
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo`
-(hoisted, `pnpm-workspace.yaml`) for types, over the vendored
-`tsconfig.base.json`.
+Vite+ for tests (`vite.config.ts`, the package's own) and `effect-tsgo` (a
+root devDependency) for types, over the root's `tsconfig.base.json`.
 
 ```bash
 pnpm --filter @consola/conversation test        # vp test run
@@ -260,7 +346,9 @@ Both read `@consola/runner-protocol` from its `dist/`: build it first
 (`pnpm --filter @consola/runner-protocol build`), or run them through
 Turborepo, which does.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. Biome, Oxlint and
-CodeQL skip it, as they skip `vendor/`, until 42.52 (CON-220) brings the forks
-under them (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

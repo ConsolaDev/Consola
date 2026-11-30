@@ -1,6 +1,6 @@
-import type { ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import type { ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import type * as Effect from 'effect/Effect';
 
 export interface EventNdjsonLogger {
   readonly filePath: string;
@@ -14,9 +14,9 @@ export class ProviderEventLoggers extends Context.Service<
     readonly native: EventNdjsonLogger | undefined;
     readonly canonical: EventNdjsonLogger | undefined;
   }
->()("@consola/harness-core/server/ProviderEventLoggers") {}
+>()('@consola/harness-core/server/ProviderEventLoggers') {}
 
-export const NoOpProviderEventLoggers: ProviderEventLoggers["Service"] = {
+export const NoOpProviderEventLoggers: ProviderEventLoggers['Service'] = {
   native: undefined,
   canonical: undefined,
 };

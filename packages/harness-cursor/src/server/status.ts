@@ -1,32 +1,32 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import type { SDKModel, SDKUser } from "@cursor/sdk";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
+import type { SDKModel, SDKUser } from '@cursor/sdk';
 import type {
   ModelCapabilities,
   ProviderOptionDescriptor,
   ServerProviderAuth,
   ServerProviderModel,
   ServerProviderState,
-} from "@consola/harness-core";
-import type { CursorSettings } from "../settings.ts";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
+} from '@consola/harness-core';
+import type { CursorSettings } from '../settings.ts';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 
-import { cursorSdkParameterPriority, cursorSdkProviderOptionId } from "./sdkModel.ts";
+import { cursorSdkParameterPriority, cursorSdkProviderOptionId } from './sdkModel.ts';
 import {
   buildBooleanOptionDescriptor,
   buildSelectOptionDescriptor,
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
   providerModelsFromSettings,
-  type ServerProviderDraft,
-} from "@consola/harness-core/server/snapshotProbe";
-import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
+} from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
+import * as CursorSdkCatalog from './CursorSdkCatalog.ts';
 
 const CURSOR_PRESENTATION = {
-  displayName: "Cursor",
+  displayName: 'Cursor',
   supportsConversationRollback: true,
   showInteractionModeToggle: true,
 } as const;
@@ -37,7 +37,7 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
 const CURSOR_SDK_CATALOG_TIMEOUT_MS = 15_000;
 
 export const buildInitialCursorProviderSnapshot = Effect.fn(
-  "CursorProviderStatus.buildInitialCursorProviderSnapshot",
+  'CursorProviderStatus.buildInitialCursorProviderSnapshot',
 )(function* (cursorSettings: CursorSettings): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
   const models = getCursorFallbackModels(cursorSettings);
@@ -51,9 +51,9 @@ export const buildInitialCursorProviderSnapshot = Effect.fn(
       probe: {
         installed: false,
         version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Cursor is disabled in T3 Code settings.",
+        status: 'warning',
+        auth: { status: 'unknown' },
+        message: 'Cursor is disabled in Consola settings.',
       },
     });
   }
@@ -67,27 +67,27 @@ export const buildInitialCursorProviderSnapshot = Effect.fn(
     probe: {
       installed: true,
       version: null,
-      status: "warning",
-      auth: { status: "unknown" },
-      message: "Checking Cursor SDK availability...",
+      status: 'warning',
+      auth: { status: 'unknown' },
+      message: 'Checking Cursor SDK availability...',
     },
   });
 });
 
 function getCursorFallbackModels(
-  cursorSettings: Pick<CursorSettings, "customModels">,
-): ReadonlyArray<ServerProviderModel> {
+  cursorSettings: Pick<CursorSettings, 'customModels'>,
+): readonly ServerProviderModel[] {
   return providerModelsFromSettings([], cursorSettings.customModels, EMPTY_CAPABILITIES);
 }
 
 function toTitleCaseWords(value: string): string {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const part of value.split(/[\s_-]+/g)) {
     if (part.length > 0) {
       parts.push(part.charAt(0).toUpperCase() + part.slice(1).toLowerCase());
     }
   }
-  return parts.join(" ");
+  return parts.join(' ');
 }
 
 function cursorSdkDefaultParameterValue(model: SDKModel, parameterId: string): string | undefined {
@@ -98,7 +98,7 @@ function cursorSdkDefaultParameterValue(model: SDKModel, parameterId: string): s
 
 export function buildCursorCapabilitiesFromSdkModel(model: SDKModel): ModelCapabilities {
   const seen = new Set<string>();
-  const optionDescriptors: Array<ProviderOptionDescriptor> = [];
+  const optionDescriptors: ProviderOptionDescriptor[] = [];
   const parameters = (model.parameters ?? [])
     .map((parameter, index) => ({ parameter, index }))
     .toSorted(
@@ -133,13 +133,13 @@ export function buildCursorCapabilitiesFromSdkModel(model: SDKModel): ModelCapab
     const label = parameter.displayName?.trim() || toTitleCaseWords(id);
     const defaultValue = cursorSdkDefaultParameterValue(model, nativeId);
     const normalizedValues = new Set(values.map((entry) => entry.value.toLowerCase()));
-    if (values.length === 2 && normalizedValues.has("true") && normalizedValues.has("false")) {
-      if (defaultValue === "true" || defaultValue === "false") {
+    if (values.length === 2 && normalizedValues.has('true') && normalizedValues.has('false')) {
+      if (defaultValue === 'true' || defaultValue === 'false') {
         optionDescriptors.push(
           buildBooleanOptionDescriptor({
             id,
             label,
-            currentValue: defaultValue === "true",
+            currentValue: defaultValue === 'true',
           }),
         );
       } else {
@@ -164,8 +164,8 @@ export function buildCursorCapabilitiesFromSdkModel(model: SDKModel): ModelCapab
 }
 
 export function buildCursorDiscoveredModelsFromSdk(
-  models: ReadonlyArray<SDKModel>,
-): ReadonlyArray<ServerProviderModel> {
+  models: readonly SDKModel[],
+): readonly ServerProviderModel[] {
   const seen = new Set<string>();
   return models.flatMap((model) => {
     const slug = model.id.trim();
@@ -187,45 +187,45 @@ export function buildCursorDiscoveredModelsFromSdk(
   });
 }
 
-function cursorSdkAuth(user: SDKUser | undefined, type: "api-key" | "browser"): ServerProviderAuth {
+function cursorSdkAuth(user: SDKUser | undefined, type: 'api-key' | 'browser'): ServerProviderAuth {
   const email = user?.userEmail?.trim();
   const apiKeyName = user?.apiKeyName.trim();
   return {
-    status: "authenticated",
+    status: 'authenticated',
     type,
     label:
-      type === "browser"
-        ? "Cursor account"
+      type === 'browser'
+        ? 'Cursor account'
         : apiKeyName
           ? `Cursor API key (${apiKeyName})`
-          : "Cursor API key",
+          : 'Cursor API key',
     ...(email ? { email } : {}),
   };
 }
 
 interface CursorProviderProbeResult {
   readonly version: string | null;
-  readonly status: Exclude<ServerProviderState, "disabled">;
+  readonly status: Exclude<ServerProviderState, 'disabled'>;
   readonly auth: ServerProviderAuth;
   readonly message?: string;
 }
 
 function joinProviderMessages(...messages: ReadonlyArray<string | undefined>): string | undefined {
-  const parts: Array<string> = [];
+  const parts: string[] = [];
   for (const message of messages) {
     const trimmed = message?.trim();
     if (trimmed) {
       parts.push(trimmed);
     }
   }
-  return parts.length > 0 ? parts.join(" ") : undefined;
+  return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
 export function buildCursorProviderSnapshot(input: {
   readonly checkedAt: string;
   readonly cursorSettings: CursorSettings;
   readonly parsed: CursorProviderProbeResult;
-  readonly discoveredModels?: ReadonlyArray<ServerProviderModel>;
+  readonly discoveredModels?: readonly ServerProviderModel[];
   readonly discoveryWarning?: string;
 }): ServerProviderDraft {
   const message = joinProviderMessages(input.parsed.message, input.discoveryWarning);
@@ -243,17 +243,17 @@ export function buildCursorProviderSnapshot(input: {
       installed: true,
       version: input.parsed.version,
       status:
-        input.discoveryWarning && input.parsed.status === "ready" ? "warning" : input.parsed.status,
+        input.discoveryWarning && input.parsed.status === 'ready' ? 'warning' : input.parsed.status,
       auth: input.parsed.auth,
       ...(message ? { message } : {}),
     },
   });
 }
 
-export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(function* (
+export const checkCursorProviderStatus = Effect.fn('checkCursorProviderStatus')(function* (
   cursorSettings: CursorSettings,
   environment?: NodeJS.ProcessEnv,
-  authenticationType: "api-key" | "browser" = "api-key",
+  authenticationType: 'api-key' | 'browser' = 'api-key',
 ): Effect.fn.Return<ServerProviderDraft, never, CursorSdkCatalog.CursorSdkCatalog> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = getCursorFallbackModels(cursorSettings);
@@ -267,9 +267,9 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       probe: {
         installed: false,
         version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Cursor is disabled in T3 Code settings.",
+        status: 'warning',
+        auth: { status: 'unknown' },
+        message: 'Cursor is disabled in Consola settings.',
       },
     });
   }
@@ -284,16 +284,16 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       probe: {
         installed: true,
         version: null,
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "Sign in with Cursor or add CURSOR_API_KEY in provider settings.",
+        status: 'error',
+        auth: { status: 'unauthenticated' },
+        message: 'Sign in with Cursor or add CURSOR_API_KEY in provider settings.',
       },
     });
   }
 
   const sdkCatalog = yield* CursorSdkCatalog.CursorSdkCatalog;
   const timeoutMs = resolveProviderProbeTimeoutMs(
-    "cursor",
+    'cursor',
     CURSOR_SDK_CATALOG_TIMEOUT_MS,
     environment,
   );
@@ -307,21 +307,21 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
   );
 
   if (Result.isFailure(catalogResult)) {
-    yield* Effect.logWarning("Cursor SDK catalog probe failed", {
+    yield* Effect.logWarning('Cursor SDK catalog probe failed', {
       cause: catalogResult.failure.cause,
     });
     const failure = catalogResult.failure;
-    let message = "Cursor SDK catalog request failed. Check server logs for details.";
+    let message = 'Cursor SDK catalog request failed. Check server logs for details.';
     if (failure.authenticationFailure) {
       message =
-        authenticationType === "browser"
-          ? "Cursor sign-in expired or was rejected. Sign in again in provider settings."
-          : "Cursor SDK authentication failed. Check CURSOR_API_KEY.";
+        authenticationType === 'browser'
+          ? 'Cursor sign-in expired or was rejected. Sign in again in provider settings.'
+          : 'Cursor SDK authentication failed. Check CURSOR_API_KEY.';
     } else if (failure.planRequired) {
       message =
-        authenticationType === "browser"
-          ? "Cursor needs a paid plan to run in T3 Code. Upgrade this account or sign in with a different one."
-          : "Cursor needs a paid plan to run in T3 Code. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.";
+        authenticationType === 'browser'
+          ? 'Cursor needs a paid plan to run in Consola. Upgrade this account or sign in with a different one.'
+          : 'Cursor needs a paid plan to run in Consola. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account.';
     }
     return buildServerProvider({
       presentation: CURSOR_PRESENTATION,
@@ -331,8 +331,8 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       probe: {
         installed: true,
         version: null,
-        status: "error",
-        auth: { status: failure.authenticationFailure ? "unauthenticated" : "unknown" },
+        status: 'error',
+        auth: { status: failure.authenticationFailure ? 'unauthenticated' : 'unknown' },
         message,
       },
     });
@@ -347,8 +347,8 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       probe: {
         installed: true,
         version: null,
-        status: "error",
-        auth: { status: "unknown" },
+        status: 'error',
+        auth: { status: 'unknown' },
         message: `Cursor SDK catalog request timed out after ${timeoutMs}ms.`,
       },
     });
@@ -361,12 +361,12 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
     cursorSettings,
     parsed: {
       version: null,
-      status: "ready",
+      status: 'ready',
       auth: cursorSdkAuth(snapshot.user, authenticationType),
     },
     discoveredModels,
     ...(discoveredModels.length === 0
-      ? { discoveryWarning: "Cursor SDK model discovery returned no built-in models." }
+      ? { discoveryWarning: 'Cursor SDK model discovery returned no built-in models.' }
       : {}),
   });
 });

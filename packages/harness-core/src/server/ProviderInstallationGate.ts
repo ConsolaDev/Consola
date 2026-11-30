@@ -1,8 +1,8 @@
-import type { ProviderInstanceId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Semaphore from "effect/Semaphore";
+import type { ProviderInstanceId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Semaphore from 'effect/Semaphore';
 
 // Executions share `room` and an update drains it. A Semaphore lets a smaller request overtake a
 // waiting larger one, so an update first holds `turnstile` and new executions queue behind it.
@@ -23,11 +23,11 @@ export class ProviderInstallationGate extends Context.Service<
     ) => Effect.Effect<A, E, R>;
     /** Runs an installation update after the instances' in-flight work, excluding new work. */
     readonly update: <A, E, R>(
-      instanceIds: ReadonlyArray<ProviderInstanceId>,
+      instanceIds: readonly ProviderInstanceId[],
       effect: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
   }
->()("@consola/harness-core/server/ProviderInstallationGate") {}
+>()('@consola/harness-core/server/ProviderInstallationGate') {}
 
 export const layer = Layer.sync(ProviderInstallationGate, () => {
   // Instances are few and configured, so their gates are kept for the server's lifetime.
@@ -44,7 +44,7 @@ export const layer = Layer.sync(ProviderInstallationGate, () => {
       return gate;
     });
 
-  const execute = Effect.fn("ProviderInstallationGate.execute")(function* <A, E, R>(
+  const execute = Effect.fn('ProviderInstallationGate.execute')(function* <A, E, R>(
     instanceId: ProviderInstanceId,
     effect: Effect.Effect<A, E, R>,
   ) {
@@ -53,8 +53,8 @@ export const layer = Layer.sync(ProviderInstallationGate, () => {
     return yield* gate.room.withPermits(1)(effect);
   });
 
-  const update = Effect.fn("ProviderInstallationGate.update")(function* <A, E, R>(
-    instanceIds: ReadonlyArray<ProviderInstanceId>,
+  const update = Effect.fn('ProviderInstallationGate.update')(function* <A, E, R>(
+    instanceIds: readonly ProviderInstanceId[],
     effect: Effect.Effect<A, E, R>,
   ) {
     // A stable order keeps two updates that share instances from deadlocking.

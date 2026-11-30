@@ -1,12 +1,12 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
-import { SecretReference } from "./secretReference.ts";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
+import { SecretReference } from './secretReference.ts';
 import {
   ProviderDriverKind,
   ProviderInstanceId,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 const ENVIRONMENT_VARIABLE_NAME_MAX_CHARS = 128;
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -30,7 +30,7 @@ const ProviderInstanceEnvironmentVariableValue = Schema.Struct({
 // A reference is encoded beside an empty value so older servers and clients still decode it.
 const StoredProviderInstanceEnvironmentVariable = Schema.Struct({
   name: ProviderInstanceEnvironmentVariableName,
-  value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
   sensitive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   valueRedacted: Schema.optionalKey(Schema.Boolean),
   secret: Schema.optionalKey(SecretReference),
@@ -46,9 +46,9 @@ export const ProviderInstanceEnvironmentVariable = StoredProviderInstanceEnviron
       decode: ({ secret, ...variable }) =>
         secret === undefined ? variable : { ...variable, value: secret, sensitive: true },
       encode: ({ value, ...variable }) =>
-        typeof value === "string"
+        typeof value === 'string'
           ? { ...variable, value }
-          : { ...variable, value: "", secret: value },
+          : { ...variable, value: '', secret: value },
     }),
   ),
 );
@@ -59,11 +59,11 @@ export type ProviderInstanceEnvironment = typeof ProviderInstanceEnvironment.Typ
 
 /** What drivers receive: every secret reference has been read into a plain value. */
 export type ResolvedProviderInstanceEnvironment = ReadonlyArray<
-  Omit<ProviderInstanceEnvironmentVariable, "value"> & { readonly value: string }
+  Omit<ProviderInstanceEnvironmentVariable, 'value'> & { readonly value: string }
 >;
 
-/** Whether T3 may read this provider's local usage files and sign-in. Unset means not asked yet. */
-export const ProviderUsageAccess = Schema.Literals(["allowed", "denied"]);
+/** Whether Consola may read this provider's local usage files and sign-in. Unset means not asked yet. */
+export const ProviderUsageAccess = Schema.Literals(['allowed', 'denied']);
 export type ProviderUsageAccess = typeof ProviderUsageAccess.Type;
 
 /** Drivers decode their own config; unknown-driver envelopes round-trip verbatim across versions. */
@@ -87,17 +87,17 @@ export const withProviderUsageAccess = (
 
 export const ProviderInstanceMutation = Schema.Union([
   Schema.Struct({
-    operation: Schema.Literal("create"),
+    operation: Schema.Literal('create'),
     instanceId: ProviderInstanceId,
     instance: ProviderInstanceConfig,
   }),
   Schema.Struct({
-    operation: Schema.Literal("upsert"),
+    operation: Schema.Literal('upsert'),
     instanceId: ProviderInstanceId,
     instance: ProviderInstanceConfig,
   }),
   Schema.Struct({
-    operation: Schema.Literal("remove"),
+    operation: Schema.Literal('remove'),
     instanceId: ProviderInstanceId,
   }),
 ]);

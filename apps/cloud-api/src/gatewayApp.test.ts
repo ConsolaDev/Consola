@@ -1,4 +1,13 @@
-import { createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  hkdfSync,
+  randomBytes,
+  verify,
+} from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { readCellMessage } from '@consola/runner-protocol';
 import type { CellMessage } from '@consola/runner-protocol';
@@ -8,13 +17,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import {
   getCloudSession,
+  getCloudSessionLinks,
   listCloudSessions,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
+  postCloudSessionLinkAddress,
   postCloudSessionPass,
+  putCloudSessionLinkScope,
 } from './company/adapters/http/contract.js';
 import {
   GATEWAY_SOCKET_CHECK_PATH,
+  getGatewayAppDocument,
   getGatewayRoute,
+  getGatewaySandboxLink,
   postGatewaySocketCheck,
 } from './company/adapters/http/gatewayContract.js';
 import type { ROUTES } from './compose.js';
@@ -240,6 +255,184 @@ describe("the session gateway's route", () => {
   });
 });
 
+describe("the session gateway's saved app documents", () => {
+  const HTML = '<!doctype html><html><body>Sprocket’s catalog</body></html>';
+  const sha256 = createHash('sha256').update(HTML, 'utf8').digest('hex');
+
+  it("serve the document an ended session's record keeps, as its runner carried it out, to the gateway alone", async () => {
+    const { app, person, sessionId, runner, received } = await sessionRunning();
+    const document = {
+      attachmentId: `${sessionId}-html-1`,
+      sha256,
+      bytes: Buffer.byteLength(HTML, 'utf8'),
+      csp: { connectDomains: ['https://catalog-portal.sprocket.test'] },
+    };
+    const chunk = (index: number, text: string) => ({ sha256, index, text });
+    runner.send(
+      JSON.stringify({
+        type: 'record.batch',
+        sessionId,
+        sequence: 0,
+        part: {
+          head: {
+            format: 'consola.conversation-record',
+            version: 1,
+            threadId: sessionId,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          },
+          events: [{ n: 1 }],
+          appDocuments: [document],
+          appDocumentChunks: [chunk(0, HTML.slice(0, 20)), chunk(1, HTML.slice(20))],
+        },
+      }),
+    );
+    const documentOf = (
+      id: string,
+      headers: Record<string, string> = asGateway(),
+      personId: string | null = person.personId,
+    ) =>
+      app.request(
+        `/api/gateway/sessions/${sessionId}/app-documents/${id}${
+          personId === null ? '' : `?personId=${encodeURIComponent(personId)}`
+        }`,
+        { headers },
+      );
+    // Not before the record is sealed: what is kept is what the app checked as it sealed it.
+    await waitFor(() => expect(received.some((m) => m.type === 'record.ack')).toBe(true));
+    expect((await documentOf(document.attachmentId)).status).toBe(404);
+    runner.send(
+      JSON.stringify({
+        type: 'record.seal',
+        sessionId,
+        sequence: 1,
+        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+      }),
+    );
+    await waitFor(() =>
+      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
+    );
+    const served = await documentOf(document.attachmentId);
+    expect(served.status).toBe(200);
+    expect(served.headers.get('cache-control')).toBe('no-store');
+    expect(await answerOf(getGatewayAppDocument, served)).toEqual({ ...document, text: HTML });
+    // The gateway's secret alone: no person, no other secret.
+    for (const headers of [person.headers, asGateway('another-secret'), {}]) {
+      const refused = await documentOf(document.attachmentId, headers);
+      expect(refused.status).toBe(401);
+      expect(await answerOf(getGatewayAppDocument, refused)).toEqual({ error: 'gateway_refused' });
+    }
+    const unknown = await documentOf(`${sessionId}-html-2`);
+    expect(unknown.status).toBe(404);
+    expect(await answerOf(getGatewayAppDocument, unknown)).toEqual({ error: 'not_found' });
+    // Only for a person who sees the session, read live: another member, someone who is none.
+    const other = await harness.member('owner', { workspace: person.workspaceId });
+    for (const personId of [other.personId, 'person-nobody-knows']) {
+      const unseen = await documentOf(document.attachmentId, asGateway(), personId);
+      expect(unseen.status).toBe(404);
+      expect(await answerOf(getGatewayAppDocument, unseen)).toEqual({ error: 'not_found' });
+    }
+    const nobody = await documentOf(document.attachmentId, asGateway(), null);
+    expect(nobody.status).toBe(400);
+    expect(await answerOf(getGatewayAppDocument, nobody)).toEqual({ error: 'invalid_request' });
+    // An id no record keeps is none, never a store's failure (503), which the gateway would retry.
+    for (const odd of ['html%00', 'html%ED%A0%80', `h${'x'.repeat(256)}`]) {
+      const none = await documentOf(odd);
+      expect(none.status).toBe(404);
+      expect(await answerOf(getGatewayAppDocument, none)).toEqual({ error: 'not_found' });
+    }
+    const otherSession = await app.request(
+      `/api/gateway/sessions/s%00/app-documents/${document.attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(otherSession.status).toBe(404);
+  });
+
+  it("give a person's page the document's address on the session's app origin, with a grant the gateway reads", async () => {
+    const { app, person, sessionId, runner, received } = await sessionRunning({
+      APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+    });
+    const attachmentId = `${sessionId}-html-1`;
+    runner.send(
+      JSON.stringify({
+        type: 'record.batch',
+        sessionId,
+        sequence: 0,
+        part: {
+          head: {
+            format: 'consola.conversation-record',
+            version: 1,
+            threadId: sessionId,
+            startedAt: '2026-11-29T10:00:00.000Z',
+          },
+          events: [{ n: 1 }],
+          appDocuments: [{ attachmentId, sha256, bytes: Buffer.byteLength(HTML, 'utf8') }],
+          appDocumentChunks: [{ sha256, index: 0, text: HTML }],
+        },
+      }),
+    );
+    runner.send(
+      JSON.stringify({
+        type: 'record.seal',
+        sessionId,
+        sequence: 1,
+        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+      }),
+    );
+    await waitFor(() =>
+      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
+    );
+    const ask = () =>
+      app.request(`/api/cloud-sessions/${sessionId}/app-documents/${attachmentId}/address`, {
+        method: 'POST',
+        headers: person.headers,
+      });
+    const answered = await ask();
+    expect(answered.status).toBe(200);
+    const { url, expiresAt } = (await answerOf(postCloudSessionAppDocumentAddress, answered)) as {
+      url: string;
+      expiresAt: number;
+    };
+    // The session's own app origin: its id and the tag its gateway address has, under the app
+    // documents' host, never the page's or the session's gateway address.
+    const key = Buffer.from(
+      hkdfSync('sha256', GATEWAY_SECRET, Buffer.alloc(0), 'consola session gateway address v1', 32),
+    );
+    const tag = createHmac('sha256', key).update(sessionId).digest('hex').slice(0, 20);
+    const address = new URL(url);
+    expect(address.origin).toBe(`http://${sessionId}-${tag}.apps.localhost:3200`);
+    expect(address.pathname).toBe(`/${attachmentId}`);
+    // A grant, never a pass: its own `typ` and `aud`, for this person and this one document.
+    const [header = '', payload = ''] = (address.searchParams.get('grant') ?? '').split('.');
+    const decoded = (part: string) =>
+      JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
+    expect(decoded(header)).toEqual({ alg: 'EdDSA', typ: 'consola-app-document+jwt' });
+    const claims = decoded(payload);
+    expect(claims).toMatchObject({
+      aud: 'consola-app-document',
+      sub: person.personId,
+      sid: sessionId,
+      att: attachmentId,
+    });
+    expect(Number(claims.exp) - Number(claims.iat)).toBe(60);
+    expect(expiresAt).toBe(claims.exp);
+    // What the gateway then asks, for the grant's person.
+    const served = await app.request(
+      `/api/gateway/sessions/${sessionId}/app-documents/${attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(served.status).toBe(200);
+
+    // Once removed, the person gets no address, and the gateway's read for them finds nothing.
+    await harness.removeMember(person.personId, person.workspaceId);
+    expect((await ask()).status).toBe(403);
+    const gone = await app.request(
+      `/api/gateway/sessions/${sessionId}/app-documents/${attachmentId}?personId=${person.personId}`,
+      { headers: asGateway() },
+    );
+    expect(gone.status).toBe(404);
+  });
+});
+
 describe("a person's pages, with a gateway", () => {
   it("name the session's gateway address, never its sandbox's", async () => {
     const { app, person, sessionId } = await sessionRunning();
@@ -256,7 +449,7 @@ describe("a person's pages, with a gateway", () => {
     });
     expect(pass.status).toBe(200);
     const issued = await answerOf(postCloudSessionPass, pass);
-    expect(issued).toMatchObject({ hostUrl: address });
+    expect(issued).toMatchObject({ hostUrl: address, via: 'gateway' });
 
     const read = await app.request(`/api/cloud-sessions/${sessionId}`, { headers: person.headers });
     expect(await answerOf(getCloudSession, read)).toMatchObject({ hostUrl: address });
@@ -340,5 +533,227 @@ describe("the session gateway's check of its sockets", () => {
       body: 'sessions',
     });
     expect(notJson.status).toBe(415);
+  });
+});
+
+describe('sandbox links (42.49, CON-217)', () => {
+  const SANDBOX_LINKS_URL = 'http://{link}.links.localhost:3200';
+  const LINK_URL = 'https://5173-sbx-sprocket-1.e2b.app';
+  const LINK_HEADERS = { 'e2b-traffic-access-token': 'traffic-token-of-sbx-sprocket-1' };
+  const ENDS_BY = 1_900_000_000;
+
+  /** A running session whose runner reported a link to port 5173, and its links' routes. */
+  async function linked(environment: Record<string, string> = { SANDBOX_LINKS_URL }) {
+    const running = await sessionRunning(environment);
+    const { app, sessionId, runner } = running;
+    runner.send(
+      JSON.stringify({
+        type: 'session.update',
+        sessionId,
+        link: { port: 5173, url: LINK_URL, headers: LINK_HEADERS, endsBy: ENDS_BY },
+      }),
+    );
+    const links = (headers: Headers) =>
+      app.request(`/api/cloud-sessions/${sessionId}/links`, { headers });
+    const address = (headers: Headers, port: string | number = 5173) =>
+      app.request(`/api/cloud-sessions/${sessionId}/links/${port}/address`, {
+        method: 'POST',
+        headers,
+      });
+    const share = (headers: Headers, scope: string, port: string | number = 5173) =>
+      app.request(`/api/cloud-sessions/${sessionId}/links/${port}/scope`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ scope }),
+      });
+    const route = (personId: string, port: string | number = 5173, headers = asGateway()) =>
+      app.request(`/api/gateway/sessions/${sessionId}/links/${port}?personId=${personId}`, {
+        headers,
+      });
+    await waitFor(async () => {
+      const listed = await links(running.person.headers);
+      expect(await answerOf(getCloudSessionLinks, listed)).toMatchObject({
+        links: [{ port: 5173 }],
+      });
+    });
+    return { ...running, links, address, share, route };
+  }
+
+  it("lists the runner's link at its own origin, never the sandbox's, the person's to open and share", async () => {
+    const { person, sessionId, links, route } = await linked();
+    const listed = await links(person.headers);
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get('cache-control')).toBe('no-store');
+    const body = await answerOf(getCloudSessionLinks, listed);
+    expect(body).toEqual({
+      links: [
+        {
+          port: 5173,
+          url: `http://${sessionId}-5173.links.localhost:3200`,
+          scope: 'person',
+          endsBy: ENDS_BY,
+          state: 'open',
+          canShare: true,
+        },
+      ],
+    });
+    expect(JSON.stringify(body)).not.toContain('e2b.app');
+    expect(JSON.stringify(body)).not.toContain(LINK_HEADERS['e2b-traffic-access-token']);
+    const routed = await route(person.personId);
+    expect(routed.status).toBe(200);
+    expect(routed.headers.get('cache-control')).toBe('no-store');
+    expect(await answerOf(getGatewaySandboxLink, routed)).toEqual({
+      url: LINK_URL,
+      headers: LINK_HEADERS,
+    });
+  });
+
+  it("gives the person a link's address with a grant of its own, signed with the pass key", async () => {
+    const { person, sessionId, address } = await linked();
+    const answered = await address(person.headers);
+    expect(answered.status).toBe(200);
+    expect(answered.headers.get('cache-control')).toBe('no-store');
+    const { url, expiresAt } = (await answerOf(postCloudSessionLinkAddress, answered)) as {
+      url: string;
+      expiresAt: number;
+    };
+    const opened = new URL(url);
+    expect(opened.origin).toBe(`http://${sessionId}-5173.links.localhost:3200`);
+    expect(opened.pathname).toBe('/');
+    const grant = opened.searchParams.get('consola_link_grant') ?? '';
+    const [header = '', payload = '', signature = ''] = grant.split('.');
+    const decoded = (part: string) =>
+      JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
+    // Neither a pass nor an app document's grant: a `typ` and an `aud` of its own.
+    expect(decoded(header)).toEqual({ alg: 'EdDSA', typ: 'consola-sandbox-link+jwt' });
+    const claims = decoded(payload);
+    expect(claims).toMatchObject({
+      aud: 'consola-sandbox-link',
+      sub: person.personId,
+      sid: sessionId,
+      port: 5173,
+    });
+    expect(Number(claims.exp) - Number(claims.iat)).toBe(60);
+    expect(expiresAt).toBe(claims.exp);
+    // Signed with the pass key, as the gateway checks it with the public half.
+    const publicKey = createPublicKey(createPrivateKey({ key: passJwk, format: 'jwk' }));
+    expect(
+      verify(
+        null,
+        Buffer.from(`${header}.${payload}`),
+        publicKey,
+        Buffer.from(signature, 'base64url'),
+      ),
+    ).toBe(true);
+  });
+
+  it('opens to a teammate only once the person shared it, never to another workspace, and to nobody removed', async () => {
+    const { person, links, address, share, route } = await linked();
+    const teammate = await harness.member('member', { workspace: person.workspaceId });
+    const outsider = await harness.member('owner');
+
+    // Before: the teammate sees neither the session nor the link.
+    expect((await links(teammate.headers)).status).toBe(404);
+    expect((await address(teammate.headers)).status).toBe(404);
+    expect(await answerOf(getGatewaySandboxLink, await route(teammate.personId))).toEqual({
+      error: 'not_found',
+    });
+
+    // Only the session's person shares: the teammate cannot, whatever their role.
+    await harness.setRole(teammate.personId, person.workspaceId, 'admin');
+    const refused = await share(teammate.headers, 'workspace');
+    expect(refused.status).toBe(404);
+    expect(await answerOf(putCloudSessionLinkScope, refused)).toEqual({ error: 'not_found' });
+    const shared = await share(person.headers, 'workspace');
+    expect(shared.status).toBe(200);
+    expect(await answerOf(putCloudSessionLinkScope, shared)).toMatchObject({
+      port: 5173,
+      scope: 'workspace',
+      canShare: true,
+    });
+
+    // After: the teammate opens it; someone of another workspace still cannot.
+    expect((await address(teammate.headers)).status).toBe(200);
+    expect((await route(teammate.personId)).status).toBe(200);
+    expect((await address(outsider.headers)).status).toBe(404);
+    expect((await route(outsider.personId)).status).toBe(404);
+
+    // Removed, the teammate gets no address (not a member) and the gateway no route, read live.
+    await harness.removeMember(teammate.personId, person.workspaceId);
+    expect((await address(teammate.headers)).status).toBe(403);
+    expect((await route(teammate.personId)).status).toBe(404);
+
+    // Taken back: the person's alone again.
+    const narrowed = await share(person.headers, 'person');
+    expect(await answerOf(putCloudSessionLinkScope, narrowed)).toMatchObject({ scope: 'person' });
+  });
+
+  it('ends with its session, for everyone, and can no longer be shared', async () => {
+    const { app, person, sessionId, runner, links, address, share, route } = await linked();
+    runner.send(JSON.stringify({ type: 'session.update', sessionId, status: 'stopped' }));
+    await waitFor(async () => {
+      const read = await app.request(`/api/cloud-sessions/${sessionId}`, {
+        headers: person.headers,
+      });
+      expect(await answerOf(getCloudSession, read)).toMatchObject({ status: 'stopped' });
+    });
+    expect(await answerOf(getCloudSessionLinks, await links(person.headers))).toMatchObject({
+      links: [{ port: 5173, state: 'ended', canShare: false }],
+    });
+    expect((await address(person.headers)).status).toBe(404);
+    expect((await route(person.personId)).status).toBe(404);
+    const late = await share(person.headers, 'workspace');
+    expect(late.status).toBe(409);
+    expect(await answerOf(putCloudSessionLinkScope, late)).toEqual({ error: 'link_ended' });
+  });
+
+  it('refuses a port no link names, a body that is no scope, and a gateway with no secret or person', async () => {
+    const { app, person, address, share, route } = await linked();
+    for (const port of ['0', '080', '65536', 'x', '3000']) {
+      const none = await address(person.headers, port);
+      expect([port, none.status]).toEqual([port, 404]);
+      expect(await answerOf(postCloudSessionLinkAddress, none)).toEqual({ error: 'not_found' });
+    }
+    const wrong = await share(person.headers, 'public');
+    expect(wrong.status).toBe(400);
+    expect(await answerOf(putCloudSessionLinkScope, wrong)).toEqual({ error: 'invalid_request' });
+    expect((await route(person.personId, 'x')).status).toBe(404);
+    const noPerson = await route('');
+    expect(noPerson.status).toBe(400);
+    expect(await answerOf(getGatewaySandboxLink, noPerson)).toEqual({ error: 'invalid_request' });
+    const noSecret = await route(person.personId, 5173, asGateway('another-secret'));
+    expect(noSecret.status).toBe(401);
+    expect(await answerOf(getGatewaySandboxLink, noSecret)).toEqual({ error: 'gateway_refused' });
+    // An id no link's label holds is none, never a failure the gateway would ask again about.
+    for (const odd of ['s%00', 'S-Upper', `s${'x'.repeat(64)}`]) {
+      const none = await app.request(
+        `/api/gateway/sessions/${odd}/links/5173?personId=${person.personId}`,
+        { headers: asGateway() },
+      );
+      expect([odd, none.status]).toEqual([odd, 404]);
+      const asked = await app.request(`/api/cloud-sessions/${odd}/links/5173/address`, {
+        method: 'POST',
+        headers: person.headers,
+      });
+      expect([odd, asked.status]).toEqual([odd, 404]);
+    }
+  });
+
+  it('says the deployment serves no links without SANDBOX_LINKS_URL', async () => {
+    const { app, person, sessionId } = await sessionRunning();
+    const listed = await app.request(`/api/cloud-sessions/${sessionId}/links`, {
+      headers: person.headers,
+    });
+    expect(listed.status).toBe(503);
+    expect(await answerOf(getCloudSessionLinks, listed)).toEqual({ error: 'no_link_origin' });
+  });
+
+  it("never logs a link's address or its sandbox's credential", async () => {
+    const logs = captureLogs();
+    const { person, address, route } = await linked();
+    await address(person.headers);
+    await route(person.personId);
+    expect(logs()).not.toContain(LINK_HEADERS['e2b-traffic-access-token']);
+    expect(logs()).not.toContain('consola_link_grant');
   });
 });

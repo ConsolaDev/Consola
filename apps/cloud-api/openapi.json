@@ -3231,6 +3231,14 @@
             "type": "string",
             "description": "The origin the session's host listens on."
           },
+          "via": {
+            "type": "string",
+            "enum": [
+              "gateway",
+              "host"
+            ],
+            "description": "Where `hostUrl` leads: `gateway`, the session gateway's address for this session, which the gateway checks the pass against; `host`, the session host's own address, as its runner reported it, when the deployment has no gateway. A page told `gateway` refuses an address that does not name this session before it sends a pass."
+          },
           "expiresAt": {
             "type": "integer",
             "description": "When the pass expires, in epoch seconds: its `exp`."
@@ -3239,6 +3247,118 @@
         "required": [
           "pass",
           "hostUrl",
+          "via",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "CloudSessionAppDocumentAddress": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the page's frame loads the document: the session gateway's app origin for this session (never the page's, never a session's gateway address), the attachment id, and a grant for the caller and this one document. The document is served there with the policy its tool declared."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another."
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "SandboxLinks": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxLink"
+            }
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "additionalProperties": false
+      },
+      "SandboxLink": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "The port the link reaches in the sandbox."
+          },
+          "url": {
+            "type": "string",
+            "description": "The link's origin at the session gateway (`SANDBOX_LINKS_URL`), never the sandbox's address. Opening it with no visit of the person's own yet sends them to the web app, which asks for the link's address first."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/SandboxLinkScope"
+          },
+          "endsBy": {
+            "type": "integer",
+            "description": "When the link ends at the latest, in epoch seconds: its sandbox's own end (its runner's cap). It ends sooner, with its session, if the session ends first."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "ended"
+            ],
+            "description": "`open` while the session runs; `ended` with the session, for good."
+          },
+          "canShare": {
+            "type": "boolean",
+            "description": "Whether the caller may change who opens it: the session's person alone, while it is open."
+          }
+        },
+        "required": [
+          "port",
+          "url",
+          "scope",
+          "endsBy",
+          "state",
+          "canShare"
+        ],
+        "additionalProperties": false
+      },
+      "SandboxLinkScope": {
+        "type": "string",
+        "enum": [
+          "person",
+          "workspace"
+        ],
+        "description": "Who may open a sandbox link: the session's person (`person`, as every link starts), or anyone in its workspace (`workspace`), once that person chose to share it."
+      },
+      "SandboxLinkScopeChange": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/SandboxLinkScope"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "SandboxLinkAddress": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the caller opens the link: its origin at the session gateway with a grant for the caller and this one link. The gateway trades the grant for a cookie of its own on the link's origin and sends the browser on without it."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the grant expires, in epoch seconds: its `exp`, a minute on."
+          }
+        },
+        "required": [
+          "url",
           "expiresAt"
         ],
         "additionalProperties": false
@@ -4746,6 +4866,88 @@
         ],
         "additionalProperties": false,
         "description": "Where the gateway forwards a running session's traffic."
+      },
+      "GatewayAppDocument": {
+        "type": "object",
+        "properties": {
+          "attachmentId": {
+            "type": "string",
+            "description": "The id the tool's item names the app's document by."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the document's bytes (its `text` in UTF-8), in lowercase hex, as the record's entry names it. The gateway checks `text` against it before it serves it."
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "The document's length, in bytes of UTF-8."
+          },
+          "csp": {
+            "type": "object",
+            "properties": {
+              "connectDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "resourceDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "frameDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "baseUriDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "The content security policy the tool declared (t3's `McpAppCsp`, as the record's frame reads it), which the document is served with. Left out when it declared none."
+          },
+          "text": {
+            "type": "string",
+            "description": "The document, as the session saved it: untrusted HTML, served only on an origin of its own, never parsed here."
+          }
+        },
+        "required": [
+          "attachmentId",
+          "sha256",
+          "bytes",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "An MCP app document an ended session's record keeps beside it, as the runner carried it out and the app checked it against its entry."
+      },
+      "GatewaySandboxLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The origin the sandbox's port is exposed at, as its runner reported it: where the gateway forwards the link's traffic, never shown to a browser."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What every request to `url` must carry, beside its own, to reach the port through its sandbox's provider: a locked sandbox's credential (E2B's traffic token), the protocol's `HostHeaders`. Empty when it needs none. Never sent to a browser or logged."
+          }
+        },
+        "required": [
+          "url",
+          "headers"
+        ],
+        "additionalProperties": false,
+        "description": "Where the gateway forwards a sandbox link's traffic, for one person."
       },
       "GatewaySocketVerdicts": {
         "type": "object",
@@ -12228,6 +12430,986 @@
         }
       }
     },
+    "/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address": {
+      "post": {
+        "summary": "Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace",
+        "description": "For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "attachmentId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document's address, with its grant.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudSessionAppDocumentAddress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment serves no app documents: no `APP_DOCUMENTS_URL`, or no pass key to sign a grant with.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no_app_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-sessions/{sessionId}/links": {
+      "get": {
+        "summary": "The sandbox links of one of the caller's own cloud sessions",
+        "description": "Each port the session's agent asked a link for (42.49, CON-217), as its runner exposed it, by port: its origin at the session gateway, who may open it, when it ends and whether the caller may share it. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session's links.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxLinks"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller sees no such session: none, another person's or another workspace's.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment serves no sandbox links: no `SANDBOX_LINKS_URL` (or, for an address, no pass key to sign a grant with).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no_link_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-sessions/{sessionId}/links/{port}/scope": {
+      "put": {
+        "summary": "Set who may open a link of the caller's own running session",
+        "description": "The session's person alone chooses, on the link's card: the agent never does. Sharing with the workspace lets every member open it until the session ends; `person` takes that back. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404)."
+            },
+            "required": true,
+            "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404).",
+            "name": "port",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxLinkScopeChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link, as it now is.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not exactly `{ scope }`, `person` or `workspace` (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller's own sessions hold no such link: no such session, another person's, or no link on that port.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has ended, and its links with it (`link_ended`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "link_ended"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment serves no sandbox links: no `SANDBOX_LINKS_URL` (or, for an address, no pass key to sign a grant with).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no_link_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cloud-sessions/{sessionId}/links/{port}/address": {
+      "post": {
+        "summary": "Where the caller may open a sandbox link now",
+        "description": "For a running session's link the caller may open: the session's person, or anyone in its workspace once the person shared it. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404)."
+            },
+            "required": true,
+            "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404).",
+            "name": "port",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link's address, with its grant.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxLinkAddress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No link the caller may open now: no such session or link, the session ended, another workspace's, or one shared with nobody but its person.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment serves no sandbox links: no `SANDBOX_LINKS_URL` (or, for an address, no pass key to sign a grant with).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no_link_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/connections": {
       "get": {
         "summary": "What my session's active workspace is connected to",
@@ -16906,6 +18088,388 @@
           },
           "503": {
             "description": "The database does not answer, or the session's headers cannot be opened (sealed under a key the app no longer has, until its runner reports them again). The gateway asks again later.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gateway/sessions/{sessionId}/app-documents/{attachmentId}": {
+      "get": {
+        "summary": "An ended session's saved MCP app document, for the session gateway",
+        "description": "What the session gateway serves an ended conversation's MCP app from (42.46, CON-214; 42.45, CON-213): the copy of the document the runner carried out of the sandbox with the session's record, never one fetched from the sandbox. The gateway asks for `personId`, the person a grant it checked names: the document is answered only while they still see the session and are still a member of its workspace, read live, as a socket's check reads it. The gateway checks the text against `sha256` before it serves it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "attachmentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked."
+            },
+            "required": true,
+            "description": "The person the gateway serves it to: the `sub` of the app's grant, which the gateway checked.",
+            "name": "personId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document the record keeps under that id.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayAppDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `personId` to serve it to.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "gateway_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The person no longer sees the session or is no longer a member of its workspace, or the session's record keeps no document under that id: no sealed record, or the document was left out of it.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The gateway asks again later.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gateway/sessions/{sessionId}/links/{port}": {
+      "get": {
+        "summary": "Where a sandbox link's traffic goes, for one person, for the session gateway",
+        "description": "What the session gateway forwards a sandbox link's traffic by (42.49, CON-217), for `personId`: the person a link's grant, or the gateway's own cookie for the link, names. Answered only while the person may open the link, read live: the session runs, the person is still a member of its workspace, and is its person or the link is shared with the workspace. The address is one the deployment calls (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404)."
+            },
+            "required": true,
+            "description": "The port, in decimal, from 1 to 65535. Any other text names no link (404).",
+            "name": "port",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The person the gateway forwards for: the `sub` of the link's grant, or of its own cookie for the link."
+            },
+            "required": true,
+            "description": "The person the gateway forwards for: the `sub` of the link's grant, or of its own cookie for the link.",
+            "name": "personId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person may open the link, which reaches that address.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewaySandboxLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `personId` to forward for.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <GATEWAY_SECRET>`, another secret, or no gateway configured.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "gateway_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The person may not open such a link now: no such session or link, the session ended, they are no longer a member of its workspace, or the link is its person's alone; or its address is not one the deployment calls.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer, or the link's headers cannot be opened (sealed under a key the app no longer has, until its runner reports them again). The gateway asks again later.",
             "headers": {
               "Cache-Control": {
                 "schema": {

@@ -1,25 +1,25 @@
-import { type ApplicationProjectEvent } from "@t3tools/contracts";
+import type { ApplicationProjectEvent } from '../contracts/index.ts';
 import {
   IsoDateTime,
   ModelSelection,
-  type OrchestrationProjectShell,
   StoredProjectIcon,
   ProjectId,
   ProjectScript,
   ProjectTrackedFolders,
   ThreadEnvMode,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+} from '@consola/conversation';
+import type { OrchestrationProjectShell } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
-  "ProjectStoreV2Error",
+  'ProjectStoreV2Error',
   {
     operation: Schema.String,
     cause: Schema.Defect(),
@@ -91,9 +91,9 @@ export class ProjectStoreV2 extends Context.Service<
       options?: { readonly includeDeleted?: boolean },
     ) => Effect.Effect<Option.Option<ProjectRow>, ProjectStoreV2Error>;
     readonly list: (options?: {
-      readonly projectIds?: ReadonlyArray<ProjectId>;
+      readonly projectIds?: readonly ProjectId[];
       readonly includeDeleted?: boolean;
-    }) => Effect.Effect<ReadonlyArray<ProjectRow>, ProjectStoreV2Error>;
+    }) => Effect.Effect<readonly ProjectRow[], ProjectStoreV2Error>;
     /** Workspace roots match by exact string; callers normalize before asking. */
     readonly findActiveByWorkspaceRoot: (
       workspaceRoot: string,
@@ -102,10 +102,10 @@ export class ProjectStoreV2 extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<Option.Option<OrchestrationProjectShell>, ProjectStoreV2Error>;
     readonly listShells: (options?: {
-      readonly projectIds?: ReadonlyArray<ProjectId>;
-    }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectStoreV2Error>;
+      readonly projectIds?: readonly ProjectId[];
+    }) => Effect.Effect<readonly OrchestrationProjectShell[], ProjectStoreV2Error>;
   }
->()("@consola/orchestration/orchestration-v2/ProjectStore/ProjectStoreV2") {}
+>()('@consola/orchestration/orchestration-v2/ProjectStore/ProjectStoreV2') {}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -142,7 +142,7 @@ export const make = Effect.gen(function* () {
       WHERE ${sql.and([
         ...(request.includeDeleted ? [] : [sql`deleted_at IS NULL`]),
         ...(request.projectId === undefined ? [] : [sql`project_id = ${request.projectId}`]),
-        ...(request.projectIds === undefined ? [] : [sql.in("project_id", request.projectIds)]),
+        ...(request.projectIds === undefined ? [] : [sql.in('project_id', request.projectIds)]),
         ...(request.workspaceRoot === undefined
           ? []
           : [sql`workspace_root = ${request.workspaceRoot}`]),
@@ -221,31 +221,31 @@ export const make = Effect.gen(function* () {
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.mapError((cause) => new ProjectStoreV2Error({ operation, cause })));
 
-  const get: ProjectStoreV2["Service"]["get"] = (projectId, options) =>
+  const get: ProjectStoreV2['Service']['get'] = (projectId, options) =>
     selectRows({ projectId, includeDeleted: options?.includeDeleted === true }).pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => Option.fromUndefinedOr(rows[0])),
-      mapError("get"),
+      mapError('get'),
     );
 
-  const list: ProjectStoreV2["Service"]["list"] = (options) =>
+  const list: ProjectStoreV2['Service']['list'] = (options) =>
     selectRows({
       ...(options?.projectIds === undefined ? {} : { projectIds: options.projectIds }),
       includeDeleted: options?.includeDeleted === true,
-    }).pipe(NodeSqliteClient.readOnly, mapError("list"));
+    }).pipe(NodeSqliteClient.readOnly, mapError('list'));
 
-  const findActiveByWorkspaceRoot: ProjectStoreV2["Service"]["findActiveByWorkspaceRoot"] = (
+  const findActiveByWorkspaceRoot: ProjectStoreV2['Service']['findActiveByWorkspaceRoot'] = (
     workspaceRoot,
   ) =>
     selectRows({ workspaceRoot, includeDeleted: false }).pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => Option.fromUndefinedOr(rows[0])),
-      mapError("findActiveByWorkspaceRoot"),
+      mapError('findActiveByWorkspaceRoot'),
     );
 
-  const apply: ProjectStoreV2["Service"]["apply"] = Effect.fn("ProjectStoreV2.apply")(
+  const apply: ProjectStoreV2['Service']['apply'] = Effect.fn('ProjectStoreV2.apply')(
     function* (event) {
-      if (event.type === "project.created") {
+      if (event.type === 'project.created') {
         const payload = event.payload;
         return yield* upsertRow({
           projectId: payload.projectId,
@@ -264,17 +264,17 @@ export const make = Effect.gen(function* () {
           createdAt: payload.createdAt,
           updatedAt: payload.updatedAt,
           deletedAt: null,
-        }).pipe(mapError("apply"));
+        }).pipe(mapError('apply'));
       }
       const existing = yield* get(event.payload.projectId, { includeDeleted: true });
       if (Option.isNone(existing)) return;
       const row = existing.value;
-      if (event.type === "project.deleted") {
+      if (event.type === 'project.deleted') {
         return yield* upsertRow({
           ...row,
           deletedAt: event.payload.deletedAt,
           updatedAt: event.payload.deletedAt,
-        }).pipe(mapError("apply"));
+        }).pipe(mapError('apply'));
       }
       const payload = event.payload;
       yield* upsertRow({
@@ -295,7 +295,7 @@ export const make = Effect.gen(function* () {
         ...(payload.pinnedAt === undefined ? {} : { pinnedAt: payload.pinnedAt }),
         ...(payload.archivedAt === undefined ? {} : { archivedAt: payload.archivedAt }),
         updatedAt: payload.updatedAt,
-      }).pipe(mapError("apply"));
+      }).pipe(mapError('apply'));
     },
   );
 
@@ -304,10 +304,10 @@ export const make = Effect.gen(function* () {
     get,
     list,
     findActiveByWorkspaceRoot,
-    getShell: Effect.fn("ProjectStoreV2.getShell")(function (projectId) {
+    getShell: Effect.fn('ProjectStoreV2.getShell')((projectId) => {
       return get(projectId).pipe(Effect.map(Option.map(toShell)));
     }),
-    listShells: Effect.fn("ProjectStoreV2.listShells")(function (options) {
+    listShells: Effect.fn('ProjectStoreV2.listShells')((options) => {
       return list(
         options?.projectIds === undefined ? undefined : { projectIds: options.projectIds },
       ).pipe(Effect.map((rows) => rows.map(toShell)));

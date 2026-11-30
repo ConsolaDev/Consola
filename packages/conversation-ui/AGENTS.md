@@ -14,9 +14,9 @@ CON-197). The timeline draws every item of a thread from the projection
 composer sends the person's messages and answers, as the client's commands,
 through a runner the app hands in. Neither opens a connection of its own.
 Consola's own item kinds join it in 42.30 (CON-198). An MCP app is drawn in a
-frame of its own (42.42, CON-210, "MCP apps" below). It replaces `@consola/agent-ui` (42.55, CON-223):
-cloud-web mounts it in 42.31 and 42.32 (CON-199, CON-200), the desktop's
-renderer in 42.39 (CON-207).
+frame of its own (42.42, CON-210, "MCP apps" below). It replaced `@consola/agent-ui`, t3's
+copied chat, which 42.55 (CON-223) removed: cloud-web mounts it since 42.31 and 42.32 (CON-199,
+CON-200), the desktop's renderer since 42.39 (CON-207).
 
 t3 has no view package to fork (its web app has `ChatView`, its mobile app
 `ThreadFeed`), so this is Consola's own code, AGPL (`package.json`; the root
@@ -26,16 +26,21 @@ ports no file of t3's.
 ## Mounting it
 
 ```tsx
-import { ConversationComposer, ConversationTimeline } from '@consola/conversation-ui';
+import {
+  ConversationComposer,
+  ConversationDropArea,
+  ConversationTimeline,
+} from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 
 <Theme>{/* Radix Themes, the app's own */}
-  <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+  <ConversationDropArea className="app-pane">  {/* a column; files dropped on it attach */}
     <ConversationTimeline
       projection={state.stream.projection}  // ConversationState, from openLiveConversation
       status={state.thread ?? undefined}
       error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
+      sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -46,9 +51,11 @@ import '@consola/conversation-ui/styles.css';
       modelSelection={picked}           // optional: the app's model picker; else the thread's
       draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
       onDraftChange={(update) => setDraftOf(sessionId, update)}
+      allowAttachments                  // default false: only where the host stores uploads
+      controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
       autoFocus={personAskedForIt}      // default false
     />
-  </div>
+  </ConversationDropArea>
 </Theme>;
 ```
 
@@ -65,15 +72,23 @@ const runCommand: ComposerCommandRunner = (command) =>
   runtime.runPromise(conversation.command(composerCommand(command)));
 ```
 
-The draft (`ComposerDraft`: the box's text, and the message the host has not
-confirmed, as the command that was sent) is the composer's own unless the app
-passes `draft`. An app that unmounts the view while the session runs on (the
+The draft (`ComposerDraft`: the box's text, the files attached, and the
+message the host has not confirmed, as the command that was sent) is the
+composer's own unless the app passes `draft`; `isEmptyDraft` says when an app
+holding drafts may let one go. An app that unmounts the view while the session runs on (the
 desktop does on every tab switch) holds it per session, so the text survives
 and a message sent again after a lost confirmation keeps its ids.
 `onDraftChange` is handed an updater (`DraftUpdate`), as React's `setState`
 is: a send that settles after its view unmounted still calls it, and the
 update applies to the draft the app holds then. Without `draft`, a remount
-starts empty.
+starts empty. An app that puts text into a draft it holds (the desktop pastes
+a Fix, a code selection or a page's screenshot into a conversation's box)
+changes it with `typed(text)`, the update the box makes as the person types,
+so the last refusal is no longer said. While a message sent from the box is on
+its way (`messageOnItsWay`: from the send until the host took or refused it),
+the app keeps that text apart and adds it once the host has answered: the
+host's confirmation empties the box only of the very text it sent, so text
+added meanwhile would leave the sent message in the box, to be sent twice.
 
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default
@@ -95,9 +110,17 @@ composer in the same context the timeline makes.
   and a `lib` of ES2022 or later (`Object.hasOwn`, `replaceAll`).
 - The app's page should also set a content security policy with an `img-src`
   of the same origins, as a wall behind the view's own image policy (below).
-- `ConversationViewContext` carries the image policy and the attachment
-  preview to every row; `Markdown` and `TurnItemView` read it, so a view
+- `ConversationViewContext` carries the image policy, the attachment
+  preview, the app host and the sandbox links to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
+- `ConversationDropArea` is the element the app lays the conversation out in
+  (a column, `className` the app's own), so files dropped anywhere on it
+  attach ("The composer", Attachments). A composer with no area around it
+  takes a drop on its own card.
+- The lightbox an attached image opens in is drawn at the page's root, on a
+  layer whose `z-index` is `--cui-overlay-layer` (1000 when unset): an app
+  with layers of its own sets it to its dialogs' (the desktop's `--z-modal`,
+  above its in-app browser's pages).
 
 ## What it draws
 
@@ -127,9 +150,18 @@ label, a question's answer).
   `harness-core`'s `mcpAppFromToolItem`) draws in a sandboxed frame when the
   embedding app hands the view an `appHost` ("MCP apps" below); without one,
   or when the app cannot be drawn, its tool is a plain tool row.
+- **Consola's sandbox link tool** (`consola_sandbox_link`) draws Consola's own
+  card when the embedding app hands the view `sandboxLinks` ("Sandbox links"
+  below); without it, a plain tool row.
 - **An app's message** (a user message whose `context.app` names one) says it
   was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
   never as the person's own.
+- **A message's attachments** are drawn as the composer draws its own
+  (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
+  preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
+  over that message's images, and anything else (a file, an image with no
+  preview, or one whose preview the policy refuses) a tile with its name and
+  size.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
@@ -210,8 +242,10 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   allowed image loads lazily and without a referrer.
 - An attachment's preview (`attachmentPreviewUrl`, which the app answers) is
   drawn only from a `blob:` URL or a raster `data:` image, which the app made
-  and which reach no network. An agent's `data:` image in Markdown is refused
-  like any other.
+  and which reach no network; in a thumbnail and in the lightbox alike, every
+  attached image is drawn by `attachments/AttachmentImage.tsx`, which asks
+  `attachmentPreviewAllowed` first. An agent's `data:` image in Markdown is
+  refused like any other.
 
 It is enforced in the renderer, twice: a rehype pass after the allowlist
 (`markdown/rehypeImagePolicy.ts`) rewrites the tree, and the components that
@@ -224,13 +258,33 @@ on one.
 `composer/ConversationComposer.tsx`, below the timeline. What it shows is read
 from the projection (`composer/facts.ts`, `composerFacts`): whether a turn runs
 (a run preparing, starting, running or waiting), the messages waiting in the
-queue (the timeline leaves them out until their turn starts), and the requests
-a turn waits on, once each (an approval or an agent's questions whose item
-still waits and whose runtime request is still pending).
+queue, and the requests a turn waits on, once each (an approval or an agent's
+questions whose item still waits and whose runtime request is still pending).
+A queued message is a queued run and its message, with no turn item until its
+turn starts (the host's `threadRuntime.test.ts` checks that shape), so the
+queue is read from the projection's `runs` and `messages`, as t3's chat lists
+it (`getUserQueuedThreadRuns`): every queued run, by its queue position, but
+one carrying a subagent's report or a provider's notification, each with the
+run that carries it (`QueuedMessage`).
 
+- **The box** is one card, as t3's is: the files attached at its top, the
+  text, and a row under it with Attach (a paperclip) on the left and, on the
+  right, the app's own controls (`controls`, `.cui-composer-controls`: its
+  model picker), then the round Send and Stop. Send is Queue while a turn
+  runs, and Send again for a message the host did not confirm. While a turn
+  runs, Stop shows alone until something is typed or attached, then Queue
+  joins it before Stop, so Stop never moves and stays in reach. Every button
+  there is an icon (`composer/icons.tsx`, drawn here, hidden from a screen
+  reader) whose name is text only a screen reader reads, with the same name as
+  a tooltip, so the names stay "Attach", "Send", "Queue", "Send again" and
+  "Stop". The keys are not drawn: they are the text's description
+  (`KEYS_HINT`, `aria-describedby`), for a screen reader. Its placeholder
+  says only what the box does ("Write a message", "Queue a message for after
+  this turn"): it offers no `@` files, skills or `/` commands.
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
-  `answer-questions`), imported as a type only, since `operations` reaches the
+  `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
+  type only, since `operations` reaches the
   socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
   once the host took it. Nothing else of the client's is run here: the
   composer reads `state/composer-dispatch` (a message queues while a turn
@@ -240,7 +294,9 @@ still waits and whose runtime request is still pending).
 - **A refusal shows the host's words** (`refusalText`: the error's marked text,
   else its `message`), under the message box or the request it answers; the
   host refuses any command it does not offer, and a conversation that has
-  ended refuses every one with its own sentence.
+  ended refuses every one with its own sentence. A refusal to run the queue
+  shows under the queue's heading, and one to remove a message under that
+  message.
 - **The composer names every id** (`composer/ids.ts`, a UUID from the page's
   `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
   message the host did not confirm (refused, or not answered within the
@@ -249,7 +305,8 @@ still waits and whose runtime request is still pending).
   did take runs once; an edit makes it a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
-  id; another answer gets a new one. A stop is a new command each time.
+  id; another answer gets a new one. A stop, Run now and Remove are each a new
+  command each time: once the host took one, what it acted on goes.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
   desktop's prompt composer reads keys. While a turn runs, a message queues
@@ -263,6 +320,22 @@ still waits and whose runtime request is still pending).
   characters) is refused before it is sent, saying it is too long (`tooLong`),
   rather than reaching the host as a frame too large for its socket. The text
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **The queue.** Each queued message the person sent has Remove
+  (`remove-queued-message`, by the run that carries it: `queued-run.cancel`),
+  while a turn runs and once a stop held it, described by its own text for a
+  screen reader. Once the host took a Remove, the row sends nothing more
+  until it goes. A message the host queued itself (an agent run's report of
+  an agent it dispatched, or a follow-up it fenced: a message id under
+  `HOST_MESSAGE_PREFIX`, the host's `HOST_ID_PREFIX`, which `facts.test.ts`
+  holds it to) is listed, since it runs too, with `NOT_REMOVABLE_NOTE` in
+  Remove's place (`QueuedMessage.own`): the host refuses to remove or start
+  one (`QueuedRunRefused`). A held queue has Run now beside its heading
+  (`resume-queue` with no run named: `queue.resume`, which lets every queued
+  run go and starts the first, the rest after it in order). The host offers
+  `queued-run.start` too (one run of the queue, out of its order, only once
+  the stopped turn has ended), which the composer does not send. The host
+  words t3's refusals of these where t3 names what Consola does not offer
+  (its `hostRefusalWords`).
 - **Requests are answered in place,** above the message box. An approval
   shows Approve and Decline as buttons and its other answers under "More", as
   t3's chat does: the provider's own answers, each with its warning, or t3's
@@ -279,24 +352,195 @@ still waits and whose runtime request is still pending).
   agent's: a command as text, a question as untrusted Markdown.
 - **The keyboard.** The composer never takes it as it mounts unless the app
   says the person asked (`autoFocus`, read once). When what holds it goes away
-  (Stop once the turn ends, a request once it is answered) it moves to the
-  message box, from the going element's layout cleanup, before React removes
-  it. Pressing Send leaves it in the box. A button whose command is on its way,
+  (Stop once the turn ends, Queue once there is nothing to queue, a request
+  once it is answered, Run now once the queue runs, a queued message once it
+  is removed or its turn starts) it moves to the message box, from the going
+  element's layout cleanup, before React removes it. Pressing Send leaves it
+  in the box. A button whose command is on its way,
   or that has nothing to send, says so with `aria-disabled` and looks it
   through Radix Themes' `data-disabled` styles (`composer/unavailable.ts`; a
   press then sends nothing), never `disabled`, which would drop the keyboard to
   the page.
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
-- **Not offered:** attachments (the host stores none, `startThreadTurn` sends
-  only attachments a host already holds, and a message's images inside the one
-  socket frame would pass its 16 MiB limit, at the gateway too: they need an
-  upload path of their own, CON-232), resuming or removing held queued
-  messages (the host offers neither `queue.resume` nor `queued-run.cancel`
-  yet, CON-231), `@` mentions (a session's host serves its one
-  thread, so a thread mention names nothing it knows, and a model picker is the
-  app's, which hands the model in as `modelSelection`), and steering a running
-  turn.
+- **Attachments**, where the app says the host stores uploads
+  (`allowAttachments`, off by default; `composer/attachments.tsx`, CON-232):
+  Attach opens the page's file picker, and a file pasted into the box or
+  dropped on the conversation is taken too (text pasted with it goes into the
+  box). Each file is checked as it is attached with the wire's rules
+  (`attachmentRefusal`, `attachmentsRefusal`: too large, images too large
+  together, more than 128 MiB in all, an empty file), and one refused is said
+  in the card under the text, never attached. A file is sent as an image when
+  it is PNG, JPEG, GIF or WebP, else as a file; a pasted one with no name is
+  `pasted image.png` or `pasted file`.
+  The row at the card's top draws them as t3's chat does
+  (`attachments/AttachmentStrip.tsx`): an image as a 64px square thumbnail
+  with no text, from a `blob:` URL of its own file, made and released in its
+  own effect and drawn only through `attachmentPreviewAllowed`; any other file
+  as a tile as tall, with a file's mark, its name and its size. Each has a
+  round × on its top right corner (the keyboard goes back to the box). No name
+  is drawn on a thumbnail, so its buttons carry it ("Preview <name>", "Remove
+  <name>"), and its image's alt text. On hover, or with the keyboard on it, a
+  thumbnail dims and shows a magnifier; pressing it opens the lightbox
+  (`attachments/Lightbox.tsx`, Radix Themes' `Dialog`): the row's images one
+  at a time over the whole window, fitted to it on a near-black scrim, a round
+  Close at the top right, ‹ and › at the edges when there are several (going
+  round from the last to the first), and a caption naming the image and its
+  place ("Screenshot.png (1/2)", the name alone for one image). Escape, Close
+  or a press on the scrim closes it, ← and → move, and those keys go no
+  further, so an app's own shortcuts do not fire too. It holds the keyboard
+  while open (Close first) and gives it back, as it closes, to the thumbnail
+  of the image it showed last. Radix draws a dialog in a portal at the page's
+  root with no layer of its own, so the lightbox is drawn inside a layer the
+  view puts there (`.cui-overlay-layer`, `z-index: var(--cui-overlay-layer,
+  1000)`), never by styling Radix's own elements.
+  **The whole conversation is the drop area.** `ConversationDropArea`
+  (`composer/dropArea.tsx`), around the timeline and the composer, follows a
+  drag of files (`dataTransfer.types` holding `Files`; a text drag keeps its
+  own way) and hands a drop anywhere on it to the composer inside, which
+  attaches it with the same checks (`attachFiles`). The composer finds the
+  area through a context and registers what it takes only while it takes
+  files at all (`allowAttachments`, and the conversation live), so the app
+  passes nothing twice; while files are over it, the area draws a dashed
+  accent outline around the conversation and the composer a pill in its card
+  ("Drop files to attach", `DROP_FILES_WORDS`). It never flickers across the
+  elements inside (a count of the elements entered, and a leave whose
+  `relatedTarget` is still inside keeps it), and it ends when the drag leaves
+  for an element outside or out of the window, on a drop or a `dragend`
+  anywhere in the page, and after `DRAG_GONE_MS` (a second) with no
+  `dragover`. Every drag of files over it is cancelled (`preventDefault` on
+  `dragover` and `drop`), with `dropEffect` `none` where nothing takes it now,
+  so the browser never opens a dropped file in place of the app (Electron
+  would load it into the window). The draft holds the files
+  (`ComposerAttachment`, with the `uploadId` made as it was attached), the
+  message carries each to upload (`toUpload`, read a chunk at a time), and
+  `conversation-client` uploads them before the message. A message of
+  attachments alone may be sent; the same text with the same attachments,
+  unconfirmed, is the same command again, and removing or adding one makes it
+  a new message.
+- **Not offered:** attachments in an answer to a question (the wire carries
+  them, `attachmentsByQuestionId`, and the host checks them, but no card
+  offers them), editing a queued message or making it a steer (the host
+  offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
+  Remove it and write it again), `@`
+  mentions (a session's host serves its one
+  thread, so a thread mention names nothing it knows, and the model is the
+  app's to pick, with `ModelPicker` in `controls`, and to hand in as
+  `modelSelection`), and steering a running turn.
+
+## The model picker
+
+`modelPicker/ModelPicker.tsx`, which an app puts in the composer's bottom row
+(`controls`): a chip naming the model the next message runs on (its provider's
+mark, its short name and its thinking level, "Opus 5.5 High"), which opens a
+panel above it, laid out as t3's chat has it. It does no I/O and keeps nothing:
+the app hands in what the host offers and what the thread runs on, and is told
+what the person picks.
+
+```tsx
+<ModelPicker
+  providers={[threadProvider]}      // the host's ServerProvider: the thread's own only
+  selection={picked ?? thread.modelSelection}
+  onSelectionChange={setPicked}     // then modelSelection={picked} on the composer
+  favourites={favourites}           // the app keeps them
+  onFavouritesChange={keepFavourites}
+  runtimeMode={thread.runtimeMode}  // in the panel's foot
+  onRuntimeModeChange={setMode}     // optional: the permissions switcher (below)
+  shortcutModifier="⌘"              // or "Ctrl+": how the shortcuts are written
+/>
+```
+
+- **A session keeps its harness**, so an app offers the thread's own provider
+  instance alone (`providers`). The host refuses a model of another instance
+  (`@consola/host`'s `otherInstanceNamed`), and t3's own picker locks every
+  other provider on a thread. The rail still draws Favourites and one button
+  per provider given, so it reads as t3's and grows if more are ever offered.
+- **The list**: a search box, then the provider's models (an older one,
+  `isLegacy`, only while it is the one picked), each its provider's mark, its
+  name, a check on the one picked, a star, and `⌘1`…`⌘9` on the first nine. A
+  search looks across every provider given, word by word, in a model's name,
+  short name and slug (`matchesSearch`). The search box keeps the keyboard
+  (`role="combobox"`, the rows its `aria-activedescendant`): Up and Down move,
+  Enter picks. `⌘` or Ctrl with a digit picks wherever the keyboard is in the
+  panel, and the panel stops the key there (`preventDefault`,
+  `stopPropagation`), so an app's own chord on it (the desktop's workspaces,
+  on `window`) does not fire too; closed, the chord is the app's again.
+- **Thinking Level**: the model's reasoning option (an option descriptor of
+  harness-core's whose id `conversation-client` reads as reasoning,
+  `REASONING_OPTION_IDS`, or one an agent marks `role: 'reasoning'`), its
+  choices less those a prompt injects, a check on the one the selection names,
+  else the model's default (`thinkingLevelsOf`). A model that offers none has
+  no column. The level goes out as the selection's `options`. A pick of
+  another model keeps each option the new model offers with the same value
+  (`withModel`), so the level stays where the person left it when it can. The
+  chip names no level for a choice of `default`, which sends none and lets the
+  CLI pick.
+- **What a pick does to the keyboard**: a model that has levels moves it to
+  them; a level, or a model with none, closes the panel and gives it back to
+  the chip, as Escape does. Each opening starts from the picked model, its
+  search empty.
+- **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
+  it ("The access mode" below).
+- **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
+  by a model's driver and slug (`ModelFavourite`), so a star holds in every
+  session of that harness; `modelFavouritesOf` reads them back from an app's
+  storage defensively. Without `onFavouritesChange` no star is drawn. A row's
+  star answers the pointer (the search box holds the keyboard).
+- **Marks**: Claude's asterisk, OpenAI's mark for Codex and Antigravity's arch,
+  as the desktop draws a harness (`marks.tsx`), any other harness's own icon
+  from its browser side (`conversation-client`'s `provider-clients`), else the
+  first letter of its name. A model's short name is harness-core's
+  `modelShortName` over its harness's families (`shortNameOf`).
+- **Where the model is not the person's** (a factory's agent run, whose agents
+  run on the models their files set) the app puts `ModelLabel` in `controls`
+  instead: the mark, the short name and where it is set ("set in
+  agents/orchestrator/agent.md"), with nothing to press, and sends no
+  `modelSelection`.
+- The panel is a Radix Themes `Popover`, drawn in a portal, outside the
+  conversation: its content carries the root class itself
+  (`.consola-conversation.cui-model-popover`), and Radix Themes puts the page's
+  theme on it. The pure part is `modelPicker/models.ts`.
+
+## The access mode
+
+`modelPicker/PermissionsControl.tsx`, in the model picker's foot, where t3's
+chat puts it (its `PermissionsMenu`; t3 also shows a chip in the composer's
+row while a thread's mode differs from the person's default, which Consola
+does not draw): what the thread may do unasked. The words are t3's
+(`modelPicker/permissions.ts`, `RUNTIME_MODE_WORDS`): Supervised
+(`approval-required`, a lock), Auto-accept edits (a pen), Auto (a shield with a
+check) and Full access (a shield struck through).
+
+- **Said, or offered.** Without `onRuntimeModeChange` the mode is said, with
+  what it lets the agent do for a screen reader, and nothing is pressed (a
+  cloud session: its host offers no change). With it, the foot is a chip (the
+  mode's glyph, its name and a chevron up, named "Permissions: <mode>") that
+  opens a panel above it: "Permissions", a Radix Themes `SegmentedControl` of
+  the modes offered, one glyph each, named for a screen reader and described
+  by what it does, the thread's mode filled; then the name and words of the
+  mode the keyboard or the pointer is on, else the thread's (two lines kept, so
+  the panel does not move), and when a change applies (`RUNTIME_MODE_TIMING`:
+  from the next message, "@consola/host", "The host never moves a thread's
+  access mode").
+- **The modes offered** are the thread's provider's (`supportedRuntimeModes`,
+  on the `ModelPickerProvider` the app hands in; none listed offers every mode,
+  as t3 reads it: `runtimeModesOffered`). A thread in a mode its harness does
+  not offer is named as it holds it, fills no segment, and the panel says the
+  harness runs it as Supervised (`runtimeModeNote`), as t3's runtime policy
+  does; never another mode in its place.
+- **A press changes it; the keyboard only looks.** The arrows move the keyboard
+  between the segments (Radix's roving focus) and show that mode's words; a
+  press, or Enter or Space, sends the change (`onRuntimeModeChange`, which the
+  app runs as `conversation-client`'s `set-runtime-mode` through its runner).
+  One at a time: while it is on its way every segment says so
+  (`aria-disabled`, `aria-busy` on the group) and takes no press. Once the host
+  took it the panel closes and the keyboard goes back to the chip, whose name
+  follows the thread's projection; a refusal is said in the host's words
+  (`refusalText`, as the composer says one) under it, and the panel stays.
+  Escape closes it, the keyboard back on the chip.
+- The panel is a Radix Themes `Popover` of its own, nested in the picker's,
+  drawn in a portal: its content carries the root class
+  (`.consola-conversation.cui-permissions-popover`).
 
 ## MCP apps
 
@@ -327,7 +571,12 @@ Consola's window, and it can show text someone else wrote.
   draws only an absolute address on another origin than the page's and none of
   the schemes that would hand the frame the page's own (`javascript:`,
   `data:`, `blob:`, `about:`, `file:`: `appDocumentAddress`); anything else,
-  or no address, is the plain tool row.
+  or no address, is the plain tool row. The address is asked once each time
+  an app's frame opens, and again, by a row that shows no app (still asking,
+  or a plain row for want of a document), when the embedding app hands in a
+  new host: cloud-web makes one once an ended session's record is sealed, so
+  the apps of a chat kept across the end draw without a reload. An app drawn
+  is never reloaded for a new host.
 - **The frame** is `sandbox="allow-scripts allow-forms"`
   (`MCP_APP_FRAME_SANDBOX`), never `allow-same-origin`: its document's origin
   is opaque, so it reads none of the page's cookies, storage or DOM, and it
@@ -348,7 +597,10 @@ Consola's window, and it can show text someone else wrote.
   `McpAppCommand` (`tool-info`, `call-tool`, `read-resource`,
   `update-model-context`, `send-message`, and `drawn-call`: the row that drew
   the app read whole once its tool has ended, since the thread's projection
-  leaves the tool's result out, which the frame hands the app), imported as a
+  leaves the tool's result out, which the frame hands the app; the frame keeps
+  the call as last known and hands it to its bridge as the bridge is made, since
+  the bridge is made only once the document's address comes, which can be after
+  the result: 42.47, CON-215), imported as a
   type, and the app's
   runner runs it with `mcpAppCommand`, as the composer's commands run. The host
   serves only an app of its session's thread, reaches only that app's own
@@ -379,6 +631,55 @@ Consola's window, and it can show text someone else wrote.
   keeping an app across a row the list stops drawing (scrolled far away, the
   frame is dropped and drawn again when it comes back, reloading the app).
 
+## Sandbox links
+
+In a cloud session the agent can ask for a link to a server it runs in its
+sandbox (a dev server, a preview) with Consola's `consola_sandbox_link` tool
+(42.49, Linear CON-217). The view draws Consola's own card in that tool's row's
+place (`links/SandboxLinkCard.tsx`), not an MCP app's frame: a live cloud
+session draws no app (its documents are served only once its record is
+sealed), and the card shows facts the sandbox cannot be trusted with and offers
+a choice only the person may make.
+
+```tsx
+<ConversationTimeline
+  projection={projection}
+  sandboxLinks={{
+    links,  // SandboxLinkFacts[] as the app read them; undefined until the first read
+    openHref: (port) => `${origin}/#/links/${sessionId}/${port}`,  // the app's own page
+    setScope: (port, scope) => api.setScope(sessionId, port, scope).then(readAgain),
+  }}
+/>
+```
+
+- **The row gives the port and nothing else.** `@consola/conversation`'s
+  `sandboxLinkPortOf` finds the tool's row (`mcp__t3-code__consola_sandbox_link`
+  as Claude names it, `t3-code.consola_sandbox_link` and its `-direct` server as
+  Codex does) and reads its input's port. An agent can write any row, so the
+  card draws nothing of its output: the link's address, who may open it, when
+  it ends and whether it ended are the app's (`ConversationSandboxLinks.links`,
+  `SandboxLinkFacts`), read from its own server. A port with no facts says it
+  is waiting while the app has not read the links or the row runs, and then
+  that no link has been made for it. A failed call is its plain row, and so is
+  the tool without `sandboxLinks`.
+- **The address is text**, never a link to it. Open is the app's own page
+  (`openHref`), which asks the server for the link's address when the person
+  opens it, so no address that carries a grant is ever in the page; it is
+  drawn only for an absolute http or https address with no credentials, or a
+  `#/` route of the page (`openHrefAllowed`), and opens apart
+  (`target="_blank" rel="noopener noreferrer"`). An ended link has no Open.
+- **Who may open it is the person's choice.** For the session's own person
+  (`canShare`) while the link is open, "Share with your workspace" asks first,
+  in place (a `fieldset` saying everyone in the workspace will be able to open
+  the port's link until the session ends): the keyboard goes to Cancel as the
+  question opens, never to its yes, and Share stays disabled for
+  `SANDBOX_LINK_ARMING_MS` (700 ms) once drawn, then takes only a press that
+  began on it, or the keyboard, as an app's question does. A shared link has
+  "Only me", which narrows it at once. `setScope` sends the choice; the card
+  shows the change once the app has read the links again, never before. One
+  change at a time (`aria-disabled` while it is on its way), and a refusal is
+  said in words under the control.
+
 ## The look
 
 `src/styles.css`, every rule scoped to `.consola-conversation` (the root the
@@ -387,17 +688,60 @@ timeline draws), with Radix Themes' tokens only (`--gray-*`, `--accent-*`,
 follows the page's theme. Status chips are Radix `Badge`s.
 
 - The composer's root is `.consola-conversation.cui-composer`, as tall as what
-  it holds; its message box grows with its text (`field-sizing: content`) to
-  `40vh`.
+  it holds, on the page's own background (no fill, no border of its own: the
+  app's wrapper adds neither). Its parts are as wide as the timeline's items
+  (`--cui-content-width`, 48rem, which `.cui-item` reads too) and centred, in
+  the rows' own gutter (`--space-4`), so the box lines up with the messages.
+- The message box is a card (`.cui-composer-card`): `--color-panel-solid` (a
+  shade off a dark page, white on a light one) with a `--gray-a4` outline and
+  a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
+  a theme of radius "none"). The text is borderless and transparent inside it;
+  the card shows the keyboard in the text by darkening its outline
+  (`--gray-a8`, no ring, as t3's card does), so the text draws no outline of
+  its own. The text grows with what is typed
+  (`field-sizing: content`) from two lines to `40vh`.
+- The card's buttons are Radix `IconButton`s, 32px and round: Send and Queue
+  solid in the accent, Stop solid red, Attach a grey ghost. Radix draws a
+  dimmed solid button (`data-disabled`) with no outline, so the box gives the
+  keyboard's outline back to its buttons.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
   `--accent-11`.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
-  `sub`/`sup`, `picture`, tables, task lists): `agent-ui`'s guide assumed t3
-  drew no raw HTML, so it styles none of them.
-- One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
-  every keyframe is; it is prefixed so no page's own collides.
+  `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
+  replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
+- Two `@keyframes` (`cui-pulse`, a streaming answer's dot, and `cui-fade-in`,
+  the lightbox opening) are page-global, as every keyframe is; they are
+  prefixed so no page's own collides.
+- Attachments, in the composer's card and in a message, are 64px tall
+  (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
+  in its square, `--radius-4` (8px at the apps' radius) with a `--gray-a5`
+  outline, a file's tile as tall with the same outline. The ×, the
+  magnifier's dimming and the lightbox use Radix's black and white alphas
+  (`--black-a*`, `--white-a*`), which no theme changes: they read the same on
+  a light page and a dark one, as a photo viewer's controls do.
+- The lightbox's content is near-black (`--black-a10` over Radix's own
+  overlay, about 88%), its image at most the window less room for the
+  controls and the caption, its controls white. It sets
+  `-webkit-app-region: no-drag`, so over the desktop's title bar its
+  controls take the press, not the window's drag.
+- The drop area's root (`.consola-conversation.cui-drop-area`) is the app's
+  element, a column: it keeps the app's own type and colour for the lines the
+  app draws in it. Its outline is 2px dashed in `--accent-9`, inset
+  `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
+  own fill, veiling what the card holds.
+- The model picker's panel, and the permissions switcher's, are drawn in a
+  portal, so each carries `.consola-conversation` itself (`.cui-model-popover`,
+  `.cui-permissions-popover`, `height: auto`). Its
+  sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
+  its root to 14px, which would narrow the columns and leave the text as
+  wide. One rule runs across it under the search row (the rail's under
+  Favourites sits on it), a provider's button is a model row's height and
+  level with the first, and the levels' column is as wide as its heading on
+  one line. A
+  provider's mark keeps its brand's colour (Claude's, Antigravity's), as the
+  desktop draws a harness: the one literal colour beside Radix's tokens.
 
 ## The list
 
@@ -409,6 +753,12 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`FOLLOW_SLACK_PX`): a new item, an answer that grows as it streams, or the
   view itself getting shorter or taller (a resize, a panel, a growing
   composer: a `ResizeObserver` on the list) keeps the last line in view.
+  Only a move towards the start, from where the view last was (a scroll
+  event's, or where keeping the end left it), leaves the end: a frame
+  dispatches its scroll events before its resize observations, so one queued
+  before the view got shorter finds it short of the end, unmoved, before the
+  observer has kept the end, and taking that for the person would stop
+  following.
   Scrolled up, it stays where the person is and offers "Jump to the latest",
   which never takes the keyboard by itself; pressing it moves the keyboard to
   the list as the button goes.
@@ -440,9 +790,8 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
   virtualizer, `hast`'s types). So no `orchestration`, host, runner,
-  `harness-*` server or test code, nothing from `vendor/t3code` or
-  `@consola/agent-ui`, no `node:` builtin, no SDK, no `effect` module (the
-  composer needs none: it runs no effect, the app's runner does);
+  `harness-*` server or test code, no `node:` builtin, no SDK, no `effect`
+  module (the composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
@@ -455,7 +804,12 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 
 **The bundle.** `build/browserGuard.ts` checks what the boundary test cannot
 see, every module a browser bundle of the view reaches, other packages'
-included, as `agent-ui`'s `serverSdkGuard` does for its own:
+included. It asks first the rule every browser build of Consola's runs
+(`tools/closed-source-sdks.mjs`, `browserImportRefusal` and
+`browserFileRefusal`: no closed-source agent SDK, no harness's Node side,
+nothing that runs the harnesses), then refuses what the view alone may not
+reach (a Node builtin, the runner and the sandbox, `conversation-client`'s
+way to a host).
 `build/browserGuard.test.ts` builds `src/index.ts` as an embedder's bundler
 would (React, React DOM and Radix Themes left to the page) through the guard,
 and checks the output names no closed-source SDK; fixtures show the guard
@@ -479,8 +833,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
   previews), a link's host, the rows and the composer's facts (a running turn,
-  the queue, requests once each, dropped once answered, and how a request the
-  provider cannot take live is answered, a recovered question included).
+  the queue by its runs and in their order, without what is not the person's,
+  requests once each, dropped once answered, and how a request the
+  provider cannot take live is answered, a recovered question included), and
+  when a draft's message is on its way (from its send until it is taken or
+  refused, not again as the person retypes it), and the model picker's logic
+  (`modelPicker/models.test.ts`: a model's thinking levels, under the ids
+  `conversation-client` reads as reasoning, a pick that keeps the level where
+  the new model offers it, the list without older models, the search, the
+  favourites read back defensively, the shortcut's key).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app without an app host is a plain
@@ -496,12 +857,16 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   (one whose parentheses hide a refused image from a depth count included),
   while allowed ones load from a loopback image server the config starts
   (`imageServerPort`); 2,000 rows draw a few dozen, and the list follows the
-  end, through a resize too; it is a list with a live region that summarises
+  end, through a resize too, and through a scroll event read after the view
+  got shorter and before it kept the end; it is a list with a live region that summarises
   new items, and the keyboard lands on it from "Jump to the latest"; both
   appearances read; and a replayed fixture's conversation is drawn from a host.
   MCP apps (`apps/McpAppFrame.browser.test.tsx`), served by the tests' server
   of app documents (`testing/appDocuments.ts`, on loopback, answered with
-  `mcpAppDocumentResponse`) over a runner that records each command, each app
+  `mcpAppDocumentResponse`; a test registers its app with it first, through
+  the config's `appDocument` command, and the server serves it at an address
+  it chose, `/doc/<id>`, so nothing of a request's address becomes a
+  document) over a runner that records each command, each app
   written to try something (`testing/apps.ts`): it reads none of the page's
   cookies, storage or DOM, its origin is opaque, its fetch, popup and page
   navigation go nowhere; another frame and the page posting as it (its own port
@@ -515,14 +880,25 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   message over the bridge's cap is refused; an app that leaves its page is
   stopped, after a second load, as it leaves (its document and the next both
   holding their loads open, so only its notice can stop it), and with no
-  notice (the server leaves it out, `leaveNotice=off`) once the next document
-  has loaded and the first does not answer, while an app that stays is kept
-  past that check; and no
+  notice (the server leaves it out of an app registered with
+  `leaveNotice: 'off'`) once the next document has loaded and the first does
+  not answer, while an app that stays is kept past that check; and no
   address, the page's own origin or a `data:` document is a plain row. A
   replayed app (`apps/McpAppReplay.browser.test.tsx`): Claude's tool with a
   `ui://` document is captured, saved, served from where it was saved, drawn,
   and its read-only call goes through the host to its own server and back, a
   tool hidden from it refused.
+  The sandbox link card (`links/SandboxLinkCard.browser.test.tsx`): drawn for
+  Claude's and Codex's names of the tool from the facts alone, nothing of the
+  row's output; a hostile address (`javascript:`, markup) is text, and Open is
+  only `openHref`'s, apart, and none for a `javascript:`, `data:`, relative or
+  credentialed address; Share asks first, is not answered by a press before it
+  is armed, and calls `setScope` once; Cancel calls nothing and gives the
+  keyboard back; Only me narrows without asking; a refusal is said and one
+  press at a time; no choice for someone who may not make it; an ended link,
+  a link still read or waited for and none made; a failed call, the tool
+  without `sandboxLinks`, another tool and a port no link takes are plain
+  rows; and the timeline carries `sandboxLinks` to the row.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
@@ -532,7 +908,19 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a message over the length limit is refused before it is sent; a draft the
   app holds survives a remount mid-send, keeps its reason, resends by the same
   ids and empties once a send that settled while the view was gone is taken;
-  a held queue says its messages run with the next one; approvals (Approve and
+  while a turn runs Stop shows alone until there is something to queue (text,
+  or a file alone), then Queue beside it, and the keyboard on Queue goes to
+  the box when Queue goes; the app's controls sit in the card's bottom row,
+  before Send and Stop; the keys are the box's description, clipped to
+  nothing; a held queue says its messages run now or with the next one; Run
+  now lets a held queue go (no run named), says the host's words when it refuses, and
+  gives the keyboard to the message box once the queue runs; Remove takes a
+  message out by its run, while a turn runs or once a stop held the queue, and
+  sends nothing more once the host took it, and a message the host queued
+  itself has none, one
+  press at a time, with the host's words under the message it would not
+  remove, and gives the keyboard to the message box once the message goes (the
+  last one, and the queue with it, too); approvals (Approve and
   Decline, the rest under More, t3's answers and the provider's, with
   warnings) and questions (a choice, or the person's words) are answered in
   place, those the provider no longer waits on too (a refusal only, for an
@@ -541,11 +929,65 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   keeps it on a pressed answer, and gets it back when Stop or an answered
   request goes; an ended or stored conversation shows only the line; both
   appearances read.
+  The model picker (`modelPicker/ModelPicker.browser.test.tsx`, at a desktop's
+  width): the chip names the model and its level, and none for a model with
+  none or left to its default; the panel opens above it with the search box
+  holding the keyboard, lists only the provider given (the rail its star and
+  that provider), filters as the person types, moves with Up and Down and picks
+  with Enter, and picks with ⌘ and a digit without the key reaching the page's
+  `window`, the keyboard then on the new model's level, or back on the chip for
+  a model with none; thinking levels show only for a model that offers them,
+  and a level picked changes the selection and closes the panel; the access
+  mode is said with no button, or the permissions switcher where the app can
+  change it, of every mode a provider that lists none offers or of the modes
+  its provider lists; a star
+  calls back with the favourites and fills the Favourites tab; Escape gives
+  the keyboard back to the chip; both appearances read; and an agent run's
+  label says the model and where it is set, with nothing to press.
+  Attachments (`attachments/AttachmentStrip.browser.test.tsx`): an image in
+  the composer's draft is a thumbnail with no text, named by its buttons and
+  its alt text, from a `blob:` URL, and a file a tile with its name and size;
+  × removes one and gives the keyboard to the box; the magnifier shows on
+  hover; pressing a thumbnail opens the lightbox with its image and the
+  caption "<name> (i/n)", the keyboard on Close; the arrows and ← and → move
+  (round from the first to the last), and no key reaches the page's
+  `window`; Escape and Close close it and give the keyboard to the thumbnail
+  of the image shown last; one image has no arrows and its name alone, and a
+  press on the scrim closes it; the lightbox sits in a layer at the page's
+  root whose `z-index` follows `--cui-overlay-layer`; a sent message's images
+  are thumbnails with no × that open the lightbox over that message's images;
+  a preview the policy refuses (another origin, an SVG `data:` URL) is never
+  drawn or requested, the image a tile with its name; both appearances read.
+  The drop area (`composer/dropArea.browser.test.tsx`): files dragged over the
+  timeline draw the outline and the pill, `dragover` is cancelled with
+  `copy`, and a drop there attaches them; moving across rows and into the box
+  does not end it, and a leave for an element outside does; leaving the
+  window, a `dragend` in the page and no `dragover` for `DRAG_GONE_MS` end it
+  too; a text drag is left alone; a file too large is refused under the box;
+  where the composer takes no files (attachments not allowed, an ended
+  conversation) nothing shows yet the drag is cancelled with `none`; a
+  composer alone takes a drop on its card with the pill; both appearances
+  read.
+  The permissions switcher (`modelPicker/PermissionsControl.browser.test.tsx`):
+  said, not offered, without a change; a chip naming the mode, with a chevron,
+  named for a screen reader; the panel above it with its heading, a segment per
+  mode offered, each named and described, equal in width, the thread's filled,
+  the mode's words and when a change applies; a press calls back once, the
+  panel closes once the host took it, the keyboard on the chip, which names the
+  new mode; one change at a time, none for the mode the thread is in; a refusal
+  in the host's words, the panel staying; the keyboard lands on the thread's
+  mode, the arrows show a mode's words without changing it (each key waits for
+  its move: Radix's roving focus moves the keyboard a task after the key, and
+  Chromium runs input before timers, so a second key sent at once can reach
+  the segment the first is leaving and move from there again), a ring on the
+  segment it is on, Enter changes it, Escape closes; a mode the harness does
+  not offer fills no segment and says how it runs; both appearances read.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as
   the host's tests do. It sends the first one the fixture's message
-  (`testing/sendFixtureMessage.ts`), and reads the message's text and model for
+  (`testing/sendFixtureMessage.ts`, through the host's raw client,
+  `testing/hostClient.ts`), and reads the message's text and model for
   the second (`--describe`), since the replay plays only the recorded message.
   `host.browser.test.tsx` reaches both from the page with `conversation-client`
   over the page's own `WebSocket` and `fetch`, as an app's services would: the

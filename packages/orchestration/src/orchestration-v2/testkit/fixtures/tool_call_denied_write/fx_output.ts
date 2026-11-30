@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAllRuntimeRequestsResolved,
   assertBaseProjection,
@@ -10,14 +10,14 @@ import {
   assertUserMessagesInclude,
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
-} from "../shared.ts";
-import { TOOL_CALL_DENIED_WRITE_PROMPT } from "./input.ts";
+} from '../shared.ts';
+import { TOOL_CALL_DENIED_WRITE_PROMPT } from './input.ts';
 
 export function assertToolCallDeniedWriteFxOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -28,12 +28,12 @@ export function assertToolCallDeniedWriteFxOutput(
   assertAllRuntimeRequestsResolved(projection);
   assert.deepEqual(
     projection.runtimeRequests.map((request) => request.decision),
-    ["decline"],
+    ['decline'],
   );
 
-  const writes = projection.turnItems.filter((item) => item.type === "file_change");
+  const writes = projection.turnItems.filter((item) => item.type === 'file_change');
   assert.deepEqual(
     writes.map((item) => item.status),
-    ["failed"],
+    ['failed'],
   );
 }

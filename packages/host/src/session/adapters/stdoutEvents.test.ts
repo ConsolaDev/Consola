@@ -72,7 +72,8 @@ const withReportedReplay = <A, E>(
     return yield* withState((stateDir) =>
       Effect.gen(function* () {
         const spec = sessionSpec(name, cwd, variant.modelSelection);
-        const handle = yield* openSession(spec);
+        // A recording holds no MCP server, so the replay starts without Consola's.
+        const handle = yield* openSession(spec, { consolaApps: false });
         const lines: HostLine[] = [];
         const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
         yield* reportSession(handle, (line) => Effect.sync(() => lines.push(line)), said).pipe(
@@ -113,7 +114,7 @@ const titleLines = (lines: readonly HostLine[]) =>
 
 describe('the host lines', () => {
   it('are one JSON object per line, of the types the runner reads', () => {
-    // The record's lines are the protocol's already; the host prints them from 42.23 (CON-191).
+    // The record's lines are printed by `stdoutRecord.ts` (its own tests).
     expect(HOST_LINE_TYPES).toEqual([
       'ready',
       'dev-pass',
@@ -121,12 +122,17 @@ describe('the host lines', () => {
       'status',
       'exit',
       'agent-run',
+      'sandbox-link',
       'record-head',
       'record-event',
       'record-app-document',
+      'record-app-document-chunk',
       'record-done',
     ]);
     expect(encodeHostLine({ type: 'ready', port: 7420 })).toBe('{"type":"ready","port":7420}\n');
+    expect(encodeHostLine({ type: 'sandbox-link', port: 5173 })).toBe(
+      '{"type":"sandbox-link","port":5173}\n',
+    );
     expect(encodeHostLine({ type: 'title', title: 'Tidy the "Acme" docs\n' })).toBe(
       '{"type":"title","title":"Tidy the \\"Acme\\" docs\\n"}\n',
     );

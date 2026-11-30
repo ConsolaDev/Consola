@@ -1,13 +1,14 @@
-import type { ToolLifecycleItemType } from "../providerRuntime.ts";
+import type { ToolLifecycleItemType } from '../providerRuntime.ts';
+import { withoutLastWord } from './textScan.ts';
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 }
 
 function asTrimmedString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
+  if (typeof value !== 'string') {
     return undefined;
   }
   const trimmed = value.trim();
@@ -18,37 +19,37 @@ export function claudeSkillInvocation(
   toolName: string | null | undefined,
   input: unknown,
 ): { readonly name: string; readonly args: string | undefined } | undefined {
-  if (toolName !== "Skill") return undefined;
+  if (toolName !== 'Skill') return undefined;
   const record = asRecord(input);
   const name = asTrimmedString(record?.skill);
   return name === undefined ? undefined : { name, args: asTrimmedString(record?.args) };
 }
 
 export function isJavaScriptReplTool(toolName: string | null | undefined): boolean {
-  return toolName === "js" || toolName === "cua_repl.js" || toolName === "node_repl.js";
+  return toolName === 'js' || toolName === 'cua_repl.js' || toolName === 'node_repl.js';
 }
 
 export const COMPUTER_USE_TOOL_SOURCE = {
-  key: "computer-use",
-  name: "Computer Use",
-  kind: "computer",
+  key: 'computer-use',
+  name: 'Computer Use',
+  kind: 'computer',
 } as const;
 
 export function dynamicToolSurface(toolName: string | null | undefined, input: unknown) {
-  if (toolName === "cua_repl.js") return "computer" as const;
+  if (toolName === 'cua_repl.js') return 'computer' as const;
   const code = asRecord(input)?.code;
   return isJavaScriptReplTool(toolName) &&
-    typeof code === "string" &&
+    typeof code === 'string' &&
     (/\bsky\s*\./u.test(code) || /["']@oai\/sky["']/u.test(code))
-    ? ("computer" as const)
+    ? ('computer' as const)
     : undefined;
 }
 
 export type DynamicToolTitle =
-  | { readonly kind: "title"; readonly title: string }
-  | { readonly kind: "computer-use" }
-  | { readonly kind: "run-javascript" }
-  | { readonly kind: "skill"; readonly name: string };
+  | { readonly kind: 'title'; readonly title: string }
+  | { readonly kind: 'computer-use' }
+  | { readonly kind: 'run-javascript' }
+  | { readonly kind: 'skill'; readonly name: string };
 
 export function describeDynamicToolTitle(
   toolName: string | null | undefined,
@@ -58,17 +59,17 @@ export function describeDynamicToolTitle(
   if (isJavaScriptReplTool(toolName)) {
     const title = asTrimmedString(retainedTitle);
     const meaningfulTitle =
-      title && title.toLowerCase() !== "js" && title.toLowerCase() !== toolName?.toLowerCase()
+      title && title.toLowerCase() !== 'js' && title.toLowerCase() !== toolName?.toLowerCase()
         ? title
         : undefined;
     const shown = asTrimmedString(asRecord(input)?.title) ?? meaningfulTitle;
-    if (shown) return { kind: "title", title: shown };
-    return dynamicToolSurface(toolName, input) === "computer"
-      ? { kind: "computer-use" }
-      : { kind: "run-javascript" };
+    if (shown) return { kind: 'title', title: shown };
+    return dynamicToolSurface(toolName, input) === 'computer'
+      ? { kind: 'computer-use' }
+      : { kind: 'run-javascript' };
   }
   const skill = claudeSkillInvocation(toolName, input);
-  return skill === undefined ? undefined : { kind: "skill", name: skill.name };
+  return skill === undefined ? undefined : { kind: 'skill', name: skill.name };
 }
 
 export function dynamicToolTitle(
@@ -80,13 +81,13 @@ export function dynamicToolTitle(
   switch (title?.kind) {
     case undefined:
       return undefined;
-    case "title":
+    case 'title':
       return title.title;
-    case "computer-use":
-      return "Computer use";
-    case "run-javascript":
-      return "Run JavaScript";
-    case "skill":
+    case 'computer-use':
+      return 'Computer use';
+    case 'run-javascript':
+      return 'Run JavaScript';
+    case 'skill':
       return `Skill: ${title.name}`;
   }
 }
@@ -112,16 +113,21 @@ function normalizeCommandValue(value: unknown): string | undefined {
       parts.push(part);
     }
   }
-  return parts.length > 0 ? parts.join(" ") : undefined;
+  return parts.length > 0 ? parts.join(' ') : undefined;
 }
+
+const EXIT_CODE_TAG = /^<exited with exit code \d+>$/iu;
 
 function stripTrailingExitCode(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) {
     return undefined;
   }
-  const match = /^(?<output>[\s\S]*?)(?:\s*<exited with exit code \d+>)\s*$/iu.exec(trimmed);
-  const output = match?.groups?.output?.trim() ?? trimmed;
+  // `/^([\s\S]*?)\s*<exited with exit code \d+>\s*$/iu`, read from the last `<`: the tag holds no
+  // other, and white space before it would make the expression's time the square of its length.
+  const tag = trimmed.lastIndexOf('<');
+  const output =
+    tag !== -1 && EXIT_CODE_TAG.test(trimmed.slice(tag)) ? trimmed.slice(0, tag).trim() : trimmed;
   return output.length > 0 ? output : undefined;
 }
 
@@ -161,14 +167,14 @@ function extractToolCommand(data: Record<string, unknown> | undefined, title: st
 }
 
 const PATH_KEYS = [
-  "path",
-  "filePath",
-  "file_path",
-  "relativePath",
-  "filename",
-  "fileName",
-  "newPath",
-  "oldPath",
+  'path',
+  'filePath',
+  'file_path',
+  'relativePath',
+  'filename',
+  'fileName',
+  'newPath',
+  'oldPath',
 ] as const;
 
 function collectPaths(value: unknown, paths: string[], seen: Set<string>, depth: number): void {
@@ -199,7 +205,7 @@ function collectPaths(value: unknown, paths: string[], seen: Set<string>, depth:
       return;
     }
   }
-  for (const nestedKey of ["locations", "item", "input", "result", "rawInput", "data", "changes"]) {
+  for (const nestedKey of ['locations', 'item', 'input', 'result', 'rawInput', 'data', 'changes']) {
     if (!(nestedKey in record)) {
       continue;
     }
@@ -258,10 +264,10 @@ function normalizeEquivalentValue(value: string | undefined): string | undefined
   if (!trimmed) {
     return undefined;
   }
-  return trimmed
-    .replace(/\s+/gu, " ")
-    .replace(/\s+(?:complete|completed|started)\s*$/iu, "")
-    .trim();
+  return withoutLastWord(
+    trimmed.replaceAll(/\s+/gu, ' '),
+    /^(?:complete|completed|started)$/iu,
+  ).trim();
 }
 
 function isEquivalent(left: string | undefined, right: string | undefined): boolean {
@@ -270,14 +276,14 @@ function isEquivalent(left: string | undefined, right: string | undefined): bool
   return normalizedLeft !== undefined && normalizedLeft === normalizedRight;
 }
 
-export type ToolActivityAction = "command" | "read" | "file_change" | "search" | "other";
+export type ToolActivityAction = 'command' | 'read' | 'file_change' | 'search' | 'other';
 
 function toolNameToken(value: string | undefined): string | undefined {
   const trimmed = asTrimmedString(value);
   if (!trimmed || /__|[./]/u.test(trimmed)) {
     return undefined;
   }
-  return trimmed.replace(/[_\s-]/gu, "").toLowerCase();
+  return trimmed.replaceAll(/[_\s-]/gu, '').toLowerCase();
 }
 
 export function classifyToolActivity(input: {
@@ -293,68 +299,68 @@ export function classifyToolActivity(input: {
     asTrimmedString(input.data?.toolName) ?? asTrimmedString(asRecord(input.data?.item)?.tool),
   );
 
-  if (itemType === "command_execution") {
-    return "command";
+  if (itemType === 'command_execution') {
+    return 'command';
   }
-  if (itemType === "image_view") {
-    return "read";
+  if (itemType === 'image_view') {
+    return 'read';
   }
-  if (itemType === "file_change") {
-    return "file_change";
+  if (itemType === 'file_change') {
+    return 'file_change';
   }
-  if (itemType === "web_search") {
-    return "search";
+  if (itemType === 'web_search') {
+    return 'search';
   }
-  if (requestKind === "command" || kind === "execute") {
-    return "command";
-  }
-  if (
-    requestKind === "file-change" ||
-    kind === "edit" ||
-    kind === "move" ||
-    kind === "delete" ||
-    kind === "write"
-  ) {
-    return "file_change";
+  if (requestKind === 'command' || kind === 'execute') {
+    return 'command';
   }
   if (
-    kind === "search" ||
-    toolName === "find" ||
-    toolName === "grep" ||
-    toolName === "glob" ||
-    toolName === "rg" ||
-    toolName === "ls"
+    requestKind === 'file-change' ||
+    kind === 'edit' ||
+    kind === 'move' ||
+    kind === 'delete' ||
+    kind === 'write'
   ) {
-    return "search";
+    return 'file_change';
   }
-  if (requestKind === "file-read" || kind === "read") {
-    return "read";
+  if (
+    kind === 'search' ||
+    toolName === 'find' ||
+    toolName === 'grep' ||
+    toolName === 'glob' ||
+    toolName === 'rg' ||
+    toolName === 'ls'
+  ) {
+    return 'search';
   }
-  if (toolName === "terminal" || toolName === "bash" || toolName === "shell") {
-    return "command";
+  if (requestKind === 'file-read' || kind === 'read') {
+    return 'read';
   }
-  if (toolName === "read" || toolName === "readfile") {
-    return "read";
+  if (toolName === 'terminal' || toolName === 'bash' || toolName === 'shell') {
+    return 'command';
   }
-  return "other";
+  if (toolName === 'read' || toolName === 'readfile') {
+    return 'read';
+  }
+  return 'other';
 }
 
-const SEARCH_QUERY_KEYS = ["pattern", "query", "searchTerm", "regex", "grep", "needle"] as const;
+const SEARCH_QUERY_KEYS = ['pattern', 'query', 'searchTerm', 'regex', 'grep', 'needle'] as const;
 const SEARCH_GLOB_KEYS = [
-  "glob",
-  "globPattern",
-  "glob_pattern",
-  "include",
-  "filePattern",
-  "file_pattern",
+  'glob',
+  'globPattern',
+  'glob_pattern',
+  'include',
+  'filePattern',
+  'file_pattern',
 ] as const;
 const SEARCH_TARGET_KEYS = [
-  "path",
-  "target_directory",
-  "targetDirectory",
-  "directory",
-  "cwd",
-  "root",
+  'path',
+  'target_directory',
+  'targetDirectory',
+  'directory',
+  'cwd',
+  'root',
 ] as const;
 
 function firstInputString(
@@ -387,7 +393,7 @@ function searchTargetName(value: string | undefined): string | undefined {
   if (!value) {
     return undefined;
   }
-  return value.split(/[\\/]/u).findLast((part) => part.length > 0 && part !== ".");
+  return value.split(/[\\/]/u).findLast((part) => part.length > 0 && part !== '.');
 }
 
 export function searchToolLabelParts(data: Record<string, unknown> | undefined) {
@@ -423,7 +429,7 @@ export function formatSearchToolLabel(
 
 export function formatReadToolLabel(path: string, extraCount = 0): string {
   const trimmed = path.trim();
-  const suffix = extraCount > 0 ? ` +${extraCount} more` : "";
+  const suffix = extraCount > 0 ? ` +${extraCount} more` : '';
   if (!trimmed) {
     return `Read file${suffix}`;
   }
@@ -448,7 +454,7 @@ export function deriveToolActivityPresentation(
 ): ToolActivityPresentation {
   const title = asTrimmedString(input.title);
   const detail = stripTrailingExitCode(asTrimmedString(input.detail));
-  const fallbackSummary = asTrimmedString(input.fallbackSummary) ?? "Tool";
+  const fallbackSummary = asTrimmedString(input.fallbackSummary) ?? 'Tool';
   const data = asRecord(input.data);
   const command = extractToolCommand(data, title);
   const primaryPath = extractPrimaryPath(data);
@@ -458,38 +464,38 @@ export function deriveToolActivityPresentation(
     data,
   });
 
-  if (action === "command") {
+  if (action === 'command') {
     return {
-      summary: "Ran command",
+      summary: 'Ran command',
       ...(command ? { detail: command } : {}),
     };
   }
 
-  if (action === "read") {
+  if (action === 'read') {
     if (primaryPath) {
       return {
         summary: formatReadToolLabel(primaryPath),
       };
     }
     return {
-      summary: "Read file",
+      summary: 'Read file',
     };
   }
 
-  if (action === "file_change") {
+  if (action === 'file_change') {
     return {
-      summary: "Changed files",
+      summary: 'Changed files',
       ...(primaryPath ? { detail: primaryPath } : {}),
     };
   }
 
-  if (action === "search") {
+  if (action === 'search') {
     const searchLabel = formatSearchToolLabel(data);
     if (searchLabel) {
       return { summary: searchLabel };
     }
     return {
-      summary: "Searched files",
+      summary: 'Searched files',
     };
   }
 

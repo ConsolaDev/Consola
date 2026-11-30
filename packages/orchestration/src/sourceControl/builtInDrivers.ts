@@ -1,47 +1,29 @@
-import type {
-  SourceControlDriver,
-  SourceControlDriverInstance,
-} from "@t3tools/source-control-core/server/driver";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import type { SourceControlDriver, SourceControlDriverInstance } from './core/driver.ts';
+import * as SourceControlRateLimit from './core/SourceControlRateLimit.ts';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
-import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
-import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "./sourceControlDefinitions.ts";
+import * as ServerSourceControlHost from './ServerSourceControlHost.ts';
+import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from './sourceControlDefinitions.ts';
 
 export interface SourceControlDriverEntry {
-  readonly driver: Pick<SourceControlDriver, "kind" | "definition">;
+  readonly driver: Pick<SourceControlDriver, 'kind' | 'definition'>;
   readonly instance: SourceControlDriverInstance;
 }
 
 /** Every driver's instance, in registry order. Everything that reads a host reads it here. */
 export class SourceControlDrivers extends Context.Service<
   SourceControlDrivers,
-  ReadonlyArray<SourceControlDriverEntry>
->()("@consola/orchestration/sourceControl/builtInDrivers/SourceControlDrivers") {}
+  readonly SourceControlDriverEntry[]
+>()('@consola/orchestration/sourceControl/builtInDrivers/SourceControlDrivers') {}
 
-/** Drivers offered only while their feature flag is on. */
-const FLAGGED_DRIVERS: Readonly<Record<string, "tanstackSource">> = {
-  "tanstack-source": "tanstackSource",
-};
-
-const make = Effect.gen(function* () {
-  const flags = yield* FeatureFlags.FeatureFlags;
-  const drivers = BUILT_IN_SOURCE_CONTROL_DRIVER_LIST.filter((driver) => {
-    const flag = FLAGGED_DRIVERS[driver.kind];
-    return flag === undefined || flags[flag];
-  });
-  return yield* Effect.forEach(drivers, (driver) =>
-    driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
-  );
-});
+/** Every registered driver's instance; none is registered (`sourceControlDefinitions.ts`). */
+const make = Effect.forEach(BUILT_IN_SOURCE_CONTROL_DRIVER_LIST, (driver) =>
+  driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
+);
 
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
-  // t3's feature flags, which only this registry reads, from the host process's environment as
-  // t3's server reads them (`T3CODE_FEATURE_FLAGS`); with none set, every flag is off.
-  Layer.provide(FeatureFlags.layer),
 );

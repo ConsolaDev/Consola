@@ -1,38 +1,38 @@
 // Pi frames are LF-delimited with trailing CR stripped; readline also splits U+2028/U+2029 and corrupts them.
-import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
-import * as Queue from "effect/Queue";
-import * as Scope from "effect/Scope";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { windowsSystem32Path } from "@consola/harness-core/shared/windowsSystem";
-import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
+import * as Clock from 'effect/Clock';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Predicate from 'effect/Predicate';
+import * as Queue from 'effect/Queue';
+import * as Scope from 'effect/Scope';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
-} from "@consola/harness-core/shared/toolOutput";
+} from '@consola/harness-core/shared/toolOutput';
 
-import { signalProcessGroup } from "@consola/harness-core/server/processGroup";
+import { signalProcessGroup } from '@consola/harness-core/server/processGroup';
 
-export class PiRpcError extends Schema.TaggedError<PiRpcError>()("PiRpcError", {
+export class PiRpcError extends Schema.TaggedError<PiRpcError>()('PiRpcError', {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return `Pi RPC ${this.operation} failed${this.detail === undefined ? "" : `: ${this.detail}`}.`;
+    return `Pi RPC ${this.operation} failed${this.detail === undefined ? '' : `: ${this.detail}`}.`;
   }
 }
 
 export class PiRpcTimeoutError extends Schema.TaggedError<PiRpcTimeoutError>()(
-  "PiRpcTimeoutError",
+  'PiRpcTimeoutError',
   {
     operation: Schema.String,
     timeoutMs: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
@@ -67,10 +67,11 @@ export function findReportedPiModel(
 ): { provider: string; modelId: string } | undefined {
   if (!Array.isArray(reportedModels)) return undefined;
   for (const model of reportedModels) {
-    const provider = piRecordString(model, "provider");
-    const modelId = piRecordString(model, "id");
-    if (provider !== undefined && modelId !== undefined && `${provider}/${modelId}` === slug)
+    const provider = piRecordString(model, 'provider');
+    const modelId = piRecordString(model, 'id');
+    if (provider !== undefined && modelId !== undefined && `${provider}/${modelId}` === slug) {
       return { provider, modelId };
+    }
   }
   return undefined;
 }
@@ -81,14 +82,14 @@ export function resolvePiModelSlug(
 ): { provider: string; modelId: string } | null {
   const reported = findReportedPiModel(slug, reportedModels);
   if (reported !== undefined) return reported;
-  const separator = slug.indexOf("/");
+  const separator = slug.indexOf('/');
   if (separator <= 0 || separator === slug.length - 1) return null;
   return { provider: slug.slice(0, separator), modelId: slug.slice(separator + 1) };
 }
 
 export interface PiRpcSpawnOptions {
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd: string | undefined;
   readonly env: NodeJS.ProcessEnv;
 }
@@ -117,19 +118,19 @@ const MAX_PI_RECORD_CHARS =
   2 * MAX_TOOL_OUTPUT_IMAGES * MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 8 * 1024 * 1024;
 
 function makeJsonlFramer() {
-  let buffer = "";
+  let buffer = '';
   let dropping = false;
   return (chunk: string) => {
     const lines: string[] = [];
     const droppedLengths: number[] = [];
     let start = 0;
     while (start < chunk.length) {
-      const newline = chunk.indexOf("\n", start);
+      const newline = chunk.indexOf('\n', start);
       const end = newline < 0 ? chunk.length : newline;
       if (!dropping) {
         if (buffer.length + end - start > MAX_PI_RECORD_CHARS) {
           droppedLengths.push(buffer.length + end - start);
-          buffer = "";
+          buffer = '';
           dropping = true;
         } else {
           buffer += chunk.slice(start, end);
@@ -137,9 +138,9 @@ function makeJsonlFramer() {
       }
       if (newline < 0) break;
       if (!dropping && buffer.length > 0) {
-        lines.push(buffer.endsWith("\r") ? buffer.slice(0, -1) : buffer);
+        lines.push(buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer);
       }
-      buffer = "";
+      buffer = '';
       dropping = false;
       start = newline + 1;
     }
@@ -148,11 +149,11 @@ function makeJsonlFramer() {
 }
 
 // Report the observed length before LF arrives; an unterminated response can time out first.
-const logDroppedPiRecords = (droppedLengths: ReadonlyArray<number>) =>
+const logDroppedPiRecords = (droppedLengths: readonly number[]) =>
   Effect.forEach(
     droppedLengths,
     (recordLength) =>
-      Effect.logWarning("Dropping oversized pi stdout record.", {
+      Effect.logWarning('Dropping oversized pi stdout record.', {
         recordLength,
         maxRecordLength: MAX_PI_RECORD_CHARS,
       }),
@@ -166,8 +167,8 @@ const encodeJsonLine = Schema.encodeSync(UnknownFromJsonString);
 const PI_ERROR_DETAIL_MAX_CHARS = 200;
 
 function summarizePiError(error: unknown): string {
-  const text = typeof error === "string" ? error : JSON.stringify(error);
-  if (text === undefined) return "unknown error";
+  const text = typeof error === 'string' ? error : JSON.stringify(error);
+  if (text === undefined) return 'unknown error';
   return text.length > PI_ERROR_DETAIL_MAX_CHARS
     ? `${text.slice(0, PI_ERROR_DETAIL_MAX_CHARS)}…`
     : text;
@@ -176,7 +177,7 @@ function summarizePiError(error: unknown): string {
 // Pi 0.84+ may exit 1 during import without any protocol output.
 function describePiStdoutClosure(exitCode: number | undefined): string {
   if (exitCode === undefined || !Number.isFinite(exitCode)) {
-    return "pi process closed stdout";
+    return 'pi process closed stdout';
   }
   return `pi process exited with code ${exitCode}`;
 }
@@ -195,19 +196,19 @@ function parsePiRecord(line: string): PiRpcRecord | undefined {
  * gone its pid/pgid can be recycled by the OS, so escalating blindly could
  * deliver SIGKILL to an unrelated process.
  */
-const terminatePiProcess = Effect.fn("PiRpc.terminatePiProcess")(function* (
+const terminatePiProcess = Effect.fn('PiRpc.terminatePiProcess')(function* (
   kill: (signal: NodeJS.Signals) => boolean,
   hasExited: () => boolean,
   groupGone: () => boolean,
 ) {
   if (hasExited()) return;
-  if (!kill("SIGTERM")) return;
+  if (!kill('SIGTERM')) return;
   yield* Effect.sleep(TERMINATION_POLL_INTERVAL).pipe(
     Effect.repeat({ until: groupGone }),
     Effect.timeoutOption(TERMINATION_GRACE),
   );
   if (hasExited()) return;
-  kill("SIGKILL");
+  kill('SIGKILL');
 });
 
 export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSpawnOptions) {
@@ -217,7 +218,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
 
   const spawnCommand = yield* resolveSpawnCommand(options.command, [...options.args], {
     env: options.env,
-  }).pipe(Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })));
+  }).pipe(Effect.mapError((cause) => new PiRpcError({ operation: 'spawn', cause })));
   const child = yield* spawner
     .spawn(
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -225,19 +226,19 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
         env: options.env,
         extendEnv: false,
         shell: spawnCommand.shell,
-        detached: platform !== "win32",
+        detached: platform !== 'win32',
         // On stdin EOF Pi quits without its SIGTERM handler, so the later SIGTERM kills it mid-cleanup.
-        stdin: { stream: "pipe", endOnDone: false },
+        stdin: { stream: 'pipe', endOnDone: false },
       }),
     )
-    .pipe(Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })));
+    .pipe(Effect.mapError((cause) => new PiRpcError({ operation: 'spawn', cause })));
 
   let childExited = false;
   let diagnosingStdoutClose = false;
 
   const killProcessGroup = (signal: NodeJS.Signals): boolean => {
     try {
-      if (platform === "win32") {
+      if (platform === 'win32') {
         process.kill(Number(child.pid), signal);
       } else {
         signalProcessGroup(Number(child.pid), signal);
@@ -251,7 +252,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const hasExited = (): boolean => {
     if (childExited) return true;
     try {
-      if (platform === "win32") process.kill(Number(child.pid), 0);
+      if (platform === 'win32') process.kill(Number(child.pid), 0);
       else signalProcessGroup(Number(child.pid), 0);
       return false;
     } catch {
@@ -265,7 +266,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       signalProcessGroup(Number(child.pid), 0);
       return false;
     } catch (cause) {
-      return (cause as NodeJS.ErrnoException | undefined)?.code === "ESRCH";
+      return (cause as NodeJS.ErrnoException | undefined)?.code === 'ESRCH';
     }
   };
 
@@ -273,18 +274,18 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const terminateWindowsTree = Effect.gen(function* () {
     if (hasExited()) return;
     const taskkill = yield* spawner.spawn(
-      ChildProcess.make(windowsSystem32Path(yield* HostProcess.Environment, "taskkill.exe"), [
-        "/PID",
+      ChildProcess.make(windowsSystem32Path(yield* HostProcess.Environment, 'taskkill.exe'), [
+        '/PID',
         String(child.pid),
-        "/T",
-        "/F",
+        '/T',
+        '/F',
       ]),
     );
     yield* taskkill.exitCode;
   }).pipe(Effect.scoped, Effect.ignore);
 
   const terminateProcess =
-    platform === "win32"
+    platform === 'win32'
       ? terminateWindowsTree
       : terminatePiProcess(killProcessGroup, hasExited, processGroupGone);
 
@@ -298,7 +299,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const exitDeferred = yield* Deferred.make<number, PiRpcError>();
   let nextRequestId = 0;
 
-  const failTransport = Effect.fn("PiRpc.failTransport")(function* (error: PiRpcError) {
+  const failTransport = Effect.fn('PiRpc.failTransport')(function* (error: PiRpcError) {
     const claimed = yield* Deferred.fail(transportDown, error);
     if (!claimed) return;
     for (const [key, pending] of pendingRequests) {
@@ -312,19 +313,19 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const routeRecord =
     /* Protocol records and writes include streaming deltas; avoid a span per record. */
     Effect.fnUntraced(function* (record: PiRpcRecord) {
-      if (record["type"] === "response" && typeof record["id"] === "string") {
-        const pending = pendingRequests.get(record["id"]);
+      if (record['type'] === 'response' && typeof record['id'] === 'string') {
+        const pending = pendingRequests.get(record['id']);
         if (pending !== undefined) {
-          pendingRequests.delete(record["id"]);
-          if (record["success"] === true) {
-            yield* Deferred.succeed(pending.deferred, record["data"]);
+          pendingRequests.delete(record['id']);
+          if (record['success'] === true) {
+            yield* Deferred.succeed(pending.deferred, record['data']);
           } else {
             yield* Deferred.fail(
               pending.deferred,
               new PiRpcError({
-                operation: String(record["command"] ?? "request"),
-                detail: summarizePiError(record["error"]),
-                ...(record["error"] === undefined ? {} : { cause: record["error"] }),
+                operation: String(record['command'] ?? 'request'),
+                detail: summarizePiError(record['error']),
+                ...(record['error'] === undefined ? {} : { cause: record['error'] }),
               }),
             );
           }
@@ -338,7 +339,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   yield* child.exitCode.pipe(
     Effect.matchEffect({
       onFailure: (cause) =>
-        Deferred.fail(exitDeferred, new PiRpcError({ operation: "exit", cause })),
+        Deferred.fail(exitDeferred, new PiRpcError({ operation: 'exit', cause })),
       onSuccess: (code) =>
         Effect.suspend(() => {
           childExited = true;
@@ -359,7 +360,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
           for (const line of lines) {
             const record = parsePiRecord(line);
             if (record === undefined) {
-              yield* Effect.logDebug("Dropping non-JSON pi stdout line.", {
+              yield* Effect.logDebug('Dropping non-JSON pi stdout line.', {
                 lineLength: line.length,
               });
               continue;
@@ -369,7 +370,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
         }),
       ),
     );
-    const flushed = frame("\n");
+    const flushed = frame('\n');
     yield* logDroppedPiRecords(flushed.droppedLengths);
     for (const line of flushed.lines) {
       const trailing = parsePiRecord(line);
@@ -377,7 +378,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     }
   }).pipe(
     Effect.matchCauseEffect({
-      onFailure: (cause) => failTransport(new PiRpcError({ operation: "read", cause })),
+      onFailure: (cause) => failTransport(new PiRpcError({ operation: 'read', cause })),
       // The enclosing operation owns the span for this inline handler.
       onSuccess: Effect.fnUntraced(function* () {
         // Claim stdout-close diagnosis before waiting so broken stdin cannot replace the exit error.
@@ -396,7 +397,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
             );
         return yield* failTransport(
           new PiRpcError({
-            operation: "read",
+            operation: 'read',
             detail: describePiStdoutClosure(
               Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
             ),
@@ -413,7 +414,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       chunk.trim().length === 0
         ? Effect.void
         : // Log stderr length only; unbounded text may contain credentials or prompts.
-          Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
+          Effect.logDebug('pi stderr', { stderrLength: chunk.length }),
     ),
     Effect.ignore,
     Effect.forkIn(scope),
@@ -425,7 +426,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     Effect.catchCause((cause) =>
       diagnosingStdoutClose
         ? Effect.void
-        : failTransport(new PiRpcError({ operation: "write", cause })),
+        : failTransport(new PiRpcError({ operation: 'write', cause })),
     ),
     Effect.forkIn(scope),
   );
@@ -442,7 +443,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       }
     });
 
-  const request = Effect.fn("PiRpc.request")(function* (
+  const request = Effect.fn('PiRpc.request')(function* (
     record: PiRpcRecord,
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   ): Effect.fn.Return<unknown, PiRpcError | PiRpcTimeoutError> {
@@ -458,7 +459,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
         orElse: () =>
           Effect.fail(
             new PiRpcTimeoutError({
-              operation: String(record["type"] ?? "request"),
+              operation: String(record['type'] ?? 'request'),
               timeoutMs,
             }),
           ),
@@ -474,7 +475,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     events,
     exited: Deferred.await(exitDeferred),
     terminate: failTransport(
-      new PiRpcError({ operation: "terminate", detail: "pi process was stopped" }),
+      new PiRpcError({ operation: 'terminate', detail: 'pi process was stopped' }),
     ).pipe(Effect.andThen(terminateProcess), Effect.ignore, Effect.uninterruptible),
   } satisfies PiRpcConnection;
 });

@@ -12,6 +12,7 @@ import {
 import { substitutePlaceholders } from '../../desktop/src/shared/workItemPrompt';
 import { DEFAULT_DIMENSIONS } from '../../desktop/src/shared/constants';
 import { createLabelRecord } from '../../desktop/src/shared/workspace';
+import { MACHINE_DRIVERS } from '../../desktop/src/shared/machineConversation';
 import type { Workspace, Session, NewSessionFields } from '../../desktop/src/shared/workspace';
 import type { WorkspaceView, TerminalCreateOptions } from '../../desktop/src/shared/types';
 import type { WorkItemRef } from '../../desktop/src/shared/workItems';
@@ -65,7 +66,10 @@ const workspaceChanged = channel<string | null>();
 const browserEvents = channel<BrowserSnapshotMessage>();
 const workspaces = structuredClone(seedWorkspaces);
 const harnesses = structuredClone(seedHarnesses);
-const views = new Map<string, WorkspaceView>();
+// Sprocket has no Inbox: it opens on its conversation that waits for an approval.
+const views = new Map<string, WorkspaceView>([
+  ['sprocket', { activeSessionId: 'ship-search-fix', overlay: null }],
+]);
 const transcripts = new Map<string, string>();
 const inputs = new Map<string, string>();
 const prompts = new Map<string, string>();
@@ -345,7 +349,20 @@ export function installMock() {
       publish();
     },
     createSession: async (id, fields, checkout) => {
-      const record = createSession(id, fields);
+      // As main's `startsAsConversation`, with a machine host always there: a window's
+      // interactive session on a harness the host runs is a conversation, which the demo draws
+      // from memory (`conversation/sessionConversation.ts`).
+      const harness = harnesses.find(
+        (h) => h.id === (fields.harnessId ?? workspace(id).defaultHarnessId),
+      );
+      const conversation =
+        (fields.kind ?? 'interactive') === 'interactive' &&
+        !fields.toolPolicy &&
+        !fields.automation &&
+        harness !== undefined &&
+        !harness.archived &&
+        MACHINE_DRIVERS.includes(harness.driverId);
+      const record = createSession(id, conversation ? { ...fields, onMachineHost: true } : fields);
       if (checkout?.mode === 'new') {
         const saved = workspace(id).sessions.find((s) => s.id === record.id)!;
         saved.cwd = `${workspace(id).scopes[0].path}/.worktrees/${checkout.branchName || 'demo'}`;
@@ -938,6 +955,21 @@ export function installMock() {
     ],
     open: async () => ({ ok: true }),
   };
+  // The demo runs no machine host. Its conversations are recorded threads, drawn from memory
+  // by the stand-in vite.config.mjs puts in place of the renderer's connection to the host
+  // (conversation/sessionConversation.ts), so nothing asks for a port: one asked for says no.
+  const conversationAPI: Window['conversationAPI'] = {
+    openPort: async () => ({
+      status: 'unavailable',
+      reason: 'The demo has no machine host.',
+    }),
+    answerFolder: async () => ({
+      status: 'refused',
+      reason: 'The demo has no machine host.',
+    }),
+    // No host runs, so no app document is served.
+    appDocumentAddress: async () => null,
+  };
   // The demo has no secrets: no automation names one, and nothing is bound.
   const secretsAPI: Window['secretsAPI'] = {
     list: async () => ({ secrets: [] }),
@@ -968,6 +1000,7 @@ export function installMock() {
     secretsAPI,
     browserAPI,
     openInAPI,
+    conversationAPI,
     labsAPI,
   };
   Object.assign(window, bridge);

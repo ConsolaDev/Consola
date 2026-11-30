@@ -2,6 +2,18 @@
  * What a runner and its cell, the cloud app, agree on. It holds only `export … from`.
  */
 export {
+  APP_DOCUMENT_GRANT_AUDIENCE,
+  APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS,
+  APP_DOCUMENT_GRANT_PARAM,
+  APP_DOCUMENT_GRANT_TYPE,
+  type AppDocumentGrant,
+  type AppDocumentGrantClaims,
+  appDocumentGrantClaims,
+  appDocumentOfPath,
+  appDocumentUrl,
+  readAppDocumentGrantClaims,
+} from './appDocumentGrant.js';
+export {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,
@@ -24,12 +36,16 @@ export {
   APP_DOCUMENT_POLICY_DOMAIN_MAX,
   APP_DOCUMENT_POLICY_DOMAINS_MAX,
   APP_DOCUMENT_POLICY_KEYS,
+  type AppDocumentProblem,
+  CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+  CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX,
   CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   CONVERSATION_RECORD_CUT_OFF_REASONS,
   CONVERSATION_RECORD_FORMAT,
   CONVERSATION_RECORD_ID_MAX,
   CONVERSATION_RECORD_VERSION,
   type ConversationRecordAppDocument,
+  type ConversationRecordAppDocumentChunk,
   type ConversationRecordAppDocumentPolicy,
   type ConversationRecordCutOff,
   type ConversationRecordEnd,
@@ -40,6 +56,7 @@ export {
   conversationRecordHead,
   type DroppedAppDocument,
   readConversationRecordAppDocument,
+  readConversationRecordAppDocumentChunk,
   readConversationRecordEnd,
   readConversationRecordFrame,
   readConversationRecordHead,
@@ -47,6 +64,10 @@ export {
   sealConversationRecord,
 } from './conversationRecord.js';
 export {
+  type AppDocumentKeeper,
+  appDocumentBytesProblem,
+  CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX,
+  CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX,
   CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
@@ -56,10 +77,23 @@ export {
   type ConversationRecordCopyStep,
   cutOffForHostCopy,
   EMPTY_CONVERSATION_RECORD_COPY,
+  gatherAppDocumentTexts,
   judgeConversationRecordMessage,
+  keepAppDocuments,
   type RefusedRecordCutOff,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
+export {
+  FOLDER_ANSWERS,
+  FOLDER_QUESTION_LOADS_MAX,
+  FOLDER_QUESTION_TYPE,
+  type FolderAnswer,
+  type FolderQuestion,
+  isFolderAnswer,
+  type MachineRefusal,
+  readFolderQuestion,
+  readMachineRefusal,
+} from './folderQuestion.js';
 export {
   FOLLOW_UP_AUTHOR_LABEL_MAX,
   FOLLOW_UP_BODY_MAX_BYTES,
@@ -110,9 +144,11 @@ export {
   type RecordSeal,
   readCellMessage,
   readRunnerMessage,
+  readSandboxLinkReport,
   RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   type RunnerHello,
   type RunnerMessage,
+  type SandboxLinkReport,
   SESSION_STATUSES,
   type SessionStart,
   type SessionStatus,
@@ -128,7 +164,25 @@ export {
   passClaims,
   readPassClaims,
 } from './pass.js';
+export { isStorableText } from './read.js';
 export type { ReadResult } from './read.js';
+export {
+  isLinkPort,
+  readSandboxLinkGrantClaims,
+  SANDBOX_LINK_GRANT_AUDIENCE,
+  SANDBOX_LINK_GRANT_MAX_LIFETIME_SECONDS,
+  SANDBOX_LINK_GRANT_PARAM,
+  SANDBOX_LINK_GRANT_TYPE,
+  SANDBOX_LINK_PLACEHOLDER,
+  SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
+  type SandboxLinkGrant,
+  type SandboxLinkGrantClaims,
+  sandboxLinkGrantClaims,
+  sandboxLinkGrantUrl,
+  sandboxLinkLabel,
+  sandboxLinkOfLabel,
+} from './sandboxLink.js';
 export { REDACTED, readSessionLine, type SessionLine } from './sessionLine.js';
 export {
   readSessionTemplate,

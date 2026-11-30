@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 // Thread projections may hold a boolean settledOverride, which the thread schema rejects.
 export default Effect.gen(function* () {

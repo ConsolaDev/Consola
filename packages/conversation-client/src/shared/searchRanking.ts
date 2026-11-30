@@ -13,10 +13,10 @@ export function normalizeSearchQuery(
 ): string {
   const trimmed = input.trim();
   if (!trimmed) {
-    return "";
+    return '';
   }
   return options?.trimLeadingPattern
-    ? trimmed.replace(options.trimLeadingPattern, "").toLowerCase()
+    ? trimmed.replace(options.trimLeadingPattern, '').toLowerCase()
     : trimmed.toLowerCase();
 }
 
@@ -33,9 +33,10 @@ export function scoreSubsequenceMatch(
   let previousMatchIndex = -1;
   let gapPenalty = 0;
 
+  // oxlint-disable-next-line no-useless-assignment -- the step is set from each code point before it is read; the loop's header names it
   for (let valueIndex = 0, valueStep = 1; valueIndex < value.length; valueIndex += valueStep) {
     const valueCodePoint = value.codePointAt(valueIndex)!;
-    valueStep = valueCodePoint > 0xffff ? 2 : 1;
+    valueStep = valueCodePoint > 0xff_ff ? 2 : 1;
     if (valueCodePoint !== queryCodePoint) {
       continue;
     }
@@ -121,7 +122,7 @@ export function scoreQueryMatch(input: {
     const boundaryIndex = findBoundaryMatchIndex(
       value,
       query,
-      input.boundaryMarkers ?? [" ", "-", "_", "/"],
+      input.boundaryMarkers ?? [' ', '-', '_', '/'],
     );
     if (boundaryIndex !== null) {
       return input.boundaryBase + (ignorePosition ? 0 : boundaryIndex * 2) + penalty;

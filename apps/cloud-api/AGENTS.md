@@ -190,9 +190,10 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`) and
+  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`),
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
-  `sealedRecordTag`),
+  `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
+  `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
   agent runs (`agentRun.ts`) and their follow-ups (`followUp.ts`:
   `followUpBody`, `followUpReach`; `hostAddress.ts`: `hostAddressAllowed`,
   the session host addresses the app calls), and GitHub: who may connect it,
@@ -218,7 +219,9 @@ Each part is built in rings, and imports point inward only.
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
   `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
   `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
-  `sessionRecords.ts`; an agent run's
+  `sessionRecords.ts`; its sandbox links' `keepSandboxLink`,
+  `listSandboxLinks`, `setSandboxLinkScope`, `sandboxLinkAddress` and
+  `gatewaySandboxLink`, in `sandboxLinks.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
@@ -278,7 +281,9 @@ Each part is built in rings, and imports point inward only.
     It is the only code that names a cipher (`src/boundary.test.ts`,
     `SEALING`);
   - `token/` is jose: the `PassSigner`, on the app's pass key, with the public
-    half it derives (`passSigner.ts`);
+    half it derives, the `AppDocumentGrantSigner`, app documents' grants on
+    the same key under a `typ` of their own, and the `SandboxLinkGrantSigner`
+    (`linkGrants`), sandbox links' grants under another (`passSigner.ts`);
   - `clock/` is the machine's clock, the `Clock`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
@@ -401,9 +406,9 @@ Each part is built in rings, and imports point inward only.
   the health check are handed what they need. `persistence/` imports only
   the two parts' `adapters/persistence` and `shared/`, and no HTTP, auth or
   token library. `testing/` is imported only by tests.
-- No file, tests included, imports another app or a workspace package
-  (`@consola/*`, `consola`, the desktop, or a copied t3code package,
-  `@t3tools/*` and `t3`), with two exceptions, the shared
+- No file, tests included, imports another app, a workspace package
+  (`@consola/*`, `consola`, the desktop) or one of t3's own packages
+  (`@t3tools/*` and `t3`, its server), with two exceptions, the shared
   packages, which `company` alone may import, from any layer, `domain` and
   `application` included, and the ring's own tests too. Only an entry point
   counts: a path inside one is refused.
@@ -424,11 +429,13 @@ Each part is built in rings, and imports point inward only.
   path into its folder included, and none is a dependency of the app or of a
   workspace package it depends on (`CONVERSATION_PACKAGES` in
   `src/boundary.test.ts`: `@consola/conversation` and `conversation-*`,
-  `orchestration`, every `harness-*`, the agent CLIs' protocols, `agent-ui`,
-  and the copied t3code packages, `@t3tools/*` and anything under
-  `vendor/t3code/`, until CON-224 removes them). The app keeps a session's record as opaque JSON and reads only
-  its frame, with `@consola/runner-protocol`, so a new kind of item needs no
-  deploy of the app (below, "An ended session's record").
+  `orchestration`, every `harness-*`, the agent CLIs' protocols, the
+  closed-source agent SDKs the harnesses drive and their platform
+  packages (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), and t3's own
+  packages they came from, `@t3tools/*` and `t3`). The app keeps a session's
+  record as opaque JSON and reads only its frame, with
+  `@consola/runner-protocol`, so a new kind of item needs no deploy of the app
+  (below, "An ended session's record").
 - Test code is exempt from the layer rules, because it wires real pieces
   together the way `compose.ts` does. Test code is a test (`*.test.ts`) or a
   test's helpers (`*.test-helpers.ts`, beside the module they help test, such
@@ -508,7 +515,9 @@ header. The workspace is the session's active one, and the role is read from
   events (`POST /api/slack/events/{factoryId}`, signed with the factory's
   signing secret, below, "Requests from Slack"), the runner's socket
   (`GET /api/runner`, behind the runner's secret) and the session gateway's
-  routes (`GET /api/gateway/sessions/{sessionId}/route` and
+  routes (`GET /api/gateway/sessions/{sessionId}/route`,
+  `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
+  `GET /api/gateway/sessions/{sessionId}/links/{port}` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
@@ -1437,8 +1446,15 @@ runner through the `RunnerChannel` port.
   `GET /api/cloud-sessions/{sessionId}/record` (`getCloudSessionRecord`,
   below, "An ended session's record"),
   `POST /api/cloud-sessions/{sessionId}/stop` (`postCloudSessionStop`, 202)
-  and `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
-  below, "Passes"). They answer codes: `no_runner` (503),
+  `POST /api/cloud-sessions/{sessionId}/pass` (`postCloudSessionPass`,
+  below, "Passes") and
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`postCloudSessionAppDocumentAddress`, below, "The session gateway"), and a
+  session's sandbox links' `GET /api/cloud-sessions/{sessionId}/links`
+  (`getCloudSessionLinks`), `PUT /api/cloud-sessions/{sessionId}/links/{port}/scope`
+  (`putCloudSessionLinkScope`) and
+  `POST /api/cloud-sessions/{sessionId}/links/{port}/address`
+  (`postCloudSessionLinkAddress`, below, "Sandbox links"). They answer codes: `no_runner` (503),
   `repository_not_offered`, `harness_not_offered` and `invalid_request`
   (400), `not_found` (404), and a start's body not sent as JSON 415
   `unsupported_media_type`, as every route that takes JSON. The body is
@@ -1485,13 +1501,17 @@ runner through the `RunnerChannel` port.
   host address is never lost to a status that moved meanwhile, and is dropped
   only once the row has ended.
 - **Passes** (`POST /api/cloud-sessions/{sessionId}/pass`, `issuePass`)
-  answer `{ pass, hostUrl, expiresAt }` for a `running` session the caller
-  sees (their own, or an agent run) whose host has reported its address;
-  anything else is 404 `not_found`, and an app with no pass key is 503
-  `no_runner`. With a gateway configured, `hostUrl` is the session's gateway
-  address, never its sandbox's, and so is every session answer's `hostUrl`
-  (`shownSession`; below, "The session gateway"). Every answer the route gives is `Cache-Control: no-store` (the
-  contract declares the header); the caller check's answers come before it.
+  answer `{ pass, hostUrl, via, expiresAt }` for a `running` session the
+  caller sees (their own, or an agent run) whose host has reported its
+  address; anything else is 404 `not_found`, and an app with no pass key is
+  503 `no_runner`. With a gateway configured, `hostUrl` is the session's
+  gateway address, never its sandbox's, and so is every session answer's
+  `hostUrl` (`shownAddress`, `shownSession`; below, "The session gateway").
+  `via` says which the pass names, from the same choice: `gateway`, or `host`
+  for the address the runner reported when there is no gateway, so the web
+  app never reads it from the address. Every answer the route gives is
+  `Cache-Control: no-store` (the contract declares the header); the caller
+  check's answers come before it.
   The pass is a compact JWS, EdDSA, `typ` `PASS_TYPE`, over the protocol's
   `passClaims` (`aud` `PASS_AUDIENCE`, `sub` the person, `ws`, `sid`, `iat`,
   `exp`), for `PASS_LIFETIME_SECONDS` (the protocol's cap, 300 s);
@@ -1802,7 +1822,8 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   own connection has one for its own factory too, so every lookup reads grants
   alone), `connection_tools` (the checked tool list), `mcp_call` (one
   call an agent made: which, when, how long and how it ended, never its
-  arguments or result; `tool` null for a request that named none) and
+  arguments or result; `tool` null for a request that named none: a list, or
+  an MCP app's document the relay read) and
   `relay_token` (a run's token for the relay, by its hash; below, "The
   relay").
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):
@@ -1952,8 +1973,18 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   `consola`), why the app refused the copy if it did (`refusal`), and the
   record as the JSON text its sealer wrote (`record`, with the app documents
   it leaves out in `dropped_app_documents`), or why its parts could not be put
-  together (`unreadable`); and `conversation_record_batch`, the part each batch
-  carried, as JSON text, until the seal. Text, never `json` or `jsonb`, which
+  together (`unreadable`); `conversation_record_batch`, the part each batch
+  carried, as JSON text, until the seal; and
+  the MCP app documents a sealed record keeps beside it (42.46, CON-214), in
+  two tables: `conversation_record_app_document_content`, a row per distinct
+  document of the record (`sha256`, `bytes`, and its bytes, `content`, `bytea`,
+  since a document may hold NUL), and `conversation_record_app_document`, a row
+  per entry it keeps (`attachment_id`, `sha256`, the declared `csp` as JSON
+  text or null), which refers to its bytes by their hash. t3 saves a fresh
+  document under a new id on every call of an app's tool, so an app called
+  often makes many entries of the same bytes, kept once. Both are written with
+  the seal, in runs a statement can bind (Postgres takes at most 65,535
+  parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
 - **Whose.** A message counts only for a session the app holds as that
@@ -1972,7 +2003,21 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     being compared. A record whose parts cannot be put together is sealed
     `unreadable` all the same, and its seal refused: the app could never keep
     it. The app documents the record leaves out are logged, by place and
-    reason, and kept with it;
+    reason, and kept with it. A document's bytes come in the parts' chunks
+    (`appDocumentChunks`), which the seal gathers by hash
+    (`gatherAppDocumentTexts`) and checks against each entry, the length and
+    the SHA-256 (`keepAppDocuments`, with `RecordCopyPorts.sha256`, the runner
+    socket's `node:crypto`), each hash's text measured and hashed once however
+    many entries name it: an entry whose bytes did not come, did not come
+    whole or are not its own is left out and named, and so is one past the
+    1,000 entries or the 100 distinct documents a record keeps
+    (`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX`,
+    `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX`), so an agent that
+    prints entries by the hundred thousand still seals a record, and what the
+    seal writes is bounded by the record's own bytes. Every entry the record
+    keeps is kept, and each distinct document's bytes once, in the seal's
+    transaction. The log line names the first ten left out and counts the
+    rest. The bytes are opaque: nothing reads the HTML;
   - `repeat`: the ack of the last message held; `ahead`, a gap: a
     `record.resend` from the next it takes, never a refusal;
   - `refuse`: what the copy holds is sealed at once (`sealWith`: `too-large`
@@ -2079,7 +2124,8 @@ reached at an address of its own, and the browser never sees its sandbox's.
   address.
 - **What a browser is given.** With a gateway, a pass's `hostUrl` and every
   session answer's (`shownSession`: start, list, read, stop) are the session's
-  gateway address, never its sandbox's; a session with no gateway address gets
+  gateway address, never its sandbox's, and the pass says so (`via:
+  'gateway'`; `host` with no gateway); a session with no gateway address gets
   no pass (404). The row keeps the sandbox's, for the route and the app's own
   calls.
 - **The routes** (`company/adapters/http/gatewayContract.ts`, served by
@@ -2099,6 +2145,26 @@ reached at an address of its own, and the browser never sees its sandbox's.
     the headers cannot be opened or the database does not answer. It says
     nothing of who may use the route: the gateway checks every request's pass
     for the session itself, offline, with the pass key's public half.
+  - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}?personId=…`
+    (`gatewayAppDocument`, 42.46, CON-214; 42.45, CON-213): 200
+    `GatewayAppDocument` (`{ attachmentId, sha256, bytes, csp?, text }`) for a
+    document a sealed record of the session keeps beside it, the copy its
+    runner carried out of the sandbox, read back from its bytes as the text
+    they were made from, to serve `personId` (the `sub` of the grant the
+    gateway checked); 404 `not_found` for a person who no longer sees the
+    session or is no longer a member of its workspace, read live as a
+    socket's check reads them (`maySeeAppDocument`: the session need not run),
+    and for none (no sealed record, a document left out, another id, and an
+    id no record keeps, holding U+0000 or a lone surrogate or past
+    `CONVERSATION_RECORD_ID_MAX`, which never reaches the database: a text
+    column would refuse it, and a 503 is one the gateway retries); 400 with
+    no `personId`; 503 when the database does not answer. It is the one
+    place a saved document leaves the app, and only to the gateway, which
+    checks the text against `sha256` before it serves it on the session's app
+    origin, never from the sandbox.
+  - `GET /api/gateway/sessions/{sessionId}/links/{port}?personId=…`
+    (`gatewaySandboxLink`, 42.49, CON-217): where a sandbox link's traffic goes,
+    for a person who may open the link now, read live (below, "Sandbox links").
   - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
     origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
     at most `GATEWAY_SOCKET_CHECKS_MAX` (500), read by `readSocketChecks` (400
@@ -2110,11 +2176,143 @@ reached at an address of its own, and the browser never sees its sandbox's.
     workspace. The sessions are read in one query (`findMany`). The gateway
     closes every socket answered `false`, and keeps them all while this does
     not answer (503).
+- **App documents' addresses** (42.45, CON-213). `APP_DOCUMENTS_URL`,
+  optional and only beside both gateway settings (`config.ts` refuses it
+  alone, and on the very host of `SESSION_GATEWAY_URL`), is where the gateway
+  serves saved documents, each session's on an origin of its own
+  (`http://{session}.apps.localhost:3200` in development; in production a
+  registrable domain of its own, as user content is served, so no cookie of
+  the web app's domain reaches it), its label the session's gateway label
+  (`gatewayAddresses` on that template). A person's page asks
+  `POST /api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address`
+  (`appDocumentAddress`, `sessionRecords.ts`), behind `requireCaller` and the
+  origin check, since each answer signs a new grant: 200 `{ url, expiresAt }`
+  for a session the caller sees (`findSeen`) whose sealed record keeps the
+  document (`hasAppDocument`, its bytes unread): `appDocumentUrl` of the
+  session's app origin, the attachment id and a grant of
+  `APP_DOCUMENT_GRANT_SECONDS` (60, the protocol's cap) for the caller and
+  that one document (`appDocumentGrantClaims`), signed with the pass key under
+  `APP_DOCUMENT_GRANT_TYPE` (`passSigner.ts`'s `grants`), which no session's
+  host takes for a pass; 404 `not_found` for anything else, a live session
+  included (its documents are in its sandbox alone until its record is
+  sealed); 503 `no_app_origin` with no `APP_DOCUMENTS_URL` or no pass key.
+  Every answer is `Cache-Control: no-store`. A frame loads by address alone,
+  so the grant rides in the URL; it opens only that document, which the frame
+  holds already, for a minute.
 - **Tests.** `src/gatewayApp.test.ts` drives the routes through `composeApi`
   with a runner on a real socket reporting a host and its headers;
   `application/gateway.test.ts`, `application/hostHeaders.test.ts` and
   `domain/sessionGateway.test.ts` the rules; `cloudSessions.test.ts` the seal
-  and the addresses a page is given.
+  and the addresses a page is given; `application/sessionRecords.test.ts` the
+  documents the gateway is served, for whom, and `adapters/http/cloudSessions.test.ts`
+  a document's address. `gatewayApp.test.ts` also drives a document's address
+  and grant through the app to the gateway's route, and a removed person's
+  refusal at both.
+
+## Sandbox links
+
+A sandbox link (42.49, CON-217, Linear "42.49 Consola's own tools as apps: a
+sandbox link card", https://linear.app/consola/issue/CON-217) is a way into a
+server something in a person's cloud session runs on a port of its sandbox (a
+dev server, a preview). The agent asks for one with Consola's
+`consola_sandbox_link` tool on the session host's MCP server; the host prints a
+`sandbox-link` line, the runner exposes the port and reports it in
+`session.update`'s `link` (`@consola/runner-protocol`'s `SandboxLinkReport`:
+the port, the provider's address and headers for it, and `endsBy`, when the
+sandbox ends at the latest). The browser reaches it only through the session
+gateway, on an origin of the link's own, never the sandbox's address, with the
+sandbox's credential added there. The conversation shows it as Consola's own
+card, from what these routes say, never from what the tool's row says beyond
+the port. The rules are `company/domain/sandboxLink.ts`, the use cases
+`company/application/sandboxLinks.ts`, the store
+`company/adapters/persistence/sandboxLinks.ts`.
+
+- **The table**, `cloud_session_link`, with its `workspace_id`, one row per
+  port a session's runner exposed, keyed by session and port, gone with the
+  session (a foreign key to `cloud_session`, cascading): the sandbox's `url`
+  for the port, its `host_headers` sealed under `SESSION_SECRETS_KEY` exactly
+  as `cloud_session.host_headers` is (`sealHostHeaders`), `ends_by`, `scope`
+  (`person` or `workspace`) and who last changed the scope
+  (`scope_changed_by`, a person's id with no foreign key) and when. The
+  headers never ride with a link: only `findWithHeaders`, for the gateway's
+  route, reads them.
+- **What a runner's report keeps** (`keepSandboxLink`, from the runner's
+  socket beside `applyRunnerUpdate`): only from the session's own runner
+  (`belongsToRunner`), for a person's session that runs
+  (`keepsSandboxLinks`), at most `SANDBOX_LINKS_PER_SESSION_MAX` (8) ports a
+  session. An agent run's link is dropped (it has no person to own it), and so
+  is a new port past the cap, each logged by the session's id alone, never an
+  address or a header. A port reported again (the runner says its links again
+  after every `hello`) replaces its address, headers and end, and keeps its
+  scope: nothing a runner says changes who may open a link.
+- **Who may open one** (`mayOpenSandboxLink`): while the session runs, a
+  member of its workspace who is its person, or anyone in the workspace once
+  that person shared it. Once the session ends, nobody: a link never outlives
+  its sandbox.
+- **Who may share one** (`mayShareSandboxLink`): the session's person alone,
+  while it runs, by their own choice on the link's card. No tool, line or
+  report carries a scope, so the agent never can.
+- **Configuration.** `SANDBOX_LINKS_URL`, optional and only beside both
+  gateway settings, a `{link}` template (`http://{link}.links.localhost:3200`
+  in development; in production it must be a registrable domain of its own, or
+  a Public Suffix List entry, never one site with the web app or the API, since
+  a link's page can set cookies for its parent domain and so shadow the web
+  app's session cookie: `apps/session-gateway/AGENTS.md`, "How a sandbox link
+  goes"), whose host `config.ts` refuses on the very host of
+  `SESSION_GATEWAY_URL` or `APP_DOCUMENTS_URL`. A link's origin is the
+  template with its label (`sandboxLinkLabel`, `<session id>-<port>`) in
+  place of `{link}`: each link an origin of its own, so its cookies and
+  storage are its own. A link whose session id cannot stand in a label has no
+  address and is left out.
+- **The person's routes**, behind `requireCaller`, every answer
+  `Cache-Control: no-store`; without `SANDBOX_LINKS_URL` each is 503
+  `no_link_origin`. A `{port}` that is not a port written in decimal with no
+  leading zero (`readLinkPort`) is 404.
+  - `GET /api/cloud-sessions/{sessionId}/links` (`listSandboxLinks`): the
+    links of a session the caller sees (`findSeen`), by port, each a
+    `SandboxLink` (`{ port, url, scope, endsBy, state, canShare }`: its
+    origin at the gateway, `open` while the session runs and `ended` after,
+    and whether the caller may share it); 404 `not_found` for a session the
+    caller does not see.
+  - `PUT /api/cloud-sessions/{sessionId}/links/{port}/scope` `{ scope }`
+    (`setSandboxLinkScope`), behind the origin check: the session's person
+    alone (404 `not_found` for anyone else, as for no such link), 409
+    `link_ended` once the session does not run, 400 `invalid_request` for a
+    body that is not exactly a scope.
+  - `POST /api/cloud-sessions/{sessionId}/links/{port}/address`
+    (`sandboxLinkAddress`), behind the origin check, since each answer signs a
+    grant: 200 `{ url, expiresAt }` for a caller who may open the link now
+    (the caller's workspace is the session's, and `requireCaller` read their
+    membership for this request): the link's origin with a grant in
+    `consola_link_grant` (`sandboxLinkGrantUrl`) for the caller and that one
+    link (`sandboxLinkGrantClaims`), for `SANDBOX_LINK_GRANT_SECONDS` (60, the
+    protocol's cap), signed with the pass key under `SANDBOX_LINK_GRANT_TYPE`
+    (`passSigner.ts`'s `linkGrants`), which no session's host takes for a pass
+    and the gateway never reads as an app document's grant; 404 `not_found`
+    for anything else; 503 `no_link_origin` with no pass key too.
+- **The gateway's route**,
+  `GET /api/gateway/sessions/{sessionId}/links/{port}?personId=`
+  (`gatewaySandboxLink`, behind the gateway's secret like its others, in the
+  company suite's `OPEN_ROUTES`): 200 `{ url, headers }` (the sandbox's
+  address for the port and its headers, opened) only while the person may
+  open the link, read live through the `MembershipReader`, at an address the
+  deployment calls (`hostAddressAllowed`; one it does not is logged by the
+  session's id alone); 404 `not_found` otherwise; 400 without `personId`; 503
+  `unavailable` when the headers cannot be opened or the database does not
+  answer. The gateway asks it for the person a grant, or its own cookie for
+  the link, names, so a person removed, or a link no longer shared, is shut
+  out within the gateway's own short cache of the answer.
+- **Tests.** `domain/sandboxLink.test.ts` the rules;
+  `application/sandboxLinks.test.ts` the use cases on PGlite (what a report
+  keeps and drops, the cap, the scope kept across a report, who opens and
+  shares, a removed member, an ended session, an address the deployment does
+  not call, headers that do not open, the row gone with its session);
+  `config.test.ts` the setting; and `src/gatewayApp.test.ts` all of it through
+  `composeApi`, with a runner on a real socket reporting a link: the routes'
+  answers read with their schemas, the grant's header and claims and its
+  signature with the pass key's public half, a teammate before and after the
+  person shares, someone of another workspace, a removed teammate, the end,
+  and nothing of the address or the credential logged.
 
 ## The relay
 

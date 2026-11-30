@@ -1,13 +1,13 @@
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
 
 const FOUND_TTL = Duration.hours(1);
 const MISSING_TTL = Duration.minutes(1);
@@ -29,9 +29,9 @@ export class ProviderLatestVersions extends Context.Service<
     readonly invalidate: (key: string) => Effect.Effect<void>;
     readonly invalidateAll: Effect.Effect<void>;
   }
->()("@consola/harness-core/server/ProviderLatestVersions") {}
+>()('@consola/harness-core/server/ProviderLatestVersions') {}
 
-export const make = Effect.fn("ProviderLatestVersions.make")(function* (
+export const make = Effect.fn('ProviderLatestVersions.make')(function* (
   seed: Iterable<readonly [key: string, version: string | null]> = [],
 ) {
   const scope = yield* Effect.scope;
@@ -40,8 +40,8 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
       Array.from(seed, ([key, version]) => [key, { version, expiresAt: Number.MAX_SAFE_INTEGER }]),
     ),
   );
-  const cached: ProviderLatestVersions["Service"]["cached"] = Effect.fn(
-    "ProviderLatestVersions.cached",
+  const cached: ProviderLatestVersions['Service']['cached'] = Effect.fn(
+    'ProviderLatestVersions.cached',
   )(function* (key, lookup, options) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const inFlight = yield* Deferred.make<Option.Option<string | null>>();
@@ -83,7 +83,7 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
   });
   return ProviderLatestVersions.of({
     cached,
-    invalidate: Effect.fn("ProviderLatestVersions.invalidate")(function (key) {
+    invalidate: Effect.fn('ProviderLatestVersions.invalidate')((key) => {
       return Ref.update(entries, (current) => {
         const next = new Map(current);
         next.delete(key);

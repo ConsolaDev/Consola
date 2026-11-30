@@ -1,5 +1,5 @@
-import * as Schema from "effect/Schema";
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import * as Schema from 'effect/Schema';
+import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from './baseSchemas.ts';
 
 /**
  * Which tracker an issue lives in. Git hosts reuse their `SourceControlProviderKind` spelling
@@ -10,11 +10,11 @@ import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts"
 export const IssueTrackerKind = TrimmedNonEmptyString.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^[a-z][a-z0-9-]*$/),
-).pipe(Schema.brand("IssueTrackerKind"));
+).pipe(Schema.brand('IssueTrackerKind'));
 export type IssueTrackerKind = typeof IssueTrackerKind.Type;
 
 /** Who created a thread ↔ issue link. */
-export const ThreadIssueLinkSource = Schema.Literals(["manual", "agent"]);
+export const ThreadIssueLinkSource = Schema.Literals(['manual', 'agent']);
 export type ThreadIssueLinkSource = typeof ThreadIssueLinkSource.Type;
 
 /**

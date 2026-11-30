@@ -55,6 +55,10 @@ export interface HarnessSwitcherDeps {
   now?: () => Date;
 }
 
+/** Why a conversation on the machine host is offered no harness to switch to. */
+export const CONVERSATION_STAYS =
+  "A conversation on the Mac's machine host stays on its harness: start a new session on another one instead.";
+
 /** One session and the harness it runs on now. */
 interface SwitchSides {
   workspace: Workspace;
@@ -333,6 +337,10 @@ export class HarnessSwitcher {
       .find((candidate) => candidate.id === workspaceId);
     const session = workspace?.sessions.find((candidate) => candidate.id === sessionId);
     if (!workspace || !session) throw new Error('That session no longer exists.');
+    // A conversation on the machine host has no terminal to move and no transcript under its id
+    // to carry, so no harness is offered to it, in the preview or the switch (42.40). Its menus
+    // never offer the switch (`offersHarnessSwitch`); this answers a window that asks anyway.
+    if (session.onMachineHost) throw new Error(CONVERSATION_STAYS);
     const source = this.deps.harnesses
       .getAll()
       .find((candidate) => candidate.id === session.harnessId);

@@ -2,9 +2,9 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
-} from "@consola/harness-core";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from '@consola/harness-core';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export const GrokSettings = makeProviderSettingsSchema(
   {
@@ -12,11 +12,11 @@ export const GrokSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("grok").pipe(
+    binaryPath: makeBinaryPathSetting('grok').pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Grok CLI binary.",
-        providerSettingsForm: { placeholder: "grok", clearWhenEmpty: "omit" },
+        title: 'Binary path',
+        description: 'Path to the Grok CLI binary.',
+        providerSettingsForm: { placeholder: 'grok', clearWhenEmpty: 'omit' },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -25,7 +25,7 @@ export const GrokSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath"],
+    order: ['binaryPath'],
   },
 );
 export type GrokSettings = typeof GrokSettings.Type;

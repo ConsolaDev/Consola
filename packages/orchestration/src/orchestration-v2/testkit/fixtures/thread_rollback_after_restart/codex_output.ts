@@ -1,8 +1,8 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertThreadRollbackOutput } from "../thread_rollback/codex_output.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
+import { assertThreadRollbackOutput } from '../thread_rollback/codex_output.ts';
 
 /** Codex thread/revert requires a loaded thread; successor sessions must resume it first. */
 export function assertThreadRollbackAfterRestartOutput(
@@ -11,18 +11,18 @@ export function assertThreadRollbackAfterRestartOutput(
 ) {
   assertThreadRollbackOutput(result, transcript);
   const methods = transcript.entries.flatMap((entry) =>
-    entry.type === "expect_outbound" &&
-    typeof entry.frame === "object" &&
+    entry.type === 'expect_outbound' &&
+    typeof entry.frame === 'object' &&
     entry.frame !== null &&
-    "method" in entry.frame
+    'method' in entry.frame
       ? [String(entry.frame.method)]
       : [],
   );
-  const revert = methods.indexOf("thread/revert");
-  assert.isAbove(revert, 0, "the rollback must reach thread/revert");
+  const revert = methods.indexOf('thread/revert');
+  assert.isAbove(revert, 0, 'the rollback must reach thread/revert');
   assert.equal(
-    methods.lastIndexOf("thread/resume", revert),
+    methods.lastIndexOf('thread/resume', revert),
     revert - 2,
-    "the fresh app-server must resume the thread right before listing turns and reverting",
+    'the fresh app-server must resume the thread right before listing turns and reverting',
   );
 }

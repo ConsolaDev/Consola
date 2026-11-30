@@ -1,5 +1,5 @@
-import type { TurnTokenUsage } from "@consola/conversation";
-import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
+import type { TurnTokenUsage } from '@consola/conversation';
+import type * as EffectCodexSchema from '@consola/codex-protocol/schema';
 
 type CodexCumulativeTokenUsage = {
   readonly inputTokens: number;
@@ -97,7 +97,7 @@ function codexTurnTokenUsageDelta(
 export function accumulateCodexTurnTokenUsage(
   state: CodexTurnTokenUsageState,
   turnId: string,
-  usage: EffectCodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
+  usage: EffectCodexSchema.V2ThreadTokenUsageUpdatedNotification['tokenUsage'],
 ): void {
   const current = codexTokenUsageBreakdown(usage.total);
   if (state.activeTurnId !== turnId) {
@@ -146,8 +146,8 @@ export function completeCodexTurnTokenUsage(
   const models = model === undefined ? {} : { models: [model] };
   if (!usage?.observed) {
     return {
-      usageStatus: "unavailable",
-      usageScope: "main_agent",
+      usageStatus: 'unavailable',
+      usageScope: 'main_agent',
       hasSubagents: usage?.hasSubagents ?? false,
       ...models,
     };
@@ -155,8 +155,8 @@ export function completeCodexTurnTokenUsage(
 
   // Codex counts cache reads and writes inside inputTokens.
   return {
-    usageStatus: completed ? "complete" : "partial",
-    usageScope: "main_agent",
+    usageStatus: completed ? 'complete' : 'partial',
+    usageScope: 'main_agent',
     inputTokens: usage.inputTokens,
     cachedInputTokens: Math.min(usage.inputTokens, usage.cachedInputTokens),
     ...(usage.cacheCreationTokens !== undefined

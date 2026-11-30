@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - **The client side**: `client.ts` and `settings.ts`, the `client` and `settings` entry points
  *   (OpenCode's label, icon and settings form), which a browser reads (`conversation-client`,
- *   42.24, and today t3's `client-runtime`, in `@consola/agent-ui`'s bundle). A file there imports
+ *   42.24). A file there imports
  *   only `@consola/conversation`, harness-core's contract side (its root, `client`,
  *   `modelShortName` and `shared/` entry points, never `server/`), the modules of `effect` it
  *   lists (`CLIENT_EFFECT_MODULES`) and the other client-side file: no `node:` builtin, no SDK,
@@ -21,11 +21,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation`, each by its name or an entry point, never a path inside it: no
- * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness,
- * nothing from `vendor/t3code`. Tests and their kits (`*.test.ts`, `*.testkit.ts`,
- * `*.fixture.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
- * `devDependencies`, its SDKs and Node's builtins by any name; no file leaves `src/`, and no
- * source file imports test code. Every Effect key it declares starts with the package's name.
+ * `@t3tools/*` package (t3's contracts or shared), no lifted server (`t3`), no other harness. Tests
+ * and their kits (`*.test.ts`, `*.testkit.ts`, `*.fixture.ts`, `testing/`) may also import
+ * `@consola/harness-testing`, the package's `devDependencies`, its SDKs and Node's builtins by any
+ * name; no file leaves `src/`, and no source file imports test code. Every Effect key it declares
+ * starts with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -55,7 +55,7 @@ const CLIENT_EFFECT_MODULES = ['effect/Effect', 'effect/Schema'];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -96,7 +96,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 const packageJson = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8')) as {
   name: string;
@@ -216,7 +216,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -297,7 +298,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))
@@ -340,7 +341,9 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
 
   it('the checker sees both sides, and the keys the services declare', () => {
     const files = sourceFiles().filter((file) => !isTestCode(file));
-    expect(files).toEqual(expect.arrayContaining([...CLIENT_FILES, 'server.ts', 'server/driver.ts']));
+    expect(files).toEqual(
+      expect.arrayContaining([...CLIENT_FILES, 'server.ts', 'server/driver.ts']),
+    );
     expect(files.filter((file) => !isClientFile(file)).length).toBeGreaterThan(15);
     const keys = files.flatMap((file) => effectKeysOf(readFileSync(join(SRC, file), 'utf8'), file));
     expect(keys.sort()).toEqual([
@@ -355,7 +358,10 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
   it('the client entry points load only the client side, effect, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -435,7 +441,7 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
     ['server/usageLimits.ts', 'node:sqlite', true],
     ['server/usageLimits.ts', 'fs', false],
     ['server.ts', './server/driver.ts', true],
-    // Never another workspace package, a path inside an allowed one, t3's copy or another SDK.
+    // Never another workspace package, a path inside an allowed one, t3's packages or another SDK.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/serverSettings', false],
     ['server/driver.ts', '@consola/orchestration/provider/builtInDrivers.ts', false],
@@ -492,7 +498,9 @@ describe("the package is OpenCode's harness, over harness-core and the wire", ()
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/driver.ts', 'const at = Date.now();')).toEqual([]);
   });
 

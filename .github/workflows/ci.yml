@@ -37,8 +37,6 @@ jobs:
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
       website: ${{ steps.scope.outputs.website }}
-      agent-ui: ${{ steps.scope.outputs.agent-ui }}
-      vendor: ${{ steps.scope.outputs.vendor }}
       packages: ${{ steps.scope.outputs.packages }}
     steps:
       - uses: actions/checkout@v4
@@ -74,8 +72,12 @@ jobs:
       # devDependencies alone, so nothing that ships installs it.
       - name: Test-only packages
         run: node .github/scripts/check-test-only-packages.mjs
+      # A closed-source agent SDK is a dependency of its own harness and of
+      # no other package (tools/closed-source-sdks.mjs).
+      - name: Closed-source SDKs
+        run: node .github/scripts/check-closed-source-sdks.mjs
       - name: Repository scripts' tests
-        run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs'
+        run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs' 'tools/*/*.test.mjs'
 
   # Fails a pull request that adds or updates a dependency with a known
   # vulnerability. Licences are checked by `lint`, from the installed tree.
@@ -113,6 +115,11 @@ jobs:
         run: pnpm --filter consola test
       - name: Build
         run: pnpm --filter consola build
+      # No closed-source agent SDK in the renderer's bundle, its lazy chunks
+      # included (tools/closed-source-sdks.mjs). The build refuses an import
+      # of one; this reads what it wrote.
+      - name: No closed-source SDK in the renderer
+        run: pnpm --filter consola run check:browser-bundle
 
   # Not yet one of the checks `CI` waits on: main has known failures. Once it
   # passes on main, add it to `CI`'s needs so it blocks merges.
@@ -165,10 +172,20 @@ jobs:
       # bridge it lacks.
       - name: Typecheck
         run: pnpm --filter @consola/website typecheck
-      # No pull request waits on Vercel's deploy, so this is the build that
-      # catches a broken site before it merges.
-      - name: Build
-        run: pnpm --filter @consola/website build
+      # No pull request waits on Vercel's deploy, and one that touches only the
+      # desktop or a package its renderer bundles gets no preview, so this is
+      # the build that catches a broken site before it merges: Vercel's, from
+      # the files `.vercelignore` uploads alone, installed and built with
+      # vercel.json's commands (on the workspace's own pnpm, the same version).
+      # Then no closed-source agent SDK in what it wrote
+      # (tools/closed-source-sdks.mjs, which the upload carries).
+      - name: Build as Vercel does
+        run: |
+          node tools/vercel-upload.mjs "$RUNNER_TEMP/vercel"
+          cd "$RUNNER_TEMP/vercel"
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @consola/website build
+          pnpm --filter @consola/website run check:browser-bundle
       - name: Install Chromium
         run: pnpm --filter @consola/website exec playwright install --with-deps chromium
       - name: Test
@@ -182,91 +199,6 @@ jobs:
           path: |
             apps/website/playwright-report
             apps/website/test-results
-
-  # The chat view (packages/agent-ui/AGENTS.md). Its browser tests run on
-  # Playwright's Chromium, and the library it builds is checked as a page
-  # loads it.
-  agent-ui:
-    name: Agent UI
-    needs: changes
-    if: needs.changes.outputs.agent-ui == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      # The tests run @consola/host's replay host and import its testing
-      # modules, which load the host's workspace dependency
-      # (@consola/runner-protocol) from its built dist/.
-      # This job runs each step with pnpm, not Turborepo, so nothing builds
-      # them otherwise.
-      - name: Build the host's dependencies
-        run: pnpm exec turbo run build --filter=@consola/host^...
-      - name: Typecheck
-        run: pnpm --filter @consola/agent-ui typecheck
-      - name: Install Chromium
-        run: pnpm --filter @consola/agent-ui exec playwright install --with-deps chromium
-      - name: Test
-        run: pnpm --filter @consola/agent-ui test
-      - name: Build
-        run: pnpm --filter @consola/agent-ui build
-      # The built stylesheet a page imports holds the chat's styles, every
-      # rule scoped to the chat (packages/agent-ui/build/checkBuiltCss.ts).
-      - name: Built stylesheet
-        run: pnpm --filter @consola/agent-ui check:css
-      # dist/THIRD-PARTY-NOTICES, written from the modules the build bundled:
-      # every package and every third-party file of t3's copy listed with its
-      # licence and its licence text, LGPL (heic-to), OFL (@betteroffice/fonts)
-      # and t3code's own among them, and no unknown licence
-      # (packages/agent-ui/build/bundleGuards.ts).
-      - name: Third-party notices
-        run: pnpm --filter @consola/agent-ui check:notices
-      # The built library in a page: the chat styled, the page's document left
-      # as it was.
-      - name: Built library in a page
-        run: pnpm --filter @consola/agent-ui test:dist
-      # The chat's browser bundle must hold no server SDK
-      # (packages/agent-ui/AGENTS.md, "Build"). The build itself fails on an
-      # import of one (serverSdkGuard); this greps what that cannot see. grep exits 2 on a missing
-      # folder, which the `if` would read as "no hit": check there is a bundle
-      # to search first.
-      - name: No server SDK in the bundle
-        run: |
-          if ! test -d packages/agent-ui/dist || test -z "$(ls -A packages/agent-ui/dist)"; then
-            echo "No @consola/agent-ui bundle to check in packages/agent-ui/dist." >&2
-            exit 1
-          fi
-          if grep -rlE "@cursor/sdk|@anthropic-ai/claude-agent-sdk" packages/agent-ui/dist; then
-            echo "A server SDK reached @consola/agent-ui's bundle." >&2
-            exit 1
-          fi
-
-  # t3code's packages, copied into vendor/t3code (vendor/t3code/UPSTREAM.md),
-  # checked with their own scripts, effect-tsgo and Vite+, in one job rather
-  # than one each. On Linux, where t3 runs them: a few of their tests assume
-  # it (a /tmp that is not a symlink, a copy of /usr/bin/printenv that still
-  # runs), and fail on macOS. The root scripts (package.json) hold the
-  # filters, so a local run checks what CI checks.
-  vendor:
-    name: Vendored t3code
-    needs: changes
-    if: needs.changes.outputs.vendor == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Typecheck
-        run: pnpm run typecheck:vendor
-      # The lifted t3 server files left for packages/orchestration
-      # (@consola/orchestration, 42.14), which the `package` job checks like
-      # every other workspace package.
-      - name: Test
-        run: pnpm run test:vendor
 
   # Every other workspace package, one job each, so a new package is checked
   # without being named here. Turborepo builds the packages a task depends on
@@ -308,11 +240,17 @@ jobs:
         run: pnpm --filter "$PACKAGE" run --if-present generate:check
       - name: Build
         run: pnpm exec turbo run build --filter="$PACKAGE" --env-mode=loose
+      # A package that builds a browser bundle (apps/cloud-web) checks what
+      # it wrote holds no closed-source agent SDK, by name or by a string of
+      # its code (tools/closed-source-sdks.mjs), beside the guard its build
+      # runs. Packages without the script skip it.
+      - name: No closed-source SDK in a browser bundle
+        run: pnpm --filter "$PACKAGE" run --if-present check:browser-bundle
 
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependency-review, desktop, website, agent-ui, vendor, package]
+    needs: [changes, lint, dependency-review, desktop, website, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

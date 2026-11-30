@@ -304,11 +304,9 @@ describe('Antigravity harness', () => {
     );
   });
 
-  it('discovers models, commands, and agents via probeCapabilities', async () => {
+  it('discovers models via probeCapabilities', async () => {
     const capabilities = await driver().probeCapabilities!(config());
     expect(capabilities.models.map((model) => model.value)).toContain('gemini-4-neon-xhigh');
-    expect(capabilities.commands.map((command) => command.name)).toContain('antigravity-guide');
-    expect(capabilities.agents.map((agent) => agent.name)).toEqual(['reviewer']);
   });
 
   it('offers no attention hooks and launches identically with or without an attention URL', () => {

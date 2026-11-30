@@ -1,26 +1,24 @@
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderSetupError,
-} from "@consola/harness-core";
-import {
-  ProviderDriverKind,
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type { ProviderSetupError } from '@consola/harness-core';
+import type {
   ProviderInstanceId,
-  type OrchestrationV2ProviderCapabilities,
-} from "@consola/conversation";
-import type { SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Exit from "effect/Exit";
-import * as Semaphore from "effect/Semaphore";
-import * as Scope from "effect/Scope";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
+  OrchestrationV2ProviderCapabilities,
+} from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Exit from 'effect/Exit';
+import * as Semaphore from 'effect/Semaphore';
+import * as Scope from 'effect/Scope';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@consola/harness-core/server/runtimeInstructions";
-import type { AntigravityAuth } from "./AntigravityAuth.ts";
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from '@consola/harness-core/server/runtimeInstructions';
+import type { AntigravityAuth } from './AntigravityAuth.ts';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
 import {
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
@@ -29,8 +27,8 @@ import {
   antigravitySteersWithPrompt,
   applyAntigravityAcpModelSelection,
   buildAntigravityPrompt,
-  type AntigravityAcpRuntimeInput,
-} from "./AntigravityAcpSupport.ts";
+} from './AntigravityAcpSupport.ts';
+import type { AntigravityAcpRuntimeInput } from './AntigravityAcpSupport.ts';
 import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
@@ -39,9 +37,9 @@ import {
   readAntigravityExecutedModel,
   readAntigravityPendingReply,
   readAntigravitySubagentTranscript,
-} from "./AntigravityChildWork.ts";
-import { readAntigravityClientTextFile } from "./AntigravityClientFiles.ts";
-import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+} from './AntigravityChildWork.ts';
+import { readAntigravityClientTextFile } from './AntigravityClientFiles.ts';
+import { watchAntigravityPromptOutcome } from './AntigravityTurnOutcome.ts';
 import {
   antigravityApprovalOptions,
   antigravitySwarmAddChildSessionId,
@@ -56,16 +54,15 @@ import {
   makeAntigravityUpdateStepsPlans,
   makeAntigravityUserInputResponse,
   normalizeAntigravityToolCall,
-} from "./AntigravityProtocol.ts";
-import { isAntigravitySignInRequiredError } from "./antigravityAuthSupport.ts";
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
-} from "@consola/harness-acp/server/adapter";
+} from './AntigravityProtocol.ts';
+import { isAntigravitySignInRequiredError } from './antigravityAuthSupport.ts';
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
+} from '@consola/harness-acp/server/adapter';
 
-const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
+const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make('antigravity');
 
 const AntigravityProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
@@ -88,7 +85,7 @@ const AntigravityProviderCapabilitiesV2 = {
 /** Thread variables reach the driver here; `makeAntigravityAcpRuntime` never reads them. */
 export type AntigravityAdapterV2RuntimeInput = Omit<
   AntigravityAcpRuntimeInput,
-  "spawn" | "childProcessSpawner"
+  'spawn' | 'childProcessSpawner'
 > & { readonly processEnvironment?: NodeJS.ProcessEnv };
 
 export interface AntigravityAdapterV2Options {
@@ -97,11 +94,11 @@ export interface AntigravityAdapterV2Options {
   readonly makeRuntime: (
     input: AntigravityAdapterV2RuntimeInput,
   ) => Effect.Effect<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    AcpSessionRuntime.AcpSessionRuntime['Service'],
     EffectAcpErrors.AcpError | ProviderSetupError,
     Scope.Scope
   >;
-  readonly withProcess: AntigravityAuth["withProcess"];
+  readonly withProcess: AntigravityAuth['withProcess'];
   readonly defaultModel: Effect.Effect<string | undefined>;
   readonly supportsNativeGoals?: Effect.Effect<boolean>;
   readonly onSessionStarted?: (
@@ -109,9 +106,9 @@ export interface AntigravityAdapterV2Options {
     cwd: string,
     session?: { readonly resumed: boolean },
   ) => Effect.Effect<void>;
-  readonly onSessionEvent?: AcpAdapterV2Flavor["onSessionEvent"];
-  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
-  readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
+  readonly onSessionEvent?: AcpAdapterV2Flavor['onSessionEvent'];
+  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]['nativeLogging'];
+  readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]['continuationRequests'];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
 }
@@ -120,14 +117,14 @@ export interface AntigravityAdapterV2Options {
  * Native subagent tools report no child session ids, so children stay read-only.
  * Only permission prompts carry the launch; NativeChildWorkQuery matches their ids by this text.
  */
-const extractAntigravitySubagentUpdate: NonNullable<AcpAdapterV2Flavor["extractSubagentUpdate"]> = (
+const extractAntigravitySubagentUpdate: NonNullable<AcpAdapterV2Flavor['extractSubagentUpdate']> = (
   toolCall,
 ) => {
-  if (classifyAntigravitySubagentToolCall(toolCall) !== "subagent") {
+  if (classifyAntigravitySubagentToolCall(toolCall) !== 'subagent') {
     return undefined;
   }
   const status =
-    toolCall.status === "failed" ? "failed" : toolCall.status === "pending" ? "pending" : "running";
+    toolCall.status === 'failed' ? 'failed' : toolCall.status === 'pending' ? 'pending' : 'running';
   const launches = antigravitySubagentLaunches(toolCall.data.rawInput);
   const launch = launches === undefined ? undefined : describeAntigravitySubagentLaunches(launches);
   return {
@@ -142,15 +139,15 @@ const extractAntigravitySubagentUpdate: NonNullable<AcpAdapterV2Flavor["extractS
     model: antigravitySwarmAddModel(toolCall),
     status,
     childSessionId: antigravitySwarmAddChildSessionId(toolCall),
-    result: status === "failed" ? (antigravitySubagentOutput(toolCall) ?? null) : null,
+    result: status === 'failed' ? (antigravitySubagentOutput(toolCall) ?? null) : null,
   };
 };
 
 interface AntigravityFlavorServices {
-  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly random: SecureRandom.SecureRandom['Service'];
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly host: ProviderHost.ProviderHost["Service"];
+  readonly host: ProviderHost.ProviderHost['Service'];
 }
 
 export function makeAntigravityAcpAdapterFlavor(
@@ -159,7 +156,7 @@ export function makeAntigravityAcpAdapterFlavor(
   const { profileDirectory } = options;
   const antigravityClientFileRoots = (cwd: string | null) =>
     cwd === null ? [options.host.paths.attachmentsDir] : [cwd, options.host.paths.attachmentsDir];
-  const makeRuntime = Effect.fn("AntigravityAdapterV2.makeRuntime")(
+  const makeRuntime = Effect.fn('AntigravityAdapterV2.makeRuntime')(
     function* (input: AcpAdapterV2RuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
       const runtime = yield* options
@@ -191,9 +188,9 @@ export function makeAntigravityAcpAdapterFlavor(
                     projectUpdate({
                       sessionId: served.sessionId,
                       update: {
-                        sessionUpdate: "tool_call_update",
+                        sessionUpdate: 'tool_call_update',
                         toolCallId: served.toolCallId,
-                        status: "completed",
+                        status: 'completed',
                       },
                     }),
                   )
@@ -224,22 +221,23 @@ export function makeAntigravityAcpAdapterFlavor(
       } satisfies typeof runtime;
     },
     Effect.provideService(SecureRandom.SecureRandom, options.random),
-    Effect.mapError((cause): EffectAcpErrors.AcpError =>
-      cause._tag === "ProviderSetupError"
-        ? new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause })
-        : cause,
+    Effect.mapError(
+      (cause): EffectAcpErrors.AcpError =>
+        cause._tag === 'ProviderSetupError'
+          ? new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause })
+          : cause,
     ),
   );
 
   return {
     driver: ANTIGRAVITY_PROVIDER,
-    runtimeHarness: "Antigravity",
+    runtimeHarness: 'Antigravity',
     capabilities: AntigravityProviderCapabilitiesV2,
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
     mcpOverHttp: true,
-    // Antigravity freezes its toolbox per turn, so optional T3 tools run through `tool_call`.
-    deferMcpTools: "proxy",
+    // Antigravity freezes its toolbox per turn, so optional Consola tools run through `tool_call`.
+    deferMcpTools: 'proxy',
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
     makeRuntime,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>
@@ -265,7 +263,7 @@ export function makeAntigravityAcpAdapterFlavor(
     // agy sometimes loses the terminal update or wake for a background command, which would
     // hold the turn in Working forever. 30 minutes still leaves long commands room.
     postSettleCommandHold: {
-      timeout: "30 minutes",
+      timeout: '30 minutes',
       isCommand: antigravityCommandOutlivesPrompt,
     },
     // session/cancel ends the agent's running commands, so only Stop sends it once the prompt
@@ -274,7 +272,7 @@ export function makeAntigravityAcpAdapterFlavor(
     // `agy acp` reads a prompt sent mid-turn as a steer; cancel-and-restart killed its subagents.
     steersWithPrompt: antigravitySteersWithPrompt,
     ...(options.onSessionEvent === undefined ? {} : { onSessionEvent: options.onSessionEvent }),
-    applyModelSelection: Effect.fn("AntigravityAdapterV2.applyModelSelection")(function* ({
+    applyModelSelection: Effect.fn('AntigravityAdapterV2.applyModelSelection')(function* ({
       runtime,
       modelSelection,
     }) {
@@ -317,7 +315,7 @@ export function makeAntigravityAcpAdapterFlavor(
     requiresSignIn: isAntigravitySignInRequiredError,
     checksVersionAtHandshake: true,
     // Antigravity can leave a prompt open without updates; long tools and approvals pause this.
-    promptInactivityTimeout: "15 minutes",
+    promptInactivityTimeout: '15 minutes',
     reportsPerTurnPromptUsage: true,
     geminiPromptUsage: true,
     ...(profileDirectory === undefined
@@ -359,7 +357,7 @@ export function makeAntigravityAcpAdapterFlavor(
   };
 }
 
-export const makeAntigravityAdapterV2 = Effect.fn("makeAntigravityAdapterV2")(function* (
+export const makeAntigravityAdapterV2 = Effect.fn('makeAntigravityAdapterV2')(function* (
   options: AntigravityAdapterV2Options,
 ) {
   const services: AntigravityFlavorServices = {

@@ -3,29 +3,29 @@ import type {
   OrchestrationV2StoredEvent,
   RunId,
   ThreadId,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import type * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Metric from "effect/Metric";
+} from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import type * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Metric from 'effect/Metric';
 
-import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
+import { normalizeModelMetricLabel } from '../observability/Attributes.ts';
 import {
   metricAttributes,
   runDuration,
   runQueueWait,
   runsTotal,
-} from "../observability/Metrics.ts";
+} from '../observability/Metrics.ts';
 
 const REMEMBERED_RUNS = 4096;
 // A rollback rewrites runs that already finished, stamping the rollback time as their completion,
 // so it is not counted as an outcome. Declared here because ThreadManagementService imports
 // EventSink.
-const OUTCOMES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
-  "completed",
-  "failed",
-  "cancelled",
-  "interrupted",
+const OUTCOMES: ReadonlySet<OrchestrationV2Run['status']> = new Set([
+  'completed',
+  'failed',
+  'cancelled',
+  'interrupted',
 ]);
 
 export interface RunOutcome {
@@ -47,14 +47,14 @@ export const makeRunOutcomeRecorder = <E>(
   const counted = new Set<string>();
   // Untraced: both run for every committed batch inside the EventSink operation's span.
   // Never reads or writes `counted`, so a transaction that rolls back reserves nothing.
-  const prepare = Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
-    const outcomes: Array<RunOutcome> = [];
+  const prepare = Effect.fnUntraced(function* (events: readonly OrchestrationV2StoredEvent[]) {
+    const outcomes: RunOutcome[] = [];
     // Every finished run is prepared, in order, even one already counted: an earlier outcome in
     // this batch may evict it before `record` reaches it, so only `record` decides what counts.
     // Only the lineage read is shared.
     const delegatedThreads = new Map<ThreadId, boolean>();
     for (const { event } of events) {
-      if (event.type !== "run.updated") continue;
+      if (event.type !== 'run.updated') continue;
       const run = event.payload;
       if (!OUTCOMES.has(run.status)) continue;
       let delegated = run.delegatedTaskId !== undefined || delegatedThreads.get(run.threadId);
@@ -81,7 +81,7 @@ export const makeRunOutcomeRecorder = <E>(
     return outcomes;
   });
   // Uninterruptible so a run is never marked counted with only part of its measurements.
-  const record = Effect.fnUntraced(function* (outcomes: ReadonlyArray<RunOutcome>) {
+  const record = Effect.fnUntraced(function* (outcomes: readonly RunOutcome[]) {
     for (const outcome of outcomes) {
       // Concurrent writers can prepare the same run; the first to publish counts it.
       if (counted.has(outcome.runId)) continue;

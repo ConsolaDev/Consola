@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAllRuntimeRequestsResolved,
   assertBaseProjection,
@@ -11,8 +11,8 @@ import {
   assertUserMessagesInclude,
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
-} from "../shared.ts";
-import { CLAUDE_AUTO_MODE_PROMPT } from "../claude_auto_mode/input.ts";
+} from '../shared.ts';
+import { CLAUDE_AUTO_MODE_PROMPT } from '../claude_auto_mode/input.ts';
 
 /**
  * The project's settings turn auto mode off, so Claude's init reports `default`: the thread asks
@@ -23,19 +23,19 @@ export function assertClaudeAutoModeUnavailableOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertUserMessagesInclude(projection, [CLAUDE_AUTO_MODE_PROMPT]);
   assertRuntimeRequestCounts(projection, { total: 1, resolved: 1 });
-  assertRuntimeRequestKinds(projection, ["file-change"]);
+  assertRuntimeRequestKinds(projection, ['file-change']);
   assertAllRuntimeRequestsResolved(projection);
 
   const notices = projection.turnItems.flatMap((item) =>
-    item.type === "system_notice" ? [item.message] : [],
+    item.type === 'system_notice' ? [item.message] : [],
   );
   assert.lengthOf(notices, 1);
-  assert.include(notices[0], "Asking about each action");
+  assert.include(notices[0], 'Asking about each action');
 }

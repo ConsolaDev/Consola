@@ -1,12 +1,10 @@
-import { type ServerProvider } from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@consola/conversation";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { ProviderInstanceId } from '@consola/conversation';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
 
-import { buildServerProvider } from "@consola/harness-core/server/snapshotProbe";
+import { buildServerProvider } from '@consola/harness-core/server/snapshotProbe';
 
 export interface UnavailableProviderSnapshotInput {
   readonly driverKind: ProviderDriverKind | string;
@@ -20,10 +18,10 @@ export interface UnavailableProviderSnapshotInput {
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 export const buildUnavailableProviderSnapshot = Effect.fn(
-  "unavailableProviderSnapshot.buildUnavailableProviderSnapshot",
+  'unavailableProviderSnapshot.buildUnavailableProviderSnapshot',
 )(function* (input: UnavailableProviderSnapshotInput): Effect.fn.Return<ServerProvider> {
   const checkedAt = input.checkedAt ?? (yield* nowIso);
-  const displayName = input.displayName?.trim() || (input.driverKind as string);
+  const displayName = input.displayName?.trim() || input.driverKind;
 
   // No driver ran, so its setup capabilities are still unknown.
   const { setup: _setup, ...base } = buildServerProvider({
@@ -35,8 +33,8 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
     probe: {
       installed: false,
       version: null,
-      status: "error",
-      auth: { status: "unknown" },
+      status: 'error',
+      auth: { status: 'unknown' },
       message: input.reason,
     },
   });
@@ -46,10 +44,10 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
     instanceId: input.instanceId,
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     driver:
-      typeof input.driverKind === "string"
+      typeof input.driverKind === 'string'
         ? ProviderDriverKind.make(input.driverKind)
         : input.driverKind,
-    availability: "unavailable",
+    availability: 'unavailable',
     unavailableReason: input.reason,
   };
 });

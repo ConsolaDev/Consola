@@ -540,6 +540,9 @@ export class WorkspaceService {
     const session = workspace?.sessions.find((candidate) => candidate.id === sessionId);
 
     const applied: SessionUpdates = { ...updates };
+    // A conversation on the machine host never runs in a terminal, so nothing marks it started:
+    // `hasStarted` would make it a terminal session, which the host then refuses (42.39).
+    if (session?.onMachineHost && 'hasStarted' in applied) delete applied.hasStarted;
     if (session && updates.workItem !== undefined) {
       if (session.kind === 'conductor') {
         throw new Error('A conductor session cannot be linked to a work item.');

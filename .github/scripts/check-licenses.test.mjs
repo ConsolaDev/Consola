@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { allows, NOT_SHIPPED, refusals } from './check-licenses.mjs';
+import { FORKS } from '../../oxlint.config.mts';
+import { forkFolders } from '../../tools/format-forks/format-forks.mjs';
+import { allows, CLOSED_SOURCE_SDKS, refusals } from './check-licenses.mjs';
+
+/**
+ * The SHA-256 of t3code's `LICENSE` (MIT, "Copyright (c) 2026 T3 Tools Inc."), as it was at the
+ * last copy of t3 (t3's `c1bc3845`), which every package forked out of it keeps verbatim (root
+ * `AGENTS.md`, "Licensing").
+ */
+const T3_LICENSE_SHA256 = '935d8f2af0c703f9c39517ee57cc4930b19d02d533be930b63f0e82f93614b43';
 
 test('permissive and GPL-3.0-compatible licences are allowed', () => {
   for (const license of ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'MPL-2.0', 'GPL-3.0-only', 'ISC']) {
@@ -44,7 +56,7 @@ test('refusals lists each refused package with its licence', () => {
   ]);
 });
 
-test('a package that is never shipped is not refused, and says why', () => {
+test('a closed-source agent SDK is not refused, and says where it goes', () => {
   const report = {
     Unknown: [
       { name: '@cursor/sdk', versions: ['1.4.2'] },
@@ -54,7 +66,19 @@ test('a package that is never shipped is not refused, and says why', () => {
   assert.deepEqual(refusals(report), [
     { name: 'unlabelled', versions: ['0.1.0'], license: 'Unknown' },
   ]);
-  for (const [name, reason] of Object.entries(NOT_SHIPPED)) {
+  for (const [name, reason] of Object.entries(CLOSED_SOURCE_SDKS)) {
     assert.ok(reason.length > 0, name);
+  }
+});
+
+test("every package forked out of t3code keeps t3's LICENSE verbatim, and says MIT", () => {
+  const root = new URL('../..', import.meta.url).pathname;
+  const forks = forkFolders(FORKS, readdirSync(join(root, 'packages')));
+  assert.ok(forks.length >= 19, `found only ${forks.length} forks`);
+  for (const fork of forks) {
+    const license = readFileSync(join(root, fork, 'LICENSE'));
+    assert.equal(createHash('sha256').update(license).digest('hex'), T3_LICENSE_SHA256, fork);
+    const manifest = JSON.parse(readFileSync(join(root, fork, 'package.json'), 'utf8'));
+    assert.equal(manifest.license, 'MIT', fork);
   }
 });

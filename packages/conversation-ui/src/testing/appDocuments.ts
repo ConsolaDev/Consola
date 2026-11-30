@@ -6,17 +6,17 @@
  * (`mcpAppDocumentResponse`: the bridge's bootstraps, the sandbox and the tool's policy as
  * headers).
  *
- * - `/inline/<base64url of the HTML>?csp=<base64url of the policy's JSON>`: a test's own app, its
- *   policy written in as the orchestration writes it (`injectMcpAppCsp`).
+ * - `/doc/<id>`: a test's own app, registered before its page loads it (`register`, through the
+ *   config's `appDocument` command: `appDocumentRegistry.ts`), its policy written in as the
+ *   orchestration writes it (`injectMcpAppCsp`). The server chooses the id, and makes the answer
+ *   as the app is registered, so nothing of a request's address becomes a document.
  * - `/saved/<attachment id>`: a document the replay host's orchestration saved, read from its
  *   state folder (`userdata/attachments/<id>.html`), as it saved it.
  * - `/held`: a resource that never answers, so a document that loads it holds its own load open.
- * - `leaveNotice=off` on a document's address: served without its bootstrap's notice that it left
- *   its page, standing in for a notice that never arrives, so only the frame's check after a load
- *   can stop the app.
  *
  * Every address it answered is recorded (`requests`).
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server, ServerResponse } from 'node:http';
@@ -26,15 +26,44 @@ import {
   mcpAppDocumentResponse,
   readMcpAppCsp,
 } from '@consola/conversation/mcpApp';
-import type { McpAppCsp } from '@consola/conversation/mcpApp';
+import type { McpAppDocumentResponse } from '@consola/conversation/mcpApp';
+import type { AppDocument, AppDocumentRegistry } from './appDocumentRegistry.ts';
 
 const ATTACHMENT_ID = /^[a-zA-Z0-9_-]{1,200}$/;
+/** Where a registered document is served, before its id. */
+const REGISTERED = '/doc/';
 /** Where the document bootstrap listens for its document leaving (`injectMcpAppDocumentBootstrap`). */
 const LEAVE_NOTICE = 'window.addEventListener("pagehide",';
 
-const fromBase64Url = (text: string) => Buffer.from(text, 'base64url').toString('utf8');
+/** `document` as the server answers it. */
+function answerFor(document: AppDocument): McpAppDocumentResponse {
+  if (typeof document.html !== 'string') throw new Error('An app document is its HTML, a string.');
+  const csp = document.csp === undefined ? undefined : readMcpAppCsp(document.csp);
+  const answer = mcpAppDocumentResponse({ html: injectMcpAppCsp(document.html, csp), csp });
+  if (document.leaveNotice !== 'off') return answer;
+  if (!answer.body.includes(LEAVE_NOTICE)) {
+    // Nothing to take out: the test that asked would prove nothing.
+    throw new Error('The document bootstrap no longer listens for its document leaving.');
+  }
+  return {
+    ...answer,
+    body: answer.body.replace(LEAVE_NOTICE, 'window.addEventListener("no-leave-notice",'),
+  };
+}
 
-export interface AppDocumentServer {
+/** The document the replay host's orchestration saved in `savedIn` as `id`, if there is one. */
+function savedAnswer(savedIn: string, id: string): McpAppDocumentResponse | undefined {
+  if (!ATTACHMENT_ID.test(id)) return undefined;
+  let html: string;
+  try {
+    html = readFileSync(join(savedIn, 'userdata', 'attachments', `${id}.html`), 'utf8');
+  } catch {
+    return undefined;
+  }
+  return mcpAppDocumentResponse({ html, csp: undefined });
+}
+
+export interface AppDocumentServer extends AppDocumentRegistry {
   /** `http://127.0.0.1:<port>`. */
   readonly origin: string;
   readonly requests: string[];
@@ -45,6 +74,7 @@ export interface AppDocumentServer {
 export function startAppDocumentServer(savedIn: string): Promise<AppDocumentServer> {
   const requests: string[] = [];
   const held = new Set<ServerResponse>();
+  const registered = new Map<string, McpAppDocumentResponse>();
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     requests.push(url.pathname);
@@ -52,41 +82,19 @@ export function startAppDocumentServer(savedIn: string): Promise<AppDocumentServ
       held.add(response);
       return;
     }
-    let html: string | undefined;
-    let csp: McpAppCsp | undefined;
-    if (url.pathname.startsWith('/inline/')) {
-      const policy = url.searchParams.get('csp');
-      csp = policy === null ? undefined : readMcpAppCsp(JSON.parse(fromBase64Url(policy)));
-      html = injectMcpAppCsp(fromBase64Url(url.pathname.slice('/inline/'.length)), csp);
+    let answer: McpAppDocumentResponse | undefined;
+    if (url.pathname.startsWith(REGISTERED)) {
+      answer = registered.get(url.pathname.slice(REGISTERED.length));
     } else if (url.pathname.startsWith('/saved/')) {
-      const id = url.pathname.slice('/saved/'.length);
-      if (ATTACHMENT_ID.test(id)) {
-        try {
-          html = readFileSync(join(savedIn, 'userdata', 'attachments', `${id}.html`), 'utf8');
-        } catch {
-          html = undefined;
-        }
-      }
+      answer = savedAnswer(savedIn, url.pathname.slice('/saved/'.length));
     }
-    if (html === undefined) {
+    if (answer === undefined) {
       response.writeHead(404, { 'content-type': 'text/plain' });
       response.end('No such document.');
       return;
     }
-    const answer = mcpAppDocumentResponse({ html, csp });
-    const withoutNotice = url.searchParams.get('leaveNotice') === 'off';
-    if (withoutNotice && !answer.body.includes(LEAVE_NOTICE)) {
-      // Nothing to take out: the test that asked would prove nothing.
-      response.writeHead(500, { 'content-type': 'text/plain' });
-      response.end('The document bootstrap no longer listens for its document leaving.');
-      return;
-    }
     response.writeHead(200, answer.headers);
-    response.end(
-      withoutNotice
-        ? answer.body.replace(LEAVE_NOTICE, 'window.addEventListener("no-leave-notice",')
-        : answer.body,
-    );
+    response.end(answer.body);
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -96,9 +104,15 @@ export function startAppDocumentServer(savedIn: string): Promise<AppDocumentServ
         reject(new Error('The app document server has no port.'));
         return;
       }
+      const origin = `http://127.0.0.1:${address.port}`;
       resolve({
-        origin: `http://127.0.0.1:${address.port}`,
+        origin,
         requests,
+        register: (document) => {
+          const id = randomUUID();
+          registered.set(id, answerFor(document));
+          return `${origin}${REGISTERED}${id}`;
+        },
         close: () => {
           for (const response of held) response.destroy();
           return new Promise<void>((done) => server.close(() => done()));

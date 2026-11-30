@@ -1,4 +1,4 @@
-import { normalizeSearchQuery, scoreQueryMatch } from "./shared/searchRanking.ts";
+import { normalizeSearchQuery, scoreQueryMatch } from './shared/searchRanking.ts';
 
 export type ModelPickerSearchableModel = {
   driverKind: string;
@@ -43,14 +43,14 @@ function scoreModelPickerSearchToken(
 }
 
 function normalizeModelName(name: string): string {
-  return normalizeSearchQuery(name).replace(/\s+/gu, " ");
+  return normalizeSearchQuery(name).replaceAll(/\s+/gu, ' ');
 }
 
 function buildModelPickerSearchText(model: ModelPickerSearchableModel): string {
   return normalizeSearchQuery(
     [model.name, model.shortName, model.subProvider, model.driverKind, model.providerDisplayName]
-      .filter((value): value is string => typeof value === "string" && value.length > 0)
-      .join(" "),
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      .join(' '),
   );
 }
 
@@ -66,10 +66,10 @@ export function scoreModelPickerSearch(
     return 0;
   }
 
-  const normalizedQuery = tokens.join(" ");
+  const normalizedQuery = tokens.join(' ');
   if (
     normalizedQuery === normalizeModelName(model.name) ||
-    normalizedQuery === normalizeModelName(model.shortName ?? "")
+    normalizedQuery === normalizeModelName(model.shortName ?? '')
   ) {
     return MODEL_PICKER_EXACT_NAME_SCORE;
   }
@@ -78,7 +78,7 @@ export function scoreModelPickerSearch(
   let score = 0;
 
   for (const token of tokens) {
-    const tokenScores: Array<number> = [];
+    const tokenScores: number[] = [];
     for (let index = 0; index < fields.length; index += 1) {
       const fieldScore = scoreModelPickerSearchToken(fields[index]!, token, index * 10);
       if (fieldScore !== null) {
@@ -97,7 +97,7 @@ export function scoreModelPickerSearch(
 }
 
 export function rankModelPickerSearch<T>(
-  items: ReadonlyArray<T>,
+  items: readonly T[],
   query: string,
   toSearchable: (item: T) => ModelPickerSearchableModel,
 ): T[] {

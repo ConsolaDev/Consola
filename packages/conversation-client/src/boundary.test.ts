@@ -20,22 +20,21 @@ import { describe, expect, it } from 'vite-plus/test';
  * - the modules of `effect` listed in `EFFECT_MODULES` (of a module that also reaches the
  *   machine, only the members it lists).
  *
- * Nothing from `vendor/t3code` (no `@t3tools/*`), no other workspace package, no `node:` builtin,
- * no SDK, and no global that reaches the machine (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, the
- * clock, the timers, storage, `window`, and what else reaches the network or another page:
- * `Image`, `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`, `BroadcastChannel`,
- * `MessageChannel`, `MessagePort`). The client does its I/O only through the services the
- * app hands in: `Socket.WebSocketConstructor` for its socket, `HttpClient.HttpClient` for the
- * host's routes before the socket, or a port the app relays to its host (the MessagePort driver's
- * `PortProvider`, read through its own `HostPort` type, never the global's name), `SecureRandom`
- * for a command's id, and Effect's own clock and
- * random for its timers and its backoff, which a test replaces. `TIMER_FILES` names the one file
- * that keeps a page timer, and why.
+ * No `@t3tools/*` package, no other workspace package, no `node:` builtin, no SDK, and no global
+ * that reaches the machine (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, the clock, the timers,
+ * storage, `window`, and what else reaches the network or another page: `Image`,
+ * `RTCPeerConnection`, `WebTransport`, `open`, `postMessage`, `BroadcastChannel`, `MessageChannel`,
+ * `MessagePort`). The client does its I/O only through the services the app hands in:
+ * `Socket.WebSocketConstructor` for its socket, `HttpClient.HttpClient` for the host's routes
+ * before the socket, or a port the app relays to its host (the MessagePort driver's `PortProvider`,
+ * read through its own `HostPort` type, never the global's name), `SecureRandom` for a command's
+ * id, and Effect's own clock and random for its timers and its backoff, which a test replaces.
+ * `TIMER_FILES` names the one file that keeps a page timer, and why.
  *
  * Every entry point is walked (`reachedFrom`): what each loads must keep the rule, and none may
  * load test code (`*.test.ts`, `testing/`). Every Effect key the package declares starts with its
  * name. Tests (and `testing/`, their setup) may reach the machine and import the package's
- * `devDependencies` (the host's replay session among them), but nothing from `vendor/t3code` and
+ * `devDependencies` (the host's replay session among them), but no `@t3tools/*` package and
  * nothing outside `src/`.
  */
 
@@ -159,7 +158,7 @@ function workspaceImportAllowed(specifier: string): boolean {
  * name. It is a list, not every free name: globals that do no I/O (`URL`, `JSON`, `TextEncoder`,
  * `Intl`) stay allowed. `@consola/conversation`'s boundary test keeps the same list.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -208,7 +207,7 @@ const MACHINE_GLOBALS = [
   'Image',
   'RTCPeerConnection',
   'WebTransport',
-];
+]);
 
 /**
  * The files that may use a timer, and only these timers. The MCP app bridge runs in the page,
@@ -219,8 +218,8 @@ const TIMER_FILES: Readonly<Record<string, readonly string[]>> = {
   'mcpApps/host.ts': ['setTimeout', 'clearTimeout'],
 };
 
-/** What every file, tests included, may never import: t3's copy, by its packages' scope. */
-const VENDOR_PACKAGES = '@t3tools/';
+/** What every file, tests included, may never import: t3's own packages, by their scope. */
+const T3_PACKAGES = '@t3tools/';
 /** Every other workspace package starts with this. */
 const WORKSPACE_PACKAGES = '@consola/';
 
@@ -386,7 +385,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -541,13 +541,15 @@ function violationsOf(file: string, source: string): string[] {
       if (target === '..' || target.startsWith('../')) return true; // leaves src/
       return !test && isTestCode(`${target}.ts`); // test code would ship with the client
     }
-    if (specifier.startsWith(VENDOR_PACKAGES)) return true; // t3's copy, tests included
+    if (specifier.startsWith(T3_PACKAGES)) return true; // t3's own packages, tests included
     if (specifier.startsWith(WORKSPACE_PACKAGES)) {
       if (workspaceImportAllowed(specifier)) return false;
       return !test || !DEV_DEPENDENCIES.includes(packageName(specifier));
     }
     // Tests may reach the machine, through any module of effect; the client, through its list.
-    if (packageName(specifier) === EFFECT) return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
+    if (packageName(specifier) === EFFECT) {
+      return !test && !Object.hasOwn(EFFECT_MODULES, specifier);
+    }
     if (!test) return true; // the client imports no other package and no builtin
     return !isBuiltin(specifier) && !DEV_DEPENDENCIES.includes(packageName(specifier));
   };
@@ -562,7 +564,7 @@ function violationsOf(file: string, source: string): string[] {
     : [
         ...new Set(
           referencesOf(source, file).filter(
-            (name) => MACHINE_GLOBALS.includes(name) && !allowedTimers.includes(name),
+            (name) => MACHINE_GLOBALS.has(name) && !allowedTimers.includes(name),
           ),
         ),
       ];
@@ -716,7 +718,6 @@ describe('the package is a client a browser loads: the wire, harness client side
     ['@consola/harness-testing/client', false],
     ['@consola/host', false],
     ['@consola/runner-protocol', false],
-    ['@consola/agent-ui', false],
     ['@t3tools/client-runtime/rpc', false],
     ['@t3tools/shared/mcpApp', false],
     ['effect', false],
@@ -746,7 +747,10 @@ describe('the package is a client a browser loads: the wire, harness client side
       ),
     ).toEqual(['connection/host.ts uses effect/socket/Socket#layerWebSocketConstructorGlobal']);
     expect(
-      violationsOf('connection/host.ts', "import { layerWebCrypto } from 'effect/crypto/SecureRandom';"),
+      violationsOf(
+        'connection/host.ts',
+        "import { layerWebCrypto } from 'effect/crypto/SecureRandom';",
+      ),
     ).toEqual(['connection/host.ts uses effect/crypto/SecureRandom#layerWebCrypto']);
     expect(
       violationsOf(
@@ -773,18 +777,18 @@ describe('the package is a client a browser loads: the wire, harness client side
     expect(violationsOf('mcpApps/host.ts', 'fetch(url);')).toEqual(['mcpApps/host.ts uses fetch']);
   });
 
-  it('lets tests reach the machine and their devDependencies, never t3\'s copy', () => {
+  it("lets tests reach the machine and their devDependencies, never t3's packages", () => {
     expect(
       violationsOf(
         'conversation.test.ts',
         "import { spawn } from 'node:child_process';\nimport { loadReplay } from '@consola/host/src/testing/replay.ts';\nfetch(url);",
       ),
     ).toEqual([]);
-    expect(violationsOf('testing/replayHost.ts', "import { x } from '@t3tools/contracts';")).toEqual([
-      'testing/replayHost.ts imports @t3tools/contracts',
-    ]);
-    expect(violationsOf('conversation.test.ts', "import { x } from '@consola/agent-ui';")).toEqual([
-      'conversation.test.ts imports @consola/agent-ui',
+    expect(
+      violationsOf('testing/replayHost.ts', "import { x } from '@t3tools/contracts';"),
+    ).toEqual(['testing/replayHost.ts imports @t3tools/contracts']);
+    expect(violationsOf('conversation.test.ts', "import { x } from '@consola/runner';")).toEqual([
+      'conversation.test.ts imports @consola/runner',
     ]);
   });
 

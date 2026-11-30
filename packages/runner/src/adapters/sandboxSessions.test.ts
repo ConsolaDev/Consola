@@ -1,6 +1,7 @@
 import {
   conversationRecordHead,
   readRunnerMessage,
+  SANDBOX_LINKS_PER_SESSION_MAX,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type { AgentRun, Harness, SessionStart, SessionUpdate } from '@consola/runner-protocol';
@@ -134,6 +135,7 @@ const harness = Effect.fn('harness')(function* (
     readonly maxLifetime?: Duration.Input;
     readonly exitLineGrace?: Duration.Input;
     readonly stopTimeout?: Duration.Input;
+    readonly hostFinishGrace?: Duration.Input;
     readonly shutdownStopTimeout?: Duration.Input;
     readonly callTimeout?: Duration.Input;
     readonly leaseRenewEvery?: Duration.Input;
@@ -170,6 +172,9 @@ const harness = Effect.fn('harness')(function* (
     maxLifetime: options.maxLifetime ?? Duration.hours(8),
     exitLineGrace: options.exitLineGrace ?? Duration.seconds(30),
     ...(options.stopTimeout === undefined ? {} : { stopTimeout: options.stopTimeout }),
+    // A second: the fake's sandboxes have no finish script unless a test gives one (exit 127),
+    // and a provider whose every command hangs holds a finish no longer than this.
+    hostFinishGrace: options.hostFinishGrace ?? Duration.seconds(1),
     ...(options.shutdownStopTimeout === undefined
       ? {}
       : { shutdownStopTimeout: options.shutdownStopTimeout }),
@@ -320,6 +325,87 @@ describe('makeSandboxSessions', () => {
         ]);
         yield* h.sessions.stopAll;
         expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+      }),
+    ));
+
+  it('exposes the port a sandbox-link line names, once, says the link with its headers and its end, again after each hello', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            // As E2B's daemon holds 49983.
+            reservedPorts: [49_983],
+            programs: {
+              'consola-session-start': async (child: FakeProcess) => {
+                // Before ready: nothing is exposed for it.
+                child.stdout(line({ type: 'sandbox-link', port: 3000 }));
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line({ type: 'sandbox-link', port: 5173 }));
+                // The host's own port, the provider's, and the same port again: nothing more.
+                child.stdout(line({ type: 'sandbox-link', port: 4100 }));
+                child.stdout(line({ type: 'sandbox-link', port: 49_983 }));
+                child.stdout(line({ type: 'sandbox-link', port: 5173 }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        const startedAtSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        yield* h.sessions.start(startOf('session-acme-2'));
+        const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        const linked = yield* h.next;
+        expect(linked).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-2',
+          link: {
+            port: 5173,
+            url: 'https://5173-fake-1.fake-sandbox.test',
+            headers,
+            endsBy: expect.any(Number),
+          },
+        });
+        // Its end is the sandbox's lifetime cap, never before the session started.
+        expect(linked.link?.endsBy).toBeGreaterThan(startedAtSeconds);
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([4100, 5173]);
+        expect(h.sent.filter((update) => update.link !== undefined)).toHaveLength(1);
+        expect(h.sessions.liveNow().states).toEqual([
+          expect.objectContaining({ status: 'running' }),
+          { type: 'session.update', sessionId: 'session-acme-2', link: linked.link },
+        ]);
+        expect(h.logged.join('\n')).toMatch(/port 3000 has no link: its host is not ready/);
+        expect(h.logged.join('\n')).toMatch(/port 4100 has no link: it names the host's own port/);
+        expect(h.logged.join('\n')).toMatch(
+          /port 49983 has no link: it names a port the sandbox provider's own service holds/,
+        );
+        yield* h.sessions.stopAll;
+        expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+      }),
+    ));
+
+  it('exposes no more ports than a session may link', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child: FakeProcess) => {
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                for (let port = 5000; port < 5000 + SANDBOX_LINKS_PER_SESSION_MAX + 2; port += 1) {
+                  child.stdout(line({ type: 'sandbox-link', port }));
+                }
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-2'));
+        for (let at = 0; at <= SANDBOX_LINKS_PER_SESSION_MAX; at += 1) yield* h.next;
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.exposedPorts).toHaveLength(1 + SANDBOX_LINKS_PER_SESSION_MAX);
+        expect(h.logged.join('\n')).toMatch(/links already/);
+        yield* h.sessions.stopAll;
       }),
     ));
 
@@ -1602,6 +1688,136 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(h.sent.map((update) => update.status)).toEqual(['running', 'stopped']);
         expect(h.sent.filter((update) => update.title !== undefined)).toEqual([]);
         expectNoSecret(h);
+      }),
+    ));
+
+  /** A host that prints its record and, once asked to finish, its `record-done`, as SIGTERM has it. */
+  const finishingHost = () => {
+    let finish: () => void = () => undefined;
+    const asked = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const finishes: string[][] = [];
+    return {
+      finishes,
+      programs: {
+        'consola-session-start': async (child: FakeProcess) => {
+          const id = child.env.CONSOLA_SESSION_ID ?? '';
+          child.stdout(line({ type: 'ready', port: 4100 }));
+          child.stdout(line(recordHead(id)));
+          child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+          await Promise.race([asked, child.killed]);
+          // Dropped once the sandbox has stopped: a stop that asked nothing first loses it.
+          child.stdout(line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }));
+          await child.killed;
+        },
+        'consola-session-finish': (child: FakeProcess) => {
+          finishes.push([...child.argv]);
+          finish();
+          return 0;
+        },
+      },
+    };
+  };
+
+  it("asks a ready host to finish before the cell's stop stops its sandbox, so its record seals whole", () =>
+    run(
+      Effect.gen(function* () {
+        const host = finishingHost();
+        const h = yield* harness({ fake: { programs: host.programs } });
+        yield* h.sessions.start(startOf('session-acme-finish'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-finish');
+        yield* h.sessions.stop('session-acme-finish');
+        expect(host.finishes).toEqual([['consola-session-finish']]);
+        expect(finalsOf(h.sent, 'session-acme-finish')).toEqual([
+          { type: 'session.update', sessionId: 'session-acme-finish', status: 'stopped' },
+        ]);
+        expect(recordOf(h, 'session-acme-finish')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: null,
+        });
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+      }),
+    ));
+
+  it('asks it to finish at the lifetime cap, and as the runner stops', () =>
+    run(
+      Effect.gen(function* () {
+        const capped = finishingHost();
+        const h = yield* harness({
+          fake: { programs: capped.programs },
+          maxLifetime: Duration.seconds(3),
+          stopTimeout: Duration.millis(500),
+          hostFinishGrace: Duration.millis(500),
+        });
+        yield* h.sessions.start(startOf('session-acme-cap'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* h.untilEnded('session-acme-cap');
+        expect(capped.finishes).toHaveLength(1);
+        expect(recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
+
+        const shutdown = finishingHost();
+        const s = yield* harness({ fake: { programs: shutdown.programs } });
+        yield* s.sessions.start(startOf('session-acme-shutdown'));
+        expect(yield* s.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(s, 'session-acme-shutdown');
+        yield* s.sessions.stopAll;
+        expect(shutdown.finishes).toHaveLength(1);
+        expect(recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
+      }),
+    ));
+
+  it('stops the sandbox at once, its record unfinished, when the template has no finish script', () =>
+    run(
+      Effect.gen(function* () {
+        const { programs } = finishingHost();
+        // A template made before the finish script: a program it does not have exits 127.
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': programs['consola-session-start'] } },
+        });
+        yield* h.sessions.start(startOf('session-acme-old'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-old');
+        yield* h.sessions.stop('session-acme-old');
+        expect(recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
+        expect(h.logged).toContain(
+          'session session-acme-old: its host was not asked to finish (exit 127); its sandbox is stopped now',
+        );
+        expect(finalsOf(h.sent, 'session-acme-old')).toEqual([
+          { type: 'session.update', sessionId: 'session-acme-old', status: 'stopped' },
+        ]);
+      }),
+    ));
+
+  it('stops the sandbox anyway once a host asked to finish has not, within the grace', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          hostFinishGrace: Duration.millis(200),
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                await child.killed;
+              },
+              // It answers, but the host never says its record is done.
+              'consola-session-finish': () => 0,
+            },
+          },
+        });
+        yield* h.sessions.start(startOf('session-acme-slow'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-slow');
+        yield* h.sessions.stop('session-acme-slow');
+        expect(h.logged).toContain(
+          'session session-acme-slow: its host did not finish within 0.2 s; its sandbox is stopped anyway',
+        );
+        expect(recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
       }),
     ));
 

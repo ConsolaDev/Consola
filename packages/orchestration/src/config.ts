@@ -1,38 +1,40 @@
-import * as Context from "effect/Context";
-import * as Clock from "effect/Clock";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as LogLevel from "effect/LogLevel";
-import * as Path from "effect/Path";
-import type * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import type * as LogLevel from 'effect/LogLevel';
+import * as Path from 'effect/Path';
+import type * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
 
-import type { OtlpEndpointSource } from "@t3tools/contracts";
-import { sweepStalePendingAttachments } from "./attachmentStore.ts";
-import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
+import type { OtlpEndpointSource } from './contracts/index.ts';
+import { sweepStalePendingAttachments } from './attachmentStore.ts';
+import { markNoCopyOnWrite } from './noCopyOnWrite.ts';
 import {
   DEFAULT_SIGNAL_EXPORT,
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
-  type SignalExport,
-} from "@t3tools/shared/observability";
-import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
-import { type ReleaseChannel, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
-import packageJson from "../package.json" with { type: "json" };
+} from './shared/observability.ts';
+import type { SignalExport } from './shared/observability.ts';
+import * as OtelEnvironment from './shared/otelEnvironment.ts';
+import { releaseResourceAttributes } from './shared/releaseResource.ts';
+import type { ReleaseChannel } from './shared/releaseResource.ts';
+import packageJson from '../package.json' with { type: 'json' };
 
 // Official release workflows set this telemetry channel; other builds report dev.
-// Unlike __T3CODE_BUILD_CHANNEL__, this is not the sign-in page's latest/nightly channel.
-declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
+// Unlike __CONSOLA_BUILD_CHANNEL__, this is not the sign-in page's latest/nightly channel.
+declare const __CONSOLA_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
-  typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
+  // oxlint-disable-next-line unicorn/no-typeof-undefined -- a build-time constant that may not be defined at all
+  typeof __CONSOLA_TELEMETRY_CHANNEL__ === 'undefined' ? 'dev' : __CONSOLA_TELEMETRY_CHANNEL__;
 
 export const DEFAULT_PORT = 3773;
 
-export const RuntimeMode = Schema.Literals(["web", "desktop"]);
+export const RuntimeMode = Schema.Literals(['web', 'desktop']);
 export type RuntimeMode = typeof RuntimeMode.Type;
 
-export const StartupPresentation = Schema.Literals(["browser", "headless"]);
+export const StartupPresentation = Schema.Literals(['browser', 'headless']);
 export type StartupPresentation = typeof StartupPresentation.Type;
 
 export interface ServerDerivedPaths {
@@ -95,7 +97,7 @@ export class ServerConfig extends Context.Service<
     readonly staticDir: string | undefined;
     readonly devUrl: URL | undefined;
     readonly devAuthToken?: Redacted.Redacted<string> | undefined;
-    readonly devAllowedOrigins: ReadonlyArray<string>;
+    readonly devAllowedOrigins: readonly string[];
     readonly noBrowser: boolean;
     readonly startupPresentation: StartupPresentation;
     readonly desktopBootstrapToken: string | undefined;
@@ -113,70 +115,70 @@ export class ServerConfig extends Context.Service<
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
   }
->()("@consola/orchestration/config/ServerConfig") {
+>()('@consola/orchestration/config/ServerConfig') {
   static readonly layerTest = (
     cwd: string,
     baseDirOrPrefix: string | { readonly prefix: string },
   ) => layerTest(cwd, baseDirOrPrefix);
 }
 
-export const make = (config: ServerConfig["Service"]) => ServerConfig.of(config);
+export const make = (config: ServerConfig['Service']) => ServerConfig.of(config);
 
 export const otlpResource = (
-  config: Pick<ServerConfig["Service"], "mode" | "otelEnvironment">,
+  config: Pick<ServerConfig['Service'], 'mode' | 'otelEnvironment'>,
   hostName: string,
 ) => ({
-  serviceName: "t3code-server",
+  serviceName: 'consola-host',
   serviceVersion: packageJson.version,
   attributes: {
-    "service.namespace": "t3code",
-    "service.runtime": "t3-server",
-    "t3code.server.managed_by": config.mode === "desktop" ? "desktop" : "standalone",
-    "service.instance.id": processServiceInstanceId(config.otelEnvironment.resourceAttributes),
+    'service.namespace': 'consola',
+    'service.runtime': 'consola-host',
+    'consola.server.managed_by': config.mode === 'desktop' ? 'desktop' : 'standalone',
+    'service.instance.id': processServiceInstanceId(config.otelEnvironment.resourceAttributes),
     ...releaseResourceAttributes(telemetryChannel, config.otelEnvironment.resourceAttributes),
-    "host.name": config.otelEnvironment.resourceAttributes["host.name"] || hostName,
+    'host.name': config.otelEnvironment.resourceAttributes['host.name'] || hostName,
     ...nodeProcessRuntimeAttributes(),
   },
 });
 
-export const layer = (config: ServerConfig["Service"]) => Layer.succeed(ServerConfig, make(config));
+export const layer = (config: ServerConfig['Service']) => Layer.succeed(ServerConfig, make(config));
 
 export const deriveServerPaths = Effect.fn(function* (
-  baseDir: ServerConfig["Service"]["baseDir"],
-  devUrl: ServerConfig["Service"]["devUrl"],
+  baseDir: ServerConfig['Service']['baseDir'],
+  devUrl: ServerConfig['Service']['devUrl'],
   options: DeriveServerPathsOptions = {},
 ): Effect.fn.Return<ServerDerivedPaths, never, Path.Path> {
   const { join } = yield* Path.Path;
   const stateDir = join(
     baseDir,
-    devUrl !== undefined && !options.baseDirIsExplicit ? "dev" : "userdata",
+    devUrl !== undefined && !options.baseDirIsExplicit ? 'dev' : 'userdata',
   );
-  const dbPath = join(stateDir, "statev2.sqlite");
-  const attachmentsDir = join(stateDir, "attachments");
-  const logsDir = join(stateDir, "logs");
-  const providerLogsDir = join(logsDir, "provider");
-  const providerStatusCacheDir = join(baseDir, "caches");
+  const dbPath = join(stateDir, 'statev2.sqlite');
+  const attachmentsDir = join(stateDir, 'attachments');
+  const logsDir = join(stateDir, 'logs');
+  const providerLogsDir = join(logsDir, 'provider');
+  const providerStatusCacheDir = join(baseDir, 'caches');
   return {
     stateDir,
     dbPath,
-    keybindingsConfigPath: join(stateDir, "keybindings.json"),
-    settingsPath: join(stateDir, "settings.json"),
-    environmentThemesDir: join(stateDir, "themes"),
+    keybindingsConfigPath: join(stateDir, 'keybindings.json'),
+    settingsPath: join(stateDir, 'settings.json'),
+    environmentThemesDir: join(stateDir, 'themes'),
     providerStatusCacheDir,
-    worktreesDir: join(baseDir, "worktrees"),
-    workflowsDir: join(baseDir, "workflows"),
-    worktreeCheckoutCacheDir: join(providerStatusCacheDir, "worktree-checkouts"),
+    worktreesDir: join(baseDir, 'worktrees'),
+    workflowsDir: join(baseDir, 'workflows'),
+    worktreeCheckoutCacheDir: join(providerStatusCacheDir, 'worktree-checkouts'),
     attachmentsDir,
-    browserArtifactsDir: join(stateDir, "browser-artifacts"),
+    browserArtifactsDir: join(stateDir, 'browser-artifacts'),
     logsDir,
-    serverTracePath: join(logsDir, "server.trace.ndjson"),
+    serverTracePath: join(logsDir, 'server.trace.ndjson'),
     providerLogsDir,
-    providerEventLogPath: join(providerLogsDir, "events.log"),
-    terminalLogsDir: join(logsDir, "terminals"),
-    anonymousIdPath: join(stateDir, "anonymous-id"),
-    environmentIdPath: join(stateDir, "environment-id"),
-    serverRuntimeStatePath: join(stateDir, "server-runtime.json"),
-    secretsDir: join(stateDir, "secrets"),
+    providerEventLogPath: join(providerLogsDir, 'events.log'),
+    terminalLogsDir: join(logsDir, 'terminals'),
+    anonymousIdPath: join(stateDir, 'anonymous-id'),
+    environmentIdPath: join(stateDir, 'environment-id'),
+    serverRuntimeStatePath: join(stateDir, 'server-runtime.json'),
+    secretsDir: join(stateDir, 'secrets'),
   };
 });
 
@@ -203,14 +205,14 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
       fs.makeDirectory(path.dirname(derivedPaths.anonymousIdPath), { recursive: true }),
       fs.makeDirectory(path.dirname(derivedPaths.serverRuntimeStatePath), { recursive: true }),
     ],
-    { concurrency: "unbounded" },
+    { concurrency: 'unbounded' },
   );
   // Logs, traces and the database are written with the process umask; keep them owner-only.
   yield* fs
     .chmod(derivedPaths.stateDir, 0o700)
     .pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Could not restrict state directory permissions.", { cause }),
+        Effect.logWarning('Could not restrict state directory permissions.', { cause }),
       ),
     );
 
@@ -219,18 +221,18 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
     nowMs: yield* Clock.currentTimeMillis,
   });
   if (swept.deleted > 0) {
-    yield* Effect.logInfo("Removed expired attachment uploads.", { deleted: swept.deleted });
+    yield* Effect.logInfo('Removed expired attachment uploads.', { deleted: swept.deleted });
   }
 });
 
-const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
+const makeTest = Effect.fn('ServerConfig.makeTest')(function* (
   cwd: string,
   baseDirOrPrefix: string | { readonly prefix: string },
 ) {
   const devUrl = undefined;
   const fs = yield* FileSystem.FileSystem;
   const baseDir =
-    typeof baseDirOrPrefix === "string"
+    typeof baseDirOrPrefix === 'string'
       ? baseDirOrPrefix
       : // macOS temp dirs live under the /var -> /private/var symlink; storage cleanup's
         // symlink guards compare resolved paths, so generated test dirs must be real paths.
@@ -239,8 +241,8 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
   yield* ensureServerDirectories(derivedPaths);
 
   return ServerConfig.of({
-    logLevel: "Error",
-    traceMinLevel: "Info",
+    logLevel: 'Error',
+    traceMinLevel: 'Info',
     traceTimingEnabled: true,
     traceBatchWindowMs: 200,
     traceMaxBytes: 10 * 1024 * 1024,
@@ -255,7 +257,7 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     cwd,
     baseDir,
     ...derivedPaths,
-    mode: "web",
+    mode: 'web',
     autoBootstrapProjectFromCwd: false,
     logWebSocketEvents: false,
     tailscaleServeEnabled: false,
@@ -272,7 +274,7 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     devUrl,
     devAllowedOrigins: [],
     noBrowser: false,
-    startupPresentation: "browser",
+    startupPresentation: 'browser',
   });
 });
 
@@ -292,8 +294,8 @@ export const layerEmbedded = (baseDir: string) =>
       const paths = yield* deriveServerPaths(baseDir, undefined, { baseDirIsExplicit: true });
       yield* ensureServerDirectories(paths);
       return ServerConfig.of({
-        logLevel: "Info",
-        traceMinLevel: "Info",
+        logLevel: 'Info',
+        traceMinLevel: 'Info',
         traceTimingEnabled: false,
         traceBatchWindowMs: 200,
         traceMaxBytes: 10 * 1024 * 1024,
@@ -305,7 +307,7 @@ export const layerEmbedded = (baseDir: string) =>
         otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
         otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
         otelEnvironment: OtelEnvironment.none,
-        mode: "web",
+        mode: 'web',
         port: 0,
         host: undefined,
         cwd: baseDir,
@@ -315,7 +317,7 @@ export const layerEmbedded = (baseDir: string) =>
         devUrl: undefined,
         devAllowedOrigins: [],
         noBrowser: true,
-        startupPresentation: "browser",
+        startupPresentation: 'browser',
         desktopBootstrapToken: undefined,
         autoBootstrapProjectFromCwd: false,
         logWebSocketEvents: false,
@@ -328,16 +330,16 @@ export const layerEmbedded = (baseDir: string) =>
 export const resolveStaticDir = Effect.fn(function* () {
   const { join, resolve } = yield* Path.Path;
   const { exists } = yield* FileSystem.FileSystem;
-  const bundledClient = resolve(join(import.meta.dirname, "client"));
-  const bundledStat = yield* exists(join(bundledClient, "index.html")).pipe(
+  const bundledClient = resolve(join(import.meta.dirname, 'client'));
+  const bundledStat = yield* exists(join(bundledClient, 'index.html')).pipe(
     Effect.orElseSucceed(() => false),
   );
   if (bundledStat) {
     return bundledClient;
   }
 
-  const monorepoClient = resolve(join(import.meta.dirname, "../../web/dist"));
-  const monorepoStat = yield* exists(join(monorepoClient, "index.html")).pipe(
+  const monorepoClient = resolve(join(import.meta.dirname, '../../web/dist'));
+  const monorepoStat = yield* exists(join(monorepoClient, 'index.html')).pipe(
     Effect.orElseSucceed(() => false),
   );
   if (monorepoStat) {

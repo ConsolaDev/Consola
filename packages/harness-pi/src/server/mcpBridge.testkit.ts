@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Executes the shipped Pi extension at its native JavaScript boundary.
-import * as NodeCrypto from "node:crypto";
-import * as NodeModule from "node:module";
-import * as NodePath from "node:path";
-import * as NodeVM from "node:vm";
-import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import * as NodeCrypto from 'node:crypto';
+import * as NodeModule from 'node:module';
+import * as NodePath from 'node:path';
+import * as NodeVM from 'node:vm';
+import { PI_CONSOLA_MCP_EXTENSION_SOURCE } from './mcpExtensionSource.ts';
 
 interface RegisteredTool {
   readonly name: string;
@@ -12,13 +12,13 @@ interface RegisteredTool {
   readonly outputSchema?: unknown;
   readonly exposure?: string;
   readonly promptSnippet?: string;
-  readonly promptGuidelines?: ReadonlyArray<string>;
+  readonly promptGuidelines?: readonly string[];
   readonly prepareLoadout?: (loadout: {
-    readonly declared: ReadonlyArray<RegisteredTool>;
-    readonly callable: ReadonlyArray<RegisteredTool>;
-    readonly registered: ReadonlyArray<RegisteredTool>;
+    readonly declared: readonly RegisteredTool[];
+    readonly callable: readonly RegisteredTool[];
+    readonly registered: readonly RegisteredTool[];
     readonly getExposure: (name: string) => string;
-  }) => { readonly hiddenDeclarations?: ReadonlyArray<string> } | undefined;
+  }) => { readonly hiddenDeclarations?: readonly string[] } | undefined;
   readonly execute: (
     id: string,
     args: Record<string, unknown>,
@@ -48,7 +48,7 @@ type AgentStartHook = (
 
 function activatesOnRegistration(tool: RegisteredTool) {
   return (
-    tool.exposure === undefined || tool.exposure === "direct" || tool.exposure === "model-only"
+    tool.exposure === undefined || tool.exposure === 'direct' || tool.exposure === 'model-only'
   );
 }
 
@@ -63,13 +63,15 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly inputSchema?: Record<string, unknown>;
+    /** False for a server of Consola's apps alone, which serves none of t3's tools. */
+    readonly orchestration?: boolean;
   } = {},
 ) {
   const handlers = new Map<string, AgentStartHook>();
   const tools: RegisteredTool[] = [];
   const requests: Array<{ readonly method: string; readonly params?: unknown }> = [];
-  let activeTools = ["read"];
-  let bridgeSourcePath = "/fixture/pi-t3-extension.ts";
+  let activeTools = ['read'];
+  let bridgeSourcePath = '/fixture/pi-consola-extension.ts';
   const transports: Array<{
     readonly url: string;
     readonly authorization: string;
@@ -78,35 +80,36 @@ export async function loadMcpBridge(
   const servers: Array<{ readonly name: string; readonly config: Record<string, unknown> }> = [];
   const catalog = [
     {
-      name: "orchestrator_capabilities",
-      description: "Discover available providers and models.",
+      name: 'orchestrator_capabilities',
+      description: 'Discover available providers and models.',
       annotations: { readOnlyHint: true },
     },
-    { name: "delegate_task", description: "Delegate work to another agent." },
+    { name: 'delegate_task', description: 'Delegate work to another agent.' },
     {
-      name: "task_status",
-      description: "Check delegated work.",
+      name: 'task_status',
+      description: 'Check delegated work.',
       annotations: { readOnlyHint: false },
     },
-    { name: "preview_snapshot", description: "Inspect the collaborative browser." },
+    { name: 'preview_snapshot', description: 'Inspect the collaborative browser.' },
   ].map((tool) => ({
     ...tool,
-    inputSchema: options.inputSchema ?? { type: "object", properties: {} },
-    outputSchema: { type: "object", properties: { count: { type: "number" } } },
+    inputSchema: options.inputSchema ?? { type: 'object', properties: {} },
+    outputSchema: { type: 'object', properties: { count: { type: 'number' } } },
   }));
   const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-      "export default async function",
-      "async function",
+    PI_CONSOLA_MCP_EXTENSION_SOURCE.replaceAll(/^import .*;$/gm, '').replace(
+      'export default async function',
+      'async function',
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\nconsolaMcpExtension(pi)`, {
     process: {
       env: {
-        T3_MCP_URL: "http://fixture.invalid/mcp",
-        T3_MCP_BEARER_TOKEN: "fixture-token",
-        T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
-        T3_PI_RUNTIME_MODE: options.runtimeMode,
+        CONSOLA_MCP_URL: 'http://fixture.invalid/mcp',
+        CONSOLA_MCP_BEARER_TOKEN: 'fixture-token',
+        CONSOLA_PI_MCP_EXTENSION_PATH: '/fixture/pi-consola-extension.ts',
+        CONSOLA_PI_RUNTIME_MODE: options.runtimeMode,
+        ...(options.orchestration === false ? {} : { CONSOLA_MCP_ORCHESTRATION: '1' }),
       },
     },
     AbortSignal,
@@ -130,13 +133,13 @@ export async function loadMcpBridge(
       };
       requests.push(request);
       const result =
-        request.method === "tools/list"
+        request.method === 'tools/list'
           ? { tools: catalog }
-          : request.method === "tools/call"
-            ? (options.result ?? { content: [{ type: "text", text: "browser snapshot" }] })
+          : request.method === 'tools/call'
+            ? (options.result ?? { content: [{ type: 'text', text: 'browser snapshot' }] })
             : {};
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
-        headers: { "content-type": "application/json" },
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
+        headers: { 'content-type': 'application/json' },
       });
     },
     pi: {
@@ -165,8 +168,8 @@ export async function loadMcpBridge(
         ...tools.map((tool) => ({ name: tool.name, sourceInfo: { path: bridgeSourcePath } })),
         ...(options.toolSearchAvailable &&
         !options.toolSearchDisabled &&
-        (options.allowsTool?.("tool_search") ?? true)
-          ? [{ name: "tool_search", sourceInfo: { path: "builtin:tool-search" } }]
+        (options.allowsTool?.('tool_search') ?? true)
+          ? [{ name: 'tool_search', sourceInfo: { path: 'builtin:tool-search' } }]
           : []),
       ],
       ...(options.modern
@@ -179,16 +182,16 @@ export async function loadMcpBridge(
     },
   });
   const exposureOf = (name: string) =>
-    tools.find((tool) => tool.name === name)?.exposure ?? "direct";
+    tools.find((tool) => tool.name === name)?.exposure ?? 'direct';
   // Pi resolves model tool calls against the active, non-hidden tools only.
   const modelTools = () =>
-    tools.filter((tool) => activeTools.includes(tool.name) && exposureOf(tool.name) !== "hidden");
+    tools.filter((tool) => activeTools.includes(tool.name) && exposureOf(tool.name) !== 'hidden');
   // Pi's ctx.executeTool() catalog, which codemode scripts search and list.
   const callableTools = () =>
     tools.filter(
       (tool) =>
-        ["codemode", "deferred"].includes(exposureOf(tool.name)) ||
-        (exposureOf(tool.name) === "direct" && activeTools.includes(tool.name)),
+        ['codemode', 'deferred'].includes(exposureOf(tool.name)) ||
+        (exposureOf(tool.name) === 'direct' && activeTools.includes(tool.name)),
     );
   const declaredTools = () => {
     const active = modelTools();
@@ -210,16 +213,16 @@ export async function loadMcpBridge(
     callableTools: () => callableTools().map((tool) => tool.name),
     callModelTool: async (requestedName: string, args: Record<string, unknown>) => {
       // Pi executes the tool calls of the message its message_end handlers return.
-      const message = { role: "assistant", content: [{ type: "toolCall", name: requestedName }] };
-      const messageEnd = handlers.get("message_end") as unknown as
+      const message = { role: 'assistant', content: [{ type: 'toolCall', name: requestedName }] };
+      const messageEnd = handlers.get('message_end') as unknown as
         | ((event: { message: typeof message }) => { message?: typeof message } | undefined)
         | undefined;
       const name = messageEnd?.({ message })?.message?.content[0]?.name ?? message.content[0]!.name;
       const tool = modelTools().find((candidate) => candidate.name === name);
       if (tool === undefined) {
-        return { content: [{ type: "text", text: `Tool ${name} not found` }], isError: true };
+        return { content: [{ type: 'text', text: `Tool ${name} not found` }], isError: true };
       }
-      return tool.execute("model-call", args);
+      return tool.execute('model-call', args);
     },
     setBridgeSourcePath: (path: string) => {
       bridgeSourcePath = path;

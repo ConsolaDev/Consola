@@ -1,6 +1,6 @@
-import * as Schema from "effect/Schema";
-import { SecretReference } from "./secretReference.ts";
-import { TrimmedString } from "@consola/conversation";
+import * as Schema from 'effect/Schema';
+import { SecretReference } from './secretReference.ts';
+import { TrimmedString } from '@consola/conversation';
 
 /**
  * A credential setting: the literal, which is kept in the secret store and redacted for
@@ -15,5 +15,5 @@ export type SettingsSecretValue = typeof SettingsSecretValue.Type;
 
 /** The literal a credential setting holds, or `""` when it names a secret instead. */
 export function settingsSecretLiteral(value: SettingsSecretValue | undefined): string {
-  return typeof value === "string" ? value : "";
+  return typeof value === 'string' ? value : '';
 }

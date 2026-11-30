@@ -17,7 +17,7 @@ each other, written once so that no side keeps its own copy:
   ended while the socket was down, each with its real end, and, optional,
   `copyingSessionIds`, the records it is still copying out),
   `session.update` (`status`, `hostUrl`, `hostHeaders`, `title`, `error`,
-  `agentRun`), and a record's `record.batch` and `record.seal`. Cell
+  `agentRun`, `link`), and a record's `record.batch` and `record.seal`. Cell
   to runner: `session.start` (with `agentRun` for an agent run, below),
   `session.stop`, and a record's `record.ack`, `record.resend` and
   `record.refused`. Read with
@@ -27,6 +27,20 @@ each other, written once so that no side keeps its own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
+- an MCP app document's grant (`src/appDocumentGrant.ts`, 42.45, CON-213),
+  which the cloud app signs and the session gateway checks before it serves an
+  ended session's saved document on its app origin: `APP_DOCUMENT_GRANT_TYPE`
+  and `APP_DOCUMENT_GRANT_AUDIENCE`, a pass's neither, so no pass is ever read
+  as a grant nor a grant as a pass; `APP_DOCUMENT_GRANT_MAX_LIFETIME_SECONDS`
+  (60); `AppDocumentGrantClaims` (`aud`, `sub` the person, `sid` the session,
+  `att` the attachment id, `iat`, `exp`), built by `appDocumentGrantClaims` and
+  read by `readAppDocumentGrantClaims`; and the address it rides in, since a
+  frame loads by address alone: `appDocumentUrl` (the origin, the attachment
+  id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
+  `appDocumentOfPath`, which reads the id back;
+- a sandbox link's contract ("Sandbox links", below, 42.49, CON-217): the
+  ports a link may name and how many, the runner's report of one, its grant
+  and its address;
 - the lines a session's host prints on its stdout, `HostLine`, read with
   `readHostLine` ("The host's lines", below);
 - the start script's own line, `StartScriptLine` (`exit` with `clone-failed`),
@@ -53,10 +67,24 @@ each other, written once so that no side keeps its own copy:
   the host's record lines, the runner's numbered batches and seal, the cell's
   answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
+- what desktop main and the machine host say about a folder's own settings
+  before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
+  `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
+  the Mac, desktop main plays the runner's part for the machine host.
+
+Desktop main compiles as CommonJS with `node10` resolution, which reads a
+package's top-level `main` and `types`, never `exports` or a subpath: so
+`package.json` names the root entry both ways, and main imports everything
+from the root (`@consola/runner-protocol`), which re-exports every module. At
+run time Electron's Node loads this ESM package with `require` (seen with
+Electron 43's Node 24.22.1). Desktop main depends on it (CON-205), so a
+change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
 its signature, the time against now (`exp <= now` is expired, and the clock
-skew applies to `iat` only) and `sid`.
+skew applies to `iat` only) and `sid`. A grant is signed and checked the same
+way, by the cell and the session gateway, which also checks `att` against the
+path.
 
 The cloud app's `company` part, the runner, the host and the session gateway
 import it, from any layer (`company`'s `domain` and `application` included);
@@ -141,10 +169,13 @@ object, a `HostLine`, and the host prints nothing else there:
 - `exit` with the `reason` `idle`: the host is stopping by itself.
 - `agent-run` with an agent run's report (`AgentRunReport`, "Agent runs"
   below) as it changes, its fields beside `type`.
+- `sandbox-link` with a `port`: the agent asked for a link to a server on that
+  port in the sandbox ("Sandbox links", below). It names no one.
 - The session's record, in order: `record-head` with its `head`,
   `record-event` with each `event`, `record-app-document` with each
-  `document`, and `record-done` with what the host says of its `copy` and how
-  many event and document lines it printed ("Copying a record out", below).
+  `document`, `record-app-document-chunk` with each `chunk` of a document's
+  bytes, and `record-done` with what the host says of its `copy` and how many
+  event and document lines it printed ("Copying a record out", below).
 
 `readHostLine` reads one line, parsed from JSON, as strictly as the other
 readers, but what a record line carries of the record, which it reads as the
@@ -159,6 +190,51 @@ nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
 and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
 line becomes") says what each line moves.
+
+## Sandbox links
+
+A sandbox link (42.49, CON-217, `src/sandboxLink.ts`) is a way into a server
+something in a cloud session's sandbox runs on a port of its own (a dev server,
+a preview). The agent asks for one with Consola's `consola_sandbox_link` tool;
+the conversation shows it as a card. The sandbox stays locked: a browser
+reaches the port only through the session gateway, on an origin of the link's
+own, with the sandbox's credential added there.
+
+- **Which ports.** `isLinkPort`: a whole number from 1 to 65535. A session has
+  at most `SANDBOX_LINKS_PER_SESSION_MAX` (8), counted by the host, the runner
+  and the cell alike, and never the host's own port, nor one of
+  `SANDBOX_PROVIDER_PORTS` (E2B's in-sandbox daemon, envd, on 49983), which a
+  sandbox provider's own services hold: a link to one would hand whoever opens
+  it the whole sandbox. The list is here because the host, which runs in the
+  sandbox and knows no provider, refuses them to the agent in words; the
+  runner refuses them too, beside its provider's own
+  (`@consola/sandbox`'s `Sandboxes.reservedPorts`), and its tests hold the
+  E2B provider's within this list.
+- **The host's ask** is the `sandbox-link` line (`{ type, port }`), which may
+  be the agent's like any line, so it moves nothing but that sandbox's ports.
+- **The runner's report** is `session.update`'s `link` (`SandboxLinkReport`,
+  read with `readSandboxLinkReport`, strictly): `port`, the provider's `url`
+  for it (an origin, as `isHostUrl` reads `hostUrl`), its `headers` (a locked
+  sandbox's credential, read as `hostHeaders` are, never logged or quoted) and
+  `endsBy`, when the sandbox ends at the latest (whole seconds since the
+  epoch: the session's start and the runner's lifetime cap), so no link is
+  ever said to outlive its sandbox. It names no one: who may open a link is
+  the cell's to say.
+- **The grant** carries a person's first visit to a link, since a browser's
+  navigation carries no header: `SandboxLinkGrantClaims` (`aud`, `sub` the
+  person, `sid` the session, `port`, `iat`, `exp`), built by
+  `sandboxLinkGrantClaims` and read by `readSandboxLinkGrantClaims`, for
+  `SANDBOX_LINK_GRANT_MAX_LIFETIME_SECONDS` (60) at most, under
+  `SANDBOX_LINK_GRANT_TYPE` and `SANDBOX_LINK_GRANT_AUDIENCE`, neither a
+  pass's nor an app document grant's, so none is ever read as another.
+- **The address.** A link's host is `<session id>-<port>` under the gateway's
+  links host name (`SANDBOX_LINK_PLACEHOLDER`, `{link}`):
+  `sandboxLinkLabel` writes the label (none for a session id that cannot
+  stand in a host label) and `sandboxLinkOfLabel` reads it back, split at its
+  last dash, a port with no leading zero, so one link has one label.
+  `sandboxLinkGrantUrl` is a first visit's address: the link's root, the grant
+  in `SANDBOX_LINK_GRANT_PARAM` (`consola_link_grant`), which the gateway takes
+  out before anything reaches the sandbox.
 
 ## Agent runs
 
@@ -261,10 +337,20 @@ reason: no item and no text of the conversation.
   `attachmentId` (the id the tool item's MCP app reference names), `sha256`
   (lowercase hex) and `bytes` of the document as the session saved it, and
   the `csp` the tool declared, which whoever serves the document sends with
-  it. The document's bytes are not in the record: they travel and are kept
-  beside it, as a blob named by its hash, so a document never has to fit in a
-  part of the record and whoever serves it checks it against the hash (42.46,
-  CON-214). `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
+  it. The cell keeps the id as text, so the reader refuses one that no store
+  keeps exactly (`isStorableText`): one holding U+0000, which a Postgres text
+  column refuses, or a lone surrogate, which it keeps as U+FFFD, so two ids
+  would become one; and one past `CONVERSATION_RECORD_ID_MAX` characters.
+  Such an entry is left out and named, never a seal that fails on every
+  resend. The hash and the policy's domains are ASCII by their patterns. The document's bytes are not in the record: they travel beside its
+  entries, as chunks of its text named by its hash
+  (`ConversationRecordAppDocumentChunk`: `sha256`, `index` from 0, `text`, at
+  most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
+  `CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX` of them), and the cell keeps
+  them beside the record, so a document never has to fit in a part of the
+  record, and whoever serves it checks it against the hash (42.46, CON-214).
+  A document is HTML saved as text, so its chunks joined are its text, whose
+  UTF-8 is its bytes: no chunk needs an encoding of its own. `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
   tool's document (5 MiB) plus 72 KiB for the policy t3 writes into what it
   saves (`injectMcpAppCsp`, about 66 KB at most). A policy is read as t3 reads
   one (`APP_DOCUMENT_POLICY_KEYS`, at most `APP_DOCUMENT_POLICY_DOMAINS_MAX`
@@ -273,8 +359,9 @@ reason: no item and no text of the conversation.
   t3's own checks.
 - **Reading it.** `readConversationRecordFrame` reads the whole frame and gives
   `events` back unopened; `readConversationRecordHead`,
-  `readConversationRecordEnd` and `readConversationRecordAppDocument` read one
-  part, wherever a protocol carries it. An unknown `format` or `version`, a
+  `readConversationRecordEnd`, `readConversationRecordAppDocument` and
+  `readConversationRecordAppDocumentChunk` read one part, wherever a protocol
+  carries it. An unknown `format` or `version`, a
   missing or malformed head or end field, and an `events` or `appDocuments`
   that is not a list refuse the record. A document whose entry is refused, or
   that repeats another's id, is left out and named in `droppedAppDocuments`,
@@ -300,14 +387,20 @@ session runs, in two hops, and none of them opens an event:
    `record-event` (`{ event }`) for each event the session's own thread
    stores, what is stored when it starts printing and each new one after, in
    order, with none left out; `record-app-document` (`{ document }`) for each
-   MCP app document the session saves, as it saves it; and `record-done` once
+   MCP app document the session saves, after the first event that names it,
+   followed by a `record-app-document-chunk` (`{ chunk }`) for each piece of
+   its bytes, unless an entry before it printed the same bytes or they would
+   not fit (the host gives documents half the record's cap, and a document
+   never stops the copy: one whose bytes do not fit has its entry printed
+   alone, which the cell leaves out and names); and `record-done` once
    (`HostRecordDone`: `{ copy, events, appDocuments }`). `copy` is one of
    `HOST_RECORD_COPY_OUTCOMES`: `whole`, `fell-behind` (it could not keep up,
    and stopped rather than hold up a turn) or `too-large` (the next event
    would not fit in a line, or the record would pass its cap). `events` and
    `appDocuments` count the `record-event` and `record-app-document` lines it
    printed, so a line the runner did not take (one too long to read, one the
-   reader refused) or one the agent added is noticed. After `record-done`
+   reader refused) or one the agent added is noticed. Chunks are not counted:
+   a document's bytes are checked against its hash instead. After `record-done`
    nothing of the record is printed. So a record's events are always the first
    of its thread's: once a host leaves one out, it prints no more. A record
    line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES` (the frame limit less
@@ -318,7 +411,9 @@ session runs, in two hops, and none of them opens an event:
 2. **The runner to the cell**, over the socket, as numbered messages: each
    `record.batch` (`{ sessionId, sequence, part }`) carries what the record
    gained since the last (`ConversationRecordPart`: the `head` in the first
-   batch alone, then `events` and `appDocuments`, each a list), and a
+   batch alone, then `events` and `appDocuments`, each a list, and
+   `appDocumentChunks`, the documents' chunks, a list that a part before 42.46
+   left out and that a part's reader keeps only when it is there), and a
    `record.seal` (`{ sessionId, sequence, end }`) ends it. They are numbered
    from 0 per session, the seal last, so its `sequence` is the number of
    batches before it. The runner measures every batch it builds
@@ -485,12 +580,57 @@ reader cannot keep left out and named by its place among the record's
 documents (`droppedAppDocuments`). Refused when there is no part, when the
 first has no head and when a later one has one.
 
+**A record's documents' bytes** are gathered by hash from every part's
+chunks (`gatherAppDocumentTexts`: each document's chunks numbered from 0,
+once each and in order, no more than
+`CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` together; anything else leaves
+that hash with no text), and the seal takes a `documentProblem`
+(`AppDocumentProblem`, asked once for each entry the reader would keep, in
+order, so it may count what it kept): the cell's is `keepAppDocuments`'s,
+which, with its own SHA-256, leaves out a document whose bytes did not come,
+did not come whole, are another length than its entry says or whose digest is
+not its hash (`appDocumentBytesProblem`'s check, each hash's text measured and
+hashed once however many entries name it), and any entry past
+`CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` (1,000) entries or
+`CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` (100) distinct documents,
+naming each in `droppedAppDocuments`, so its tool shows as a plain row and the
+record still seals. t3 saves a fresh document under a new id on every call of
+an app's tool, so twins (entries of the same bytes) are normal: the cell keeps
+each kept document's bytes once beside the record (`kept`), as a blob named by
+its hash that every entry of those bytes refers to. The runner
+never changes a chunk (a scrub would change the bytes): one that holds a
+secret, or that joined to the end of the one before it does, is left out, so
+the document never comes whole and is left out too.
+
 **The order the sides deploy in.** The side that reads goes first: the cloud
 app (which reads batches and seals), then the runner (which reads the host's
 lines and the cell's answers, and whose batches the cloud app then reads
 already), then the host (which prints the lines). A runner older than its
 host's record reads a newer head or document field and leaves it out, so the
 record it copies does not hold it; deploying readers first covers that.
+
+## A folder's own settings
+
+A conversation on the Mac loads its folder's own settings, hooks and MCP
+servers only where the harness's CLI already trusts the folder (CON-203); the
+machine host enforces it (`packages/host/AGENTS.md`, "Folder trust"). Desktop
+main asks the person where the CLI does not, keeps the answer per folder, and
+sends it with every open in that folder as `folderAnswer`, a `FolderAnswer`
+(`yes` or `no`, `isFolderAnswer`). The open request itself is the machine
+host's (`packages/host/src/machine/core/requests.ts`).
+
+- **An open the host cannot decide without the answer** is refused `409`
+  with a `MachineRefusal` (`{ error, question }`, read with
+  `readMachineRefusal`), whose `question` is a `FolderQuestion`: `type`
+  `folder-settings`, the folder's real path (`cwd`, links followed, which
+  main keeps the answer by), the harness record (`harnessId`), and `loads`,
+  what the CLI would load as the folder's own (relative paths, `..` for what
+  it reads above the folder, at most `FOLDER_QUESTION_LOADS_MAX`, possibly
+  none). Main asks the person, keeps the answer, and opens again with it.
+- **Every other refusal** (`400`, `409`, `413`) is a `MachineRefusal` with no
+  `question`: its `error` says why, in words.
+- The readers are strict, as the others here, and every path in a question is
+  on one line, so main and a view may show it as it is.
 
 ## Changing the protocol
 

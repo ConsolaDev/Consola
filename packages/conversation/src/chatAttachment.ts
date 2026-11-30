@@ -1,4 +1,4 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 import {
   IsoDateTime,
@@ -8,7 +8,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
-} from "./baseSchemas.ts";
+} from './baseSchemas.ts';
 
 export const PROVIDER_SEND_TURN_MAX_INPUT_CHARS = 120_000;
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 100;
@@ -16,10 +16,10 @@ export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES = 80 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES = [
-  "image/gif",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
 ] as const;
 const PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPE_SET = new Set<string>(
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
@@ -51,7 +51,7 @@ const SnapShotAccessibilityBounds = Schema.Struct({
 const SnapShotAccessibilityState = Schema.Struct({
   active: Schema.optional(Schema.Boolean),
   busy: Schema.optional(Schema.Boolean),
-  checked: Schema.optional(Schema.Literals(["on", "off", "mixed"])),
+  checked: Schema.optional(Schema.Literals(['on', 'off', 'mixed'])),
   editable: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
   expanded: Schema.optional(Schema.Boolean),
@@ -67,15 +67,15 @@ export interface SnapShotAccessibilityNode {
   readonly description?: string;
   readonly bounds: typeof SnapShotAccessibilityBounds.Type | null;
   readonly state?: typeof SnapShotAccessibilityState.Type;
-  readonly actions?: Array<string>;
-  readonly children: Array<SnapShotAccessibilityNode>;
+  readonly actions?: string[];
+  readonly children: SnapShotAccessibilityNode[];
 }
 
 export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
   role: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
-  name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
-  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
-  description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
+  name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
+  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8000))),
+  description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2000))),
   bounds: Schema.NullOr(SnapShotAccessibilityBounds),
   state: Schema.optionalKey(SnapShotAccessibilityState),
   actions: Schema.optionalKey(
@@ -92,13 +92,13 @@ export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> 
 
 const SnapShotAccessibilityWire = Schema.Union([
   Schema.Struct({
-    format: Schema.Literal("flat-text"),
+    format: Schema.Literal('flat-text'),
     text: TrimmedNonEmptyString.check(Schema.isMaxLength(SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS)),
     truncated: Schema.Boolean,
   }),
   Schema.Struct({
-    format: Schema.Literal("element-tree"),
-    coordinateSpace: Schema.Literal("captured-image"),
+    format: Schema.Literal('element-tree'),
+    coordinateSpace: Schema.Literal('captured-image'),
     imageSize: Schema.Struct({ width: PositiveInt, height: PositiveInt }),
     truncated: Schema.Boolean,
     root: SnapShotAccessibilityNode,
@@ -107,7 +107,7 @@ const SnapShotAccessibilityWire = Schema.Union([
 
 export const SnapShotAccessibility = SnapShotAccessibilityWire.check(
   Schema.makeFilter((accessibility: typeof SnapShotAccessibilityWire.Type) => {
-    if (accessibility.format === "flat-text") return undefined;
+    if (accessibility.format === 'flat-text') return undefined;
     let nodes = 0;
     const stack = [accessibility.root];
     while (stack.length > 0) {
@@ -127,10 +127,10 @@ export const SnapShotAccessibility = SnapShotAccessibilityWire.check(
 export type SnapShotAccessibility = typeof SnapShotAccessibility.Type;
 
 export const SnapShotSource = Schema.Struct({
-  kind: Schema.Literal("snap-shot"),
+  kind: Schema.Literal('snap-shot'),
   capturedAt: IsoDateTime,
   appName: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
-  windowTitle: TrimmedString.check(Schema.isMaxLength(1_000)),
+  windowTitle: TrimmedString.check(Schema.isMaxLength(1000)),
   accessibleText: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS)),
   ),
@@ -146,7 +146,7 @@ export const SnapShotSource = Schema.Struct({
 export type SnapShotSource = typeof SnapShotSource.Type;
 
 export const ChatImageAttachment = Schema.Struct({
-  type: Schema.Literal("image"),
+  type: Schema.Literal('image'),
   id: ChatAttachmentId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
@@ -155,11 +155,11 @@ export const ChatImageAttachment = Schema.Struct({
 });
 export type ChatImageAttachment = typeof ChatImageAttachment.Type;
 
-export const PastedTextAttachmentSource = Schema.TaggedStruct("pasted-text", {});
+export const PastedTextAttachmentSource = Schema.TaggedStruct('pasted-text', {});
 export type PastedTextAttachmentSource = typeof PastedTextAttachmentSource.Type;
 
 export const ChatFileAttachment = Schema.Struct({
-  type: Schema.Literal("file"),
+  type: Schema.Literal('file'),
   id: ChatAttachmentId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
@@ -187,7 +187,7 @@ export type ChatUnknownAttachment = typeof ChatUnknownAttachment.Type;
 
 export const UploadChatImageAttachment = Schema.Struct({
   id: Schema.optional(ChatAttachmentId),
-  type: Schema.Literal("image"),
+  type: Schema.Literal('image'),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
   sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
@@ -206,7 +206,7 @@ export const ChatAttachment = Schema.Union([
 export type ChatAttachment = typeof ChatAttachment.Type;
 
 export function getProviderAttachmentLimitError(
-  attachments: ReadonlyArray<Pick<ChatAttachment, "type" | "mimeType" | "sizeBytes">>,
+  attachments: ReadonlyArray<Pick<ChatAttachment, 'type' | 'mimeType' | 'sizeBytes'>>,
 ): string | undefined {
   if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
     return `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message or question response.`;
@@ -214,13 +214,13 @@ export function getProviderAttachmentLimitError(
   const imageBytes = attachments.reduce(
     (total, attachment) =>
       total +
-      (attachment.type === "image" || isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
+      (attachment.type === 'image' || isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
         ? attachment.sizeBytes
         : 0),
     0,
   );
   if (imageBytes > PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES) {
-    return "Images can total up to 80 MiB per message or question response. Use smaller images or send fewer at once.";
+    return 'Images can total up to 80 MiB per message or question response. Use smaller images or send fewer at once.';
   }
 }
 
@@ -240,7 +240,7 @@ export const PersistChatAttachmentsResult = Schema.Struct({
 export type PersistChatAttachmentsResult = typeof PersistChatAttachmentsResult.Type;
 
 export class PersistChatAttachmentsError extends Schema.TaggedError<PersistChatAttachmentsError>()(
-  "PersistChatAttachmentsError",
+  'PersistChatAttachmentsError',
   {
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),

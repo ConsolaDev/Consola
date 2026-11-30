@@ -8,14 +8,24 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
-import type { ModelSelection, OrchestrationV2ThreadProjection } from '@consola/conversation';
+import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import { readMachineRefusal } from '@consola/runner-protocol';
+import type {
+  ModelSelection,
+  OrchestrationV2Command,
+  OrchestrationV2ThreadProjection,
+} from '@consola/conversation';
+import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
+import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -26,10 +36,16 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vite-plus/test'
 import NodeWebSocket from 'ws';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.ts';
-import { loadReplay, REPLAY_TITLE, sendMessage, statuses } from '../../testing/replay.ts';
-import { connectMachineSession, machineSocketUrl } from '../../testing/t3Client.ts';
-import type { T3Client } from '../../testing/t3Client.ts';
-import { MACHINE_SESSIONS_PATH } from '../core/requests.ts';
+import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
+import {
+  connectMachineSession,
+  connectMachineUploads,
+  machineSocketUrl,
+} from '../../testing/hostClient.ts';
+import type { HostClient } from '../../testing/hostClient.ts';
+import { MCP_APP_REPLAY_FIXTURE } from '../../testing/mcpAppReplay.ts';
+import { ARTIFACT_APP_HTML, CHANGES_APP_HTML } from '../../core/consolaAppDocuments.ts';
+import { APP_DOCUMENTS_SEGMENT, MACHINE_SESSIONS_PATH } from '../core/requests.ts';
 import { sessionClosedReason } from './machineServer.ts';
 
 /**
@@ -68,12 +84,17 @@ const offlineState = (): string => {
 type Started = { readonly child: ChildProcess; readonly stderr: () => string };
 
 /** Starts the machine host and waits for its ready line, which names the socket. */
-const startMachine = (stateDir: string, socketPath: string, fixture = 'simple') =>
+const startMachine = (
+  stateDir: string,
+  socketPath: string,
+  fixture = 'simple',
+  env: Record<string, string> = {},
+) =>
   new Promise<Started>((resolve, reject) => {
     const child = spawn(
       process.execPath,
       [REPLAY_MACHINE, fixture, 'full-access', '--state-dir', stateDir, '--socket', socketPath],
-      { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+      { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let stdout = '';
     let stderr = '';
@@ -128,6 +149,28 @@ const call = (socketPath: string, method: string, path: string, body?: unknown) 
     req.end(text);
   });
 
+/** One of the machine host's own calls, read as it came: its status, its headers and its text. */
+const fetchRaw = (socketPath: string, method: string, path: string) =>
+  new Promise<{
+    readonly status: number;
+    readonly headers: Record<string, string | string[] | undefined>;
+    readonly text: string;
+  }>((resolve, reject) => {
+    const req = request({ socketPath, path, method }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          text: Buffer.concat(chunks).toString('utf8'),
+        }),
+      );
+    });
+    req.once('error', reject);
+    req.end();
+  });
+
 /** A `POST` whose body is sent in chunks, with no length: `chunks` of 1 KiB each. */
 const postChunked = (socketPath: string, path: string, chunks: number) =>
   new Promise<number>((resolve, reject) => {
@@ -149,7 +192,7 @@ const postChunked = (socketPath: string, path: string, chunks: number) =>
   });
 
 /** The thread's projection, as the first item of a fresh subscription carries it. */
-const projectionOf = (client: T3Client, sessionId: string) =>
+const projectionOf = (client: HostClient, sessionId: string) =>
   client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
     threadId: ThreadId.make(sessionId),
   }).pipe(
@@ -172,7 +215,7 @@ const conversationOf = (projection: OrchestrationV2ThreadProjection) =>
 const withSession = <A, E>(
   socketPath: string,
   sessionId: string,
-  use: (client: T3Client) => Effect.Effect<A, E>,
+  use: (client: HostClient) => Effect.Effect<A, E>,
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -252,7 +295,14 @@ describe('the machine host', () => {
       });
       const sessions = harnesses.map((harness) => ({
         spec: { sessionId: `session-sprocket-${harness.id}`, harness: 'claude', cwd: replay.cwd },
-        open: { sessionId: `session-sprocket-${harness.id}`, cwd: replay.cwd, harness, model },
+        // The fixture's folder is one no CLI trusts: the person said yes to it.
+        open: {
+          sessionId: `session-sprocket-${harness.id}`,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        },
         modelSelection: { instanceId: `harness-${harness.id}`, model } as ModelSelection,
       })) satisfies ReadonlyArray<{ spec: SessionSpec }>;
 
@@ -260,7 +310,13 @@ describe('the machine host', () => {
       expect(lstatSync(socketPath).mode & 0o777).toBe(0o600);
       for (const session of sessions) {
         const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, session.open);
-        expect(opened).toMatchObject({ status: 201, json: { sessionId: session.spec.sessionId } });
+        expect(opened).toMatchObject({
+          status: 201,
+          json: {
+            sessionId: session.spec.sessionId,
+            instanceId: session.modelSelection.instanceId,
+          },
+        });
       }
       // Opening an open session again answers it as it is.
       const again = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, sessions[0]?.open);
@@ -270,6 +326,7 @@ describe('the machine host', () => {
         sessions: sessions.map((session) => ({
           sessionId: session.spec.sessionId,
           harnessId: session.open.harness.id,
+          instanceId: session.modelSelection.instanceId,
           cwd: replay.cwd,
         })),
       });
@@ -291,23 +348,25 @@ describe('the machine host', () => {
         expect(conversation[1]?.text).toContain('fixture simple ok');
         answered.push(conversation);
       }
-      // Both sessions share the fixture's folder, whose project titles on the first one's
-      // instance: the first is titled there; the second asks no one, and keeps its seed.
-      const [titled, seeded] = sessions;
-      if (titled === undefined || seeded === undefined) throw new Error('two sessions expected');
-      await withSession(socketPath, titled.spec.sessionId, (client) =>
-        Effect.gen(function* () {
-          while (
-            (yield* projectionOf(client, titled.spec.sessionId)).thread.title !== REPLAY_TITLE
-          ) {
-            yield* Effect.sleep(Duration.millis(100));
-          }
-        }),
-      );
-      const untitled = await withSession(socketPath, seeded.spec.sessionId, (client) =>
-        projectionOf(client, seeded.spec.sessionId),
-      );
-      expect(untitled.thread.title).toBe(replay.text.trim());
+      // Both sessions share the fixture's folder, and with it t3's project and its title model:
+      // each thread is titled on its own instance all the same (the orchestration's
+      // `ThreadTitleModel`), which is asked once, for that thread alone. Each instance names
+      // itself and counts its asks in the titles it gives (`replayTitleOn`).
+      for (const session of sessions) {
+        const title = await withSession(socketPath, session.spec.sessionId, (client) =>
+          Effect.gen(function* () {
+            for (;;) {
+              const { thread } = yield* projectionOf(client, session.spec.sessionId);
+              // `New thread`, then the first message's seed, then the generated title.
+              if (thread.title !== 'New thread' && thread.title !== replay.text.trim()) {
+                return thread.title;
+              }
+              yield* Effect.sleep(Duration.millis(100));
+            }
+          }),
+        );
+        expect(title).toBe(replayTitleOn(session.modelSelection.instanceId, 1));
+      }
       expect(await stopMachine(first)).toBe(0);
       expect(existsSync(socketPath)).toBe(false);
 
@@ -336,14 +395,20 @@ describe('the machine host', () => {
         404,
       );
       expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
-        sessions: [{ sessionId: sessions[1]?.spec.sessionId, harnessId: 'work', cwd: replay.cwd }],
+        sessions: [
+          {
+            sessionId: sessions[1]?.spec.sessionId,
+            harnessId: 'work',
+            instanceId: 'harness-work',
+            cwd: replay.cwd,
+          },
+        ],
       });
       expect(await stopMachine(second)).toBe(0);
 
       // Each record's own binary ran with that record's config folder, and no other's; nothing ran
-      // the `claude` on the PATH. What did run from the PATH is Codex's installation service,
-      // which runs `codex --version` as the production composition is built (`isolateMachine`
-      // checks every such call saw no config folder).
+      // from the PATH, not even the `codex` Codex's installation service probes, which the host
+      // builds only when something needs it (`layerLazy`).
       for (const harness of harnesses) {
         const calls = readCalls(records.get(harness.id) ?? '');
         expect(calls.length).toBeGreaterThan(0);
@@ -351,7 +416,7 @@ describe('the machine host', () => {
           expect(cli).toMatchObject({ home: machine.home(), claudeConfigDir: harness.configDir });
         }
       }
-      expect(machine.calls().filter((call) => call.cli !== 'codex')).toEqual([]);
+      expect(machine.calls()).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );
@@ -384,7 +449,7 @@ describe('the machine host', () => {
       };
       const sessionId = 'session-sprocket-resume';
       const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
-      const open = { sessionId, cwd: replay.cwd, harness, model };
+      const open = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'yes' };
       const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
 
       // The first CLI process: the first turn. Exit 0 says the replay played all of its part.
@@ -443,6 +508,686 @@ describe('the machine host', () => {
   );
 
   it(
+    "keeps the folder-trust rule: a no runs on an instance that loads nothing from the folder; no answer where the CLI does not trust the folder is a question; the CLI's trust needs none",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-no';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const no = { sessionId, cwd: replay.cwd, harness, model, folderAnswer: 'no' };
+      const modelSelection = { instanceId: 'nofolder-personal', model } as ModelSelection;
+
+      // The person said no: the session runs on the record's instance that loads Claude Code's
+      // user settings alone, and a turn there runs (the turn's options are harness-claude's to
+      // test: `settingSources: ["user"]` reaches the SDK).
+      const first = await startMachine(stateDir, socketPath);
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, no)).toMatchObject({
+        status: 201,
+        json: { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal' },
+      });
+      const settings = JSON.parse(
+        readFileSync(join(stateDir, 'userdata', 'settings.json'), 'utf8'),
+      ) as { providerInstances: Record<string, { config: Record<string, unknown> }> };
+      expect(settings.providerInstances['nofolder-personal']?.config).toMatchObject({
+        binaryPath: harness.binaryPath,
+        homePath: configDir,
+        settingSources: ['user'],
+      });
+      expect(settings.providerInstances['harness-personal']).toBeUndefined();
+      // A session of the same record the person answered yes for, before their no, keeps the
+      // record's instance that loads the folder registered beside it (and in the model picker,
+      // under the same name). Each instance plays the fixture through once.
+      const before = {
+        sessionId: 'session-sprocket-before',
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      };
+      expect(await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, before)).toMatchObject({
+        status: 201,
+        json: { instanceId: 'harness-personal' },
+      });
+      const onFolder = { instanceId: 'harness-personal', model } as ModelSelection;
+      const answeredYes = await converse(
+        socketPath,
+        { ...spec, sessionId: before.sessionId },
+        replay.text,
+        onFolder,
+      );
+      expect(answeredYes.thread.modelSelection.instanceId).toBe('harness-personal');
+      // The no's own socket may not move its thread there: a message or a model naming that
+      // instance is refused, in words, before t3 would take it as a provider switch.
+      const moved = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          const message = yield* dispatch(sendMessage(spec, replay.text, onFolder)).pipe(
+            Effect.flip,
+          );
+          const selection = yield* dispatch({
+            type: 'thread.model-selection.set',
+            commandId: CommandId.make('command-sprocket-move'),
+            threadId: ThreadId.make(sessionId),
+            modelSelection: onFolder,
+          }).pipe(Effect.flip);
+          return [message, selection].map((error) => error.message);
+        }),
+      );
+      expect(moved).toEqual([
+        'This session runs on nofolder-personal and stays there: message.dispatch may not move it to harness-personal. Start a new session to use another harness.',
+        'This session runs on nofolder-personal and stays there: thread.model-selection.set may not move it to harness-personal. Start a new session to use another harness.',
+      ]);
+      const projection = await converse(socketPath, spec, replay.text, modelSelection);
+      expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
+      expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
+      // A yes now changes nothing for it: it is answered as it is.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      expect(await stopMachine(first)).toBe(0);
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const second = await startMachine(stateDir, socketPath, 'none');
+      // Recorded without its folder's settings, it goes on without them, whatever is answered.
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...no, folderAnswer: undefined }))
+          .status,
+      ).toBe(201);
+      const reopened = await withSession(socketPath, sessionId, (client) =>
+        projectionOf(client, sessionId),
+      );
+      expect(reopened.thread.modelSelection.instanceId).toBe('nofolder-personal');
+
+      // No answer, in a folder the CLI does not trust: refused, with the question for the person.
+      const untrusted = folder('mh-untrusted-');
+      mkdirSync(join(untrusted, '.claude'));
+      writeFileSync(join(untrusted, '.claude', 'settings.json'), '{"hooks":{}}');
+      writeFileSync(join(untrusted, '.mcp.json'), '{"mcpServers":{}}');
+      const ask = { sessionId: 'session-sprocket-ask', cwd: untrusted, harness, model };
+      const asked = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask);
+      expect(asked.status).toBe(409);
+      const refusal = readMachineRefusal(asked.json);
+      if (!refusal.ok) throw new Error(refusal.reason);
+      // The folder by its real path (the temporary folder is a link's target on a Mac).
+      expect(refusal.value.question).toEqual({
+        type: 'folder-settings',
+        cwd: realpathSync(untrusted),
+        harnessId: 'personal',
+        loads: ['.claude/settings.json', '.mcp.json'],
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({
+        sessions: [
+          { sessionId, harnessId: 'personal', instanceId: 'nofolder-personal', cwd: replay.cwd },
+        ],
+      });
+
+      // Once Claude Code's own record trusts the folder (the person answered its prompt in a
+      // terminal), the same open needs no answer, and loads what the CLI loads.
+      writeFileSync(
+        join(configDir, '.claude.json'),
+        JSON.stringify({
+          projects: { [realpathSync(untrusted)]: { hasTrustDialogAccepted: true } },
+        }),
+      );
+      expect((await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, ask)).status).toBe(201);
+      const trusted = await withSession(socketPath, ask.sessionId, (client) =>
+        projectionOf(client, ask.sessionId),
+      );
+      expect(trusted.thread.modelSelection.instanceId).toBe('harness-personal');
+
+      // A conversation that loads its folder's settings is refused once the answer is no.
+      const yes = { sessionId: 'session-sprocket-yes', cwd: folder('mh-yes-'), harness, model };
+      expect(
+        (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { ...yes, folderAnswer: 'yes' }))
+          .status,
+      ).toBe(201);
+      const changed = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        ...yes,
+        folderAnswer: 'no',
+      });
+      expect(changed.status).toBe(409);
+      expect(changed.json).toEqual({
+        error:
+          "Session session-sprocket-yes's conversation loads its folder's own settings, which the answer for its folder now refuses: start a new session there.",
+      });
+
+      // On a no, a record's argument may not name a file of the folder: `--agents` can define MCP
+      // servers, and a relative path resolves inside the folder. An absolute one opens.
+      const agentsFolder = folder('mh-agents-');
+      const withAgents = (agents: string) => ({
+        sessionId: 'session-sprocket-agents',
+        cwd: agentsFolder,
+        harness: { ...harness, extraArgs: ['--agents', agents] },
+        model,
+        folderAnswer: 'no',
+      });
+      expect(
+        await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, withAgents('team.json')),
+      ).toEqual({
+        status: 409,
+        json: {
+          error:
+            'Harness personal\'s arguments give --agents "team.json", which its CLI could read inside the session\'s folder, whose own settings the answer for it keeps out: give it an absolute path, or a JSON object where the flag takes one.',
+        },
+      });
+      expect(
+        (
+          await call(
+            socketPath,
+            'POST',
+            MACHINE_SESSIONS_PATH,
+            withAgents(join(configDir, 'team.json')),
+          )
+        ).status,
+      ).toBe(201);
+      expect(await stopMachine(second)).toBe(0);
+      // The host's start no longer warns that the rule is not kept.
+      expect(second.stderr()).not.toMatch(/CON-203 is not enforced/);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "refuses a change of Claude's mode while its turn runs, since its session restarts for it, and takes it once the turn ended",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-turn';
+      const spec: SessionSpec = { sessionId, harness: 'claude', cwd: replay.cwd };
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const setMode = (runtimeMode: 'approval-required', key: string) => ({
+        type: 'thread.runtime-mode.set' as const,
+        commandId: CommandId.make(`command-sprocket-${key}`),
+        threadId: ThreadId.make(sessionId),
+        runtimeMode,
+      });
+
+      // Each recorded frame waits, so the turn runs for a while (the fixture's recorded in full access).
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_REPLAY_PACE_MS: '250',
+      });
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId,
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      });
+      expect(opened.status).toBe(201);
+      const outcome = await withSession(socketPath, sessionId, (client) =>
+        Effect.gen(function* () {
+          const dispatch = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+          yield* dispatch(sendMessage(spec, replay.text, modelSelection));
+          // While the turn runs on Claude's live session: refused, in words, and nothing stored.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (
+              projection.runs.some((run) => run.status === 'running') &&
+              projection.providerSessions.some((session) => session.status !== 'stopped')
+            ) {
+              break;
+            }
+            yield* Effect.sleep(Duration.millis(50));
+          }
+          const refused = yield* dispatch(setMode('approval-required', 'during')).pipe(Effect.flip);
+          const during = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          // Once the turn ended, the change is taken: the next turn starts Claude in it.
+          for (;;) {
+            const projection = yield* projectionOf(client, sessionId);
+            if (statuses(projection).includes('completed')) break;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+          yield* dispatch(setMode('approval-required', 'after'));
+          const after = (yield* projectionOf(client, sessionId)).thread.runtimeMode;
+          return { refused: refused.message, during, after };
+        }),
+      );
+      expect(outcome).toEqual({
+        refused:
+          'This harness restarts its session to change the access mode, which would end the turn under way. Change it once the turn ends, or stop the turn first.',
+        during: 'full-access',
+        after: 'approval-required',
+      });
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "opens a new thread in the access mode main asks for, keeps a recorded thread's own, and changes a running thread's mode on the person's command",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const folders = new Map<string, string>();
+      const open = (sessionId: string, extra: Record<string, unknown> = {}) => {
+        const cwd = folders.get(sessionId) ?? folder('mh-mode-');
+        folders.set(sessionId, cwd);
+        return call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd,
+          harness,
+          folderAnswer: 'no',
+          ...extra,
+        });
+      };
+      const modeOf = (sessionId: string) =>
+        withSession(socketPath, sessionId, (client) =>
+          projectionOf(client, sessionId).pipe(
+            Effect.map((projection) => projection.thread.runtimeMode),
+          ),
+        );
+
+      // The production composition, its CLI the record's fake: opens that need no turn.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      // No mode asked for (no choice made yet): the thread asks before it acts.
+      expect((await open('session-sprocket-plain')).status).toBe(201);
+      expect(await modeOf('session-sprocket-plain')).toBe('approval-required');
+      // The person's last choice: Claude offers every mode, so the thread opens in it.
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'auto-accept-edits' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('auto-accept-edits');
+      // A mode that is none of the wire's is main's mistake, refused in words.
+      expect(await open('session-sprocket-odd', { runtimeMode: 'bypassPermissions' })).toEqual({
+        status: 400,
+        json: {
+          error:
+            'runtimeMode, when given, must be "approval-required", "auto-accept-edits", "auto" or "full-access".',
+        },
+      });
+
+      // The person's switcher: the machine host offers the change, and the thread takes it.
+      const changed = await withSession(socketPath, 'session-sprocket-edits', (client) =>
+        Effect.gen(function* () {
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'thread.runtime-mode.set',
+            commandId: CommandId.make('command-sprocket-mode'),
+            threadId: ThreadId.make('session-sprocket-edits'),
+            runtimeMode: 'full-access',
+          });
+          for (;;) {
+            const projection = yield* projectionOf(client, 'session-sprocket-edits');
+            if (projection.thread.runtimeMode === 'full-access') return projection.thread;
+            yield* Effect.sleep(Duration.millis(50));
+          }
+        }),
+      );
+      expect(changed.runtimeMode).toBe('full-access');
+      // Another session's thread is not this socket's to change.
+      const elsewhere = await withSession(socketPath, 'session-sprocket-plain', (client) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: 'thread.runtime-mode.set',
+          commandId: CommandId.make('command-sprocket-elsewhere'),
+          threadId: ThreadId.make('session-sprocket-edits'),
+          runtimeMode: 'approval-required',
+        }).pipe(Effect.flip),
+      );
+      expect(elsewhere.message).toBe('This host runs one thread, not session-sprocket-edits.');
+      expect(await stopMachine(started)).toBe(0);
+
+      // After a restart a recorded thread keeps the mode it had, whatever main asks for now.
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect(
+        (await open('session-sprocket-edits', { runtimeMode: 'approval-required' })).status,
+      ).toBe(201);
+      expect(await modeOf('session-sprocket-edits')).toBe('full-access');
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const model = replay.variant.modelSelection.model;
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const specs = ['uploads', 'other'].map(
+        (name): SessionSpec => ({
+          sessionId: `session-sprocket-${name}`,
+          harness: 'claude',
+          cwd: replay.cwd,
+        }),
+      );
+      const [spec, other] = specs;
+      if (spec === undefined || other === undefined) throw new Error('two sessions expected');
+
+      // Every frame the replay's adapter sends the SDK, so the test reads the prompt it built.
+      const outbound = join(folder('mh-frames-'), 'outbound.jsonl');
+      writeFileSync(outbound, '');
+      const started = await startMachine(stateDir, socketPath, 'simple', {
+        CONSOLA_TEST_OUTBOUND_FILE: outbound,
+      });
+      for (const { sessionId } of specs) {
+        // The fixture's folder is one no CLI trusts: the person said yes to it.
+        const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        });
+        expect(opened.status).toBe(201);
+      }
+
+      // A PNG in two chunks, sent by a raw client of the upload: none of the client's checks.
+      const bytes = new Uint8Array(1000);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const upload = {
+        threadId: ThreadId.make(spec.sessionId),
+        uploadId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+        type: 'image',
+        name: 'catalog-portal.png',
+        mimeType: 'image/png',
+        sizeBytes: bytes.length,
+      } as const;
+      const uploaded = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const uploads = yield* connectMachineUploads(socketPath, spec.sessionId);
+            const first = yield* uploads[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 0,
+              data: bytes.subarray(0, 600),
+            });
+            expect(first).toEqual({ status: 'receiving', receivedBytes: 600 });
+            const stored = yield* uploads[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 600,
+              data: bytes.subarray(600),
+            });
+            if (stored.status !== 'stored') throw new Error('not stored');
+            // Another session's socket takes no chunk of this session's thread.
+            const elsewhere = yield* connectMachineUploads(socketPath, other.sessionId);
+            const refused = yield* elsewhere[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+              ...upload,
+              offset: 0,
+              data: bytes.subarray(0, 600),
+            }).pipe(Effect.flip);
+            expect(refused).toMatchObject({ reason: 'not-this-thread' });
+            return stored.attachment;
+          }),
+        ).pipe(Effect.timeout(Duration.seconds(60))),
+      );
+      // Into the composition's attachments folder, which every session of the host shares.
+      expect(existsSync(join(stateDir, 'userdata', 'attachments', `${uploaded.id}.png`))).toBe(
+        true,
+      );
+
+      const dispatchError = (client: HostClient, command: OrchestrationV2Command) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](command).pipe(
+          Effect.flip,
+          Effect.map((error) => String((error as { message?: unknown }).message)),
+        );
+      // The other session's store holds none of this session's uploads.
+      await withSession(socketPath, other.sessionId, (client) =>
+        Effect.gen(function* () {
+          const message = yield* dispatchError(client, {
+            ...sendMessage(other, 'Look at this.', modelSelection),
+            attachments: [uploaded],
+          } as OrchestrationV2Command);
+          expect(message).toMatch(/does not hold/);
+        }),
+      );
+      const projection = await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          // Named twice, it is refused before the orchestrator sees it.
+          const twice = yield* dispatchError(client, {
+            ...sendMessage(spec, 'Look at this.', modelSelection),
+            attachments: [uploaded, uploaded],
+          } as OrchestrationV2Command);
+          expect(twice).toMatch(/twice/);
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            ...sendMessage(spec, 'Look at this.', modelSelection),
+            attachments: [uploaded],
+          } as OrchestrationV2Command);
+          for (;;) {
+            const current = yield* projectionOf(client, spec.sessionId);
+            if (current.turnItems.some((item) => item.type === 'user_message')) return current;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      const sent = projection.turnItems.find((item) => item.type === 'user_message');
+      expect(sent?.type === 'user_message' && sent.attachments).toEqual([uploaded]);
+      // Claude's harness read the stored file into its prompt: an image block of its bytes.
+      const imageData = Buffer.from(bytes).toString('base64');
+      const promptWithImage = () =>
+        readFileSync(outbound, 'utf8')
+          .split('\n')
+          .some((line) => line.includes('"type":"image"') && line.includes(imageData));
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          for (let waited = 0; !promptWithImage() && waited < 30_000; waited += 100) {
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      expect(promptWithImage()).toBe(true);
+      // The replay's script is the fixture's own message, without an image, so the turn stops at
+      // that prompt frame (cursor 1, the one read above), and the host exits 1 saying so as it
+      // stops. That is the only failure the host reports: a harness that could not read the
+      // stored file would fail before any prompt frame, and say so.
+      expect(await stopMachine(started)).toBe(1);
+      const failures = started
+        .stderr()
+        .split('\n')
+        .filter(
+          (line) =>
+            line.startsWith('consola-machine-host:') &&
+            !line.startsWith('consola-machine-host: warning:'),
+        );
+      expect(failures).toEqual([
+        'consola-machine-host: Outbound Claude Agent SDK frame did not match replay cursor 1 in scenario simple.',
+      ]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'runs no codex until a Codex harness is opened, and then only the record’s own, for its probe and its turn',
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const cwd = folder('mh-cwd-');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex']);
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-sprocket'),
+        extraArgs: [],
+      };
+      // Codex's record trusts the folder, so the host reads no version of it (below, the floor).
+      mkdirSync(harness.configDir, { recursive: true });
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(cwd))}]\ntrust_level = "trusted"\n`,
+      );
+      const spec: SessionSpec = { sessionId: 'session-sprocket-codex', harness: 'codex', cwd };
+      const recorded = (args: RegExp) => readCalls(record).some((cli) => args.test(cli.args));
+      const until = (done: () => boolean) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            while (!done()) yield* Effect.sleep(Duration.millis(100));
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.minutes(1),
+              orElse: () =>
+                Effect.die(new Error(`no such call: ${JSON.stringify(readCalls(record))}`)),
+            }),
+          ),
+        );
+
+      // The production composition, which composes Codex's driver and its installation service:
+      // started, with no Codex harness, it has run no codex, then or a moment later.
+      const started = await startMachine(stateDir, socketPath, 'none');
+      await Effect.runPromise(Effect.sleep(Duration.seconds(2)));
+      expect(machine.calls()).toEqual([]);
+      expect(readCalls(record)).toEqual([]);
+
+      // Opened, the Codex instance probes its CLI: the record's own binary.
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: spec.sessionId,
+        cwd,
+        harness,
+      });
+      expect(opened).toMatchObject({
+        status: 201,
+        json: { harnessId: harness.id, instanceId: `harness-${harness.id}` },
+      });
+      await until(() => recorded(/--version/));
+      // A message starts the session's CLI, its app-server (the fake fails it, so the turn does).
+      await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          const { modelSelection } = (yield* projectionOf(client, spec.sessionId)).thread;
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+            sendMessage(spec, 'Say hello to sprocket.', modelSelection),
+          );
+        }),
+      );
+      await until(() => recorded(/^app-server(?! --help)/));
+      expect(await stopMachine(started)).toBe(0);
+
+      for (const cli of readCalls(record)) {
+        expect(cli).toMatchObject({
+          cli: 'codex',
+          home: machine.home(),
+          codexHome: harness.configDir,
+        });
+      }
+      expect(machine.calls()).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "counts on Codex's own folder gate only from the version it was seen in: an older Codex opens only where its record trusts the folder",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'codex.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.171.0' });
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: join(own, 'codex'),
+        configDir: join(machine.home(), '.codex-floor'),
+        extraArgs: [],
+      };
+      mkdirSync(harness.configDir, { recursive: true });
+      const open = (sessionId: string, cwd: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { sessionId, cwd, harness });
+      const started = await startMachine(stateDir, socketPath, 'none');
+
+      // Below the floor, in a folder Codex does not trust: refused, in words, and nothing opens.
+      const untrusted = folder('mh-codex-untrusted-');
+      expect(await open('session-sprocket-old', untrusted)).toEqual({
+        status: 409,
+        json: {
+          error: `Harness sprocket-codex's CLI, 0.171.0, is older than 0.172.0, the first whose own folder-trust check was seen to keep an untrusted folder's settings out, and it does not trust ${untrusted}: update it, or trust the folder in the CLI itself, then open it again.`,
+        },
+      });
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+      // Its version was asked of the record's own binary, from the home folder.
+      expect(readCalls(record)).toContainEqual({
+        cli: 'codex',
+        home: machine.home(),
+        claudeConfigDir: '',
+        codexHome: harness.configDir,
+        args: '--version',
+      });
+      // Asked once: another open of the unchanged binary is refused on the answer it gave.
+      const versionAsks = () => readCalls(record).filter((cli) => cli.args === '--version').length;
+      expect(versionAsks()).toBe(1);
+      expect((await open('session-sprocket-old-again', folder('mh-codex-untrusted-'))).status).toBe(
+        409,
+      );
+      expect(versionAsks()).toBe(1);
+
+      // Once Codex's own record trusts the folder, the same Codex opens there.
+      writeFileSync(
+        join(harness.configDir, 'config.toml'),
+        `[projects.${JSON.stringify(realpathSync(untrusted))}]\ntrust_level = "trusted"\n`,
+      );
+      expect((await open('session-sprocket-old', untrusted)).status).toBe(201);
+
+      // A newer Codex keeps an untrusted folder out itself: it opens there, asking nothing. The
+      // binary changed, so its version is asked again.
+      writeFakeClis(own, record, ['codex'], { codex: 'codex-cli 0.172.10' });
+      expect((await open('session-sprocket-new', folder('mh-codex-new-'))).status).toBe(201);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'refuses a harness it does not run, and a body that is not an open request',
     async () => {
       const stateDir = offlineState();
@@ -459,8 +1204,93 @@ describe('the machine host', () => {
       expect(bad.status).toBe(400);
       // The cap holds while a body is read, whatever length it says it has (here none).
       expect(await postChunked(socketPath, MACHINE_SESSIONS_PATH, 80)).toBe(413);
-      expect((await call(socketPath, 'GET', '/.well-known/t3/environment')).status).toBe(404);
+      expect((await call(socketPath, 'GET', '/.well-known/consola/environment')).status).toBe(404);
       expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "takes ELECTRON_RUN_AS_NODE, which only started it on Electron's Node, from every CLI it runs",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const seen = join(own, 'seen');
+      // A Codex that writes what it saw of the variable, on every run (`--version`, `app-server`).
+      const codex = join(own, 'codex');
+      writeFileSync(
+        codex,
+        [
+          '#!/bin/sh',
+          `printf '%s\\t%s\\n' "\${ELECTRON_RUN_AS_NODE-unset}" "$*" >> '${seen}'`,
+          `[ "$*" = "--version" ] && echo 'codex-cli 0.172.10' && exit 0`,
+          'exit 1',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      const harness = {
+        id: 'sprocket-codex',
+        driverId: 'codex',
+        binaryPath: codex,
+        configDir: join(machine.home(), '.codex-launch'),
+        extraArgs: [],
+      };
+      mkdirSync(harness.configDir, { recursive: true });
+      const started = await startMachine(stateDir, socketPath, 'none', {
+        ELECTRON_RUN_AS_NODE: '1',
+      });
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-launch',
+        cwd: folder('mh-codex-launch-'),
+        harness,
+      });
+      expect(opened.status).toBe(201);
+      const runs = readFileSync(seen, 'utf8')
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => line.split('\t'));
+      expect(runs).toContainEqual(['unset', '--version']);
+      expect(runs.filter(([variable]) => variable !== 'unset')).toEqual([]);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'stops as on SIGTERM once its stdin ends, with --end-with-stdin (the pipe main holds, which closes as main ends)',
+    async () => {
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const child = spawn(
+        process.execPath,
+        [
+          REPLAY_MACHINE,
+          'simple',
+          'full-access',
+          '--state-dir',
+          offlineState(),
+          '--socket',
+          socketPath,
+          '--end-with-stdin',
+        ],
+        { stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+      await new Promise<void>((resolve) => {
+        let stdout = '';
+        child.stdout?.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString();
+          if (stdout.includes('\n')) resolve();
+        });
+      });
+      expect(lstatSync(socketPath).isSocket()).toBe(true);
+      // Written to, it keeps serving: only the pipe's end stops it.
+      child.stdin?.write('anything\n');
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+      child.stdin?.end();
+      expect(await closed).toBe(0);
+      expect(existsSync(socketPath)).toBe(false);
     },
     TEST_TIMEOUT_MS,
   );
@@ -499,6 +1329,263 @@ describe('the machine host', () => {
       );
       expect(refused).toMatch(/may be opened by other users/);
       expect(modeOf(open)).toBe(0o755);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "serves an MCP app's saved document to its own session alone, as mcpAppDocumentResponse answers it",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(
+        loadReplay(MCP_APP_REPLAY_FIXTURE).pipe(Scope.provide(scope)),
+      );
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const bin = folder('mh-clis-');
+      const record = join(bin, 'calls.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(bin, record, ['claude']);
+      const harness = {
+        id: 'sprocket',
+        driverId: 'claude',
+        binaryPath: join(bin, 'claude'),
+        configDir: join(machine.home(), '.claude-sprocket'),
+        extraArgs: [],
+      };
+      const open = (sessionId: string) => ({
+        sessionId,
+        cwd: replay.cwd,
+        harness,
+        model,
+        folderAnswer: 'yes',
+      });
+      const drawing = 'session-sprocket-app';
+      const other = 'session-sprocket-other';
+      const documentPath = (sessionId: string, attachmentId: string) =>
+        `${MACHINE_SESSIONS_PATH}/${sessionId}/${APP_DOCUMENTS_SEGMENT}/${attachmentId}`;
+
+      // The fixture's Claude calls the stand-in server's scrape, whose `ui://` document the
+      // orchestration saves for the drawing session's thread.
+      const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE);
+      for (const sessionId of [drawing, other]) {
+        expect(
+          (await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, open(sessionId))).status,
+        ).toBe(201);
+      }
+      const projection = await converse(
+        socketPath,
+        { sessionId: drawing, harness: 'claude', cwd: replay.cwd },
+        replay.text,
+        { instanceId: 'harness-sprocket', model } as ModelSelection,
+      );
+      const apps = projection.turnItems.flatMap((item) => {
+        if (item.type !== 'dynamic_tool') return [];
+        const app = mcpAppFromToolItem(item);
+        return app === undefined ? [] : [app];
+      });
+      expect(apps.map((app) => app.tool)).toEqual(['firecrawl_scrape']);
+      const app = apps[0];
+      if (app === undefined) throw new Error('no app');
+
+      // Exactly what `mcpAppDocumentResponse` makes of the saved copy, with the tool's policy.
+      const saved = resolveAttachmentPathById({
+        attachmentsDir: join(stateDir, 'userdata', 'attachments'),
+        attachmentId: app.attachmentId,
+      });
+      if (saved === null) throw new Error('no saved path');
+      const expected = mcpAppDocumentResponse({
+        html: readFileSync(saved, 'utf8'),
+        csp: { connectDomains: ['https://catalog-portal.sprocket.example'] },
+      });
+      const served = await fetchRaw(socketPath, 'GET', documentPath(drawing, app.attachmentId));
+      expect(served.status).toBe(200);
+      expect(served.text).toBe(expected.body);
+      expect(served.text).toContain('Sprocket scrape');
+      for (const [name, value] of Object.entries(expected.headers)) {
+        expect(served.headers[name.toLowerCase()]).toBe(value);
+      }
+      expect(served.headers['content-security-policy']).toContain(
+        'connect-src https://catalog-portal.sprocket.example',
+      );
+
+      // Every session shares the attachments folder: another session's thread names no such
+      // document, so it gets none, and neither does an id no row names, nor a closed session.
+      const refusedWith = async (method: string, path: string, status: number) => {
+        const answer = await fetchRaw(socketPath, method, path);
+        expect(answer.status).toBe(status);
+        expect(answer.text).not.toContain('Sprocket scrape');
+        return answer;
+      };
+      const none = await refusedWith('GET', documentPath(other, app.attachmentId), 404);
+      expect(readMachineRefusal(JSON.parse(none.text))).toMatchObject({
+        ok: true,
+        value: { error: `Session ${other} has no app document ${app.attachmentId}.` },
+      });
+      await refusedWith('GET', documentPath(drawing, `${app.attachmentId}0`), 404);
+      await refusedWith('GET', documentPath('session-sprocket-never', app.attachmentId), 404);
+      await refusedWith('POST', documentPath(drawing, app.attachmentId), 405);
+      await refusedWith('GET', `${documentPath(drawing, app.attachmentId)}/more`, 404);
+      expect((await call(socketPath, 'DELETE', `${MACHINE_SESSIONS_PATH}/${drawing}`)).status).toBe(
+        204,
+      );
+      await refusedWith('GET', documentPath(drawing, app.attachmentId), 404);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+  it.each([
+    { server: 'a stand-in of its listings and documents', live: false },
+    // The sessions get the host's real server, and the replay's CLI reaches it over HTTP with the
+    // token Claude's adapter was issued: the documents drawn are what `/mcp` answered.
+    { server: "the host's own, on its loopback port", live: true },
+  ])(
+    "draws Consola's own apps: a t3-code tool's ui:// document captured, saved and served with no domain in its policy ($server)",
+    async ({ live }) => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(
+        loadReplay(MCP_APP_REPLAY_FIXTURE).pipe(Scope.provide(scope)),
+      );
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const bin = folder('mh-clis-');
+      const record = join(bin, 'calls.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(bin, record, ['claude']);
+      const harness = {
+        id: 'sprocket',
+        driverId: 'claude',
+        binaryPath: join(bin, 'claude'),
+        configDir: join(machine.home(), '.claude-sprocket'),
+        extraArgs: [],
+      };
+      const sessionId = 'session-sprocket-consola-apps';
+      // The fixture's two calls become Consola's: the checkout's changes, then a handover.
+      const calls = join(folder('mh-apps-'), 'calls.json');
+      writeFileSync(
+        calls,
+        JSON.stringify({
+          calls: [
+            {
+              tool: 'consola_show_changes',
+              changes: {
+                diff: 'diff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>\n',
+                numstat: '1\t1\tcatalog.ts\0',
+                untracked: '',
+                base: 'HEAD',
+              },
+            },
+            {
+              tool: 'consola_write_artifact',
+              arguments: { content: 'Next: ship the catalog.' },
+            },
+          ],
+        }),
+      );
+      const started = await startMachine(stateDir, socketPath, MCP_APP_REPLAY_FIXTURE, {
+        CONSOLA_TEST_CONSOLA_APP: calls,
+        ...(live ? { CONSOLA_TEST_CONSOLA_APP_LIVE: '1' } : {}),
+      });
+      expect(
+        (
+          await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+            sessionId,
+            cwd: replay.cwd,
+            harness,
+            model,
+            folderAnswer: 'yes',
+          })
+        ).status,
+      ).toBe(201);
+      const projection = await converse(
+        socketPath,
+        { sessionId, harness: 'claude', cwd: replay.cwd },
+        replay.text,
+        { instanceId: 'harness-sprocket', model } as ModelSelection,
+      );
+      const apps = projection.turnItems.flatMap((item) => {
+        if (item.type !== 'dynamic_tool') return [];
+        const app = mcpAppFromToolItem(item);
+        return app === undefined ? [] : [app];
+      });
+      expect(apps.map((app) => [app.server, app.tool, app.resourceUri])).toEqual([
+        ['t3-code', 'consola_show_changes', 'ui://consola/changes.html'],
+        ['t3-code', 'consola_write_artifact', 'ui://consola/artifact.html'],
+      ]);
+      // Each row read whole, as an app's frame reads it (`drawn-call`): the tool's own result
+      // beside its app, its text for the model and its structure for the app.
+      const appItems = projection.turnItems.filter(
+        (item) => item.type === 'dynamic_tool' && mcpAppFromToolItem(item) !== undefined,
+      );
+      const results = await withSession(socketPath, sessionId, (client) =>
+        Effect.forEach(appItems, (item) =>
+          client.client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+            threadId: ThreadId.make(sessionId),
+            itemId: item.id,
+          }).pipe(
+            Effect.map(({ item: read }) =>
+              read?.type === 'dynamic_tool'
+                ? (read.output as { readonly result?: unknown } | null)?.result
+                : undefined,
+            ),
+          ),
+        ),
+      );
+      expect(results).toEqual([
+        {
+          content: [
+            {
+              type: 'text',
+              text: '1 file changed against HEAD, +1 -1; 0 untracked.\n\ndiff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>',
+            },
+          ],
+          structuredContent: {
+            base: 'HEAD',
+            files: [{ path: 'catalog.ts', added: 1, removed: 1 }],
+            untracked: [],
+            diff: 'diff --git a/catalog.ts b/catalog.ts\n@@ -1 +1 @@\n-old\n+<b>new</b>\n',
+            truncated: false,
+          },
+        },
+        {
+          content: [
+            {
+              type: 'text',
+              text: 'Wrote the artifact "handover" (23 bytes). The person sees it drawn in the conversation.',
+            },
+          ],
+          structuredContent: { name: 'handover', bytes: 23, content: 'Next: ship the catalog.' },
+        },
+      ]);
+      for (const [app, html] of [
+        [apps[0], CHANGES_APP_HTML],
+        [apps[1], ARTIFACT_APP_HTML],
+      ] as const) {
+        if (app === undefined) throw new Error('no app');
+        expect(app.csp).toBeUndefined();
+        const served = await fetchRaw(
+          socketPath,
+          'GET',
+          `${MACHINE_SESSIONS_PATH}/${sessionId}/${APP_DOCUMENTS_SEGMENT}/${app.attachmentId}`,
+        );
+        expect(served.status).toBe(200);
+        // Consola's own document, under the strictest policy an app can have.
+        const saved = resolveAttachmentPathById({
+          attachmentsDir: join(stateDir, 'userdata', 'attachments'),
+          attachmentId: app.attachmentId,
+        });
+        if (saved === null) throw new Error('no saved path');
+        expect(readFileSync(saved, 'utf8')).toContain(html.slice('<!doctype html>'.length));
+        expect(served.text).toBe(
+          mcpAppDocumentResponse({ html: readFileSync(saved, 'utf8'), csp: undefined }).body,
+        );
+        expect(served.headers['content-security-policy']).toContain("connect-src 'none'");
+      }
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

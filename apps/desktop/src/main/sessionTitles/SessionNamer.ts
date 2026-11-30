@@ -101,11 +101,46 @@ export class SessionNamer {
     void this.request(found.session, status === 'working');
   }
 
+  /**
+   * A conversation on the machine host (42.38): its first message and the title the host
+   * generated for it, as its thread holds them. A session still awaiting a name gets the
+   * stand-in from the first message, then the generated title in its place, each by
+   * compare-and-set, as a terminal session's are; Consola makes no title call of its own, since
+   * the host titles each thread on its own instance. The title is written only over the stand-in
+   * this first message gives, so a rename (or an earlier title) always wins, and never while the
+   * workspace has titles off.
+   */
+  conversationChanged(
+    sessionId: string,
+    facts: { firstMessage: string | null; generatedTitle: string | null },
+  ): void {
+    if (facts.firstMessage === null) return;
+    const standIn = standInName(facts.firstMessage);
+    const found = this.find(sessionId);
+    if (!found) return;
+    if (isAwaitingName(found.session)) {
+      // A message reading "New Session" would leave it awaiting a name.
+      if (isAwaitingName({ ...found.session, name: standIn })) return;
+      if (!this.write(found, { name: standIn })) return;
+    }
+    const title = sanitizeTitle(facts.generatedTitle);
+    if (!title) return;
+    const current = this.unchanged(sessionId, standIn, false);
+    if (!current || title === standIn) return;
+    if (resolveTitleSource(current.workspace, this.deps.getHarnesses()).kind === 'off') return;
+    this.write(current, { name: title });
+  }
+
   /** Throws an Error worded for the person. */
   async regenerate(workspaceId: string, sessionId: string): Promise<void> {
     const workspace = this.deps.getWorkspaces().find((w) => w.id === workspaceId);
     const session = workspace?.sessions.find((s) => s.id === sessionId);
     if (!workspace || !session) throw new Error('This session no longer exists.');
+    // Its `claudeSessionId` is the host's thread id, under which the CLI keeps no transcript:
+    // the read would find nothing and call a long chat empty.
+    if (session.onMachineHost) {
+      throw new Error('Consola can’t read a conversation to title it yet. Rename it instead.');
+    }
     const previous = { name: session.name, nameIsUserSet: session.nameIsUserSet === true };
 
     const harnesses = this.deps.getHarnesses();

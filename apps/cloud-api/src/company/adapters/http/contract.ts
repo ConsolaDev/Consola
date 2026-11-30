@@ -22,6 +22,7 @@ import {
   WAITING_ON,
 } from '../../domain/run.js';
 import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
+import { HOST_VIAS } from '../../domain/sessionGateway.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
 import { callerFailures, changeFailures } from './caller.js';
@@ -1230,6 +1231,10 @@ export const CloudSessionPass = z
         "The session pass, a compact JWS signed with Consola's own pass key, which the session's host checks.",
     }),
     hostUrl: z.string().openapi({ description: "The origin the session's host listens on." }),
+    via: z.enum(HOST_VIAS).openapi({
+      description:
+        "Where `hostUrl` leads: `gateway`, the session gateway's address for this session, which the gateway checks the pass against; `host`, the session host's own address, as its runner reported it, when the deployment has no gateway. A page told `gateway` refuses an address that does not name this session before it sends a pass.",
+    }),
     expiresAt: z
       .number()
       .int()
@@ -1425,5 +1430,185 @@ export const postCloudSessionPass = createRoute({
       headers: noStore,
     },
     503: noRunner('Consola has no pass key here, and so no runner (`no_runner`).'),
+  },
+});
+
+export const CloudSessionAppDocumentAddress = z
+  .strictObject({
+    url: z.string().openapi({
+      description:
+        "Where the page's frame loads the document: the session gateway's app origin for this session (never the page's, never a session's gateway address), the attachment id, and a grant for the caller and this one document. The document is served there with the policy its tool declared.",
+    }),
+    expiresAt: z.number().int().openapi({
+      description:
+        'When the grant expires, in epoch seconds: its `exp`, a minute on. A frame that opens again asks for another.',
+    }),
+  })
+  .openapi('CloudSessionAppDocumentAddress');
+
+export const postCloudSessionAppDocumentAddress = createRoute({
+  method: 'post',
+  path: '/api/cloud-sessions/{sessionId}/app-documents/{attachmentId}/address',
+  summary:
+    'Where the page may load an MCP app document of an ended session the caller sees: their own, or an agent run of the workspace',
+  description:
+    "For a document the session's sealed record keeps (the copy its runner carried out of the sandbox), never one fetched from the sandbox. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs: `requireCaller`'s and the origin check's.",
+  request: {
+    params: z.object({
+      sessionId: SessionId,
+      attachmentId: z.string().openapi({ param: { name: 'attachmentId', in: 'path' } }),
+    }),
+  },
+  responses: {
+    ...changeFailures,
+    200: {
+      ...json(CloudSessionAppDocumentAddress, "The document's address, with its grant."),
+      headers: noStore,
+    },
+    404: {
+      ...json(
+        failure('not_found'),
+        'The caller sees no such session, or its record keeps no document under that id: none sealed, one left out of it, another id. The tool shows as a plain row.',
+      ),
+      headers: noStore,
+    },
+    503: {
+      ...json(
+        failure('no_app_origin'),
+        'This deployment serves no app documents: no `APP_DOCUMENTS_URL`, or no pass key to sign a grant with.',
+      ),
+      headers: noStore,
+    },
+  },
+});
+
+const LinkPort = z.string().openapi({
+  param: { name: 'port', in: 'path' },
+  description: 'The port, in decimal, from 1 to 65535. Any other text names no link (404).',
+});
+const linkParams = z.object({ sessionId: SessionId, port: LinkPort });
+
+export const SandboxLinkScope = z.enum(['person', 'workspace']).openapi('SandboxLinkScope', {
+  description:
+    "Who may open a sandbox link: the session's person (`person`, as every link starts), or anyone in its workspace (`workspace`), once that person chose to share it.",
+});
+
+export const SandboxLink = z
+  .strictObject({
+    port: z.number().int().openapi({ description: 'The port the link reaches in the sandbox.' }),
+    url: z.string().openapi({
+      description:
+        "The link's origin at the session gateway (`SANDBOX_LINKS_URL`), never the sandbox's address. Opening it with no visit of the person's own yet sends them to the web app, which asks for the link's address first.",
+    }),
+    scope: SandboxLinkScope,
+    endsBy: z.number().int().openapi({
+      description:
+        "When the link ends at the latest, in epoch seconds: its sandbox's own end (its runner's cap). It ends sooner, with its session, if the session ends first.",
+    }),
+    state: z.enum(['open', 'ended']).openapi({
+      description: '`open` while the session runs; `ended` with the session, for good.',
+    }),
+    canShare: z.boolean().openapi({
+      description:
+        "Whether the caller may change who opens it: the session's person alone, while it is open.",
+    }),
+  })
+  .openapi('SandboxLink');
+
+export const SandboxLinks = z.strictObject({ links: z.array(SandboxLink) }).openapi('SandboxLinks');
+
+const noLinkOrigin = {
+  ...json(
+    failure('no_link_origin'),
+    'This deployment serves no sandbox links: no `SANDBOX_LINKS_URL` (or, for an address, no pass key to sign a grant with).',
+  ),
+  headers: noStore,
+};
+
+export const getCloudSessionLinks = createRoute({
+  method: 'get',
+  path: '/api/cloud-sessions/{sessionId}/links',
+  summary: "The sandbox links of one of the caller's own cloud sessions",
+  description:
+    "Each port the session's agent asked a link for (42.49, CON-217), as its runner exposed it, by port: its origin at the session gateway, who may open it, when it ends and whether the caller may share it. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+  request: { params: sessionParams },
+  responses: {
+    ...callerFailures,
+    200: { ...json(SandboxLinks, "The session's links."), headers: noStore },
+    404: {
+      ...json(
+        failure('not_found'),
+        "The caller sees no such session: none, another person's or another workspace's.",
+      ),
+      headers: noStore,
+    },
+    503: noLinkOrigin,
+  },
+});
+
+export const SandboxLinkScopeChange = z
+  .object({ scope: SandboxLinkScope })
+  .openapi('SandboxLinkScopeChange');
+
+export const putCloudSessionLinkScope = createRoute({
+  method: 'put',
+  path: '/api/cloud-sessions/{sessionId}/links/{port}/scope',
+  summary: "Set who may open a link of the caller's own running session",
+  description:
+    "The session's person alone chooses, on the link's card: the agent never does. Sharing with the workspace lets every member open it until the session ends; `person` takes that back. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+  request: { params: linkParams, ...body(SandboxLinkScopeChange) },
+  responses: {
+    ...changeFailures,
+    200: { ...json(SandboxLink, 'The link, as it now is.'), headers: noStore },
+    400: badRequest(
+      failure('invalid_request'),
+      'The body is not exactly `{ scope }`, `person` or `workspace` (`invalid_request`).',
+    ),
+    404: {
+      ...json(
+        failure('not_found'),
+        "The caller's own sessions hold no such link: no such session, another person's, or no link on that port.",
+      ),
+      headers: noStore,
+    },
+    409: conflict(
+      'The session has ended, and its links with it (`link_ended`).',
+      failure('link_ended'),
+    ),
+    415: unsupportedMediaType,
+    503: noLinkOrigin,
+  },
+});
+
+export const SandboxLinkAddress = z
+  .strictObject({
+    url: z.string().openapi({
+      description:
+        "Where the caller opens the link: its origin at the session gateway with a grant for the caller and this one link. The gateway trades the grant for a cookie of its own on the link's origin and sends the browser on without it.",
+    }),
+    expiresAt: z.number().int().openapi({
+      description: 'When the grant expires, in epoch seconds: its `exp`, a minute on.',
+    }),
+  })
+  .openapi('SandboxLinkAddress');
+
+export const postCloudSessionLinkAddress = createRoute({
+  method: 'post',
+  path: '/api/cloud-sessions/{sessionId}/links/{port}/address',
+  summary: 'Where the caller may open a sandbox link now',
+  description:
+    "For a running session's link the caller may open: the session's person, or anyone in its workspace once the person shared it. Each answer carries a new grant, so the route is a change and sits behind the origin check. No answer of the route is kept by a cache (`Cache-Control: no-store`) but the refusals before it runs.",
+  request: { params: linkParams },
+  responses: {
+    ...changeFailures,
+    200: { ...json(SandboxLinkAddress, "The link's address, with its grant."), headers: noStore },
+    404: {
+      ...json(
+        failure('not_found'),
+        "No link the caller may open now: no such session or link, the session ended, another workspace's, or one shared with nobody but its person.",
+      ),
+      headers: noStore,
+    },
+    503: noLinkOrigin,
   },
 });

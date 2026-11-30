@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Camera, ExternalLink, RotateCw, X } from 'lucide
 import { isAllowedPageUrl } from '../../../shared/browser';
 import type { BrowserTabSnapshot } from '../../../shared/browser';
 import { browserBridge } from '../../services/browserBridge';
-import { terminalBridge } from '../../services/terminalBridge';
+import { pasteIntoSession } from '../../utils/sessionActions';
 import { formatDroppedPaths } from '../Terminal/useTerminalFileDrop';
 import { AddressBar } from './AddressBar';
 import { BrowserMoreMenu } from './BrowserMoreMenu';
@@ -52,7 +52,7 @@ export function BrowserToolbar({ tab, onOpen, instanceId, cwd }: BrowserToolbarP
     try {
       await flight.current(async () => {
         const file = await browserBridge.capture(tab.id);
-        if (file) terminalBridge.paste(instanceId, formatDroppedPaths([file], cwd));
+        if (file) pasteIntoSession(instanceId, formatDroppedPaths([file], cwd));
         else showToast('Could not capture this page');
       });
     } catch {

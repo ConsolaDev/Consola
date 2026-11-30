@@ -1,21 +1,21 @@
-import * as NodeUtil from "node:util";
+import * as NodeUtil from 'node:util';
 
-import * as Cause from "effect/Cause";
-import * as Fiber from "effect/Fiber";
-import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import * as Sink from "effect/Sink";
-import * as Stdio from "effect/Stdio";
-import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import type * as Cause from 'effect/Cause';
+import * as Fiber from 'effect/Fiber';
+import * as Effect from 'effect/Effect';
+import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
+import * as Sink from 'effect/Sink';
+import * as Stdio from 'effect/Stdio';
+import * as Stream from 'effect/Stream';
+import type { ChildProcessSpawner } from 'effect/process';
 
-import * as CodexError from "../errors.ts";
+import * as CodexError from '../errors.ts';
 
 const encoder = new TextEncoder();
 
 export const makeChildStdio = (
-  handle: Pick<ChildProcessSpawner.ChildProcessHandle, "stdin" | "stdout">,
+  handle: Pick<ChildProcessSpawner.ChildProcessHandle, 'stdin' | 'stdout'>,
   stderrDrained: Effect.Effect<void>,
 ) =>
   Stdio.make({
@@ -24,12 +24,12 @@ export const makeChildStdio = (
     stdin: handle.stdout.pipe(Stream.onEnd(stderrDrained)),
     stdout: () =>
       Sink.mapInput(handle.stdin, (chunk: string | Uint8Array) =>
-        typeof chunk === "string" ? encoder.encode(chunk) : chunk,
+        typeof chunk === 'string' ? encoder.encode(chunk) : chunk,
       ),
     stderr: () => Sink.drain,
   });
 
-export const makeInMemoryStdio = Effect.fn("makeInMemoryStdio")(function* () {
+export const makeInMemoryStdio = Effect.fn('makeInMemoryStdio')(function* () {
   const input = yield* Queue.unbounded<Uint8Array, Cause.Done<void>>();
   const output = yield* Queue.unbounded<string>();
   const decoder = new TextDecoder();
@@ -42,7 +42,7 @@ export const makeInMemoryStdio = Effect.fn("makeInMemoryStdio")(function* () {
         Sink.forEach((chunk: string | Uint8Array) =>
           Queue.offer(
             output,
-            typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }),
+            typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }),
           ),
         ),
       stderr: () => Sink.drain,
@@ -52,7 +52,7 @@ export const makeInMemoryStdio = Effect.fn("makeInMemoryStdio")(function* () {
   };
 });
 
-const STDERR_TAIL_MAX_CHARS = 8_192;
+const STDERR_TAIL_MAX_CHARS = 8192;
 const STDERR_EXCERPT_MAX_CHARS = 512;
 // `Error: …`, `TypeError: …`, `Error [ERR_MODULE_NOT_FOUND]: …`, `error: …`, `ERROR: …`, `fatal: …`
 const ERROR_LINE_PATTERN = /^(?:[a-z]*error|fatal)(?: ?\[[^\]]+\])?:\s*\S/i;
@@ -69,13 +69,13 @@ export const appendStderrTail = (current: string, chunk: string): string => {
 export const stderrExcerpt = (tail: string): string | undefined => {
   const lines = NodeUtil.stripVTControlCharacters(tail)
     .split(/\r?\n/)
-    .map((line) => line.trim().replace(/\s+/g, " "))
+    .map((line) => line.trim().replaceAll(/\s+/g, ' '))
     .filter((line) => line.length > 0);
   const errorIndex = lines.findLastIndex((candidate) => ERROR_LINE_PATTERN.test(candidate));
   const causeIndex = lines.findLastIndex((candidate) => !TRAILING_NOTE_PATTERN.test(candidate));
   const endsWithNote = causeIndex !== -1 && causeIndex < lines.length - 1;
   const lineIndex =
-    errorIndex === -1 || EXIT_SUMMARY_PATTERN.test(lines.at(-1) ?? "")
+    errorIndex === -1 || EXIT_SUMMARY_PATTERN.test(lines.at(-1) ?? '')
       ? endsWithNote
         ? causeIndex
         : lines.length - 1
@@ -91,7 +91,7 @@ export const stderrExcerpt = (tail: string): string | undefined => {
     : lineIndex === causeIndex && endsWithNote
       ? 1
       : 0;
-  const excerpt = lines.slice(Math.max(0, lineIndex - contextLines), lineIndex + 1).join(" | ");
+  const excerpt = lines.slice(Math.max(0, lineIndex - contextLines), lineIndex + 1).join(' | ');
   if (excerpt.length <= STDERR_EXCERPT_MAX_CHARS) {
     return excerpt;
   }
@@ -100,10 +100,10 @@ export const stderrExcerpt = (tail: string): string | undefined => {
     : `${excerpt.slice(0, STDERR_EXCERPT_MAX_CHARS - 1)}…`;
 };
 
-export const makeStderrTail = Effect.fn("makeStderrTail")(function* (
-  stderr: ChildProcessSpawner.ChildProcessHandle["stderr"],
+export const makeStderrTail = Effect.fn('makeStderrTail')(function* (
+  stderr: ChildProcessSpawner.ChildProcessHandle['stderr'],
 ) {
-  const tail = yield* Ref.make("");
+  const tail = yield* Ref.make('');
   const drain = yield* stderr.pipe(
     Stream.decodeText(),
     Stream.runForEach((chunk) => Ref.update(tail, (current) => appendStderrTail(current, chunk))),
@@ -112,13 +112,13 @@ export const makeStderrTail = Effect.fn("makeStderrTail")(function* (
   );
   return {
     read: Ref.get(tail),
-    awaitDrained: Fiber.join(drain).pipe(Effect.timeout("250 millis"), Effect.ignore),
+    awaitDrained: Fiber.join(drain).pipe(Effect.timeout('250 millis'), Effect.ignore),
   };
 });
 
 type ChildProcessTerminationHandle = Pick<
   ChildProcessSpawner.ChildProcessHandle,
-  "exitCode" | "pid"
+  'exitCode' | 'pid'
 >;
 
 export const makeTerminationError = (
@@ -129,7 +129,7 @@ export const makeTerminationError = (
     onFailure: (cause) =>
       Effect.succeed(
         new CodexError.CodexAppServerTransportError({
-          operation: "read-process-exit-status",
+          operation: 'read-process-exit-status',
           pid: handle.pid,
           cause,
         }),

@@ -1,16 +1,12 @@
-import {
-  ProviderReplayEntry,
-  ProviderReplayNdjsonRecord,
-  ProviderReplayTranscript,
-  type ProviderReplayTranscriptHeader,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import type { ProviderReplayEntry, ProviderReplayTranscriptHeader } from '@consola/conversation';
+import { ProviderReplayNdjsonRecord, ProviderReplayTranscript } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
 export class ProviderReplayNdjsonLineParseError extends Schema.TaggedError<ProviderReplayNdjsonLineParseError>()(
-  "ProviderReplayNdjsonLineParseError",
+  'ProviderReplayNdjsonLineParseError',
   {
     lineNumber: Schema.Number,
     line: Schema.String,
@@ -23,20 +19,20 @@ export class ProviderReplayNdjsonLineParseError extends Schema.TaggedError<Provi
 }
 
 export class ProviderReplayNdjsonMissingHeaderError extends Schema.TaggedError<ProviderReplayNdjsonMissingHeaderError>()(
-  "ProviderReplayNdjsonMissingHeaderError",
+  'ProviderReplayNdjsonMissingHeaderError',
   {},
 ) {
   override get message(): string {
-    return "Provider replay NDJSON requires a transcript_start header or fallback transcript metadata.";
+    return 'Provider replay NDJSON requires a transcript_start header or fallback transcript metadata.';
   }
 }
 
 export class ProviderReplayNdjsonEmptyError extends Schema.TaggedError<ProviderReplayNdjsonEmptyError>()(
-  "ProviderReplayNdjsonEmptyError",
+  'ProviderReplayNdjsonEmptyError',
   {},
 ) {
   override get message(): string {
-    return "Provider replay NDJSON did not contain any records.";
+    return 'Provider replay NDJSON did not contain any records.';
   }
 }
 
@@ -47,9 +43,9 @@ export const ProviderReplayNdjsonParseError = Schema.Union([
 ]);
 export type ProviderReplayNdjsonParseError = typeof ProviderReplayNdjsonParseError.Type;
 
-export type ProviderReplayTranscriptMetadata = Omit<ProviderReplayTranscript, "entries">;
+export type ProviderReplayTranscriptMetadata = Omit<ProviderReplayTranscript, 'entries'>;
 
-const REPLAY_TRANSCRIPT_WORKSPACE_PLACEHOLDER = "<workspace>";
+const REPLAY_TRANSCRIPT_WORKSPACE_PLACEHOLDER = '<workspace>';
 
 function materializeWorkspacePlaceholder(value: unknown, workspace: string): unknown {
   if (value === REPLAY_TRANSCRIPT_WORKSPACE_PLACEHOLDER) {
@@ -58,7 +54,7 @@ function materializeWorkspacePlaceholder(value: unknown, workspace: string): unk
   if (Array.isArray(value)) {
     return value.map((entry) => materializeWorkspacePlaceholder(entry, workspace));
   }
-  if (typeof value !== "object" || value === null) {
+  if (typeof value !== 'object' || value === null) {
     return value;
   }
   return Object.fromEntries(
@@ -76,7 +72,7 @@ export function materializeReplayTranscriptWorkspace(
   return {
     ...transcript,
     entries: transcript.entries.map((entry) =>
-      entry.type === "expect_outbound"
+      entry.type === 'expect_outbound'
         ? {
             ...entry,
             frame: materializeWorkspacePlaceholder(entry.frame, workspace),
@@ -129,24 +125,24 @@ export function decodeProviderReplayNdjson(
 
     const firstRecord = yield* parseReplayRecord(lines[0]!.line, lines[0]!.lineNumber);
     const metadata =
-      firstRecord.type === "transcript_start" ? metadataFromHeader(firstRecord) : fallbackMetadata;
+      firstRecord.type === 'transcript_start' ? metadataFromHeader(firstRecord) : fallbackMetadata;
 
     if (!metadata) {
       return yield* new ProviderReplayNdjsonMissingHeaderError();
     }
 
-    const entries: Array<ProviderReplayEntry> = [];
-    if (firstRecord.type !== "transcript_start") {
+    const entries: ProviderReplayEntry[] = [];
+    if (firstRecord.type !== 'transcript_start') {
       entries.push(firstRecord);
     }
 
     for (const { line, lineNumber } of lines.slice(1)) {
       const record = yield* parseReplayRecord(line, lineNumber);
-      if (record.type === "transcript_start") {
+      if (record.type === 'transcript_start') {
         return yield* new ProviderReplayNdjsonLineParseError({
           lineNumber,
           line,
-          cause: "transcript_start is only valid as the first replay record",
+          cause: 'transcript_start is only valid as the first replay record',
         });
       }
       entries.push(record);
@@ -160,7 +156,7 @@ export function decodeProviderReplayNdjson(
 }
 
 /** Use Path to resolve Windows drive/UNC fixture URLs into native paths. */
-export const readProviderReplayTranscript = Effect.fn("readProviderReplayTranscript")(function* (
+export const readProviderReplayTranscript = Effect.fn('readProviderReplayTranscript')(function* (
   file: URL,
 ) {
   const fs = yield* FileSystem.FileSystem;

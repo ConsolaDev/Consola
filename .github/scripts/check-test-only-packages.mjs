@@ -1,5 +1,5 @@
 // Checks that the packages made for tests stay in tests: no workspace package
-// (the root, Consola's own and the copied t3code packages) lists one in a field
+// (the root included) lists one in a field
 // whose packages install with it or ship beside it. Only `devDependencies` may
 // name one, so nothing that ships can reach it: pnpm links a package only for
 // the packages that list it. A listing counts however it points at the

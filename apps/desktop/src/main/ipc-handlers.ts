@@ -249,6 +249,7 @@ import { RunSource } from './automations/RunSource';
 import { AttentionEndpoint } from './attention/AttentionEndpoint';
 import { HookSignals } from './attention/hookSignals';
 import type { AttentionSignal } from './attention/hookSignals';
+import { ConversationAttention } from './attention/ConversationAttention';
 import { isPersonKey } from './attention/personInput';
 import { SteadyStatus } from './attention/steadyStatus';
 import { ViewingTracker } from './attention/ViewingTracker';
@@ -276,6 +277,8 @@ import type { ActivateWorkspaceResult, WorkspaceView } from '../shared/types';
 import { automationsRetryMs, automationsTickMs } from './test-mode';
 import { automationsShown, labs } from './labs';
 import { noticeTarget } from './automations/noticeTarget';
+import { setupConversations } from './machineHost/conversationIpc';
+import type { Conversations } from './machineHost/conversationIpc';
 
 // One terminal per session tab, kept alive while the session is open
 let terminalManager: TerminalManager | null = null;
@@ -295,6 +298,8 @@ let worktreeCleanupService: WorktreeCleanupService | null = null;
 let snoozer: Snoozer | null = null;
 let usageLimitService: UsageLimitService | null = null;
 let onSnoozeResume: (() => void) | null = null;
+/** Sessions' conversations on the machine host, and the host itself (`machineHost/`). */
+let conversations: Conversations | null = null;
 
 // The single writer for workspaces and sessions, shared by every window
 let workspaceService: WorkspaceService | null = null;
@@ -728,8 +733,13 @@ export function setupIpcHandlers(): boolean {
       // Where a session came from, what its agent may do, how many turns
       // a step's may take and what its agent was granted are main's to set,
       // when an automation launches one; a window never does.
-      const { toolPolicy, automation, maxTurns, grants, ...fields } =
+      // Whether it is a conversation on the machine host is main's too (42.39): a window's
+      // `onMachineHost` is dropped, and main sets it from its own records.
+      const { toolPolicy, automation, maxTurns, grants, onMachineHost, ...asked } =
         payload ?? ({} as NewSessionFields);
+      const fields: NewSessionFields = conversations?.startsAsConversation(asked)
+        ? { ...asked, onMachineHost: true }
+        : asked;
       if (!checkout) return workspaces.createSession(workspaceId, fields);
       const scope = checkoutScope(workspaceId, fields.scopeId);
       const cwd = await sessionCheckouts.prepare(scope.path, checkout);
@@ -1108,6 +1118,19 @@ export function setupIpcHandlers(): boolean {
     }
   };
 
+  // A session's conversation runs on the machine host, which main starts now and stops at quit;
+  // a window reaches it only through a port main relays (`machineHost/`).
+  conversations = setupConversations({
+    workspaces,
+    harnesses,
+    prepareFolder: async (workspace, session) => {
+      await rebuilder.ensureCheckout(workspace, session);
+    },
+    terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
+    // A new conversation opens in the mode the person last chose in a conversation's switcher.
+    runtimeMode: () => preferences.get().conversationRuntimeMode,
+  });
+
   const inbox = new InboxService({
     getWorkspace: (id) => workspaces.getAll().find((workspace) => workspace.id === id),
     getBoundWorkspaceIds: () =>
@@ -1344,7 +1367,34 @@ export function setupIpcHandlers(): boolean {
     hookFanOut(instanceId, signal);
   });
   manager.attentionEndpoint = attentionEndpoint;
+  // A conversation on the machine host never gets a terminal, from a pane or from main (42.39).
+  manager.refuseLaunch = (instanceId) =>
+    findSessionByInstanceId(workspaces.getAll(), instanceId)?.session.onMachineHost
+      ? "This session's conversation runs on the Mac's machine host, not in a terminal."
+      : null;
   app.on('will-quit', () => attentionEndpoint.close());
+  // A conversation on the machine host has no screen and no hooks: main follows its thread, which
+  // says where its turn stands (42.38). The same receivers hear it as hear a terminal's steady
+  // status, and every read of a session's status prefers it (`sessionStatus`).
+  const conversationAttention = new ConversationAttention({
+    getWorkspaces: () => workspaces.getAll(),
+    emit: (instanceId, status) => {
+      turnActivity.statusChanged(instanceId, status);
+      attentionSessions.statusChanged(instanceId, status);
+      usageLimitService?.statusChanged(instanceId, status);
+    },
+    usageLimits: {
+      threadStopped: (instanceId, stop) => usageLimitService?.threadStopped(instanceId, stop),
+      threadCleared: (instanceId) => usageLimitService?.threadCleared(instanceId),
+    },
+    snoozer: {
+      turnFailed: (sessionId, info) => snoozer?.turnFailed(sessionId, info),
+      personActed: (instanceId) => snoozer?.personActed(instanceId),
+    },
+    namer: {
+      conversationChanged: (sessionId, facts) => sessionNamer.conversationChanged(sessionId, facts),
+    },
+  });
   const attentionSessions = new SessionSource({
     hookInputs: (instanceId) => hookSignals.get(instanceId),
     getWorkspaces: () => workspaces.getAll(),
@@ -1355,7 +1405,10 @@ export function setupIpcHandlers(): boolean {
     heldSessionIds: () => new Set(attention.holds().keys()),
     // A new question ends a snooze before anything derives from it.
     hands: {
-      raised: (instanceId) => snoozer?.raisedHand(instanceId),
+      // A conversation's thread says when its question was asked (42.38), so one the person
+      // snoozed at is not taken for new when main follows the thread again after a restart.
+      raised: (instanceId) =>
+        snoozer?.raisedHand(instanceId, conversationAttention.askedAt(instanceId)),
       lowered: (instanceId) => snoozer?.loweredHand(instanceId),
     },
   });
@@ -1513,6 +1566,9 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT, (_event, on: unknown) => {
     if (typeof on === 'boolean') preferences.setSnoozeAtUsageLimit(on);
   });
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, (_event, mode: unknown) =>
+    preferences.setConversationRuntimeMode(mode),
+  );
 
   const withWorkspace =
     <T>(empty: T, run: (workspace: Workspace, sessionId: string) => T) =>
@@ -1717,6 +1773,10 @@ export function setupIpcHandlers(): boolean {
     },
   });
   manager.addStatusListener((instanceId, status) => sessionNamer.statusChanged(instanceId, status));
+  // Every conversation main follows on the machine host, as its follower reads it.
+  conversations?.followers.onFacts((sessionId, facts, since) =>
+    conversationAttention.facts(sessionId, facts, since),
+  );
   // A notice on screen prompts a read of the harness's limits.
   manager.addLimitNoticeListener((instanceId, showing) =>
     usageLimitService?.noticeChanged(instanceId, showing),
@@ -1873,6 +1933,9 @@ export function setupIpcHandlers(): boolean {
   // flags — so what a tool sees and what the fleet UI shows can never
   // disagree. A terminal that is gone (never mounted, or closed) is exited.
   const sessionStatus = (instanceId: string): TerminalStatus => {
+    // A conversation's status is its thread's (42.38); it never has a terminal.
+    const conversation = conversationAttention.status(instanceId);
+    if (conversation !== undefined) return conversation;
     const terminal = manager.get(instanceId);
     if (!terminal) return 'exited';
     return deriveTerminalStatus({
@@ -1887,6 +1950,11 @@ export function setupIpcHandlers(): boolean {
     getWorkspaces: () => workspaces.getAll(),
     launchSession: (workspaceId, fields) => launcher.launchSession(workspaceId, fields),
     queuePrompt: (instanceId, prompt) => {
+      // A conversation takes it through main's follower, queued behind whatever runs (42.38).
+      const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
+      if (located?.session.onMachineHost) {
+        return conversations?.followers.send(located.session.id, prompt) ?? false;
+      }
       const terminal = manager.get(instanceId);
       if (!terminal || terminal.hasClaudeExited()) return false;
       terminal.queuePrompt(prompt);
@@ -3099,8 +3167,8 @@ export function setupIpcHandlers(): boolean {
     return getDriver(fields?.driverId).probeHealth(toHarnessConfig(fields));
   });
 
-  // What this harness's CLI can offer a composer: its slash commands, agents
-  // and models. Cached in main, so the probe — which starts a real process
+  // What this harness's CLI offers: its models, and the account it is signed
+  // in as. Cached in main, so the probe — which starts a real process
   // and runs the user's session hooks — happens once per harness rather than
   // once per window.
   ipcMain.handle(IPC_CHANNELS.HARNESS_CAPABILITIES, (_event, fields: HarnessLaunchFields) => {
@@ -3342,7 +3410,11 @@ ${truncatedDiff}`;
       // webviews unmount, and main lets go of them (the tabs stay).
       const before = getWorkspaceFor(requesting);
       const letGoOfPages = () => {
-        if (before && before !== workspaceId) browser.detachWindow(requesting);
+        if (before && before !== workspaceId) {
+          browser.detachWindow(requesting);
+          // Its conversations' ports too: a window gets them only for its own workspace.
+          conversations?.detachWindow(requesting.webContents.id);
+        }
       };
 
       if (workspaceId === null) {
@@ -3466,6 +3538,9 @@ export function viewMemoryPort(): ViewMemoryAccess {
 }
 
 export function cleanupIpcHandlers(): void {
+  // The host itself stops at `will-quit` (`setupConversations`), once the windows are gone.
+  conversations?.dispose();
+  conversations = null;
   workspaceService = null;
   // Every view reached disk as it was set, so there is nothing to flush —
   // only the reference to drop, alongside the other services.
@@ -3500,6 +3575,7 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE_MANY);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_PRESETS);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_SETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_RESTORE);

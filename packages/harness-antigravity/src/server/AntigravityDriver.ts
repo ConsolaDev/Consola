@@ -1,42 +1,40 @@
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import { ProviderSetupError, settingsSecretLiteral } from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  RuntimeMode,
-} from "@consola/conversation";
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation } from "@consola/harness-core/server/nodeRuntime";
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import { ProviderSetupError, settingsSecretLiteral } from '@consola/harness-core';
+import { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
-} from "@consola/harness-core/server/nodeRuntime";
-import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as AcpErrors from "@consola/acp-protocol/errors";
+} from '@consola/harness-core/server/nodeRuntime';
+import * as Digest from 'effect/crypto/Digest';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as AcpErrors from '@consola/acp-protocol/errors';
 
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
-} from "./AntigravityTextGeneration.ts";
-import { makeAntigravityAuth, type AntigravityAuth } from "./AntigravityAuth.ts";
-import * as AntigravityInstallation from "./AntigravityInstallation.ts";
-import { brokenRuntimeError } from "@consola/harness-core/server/compatibility";
-import * as AntigravityUsage from "./AntigravityUsage.ts";
+} from './AntigravityTextGeneration.ts';
+import { makeAntigravityAuth } from './AntigravityAuth.ts';
+import type { AntigravityAuth } from './AntigravityAuth.ts';
+import * as AntigravityInstallation from './AntigravityInstallation.ts';
+import { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
+import * as AntigravityUsage from './AntigravityUsage.ts';
 import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
@@ -45,48 +43,40 @@ import {
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
-  type AntigravityAuthConfig,
-} from "./antigravityAuthSupport.ts";
+} from './antigravityAuthSupport.ts';
+import type { AntigravityAuthConfig } from './antigravityAuthSupport.ts';
 import {
   antigravityModelOptions,
-  antigravityServesT3Code,
+  antigravityServesConsola,
   antigravitySessionMode,
   antigravityThinkingConfig,
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
-  type AntigravityAcpRuntimeInput,
-} from "./AntigravityAcpSupport.ts";
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import type { ServerProviderDraft } from "@consola/harness-core/server/snapshotProbe";
+} from './AntigravityAcpSupport.ts';
+import type { AntigravityAcpRuntimeInput } from './AntigravityAcpSupport.ts';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 import {
   removeAntigravitySessionFiles,
   retireAntigravityRuntimeTempDirs,
-} from "./AntigravitySessionFiles.ts";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import {
-  makeAntigravityAdapterV2,
-  type AntigravityAdapterV2RuntimeInput,
-} from "./AntigravityAdapterV2.ts";
-import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import {
-  AntigravityProbeIncompatibility,
-  makeAntigravityProvider,
-} from "./AntigravityProvider.ts";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
-import { AntigravitySettings } from "../settings.ts";
+} from './AntigravitySessionFiles.ts';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import { makeAntigravityAdapterV2 } from './AntigravityAdapterV2.ts';
+import type { AntigravityAdapterV2RuntimeInput } from './AntigravityAdapterV2.ts';
+import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { AntigravityProbeIncompatibility, makeAntigravityProvider } from './AntigravityProvider.ts';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { discoverAntigravitySkills, resolveAntigravityUserHome } from './AntigravitySkills.ts';
+import { AntigravitySettings } from '../settings.ts';
 
-const DRIVER = ProviderDriverKind.make("antigravity");
+const DRIVER = ProviderDriverKind.make('antigravity');
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
 const isNodeRuntimeUnavailableError = Schema.is(NodeRuntimeUnavailableError);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
@@ -98,13 +88,13 @@ const RememberedRuntimeModes = Schema.fromJsonString(
 const decodeRememberedRuntimeModes = Schema.decodeUnknownOption(RememberedRuntimeModes);
 const encodeRememberedRuntimeModes = Schema.encodeSync(RememberedRuntimeModes);
 const REFRESH_FAILED =
-  "Could not refresh Antigravity models. The previous model list is unchanged.";
-const PYTHON_SOCKS_REQUIRED = "python-socks is required to use a SOCKS proxy";
+  'Could not refresh Antigravity models. The previous model list is unchanged.';
+const PYTHON_SOCKS_REQUIRED = 'python-socks is required to use a SOCKS proxy';
 
 // Keep upstream diagnostics in cause; only recognized, fixed text reaches clients.
 function refreshFailureDetail(cause: unknown) {
   return isAcpRequestError(cause) &&
-    cause.operation === "receive-response" &&
+    cause.operation === 'receive-response' &&
     isAcpErrorDetails(cause.data) &&
     cause.data.details.includes(PYTHON_SOCKS_REQUIRED)
     ? `${REFRESH_FAILED} Antigravity reported: ${PYTHON_SOCKS_REQUIRED}`
@@ -130,11 +120,11 @@ export const AntigravityDriver: ProviderDriver<
   AntigravityUsage.AntigravityUsage
 > = {
   driverKind: DRIVER,
-  metadata: { displayName: "Antigravity", supportsMultipleInstances: true },
+  metadata: { displayName: 'Antigravity', supportsMultipleInstances: true },
   configSchema: AntigravitySettings,
   defaultConfig: () => decodeSettings({}),
   usage: AntigravityUsage.antigravityUsageReader,
-  create: Effect.fn("AntigravityDriver.create")(function* ({
+  create: Effect.fn('AntigravityDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -181,14 +171,14 @@ export const AntigravityDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER,
             instanceId,
-            detail: "Could not resolve the Antigravity profile directory.",
+            detail: 'Could not resolve the Antigravity profile directory.',
             cause,
           }),
       ),
     );
     const profileDirectory = directories.profile;
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
-    const runtimeModesPath = path.join(profileDirectory, "t3-runtime-modes.json");
+    const runtimeModesPath = path.join(profileDirectory, 't3-runtime-modes.json');
     const rememberedRuntimeModes = yield* fileSystem.readFileString(runtimeModesPath).pipe(
       Effect.map((contents) =>
         decodeRememberedRuntimeModes(contents).pipe(
@@ -201,7 +191,7 @@ export const AntigravityDriver: ProviderDriver<
     );
     for (const directory of [
       directories.runtimeTemp,
-      path.join(profileDirectory, "antigravity-acp", "tmp"),
+      path.join(profileDirectory, 'antigravity-acp', 'tmp'),
     ]) {
       const removeRetired = yield* retireAntigravityRuntimeTempDirs(directory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -225,7 +215,7 @@ export const AntigravityDriver: ProviderDriver<
         Effect.map((catalog) => stampIdentity(ModelCatalog.applyModelCatalog(draft, catalog))),
       );
 
-    const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (
+    const prepareSpawn = Effect.fn('AntigravityDriver.prepareSpawn')(function* (
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
     ): Effect.fn.Return<
@@ -239,7 +229,7 @@ export const AntigravityDriver: ProviderDriver<
       if (authConfigIssue !== null) {
         return yield* new ProviderSetupError({
           instanceId,
-          operation: "configure",
+          operation: 'configure',
           detail: authConfigIssue,
         });
       }
@@ -249,7 +239,7 @@ export const AntigravityDriver: ProviderDriver<
           (cause) =>
             new ProviderSetupError({
               instanceId,
-              operation: "resolve",
+              operation: 'resolve',
               detail: cause.detail,
               cause,
             }),
@@ -269,8 +259,8 @@ export const AntigravityDriver: ProviderDriver<
           isNodeRuntimeUnavailableError(cause.cause)
             ? new ProviderSetupError({
                 instanceId,
-                operation: "start",
-                detail: nodeRuntimeUnavailableMessage("Antigravity sign-in"),
+                operation: 'start',
+                detail: nodeRuntimeUnavailableMessage('Antigravity sign-in'),
                 cause,
               })
             : cause,
@@ -280,13 +270,13 @@ export const AntigravityDriver: ProviderDriver<
       // Remove after the child dies, best-effort on Windows where handles may outlive the kill;
       // the next driver start sweeps leftovers.
       const runtimeTempDirectory = yield* Effect.acquireRelease(
-        fileSystem.makeTempDirectory({ directory: profile.tempDirectory, prefix: "run-" }).pipe(
+        fileSystem.makeTempDirectory({ directory: profile.tempDirectory, prefix: 'run-' }).pipe(
           Effect.mapError(
             (cause) =>
               new ProviderSetupError({
                 instanceId,
-                operation: "start",
-                detail: "Could not create an Antigravity runtime temp directory.",
+                operation: 'start',
+                detail: 'Could not create an Antigravity runtime temp directory.',
                 cause,
               }),
           ),
@@ -296,7 +286,7 @@ export const AntigravityDriver: ProviderDriver<
             .remove(directory, { recursive: true, force: true })
             .pipe(
               Effect.catch(() =>
-                Effect.logWarning("Could not remove an Antigravity runtime temp directory."),
+                Effect.logWarning('Could not remove an Antigravity runtime temp directory.'),
               ),
             ),
       );
@@ -313,34 +303,34 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    const runtimeIncompatibility = Effect.fn("AntigravityDriver.runtimeIncompatibility")(function* (
+    const runtimeIncompatibility = Effect.fn('AntigravityDriver.runtimeIncompatibility')(function* (
       executable: AntigravityInstallation.AntigravityExecutable,
       version: string | null | undefined,
     ) {
       if (!version) return;
       const advisory = yield* installation.compatibility(version);
       const action =
-        executable.source === "managed"
-          ? "Update it in Antigravity setup"
+        executable.source === 'managed'
+          ? 'Update it in Antigravity setup'
           : `Update the Antigravity executable at ${executable.executablePath}`;
       const refused = brokenRuntimeError({
         instanceId,
-        name: "Antigravity",
+        name: 'Antigravity',
         version,
         advisory,
         action,
       });
       if (refused) return refused;
-      if (!antigravityServesT3Code(version)) {
+      if (!antigravityServesConsola(version)) {
         return new ProviderSetupError({
           instanceId,
-          operation: "runtime",
-          detail: `Antigravity ${version} only serves allowlisted editors, not T3 Code. ${action} to ${OPEN_MODEL_ACCESS_RELEASE.join(".")} or newer, then retry.`,
+          operation: 'runtime',
+          detail: `Antigravity ${version} only serves allowlisted editors, not Consola. ${action} to ${OPEN_MODEL_ACCESS_RELEASE.join('.')} or newer, then retry.`,
         });
       }
     });
 
-    const externalExecutableIdentity = Effect.fn("AntigravityDriver.externalExecutableIdentity")(
+    const externalExecutableIdentity = Effect.fn('AntigravityDriver.externalExecutableIdentity')(
       function* (executablePath: string) {
         const target = yield* fileSystem.realPath(executablePath);
         const info = yield* fileSystem.stat(target);
@@ -364,10 +354,10 @@ export const AntigravityDriver: ProviderDriver<
       | { readonly identity: ExternalExecutableIdentity; readonly version: string }
       | undefined;
 
-    const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
+    const makeRuntime = Effect.fn('AntigravityDriver.makeRuntime')(function* (
       input: AntigravityAdapterV2RuntimeInput,
     ): Effect.fn.Return<
-      AcpSessionRuntime.AcpSessionRuntime["Service"],
+      AcpSessionRuntime.AcpSessionRuntime['Service'],
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
     > {
@@ -386,7 +376,7 @@ export const AntigravityDriver: ProviderDriver<
         childProcessSpawner: spawner,
         spawn,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
-      const startCompatible = Effect.fn("AntigravityDriver.startCompatible")(function* () {
+      const startCompatible = Effect.fn('AntigravityDriver.startCompatible')(function* () {
         // A launcher can select a different runtime based on the thread's environment.
         const observeVersion = executable.version === null && threadEnvironment === undefined;
         const attempt = observeVersion ? ++nextExternalAttempt : 0;
@@ -415,28 +405,29 @@ export const AntigravityDriver: ProviderDriver<
           ),
         start: () =>
           startCompatible().pipe(
-            Effect.tapError((cause): Effect.Effect<void> =>
-              runtimeInput.onAuthorizationUrl === undefined &&
-              isAntigravitySignInRequiredError(cause)
-                ? provider.onAuthRequired
-                : Effect.void,
+            Effect.tapError(
+              (cause): Effect.Effect<void> =>
+                runtimeInput.onAuthorizationUrl === undefined &&
+                isAntigravitySignInRequiredError(cause)
+                  ? provider.onAuthRequired
+                  : Effect.void,
             ),
           ),
       };
     });
 
-    const makeDisposableRuntime = Effect.fn("AntigravityDriver.makeDisposableRuntime")(function* (
-      input: Pick<AntigravityAcpRuntimeInput, "onAuthorizationUrl">,
+    const makeDisposableRuntime = Effect.fn('AntigravityDriver.makeDisposableRuntime')(function* (
+      input: Pick<AntigravityAcpRuntimeInput, 'onAuthorizationUrl'>,
     ) {
       const cwd = yield* fileSystem
-        .makeTempDirectoryScoped({ prefix: "t3-antigravity-setup-" })
+        .makeTempDirectoryScoped({ prefix: 'consola-antigravity-setup-' })
         .pipe(
           Effect.mapError(
             () =>
               new ProviderSetupError({
                 instanceId,
-                operation: "start",
-                detail: "Could not create an Antigravity setup workspace.",
+                operation: 'start',
+                detail: 'Could not create an Antigravity setup workspace.',
               }),
           ),
         );
@@ -471,37 +462,37 @@ export const AntigravityDriver: ProviderDriver<
 
     // The agy CLI ignores T3's browser helper during ACP `authenticate`, so Google sign-in runs its
     // remote-friendly `--login`, which stores the sign-in where the ACP process reads it.
-    const codeLogin = Effect.fn("AntigravityDriver.codeLogin")(function* (input: {
+    const codeLogin = Effect.fn('AntigravityDriver.codeLogin')(function* (input: {
       readonly onAuthorizationUrl: (url: string) => Effect.Effect<void, AcpErrors.AcpError>;
     }) {
-      if (auth.authMethod !== "oauth-personal") return undefined;
+      if (auth.authMethod !== 'oauth-personal') return undefined;
       const cwd = yield* fileSystem
-        .makeTempDirectoryScoped({ prefix: "t3-antigravity-login-" })
+        .makeTempDirectoryScoped({ prefix: 'consola-antigravity-login-' })
         .pipe(
           Effect.mapError(
             () =>
               new ProviderSetupError({
                 instanceId,
-                operation: "start",
-                detail: "Could not create an Antigravity setup workspace.",
+                operation: 'start',
+                detail: 'Could not create an Antigravity setup workspace.',
               }),
           ),
         );
       const { spawn } = yield* prepareSpawn(cwd, processEnvironment);
       const failed = (detail: string, cause?: unknown) =>
-        new ProviderSetupError({ instanceId, operation: "start", detail, cause });
+        new ProviderSetupError({ instanceId, operation: 'start', detail, cause });
       // Without a display it prints the link only, instead of opening a browser on this machine.
       const { DISPLAY: _display, WAYLAND_DISPLAY: _wayland, ...env } = spawn.env ?? {};
       const child = yield* spawner
         .spawn(
-          ChildProcess.make(spawn.command, [...spawn.args, "--login"], {
+          ChildProcess.make(spawn.command, [...spawn.args, '--login'], {
             cwd,
             env,
             extendEnv: false,
             shell: false,
           }),
         )
-        .pipe(Effect.mapError((cause) => failed("Could not start Antigravity sign-in.", cause)));
+        .pipe(Effect.mapError((cause) => failed('Could not start Antigravity sign-in.', cause)));
       const code = yield* Deferred.make<string>();
       yield* Stream.fromEffect(Deferred.await(code)).pipe(
         Stream.map((response) => `${response}\n`),
@@ -515,7 +506,7 @@ export const AntigravityDriver: ProviderDriver<
         Stream.splitLines,
         Stream.map((line) => line.trim()),
         Stream.runForEach((line) =>
-          line.startsWith("https://accounts.google.com/")
+          line.startsWith('https://accounts.google.com/')
             ? input.onAuthorizationUrl(line)
             : Effect.void,
         ),
@@ -528,45 +519,45 @@ export const AntigravityDriver: ProviderDriver<
           // Stdout closes when the process exits, or this fails first on an unusable link.
           yield* Fiber.join(output).pipe(
             Effect.mapError((cause) =>
-              failed("Antigravity returned an invalid Google sign-in link.", cause),
+              failed('Antigravity returned an invalid Google sign-in link.', cause),
             ),
           );
           const exitCode = yield* child.exitCode.pipe(
-            Effect.mapError((cause) => failed("Antigravity sign-in stopped unexpectedly.", cause)),
+            Effect.mapError((cause) => failed('Antigravity sign-in stopped unexpectedly.', cause)),
           );
           if (Number(exitCode) !== 0) {
             return yield* failed(
-              "Antigravity could not finish Google sign-in. Start sign-in again.",
+              'Antigravity could not finish Google sign-in. Start sign-in again.',
             );
           }
         }),
       };
     });
 
-    const publishCatalog = Effect.fn("AntigravityDriver.publishCatalog")(function* (
+    const publishCatalog = Effect.fn('AntigravityDriver.publishCatalog')(function* (
       started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
       runtime: Pick<
-        AcpSessionRuntime.AcpSessionRuntime["Service"],
-        "getEvents" | "drainEvents" | "setModel"
+        AcpSessionRuntime.AcpSessionRuntime['Service'],
+        'getEvents' | 'drainEvents' | 'setModel'
       >,
     ) {
       yield* provider.onSessionStarted(started);
       yield* authFlow.onSignedInElsewhere;
       yield* Stream.runForEach(runtime.getEvents(), (event) => {
-        if (event._tag === "EventStreamBarrier") {
+        if (event._tag === 'EventStreamBarrier') {
           return Deferred.succeed(event.acknowledge, undefined).pipe(Effect.asVoid);
         }
-        if (event._tag === "ConfigOptionsUpdated") {
+        if (event._tag === 'ConfigOptionsUpdated') {
           return provider.onConfigOptionsUpdated(event.configOptions, { fromCatalogProbe: true });
         }
-        return event._tag === "AvailableCommandsUpdated"
+        return event._tag === 'AvailableCommandsUpdated'
           ? provider.onAvailableCommands(event.availableCommands)
           : Effect.void;
       }).pipe(Effect.forkScoped);
       // Thinking levels differ per model and are reported only for the selected one.
       const configOptions = started.sessionSetupResult.configOptions ?? [];
-      const current = configOptions.find((option) => option.id === "model")?.currentValue;
-      if (antigravityThinkingConfig(configOptions) !== undefined && typeof current === "string") {
+      const current = configOptions.find((option) => option.id === 'model')?.currentValue;
+      if (antigravityThinkingConfig(configOptions) !== undefined && typeof current === 'string') {
         for (const model of [...antigravityModelOptions(configOptions), { value: current }]) {
           yield* runtime.setModel(model.value).pipe(Effect.ignore);
         }
@@ -591,7 +582,7 @@ export const AntigravityDriver: ProviderDriver<
       if (authConfigIssue !== null) {
         return yield* new ProviderSetupError({
           instanceId,
-          operation: "configure",
+          operation: 'configure',
           detail: authConfigIssue,
         });
       }
@@ -600,7 +591,7 @@ export const AntigravityDriver: ProviderDriver<
           (cause) =>
             new ProviderSetupError({
               instanceId,
-              operation: "resolve",
+              operation: 'resolve',
               detail: cause.detail,
               cause,
             }),
@@ -640,11 +631,11 @@ export const AntigravityDriver: ProviderDriver<
           promptCapabilities: { image: true, audio: true, embeddedContext: true },
           sessionCapabilities: { list: {}, resume: {} },
         },
-        authMethods: [{ id: "oauth-personal", name: "Log in with Google" }],
+        authMethods: [{ id: 'oauth-personal', name: 'Log in with Google' }],
         agentInfo: {
-          name: "antigravity-acp",
-          title: "Google Antigravity",
-          version: version ?? "unknown",
+          name: 'antigravity-acp',
+          title: 'Google Antigravity',
+          version: version ?? 'unknown',
         },
       };
     });
@@ -662,7 +653,7 @@ export const AntigravityDriver: ProviderDriver<
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-          Effect.catch(() => Effect.logWarning("Could not save Antigravity permission modes.")),
+          Effect.catch(() => Effect.logWarning('Could not save Antigravity permission modes.')),
         ),
       supportsTextGeneration: isAntigravityTextGenerationAvailable(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -675,7 +666,7 @@ export const AntigravityDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER,
             instanceId,
-            detail: "Could not prepare the Antigravity provider status.",
+            detail: 'Could not prepare the Antigravity provider status.',
             cause,
           }),
       ),
@@ -689,7 +680,7 @@ export const AntigravityDriver: ProviderDriver<
       defaultModel,
       supportsNativeGoals: provider.snapshot.getSnapshot.pipe(
         Effect.map(
-          (snapshot) => snapshot.slashCommands?.some((command) => command.name === "goal") === true,
+          (snapshot) => snapshot.slashCommands?.some((command) => command.name === 'goal') === true,
         ),
       ),
       profileDirectory,
@@ -698,10 +689,10 @@ export const AntigravityDriver: ProviderDriver<
           .onSessionStarted(started, cwd, session)
           .pipe(Effect.andThen(authFlow.onSignedInElsewhere)),
       onSessionEvent: (event, cwd) => {
-        if (event._tag === "ConfigOptionsUpdated") {
+        if (event._tag === 'ConfigOptionsUpdated') {
           return provider.onConfigOptionsUpdated(event.configOptions);
         }
-        return event._tag === "AvailableCommandsUpdated"
+        return event._tag === 'AvailableCommandsUpdated'
           ? provider.onAvailableCommands(event.availableCommands, cwd)
           : Effect.void;
       },
@@ -724,7 +715,7 @@ export const AntigravityDriver: ProviderDriver<
         }),
     });
 
-    const refreshModels = Effect.fn("AntigravityDriver.refreshModels")(
+    const refreshModels = Effect.fn('AntigravityDriver.refreshModels')(
       function* () {
         const processScope = yield* Scope.make();
         yield* Effect.addFinalizer((exit) => Scope.close(processScope, exit));
@@ -741,13 +732,13 @@ export const AntigravityDriver: ProviderDriver<
       },
       Effect.scoped,
       Effect.timeoutOrElse({
-        duration: "90 seconds",
+        duration: '90 seconds',
         orElse: () =>
           Effect.fail(
             new ProviderDriverError({
               driver: DRIVER,
               instanceId,
-              detail: "Antigravity model refresh timed out. Try again or check Google sign-in.",
+              detail: 'Antigravity model refresh timed out. Try again or check Google sign-in.',
             }),
           ),
       }),
@@ -755,21 +746,21 @@ export const AntigravityDriver: ProviderDriver<
         isAntigravitySignInRequiredError(cause) ? provider.onAuthRequired : Effect.void,
       ),
       Effect.mapError((cause) =>
-        cause._tag === "ProviderDriverError"
+        cause._tag === 'ProviderDriverError'
           ? cause
           : new ProviderDriverError({
               driver: DRIVER,
               instanceId,
               detail: isAntigravitySignInRequiredError(cause)
-                ? "Sign in to Antigravity in provider settings before refreshing models."
-                : cause._tag === "ProviderSetupError" &&
-                    (cause.operation === "configure" ||
-                      cause.operation === "resolve" ||
-                      cause.operation === "start")
+                ? 'Sign in to Antigravity in provider settings before refreshing models.'
+                : cause._tag === 'ProviderSetupError' &&
+                    (cause.operation === 'configure' ||
+                      cause.operation === 'resolve' ||
+                      cause.operation === 'start')
                   ? cause.detail
-                  : cause._tag === "AcpTransportError" &&
+                  : cause._tag === 'AcpTransportError' &&
                       isProviderSetupError(cause.cause) &&
-                      cause.cause.operation === "runtime"
+                      cause.cause.operation === 'runtime'
                     ? cause.cause.detail
                     : refreshFailureDetail(cause),
               cause,
@@ -797,7 +788,7 @@ export const AntigravityDriver: ProviderDriver<
                   new ProviderDriverError({
                     driver: DRIVER,
                     instanceId,
-                    detail: "Could not read Antigravity workspace skills.",
+                    detail: 'Could not read Antigravity workspace skills.',
                     cause,
                   }),
               ),

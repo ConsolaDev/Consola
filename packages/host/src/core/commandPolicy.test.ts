@@ -2,10 +2,17 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   claimsHostId,
   decideCommand,
+  decideQueuedRun,
+  decideRuntimeModeChange,
+  MACHINE_HOST_COMMANDS,
+  hostRefusalWords,
+  NO_LONGER_QUEUED,
+  USAGE_LIMIT_HOLDS_QUEUE,
   HOST_ID_PREFIX,
   hostCommandId,
   hostMessageId,
   OFFERED_COMMANDS,
+  otherInstanceNamed,
 } from './commandPolicy.ts';
 
 describe('decideCommand', () => {
@@ -13,17 +20,154 @@ describe('decideCommand', () => {
     expect(decideCommand('message.dispatch')).toBe('run');
   });
 
-  it.each(['thread.fork', 'checkpoint.rollback'])('does not offer %s', (type) => {
+  it.each(['queue.resume', 'queued-run.start', 'queued-run.cancel'])(
+    'runs %s, the queue behind a turn',
+    (type) => {
+      expect(decideCommand(type)).toBe('run');
+    },
+  );
+
+  it.each([
+    'thread.fork',
+    'checkpoint.rollback',
+    'queued-run.edit',
+    'queued-message.promote-to-steer',
+    'queued-run.reorder',
+  ])('does not offer %s', (type) => {
     expect(decideCommand(type)).toBe('not-offered');
   });
 
-  it('offers exactly the four commands of one session', () => {
+  it('offers exactly the seven commands of one session', () => {
     expect([...OFFERED_COMMANDS].sort()).toEqual([
       'message.dispatch',
+      'queue.resume',
+      'queued-run.cancel',
+      'queued-run.start',
       'run.interrupt',
       'runtime-request.respond',
       'thread.model-selection.set',
     ]);
+  });
+
+  it('does not offer a change of the access mode on the session host, a cloud session or an agent run', () => {
+    expect(decideCommand('thread.runtime-mode.set')).toBe('not-offered');
+    expect(decideCommand('thread.runtime-mode.set', OFFERED_COMMANDS)).toBe('not-offered');
+  });
+
+  it('offers the machine host the session’s commands and the person’s change of the access mode, nothing more', () => {
+    expect(decideCommand('thread.runtime-mode.set', MACHINE_HOST_COMMANDS)).toBe('run');
+    expect([...MACHINE_HOST_COMMANDS].sort()).toEqual(
+      [...OFFERED_COMMANDS, 'thread.runtime-mode.set'].sort(),
+    );
+    expect(decideCommand('thread.interaction-mode.set', MACHINE_HOST_COMMANDS)).toBe('not-offered');
+    expect(decideCommand('thread.fork', MACHINE_HOST_COMMANDS)).toBe('not-offered');
+  });
+});
+
+describe('decideRuntimeModeChange', () => {
+  it('changes the mode between turns, whatever the harness', () => {
+    expect(decideRuntimeModeChange({ turnActive: false, endsSession: true })).toBe('run');
+    expect(decideRuntimeModeChange({ turnActive: false, endsSession: false })).toBe('run');
+  });
+
+  it('changes it during a turn where the harness changes it in place (Codex)', () => {
+    expect(decideRuntimeModeChange({ turnActive: true, endsSession: false })).toBe('run');
+  });
+
+  it('waits for the turn where the change would end the session it runs in (Claude)', () => {
+    expect(decideRuntimeModeChange({ turnActive: true, endsSession: true })).toBe('would-end-turn');
+  });
+});
+
+describe('otherInstanceNamed', () => {
+  const base = { commandId: 'command-1', threadId: 'session-sprocket' };
+
+  it('lets a command name the thread’s own instance, or none, and another model on it', () => {
+    expect(otherInstanceNamed({ ...base, type: 'run.interrupt' }, 'nofolder-personal')).toBeNull();
+    expect(
+      otherInstanceNamed(
+        { ...base, type: 'message.dispatch', modelSelection: undefined },
+        'nofolder-personal',
+      ),
+    ).toBeNull();
+    expect(
+      otherInstanceNamed(
+        {
+          ...base,
+          type: 'thread.model-selection.set',
+          modelSelection: { instanceId: 'nofolder-personal', model: 'claude-sonnet-4-6' },
+        },
+        'nofolder-personal',
+      ),
+    ).toBeNull();
+  });
+
+  it.each(['message.dispatch', 'thread.model-selection.set'])(
+    'names the other instance a %s’s model selection moves the thread to',
+    (type) => {
+      expect(
+        otherInstanceNamed(
+          { ...base, type, modelSelection: { instanceId: 'harness-personal', model: 'opus' } },
+          'nofolder-personal',
+        ),
+      ).toBe('harness-personal');
+    },
+  );
+
+  it('names a provider instance a command carries, and a selection it cannot read', () => {
+    expect(
+      otherInstanceNamed(
+        { ...base, type: 'provider.switch', providerInstanceId: 'harness-personal' },
+        'nofolder-personal',
+      ),
+    ).toBe('harness-personal');
+    expect(
+      otherInstanceNamed({ ...base, type: 'message.dispatch', modelSelection: null }, 'own'),
+    ).toBe('null');
+  });
+});
+
+describe('decideQueuedRun', () => {
+  const persons = {
+    messageId: '3b7c9a52-8d0e-4f3a-9b1c-2e6d7f8a9b0c',
+    delegatedCompletion: false,
+    notification: false,
+  };
+
+  it('lets a client remove or start a person’s queued message', () => {
+    expect(decideQueuedRun(persons)).toBe('run');
+  });
+
+  it.each([
+    [
+      'an agent run’s report of a dispatched agent',
+      { ...persons, messageId: hostMessageId('session-sprocket-run', 'report:run-1') },
+    ],
+    [
+      'a person’s follow-up the host fenced',
+      { ...persons, messageId: hostMessageId('session-sprocket-run', 'follow-up:slack:Ev1:ab12') },
+    ],
+    ['a subagent’s report', { ...persons, delegatedCompletion: true }],
+    ['a provider’s notification', { ...persons, notification: true }],
+  ])('refuses %s', (_, message) => {
+    expect(decideQueuedRun(message)).toBe('not-the-persons');
+  });
+});
+
+describe('hostRefusalWords', () => {
+  it('words t3’s refusals that name a control Consola does not offer, or a run’s id', () => {
+    expect(hostRefusalWords('Continue the limited thread before resuming its queue.')).toBe(
+      USAGE_LIMIT_HOLDS_QUEUE,
+    );
+    expect(hostRefusalWords('Run run:thread:session-sprocket:ordinal:2 is not queued.')).toBe(
+      NO_LONGER_QUEUED,
+    );
+  });
+
+  it('keeps every other refusal in t3’s words', () => {
+    const orchestrationWords =
+      'A queued user message can only be sent now while the thread is stopped.';
+    expect(hostRefusalWords(orchestrationWords)).toBe(orchestrationWords);
   });
 });
 

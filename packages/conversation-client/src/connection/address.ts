@@ -1,8 +1,7 @@
 /**
  * Which host addresses a pass may go to. The pass travels as the ticket request's bearer header,
  * so the address decides where it goes: an `https:` origin, or `http:` on loopback alone (over
- * plain HTTP anywhere else the pass would cross the network in clear). Only an origin is taken, as
- * `@consola/agent-ui`'s `hostAddress.ts` keeps only one: an address with a path, a query, a
+ * plain HTTP anywhere else the pass would cross the network in clear). Only an origin is taken: an address with a path, a query, a
  * fragment or user info is refused rather than cut down, since it is not what the app was given
  * (a session gateway names a session by its host name, never by a path), and neither is a socket's
  * own `ws:` or `wss:` address. An address the app says is the session gateway's must also name the
@@ -13,20 +12,20 @@
  * A refusal names the rule broken, never the address, which may carry a credential (user info, a
  * query) that the app should not have put there.
  */
-import * as Result from "effect/Result";
+import * as Result from 'effect/Result';
 
 /** Why an address is refused. */
 export type HostAddressRefusal =
   /** Not a URL. */
-  | "not-a-url"
+  | 'not-a-url'
   /** Not `http:` or `https:` (a socket's `ws:` or `wss:` among them). */
-  | "not-http"
+  | 'not-http'
   /** `http:` off loopback, where the pass would cross the network in clear. */
-  | "plain-http-off-loopback"
+  | 'plain-http-off-loopback'
   /** More than an origin: a path, a query, a fragment or user info. */
-  | "not-an-origin"
+  | 'not-an-origin'
   /** Said to be the session gateway's, but its host name names no session, or another one. */
-  | "not-the-session-gateway-address";
+  | 'not-the-session-gateway-address';
 
 export interface HostAddressOptions {
   /**
@@ -45,9 +44,9 @@ const GATEWAY_TAG = /^[0-9a-f]{20}$/;
  * development addresses rely on), `127.0.0.0/8`, and `[::1]`.
  */
 export const isLoopbackHost = (hostname: string): boolean =>
-  hostname === "localhost" ||
-  hostname.endsWith(".localhost") ||
-  hostname === "[::1]" ||
+  hostname === 'localhost' ||
+  hostname.endsWith('.localhost') ||
+  hostname === '[::1]' ||
   /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
 
 /**
@@ -56,7 +55,7 @@ export const isLoopbackHost = (hostname: string): boolean =>
  * the gateway's to say.
  */
 const namesGatewaySession = (hostname: string, sessionId: string): boolean => {
-  const dot = hostname.indexOf(".");
+  const dot = hostname.indexOf('.');
   if (dot <= 0 || dot === hostname.length - 1) return false;
   const label = hostname.slice(0, dot);
   const prefix = `${sessionId}-`;
@@ -74,29 +73,29 @@ export const readHostAddress = (
   try {
     url = new URL(address);
   } catch {
-    return Result.fail("not-a-url");
+    return Result.fail('not-a-url');
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return Result.fail("not-http");
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return Result.fail('not-http');
   // `new URL` drops an empty query or fragment, so the address is compared as written too.
   if (
-    url.username !== "" ||
-    url.password !== "" ||
-    url.pathname !== "/" ||
-    url.search !== "" ||
-    url.hash !== "" ||
-    address.includes("?") ||
-    address.includes("#")
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    address.includes('?') ||
+    address.includes('#')
   ) {
-    return Result.fail("not-an-origin");
+    return Result.fail('not-an-origin');
   }
-  if (url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
-    return Result.fail("plain-http-off-loopback");
+  if (url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
+    return Result.fail('plain-http-off-loopback');
   }
   if (
     options.gatewaySessionId !== undefined &&
     !namesGatewaySession(url.hostname, options.gatewaySessionId)
   ) {
-    return Result.fail("not-the-session-gateway-address");
+    return Result.fail('not-the-session-gateway-address');
   }
   return Result.succeed(url.origin);
 };

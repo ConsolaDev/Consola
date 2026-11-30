@@ -37,7 +37,15 @@ try {
 }
 
 console.info(
-  `Consola session gateway on http://${config.host}:${running.port}, serving ${config.addressTemplate} for the API at ${config.apiUrl}`,
+  `Consola session gateway on http://${config.host}:${running.port}, serving ${config.addressTemplate}${
+    config.appDocuments === null
+      ? ''
+      : ` and app documents at ${config.appDocuments.template} for ${config.appDocuments.webOrigin}`
+  }${
+    config.links === null
+      ? ''
+      : ` and sandbox links at ${config.links.template}, granted at ${config.links.webOrigin}`
+  } for the API at ${config.apiUrl}`,
 );
 
 let stopping = false;

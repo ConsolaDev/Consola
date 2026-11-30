@@ -85,9 +85,8 @@ object that declares properties but omits `additionalProperties` stays closed (`
    `pnpm --filter @consola/acp-protocol typecheck`, `… test`, then
    `pnpm --filter @consola/harness-acp typecheck` and `… test` (the shared ACP adapter, forked
    out of t3's `provider-acp`), the same for the four ACP harnesses on it
-   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`), then
-   `pnpm run typecheck:vendor` and `pnpm run test:vendor` (the lifted server's Antigravity
-   files, until they are forked too).
+   (`@consola/harness-grok`, `harness-kiro`, `harness-fx` and `harness-acp-registry`) and
+   `@consola/harness-antigravity` (Antigravity's harness, also on `harness-acp`).
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
@@ -117,13 +116,16 @@ write fails…").
 
 ## Checks
 
-`pnpm --filter @consola/acp-protocol typecheck` (effect-tsgo, with t3's Effect rules in
-`tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
-and CI's `package` job. Biome, Oxlint and CodeQL skip this package until 42.52 (Linear CON-220)
-brings the forks under Consola's checks.
+`pnpm --filter @consola/acp-protocol typecheck` (effect-tsgo, a root devDependency, with t3's
+Effect rules in the root's `tsconfig.base.json`, which `tsconfig.json` extends) and `… test`
+(Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck` and CI's `package` job. Since
+42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this package like Consola's own code, but
+for `src/_generated`, which keeps its generator's formatting (`vp fmt`) so that
+`generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3 and in
-`@consola/agent-ui`. pnpm links Vitest's optional browser provider once, for the first package
-that reaches it, and this one sorts before `agent-ui`: on the workspace's Vite 7 it made pnpm link
-`agent-ui`'s Vitest with a provider built for another copy of Vitest, and `agent-ui`'s browser
-tests lost `expect.element`. Keep the two the same.
+`@consola/conversation-ui`, whose tests run in a browser. pnpm links Vitest's optional browser
+provider once, for the first package that reaches it, and this one sorts before a package with
+browser tests: on the workspace's Vite 7 it made pnpm link `@consola/agent-ui`'s Vitest (removed
+in 42.55) with a provider built for another copy of Vitest, and `agent-ui`'s browser tests lost
+`expect.element`. Keep this package's `vite` the same as the browser-tested packages'.

@@ -1,18 +1,21 @@
-import { resolveManagedCodexHomeLayout } from "./CodexManagedHome.ts";
-import { CodexSettings, ProviderSetupError } from "@consola/harness-core";
-import { type ProviderInstanceId } from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
-import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
-import { resolveSelfInvocation, selfInvocationArgs } from "@consola/harness-core/server/nodeRuntime";
-import * as CodexInstallation from "./CodexInstallation.ts";
-import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
-import { COMMAND_TIMEOUT_MS } from "./CodexManagedTokenProtocol.ts";
-import { materializeCodexShadowHome } from "./CodexHomeLayout.ts";
+import { resolveManagedCodexHomeLayout } from './CodexManagedHome.ts';
+import { CodexSettings, ProviderSetupError } from '@consola/harness-core';
+import type { ProviderInstanceId } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as CodexManagedTokenBroker from './CodexManagedTokenBroker.ts';
+import * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
+import {
+  resolveSelfInvocation,
+  selfInvocationArgs,
+} from '@consola/harness-core/server/nodeRuntime';
+import * as CodexInstallation from './CodexInstallation.ts';
+import { makeCodexChatGptAuth } from './CodexChatGptAuth.ts';
+import { COMMAND_TIMEOUT_MS } from './CodexManagedTokenProtocol.ts';
+import { materializeCodexShadowHome } from './CodexHomeLayout.ts';
 
 export interface CodexEffectiveRuntime {
   readonly config: CodexSettings;
@@ -20,21 +23,21 @@ export interface CodexEffectiveRuntime {
   readonly revision: string;
 }
 const decodeSettings = Schema.decodeSync(CodexSettings);
-const managedCodexLaunchArgs = (command: string, args: ReadonlyArray<string>) =>
+const managedCodexLaunchArgs = (command: string, args: readonly string[]) =>
   [
     'model_provider="openai_token_sharing"',
     // Codex persists this provider ID in rollouts and needs it unchanged to resume.
     `model_providers.openai_token_sharing={name="OpenAI Token Sharing",base_url="https://api.openai.com/v1",model_catalog_url="https://api.openai.com/v1/models",wire_api="responses",requires_openai_auth=false,supports_websockets=false,auth={command=${JSON.stringify(command)},args=${JSON.stringify(args)},timeout_ms=${COMMAND_TIMEOUT_MS},refresh_interval_ms=0}}`,
-    "features.api_key_model_discovery=true",
-    "features.multi_agent=false",
-    "features.multi_agent_v2=false",
+    'features.api_key_model_discovery=true',
+    'features.multi_agent=false',
+    'features.multi_agent_v2=false',
     // Catalog models declaring multi_agent_version still get agent tools without this.
-    "agents.enabled=false",
+    'agents.enabled=false',
   ]
     .map((value) => `-c ${JSON.stringify(value)}`)
-    .join(" ");
+    .join(' ');
 
-export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(function* (options: {
+export const makeCodexManagedRuntime = Effect.fn('makeCodexManagedRuntime')(function* (options: {
   readonly instanceId: ProviderInstanceId;
   readonly enabled: boolean;
   readonly environment: NodeJS.ProcessEnv;
@@ -52,7 +55,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     instanceId: options.instanceId,
     ...(host.webAppUrl === undefined
       ? {}
-      : { defaultReturnUrl: new URL("/welcome", host.webAppUrl).toString() }),
+      : { defaultReturnUrl: new URL('/welcome', host.webAppUrl).toString() }),
   });
   const homeLayout = yield* resolveManagedCodexHomeLayout(
     host.paths.stateDir,
@@ -67,9 +70,9 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         (cause) =>
           new ProviderSetupError({
             instanceId: options.instanceId,
-            operation: "runtime",
+            operation: 'runtime',
             detail:
-              "Could not prepare the private managed Codex token listener. Restart T3 and retry.",
+              'Could not prepare the private managed Codex token listener. Restart Consola and retry.',
             cause,
           }),
       ),
@@ -79,15 +82,15 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         () =>
           new ProviderSetupError({
             instanceId: options.instanceId,
-            operation: "install",
-            detail: "Set up managed Codex before starting a session.",
+            operation: 'install',
+            detail: 'Set up managed Codex before starting a session.',
           }),
       ),
     );
     const credentials = yield* auth.access;
     const profileKey = yield* auth.profileKey(credentials);
     const authArgs = selfInvocationArgs(invocation, [
-      "__managed-chatgpt-token",
+      '__managed-chatgpt-token',
       endpoint,
       options.instanceId,
       environmentId,
@@ -100,7 +103,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         (cause) =>
           new ProviderSetupError({
             instanceId: options.instanceId,
-            operation: "runtime",
+            operation: 'runtime',
             detail: cause.message,
           }),
       ),
@@ -110,24 +113,24 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         () =>
           new ProviderSetupError({
             instanceId: options.instanceId,
-            operation: "runtime",
-            detail: "Could not prepare the managed Codex runtime.",
+            operation: 'runtime',
+            detail: 'Could not prepare the managed Codex runtime.',
           }),
       ),
     );
-    // Ambient CLI overrides cannot redirect a T3-owned token to a different provider.
+    // Ambient CLI overrides cannot redirect a Consola-owned token to a different provider.
     const environment: NodeJS.ProcessEnv = {
       ...options.environment,
       CODEX_HOME: homePath,
     };
     delete environment.ACCESS_TOKEN;
-    delete environment.T3CODE_CODEX_LAUNCH_ARGS;
+    delete environment.CONSOLA_CODEX_LAUNCH_ARGS;
     delete environment.OPENAI_API_KEY;
     delete environment.OPENAI_BASE_URL;
     return {
       config: decodeSettings({
         enabled: options.enabled,
-        setupMode: "managed",
+        setupMode: 'managed',
         binaryPath: executable.executablePath,
         homePath,
         launchArgs: managedCodexLaunchArgs(invocation.command, authArgs),

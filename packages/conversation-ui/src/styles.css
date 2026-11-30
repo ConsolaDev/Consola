@@ -8,6 +8,8 @@
  */
 
 .consola-conversation {
+  /* How wide an item of the timeline is drawn, and the composer's parts under it. */
+  --cui-content-width: 48rem;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -101,7 +103,7 @@
 /* One item. */
 
 .consola-conversation .cui-item {
-  max-width: 48rem;
+  max-width: var(--cui-content-width);
   margin: 0 auto;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -250,6 +252,59 @@
   gap: var(--space-2);
 }
 
+/* Consola's sandbox link card (42.49, CON-217): an address as text, who may open it, its end. */
+.consola-conversation .cui-sandbox-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-sandbox-link-address {
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-sandbox-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.consola-conversation .cui-sandbox-link-open {
+  color: var(--accent-11);
+  font-size: var(--font-size-1);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-a6);
+  text-underline-offset: 2px;
+}
+
+.consola-conversation .cui-sandbox-link-open:hover {
+  text-decoration-color: currentColor;
+}
+
+.consola-conversation .cui-sandbox-link-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gray-a6);
+  border-radius: var(--radius-3);
+  background: var(--gray-a2);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-sandbox-link-error {
+  margin-top: var(--space-1);
+  color: var(--red-11);
+  font-size: var(--font-size-1);
+}
+
 .consola-conversation .cui-status {
   border-radius: 9999px;
 }
@@ -352,7 +407,13 @@
   margin: 0 0 var(--space-2);
 }
 
+/*
+ * Attachments (`attachments/AttachmentStrip.tsx`), in a message and in the composer's card, as
+ * t3's chat draws them: an image a 64px square thumbnail with no text, any other file a tile as
+ * tall with its name and size. Sizes are pixels, never rems (the desktop's root is 14px).
+ */
 .consola-conversation .cui-attachments {
+  --cui-attachment-size: 64px;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -362,19 +423,136 @@
 }
 
 .consola-conversation .cui-attachment {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  position: relative;
+  flex: none;
+  min-width: 0;
+  height: var(--cui-attachment-size);
+}
+
+/* An image: the whole square is the button that opens it. */
+.consola-conversation .cui-attachment-thumbnail {
+  position: relative;
+  display: block;
+  width: var(--cui-attachment-size);
+  height: var(--cui-attachment-size);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--gray-a5);
-  border-radius: var(--radius-2);
-  font-size: var(--font-size-1);
+  border-radius: var(--radius-4);
+  background: var(--gray-a3);
+  cursor: zoom-in;
+}
+
+.consola-conversation .cui-attachment-thumbnail:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
 }
 
 .consola-conversation .cui-attachment-preview {
-  max-width: 6rem;
-  max-height: 4rem;
-  border-radius: var(--radius-1);
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* On hover or with the keyboard on it, the thumbnail dims and shows a magnifier. */
+.consola-conversation .cui-attachment-zoom {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--black-a6);
+  color: var(--white-a12);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.consola-conversation .cui-attachment-thumbnail:is(:hover, :focus-visible) .cui-attachment-zoom {
+  opacity: 1;
+}
+
+/* Any other file: a tile as tall as a thumbnail, its mark, its name and its size. */
+.consola-conversation .cui-attachment-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 100%;
+  max-width: 240px;
+  padding: 0 28px 0 var(--space-2);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-attachment-file-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-3);
+  background: var(--gray-a3);
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-attachment-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation .cui-attachment-name {
+  overflow: hidden;
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-attachment-size {
+  color: var(--gray-11);
+}
+
+/* Remove: a small round ×, dark and translucent on the top right corner, white in both themes. */
+.consola-conversation .cui-attachment-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--black-a9);
+  box-shadow:
+    0 0 0 1px var(--white-a4),
+    0 1px 2px var(--black-a4);
+  color: var(--white-a12);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-attachment-remove:hover:not([data-disabled]) {
+  background: var(--black-a11);
+}
+
+.consola-conversation .cui-attachment-remove:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+}
+
+.consola-conversation .cui-attachment-remove[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Markdown, and the elements GitHub's allowlist lets through. */
@@ -590,19 +768,28 @@
   font-size: var(--font-size-1);
 }
 
-/* The composer: below the timeline, as tall as what it holds. */
+/*
+ * The composer: below the timeline, as tall as what it holds, on the page's own background. The
+ * message box is a card; what a turn waits on and the queue sit above it.
+ */
 
 .consola-conversation.cui-composer {
   flex: 0 0 auto;
   height: auto;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border-top: 1px solid var(--gray-a5);
-  background: var(--color-panel-solid);
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+/* Each part as wide as the timeline's items, and centred under them (the rows' own gutter). */
+.consola-conversation.cui-composer > * {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--cui-content-width);
+  margin-inline: auto;
 }
 
 .consola-conversation .cui-composer-ended {
-  margin: 0;
+  margin-block: 0;
   color: var(--gray-11);
 }
 
@@ -614,7 +801,64 @@
 .consola-conversation .cui-composer-form {
   display: flex;
   flex-direction: column;
+}
+
+/*
+ * The message box: one card, a shade off the page, holding the files attached, the text and the
+ * row of its buttons. It shows the keyboard in its text by its own outline.
+ */
+.consola-conversation .cui-composer-card {
+  --cui-composer-shadow: 0 1px 2px var(--black-a1), 0 6px 20px -8px var(--black-a3);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-6);
+  background: var(--color-panel-solid);
+  box-shadow: var(--cui-composer-shadow);
+}
+
+/* The keyboard in the text: the outline only darkens, as t3's card does, with no ring around it. */
+.consola-conversation .cui-composer-card:has(.cui-composer-input:focus) {
+  border-color: var(--gray-a8);
+  /* Drawn only where the system forces its own colours, which keep no border colour change. */
+  outline: 1px solid transparent;
+}
+
+/* The files attached to a message, at the card's top, above the text. */
+.consola-conversation .cui-composer-attachments {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+/* Files dragged over the conversation: the card says it takes them, in a pill at its centre. */
+.consola-conversation .cui-composer-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  /* The card's own fill, mostly opaque, so the pill reads over what the card holds. */
+  background: color-mix(in srgb, var(--color-panel-solid) 80%, transparent);
+  pointer-events: none;
+}
+
+.consola-conversation .cui-composer-drop-pill {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--accent-a7);
+  border-radius: 9999px;
+  background: var(--color-panel-solid);
+  box-shadow: 0 2px 8px var(--black-a3);
+  color: var(--accent-11);
+  font-size: var(--font-size-2);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-2);
 }
 
 .consola-conversation .cui-composer-request-actions {
@@ -661,10 +905,10 @@
   gap: var(--space-1);
 }
 
-.consola-conversation .cui-composer-custom > input,
-.consola-conversation .cui-composer-input {
+.consola-conversation .cui-composer-custom > input {
   box-sizing: border-box;
   width: 100%;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--gray-a7);
   border-radius: var(--radius-2);
   background: var(--color-surface);
@@ -672,27 +916,31 @@
   font: inherit;
 }
 
-.consola-conversation .cui-composer-custom > input {
-  padding: var(--space-1) var(--space-2);
+.consola-conversation .cui-composer-custom > input:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
 }
 
-/* As tall as its text, from two lines to a part of the view. */
+/* The text, borderless in its card: as tall as its text, from two lines to a part of the view. */
 .consola-conversation .cui-composer-input {
   display: block;
-  min-height: calc(2 * var(--line-height-2) + 2 * var(--space-2));
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(2 * var(--line-height-2) + var(--space-3) + var(--space-1));
   max-height: 40vh;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
   resize: none;
   field-sizing: content;
+  /* The card shows the keyboard here. */
+  outline: none;
 }
 
 .consola-conversation .cui-composer-input::placeholder {
   color: var(--gray-a10);
-}
-
-.consola-conversation :is(.cui-composer-input, .cui-composer-custom > input):focus-visible {
-  outline: 2px solid var(--focus-8);
-  outline-offset: -1px;
 }
 
 .consola-conversation .cui-composer-input[readonly] {
@@ -714,13 +962,36 @@
   list-style: none;
 }
 
-/* The person's own text, as they typed it: at most three lines of each. */
+/* The heading, with Run now beside it while a stop holds the queue. */
+.consola-conversation .cui-composer-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .consola-conversation .cui-composer-queued-message {
-  display: -webkit-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   padding: var(--space-1) var(--space-3);
-  overflow: hidden;
   border-radius: var(--radius-2);
   background: var(--gray-a3);
+}
+
+/* Remove sits at the end of its message's first line. */
+.consola-conversation .cui-composer-queued-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* The person's own text, as they typed it: at most three lines of each. */
+.consola-conversation .cui-composer-queued-text {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--gray-11);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -733,20 +1004,750 @@
   color: var(--red-11);
 }
 
+/* What refused the message or its files, inside the card, under the text. */
+.consola-conversation .cui-composer-card > .cui-composer-error {
+  padding: var(--space-1) var(--space-4) 0;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+/* The card's bottom row: Attach on the left; the app's controls, Send and Stop on the right. */
 .consola-conversation .cui-composer-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
 }
 
+/* A queued message the host sent itself says so where Remove would be. */
 .consola-conversation .cui-composer-hint {
-  margin-right: auto;
   color: var(--gray-11);
   font-size: var(--font-size-1);
 }
 
-/* Stop sits among the actions as if it had no box of its own. */
-.consola-conversation .cui-composer-stop {
+/* Send, Queue, Stop and Run now sit among their row's buttons, as if none had a box of its own. */
+.consola-conversation :is(.cui-composer-submit, .cui-composer-stop, .cui-composer-run-now) {
   display: contents;
+}
+
+/* The box's round buttons. Radix's dimmed solid button drops its outline, so it is given back. */
+.consola-conversation :is(.cui-composer-action, .cui-composer-attach) {
+  flex: none;
+  border-radius: 9999px;
+}
+
+.consola-conversation :is(.cui-composer-action, .cui-composer-attach):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+/* Attach, a quiet paperclip as large as Send, keeps the row's left. */
+.consola-conversation .cui-composer-attach {
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: 0 auto 0 0;
+  padding: 0;
+}
+
+.consola-conversation .cui-composer-attach:not([data-disabled]) {
+  color: var(--gray-11);
+}
+
+/* The app's own controls for the next message (its model picker), before Send and Stop. */
+.consola-conversation .cui-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/*
+ * The drop area (`composer/dropArea.tsx`): the app's element around the timeline and the composer,
+ * a column, as both apps lay them out. It keeps the app's own type and colour for the lines the
+ * app draws in it (a connection notice); the timeline and the composer set their own.
+ */
+.consola-conversation.cui-drop-area {
+  color: inherit;
+  font: inherit;
+}
+
+/* While files are dragged over it: a dashed outline around the whole conversation. */
+.consola-conversation .cui-drop-outline {
+  position: absolute;
+  inset: var(--space-1);
+  z-index: 2;
+  border: 2px dashed var(--accent-9);
+  border-radius: var(--radius-5);
+  pointer-events: none;
+}
+
+/*
+ * The lightbox (`attachments/Lightbox.tsx`): Radix Themes' dialog, drawn in a layer of the view's
+ * own at the page's root (`.cui-overlay-layer`), whose `z-index` the app sets with
+ * `--cui-overlay-layer` to its dialogs' layer. Near-black in both themes, as photo viewers are, so
+ * its colours are Radix's black and white alphas, which no theme changes.
+ */
+.consola-conversation.cui-overlay-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cui-overlay-layer, 1000);
+  height: auto;
+  pointer-events: none;
+}
+
+.consola-conversation .cui-lightbox {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--black-a10);
+  box-shadow: none;
+  color: var(--white-a12);
+  animation: none;
+  /* The desktop's title bar drags the window: over it, the lightbox's controls take the press. */
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-lightbox[data-state="open"] {
+    animation: cui-fade-in 160ms ease-out;
+  }
+}
+
+@keyframes cui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.consola-conversation .cui-lightbox-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 56px 72px 32px;
+}
+
+.consola-conversation .cui-lightbox-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+/* Fitted to the window, with room for the controls around it and the caption under it. */
+.consola-conversation .cui-lightbox-image {
+  display: block;
+  max-width: calc(100vw - 144px);
+  max-height: calc(100vh - 128px);
+  object-fit: contain;
+  border-radius: var(--radius-3);
+  box-shadow: 0 16px 48px var(--black-a8);
+}
+
+.consola-conversation .cui-lightbox-caption {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--white-a11);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation :is(.cui-lightbox-close, .cui-lightbox-nav) {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  color: var(--white-a11);
+  cursor: pointer;
+}
+
+.consola-conversation :is(.cui-lightbox-close, .cui-lightbox-nav):focus-visible {
+  outline: 2px solid var(--white-a11);
+  outline-offset: 2px;
+}
+
+/* Close: round, dark and ringed, at the top right. */
+.consola-conversation .cui-lightbox-close {
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  background: var(--black-a9);
+  box-shadow: 0 0 0 1px var(--white-a4);
+}
+
+.consola-conversation .cui-lightbox-close:hover {
+  background: var(--black-a12);
+  color: var(--white-a12);
+}
+
+/* ‹ and ›, at the left and right edges, halfway down. */
+.consola-conversation .cui-lightbox-nav {
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  transform: translateY(-50%);
+}
+
+.consola-conversation .cui-lightbox-nav:hover {
+  background: var(--white-a3);
+  color: var(--white-a12);
+}
+
+.consola-conversation .cui-lightbox-nav[data-direction="previous"] {
+  left: 16px;
+}
+
+.consola-conversation .cui-lightbox-nav[data-direction="next"] {
+  right: 16px;
+}
+
+/*
+ * The model picker (`modelPicker/`): a chip in the composer's bottom row and the panel it opens
+ * above it, as t3's chat has them. The panel is drawn in a portal, outside the conversation, so it
+ * carries the root class itself (`.consola-conversation.cui-model-popover`) and Radix Themes puts
+ * the page's theme on it.
+ */
+
+/* A provider's mark keeps its brand's colour, as the desktop draws a harness; any other is the text's. */
+.consola-conversation .cui-provider-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-provider-mark > svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-provider-mark[data-driver="claudeAgent"] {
+  color: #c97858;
+}
+
+.consola-conversation .cui-provider-mark[data-driver="antigravity"] {
+  color: #4f86f7;
+}
+
+.consola-conversation .cui-provider-initial {
+  border-radius: var(--radius-1);
+  background: var(--gray-a4);
+  color: var(--gray-11);
+  font-size: 10px;
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+}
+
+.consola-conversation .cui-glyph {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-glyph-chevron {
+  width: 12px;
+  height: 12px;
+  color: var(--gray-a10);
+}
+
+/* The chip: ghost, small, naming the model and its thinking level. */
+.consola-conversation .cui-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 288px;
+  height: var(--space-6);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-1);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-model-trigger:is(:hover, [data-state="open"]) {
+  background: var(--gray-a3);
+}
+
+.consola-conversation
+  :is(.cui-model-trigger, .cui-model-access, .cui-model-rail-button):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+.consola-conversation .cui-model-trigger-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.consola-conversation .cui-model-trigger-level {
+  color: var(--gray-11);
+}
+
+/*
+ * The panel: a rail, the models and their thinking levels side by side, the access mode below.
+ * Its sizes are pixels, as its text's are (Radix's), never rems: an app may set its own root size
+ * (the desktop's is 14px), which would narrow the columns and leave the text as wide.
+ */
+.consola-conversation.cui-model-popover {
+  --popover-content-padding: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-4);
+}
+
+.consola-conversation .cui-model-body {
+  display: flex;
+  height: 320px;
+  max-height: calc(var(--radix-popover-content-available-height, 100vh) - 48px);
+  min-height: 0;
+}
+
+.consola-conversation .cui-model-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: 44px;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border-right: 1px solid var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-model-rail-button {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* A model row's height, so a provider's button sits level with its first model. */
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-11);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-model-rail-button:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-model-rail-button[aria-pressed="true"] {
+  background: var(--gray-a4);
+  color: var(--gray-12);
+}
+
+/* The tab shown, marked at the rail's edge. */
+.consola-conversation .cui-model-rail-button[aria-pressed="true"]::after {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 3px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 9999px;
+  background: var(--accent-9);
+  content: "";
+}
+
+.consola-conversation .cui-model-rail-button > .cui-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+.consola-conversation .cui-model-rail-button .cui-provider-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.consola-conversation .cui-model-rail-button .cui-provider-mark > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/*
+ * Under Favourites, edge to edge and on the search row's own rule (that row is 40px with its rule
+ * inside it; the star's 32px, the rail's padding and its gap bring this one to 40px, a pixel low),
+ * so one line runs across the panel.
+ */
+.consola-conversation .cui-model-rail-rule {
+  flex: none;
+  width: auto;
+  margin: -1px calc(-1 * var(--space-1)) 0;
+  border: 0;
+  border-top: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 312px;
+  min-width: 0;
+}
+
+/* The search row and the levels' heading share a height, so one rule runs across the panel. */
+.consola-conversation :is(.cui-model-search, .cui-model-levels-head) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-search {
+  color: var(--gray-a10);
+}
+
+.consola-conversation .cui-model-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+}
+
+.consola-conversation .cui-model-search-input::placeholder {
+  color: var(--gray-a9);
+}
+
+.consola-conversation :is(.cui-model-list, .cui-model-levels-list) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.consola-conversation :is(.cui-model-row, .cui-model-level) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-2);
+  color: var(--gray-12);
+  cursor: pointer;
+  user-select: none;
+}
+
+.consola-conversation .cui-model-row[aria-selected="true"],
+.consola-conversation .cui-model-level:is(:hover, :focus-visible) {
+  background: var(--gray-a3);
+}
+
+.consola-conversation :is(.cui-model-row-name, .cui-model-level-name) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A row's star shows on the row under the keys or the pointer, and always once starred. */
+.consola-conversation .cui-model-star {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--gray-a10);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.consola-conversation .cui-model-star > .cui-glyph {
+  width: 13px;
+  height: 13px;
+}
+
+.consola-conversation
+  :is(.cui-model-row[aria-selected="true"], .cui-model-row:hover)
+  .cui-model-star,
+.consola-conversation .cui-model-star[data-on] {
+  opacity: 1;
+}
+
+.consola-conversation .cui-model-star:hover {
+  background: var(--gray-a4);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-model-star[data-on] {
+  color: var(--amber-9);
+}
+
+.consola-conversation .cui-model-jump {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-1);
+  background: var(--gray-a2);
+  color: var(--gray-a11);
+  font-family: var(--default-font-family);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.consola-conversation .cui-model-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-model-levels {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  /* As wide as its heading on one line, the model's short name whole, up to a point. */
+  width: max-content;
+  min-width: 184px;
+  max-width: 248px;
+  border-left: 1px solid var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-model-levels-head {
+  gap: var(--space-4);
+  color: var(--gray-11);
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-model-levels-head > :first-child {
+  flex: none;
+}
+
+.consola-conversation .cui-model-levels-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-size: var(--font-size-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-model-level {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.consola-conversation .cui-model-level:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+.consola-conversation .cui-model-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  /* With the access mode's own padding, its text ends where the heading's and the checks do. */
+  padding: var(--space-1);
+  border-top: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-access {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.consola-conversation button.cui-model-access {
+  cursor: pointer;
+}
+
+.consola-conversation button.cui-model-access:is(:hover, [data-state="open"]) {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+/*
+ * The permissions switcher the access mode's chip opens (`PermissionsControl`), above it, as t3's
+ * is: a heading, the modes as a segmented control of glyphs, and the name and words of the mode
+ * shown. A portal of its own, so it carries the root class too. Pixels, as the panel's are.
+ */
+.consola-conversation.cui-permissions-popover {
+  --popover-content-padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 288px;
+  max-width: calc(100vw - 20px);
+  height: auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--radius-4);
+}
+
+.consola-conversation .cui-permissions-heading {
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-1);
+}
+
+/* Three or four equal segments across the panel (Radix lays them out in equal columns). */
+.consola-conversation .cui-permissions-modes {
+  width: 100%;
+}
+
+.consola-conversation .cui-permissions-mode {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-permissions-mode[data-state="on"] {
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-permissions-mode:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+.consola-conversation .cui-permissions-mode[aria-disabled="true"] {
+  cursor: progress;
+}
+
+.consola-conversation .cui-permissions-shown {
+  display: grid;
+  gap: 2px;
+}
+
+.consola-conversation .cui-permissions-name {
+  color: var(--gray-12);
+  font-size: var(--font-size-2);
+  line-height: var(--line-height-2);
+}
+
+.consola-conversation .cui-permissions-name[data-previewing] {
+  color: var(--gray-11);
+}
+
+/* Two lines kept, so the panel does not move while the keyboard or the pointer shows a mode. */
+.consola-conversation .cui-permissions-description {
+  min-height: 32px;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation :is(.cui-permissions-note, .cui-permissions-error) {
+  margin: 0;
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation .cui-permissions-note {
+  color: var(--gray-a10);
+}
+
+.consola-conversation .cui-permissions-error {
+  color: var(--red-11);
+}
+
+/* Said, not offered: the model an agent run's file sets, and where. */
+.consola-conversation .cui-model-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 480px;
+  padding: 0 var(--space-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-model-label-name {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-model-label-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-a10);
+  text-overflow: ellipsis;
 }

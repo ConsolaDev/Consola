@@ -9,8 +9,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the package one harness, Muse Code's, over what every harness builds on, in two sides.
  *
  * - **The client side**: `client.ts` and `settings.ts` (`./client`, `./settings`), the label, icon
- *   and settings form a browser reads (`conversation-client`, 42.24, and t3's chat through
- *   `client-runtime` today). A file there imports only harness-core's contract side (its root,
+ *   and settings form a browser reads (`conversation-client`, 42.24). A file there imports only harness-core's contract side (its root,
  *   `client`, `modelShortName` and `shared/` entry points), the wire, the modules of `effect` it
  *   lists (`CLIENT_EFFECT_MODULES`) and other client-side files: never harness-core's `server/`,
  *   never the SDK, never a `node:` builtin, and it refers to no global that reaches the machine.
@@ -21,11 +20,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation` (each by its name or an entry point it exports, never a path inside it),
- * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points;
- * so no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing from
- * `vendor/t3code`, nothing outside `src/`. A source file imports no test code. Every Effect key it
- * declares starts with the package's name. Tests (and `testing/`, their setup) may reach the
- * machine and import the package's `devDependencies`.
+ * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points; so
+ * no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing outside
+ * `src/`. A source file imports no test code. Every Effect key it declares starts with the
+ * package's name. Tests (and `testing/`, their setup) may reach the machine and import the
+ * package's `devDependencies`.
  */
 
 const SRC = import.meta.dirname;
@@ -269,7 +268,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -403,7 +403,10 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
   it("the client entry points load only the client side, harness-core's contract side, the wire and effect's listed modules", () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -500,7 +503,7 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
     ['server/driver.ts', '@effect/platform-node/NodeServices', false],
     ['server/driver.ts', '@cursor/sdk', false],
     ['server/driver.ts', 'jose', false],
-    // No side reaches another workspace package, t3's copy, test code or out of src/.
+    // No side reaches another workspace package, t3's packages, test code or out of src/.
     ['server/adapter.ts', '@t3tools/contracts', false],
     ['server/adapter.ts', '@t3tools/shared/orchestrationTiming', false],
     ['server/driver.ts', '@consola/harness-cursor/server', false],
@@ -533,9 +536,7 @@ describe("the package is Muse Code's harness, a client side and a Node side", ()
         `client.ts uses ${name}`,
       ]);
     }
-    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual(
-      [],
-    );
+    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual([]);
   });
 
   it('the checker lets the server side and tests reach the machine', () => {

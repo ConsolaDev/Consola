@@ -643,6 +643,56 @@ describe('SessionNamer', () => {
     expect(session().name).toBe('Generated Title');
   });
 
+  describe('a conversation on the machine host (42.38)', () => {
+    const conversation = (firstMessage: string | null, generatedTitle: string | null = null) =>
+      namer.conversationChanged('s1', { firstMessage, generatedTitle });
+
+    it('writes the stand-in from the first message, then the host’s title in its place', () => {
+      conversation(null);
+      expect(updates).toEqual([]);
+      conversation(LONG_MESSAGE);
+      expect(updates).toEqual([{ name: LONG_STAND_IN }]);
+      conversation(LONG_MESSAGE, 'Login redirect loop');
+      expect(updates).toEqual([{ name: LONG_STAND_IN }, { name: 'Login redirect loop' }]);
+      expect(session().nameIsUserSet).toBeUndefined();
+      // Consola makes no title call of its own, and reads no transcript.
+      expect(driver.generated).toEqual([]);
+      expect(driver.firstPromptCalls).toBe(0);
+    });
+
+    it('writes both at once when both arrive together', () => {
+      conversation(LONG_MESSAGE, 'Login redirect loop');
+      expect(updates).toEqual([{ name: LONG_STAND_IN }, { name: 'Login redirect loop' }]);
+    });
+
+    it('never replaces a rename, or a title the session already took', () => {
+      conversation(LONG_MESSAGE);
+      rename('My name');
+      conversation(LONG_MESSAGE, 'Login redirect loop');
+      expect(session().name).toBe('My name');
+
+      edit('s1', { name: 'Login redirect loop', nameIsUserSet: undefined });
+      conversation(LONG_MESSAGE, 'A later title');
+      expect(session().name).toBe('Login redirect loop');
+    });
+
+    it('names nothing a person already named, and keeps the stand-in while titles are off', () => {
+      edit('s1', { name: 'Ours', nameIsUserSet: true });
+      conversation(LONG_MESSAGE, 'Login redirect loop');
+      expect(updates).toEqual([]);
+
+      edit('s1', { name: 'New Session', nameIsUserSet: undefined });
+      editWorkspace({ sessionTitles: { source: 'off' } });
+      conversation(LONG_MESSAGE, 'Login redirect loop');
+      expect(session().name).toBe(LONG_STAND_IN);
+    });
+
+    it('leaves a session awaiting a name when its message would name it "New Session"', () => {
+      conversation('New Session', 'A title');
+      expect(updates).toEqual([]);
+    });
+  });
+
   describe('CLI renames', () => {
     it('adopts a /rename in a brand-new conversation as user-set', async () => {
       driver.cliNames = [null, { name: 'My name', next: 120 }]; // first sight: no transcript
@@ -808,6 +858,14 @@ describe('SessionNamer', () => {
 
       expect(updates).toEqual([{ name: 'Login Redirect Fix' }]);
       expect(session()).toMatchObject({ name: 'Login Redirect Fix', nameIsUserSet: true });
+    });
+
+    it('refuses a conversation on the machine host, whose transcript is not under its id', async () => {
+      edit('s1', { onMachineHost: true, hasStarted: false });
+
+      await expect(namer.regenerate('ws', 's1')).rejects.toThrow('Rename it instead.');
+      expect(updates).toEqual([]);
+      expect(driver.generated).toHaveLength(0);
     });
 
     it('replaces a generated name without marking it user-set', async () => {

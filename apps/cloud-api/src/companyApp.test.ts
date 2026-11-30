@@ -382,6 +382,8 @@ const OPEN_ROUTES: Record<string, number> = {
   'GET /api/runner': 401,
   // The session gateway's, behind its own secret: none is configured here, so none is admitted.
   'GET /api/gateway/sessions/:sessionId/route': 401,
+  'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId': 401,
+  'GET /api/gateway/sessions/:sessionId/links/:port': 401,
   [`POST ${GATEWAY_SOCKET_CHECK_PATH}`]: 401,
   // The relay's, behind its own secret: none is configured here, so none is admitted.
   [`POST ${RELAY_RESOLVE_PATH}`]: 401,
@@ -1911,10 +1913,13 @@ describe('a runner and its passes', () => {
     const body = (await answerOf(postCloudSessionPass, response)) as {
       pass: string;
       hostUrl: string;
+      via: string;
       expiresAt: number;
     };
-    expect(Object.keys(body).sort()).toEqual(['expiresAt', 'hostUrl', 'pass']);
+    expect(Object.keys(body).sort()).toEqual(['expiresAt', 'hostUrl', 'pass', 'via']);
+    // No gateway here: the address is the host's own, and the answer says so.
     expect(body.hostUrl).toBe('https://3000-sandbox.e2b.example');
+    expect(body.via).toBe('host');
     expect(Number.isInteger(body.expiresAt)).toBe(true);
 
     // EdDSA only, against the public half of PASS_PRIVATE_KEY, as the session's host checks it.

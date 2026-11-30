@@ -15,7 +15,7 @@ only `effect` (and `node:util`).
 | `./client` | `CodexAppServerClient`: wraps a `codex app-server` process, sends its requests and answers the server's | by hand |
 | `./protocol` | The JSON-RPC framing, request ids, logging | by hand |
 | `./errors` | The client's errors | by hand |
-| `./replay` | A stand-in app-server that plays back a recorded transcript, for tests only (the lifted Codex adapter's replay fixtures use it). `@consola/host` imports nothing of this package, its tests included: its boundary test refuses every entry | by hand |
+| `./replay` | A stand-in app-server that plays back a recorded transcript, for tests only (`@consola/harness-codex`'s replay kit and the orchestration's Codex replays use it). `@consola/host` imports nothing of this package, its tests included: its boundary test refuses every entry | by hand |
 | `./schema` | Every schema, the method maps and the namespaces (`v1`, `v2`, …) | generated (`src/_generated/*.gen.ts`), plus one constant |
 | `./rpc` | The method maps alone | generated (`src/_generated/meta.gen.ts`) |
 
@@ -91,11 +91,11 @@ schema does not carry.
 4. Read the diff with Codex's release notes. Drop a `ManualClientRequests`, `ManualSchemas`
    or `DefinitionOverrides` entry the release now covers itself.
 5. Check this package and everything that imports it:
-   `pnpm --filter @consola/codex-protocol typecheck`, `… test`, then
-   `pnpm --filter t3 typecheck` and `pnpm --filter t3 test` (the lifted Codex adapter, its
-   tests and its 24 replay transcripts, recorded from `codex` 0.156 and 0.157) and
-   `pnpm --filter @consola/host test`, until the adapter is forked too (42.12, Linear CON-180).
-   A release that changes what Codex sends may need its transcripts recorded again.
+   `pnpm --filter @consola/codex-protocol typecheck`, `… test`, then the same for
+   `@consola/harness-codex` (the Codex adapter and its tests) and `@consola/orchestration` (its
+   24 replay transcripts of Codex, recorded from `codex` 0.156 and 0.157), and
+   `pnpm --filter @consola/host test`. A release that changes what Codex sends may need its
+   transcripts recorded again.
 6. Run `generate:check`, and commit the script, this README and `src/_generated` together.
 
 ## What changed from t3's copy
@@ -116,12 +116,15 @@ are the only changes. Its service keys and span names start with `@consola/codex
 
 ## Checks
 
-`pnpm --filter @consola/codex-protocol typecheck` (effect-tsgo, with t3's Effect rules in
-`tsconfig.json`) and `… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck`
-and CI's `package` job. Biome, Oxlint and CodeQL skip this package until 42.52 (Linear CON-220)
-brings the forks under Consola's checks.
+`pnpm --filter @consola/codex-protocol typecheck` (effect-tsgo, a root devDependency, with
+t3's Effect rules in the root's `tsconfig.base.json`, which `tsconfig.json` extends) and
+`… test` (Vite+, `vite.config.ts`) run in `pnpm test`, `pnpm typecheck` and CI's `package` job.
+Since 42.52 (Linear CON-220), Biome, Oxlint and CodeQL read this package like Consola's own
+code, but for `src/_generated`, which keeps its generator's formatting (`vp fmt`) so that
+`generate:check` can compare it byte for byte.
 
 Its `vite` is Vite+'s own build (`npm:@voidzero-dev/vite-plus-core`), as in t3, in
-`@consola/agent-ui` and in `@consola/acp-protocol`, whose README says why: a package that sorts
-before `agent-ui` on the workspace's Vite 7 makes pnpm link `agent-ui`'s Vitest with a browser
-provider built for another copy of Vitest.
+`@consola/conversation-ui` and in `@consola/acp-protocol`, whose README says why: a package that
+sorts before one with browser tests, on the workspace's Vite 7, made pnpm link that one's Vitest
+(`@consola/agent-ui`'s, removed in 42.55) with a browser provider built for another copy of
+Vitest.

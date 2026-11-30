@@ -45,9 +45,11 @@ describe('readHostLine', () => {
       'exit',
       'ready',
       'record-app-document',
+      'record-app-document-chunk',
       'record-done',
       'record-event',
       'record-head',
+      'sandbox-link',
       'status',
       'title',
     ]);

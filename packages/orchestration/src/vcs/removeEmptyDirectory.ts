@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect's FileSystem has no rmdir.
-import * as NodeFSP from "node:fs/promises";
+import * as NodeFSP from 'node:fs/promises';
 
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
 export class RemoveEmptyDirectoryError extends Schema.TaggedError<RemoveEmptyDirectoryError>()(
-  "RemoveEmptyDirectoryError",
+  'RemoveEmptyDirectoryError',
   { path: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
@@ -25,7 +25,7 @@ export const removeEmptyDirectory = (path: string) =>
   }).pipe(
     Effect.as(true),
     Effect.catchIf(
-      (error) => (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOTEMPTY",
+      (error) => (error.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOTEMPTY',
       () => Effect.succeed(false),
     ),
   );

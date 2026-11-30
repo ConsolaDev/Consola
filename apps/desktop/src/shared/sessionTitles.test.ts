@@ -193,6 +193,12 @@ describe('canRegenerateTitle', () => {
     expect(canRegenerateTitle(ws({}), session({ harnessId: 'x' }), harnesses)).toBe(false);
     expect(canRegenerateTitle(ws({}), session({}), harnesses)).toBe(true);
   });
+
+  it('is hidden for a conversation on the machine host, whose CLI keeps no transcript under its id', () => {
+    expect(canRegenerateTitle(ws({}), session({ onMachineHost: true }), [claudeA, codex])).toBe(
+      false,
+    );
+  });
 });
 describe('sanitizeTitleSettings', () => {
   it('requires a harness id when pinned and drops it otherwise', () => {

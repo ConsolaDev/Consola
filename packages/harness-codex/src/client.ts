@@ -1,6 +1,6 @@
-import { CodexSettings } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { defineProviderClient } from "@consola/harness-core/client";
+import { CodexSettings } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { defineProviderClient } from '@consola/harness-core/client';
 
 /**
  * Codex's client entry: its label, the model families its short names drop, the ACP registry
@@ -9,9 +9,9 @@ import { defineProviderClient } from "@consola/harness-core/client";
  * unnamed entry of that registry; Codex's icon is the web app's own, not the entry's.
  */
 export const codexClient = defineProviderClient({
-  driverKind: ProviderDriverKind.make("codex"),
-  label: "Codex",
-  modelFamilies: ["GPT-", "GPT "],
-  acpRegistryAgentIds: ["codex-acp"],
+  driverKind: ProviderDriverKind.make('codex'),
+  label: 'Codex',
+  modelFamilies: ['GPT-', 'GPT '],
+  acpRegistryAgentIds: ['codex-acp'],
   settingsSchema: CodexSettings,
 });

@@ -1,29 +1,30 @@
 // T3 ingest retains events and deduplicates retries by UUID.
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
-import type { ClientOs } from "@consola/conversation";
-import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
-import * as ConfigProvider from "effect/ConfigProvider";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Random from "effect/Random";
-import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
-import * as Semaphore from "effect/Semaphore";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { isCiEnvironment, isDoNotTrackSet } from '../shared/otelEnvironment.ts';
+import type { ClientOs } from '@consola/conversation';
+import * as Clock from 'effect/Clock';
+import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Random from 'effect/Random';
+import * as Ref from 'effect/Ref';
+import * as Result from 'effect/Result';
+import * as Semaphore from 'effect/Semaphore';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 
-import packageJson from "../../package.json" with { type: "json" };
-import * as ServerConfig from "../config.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
+import packageJson from '../../package.json' with { type: 'json' };
+import * as ServerConfig from '../config.ts';
+import * as ManagedPolicy from '../policy/ManagedPolicy.ts';
+import { getTelemetryIdentity } from './Identify.ts';
+import type { TelemetryOwner } from './Identify.ts';
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
@@ -35,7 +36,7 @@ interface BufferedAnalyticsEvent {
 }
 
 interface DeliveryState {
-  readonly failedBatch: ReadonlyArray<BufferedAnalyticsEvent>;
+  readonly failedBatch: readonly BufferedAnalyticsEvent[];
   readonly batchAttempts: number;
   readonly firstFailedAt: number;
   readonly failures: number;
@@ -45,18 +46,18 @@ interface DeliveryState {
 // Retry delays shorter than this still wait for the next background check.
 const FLUSH_INTERVAL_MS = 10_000;
 // A hung send would hold the flush lock for the next background flush.
-const SEND_TIMEOUT = "10 seconds";
+const SEND_TIMEOUT = '10 seconds';
 // Quit and restart wait for this flush; events it cannot send in time are dropped.
-const SHUTDOWN_FLUSH_TIMEOUT = "1 second";
+const SHUTDOWN_FLUSH_TIMEOUT = '1 second';
 // A failed batch is tried again until it has failed for this long. Ingest answers 503 when it
 // cannot store a batch, and a broken Cloudflare location can take about 5 minutes to fail over.
 // The waiting batch holds newer events back; `maxBufferedEvents` bounds them meanwhile.
 const MAX_BATCH_RETRY_MS = 30 * 60_000;
-const RETRY_BASE_DELAY_MS = 2_000;
+const RETRY_BASE_DELAY_MS = 2000;
 // Clients can report any number of owner ids; past this many per observer, new ones
 // are not sent. Each observer has its own cap, so client reports never crowd out the
 // server's own.
-const MAX_RECORDED_OWNERS = 1_000;
+const MAX_RECORDED_OWNERS = 1000;
 const RETRY_MAX_DELAY_MS = 300_000;
 // These statuses reject the batch itself; unlike 408/429, retrying cannot help.
 const REJECTED_BATCH_STATUSES = new Set([400, 401, 413]);
@@ -68,43 +69,43 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestKey: Config.String("T3CODE_TELEMETRY_KEY").pipe(
-    Config.withDefault("phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m"),
+  ingestKey: Config.String('T3CODE_TELEMETRY_KEY').pipe(
+    Config.withDefault('phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m'),
   ),
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
+  ingestHost: Config.String('T3CODE_TELEMETRY_HOST').pipe(
+    Config.withDefault('https://ingest.t3.codes'),
   ),
-  enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.option),
-  flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
-  maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
-    Config.withDefault(1_000),
+  enabled: Config.Boolean('T3CODE_TELEMETRY_ENABLED').pipe(Config.option),
+  flushBatchSize: Config.Number('T3CODE_TELEMETRY_FLUSH_BATCH_SIZE').pipe(Config.withDefault(20)),
+  maxBufferedEvents: Config.Number('T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS').pipe(
+    Config.withDefault(1000),
   ),
-  wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
+  wslDistroName: Config.String('WSL_DISTRO_NAME').pipe(Config.option),
 });
 
 // Users name or import their own distros, so only well-known families are reported.
 const WSL_DISTRO_FAMILIES = [
-  ["ubuntu", "Ubuntu"],
-  ["debian", "Debian"],
-  ["kali", "Kali"],
-  ["opensuse", "openSUSE"],
-  ["suse", "SUSE"],
-  ["sles", "SUSE"],
-  ["oraclelinux", "OracleLinux"],
-  ["almalinux", "AlmaLinux"],
-  ["rockylinux", "RockyLinux"],
-  ["fedora", "Fedora"],
-  ["archlinux", "Arch"],
-  ["alpine", "Alpine"],
-  ["nixos", "NixOS"],
-  ["pengwin", "Pengwin"],
-  ["docker-desktop", "docker-desktop"],
+  ['ubuntu', 'Ubuntu'],
+  ['debian', 'Debian'],
+  ['kali', 'Kali'],
+  ['opensuse', 'openSUSE'],
+  ['suse', 'SUSE'],
+  ['sles', 'SUSE'],
+  ['oraclelinux', 'OracleLinux'],
+  ['almalinux', 'AlmaLinux'],
+  ['rockylinux', 'RockyLinux'],
+  ['fedora', 'Fedora'],
+  ['archlinux', 'Arch'],
+  ['alpine', 'Alpine'],
+  ['nixos', 'NixOS'],
+  ['pengwin', 'Pengwin'],
+  ['docker-desktop', 'docker-desktop'],
 ] as const;
 
 export const wslDistroFamily = (distroName: string): string | undefined => {
   const name = distroName.trim().toLowerCase();
-  if (name === "") return undefined;
-  return WSL_DISTRO_FAMILIES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? "other";
+  if (name === '') return undefined;
+  return WSL_DISTRO_FAMILIES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? 'other';
 };
 
 export class AnalyticsService extends Context.Service<
@@ -125,24 +126,24 @@ export class AnalyticsService extends Context.Service<
      * per server process, so reconnects and repeated reads are free.
      */
     readonly recordOwners: (
-      owners: ReadonlyArray<TelemetryOwner>,
-      observedBy: "server" | "client",
+      owners: readonly TelemetryOwner[],
+      observedBy: 'server' | 'client',
     ) => Effect.Effect<void>;
   }
->()("@consola/orchestration/telemetry/AnalyticsService") {}
+>()('@consola/orchestration/telemetry/AnalyticsService') {}
 
 function serverOsFromNodePlatform(platform: string): ClientOs {
   switch (platform) {
-    case "darwin":
-      return "macOS";
-    case "win32":
-      return "Windows";
-    case "linux":
-      return "Linux";
-    case "android":
-      return "Android";
+    case 'darwin':
+      return 'macOS';
+    case 'win32':
+      return 'Windows';
+    case 'linux':
+      return 'Linux';
+    case 'android':
+      return 'Android';
     default:
-      return "other";
+      return 'other';
   }
 }
 
@@ -151,21 +152,23 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const hostEnvironment = yield* HostProcess.Environment;
-  const awaitingShellConsent = hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1";
+  const awaitingShellConsent = hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === '1';
   const enabledByDefault = !isCiEnvironment(hostEnvironment);
   const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =
-    ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
+    ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, 'telemetry') === undefined;
   // A cached PATH does not establish consent from the current login shell.
   const telemetryEnabled = Effect.suspend(() => {
-    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment))
+    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment)) {
       return Effect.succeed(false);
+    }
     if (!awaitingShellConsent) return Effect.succeed(true);
-    if (hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1")
+    if (hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === '1') {
       return Effect.succeed(false);
+    }
     const preference = hostEnvironment.T3CODE_TELEMETRY_ENABLED;
-    return Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(
+    return Config.Boolean('T3CODE_TELEMETRY_ENABLED').pipe(
       Config.withDefault(enabledByDefault),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
@@ -180,7 +183,7 @@ export const make = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const { distinctId, installId } = yield* getTelemetryIdentity;
   const crypto = yield* SecureRandom.SecureRandom;
-  const bufferRef = yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]);
+  const bufferRef = yield* Ref.make<readonly BufferedAnalyticsEvent[]>([]);
   const deliveryRef = yield* Ref.make<DeliveryState>({
     failedBatch: [],
     batchAttempts: 0,
@@ -189,11 +192,11 @@ export const make = Effect.gen(function* () {
     retryAt: 0,
   });
   const recordedOwnersRef = yield* Ref.make<
-    Readonly<Record<"server" | "client", ReadonlySet<string>>>
+    Readonly<Record<'server' | 'client', ReadonlySet<string>>>
   >({ server: new Set(), client: new Set() });
   // The background flush and the shutdown flush must not send the same batch at once.
   const flushLock = yield* Semaphore.make(1);
-  const clientType = serverConfig.mode === "desktop" ? "desktop-app" : "cli-web-client";
+  const clientType = serverConfig.mode === 'desktop' ? 'desktop-app' : 'cli-web-client';
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
   const wslDistro = Option.getOrUndefined(
@@ -234,8 +237,8 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const sendBatch = Effect.fn("AnalyticsService.sendBatch")(function* (
-    events: ReadonlyArray<BufferedAnalyticsEvent>,
+  const sendBatch = Effect.fn('AnalyticsService.sendBatch')(function* (
+    events: readonly BufferedAnalyticsEvent[],
   ) {
     if (!(yield* telemetryEnabled) || !distinctId) return;
 
@@ -290,7 +293,7 @@ export const make = Effect.gen(function* () {
   });
 
   // Back off even after dropping rejected batches so bad API keys cannot drain the queue in a tight loop.
-  const flush: AnalyticsService["Service"]["flush"] = Effect.gen(function* () {
+  const flush: AnalyticsService['Service']['flush'] = Effect.gen(function* () {
     while (true) {
       const delivery = yield* Ref.get(deliveryRef);
       const batch = delivery.failedBatch.length > 0 ? delivery.failedBatch : yield* takeBatch;
@@ -317,8 +320,8 @@ export const make = Effect.gen(function* () {
       const retryAt = now + retryDelayMs(failures, yield* Random.next);
       const error = sent.failure;
       const rejected =
-        error._tag === "HttpClientError" &&
-        error.reason._tag === "StatusCodeError" &&
+        error._tag === 'HttpClientError' &&
+        error.reason._tag === 'StatusCodeError' &&
         REJECTED_BATCH_STATUSES.has(error.reason.response.status);
       if (!rejected && now - firstFailedAt < MAX_BATCH_RETRY_MS) {
         yield* Ref.set(deliveryRef, {
@@ -328,7 +331,7 @@ export const make = Effect.gen(function* () {
           failures,
           retryAt,
         });
-        yield* Effect.logDebug("Failed to send telemetry batch; will retry", {
+        yield* Effect.logDebug('Failed to send telemetry batch; will retry', {
           attempt: batchAttempts,
           cause: error,
         });
@@ -343,8 +346,8 @@ export const make = Effect.gen(function* () {
       });
       yield* Effect.logWarning(
         rejected
-          ? "Dropped telemetry batch the endpoint rejected"
-          : "Dropped telemetry batch after repeated send failures",
+          ? 'Dropped telemetry batch the endpoint rejected'
+          : 'Dropped telemetry batch after repeated send failures',
         { events: batch.length, attempts: batchAttempts, cause: error },
       );
       return;
@@ -358,7 +361,7 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
+  const record: AnalyticsService['Service']['record'] = Effect.fn('AnalyticsService.record')(
     function* (event, properties, options) {
       if (!(yield* telemetryEnabled) || !distinctId) return false;
 
@@ -373,7 +376,7 @@ export const make = Effect.gen(function* () {
         options?.anonymous === true,
       );
       if (enqueueResult.dropped) {
-        yield* Effect.logDebug("analytics buffer full; dropping oldest event", {
+        yield* Effect.logDebug('analytics buffer full; dropping oldest event', {
           size: enqueueResult.size,
           event,
         });
@@ -382,8 +385,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const recordOwners: AnalyticsService["Service"]["recordOwners"] = Effect.fn(
-    "AnalyticsService.recordOwners",
+  const recordOwners: AnalyticsService['Service']['recordOwners'] = Effect.fn(
+    'AnalyticsService.recordOwners',
   )((owners, observedBy) =>
     Effect.forEach(
       owners,
@@ -397,7 +400,7 @@ export const make = Effect.gen(function* () {
         }).pipe(
           Effect.flatMap((isNew) =>
             isNew
-              ? record("install.owner_observed", { ownerSource: source, ownerId, observedBy })
+              ? record('install.owner_observed', { ownerSource: source, ownerId, observedBy })
               : Effect.void,
           ),
         ),

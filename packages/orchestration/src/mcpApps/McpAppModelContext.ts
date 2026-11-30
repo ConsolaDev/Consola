@@ -1,17 +1,17 @@
-import type { ThreadId, TurnItemId } from "@consola/conversation";
-import { mcpAppModelContextText } from "@consola/conversation/mcpApp";
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import type { ThreadId, TurnItemId } from '@consola/conversation';
+import { mcpAppModelContextText } from '@consola/conversation/mcpApp';
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 export const MCP_APP_MODEL_CONTEXT_MAX_BYTES = 16 * 1024;
 
 export class McpAppModelContextError extends Schema.TaggedError<McpAppModelContextError>()(
-  "McpAppModelContextError",
+  'McpAppModelContextError',
   { cause: Schema.optional(Schema.Defect()) },
 ) {}
 
@@ -37,9 +37,9 @@ export class McpAppModelContext extends Context.Service<
     }) => Effect.Effect<void, McpAppModelContextError>;
     readonly forThread: (
       threadId: ThreadId,
-    ) => Effect.Effect<ReadonlyArray<McpAppModelContextEntry>, McpAppModelContextError>;
+    ) => Effect.Effect<readonly McpAppModelContextEntry[], McpAppModelContextError>;
   }
->()("@consola/orchestration/mcpApps/McpAppModelContext") {}
+>()('@consola/orchestration/mcpApps/McpAppModelContext') {}
 
 /**
  * The thread's notes as a provider turn or steer sends them; a failed read sends none. Each note's
@@ -47,16 +47,16 @@ export class McpAppModelContext extends Context.Service<
  * so inside the tag a provider wraps it in, the app can neither close the tag nor pose as Consola
  * or the person.
  */
-export const forProvider = Effect.fn("McpAppModelContext.forProvider")(function* (
-  modelContext: McpAppModelContext["Service"],
+export const forProvider = Effect.fn('McpAppModelContext.forProvider')(function* (
+  modelContext: McpAppModelContext['Service'],
   threadId: ThreadId,
 ) {
   const entries = yield* modelContext
     .forThread(threadId)
     .pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Failed to read MCP app model context.", { cause }).pipe(
-          Effect.as([] as ReadonlyArray<McpAppModelContextEntry>),
+        Effect.logWarning('Failed to read MCP app model context.', { cause }).pipe(
+          Effect.as([] as readonly McpAppModelContextEntry[]),
         ),
       ),
     );
@@ -64,7 +64,7 @@ export const forProvider = Effect.fn("McpAppModelContext.forProvider")(function*
     // The item id alone is unique and needs no escaping; server and
     // tool names are free text that would break the tag Codex wraps
     // the context in.
-    key: `mcp_app_${entry.itemId.replace(/[^\w.-]/g, "_")}`,
+    key: `mcp_app_${entry.itemId.replaceAll(/[^\w.-]/g, '_')}`,
     text: mcpAppModelContextText(entry, entry.text),
     updatedAt: entry.updatedAt,
   }));
@@ -76,14 +76,14 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const fail = (cause: unknown) => new McpAppModelContextError({ cause });
 
-    const set = Effect.fn("McpAppModelContext.set")(function* (input: {
+    const set = Effect.fn('McpAppModelContext.set')(function* (input: {
       readonly threadId: ThreadId;
       readonly itemId: TurnItemId;
       readonly server: string;
       readonly tool: string;
       readonly text: string;
     }) {
-      if (input.text.trim() === "") {
+      if (input.text.trim() === '') {
         yield* sql`
           DELETE FROM mcp_app_model_context
           WHERE thread_id = ${input.threadId} AND item_id = ${input.itemId}
@@ -98,7 +98,7 @@ export const layer = Layer.effect(
       `.pipe(Effect.mapError(fail));
     });
 
-    const forThread = Effect.fn("McpAppModelContext.forThread")(function* (threadId: ThreadId) {
+    const forThread = Effect.fn('McpAppModelContext.forThread')(function* (threadId: ThreadId) {
       // Match by id across fork lineage; later source rollbacks leave the fork's copy intact,
       // while a started non-scheduled /clear (freshContext) run on this thread clears older notes.
       return yield* sql<McpAppModelContextEntry>`
@@ -156,10 +156,10 @@ export const layer = Layer.effect(
 export const layerEmpty = Layer.succeed(
   McpAppModelContext,
   McpAppModelContext.of({
-    set: Effect.fn("McpAppModelContext.set")(function () {
+    set: Effect.fn('McpAppModelContext.set')(() => {
       return Effect.void;
     }),
-    forThread: Effect.fn("McpAppModelContext.forThread")(function () {
+    forThread: Effect.fn('McpAppModelContext.forThread')(() => {
       return Effect.succeed([]);
     }),
   }),

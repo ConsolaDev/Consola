@@ -33,19 +33,80 @@ export {
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export {
+  type ComposerAttachment,
   type ComposerDraft,
   type DraftUpdate,
   EMPTY_DRAFT,
+  isEmptyDraft,
+  messageOnItsWay,
   tooLong,
+  typed,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
+export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
+export {
+  ConversationDropArea,
+  type ConversationDropAreaProps,
+  DRAG_GONE_MS,
+  DROP_FILES_WORDS,
+} from './composer/dropArea.tsx';
+export { LIGHTBOX_TITLE, lightboxCaption } from './attachments/Lightbox.tsx';
 export {
   type Answerable,
   type ComposerFacts,
   composerFacts,
   MESSAGE_APPROVAL_DECISIONS,
   type PendingRequest,
+  HOST_MESSAGE_PREFIX,
+  QUEUED_WITHOUT_TEXT,
+  type QueuedMessage,
 } from './composer/facts.ts';
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
 export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';
+export {
+  type ConversationSandboxLinks,
+  openHrefAllowed,
+  type SandboxLinkFacts,
+  type SandboxLinkScope,
+} from './links/sandboxLinks.ts';
+export { SANDBOX_LINK_ARMING_MS, SandboxLinkCard } from './links/SandboxLinkCard.tsx';
 export { appDocumentAddress } from './apps/documentAddress.ts';
+export {
+  ModelPicker,
+  type ModelPickerProps,
+  NO_FAVOURITES_WORDS,
+  NO_MATCH_WORDS,
+  SEARCH_MODELS_PLACEHOLDER,
+  THINKING_LEVEL_HEADING,
+} from './modelPicker/ModelPicker.tsx';
+export { ModelLabel, type ModelLabelProps } from './modelPicker/ModelLabel.tsx';
+export {
+  PermissionsControl,
+  type PermissionsControlProps,
+} from './modelPicker/PermissionsControl.tsx';
+export {
+  PERMISSIONS_HEADING,
+  RUNTIME_MODE_TIMING,
+  RUNTIME_MODE_WORDS,
+  RUNTIME_MODES,
+  runtimeModeNote,
+  runtimeModesOffered,
+} from './modelPicker/permissions.ts';
+export {
+  currentLevel,
+  FAVOURITES_KEPT,
+  isFavourite,
+  type ModelFavourite,
+  modelFavouritesOf,
+  type ModelPickerModel,
+  type ModelPickerProvider,
+  type ModelRow,
+  rowOf,
+  shortNameOf,
+  type ThinkingLevel,
+  type ThinkingLevels,
+  thinkingLevelsOf,
+  toggledFavourite,
+  withModel,
+  withOption,
+} from './modelPicker/models.ts';

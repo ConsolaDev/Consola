@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { OrchestrationV2TurnItem, ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { OrchestrationV2TurnItem, ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertNoAcpClientFileOrTerminalRequests,
@@ -10,54 +10,54 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   TOOL_CALL_WRITE_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
-const PROBE_FILE = ".codex-probe-write-action.txt";
-const PROBE_CONTENT = "codex app-server approval fixture";
+const PROBE_FILE = '.codex-probe-write-action.txt';
+const PROBE_CONTENT = 'codex app-server approval fixture';
 
 export function assertToolCallReadOnlyOnRequestOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertUserMessagesInclude(projection, [TOOL_CALL_WRITE_PROMPT]);
 
-  assert.lengthOf(projection.runtimeRequests, 1, "the write must ask for permission exactly once");
+  assert.lengthOf(projection.runtimeRequests, 1, 'the write must ask for permission exactly once');
   const request = projection.runtimeRequests[0];
-  assert.equal(request?.status, "resolved");
-  assert.equal(request?.decision, "accept");
-  assert.include(["command", "file-change"], request?.kind);
+  assert.equal(request?.status, 'resolved');
+  assert.equal(request?.decision, 'accept');
+  assert.include(['command', 'file-change'], request?.kind);
 
   const approvals = projection.turnItems.flatMap((item) =>
-    item.type === "approval_request" ? [item] : [],
+    item.type === 'approval_request' ? [item] : [],
   );
   assert.deepEqual(
     approvals.map((item) => [item.requestId, item.requestKind]),
     [[request?.id, request?.kind]],
-    "the approval card must show the resolved request",
+    'the approval card must show the resolved request',
   );
 
   const writes = projection.turnItems.filter((item) =>
-    request?.kind === "command"
-      ? item.type === "command_execution" && item.input.includes(PROBE_FILE)
-      : item.type === "file_change" && item.fileName.endsWith(PROBE_FILE),
+    request?.kind === 'command'
+      ? item.type === 'command_execution' && item.input.includes(PROBE_FILE)
+      : item.type === 'file_change' && item.fileName.endsWith(PROBE_FILE),
   );
   assert.isNotEmpty(
     writes,
-    `the approved ${request?.kind} must project a matching ${request?.kind === "command" ? "command_execution" : "file_change"} item`,
+    `the approved ${request?.kind} must project a matching ${request?.kind === 'command' ? 'command_execution' : 'file_change'} item`,
   );
   assert.isTrue(
-    writes.some((item) => item.status === "completed"),
-    "the approved write must complete",
+    writes.some((item) => item.status === 'completed'),
+    'the approved write must complete',
   );
   // Grok returns ACP v1 diffs ({ path, oldText, newText }); retain them in file_change like v2 patches.
   for (const item of writes) {
     const content = writtenContent(item);
     assert.isDefined(content, `the approved ${item.type} must carry what it wrote`);
-    assert.include(content, PROBE_CONTENT, "the approved write must carry the requested content");
+    assert.include(content, PROBE_CONTENT, 'the approved write must carry the requested content');
   }
 }
 
@@ -68,29 +68,29 @@ export function assertToolCallReadOnlyOnRequestGrokOutput(
   assertToolCallReadOnlyOnRequestOutput(result, transcript);
   assertNoAcpClientFileOrTerminalRequests(transcript);
   const permissionKinds = transcript.entries.flatMap((entry) => {
-    if (entry.type !== "emit_inbound") return [];
+    if (entry.type !== 'emit_inbound') return [];
     const frame = entry.frame as {
       method?: unknown;
       params?: { toolCall?: { kind?: unknown } };
     };
-    return frame.method === "session/request_permission" ? [frame.params?.toolCall?.kind] : [];
+    return frame.method === 'session/request_permission' ? [frame.params?.toolCall?.kind] : [];
   });
-  assert.deepEqual(permissionKinds, ["edit"], "Grok must ask T3 before its own write");
+  assert.deepEqual(permissionKinds, ['edit'], 'Grok must ask T3 before its own write');
 
   const approval = projectionFor(result, transcript.scenario).turnItems.find(
-    (item) => item.type === "approval_request",
+    (item) => item.type === 'approval_request',
   );
   assert.deepEqual(
-    approval?.type === "approval_request" ? approval.options?.map((option) => option.decision) : [],
-    ["cancel", "decline", "acceptForSession", "accept"],
+    approval?.type === 'approval_request' ? approval.options?.map((option) => option.decision) : [],
+    ['cancel', 'decline', 'acceptForSession', 'accept'],
   );
 }
 
 function writtenContent(item: OrchestrationV2TurnItem): string | undefined {
   switch (item.type) {
-    case "command_execution":
+    case 'command_execution':
       return item.input;
-    case "file_change":
+    case 'file_change':
       return item.newStr ?? item.diffStr;
     default:
       return undefined;
@@ -105,7 +105,7 @@ export function assertToolCallReadOnlyOnRequestKiroOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertUserMessagesInclude(projection, [TOOL_CALL_WRITE_PROMPT]);
@@ -113,21 +113,21 @@ export function assertToolCallReadOnlyOnRequestKiroOutput(
   assert.deepEqual(
     projection.runtimeRequests.map((request) => [request.status, request.decision]),
     [
-      ["resolved", "accept"],
-      ["resolved", "accept"],
+      ['resolved', 'accept'],
+      ['resolved', 'accept'],
     ],
     "the write and Kiro's review of changes both reach the user",
   );
   const writes = projection.turnItems.filter(
-    (item) => item.type === "command_execution" || item.type === "file_change",
+    (item) => item.type === 'command_execution' || item.type === 'file_change',
   );
   assert.isTrue(
-    writes.some((item) => item.status === "completed"),
-    "the approved write must complete",
+    writes.some((item) => item.status === 'completed'),
+    'the approved write must complete',
   );
-  const approval = projection.turnItems.find((item) => item.type === "approval_request");
+  const approval = projection.turnItems.find((item) => item.type === 'approval_request');
   assert.deepEqual(
-    approval?.type === "approval_request" ? approval.options?.map((option) => option.decision) : [],
-    ["accept", "decline", "cancel"],
+    approval?.type === 'approval_request' ? approval.options?.map((option) => option.decision) : [],
+    ['accept', 'decline', 'cancel'],
   );
 }

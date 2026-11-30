@@ -1,4 +1,4 @@
-import type * as Duration from "effect/Duration";
+import type * as Duration from 'effect/Duration';
 
 export interface ProviderReplayGate {
   readonly beforeEmit: (label: string | undefined, signal?: AbortSignal) => Promise<void>;
@@ -21,7 +21,7 @@ interface GateState {
   readonly resolve: () => void;
 }
 
-export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderReplayGate {
+export function makeProviderReplayGate(labels: readonly string[]): ProviderReplayGate {
   const states = new Map<string, GateState>();
   for (const label of labels) {
     if (states.has(label)) {
@@ -45,7 +45,7 @@ export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderR
     });
   }
 
-  const finishArmed: Array<Duration.Input> = [];
+  const finishArmed: Duration.Input[] = [];
   const finishArmedWaiters: Array<() => void> = [];
 
   return {
@@ -57,7 +57,7 @@ export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderR
     waitForFinishArmed: (seen) =>
       new Promise((resolve) => {
         const check = () => {
-          if (finishArmed.length > seen) resolve(finishArmed[finishArmed.length - 1]!);
+          if (finishArmed.length > seen) resolve(finishArmed.at(-1)!);
           else finishArmedWaiters.push(check);
         };
         check();
@@ -80,9 +80,9 @@ export function makeProviderReplayGate(labels: ReadonlyArray<string>): ProviderR
       }
       return new Promise<void>((resolve) => {
         const stopWaiting = () => resolve();
-        signal.addEventListener("abort", stopWaiting, { once: true });
+        signal.addEventListener('abort', stopWaiting, { once: true });
         void state.promise.then(() => {
-          signal.removeEventListener("abort", stopWaiting);
+          signal.removeEventListener('abort', stopWaiting);
           resolve();
         });
       });

@@ -1,25 +1,25 @@
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import * as ProviderCredentialStore from "@consola/harness-core/server/ProviderCredentialStore";
-import { ProviderCredentialError } from "@consola/harness-core/server/errors";
-import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import * as ProviderCredentialStore from '@consola/harness-core/server/ProviderCredentialStore';
+import { ProviderCredentialError } from '@consola/harness-core/server/errors';
+import { appendGeneratedImageEmbeds } from '../shared/generatedImageMarkdown.ts';
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 
-import { resolveAttachmentPath, resolveAttachmentPathById } from "../attachmentStore.ts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
-import * as ServerConfig from "../config.ts";
-import { snapshotMcpApp } from "../mcpApps/McpAppSnapshot.ts";
-import * as PortScanner from "../preview/PortScanner.ts";
-import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
-import { resolveLocalOrigin } from "../startupAccess.ts";
-import * as DocumentText from "./DocumentText.ts";
-import * as ModelManifest from "./ModelManifest.ts";
+import { resolveAttachmentPath, resolveAttachmentPathById } from '../attachmentStore.ts';
+import * as ServerSecretStore from '../auth/ServerSecretStore.ts';
+import * as BackgroundPolicy from '../background/BackgroundPolicy.ts';
+import * as ServerConfig from '../config.ts';
+import { snapshotMcpApp } from '../mcpApps/McpAppSnapshot.ts';
+import * as PortScanner from '../preview/PortScanner.ts';
+import * as ServerLifecycleEvents from '../serverLifecycleEvents.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import { NativeTelemetryClient } from '../resourceTelemetry/NativeTelemetryClient.ts';
+import { resolveLocalOrigin } from '../startupAccess.ts';
+import * as DocumentText from './DocumentText.ts';
+import * as ModelManifest from './ModelManifest.ts';
 
 export const layer = Layer.effect(
   ProviderHost.ProviderHost,
@@ -45,7 +45,7 @@ export const layer = Layer.effect(
       onSome: (service) => service.current,
     });
     return ProviderHost.ProviderHost.of({
-      compatibility: Effect.fn("ProviderHost.compatibility")(function* (driver, version) {
+      compatibility: Effect.fn('ProviderHost.compatibility')(function* (driver, version) {
         return ModelManifest.providerCompatibility(yield* currentManifest, driver, version);
       }),
       paths: {
@@ -97,7 +97,7 @@ export const layer = Layer.effect(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
       // A saved MCP app is an attachment of its thread's; nothing there is nothing to remove.
-      discardMcpApp: Effect.fn("ProviderHost.discardMcpApp")(function* (attachmentId) {
+      discardMcpApp: Effect.fn('ProviderHost.discardMcpApp')(function* (attachmentId) {
         const filePath = resolveAttachmentPathById({
           attachmentsDir: config.attachmentsDir,
           attachmentId,
@@ -108,24 +108,24 @@ export const layer = Layer.effect(
       // The chat's Markdown pipeline decides which saved images a reply already shows.
       appendGeneratedImageEmbeds,
       webAppUrl: config.devUrl?.href ?? resolveLocalOrigin(config.host, config.port),
-      credentials: Effect.fn("ProviderHost.credentials")(function (namespace, bindingId) {
+      credentials: Effect.fn('ProviderHost.credentials')((namespace, bindingId) => {
         return ProviderCredentialStore.make(namespace, bindingId).pipe(
           Effect.map((store) => ({
             binding: store.binding,
             get: store.get.pipe(
-              Effect.mapError((cause) => new ProviderCredentialError({ operation: "get", cause })),
+              Effect.mapError((cause) => new ProviderCredentialError({ operation: 'get', cause })),
             ),
             set: (credentials: Uint8Array) =>
               store
                 .set(credentials)
                 .pipe(
                   Effect.mapError(
-                    (cause) => new ProviderCredentialError({ operation: "set", cause }),
+                    (cause) => new ProviderCredentialError({ operation: 'set', cause }),
                   ),
                 ),
             remove: store.remove.pipe(
               Effect.mapError(
-                (cause) => new ProviderCredentialError({ operation: "remove", cause }),
+                (cause) => new ProviderCredentialError({ operation: 'remove', cause }),
               ),
             ),
           })),

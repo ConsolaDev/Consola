@@ -53,20 +53,27 @@ export const ALLOWED = new Set([
 export const REVIEWED = {};
 
 const CURSOR_PLATFORM_BINARY =
-  "The Cursor SDK's binary for one platform, installed with `@cursor/sdk` (above), under the same licence and kept out the same way.";
+  "The Cursor SDK's binary for one platform, installed with `@cursor/sdk` (above), under the same licence and going where it goes.";
 
 /**
- * Closed-source packages Consola uses as ordinary npm dependencies but never
- * hands out: nothing Consola gives to other people (the desktop
- * installer, a published package, a browser bundle) may contain them, and
- * `LICENSE-EXCEPTION` names each one. Keyed by name, with what installs each
- * and what keeps it out of what Consola hands out.
+ * The closed-source agent SDKs, and their platform packages, that Consola
+ * uses as ordinary npm dependencies of their harness packages (root
+ * `AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION` names each one). Their
+ * licence blocks nothing: the desktop installer carries the JavaScript of
+ * each SDK the machine host loads, beside its bundle, as t3code's and Orca's
+ * desktop apps carry theirs. Three things never ship: the Claude Agent SDK's
+ * own Claude Code executables, an SDK in a browser bundle, and a copy inlined
+ * in a published package. Keyed by name, with what installs each and where it
+ * goes. Each SDK here (beside its platform packages) is in `SDK_HARNESSES`
+ * (`tools/closed-source-sdks.mjs`, where every place one may go is listed with
+ * its check) and in `LICENSE-EXCEPTION`'s list, which
+ * `check-closed-source-sdks.test.mjs` holds together.
  */
-export const NOT_SHIPPED = {
+export const CLOSED_SOURCE_SDKS = {
   '@anthropic-ai/claude-agent-sdk':
-    "Anthropic's own terms (SEE LICENSE IN README.md): a closed-source SDK Consola uses as an ordinary dependency and never hands out (see `LICENSE-EXCEPTION`). Installed by `@consola/harness-claude` (Claude as a harness), which `@consola/host` and the lifted t3 server run; its native Claude Code executables are never installed (`pnpm-workspace.yaml`'s overrides). The session host's bundle (`packages/host/dist/session/consola-host.mjs`) holds it, which is allowed: that bundle lives only in the private `consola-session` sandbox template on Consola's own E2B account (`packages/host/sandbox-template/`). The `Agent UI` job fails if it reaches `@consola/agent-ui`'s bundle.",
+    "Anthropic's own terms (SEE LICENSE IN README.md): a closed-source SDK, an ordinary dependency of `@consola/harness-claude` (Claude as a harness), which `@consola/host` runs (see `LICENSE-EXCEPTION`). The desktop installer carries its JavaScript beside the machine host's bundle (`Contents/Resources/machine-host/node_modules`, staged by `packages/host/scripts/stage-machine.ts`), and the session host's bundle (`packages/host/dist/session/consola-host.mjs`) holds it inside the `consola-session` sandbox template on Consola's own E2B account. Its own Claude Code executables (`@anthropic-ai/claude-agent-sdk-<platform>`) never ship: `pnpm-workspace.yaml`'s overrides never install them, the harness always hands the SDK the person's own `claude`, and the desktop build fails on one in the app (`apps/desktop/scripts/machine-host-pack.mjs`). No browser bundle holds it, and no package but its harness depends on it (`tools/closed-source-sdks.mjs` lists every place it may go, and what checks each).",
   '@cursor/sdk':
-    "Cursor's own licence (SEE LICENSE IN LICENSE.md): a closed-source SDK Consola uses as an ordinary dependency and never hands out (see `LICENSE-EXCEPTION`). Installed by `@consola/harness-cursor` (Cursor's harness, forked out of t3's provider-cursor), and never bundled into anything Consola builds: the host's bundle stubs `@consola/harness-cursor/server*`, and the `Agent UI` job fails if it reaches `@consola/agent-ui`'s bundle.",
+    "Cursor's own licence (SEE LICENSE IN LICENSE.md): a closed-source SDK, an ordinary dependency of `@consola/harness-cursor` (Cursor's harness, forked out of t3's provider-cursor; see `LICENSE-EXCEPTION`). No host registers that harness, so nothing Consola builds loads the SDK or carries it: the host's bundles refuse `@consola/harness-cursor`, and no browser bundle holds it (`tools/closed-source-sdks.mjs`). It joins the desktop installer, as the Claude Agent SDK's JavaScript is carried, its platform binaries as real files, only when a host registers that harness: the host depends on it, its bundles stop refusing it (`refuseCursor` and the check after the build), and the SDK joins `MACHINE_RUN_TIME_PACKAGES` (`packages/host/scripts/stage-machine.ts`).",
   '@cursor/sdk-darwin-arm64': CURSOR_PLATFORM_BINARY,
   '@cursor/sdk-darwin-x64': CURSOR_PLATFORM_BINARY,
   '@cursor/sdk-linux-arm64': CURSOR_PLATFORM_BINARY,
@@ -100,7 +107,7 @@ export function refusals(report) {
   for (const [license, packages] of Object.entries(report)) {
     if (allows(license)) continue;
     for (const pkg of packages) {
-      if (pkg.name in REVIEWED || pkg.name in NOT_SHIPPED) continue;
+      if (pkg.name in REVIEWED || pkg.name in CLOSED_SOURCE_SDKS) continue;
       refused.push({ name: pkg.name, versions: pkg.versions, license });
     }
   }
@@ -118,14 +125,14 @@ function main() {
   const count = Object.values(report).reduce((sum, packages) => sum + packages.length, 0);
   const refused = refusals(report);
   if (refused.length === 0) {
-    const notShipped = Object.entries(report)
+    const closedSource = Object.entries(report)
       .filter(([license]) => !allows(license))
       .flatMap(([, packages]) => packages)
-      .filter((pkg) => pkg.name in NOT_SHIPPED).length;
+      .filter((pkg) => pkg.name in CLOSED_SOURCE_SDKS).length;
     console.log(
-      notShipped === 0
+      closedSource === 0
         ? `All ${count} dependencies declare an AGPL-3.0-compatible licence.`
-        : `All ${count} dependencies declare an AGPL-3.0-compatible licence, but ${notShipped} that nothing Consola ships may bundle (NOT_SHIPPED).`,
+        : `All ${count} dependencies declare an AGPL-3.0-compatible licence, but ${closedSource} that are closed-source agent SDKs, which go only where CLOSED_SOURCE_SDKS says.`,
     );
     return;
   }

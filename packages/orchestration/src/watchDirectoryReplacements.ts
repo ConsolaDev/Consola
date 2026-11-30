@@ -1,17 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - parent watches need native filename filtering and path resolution.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+import * as NodeFS from 'node:fs';
+import * as NodePath from 'node:path';
 
-import { resolveSymlinkTarget } from "@consola/harness-core/server/symlink";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
+import { resolveSymlinkTarget } from '@consola/harness-core/server/symlink';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
 
 /** Buffer parent events before opening the child watch so a replacement cannot strand it. */
 export const watchDirectoryReplacements = <R>(
@@ -24,7 +24,7 @@ export const watchDirectoryReplacements = <R>(
       const replacements = yield* watchParent(ready).pipe(
         Stream.ignoreCause({ log: true }),
         Stream.ensuring(Deferred.succeed(ready, undefined)),
-        Stream.toQueue({ capacity: 1, strategy: "sliding" }),
+        Stream.toQueue({ capacity: 1, strategy: 'sliding' }),
       );
       yield* Deferred.await(ready);
 
@@ -40,9 +40,9 @@ const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>) => {
   const name = NodePath.basename(path);
   const watchError = (cause: unknown) =>
     PlatformError.systemError({
-      _tag: "Unknown",
-      module: "FileSystem",
-      method: "watch",
+      _tag: 'Unknown',
+      module: 'FileSystem',
+      method: 'watch',
       pathOrDescriptor: directory,
       cause,
     });
@@ -55,17 +55,17 @@ const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>) => {
             const watcher = NodeFS.watch(directory, (_, filename) => {
               if (filename === name || filename === null) Queue.offerUnsafe(events, undefined);
             });
-            watcher.on("error", (error) =>
+            watcher.on('error', (error) =>
               Queue.failCauseUnsafe(events, Cause.fail(watchError(error))),
             );
-            watcher.on("close", () => Queue.endUnsafe(events));
+            watcher.on('close', () => Queue.endUnsafe(events));
             return watcher;
           },
           catch: watchError,
         }),
         (watcher) => Effect.sync(() => watcher.close()),
       ).pipe(Effect.tap(() => Deferred.succeed(ready, undefined))),
-    { bufferSize: 1, strategy: "sliding" },
+    { bufferSize: 1, strategy: 'sliding' },
   );
 };
 
@@ -77,7 +77,7 @@ const realPath = (entry: string) =>
     });
   });
 
-const resolveLinkedPath = Effect.fn("watchDirectoryReplacements.resolveLinkedPath")(function* (
+const resolveLinkedPath = Effect.fn('watchDirectoryReplacements.resolveLinkedPath')(function* (
   entry: string,
   link: string,
 ) {
@@ -134,7 +134,7 @@ export const watchDirectoryPath = (
             onSuccess: (link) =>
               statIdentity.pipe(
                 Effect.map((id) => `link:${id}:${link}`),
-                Effect.orElseSucceed(() => ""),
+                Effect.orElseSucceed(() => ''),
               ),
             onFailure: () =>
               statIdentity.pipe(
@@ -149,7 +149,7 @@ export const watchDirectoryPath = (
           (ready) => {
             let retryDelay = 1;
             let nextRetry = 0;
-            return Stream.tick("1 second").pipe(
+            return Stream.tick('1 second').pipe(
               Stream.mapEffect(() => identity),
               Stream.zipWithIndex,
               Stream.mapEffect(([current, tick]) =>
@@ -175,6 +175,7 @@ export const watchDirectoryPath = (
                 }),
               ),
               Stream.tap(() => Deferred.succeed(ready, undefined)),
+              // oxlint-disable-next-line unicorn/prefer-native-coercion-functions -- keeps the stream's boolean type
               Stream.filter((rebuild) => rebuild),
             );
           },

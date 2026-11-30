@@ -35,6 +35,9 @@ const HINTS = {
  * one never needs to: main queues it until Claude is quiet, and never types
  * it into a menu.
  *
+ * Not offered for a conversation on the machine host, whose prompt has no
+ * terminal to be typed into.
+ *
  * A failure stays in the open menu, under the item that caused it, rather
  * than in the host's layout: the Inbox row and the info panel's heading have
  * no room for a line of their own, and the menu is where the person is looking.
@@ -47,7 +50,9 @@ export function RunActionMenu({ workspace, session, triggerClassName, onRan }: R
   const [confirming, setConfirming] = useState<WorkItemAction | null>(null);
 
   const type = session.workItem?.type;
-  if (!type || !workspace.provider) return null;
+  // An action's prompt is typed into the session's terminal, which a conversation on the machine
+  // host never has (main refuses it in words): its own composer is where it takes a message.
+  if (!type || !workspace.provider || session.onMachineHost) return null;
   const actions = workspace.actions.filter((action) => action.appliesTo.includes(type));
   if (actions.length === 0) return null;
 

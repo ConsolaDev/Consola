@@ -37,6 +37,12 @@ export interface CliNameRead {
  * differs between CLIs: where the binary lives, how a session is named on the
  * command line, which environment variable redirects its profile, and how to
  * tell whether it is installed and signed in.
+ *
+ * Only for a CLI in a terminal (42.40). A conversation on the machine host is
+ * driven by the host's harness packages from the harness record main hands
+ * it, never through a driver, so nothing here reads a conversation's
+ * transcript or starts its CLI. What every harness needs whatever its
+ * sessions are (the health, capabilities and usage-limit probes) stays here.
  */
 export interface HarnessDriver {
   readonly id: HarnessDriverId;
@@ -197,11 +203,12 @@ export interface HarnessDriver {
   ): Promise<'carried' | 'missing'>;
 
   /**
-   * The commands, agents and models this CLI offers, asked of the CLI itself.
+   * The models this CLI offers, and the account it is signed in as, asked of
+   * the CLI itself.
    *
-   * Optional: a CLI with no way to enumerate its own features simply omits
-   * this, and the composer goes without autocomplete rather than waiting on
-   * an answer that never comes.
+   * Optional: a CLI with no way to enumerate its own models simply omits
+   * this, and the pickers go without its list rather than waiting on an
+   * answer that never comes.
    *
    * Unlike the other methods here this one may reject. It talks to a separate
    * process over a pipe, so a missing binary, a hung child and unrecognised

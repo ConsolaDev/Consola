@@ -1,110 +1,105 @@
-import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
-import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
-import type {
-  ProviderDriverKind,
-  ProviderReplayTranscript,
-} from "@consola/conversation";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import type * as Scope from "effect/Scope";
-import type * as SqlClient from "effect/sql/SqlClient";
-import type { MigrationError } from "effect/sql/Migrator";
-import type { SqlError } from "effect/sql/SqlError";
+import * as OtelEnvironment from '../../shared/otelEnvironment.ts';
+import { DEFAULT_SIGNAL_EXPORT } from '../../shared/observability.ts';
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import type { ManagedPolicyDocument } from '../../contracts/index.ts';
+import type { ProviderDriverKind, ProviderReplayTranscript } from '@consola/conversation';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import type * as PlatformError from 'effect/PlatformError';
+import type * as Scope from 'effect/Scope';
+import type * as SqlClient from 'effect/sql/SqlClient';
+import type { MigrationError } from 'effect/sql/Migrator';
+import type { SqlError } from 'effect/sql/SqlError';
 
-import { checkpointWorkspace } from "@consola/harness-testing/replayWorkspace";
-import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
-import * as ServerConfig from "../../config.ts";
-import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import * as ServerSettings from "../../serverSettings.ts";
-import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
-import * as ThreadManagementService from "../ThreadManagementService.ts";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
-import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
-import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
-import * as VcsProcess from "../../vcs/VcsProcess.ts";
-import * as CheckpointCaptureService from "../CheckpointCaptureService.ts";
-import * as CheckpointService from "../CheckpointService.ts";
-import * as CheckpointRollbackService from "../CheckpointRollbackService.ts";
-import * as CommandPolicy from "../CommandPolicy.ts";
-import * as CommandReceiptStore from "../CommandReceiptStore.ts";
-import * as ContextHandoffService from "../ContextHandoffService.ts";
-import * as EffectOutbox from "../EffectOutbox.ts";
-import * as EffectWorker from "../EffectWorker.ts";
-import * as EventSink from "../EventSink.ts";
-import * as ThreadViewers from "../ThreadViewers.ts";
-import * as EventStore from "../EventStore.ts";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as Orchestrator from "../Orchestrator.ts";
-import * as ProjectionMaintenance from "../ProjectionMaintenance.ts";
-import * as ProjectionStore from "../ProjectionStore.ts";
-import * as ProjectStore from "../ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
-import * as ProviderContinuationRequests from "@consola/harness-core/server/ProviderContinuationRequests";
-import * as ProviderContinuationService from "../ProviderContinuationService.ts";
-import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
-import * as ProviderInstallationGate from "@consola/harness-core/server/ProviderInstallationGate";
-import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
-import * as ProviderRuntimeRecoveryService from "../ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "../ProviderSessionManager.ts";
-import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
-import * as ProviderSwitchService from "../ProviderSwitchService.ts";
-import * as ProviderTurnControlService from "../ProviderTurnControlService.ts";
-import * as ProviderTurnStartService from "../ProviderTurnStartService.ts";
-import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.testkit.ts";
-import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
-import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
-import * as RunExecutionService from "../RunExecutionService.ts";
-import * as RunFinalizationService from "../RunFinalizationService.ts";
-import * as ThreadTitleRegenerationService from "../ThreadTitleRegenerationService.ts";
-import * as RuntimePolicy from "../RuntimePolicy.ts";
-import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
-import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
-import * as TurnItemPositionStore from "../TurnItemPositionStore.ts";
-import * as RuntimeRequestService from "../RuntimeRequestService.ts";
-import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
-import * as ThreadForkService from "../ThreadForkService.ts";
-import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
-import {
-  runOrchestratorV2Scenario,
-  type OrchestratorV2ScenarioStepError,
-  type OrchestratorV2Scenario,
-  type OrchestratorV2ScenarioResult,
-} from "./OrchestratorScenario.ts";
-import {
-  makeProviderReplayGate,
-  type ProviderReplayGate,
-} from "@consola/harness-testing/replayGate";
+import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
+import * as CheckpointStore from '../../checkpointing/CheckpointStore.ts';
+import * as ServerConfig from '../../config.ts';
+import * as SqlitePersistence from '../../persistence/Sqlite.ts';
+import * as ServerSettings from '../../serverSettings.ts';
+import * as ManagedPolicy from '../../policy/ManagedPolicy.ts';
+import * as ThreadManagementService from '../ThreadManagementService.ts';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import * as McpSessionRegistryTestkit from '../../mcp/McpSessionRegistry.testkit.ts';
+import * as VcsDriverRegistry from '../../vcs/VcsDriverRegistry.ts';
+import * as GitVcsDriver from '../../vcs/GitVcsDriver.ts';
+import * as VcsProcess from '../../vcs/VcsProcess.ts';
+import * as CheckpointCaptureService from '../CheckpointCaptureService.ts';
+import * as CheckpointService from '../CheckpointService.ts';
+import * as CheckpointRollbackService from '../CheckpointRollbackService.ts';
+import * as CommandPolicy from '../CommandPolicy.ts';
+import * as CommandReceiptStore from '../CommandReceiptStore.ts';
+import * as ContextHandoffService from '../ContextHandoffService.ts';
+import * as EffectOutbox from '../EffectOutbox.ts';
+import * as EffectWorker from '../EffectWorker.ts';
+import * as EventSink from '../EventSink.ts';
+import * as ThreadViewers from '../ThreadViewers.ts';
+import * as EventStore from '../EventStore.ts';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as Orchestrator from '../Orchestrator.ts';
+import * as ProjectionMaintenance from '../ProjectionMaintenance.ts';
+import * as ProjectionStore from '../ProjectionStore.ts';
+import * as ProjectStore from '../ProjectStore.ts';
+import type * as ProviderAdapterRegistry from '../ProviderAdapterRegistry.ts';
+import * as ProviderAuthService from '../../provider/ProviderAuthService.ts';
+import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
+import * as ProviderContinuationService from '../ProviderContinuationService.ts';
+import * as ProviderEventIngestor from '../ProviderEventIngestor.ts';
+import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
+import * as ProviderInstanceRegistry from '../../provider/ProviderInstanceRegistry.ts';
+import * as ProviderRuntimeRecoveryService from '../ProviderRuntimeRecoveryService.ts';
+import * as ProviderSessionManager from '../ProviderSessionManager.ts';
+import * as CommandOutputRecorder from './CommandOutputRecorder.ts';
+import * as ProviderSwitchService from '../ProviderSwitchService.ts';
+import * as ProviderTurnControlService from '../ProviderTurnControlService.ts';
+import * as ProviderTurnStartService from '../ProviderTurnStartService.ts';
+import * as ProviderTurnStartServiceTestkit from '../ProviderTurnStartService.testkit.ts';
+import * as McpAppModelContext from '../../mcpApps/McpAppModelContext.ts';
+import * as PreviewAgentActivity from '../../preview/PreviewAgentActivity.ts';
+import * as RunExecutionService from '../RunExecutionService.ts';
+import * as RunFinalizationService from '../RunFinalizationService.ts';
+import * as ThreadTitleRegenerationService from '../ThreadTitleRegenerationService.ts';
+import * as RuntimePolicy from '../RuntimePolicy.ts';
+import * as WorkspaceFolders from '../../workspace/WorkspaceFolders.ts';
+import * as TaskFolderStore from '../../workspace/TaskFolderStore.ts';
+import * as TurnItemPositionStore from '../TurnItemPositionStore.ts';
+import * as RuntimeRequestService from '../RuntimeRequestService.ts';
+import * as ThreadCommandExecutor from '../ThreadCommandExecutor.ts';
+import * as ThreadForkService from '../ThreadForkService.ts';
+import { ThreadWorktreeRestore } from '../../workspace/restoreMissingWorktree.ts';
+import { runOrchestratorV2Scenario } from './OrchestratorScenario.ts';
+import type {
+  OrchestratorV2ScenarioStepError,
+  OrchestratorV2Scenario,
+  OrchestratorV2ScenarioResult,
+} from './OrchestratorScenario.ts';
+import { makeProviderReplayGate } from '@consola/harness-testing/replayGate';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 
 export function makeReplayServerConfig(
   scenario: string,
 ): Effect.Effect<
-  ServerConfig.ServerConfig["Service"],
+  ServerConfig.ServerConfig['Service'],
   PlatformError.PlatformError,
   FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
-  const safeScenario = scenario.replace(/[^a-z0-9_-]+/gi, "-");
+  const safeScenario = scenario.replaceAll(/[^a-z0-9_-]+/gi, '-');
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({
-      prefix: `t3-orchestration-v2-replay-${safeScenario}-`,
+      prefix: `consola-orchestration-v2-replay-${safeScenario}-`,
     });
-    const stateDir = path.join(baseDir, "userdata");
-    const logsDir = path.join(stateDir, "logs");
-    const providerLogsDir = path.join(logsDir, "provider");
-    const terminalLogsDir = path.join(logsDir, "terminals");
-    const attachmentsDir = path.join(stateDir, "attachments");
-    const environmentThemesDir = path.join(stateDir, "themes");
-    const worktreesDir = path.join(baseDir, "worktrees");
-    const providerStatusCacheDir = path.join(baseDir, "caches");
+    const stateDir = path.join(baseDir, 'userdata');
+    const logsDir = path.join(stateDir, 'logs');
+    const providerLogsDir = path.join(logsDir, 'provider');
+    const terminalLogsDir = path.join(logsDir, 'terminals');
+    const attachmentsDir = path.join(stateDir, 'attachments');
+    const environmentThemesDir = path.join(stateDir, 'themes');
+    const worktreesDir = path.join(baseDir, 'worktrees');
+    const providerStatusCacheDir = path.join(baseDir, 'caches');
 
     for (const directory of [
       stateDir,
@@ -120,8 +115,8 @@ export function makeReplayServerConfig(
     }
 
     return {
-      logLevel: "Error",
-      traceMinLevel: "Info",
+      logLevel: 'Error',
+      traceMinLevel: 'Info',
       traceTimingEnabled: true,
       traceBatchWindowMs: 200,
       traceMaxBytes: 10 * 1024 * 1024,
@@ -133,7 +128,7 @@ export function makeReplayServerConfig(
       otlpTracesExport: DEFAULT_SIGNAL_EXPORT,
       otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
       otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
-      mode: "web",
+      mode: 'web',
       port: 0,
       host: undefined,
       cwd: process.cwd(),
@@ -142,33 +137,33 @@ export function makeReplayServerConfig(
       devUrl: undefined,
       devAllowedOrigins: [],
       noBrowser: false,
-      startupPresentation: "browser",
+      startupPresentation: 'browser',
       tailscaleServeEnabled: false,
       tailscaleServePort: 443,
       desktopBootstrapToken: undefined,
       autoBootstrapProjectFromCwd: false,
       logWebSocketEvents: false,
       stateDir,
-      dbPath: path.join(stateDir, "state.sqlite"),
-      keybindingsConfigPath: path.join(stateDir, "keybindings.json"),
-      settingsPath: path.join(stateDir, "settings.json"),
+      dbPath: path.join(stateDir, 'state.sqlite'),
+      keybindingsConfigPath: path.join(stateDir, 'keybindings.json'),
+      settingsPath: path.join(stateDir, 'settings.json'),
       providerStatusCacheDir,
       worktreesDir,
-      worktreeCheckoutCacheDir: path.join(providerStatusCacheDir, "worktree-checkouts"),
-      workflowsDir: path.join(baseDir, "workflows"),
+      worktreeCheckoutCacheDir: path.join(providerStatusCacheDir, 'worktree-checkouts'),
+      workflowsDir: path.join(baseDir, 'workflows'),
       attachmentsDir,
-      browserArtifactsDir: path.join(stateDir, "browser-artifacts"),
+      browserArtifactsDir: path.join(stateDir, 'browser-artifacts'),
       environmentThemesDir,
       logsDir,
-      serverLogPath: path.join(logsDir, "server.log"),
-      serverTracePath: path.join(logsDir, "server.trace.ndjson"),
+      serverLogPath: path.join(logsDir, 'server.log'),
+      serverTracePath: path.join(logsDir, 'server.trace.ndjson'),
       providerLogsDir,
-      providerEventLogPath: path.join(providerLogsDir, "events.log"),
+      providerEventLogPath: path.join(providerLogsDir, 'events.log'),
       terminalLogsDir,
-      anonymousIdPath: path.join(stateDir, "anonymous-id"),
-      environmentIdPath: path.join(stateDir, "environment-id"),
-      serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
-      secretsDir: path.join(stateDir, "secrets"),
+      anonymousIdPath: path.join(stateDir, 'anonymous-id'),
+      environmentIdPath: path.join(stateDir, 'environment-id'),
+      serverRuntimeStatePath: path.join(stateDir, 'server-runtime.json'),
+      secretsDir: path.join(stateDir, 'secrets'),
     };
   });
 }
@@ -215,7 +210,7 @@ export function runOrchestratorV2ProviderReplayScenario<
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly providerInstances?: Partial<
-      ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
+      ProviderInstanceRegistry.ProviderInstanceRegistry['Service']
     >;
   } = {},
 ): Effect.Effect<
@@ -230,7 +225,7 @@ export function runOrchestratorV2ProviderReplayScenario<
 > {
   const replayGate = makeProviderReplayGate(
     scenario.steps?.flatMap((step) =>
-      step.type === "release_replay_gate" || step.type === "release_replay_gate_after_waiting"
+      step.type === 'release_replay_gate' || step.type === 'release_replay_gate_after_waiting'
         ? [step.label]
         : [],
     ) ?? [],
@@ -262,7 +257,7 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly replayGate?: ProviderReplayGate;
     readonly providerInstances?: Partial<
-      ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
+      ProviderInstanceRegistry.ProviderInstanceRegistry['Service']
     >;
   } = {},
 ): Layer.Layer<
@@ -281,7 +276,7 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
 }
 
 export function layerWithRegistry<Error>(
-  scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
+  scenario: Pick<OrchestratorV2ProviderReplayScenario, 'name' | 'runtimePolicyOverride'>,
   registryLayer: Layer.Layer<
     ProviderAdapterRegistry.ProviderAdapterRegistryV2,
     Error,
@@ -303,7 +298,7 @@ export function layerWithRegistry<Error>(
     readonly managedPolicy?: ManagedPolicyDocument;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
-      ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
+      ProviderInstanceRegistry.ProviderInstanceRegistry['Service']
     >;
   } = {},
 ): Layer.Layer<
@@ -326,7 +321,7 @@ export function layerWithRegistry<Error>(
     RuntimePolicy.RuntimePolicyV2,
     Effect.gen(function* () {
       const workspace = yield* checkpointWorkspace(
-        scenario.name.replace(/[^a-z0-9_-]+/gi, "-"),
+        scenario.name.replaceAll(/[^a-z0-9_-]+/gi, '-'),
       ).pipe(Effect.orDie);
       return {
         resolve: (input) =>
@@ -352,10 +347,10 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.merge(layerContinuationRequests, McpProviderSessions.layer)),
   );
   const layerServerSettings = Layer.unwrap(
-    Effect.map(ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy), (policy) =>
+    Effect.map(ManagedPolicy.fromDocument('/test/policy.json', options.managedPolicy), (policy) =>
       ServerSettings.layerTest(
         {
-          responseStreamingMode: "turn",
+          responseStreamingMode: 'turn',
           ...(options.continueThreadsAfterServerUpdate === undefined
             ? {}
             : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
@@ -542,7 +537,7 @@ export function layerWithRegistry<Error>(
   const layerThreadTitleRegenerationTest = Layer.succeed(
     ThreadTitleRegenerationService.ThreadTitleRegenerationService,
     ThreadTitleRegenerationService.ThreadTitleRegenerationService.of({
-      execute: Effect.fn("ThreadTitleRegenerationService.execute")(function () {
+      execute: Effect.fn('ThreadTitleRegenerationService.execute')(() => {
         return Effect.void;
       }),
     }),

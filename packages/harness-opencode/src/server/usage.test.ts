@@ -1,17 +1,17 @@
-import type * as NodeWorkerThreads from "node:worker_threads";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
-import { ProviderInstanceId } from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as SqlClient from "effect/sql/SqlClient";
-import { vi } from "vite-plus/test";
+import type * as NodeWorkerThreads from 'node:worker_threads';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import { ProviderInstanceId } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as SqlClient from 'effect/sql/SqlClient';
+import { vi } from 'vite-plus/test';
 
 import {
   openCodeForkContinuationSessionId,
@@ -20,17 +20,18 @@ import {
   openCodeForkSessions,
   openCodeForkSourceAssistantId,
   openCodeForkSourceSessionId,
-} from "./usage.fixture.ts";
-import { openCodeUsageReader, readOpenCodeUsage } from "./usage.ts";
+} from './usage.fixture.ts';
+import { openCodeUsageReader, readOpenCodeUsage } from './usage.ts';
 
 const readerWorkers = vi.hoisted(() => ({ started: 0, enabled: false }));
 
 // Statement spies only see the main thread, so reader workers fail to start unless a test enables them.
-vi.mock("node:worker_threads", async (importOriginal) => {
+vi.mock('node:worker_threads', async (importOriginal) => {
   const actual = await importOriginal<typeof NodeWorkerThreads>();
   class ReaderWorker extends actual.Worker {
     constructor(...args: ConstructorParameters<typeof actual.Worker>) {
       super(
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- TypeScript needs the tuple type to spread the choice into the constructor's arguments
         ...((readerWorkers.enabled
           ? args
           : [
@@ -64,12 +65,12 @@ const recordedForkDatabase = Effect.fn(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-fork-test-" });
-  const db = yield* openDatabase(path.join(dir, "opencode.db"));
+  const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-fork-test-' });
+  const db = yield* openDatabase(path.join(dir, 'opencode.db'));
   for (const statement of openCodeForkSchema) yield* db.unsafe(statement);
   for (const session of sessions) {
     yield* db.unsafe(
-      "INSERT INTO session_v2 (id, project_id, fork_session_id, fork_boundary, slug, directory, version, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      'INSERT INTO session_v2 (id, project_id, fork_session_id, fork_boundary, slug, directory, version, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         session.id,
         session.project_id,
@@ -85,7 +86,7 @@ const recordedForkDatabase = Effect.fn(function* (
   }
   for (const message of openCodeForkMessages) {
     yield* db.unsafe(
-      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      'INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
         message.id,
         message.session_id,
@@ -100,51 +101,51 @@ const recordedForkDatabase = Effect.fn(function* (
   return { dir, db };
 });
 
-describe("readOpenCodeUsage", () => {
-  it.effect("bounds raw history allocations while counting every eligible message once", () =>
+describe('readOpenCodeUsage', () => {
+  it.effect('bounds raw history allocations while counting every eligible message once', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-large-test-" });
-      const db = yield* openDatabase(path.join(dir, "opencode.db"));
-      yield* db.unsafe("PRAGMA journal_mode = WAL");
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-large-test-' });
+      const db = yield* openDatabase(path.join(dir, 'opencode.db'));
+      yield* db.unsafe('PRAGMA journal_mode = WAL');
       yield* db.unsafe(
-        "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)",
+        'CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)',
       );
-      const sinceMs = 1780000000000;
+      const sinceMs = 1_780_000_000_000;
       const message = {
-        role: "assistant",
-        modelID: "claude-sonnet-4-5",
+        role: 'assistant',
+        modelID: 'claude-sonnet-4-5',
         time: { created: sinceMs },
         tokens: { input: 100, output: 20 },
-        body: "x".repeat(256 * 1024),
+        body: 'x'.repeat(256 * 1024),
       };
       const data = JSON.stringify(message);
       const insert = (rowId: number, id: string, payload: string, created = sinceMs) =>
         db.unsafe(
-          "INSERT INTO message (rowid, id, session_id, data, time_created) VALUES (?, ?, ?, ?, ?)",
-          [rowId, id, "session-1", payload, created],
+          'INSERT INTO message (rowid, id, session_id, data, time_created) VALUES (?, ?, ?, ?, ?)',
+          [rowId, id, 'session-1', payload, created],
         );
       for (let index = 0; index < 130; index++) {
         yield* insert(index * 2 - 10, `msg-${index}`, data);
       }
-      yield* insert(300, "old", data, sinceMs - 1);
-      yield* insert(301, "user", JSON.stringify({ ...message, role: "user" }));
+      yield* insert(300, 'old', data, sinceMs - 1);
+      yield* insert(301, 'user', JSON.stringify({ ...message, role: 'user' }));
       for (let index = 0; index < 32; index++) {
         yield* insert(
           400 + index,
           `user-${index}`,
           JSON.stringify({
-            role: "user",
-            summary: { diffs: [{ patch: "x".repeat(1024 * 1024) }] },
+            role: 'user',
+            summary: { diffs: [{ patch: 'x'.repeat(1024 * 1024) }] },
           }),
         );
       }
-      yield* insert(302, "invalid", "{invalid");
-      yield* insert(303, "msg-0", data);
+      yield* insert(302, 'invalid', '{invalid');
+      yield* insert(303, 'msg-0', data);
 
       const writer = yield* Effect.acquireRelease(
-        Effect.sync(() => new NodeSqlite.DatabaseSync(path.join(dir, "opencode.db"))),
+        Effect.sync(() => new NodeSqlite.DatabaseSync(path.join(dir, 'opencode.db'))),
         (database) => Effect.sync(() => database.close()),
       );
       let changed = false;
@@ -152,21 +153,21 @@ describe("readOpenCodeUsage", () => {
       const originalAll = NodeSqlite.StatementSync.prototype.all;
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          vi.spyOn(NodeSqlite.StatementSync.prototype, "all").mockImplementation(function (
+          vi.spyOn(NodeSqlite.StatementSync.prototype, 'all').mockImplementation(function (
             this: NodeSqlite.StatementSync,
             ...params
           ) {
             const rows = originalAll.apply(this, params);
             const rawSize = rows.reduce(
-              (size, row) => size + (typeof row.data === "string" ? row.data.length : 0),
+              (size, row) => size + (typeof row.data === 'string' ? row.data.length : 0),
               0,
             );
             largestRawResult = Math.max(largestRawResult, rawSize);
             if (!changed && rawSize > 0) {
               changed = true;
               writer
-                .prepare("UPDATE message SET data = ? WHERE id = ?")
-                .run(JSON.stringify({ ...message, tokens: { input: 900, output: 20 } }), "msg-129");
+                .prepare('UPDATE message SET data = ? WHERE id = ?')
+                .run(JSON.stringify({ ...message, tokens: { input: 900, output: 20 } }), 'msg-129');
             }
             return rows;
           }),
@@ -182,12 +183,12 @@ describe("readOpenCodeUsage", () => {
       );
       assert.strictEqual(
         records.reduce((total, record) => total + record.totals.uncachedInputTokens, 0),
-        13000,
+        13_000,
       );
       assert.strictEqual(
         (yield* readOpenCodeUsage(dir, sinceMs)).files
           .flatMap((file) => file.records)
-          .find((record) => record.dedupeKey === "opencode:msg-129")?.totals.uncachedInputTokens,
+          .find((record) => record.dedupeKey === 'opencode:msg-129')?.totals.uncachedInputTokens,
         900,
       );
       assert.isAbove(largestRawResult, 0);
@@ -195,27 +196,27 @@ describe("readOpenCodeUsage", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reads statements in proportion to the window despite sparse, unordered rowids", () =>
+  it.effect('reads statements in proportion to the window despite sparse, unordered rowids', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-window-" });
-      const db = yield* openDatabase(path.join(dir, "opencode.db"));
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-window-' });
+      const db = yield* openDatabase(path.join(dir, 'opencode.db'));
       yield* db.unsafe(
-        "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)",
+        'CREATE TABLE message (id TEXT, session_id TEXT, data TEXT, time_created INTEGER)',
       );
-      yield* db.unsafe("CREATE INDEX message_time ON message(time_created)");
-      const sinceMs = 1780000000000;
-      const data = JSON.stringify({ modelID: "m", tokens: { input: 1 } });
+      yield* db.unsafe('CREATE INDEX message_time ON message(time_created)');
+      const sinceMs = 1_780_000_000_000;
+      const data = JSON.stringify({ modelID: 'm', tokens: { input: 1 } });
       yield* db.unsafe(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
         INSERT INTO message SELECT 'old-' || i, 's', ?, ? FROM n`,
         [data, sinceMs - 1],
       );
       for (const [rowid, id] of [
-        [-10, "a"],
-        [10000, "b"],
-        [20000, "c"],
+        [-10, 'a'],
+        [10_000, 'b'],
+        [20_000, 'c'],
       ] as const) {
         yield* db.unsafe(
           "INSERT INTO message(rowid, id, session_id, data, time_created) VALUES (?, ?, 's', ?, ?)",
@@ -227,12 +228,12 @@ describe("readOpenCodeUsage", () => {
       const originalAll = NodeSqlite.StatementSync.prototype.all;
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          vi.spyOn(NodeSqlite.StatementSync.prototype, "all").mockImplementation(function (
+          vi.spyOn(NodeSqlite.StatementSync.prototype, 'all').mockImplementation(function (
             this: NodeSqlite.StatementSync,
             ...params
           ) {
             statements++;
-            if (this.sourceSQL.includes("data ->")) bodyReads++;
+            if (this.sourceSQL.includes('data ->')) bodyReads++;
             return originalAll.apply(this, params);
           }),
         ),
@@ -242,7 +243,7 @@ describe("readOpenCodeUsage", () => {
       assert.isFalse(result.error);
       assert.deepStrictEqual(
         result.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
-        ["opencode:a", "opencode:b", "opencode:c"],
+        ['opencode:a', 'opencode:b', 'opencode:c'],
       );
       assert.isBelow(statements, 10);
 
@@ -250,29 +251,29 @@ describe("readOpenCodeUsage", () => {
       const repeated = yield* readOpenCodeUsage(dir, sinceMs);
       assert.deepStrictEqual(
         repeated.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
-        ["opencode:a", "opencode:b", "opencode:c"],
+        ['opencode:a', 'opencode:b', 'opencode:c'],
       );
       // An unchanged database must not have its message bodies read and parsed again.
       assert.strictEqual(bodyReads, 0);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("does not reuse rows from a replaced or restored database file", () =>
+  it.effect('does not reuse rows from a replaced or restored database file', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-replaced-" });
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-replaced-' });
       const write = (name: string, input: number) =>
         Effect.scoped(
           Effect.gen(function* () {
             const db = yield* openDatabase(path.join(dir, name));
-            yield* db.unsafe("PRAGMA journal_mode = WAL");
+            yield* db.unsafe('PRAGMA journal_mode = WAL');
             yield* db.unsafe(
-              "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)",
+              'CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)',
             );
             yield* db.unsafe(
               "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES (1, 'a', 's', 1, 1, ?)",
-              [JSON.stringify({ modelID: "m", tokens: { input } })],
+              [JSON.stringify({ modelID: 'm', tokens: { input } })],
             );
           }),
         );
@@ -280,43 +281,43 @@ describe("readOpenCodeUsage", () => {
         readOpenCodeUsage(dir, 0),
         (result) => result.files[0]?.records[0]?.totals.uncachedInputTokens,
       );
-      yield* write("opencode.db", 100);
+      yield* write('opencode.db', 100);
       assert.strictEqual(yield* input, 100);
-      yield* write("replacement.db", 900);
-      yield* fileSystem.rename(path.join(dir, "replacement.db"), path.join(dir, "opencode.db"));
+      yield* write('replacement.db', 900);
+      yield* fileSystem.rename(path.join(dir, 'replacement.db'), path.join(dir, 'opencode.db'));
       assert.strictEqual(yield* input, 900);
       // A backup restored in place keeps the inode and birth time, like `cp -p`.
-      yield* write("backup.db", 500);
-      yield* fileSystem.copyFile(path.join(dir, "backup.db"), path.join(dir, "opencode.db"));
-      yield* fileSystem.utimes(path.join(dir, "opencode.db"), 0, 0);
+      yield* write('backup.db', 500);
+      yield* fileSystem.copyFile(path.join(dir, 'backup.db'), path.join(dir, 'opencode.db'));
+      yield* fileSystem.utimes(path.join(dir, 'opencode.db'), 0, 0);
       assert.strictEqual(yield* input, 500);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("counts migrated OpenCode messages once and sees subsequent WAL writes", () =>
+  it.effect('counts migrated OpenCode messages once and sees subsequent WAL writes', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
-      const db = yield* openDatabase(path.join(dir, "opencode.db"));
-      yield* db.unsafe("PRAGMA journal_mode = WAL");
-      yield* db.unsafe("PRAGMA wal_autocheckpoint = 0");
-      yield* db.unsafe("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)");
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
+      const db = yield* openDatabase(path.join(dir, 'opencode.db'));
+      yield* db.unsafe('PRAGMA journal_mode = WAL');
+      yield* db.unsafe('PRAGMA wal_autocheckpoint = 0');
+      yield* db.unsafe('CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)');
       const message = {
-        id: "msg-1",
-        sessionID: "session-1",
-        role: "assistant",
-        modelID: "claude-sonnet-4-5",
-        time: { created: 1780000000000 },
+        id: 'msg-1',
+        sessionID: 'session-1',
+        role: 'assistant',
+        modelID: 'claude-sonnet-4-5',
+        time: { created: 1_780_000_000_000 },
         cost: 0.25,
         tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 30, write: 10 } },
       };
       const insert = (id: string, sessionId: string, data: string) =>
-        db.unsafe("INSERT INTO message VALUES (?, ?, ?)", [id, sessionId, data]);
+        db.unsafe('INSERT INTO message VALUES (?, ?, ?)', [id, sessionId, data]);
       yield* insert(message.id, message.sessionID, JSON.stringify(message));
-      const legacy = path.join(dir, "storage", "message", message.sessionID);
+      const legacy = path.join(dir, 'storage', 'message', message.sessionID);
       yield* fileSystem.makeDirectory(legacy, { recursive: true });
-      yield* fileSystem.writeFileString(path.join(legacy, "msg-1.json"), JSON.stringify(message));
+      yield* fileSystem.writeFileString(path.join(legacy, 'msg-1.json'), JSON.stringify(message));
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           readerWorkers.enabled = true;
@@ -328,11 +329,11 @@ describe("readOpenCodeUsage", () => {
       const originalAll = NodeSqlite.StatementSync.prototype.all;
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          vi.spyOn(NodeSqlite.StatementSync.prototype, "all").mockImplementation(function (
+          vi.spyOn(NodeSqlite.StatementSync.prototype, 'all').mockImplementation(function (
             this: NodeSqlite.StatementSync,
             ...params
           ) {
-            if (this.sourceSQL.includes("data ->")) mainThreadBodyReads++;
+            if (this.sourceSQL.includes('data ->')) mainThreadBodyReads++;
             return originalAll.apply(this, params);
           }),
         ),
@@ -351,42 +352,42 @@ describe("readOpenCodeUsage", () => {
       });
       assert.strictEqual(records[0]?.reportedCostUsd, 0.25);
       yield* insert(
-        "msg-2",
+        'msg-2',
         message.sessionID,
-        JSON.stringify({ ...message, id: "msg-2", time: { created: 1780000001000 } }),
+        JSON.stringify({ ...message, id: 'msg-2', time: { created: 1_780_000_001_000 } }),
       );
-      const next = yield* readOpenCodeUsage(dir, 1780000001000);
+      const next = yield* readOpenCodeUsage(dir, 1_780_000_001_000);
       assert.isFalse(next.error);
       assert.deepStrictEqual(
         next.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
-        ["opencode:msg-2"],
+        ['opencode:msg-2'],
       );
-      assert.isAbove(Number((yield* fileSystem.stat(path.join(dir, "opencode.db-wal"))).size), 0);
+      assert.isAbove(Number((yield* fileSystem.stat(path.join(dir, 'opencode.db-wal'))).size), 0);
       // A large database must not be read on the server's event loop.
       assert.isAbove(readerWorkers.started, 0);
       assert.strictEqual(mainThreadBodyReads, 0);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("counts an OpenCode reply once across the sessions forked from it", () =>
+  it.effect('counts an OpenCode reply once across the sessions forked from it', () =>
     Effect.gen(function* () {
       const { dir, db } = yield* recordedForkDatabase(openCodeForkSessions);
       // A reply sent after the second fork is a new provider request.
       yield* db.unsafe(
-        "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        'INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [
-          "msg_continuationassistant00001",
+          'msg_continuationassistant00001',
           openCodeForkContinuationSessionId,
-          "assistant",
+          'assistant',
           8,
-          1792620090000,
-          1792620090500,
+          1_792_620_090_000,
+          1_792_620_090_500,
           JSON.stringify({
-            time: { created: 1792620090000, completed: 1792620090500 },
-            agent: "build",
-            model: { id: "claude-sonnet-4-5", providerID: "anthropic" },
-            content: [{ type: "text", text: "continued" }],
-            finish: "stop",
+            time: { created: 1_792_620_090_000, completed: 1_792_620_090_500 },
+            agent: 'build',
+            model: { id: 'claude-sonnet-4-5', providerID: 'anthropic' },
+            content: [{ type: 'text', text: 'continued' }],
+            finish: 'stop',
             cost: 0.02,
             tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 1500, write: 0 } },
           }),
@@ -400,7 +401,7 @@ describe("readOpenCodeUsage", () => {
         records.map((record) => [record.dedupeKey, record.sessionId]),
         [
           [`opencode:${openCodeForkSourceAssistantId}`, openCodeForkSourceSessionId],
-          ["opencode:msg_continuationassistant00001", openCodeForkContinuationSessionId],
+          ['opencode:msg_continuationassistant00001', openCodeForkContinuationSessionId],
         ],
       );
       assert.deepStrictEqual(records[0]?.totals, {
@@ -417,7 +418,7 @@ describe("readOpenCodeUsage", () => {
   it.effect("counts each OpenCode fork's own replies after its boundary", () =>
     Effect.gen(function* () {
       const [source, fork] = openCodeForkSessions;
-      const sibling = { ...fork, id: "ses_siblingfork00000000000000", slug: "quiet-river" };
+      const sibling = { ...fork, id: 'ses_siblingfork00000000000000', slug: 'quiet-river' };
       const { dir, db } = yield* recordedForkDatabase([...openCodeForkSessions, sibling]);
       const insert = (id: string, sessionId: string, seq: number, created: number, data: string) =>
         db.unsafe(
@@ -427,12 +428,12 @@ describe("readOpenCodeUsage", () => {
       const copied = openCodeForkMessages.find(
         (message) => message.id === openCodeForkSourceAssistantId,
       )!;
-      yield* insert("msg_siblingcopy_2", sibling.id, copied.seq, copied.time_created, copied.data);
+      yield* insert('msg_siblingcopy_2', sibling.id, copied.seq, copied.time_created, copied.data);
       // Sibling forks send identical replies at the same seq and millisecond.
-      const created = 1792620090000;
+      const created = 1_792_620_090_000;
       const reply = JSON.stringify({ ...JSON.parse(copied.data), time: { created } });
-      yield* insert("msg_forkreply000000000000003", fork.id, 3, created, reply);
-      yield* insert("msg_siblingreply0000000000003", sibling.id, 3, created, reply);
+      yield* insert('msg_forkreply000000000000003', fork.id, 3, created, reply);
+      yield* insert('msg_siblingreply0000000000003', sibling.id, 3, created, reply);
 
       const records = (yield* readOpenCodeUsage(dir, 0)).files.flatMap((file) => file.records);
       assert.deepStrictEqual(
@@ -441,62 +442,62 @@ describe("readOpenCodeUsage", () => {
       );
 
       // Deleting the source leaves the first fork holding the only copy.
-      yield* db.unsafe("DELETE FROM session_message WHERE session_id = ?", [source.id]);
-      yield* db.unsafe("DELETE FROM session_v2 WHERE id = ?", [source.id]);
+      yield* db.unsafe('DELETE FROM session_message WHERE session_id = ?', [source.id]);
+      yield* db.unsafe('DELETE FROM session_v2 WHERE id = ?', [source.id]);
       const remaining = (yield* readOpenCodeUsage(dir, 0)).files.flatMap((file) => file.records);
       assert.includeMembers(
         remaining.map((record) => record.dedupeKey),
-        ["opencode:msg_1607ab38e001GxURO0NU4GY4Az_2", "opencode:msg_forkreply000000000000003"],
+        ['opencode:msg_1607ab38e001GxURO0NU4GY4Az_2', 'opencode:msg_forkreply000000000000003'],
       );
       assert.notInclude(
         remaining.map((record) => record.dedupeKey),
-        "opencode:msg_1607b8a6d001MA7a5GgmyUywMf_2",
+        'opencode:msg_1607b8a6d001MA7a5GgmyUywMf_2',
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("counts OpenCode 2 compaction requests alongside assistant replies", () =>
+  it.effect('counts OpenCode 2 compaction requests alongside assistant replies', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
-      const db = yield* openDatabase(path.join(dir, "opencode.db"));
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
+      const db = yield* openDatabase(path.join(dir, 'opencode.db'));
       yield* db.unsafe(
-        "CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)",
+        'CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)',
       );
-      const created = 1780000000000;
-      const model = { id: "big-pickle", providerID: "opencode" };
+      const created = 1_780_000_000_000;
+      const model = { id: 'big-pickle', providerID: 'opencode' };
       const insert = (seq: number, id: string, type: string, data: object) =>
-        db.unsafe("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)", [
+        db.unsafe('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
           id,
-          "session-1",
+          'session-1',
           type,
           seq,
           created + seq,
           JSON.stringify({ time: { created: created + seq }, ...data }),
         ]);
-      yield* insert(1, "user-1", "user", { text: "hello" });
-      yield* insert(2, "assistant-1", "assistant", {
-        agent: "build",
+      yield* insert(1, 'user-1', 'user', { text: 'hello' });
+      yield* insert(2, 'assistant-1', 'assistant', {
+        agent: 'build',
         model,
         content: [],
         cost: 0.02,
         tokens: { input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
       });
-      yield* insert(3, "compaction-1", "compaction", {
-        status: "completed",
-        reason: "auto",
+      yield* insert(3, 'compaction-1', 'compaction', {
+        status: 'completed',
+        reason: 'auto',
         model,
-        summary: "Summary",
-        recent: "",
+        summary: 'Summary',
+        recent: '',
         cost: 0.5,
-        tokens: { input: 40_000, output: 1_500, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { input: 40_000, output: 1500, reasoning: 0, cache: { read: 0, write: 0 } },
       });
-      yield* insert(4, "compaction-2", "compaction", {
-        status: "running",
-        reason: "manual",
-        summary: "",
-        recent: "",
+      yield* insert(4, 'compaction-2', 'compaction', {
+        status: 'running',
+        reason: 'manual',
+        summary: '',
+        recent: '',
       });
 
       const result = yield* readOpenCodeUsage(dir, 0);
@@ -505,42 +506,42 @@ describe("readOpenCodeUsage", () => {
       assert.deepStrictEqual(
         records.map((record) => [record.dedupeKey, record.model, record.reportedCostUsd]),
         [
-          ["opencode:assistant-1", "big-pickle", 0.02],
-          ["opencode:compaction-1", "big-pickle", 0.5],
+          ['opencode:assistant-1', 'big-pickle', 0.02],
+          ['opencode:compaction-1', 'big-pickle', 0.5],
         ],
       );
       assert.deepStrictEqual(records[1]?.totals, {
         uncachedInputTokens: 40_000,
         cachedInputTokens: 0,
         cacheCreationTokens: 0,
-        outputTokens: 1_500,
+        outputTokens: 1500,
         reasoningTokens: 0,
       });
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
-    "projects both SQLite formats without changing malformed or optional field handling",
+    'projects both SQLite formats without changing malformed or optional field handling',
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-formats-" });
-        const db = yield* openDatabase(path.join(dir, "opencode.db"));
-        const sinceMs = 1780000000000;
-        const message = { model: { id: "m" }, tokens: { input: 10 }, time: { created: sinceMs } };
+        const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-formats-' });
+        const db = yield* openDatabase(path.join(dir, 'opencode.db'));
+        const sinceMs = 1_780_000_000_000;
+        const message = { model: { id: 'm' }, tokens: { input: 10 }, time: { created: sinceMs } };
         const cases = [
-          ["assistant", JSON.stringify({ ...message, role: "assistant", cost: 0.25 }), true],
-          ["absent-role", JSON.stringify(message), true],
-          ["null-role", JSON.stringify({ ...message, role: null }), false],
-          ["user", JSON.stringify({ ...message, role: "user" }), false],
-          ["malformed", "{broken", false],
-          ["json5", "{role:'assistant'}", false],
-          ["null", null, false],
-          ["blob", new Uint8Array(Buffer.from(JSON.stringify(message))), false],
-          ["fallback", JSON.stringify({ modelID: "fallback-model", tokens: { output: 5 } }), true],
+          ['assistant', JSON.stringify({ ...message, role: 'assistant', cost: 0.25 }), true],
+          ['absent-role', JSON.stringify(message), true],
+          ['null-role', JSON.stringify({ ...message, role: null }), false],
+          ['user', JSON.stringify({ ...message, role: 'user' }), false],
+          ['malformed', '{broken', false],
+          ['json5', "{role:'assistant'}", false],
+          ['null', null, false],
+          ['blob', new Uint8Array(Buffer.from(JSON.stringify(message))), false],
+          ['fallback', JSON.stringify({ modelID: 'fallback-model', tokens: { output: 5 } }), true],
         ] as const;
-        for (const table of ["message", "session_message"]) {
+        for (const table of ['message', 'session_message']) {
           yield* db.unsafe(
             `CREATE TABLE ${table} (id TEXT, session_id TEXT, data, type TEXT, time_created INTEGER)`,
           );
@@ -564,23 +565,23 @@ describe("readOpenCodeUsage", () => {
           records.map((record) => record.dedupeKey),
           [
             ...cases.filter(([, , valid]) => valid).map(([id]) => `opencode:message-${id}`),
-            "opencode:message-type-user",
+            'opencode:message-type-user',
             ...cases.filter(([, , valid]) => valid).map(([id]) => `opencode:session_message-${id}`),
           ],
         );
         assert.strictEqual(records[0]?.reportedCostUsd, 0.25);
-        assert.strictEqual(records[2]?.model, "fallback-model");
+        assert.strictEqual(records[2]?.model, 'fallback-model');
         assert.strictEqual(records[2]?.timestampMs, sinceMs);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reads only legacy OpenCode messages written since the window opened", () =>
+  it.effect('reads only legacy OpenCode messages written since the window opened', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
-      const sinceMs = 1780000000000;
-      const legacy = path.join(dir, "storage", "message", "session-1");
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
+      const sinceMs = 1_780_000_000_000;
+      const legacy = path.join(dir, 'storage', 'message', 'session-1');
       yield* fileSystem.makeDirectory(legacy, { recursive: true });
       const write = Effect.fn(function* (id: string, mtimeMs: number) {
         const file = path.join(legacy, `${id}.json`);
@@ -588,9 +589,9 @@ describe("readOpenCodeUsage", () => {
           file,
           JSON.stringify({
             id,
-            sessionID: "session-1",
-            role: "assistant",
-            modelID: "claude-sonnet-4-5",
+            sessionID: 'session-1',
+            role: 'assistant',
+            modelID: 'claude-sonnet-4-5',
             time: { created: sinceMs + 1000 },
             tokens: { input: 100, output: 20 },
           }),
@@ -598,12 +599,12 @@ describe("readOpenCodeUsage", () => {
         yield* fileSystem.utimes(file, mtimeMs / 1000, mtimeMs / 1000);
         return file;
       });
-      yield* write("msg-old", sinceMs - 60_000);
+      yield* write('msg-old', sinceMs - 60_000);
 
       const stale = yield* readOpenCodeUsage(dir, sinceMs);
       assert.deepStrictEqual(stale, { files: [], missing: false, error: false });
 
-      const recent = yield* write("msg-new", sinceMs + 60_000);
+      const recent = yield* write('msg-new', sinceMs + 60_000);
       const result = yield* readOpenCodeUsage(dir, sinceMs);
       assert.isFalse(result.missing);
       assert.isFalse(result.error);
@@ -613,37 +614,37 @@ describe("readOpenCodeUsage", () => {
       );
       assert.deepStrictEqual(
         result.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
-        ["opencode:msg-new"],
+        ['opencode:msg-new'],
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("keys OpenCode Go to opencode_go rates and keeps free gateway models at zero", () =>
+  it.effect('keys OpenCode Go to opencode_go rates and keeps free gateway models at zero', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
       const base = {
-        sessionID: "session-1",
-        role: "assistant",
-        time: { created: 1780000000000 },
+        sessionID: 'session-1',
+        role: 'assistant',
+        time: { created: 1_780_000_000_000 },
         cost: 0,
         tokens: { input: 100, output: 20 },
       };
-      const db = yield* openDatabase(path.join(dir, "opencode.db"));
-      yield* db.unsafe("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)");
+      const db = yield* openDatabase(path.join(dir, 'opencode.db'));
+      yield* db.unsafe('CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)');
       yield* db.unsafe("INSERT INTO message VALUES ('msg-top', 'session-1', ?)", [
-        JSON.stringify({ ...base, providerID: "opencode-go", modelID: "deepseek-v4.1-flash" }),
+        JSON.stringify({ ...base, providerID: 'opencode-go', modelID: 'deepseek-v4.1-flash' }),
       ]);
-      const legacy = path.join(dir, "storage", "message", "session-1");
+      const legacy = path.join(dir, 'storage', 'message', 'session-1');
       yield* fileSystem.makeDirectory(legacy, { recursive: true });
       yield* fileSystem.writeFileString(
-        path.join(legacy, "msg-nested.json"),
-        JSON.stringify({ ...base, model: { providerID: "opencode-go", id: "glm-5.3" } }),
+        path.join(legacy, 'msg-nested.json'),
+        JSON.stringify({ ...base, model: { providerID: 'opencode-go', id: 'glm-5.3' } }),
       );
       yield* fileSystem.writeFileString(
-        path.join(legacy, "msg-free.json"),
-        JSON.stringify({ ...base, providerID: "opencode", modelID: "deepseek-v4.1-flash-free" }),
+        path.join(legacy, 'msg-free.json'),
+        JSON.stringify({ ...base, providerID: 'opencode', modelID: 'deepseek-v4.1-flash-free' }),
       );
       const result = yield* readOpenCodeUsage(dir, 0);
       assert.deepStrictEqual(
@@ -653,26 +654,26 @@ describe("readOpenCodeUsage", () => {
           .sort((a, b) => a.model.localeCompare(b.model)),
         [
           {
-            model: "deepseek-v4.1-flash",
-            rateModel: "opencode_go/deepseek-v4.1-flash",
+            model: 'deepseek-v4.1-flash',
+            rateModel: 'opencode_go/deepseek-v4.1-flash',
             reportedCostUsd: null,
           },
-          { model: "deepseek-v4.1-flash-free", rateModel: undefined, reportedCostUsd: 0 },
-          { model: "glm-5.3", rateModel: "opencode_go/glm-5.3", reportedCostUsd: null },
+          { model: 'deepseek-v4.1-flash-free', rateModel: undefined, reportedCostUsd: 0 },
+          { model: 'glm-5.3', rateModel: 'opencode_go/glm-5.3', reportedCostUsd: null },
         ],
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("never follows symlinks in the legacy OpenCode store", () =>
+  it.effect('never follows symlinks in the legacy OpenCode store', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
-      const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-reader-test-" });
-      const sinceMs = 1780000000000;
-      const store = path.join(dir, "storage", "message");
-      const session = path.join(store, "session-1");
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
+      const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-reader-test-' });
+      const sinceMs = 1_780_000_000_000;
+      const store = path.join(dir, 'storage', 'message');
+      const session = path.join(store, 'session-1');
       yield* fileSystem.makeDirectory(session, { recursive: true });
       const write = Effect.fn(function* (directory: string, id: string, mtimeMs: number) {
         const file = path.join(directory, `${id}.json`);
@@ -680,9 +681,9 @@ describe("readOpenCodeUsage", () => {
           file,
           JSON.stringify({
             id,
-            sessionID: "session-1",
-            role: "assistant",
-            modelID: "claude-sonnet-4-5",
+            sessionID: 'session-1',
+            role: 'assistant',
+            modelID: 'claude-sonnet-4-5',
             time: { created: sinceMs + 1000 },
             tokens: { input: 100, output: 20 },
           }),
@@ -690,19 +691,19 @@ describe("readOpenCodeUsage", () => {
         yield* fileSystem.utimes(file, mtimeMs / 1000, mtimeMs / 1000);
         return file;
       });
-      const target = yield* write(outside, "msg-linked", sinceMs + 60_000);
-      const stale = yield* write(outside, "msg-stale", sinceMs - 60_000);
-      yield* fileSystem.symlink(target, path.join(session, "msg-linked.json"));
-      yield* fileSystem.symlink(stale, path.join(session, "msg-stale.json"));
-      yield* fileSystem.symlink(outside, path.join(store, "session-linked"));
-      yield* fileSystem.symlink(store, path.join(session, "cycle"));
-      yield* fileSystem.symlink(path.join(outside, "gone.json"), path.join(session, "gone.json"));
-      yield* fileSystem.symlink(path.join(session, "loop.json"), path.join(session, "loop.json"));
+      const target = yield* write(outside, 'msg-linked', sinceMs + 60_000);
+      const stale = yield* write(outside, 'msg-stale', sinceMs - 60_000);
+      yield* fileSystem.symlink(target, path.join(session, 'msg-linked.json'));
+      yield* fileSystem.symlink(stale, path.join(session, 'msg-stale.json'));
+      yield* fileSystem.symlink(outside, path.join(store, 'session-linked'));
+      yield* fileSystem.symlink(store, path.join(session, 'cycle'));
+      yield* fileSystem.symlink(path.join(outside, 'gone.json'), path.join(session, 'gone.json'));
+      yield* fileSystem.symlink(path.join(session, 'loop.json'), path.join(session, 'loop.json'));
 
       const linksOnly = yield* readOpenCodeUsage(dir, sinceMs);
       assert.deepStrictEqual(linksOnly, { files: [], missing: true, error: false });
 
-      const real = yield* write(session, "msg-real", sinceMs + 60_000);
+      const real = yield* write(session, 'msg-real', sinceMs + 60_000);
       const result = yield* readOpenCodeUsage(dir, sinceMs);
       assert.isFalse(result.missing);
       assert.isFalse(result.error);
@@ -712,43 +713,43 @@ describe("readOpenCodeUsage", () => {
       );
       assert.deepStrictEqual(
         result.files.flatMap((file) => file.records).map((record) => record.dedupeKey),
-        ["opencode:msg-real"],
+        ['opencode:msg-real'],
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
-import * as NodeSqlite from "node:sqlite";
+import * as NodeSqlite from 'node:sqlite';
 
-describe("openCodeUsageReader", () => {
-  it.effect("scans canonical instance roots once, including XDG and home defaults", () =>
+describe('openCodeUsageReader', () => {
+  it.effect('scans canonical instance roots once, including XDG and home defaults', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const temp = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usage-instances-test-" });
+      const temp = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'usage-instances-test-' });
       const home = yield* fileSystem.realPath(temp);
-      const defaultRoot = path.join(home, ".local", "share", "opencode");
-      const instanceRoot = path.join(home, "instance");
-      const dataHome = path.join(home, "xdg");
-      const xdgRoot = path.join(dataHome, "opencode");
-      const alias = path.join(home, "default-alias");
+      const defaultRoot = path.join(home, '.local', 'share', 'opencode');
+      const instanceRoot = path.join(home, 'instance');
+      const dataHome = path.join(home, 'xdg');
+      const xdgRoot = path.join(dataHome, 'opencode');
+      const alias = path.join(home, 'default-alias');
       for (const root of [defaultRoot, instanceRoot, xdgRoot]) {
         yield* fileSystem.makeDirectory(root, { recursive: true });
       }
       yield* fileSystem.symlink(defaultRoot, alias);
       const instances = [
-        { id: "opencode", environment: {}, configured: false },
+        { id: 'opencode', environment: {}, configured: false },
         {
-          id: "opencode-list",
+          id: 'opencode-list',
           environment: { OPENCODE_DATA_DIR: ` ${instanceRoot}, ${alias}, ${defaultRoot}, , ` },
           configured: true,
         },
         {
-          id: "opencode-xdg",
+          id: 'opencode-xdg',
           environment: { XDG_DATA_HOME: dataHome },
           configured: true,
         },
       ];
-      if (openCodeUsageReader.kind !== "scan") throw new Error("Expected an OpenCode scan reader");
+      if (openCodeUsageReader.kind !== 'scan') throw new Error('Expected an OpenCode scan reader');
       const sources = yield* openCodeUsageReader
         .scan({
           instances: instances.map(({ id, environment, configured }) => ({

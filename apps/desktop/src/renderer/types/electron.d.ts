@@ -9,6 +9,7 @@ import type {
 import type { AppUpdateAPI } from '../../shared/appUpdates';
 import type { BrowserAPI, TerminalLinkRule } from '../../shared/browser';
 import type { OpenInAPI } from '../../shared/openIn';
+import type { ConversationAPI } from '../../shared/machineConversation';
 import type { Labs } from '../../shared/labs';
 import type { AttentionChange, AttentionState } from '../../shared/attention';
 import type {
@@ -114,6 +115,8 @@ export interface PreferencesAPI {
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;
   setSnoozeAtUsageLimit: (on: boolean) => Promise<void>;
+  /** The access mode the person last chose in a conversation's switcher (new ones open in it). */
+  setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 
@@ -142,6 +145,8 @@ declare global {
     usageLimitsAPI?: UsageLimitsAPI;
     gitAPI: GitAPI;
     openInAPI: OpenInAPI;
+    /** A session's conversation on the machine host: reached through `conversationBridge`. */
+    conversationAPI: ConversationAPI;
     /** Which hidden features this computer turned on: read through `labsBridge`. */
     labsAPI: Labs;
   }

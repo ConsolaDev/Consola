@@ -16,6 +16,13 @@
  * `record-done` with the copy whole and the lines it printed, before it exits. With
  * `--record-thread <id>` the head and the events name that thread instead, as an agent in the
  * sandbox could print a record naming another session's.
+ *
+ * With `--link` it also serves a page on a port of its own, as a dev server an agent started
+ * would, and right after `ready` asks for its link (`{"type":"sandbox-link","port":<n>}`, 42.49,
+ * CON-217). The page names the path it was asked for and the cookies it was sent, escaped
+ * (`standInLinkPage`), and tries what a hostile server would: it sets the session gateway's own
+ * cookie and a cookie for every host of the links' domain, beside one of its own; `/away`
+ * redirects to its own address, written out.
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,6 +30,7 @@ import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
 import { conversationRecordHead } from '@consola/runner-protocol';
 import type { HostLine } from '@consola/runner-protocol';
+import { standInLinkPage } from './standInLink.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './standInRecord.ts';
 
 const fail = (problem: string): never => {
@@ -39,6 +47,7 @@ const { values, positionals } = (() => {
       options: {
         record: { type: 'boolean' },
         'record-thread': { type: 'string' },
+        link: { type: 'boolean' },
         'pass-public-key': { type: 'string' },
         'session-id': { type: 'string' },
         harness: { type: 'string' },
@@ -86,8 +95,35 @@ const stop = () => {
 };
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
+
+/** A dev server's page, for `--link`: what it was asked for, and what it was sent. */
+const linkPage = createServer((request, response) => {
+  const own = `http://127.0.0.1:${(linkPage.address() as AddressInfo).port}`;
+  if (request.url === '/away') {
+    response.writeHead(302, { location: `${own}/landed` });
+    response.end();
+    return;
+  }
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'set-cookie': [
+      'preview=sprocket; Path=/',
+      '__Host-consola-link=forged; Path=/; Secure; HttpOnly',
+      'everywhere=1; Domain=links.localhost; Path=/',
+    ],
+  });
+  response.end(standInLinkPage({ path: request.url ?? '', cookie: request.headers.cookie ?? '' }));
+});
+// Its port closes with the host's.
+linkPage.unref();
+
 server.listen(Number(values.port ?? '0'), '127.0.0.1', () => {
   say({ type: 'ready', port: (server.address() as AddressInfo).port });
+  if (values.link === true) {
+    linkPage.listen(0, '127.0.0.1', () => {
+      say({ type: 'sandbox-link', port: (linkPage.address() as AddressInfo).port });
+    });
+  }
   if (!printsRecord) return;
   say({
     type: 'record-head',

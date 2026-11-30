@@ -17,16 +17,16 @@ import {
   ForwardCompatibleArray,
   IsoDateTime,
   WsThreadRpcGroup,
-} from "@consola/conversation";
-import { ServerProvider } from "@consola/harness-core";
-import * as Schema from "effect/Schema";
-import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
+} from '@consola/conversation';
+import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { ServerProvider } from '@consola/harness-core';
+import * as Schema from 'effect/Schema';
+import * as Rpc from 'effect/rpc/Rpc';
 
 /** t3's `WS_METHODS` for the two methods below. */
 export const HOST_WS_METHODS = {
-  serverProbe: "server.probe",
-  subscribeServerConfig: "subscribeServerConfig",
+  serverProbe: 'server.probe',
+  subscribeServerConfig: 'subscribeServerConfig',
 } as const;
 
 /** What a host says about itself: t3's `ExecutionEnvironmentDescriptor`, as far as it is read. */
@@ -51,13 +51,13 @@ export type HostConfig = typeof HostConfig.Type;
 
 const HostConfigSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("snapshot"),
+  type: Schema.Literal('snapshot'),
   config: HostConfig,
 });
 
 const HostConfigProviderStatusesEvent = Schema.Struct({
   version: Schema.Literal(1),
-  type: Schema.Literal("providerStatuses"),
+  type: Schema.Literal('providerStatuses'),
   payload: Schema.Struct({ providers: ForwardCompatibleArray(ServerProvider) }),
 });
 
@@ -69,12 +69,12 @@ const HostConfigProviderStatusesEvent = Schema.Struct({
 const HostConfigIgnoredEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literals([
-    "keybindingsUpdated",
-    "providerStatusDeltas",
-    "settingsUpdated",
-    "environmentThemesUpdated",
-    "usageLimitSourcesUpdated",
-    "hostPressureUpdated",
+    'keybindingsUpdated',
+    'providerStatusDeltas',
+    'settingsUpdated',
+    'environmentThemesUpdated',
+    'usageLimitSourcesUpdated',
+    'hostPressureUpdated',
   ]),
 });
 
@@ -106,11 +106,17 @@ export const WsSubscribeServerConfigRpc = Rpc.make(HOST_WS_METHODS.subscribeServ
   stream: true,
 });
 
-/** Every method the client calls: the thread's, and the session's two. */
-export const ConversationRpcGroup = WsThreadRpcGroup.add(WsServerProbeRpc, WsSubscribeServerConfigRpc);
+/**
+ * Every method the client calls: the thread's, the session's two, and an attachment's upload
+ * (`@consola/conversation/attachmentUpload`, Consola's own: a host without it refuses it).
+ */
+export const ConversationRpcGroup = WsThreadRpcGroup.add(
+  WsServerProbeRpc,
+  WsSubscribeServerConfigRpc,
+).merge(AttachmentUploadRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */
-export type AuthWebSocketTicketUse = "rpc" | "media";
+export type AuthWebSocketTicketUse = 'rpc' | 'media';
 
 /** t3's `AuthWebSocketTicketResult`: a ticket for one socket, and when it stops opening one. */
 export const AuthWebSocketTicketResult = Schema.Struct({
@@ -120,8 +126,8 @@ export const AuthWebSocketTicketResult = Schema.Struct({
 export type AuthWebSocketTicketResult = typeof AuthWebSocketTicketResult.Type;
 
 /** t3's `EnvironmentAuthInvalidError` body: why a host refused the pass a ticket was asked with. */
-export const EnvironmentAuthInvalidBody = Schema.TaggedStruct("EnvironmentAuthInvalidError", {
-  code: Schema.Literal("auth_invalid"),
-  reason: Schema.Literals(["missing_credential", "invalid_credential"]),
+export const EnvironmentAuthInvalidBody = Schema.TaggedStruct('EnvironmentAuthInvalidError', {
+  code: Schema.Literal('auth_invalid'),
+  reason: Schema.Literals(['missing_credential', 'invalid_credential']),
 });
 export type EnvironmentAuthInvalidBody = typeof EnvironmentAuthInvalidBody.Type;

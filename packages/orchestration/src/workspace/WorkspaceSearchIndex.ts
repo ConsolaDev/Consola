@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - readdir with file types avoids an lstat per child
-import * as NodeFSP from "node:fs/promises";
-import * as NodeModule from "node:module";
+import * as NodeFSP from 'node:fs/promises';
+import * as NodeModule from 'node:module';
 
 import type {
   DirItem,
@@ -11,18 +11,18 @@ import type {
   Result,
   WatchEvent,
   WatchUnsubscribe,
-} from "@ff-labs/fff-node";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as LayerMap from "effect/LayerMap";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+} from '@ff-labs/fff-node';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as LayerMap from 'effect/LayerMap';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
 import type {
   ProjectEntry,
@@ -31,33 +31,34 @@ import type {
   ProjectSearchContentsInput,
   ProjectSearchContentsResult,
   ProjectSearchEntriesResult,
-} from "@t3tools/contracts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { splitsSurrogatePair } from "@consola/harness-core/shared/assistantCitations";
-import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
-import { scoreSubsequenceMatch } from "@t3tools/shared/searchRanking";
+} from '../contracts/index.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
+import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from '../shared/projectFavicon.ts';
+import { scoreSubsequenceMatch } from '../shared/searchRanking.ts';
 
-import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnorePatterns.ts";
+import * as VcsProcess from '../vcs/VcsProcess.ts';
+import { parseIgnoreFile } from './IgnorePatterns.ts';
+import type { IgnoreDecision, IgnoreFile } from './IgnorePatterns.ts';
 
 // fff-node's native library stays external; single-executables require disk packages instead of importing them.
 const requireForFff = NodeModule.createRequire(import.meta.url);
-const { FileFinder } = requireForFff("@ff-labs/fff-node") as typeof import("@ff-labs/fff-node");
+const { FileFinder } = requireForFff('@ff-labs/fff-node') as typeof import('@ff-labs/fff-node');
 
 // A glob intersects existing extension constraints; fff ORs bare `*.ext` constraints together.
 const IMAGE_SEARCH_CONSTRAINT = `**/*.{${PROJECT_FAVICON_EXTENSIONS.map((extension) =>
-  extension.slice(1).replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
-).join(",")}}`;
+  extension.slice(1).replaceAll(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+).join(',')}}`;
 
 // fff 0.11 disables filename fallback above this match count per base/overflow segment.
 const FFF_FILENAME_FALLBACK_MAX_MATCHES = 15_000;
 
 const WORKSPACE_INDEX_MAX_ENTRIES = 25_000;
 const WORKSPACE_INDEX_PAGE_SIZE = WORKSPACE_INDEX_MAX_ENTRIES + 2;
-const WORKSPACE_INDEX_SCAN_TIMEOUT = "15 seconds";
+const WORKSPACE_INDEX_SCAN_TIMEOUT = '15 seconds';
 const WORKSPACE_INDEX_SCAN_TIMEOUT_MS = 15_000;
 const PASSIVE_REFRESH_INTERVAL_MS = 60_000;
-export const WORKSPACE_INDEX_IDLE_TTL = "15 minutes";
+export const WORKSPACE_INDEX_IDLE_TTL = '15 minutes';
 const CONTENT_SEARCH_TIME_BUDGET_MS = 250;
 const CONTENT_SEARCH_MAX_MATCHES_PER_FILE = 100;
 const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -65,14 +66,14 @@ const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const CONTENT_LINE_MAX_LENGTH = 512;
 const SYMLINK_SCAN_CONCURRENCY = 16;
 // A scan no watcher can invalidate is reused this long, so typing does not rescan every folder.
-const UNWATCHED_SYMLINK_SCAN_TTL_MS = 2_000;
+const UNWATCHED_SYMLINK_SCAN_TTL_MS = 2000;
 // A rescan that outlasts this leaves the read on the previous scan.
-const SYMLINK_RESCAN_WAIT = "5 millis";
+const SYMLINK_RESCAN_WAIT = '5 millis';
 // Each page is a synchronous native call; small pages let searches run between them.
-const SYMLINK_DIRECTORY_PAGE_SIZE = 1_000;
+const SYMLINK_DIRECTORY_PAGE_SIZE = 1000;
 
 export class WorkspaceSearchIndexCreateFailed extends Schema.TaggedError<WorkspaceSearchIndexCreateFailed>()(
-  "WorkspaceSearchIndexCreateFailed",
+  'WorkspaceSearchIndexCreateFailed',
   {
     cwd: Schema.String,
     reason: Schema.String,
@@ -85,7 +86,7 @@ export class WorkspaceSearchIndexCreateFailed extends Schema.TaggedError<Workspa
 }
 
 export class WorkspaceSearchIndexScanTimedOut extends Schema.TaggedError<WorkspaceSearchIndexScanTimedOut>()(
-  "WorkspaceSearchIndexScanTimedOut",
+  'WorkspaceSearchIndexScanTimedOut',
   {
     cwd: Schema.String,
     timeout: Schema.String,
@@ -97,7 +98,7 @@ export class WorkspaceSearchIndexScanTimedOut extends Schema.TaggedError<Workspa
 }
 
 export class WorkspaceSearchIndexSearchFailed extends Schema.TaggedError<WorkspaceSearchIndexSearchFailed>()(
-  "WorkspaceSearchIndexSearchFailed",
+  'WorkspaceSearchIndexSearchFailed',
   {
     cwd: Schema.String,
     queryLength: Schema.Number,
@@ -112,7 +113,7 @@ export class WorkspaceSearchIndexSearchFailed extends Schema.TaggedError<Workspa
 }
 
 export class WorkspaceSearchIndexRefreshFailed extends Schema.TaggedError<WorkspaceSearchIndexRefreshFailed>()(
-  "WorkspaceSearchIndexRefreshFailed",
+  'WorkspaceSearchIndexRefreshFailed',
   {
     cwd: Schema.String,
     reason: Schema.String,
@@ -125,7 +126,7 @@ export class WorkspaceSearchIndexRefreshFailed extends Schema.TaggedError<Worksp
 }
 
 export class WorkspaceSearchIndexDestroyFailed extends Schema.TaggedError<WorkspaceSearchIndexDestroyFailed>()(
-  "WorkspaceSearchIndexDestroyFailed",
+  'WorkspaceSearchIndexDestroyFailed',
   {
     cwd: Schema.String,
     cause: Schema.Defect(),
@@ -147,26 +148,26 @@ export class WorkspaceSearchIndex extends Context.Service<
       imageOnly?: boolean,
     ) => Effect.Effect<ProjectSearchEntriesResult, WorkspaceSearchIndexSearchFailed>;
     readonly searchContents: (
-      input: Omit<ProjectSearchContentsInput, "cwd">,
+      input: Omit<ProjectSearchContentsInput, 'cwd'>,
     ) => Effect.Effect<
       ProjectSearchContentsResult,
       WorkspaceSearchIndexScanTimedOut | WorkspaceSearchIndexSearchFailed
     >;
-    readonly refresh: (mode?: "passive") => Effect.Effect<void, WorkspaceSearchIndexRefreshFailed>;
+    readonly refresh: (mode?: 'passive') => Effect.Effect<void, WorkspaceSearchIndexRefreshFailed>;
   }
->()("@consola/orchestration/workspace/WorkspaceSearchIndex") {}
+>()('@consola/orchestration/workspace/WorkspaceSearchIndex') {}
 
 // Only the host separator becomes `/`: on POSIX `\` is a file name character.
 function toPosixPath(input: string, hostIsWindows: boolean): string {
-  return hostIsWindows ? input.replaceAll("\\", "/") : input;
+  return hostIsWindows ? input.replaceAll('\\', '/') : input;
 }
 
 function trimDirectorySeparator(input: string): string {
-  return input.endsWith("/") ? input.slice(0, -1) : input;
+  return input.endsWith('/') ? input.slice(0, -1) : input;
 }
 
 function parentPathOf(input: string): string | undefined {
-  const separatorIndex = input.lastIndexOf("/");
+  const separatorIndex = input.lastIndexOf('/');
   return separatorIndex === -1 ? undefined : input.slice(0, separatorIndex);
 }
 
@@ -184,23 +185,23 @@ function toProjectEntry(item: MixedItem, hostIsWindows: boolean): ProjectEntry |
 
 function toFileEntry(item: FileItem, hostIsWindows: boolean): ProjectEntry | null {
   const normalizedPath = trimDirectorySeparator(toPosixPath(item.relativePath, hostIsWindows));
-  return normalizedPath ? { path: normalizedPath, kind: "file" } : null;
+  return normalizedPath ? { path: normalizedPath, kind: 'file' } : null;
 }
 
 function toDirectoryEntry(item: DirItem, hostIsWindows: boolean): ProjectEntry | null {
   const normalizedPath = trimDirectorySeparator(toPosixPath(item.relativePath, hostIsWindows));
-  return normalizedPath ? { path: normalizedPath, kind: "directory" } : null;
+  return normalizedPath ? { path: normalizedPath, kind: 'directory' } : null;
 }
 
 function isLoneFuzzyPath(query: string): boolean {
   const trimmed = query.trim();
   return (
     !/\s/u.test(trimmed) &&
-    (trimmed.startsWith("/") || (trimmed.endsWith("/") && !/^[*!\\]/u.test(trimmed)))
+    (trimmed.startsWith('/') || (trimmed.endsWith('/') && !/^[*!\\]/u.test(trimmed)))
   );
 }
 
-type SearchPage<I> = { readonly items: ReadonlyArray<I>; readonly totalMatched: number };
+type SearchPage<I> = { readonly items: readonly I[]; readonly totalMatched: number };
 
 function mapFileSearchResult(
   result: SearchPage<FileItem>,
@@ -251,7 +252,7 @@ function mapMixedSearchResult(
   }
 
   const rootDirectoryCount = result.items.some(
-    (item) => item.type === "directory" && item.item.relativePath.length === 0,
+    (item) => item.type === 'directory' && item.item.relativePath.length === 0,
   )
     ? 1
     : 0;
@@ -272,11 +273,11 @@ function codePointBefore(line: string, index: number): string | undefined {
   if (index <= 0) return undefined;
   const previousCodeUnit = line.charCodeAt(index - 1);
   const previousIndex =
-    previousCodeUnit >= 0xdc00 && previousCodeUnit <= 0xdfff ? index - 2 : index - 1;
+    previousCodeUnit >= 0xdc_00 && previousCodeUnit <= 0xdf_ff ? index - 2 : index - 1;
   return codePointAt(line, previousIndex);
 }
 
-function buildContentSearchQuery(input: Omit<ProjectSearchContentsInput, "cwd">): {
+function buildContentSearchQuery(input: Omit<ProjectSearchContentsInput, 'cwd'>): {
   readonly searchQuery: string;
   readonly regexMode: boolean;
 } {
@@ -294,7 +295,7 @@ const ASCII_WORD = /^\w+$/;
 // natively instead of filling pages with lines the JS check then discards. `-u` keeps `\b` and `i`
 // to ASCII: plain search does not fold `ſ` or `K`, and any non-ASCII neighbour stays a candidate.
 function buildWholeWordPattern(query: string, caseSensitive: boolean): string {
-  return `(?${caseSensitive ? "" : "i"}-u)\\b${query}\\b`;
+  return `(?${caseSensitive ? '' : 'i'}-u)\\b${query}\\b`;
 }
 
 // fff's ranges for that pattern are not used: the JS word check decides, on every hit in the line.
@@ -304,7 +305,7 @@ function findWordRanges(
   caseSensitive: boolean,
 ): Array<{ readonly start: number; readonly end: number }> {
   // No `u` flag: with it, `i` would fold `ſ` and `K` onto ASCII letters.
-  return Array.from(line.matchAll(new RegExp(word, caseSensitive ? "g" : "gi")), (match) => ({
+  return Array.from(line.matchAll(new RegExp(word, caseSensitive ? 'g' : 'gi')), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
   }));
@@ -323,14 +324,14 @@ function mapContentMatchRanges(
 }
 
 function escapeRegExp(input: string): string {
-  return input.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  return input.replaceAll(/[\\^$.*+?()[\]{}|/]/g, String.raw`\$&`);
 }
 
 // Git before 2.55 reports wrong `--column` values for every match after a line's first, so
 // later matches are found by their text, searching on from the end of the previous one.
 function locateRegexMatches(
   line: string,
-  matches: { readonly column: number; readonly texts: ReadonlyArray<string> } | undefined,
+  matches: { readonly column: number; readonly texts: readonly string[] } | undefined,
 ): Array<{ readonly start: number; readonly end: number }> {
   if (!matches) return [];
   const lineBytes = Buffer.from(line);
@@ -355,18 +356,14 @@ function locateRegexMatches(
 }
 
 // `git grep -z` records: NUL-terminated metadata fields (filenames may contain LF), then LF-terminated text.
-function parseGitGrepRecords(
-  stdout: string,
-  fieldCount: number,
-  truncated: boolean,
-): Array<Array<string>> {
-  const records: Array<Array<string>> = [];
+function parseGitGrepRecords(stdout: string, fieldCount: number, truncated: boolean): string[][] {
+  const records: string[][] = [];
   let offset = 0;
   while (offset < stdout.length) {
-    const fields: Array<string> = [];
+    const fields: string[] = [];
     let complete = true;
     for (let index = 0; index < fieldCount - 1; index += 1) {
-      const delimiter = stdout.indexOf("\0", offset);
+      const delimiter = stdout.indexOf('\0', offset);
       if (delimiter === -1) {
         complete = false;
         break;
@@ -375,7 +372,7 @@ function parseGitGrepRecords(
       offset = delimiter + 1;
     }
     if (!complete) break;
-    const lineEnd = stdout.indexOf("\n", offset);
+    const lineEnd = stdout.indexOf('\n', offset);
     if (lineEnd === -1) {
       if (truncated) break;
       fields.push(stdout.slice(offset));
@@ -408,13 +405,13 @@ function isWholeWordRange(
   return leftIsBoundary && rightIsBoundary;
 }
 
-function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEntry[] {
+function withDirectoryAncestors(entries: readonly ProjectEntry[]): ProjectEntry[] {
   const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
   for (const entry of entries) {
     let parentPath = parentPathOf(entry.path);
     while (parentPath) {
       if (!entryByPath.has(parentPath)) {
-        entryByPath.set(parentPath, { path: parentPath, kind: "directory" });
+        entryByPath.set(parentPath, { path: parentPath, kind: 'directory' });
       }
       parentPath = parentPathOf(parentPath);
     }
@@ -424,9 +421,9 @@ function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEn
 
 interface ScannedDirectory {
   readonly directory: string;
-  readonly links: ReadonlyArray<ProjectEntry>;
+  readonly links: readonly ProjectEntry[];
   /** Every symlink in the folder, including ones dropped for leaving the workspace. */
-  readonly linkPaths: ReadonlyArray<string>;
+  readonly linkPaths: readonly string[];
   /** A nested repository (or the workspace's own), whose ignore rules own what is below it. */
   readonly isRepository: boolean;
   readonly ignoreFile: string | undefined;
@@ -440,7 +437,7 @@ const joinEntryPath = (directory: string, name: string) =>
  * of the workspace. So links are read from the folders fff already indexed (ignore rules applied),
  * without descending into them, and kept only when they resolve inside the workspace.
  */
-const scanDirectory = Effect.fn("WorkspaceSearchIndex.scanDirectory")(function* (
+const scanDirectory = Effect.fn('WorkspaceSearchIndex.scanDirectory')(function* (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
   cwd: string,
@@ -456,8 +453,8 @@ const scanDirectory = Effect.fn("WorkspaceSearchIndex.scanDirectory")(function* 
   let isRepository = false;
   let ignoreFile: string | undefined;
   for (const child of children) {
-    if (child.name === ".git") isRepository = true;
-    if (child.name === ".ignore" && child.isFile()) {
+    if (child.name === '.git') isRepository = true;
+    if (child.name === '.ignore' && child.isFile()) {
       ignoreFile = yield* fileSystem
         .readFileString(path.join(cwd, directory, child.name))
         .pipe(Effect.orElseSucceed(() => undefined));
@@ -473,22 +470,22 @@ const scanDirectory = Effect.fn("WorkspaceSearchIndex.scanDirectory")(function* 
     if (!target) continue;
     const relative = path.relative(root, target[0]);
     if (
-      relative === ".." ||
+      relative === '..' ||
       relative.startsWith(`..${path.sep}`) ||
       path.isAbsolute(relative) ||
-      relative.split(path.sep).includes(".git") ||
-      (target[1].type !== "Directory" && target[1].type !== "File")
+      relative.split(path.sep).includes('.git') ||
+      (target[1].type !== 'Directory' && target[1].type !== 'File')
     ) {
       continue;
     }
-    links.push({ path: entryPath, kind: target[1].type === "Directory" ? "directory" : "file" });
+    links.push({ path: entryPath, kind: target[1].type === 'Directory' ? 'directory' : 'file' });
   }
   return { directory, links, linkPaths, isRepository, ignoreFile } satisfies ScannedDirectory;
 });
 
 /** Whether `entryPath` is `directory` itself or below it. */
 const isWithin = (entryPath: string, directory: string) =>
-  directory === "" || entryPath.startsWith(`${directory}/`);
+  directory === '' || entryPath.startsWith(`${directory}/`);
 
 /**
  * fff reads `.ignore` files alongside git's rules, and like ripgrep the nearest one that matches
@@ -512,7 +509,7 @@ function decideByIgnoreFiles(
 function mergeSymlinkMatches(
   indexed: ProjectSearchEntriesResult,
   linkPaths: ReadonlySet<string>,
-  symlinks: ReadonlyArray<ProjectEntry>,
+  symlinks: readonly ProjectEntry[],
   query: string,
   limit: number,
 ): ProjectSearchEntriesResult {
@@ -552,24 +549,24 @@ function mergeSymlinkMatches(
 }
 
 // fff applies .gitignore files only; Git also ignores paths from .git/info/exclude and the global excludes file.
-const listGitIgnoredPaths = Effect.fn("WorkspaceSearchIndex.listGitIgnoredPaths")(function* (
-  vcsProcess: VcsProcess.VcsProcess["Service"],
+const listGitIgnoredPaths = Effect.fn('WorkspaceSearchIndex.listGitIgnoredPaths')(function* (
+  vcsProcess: VcsProcess.VcsProcess['Service'],
   cwd: string,
   hostIsWindows: boolean,
 ) {
   const result = yield* vcsProcess
     .run({
-      operation: "WorkspaceSearchIndex.listGitIgnoredPaths",
-      command: "git",
+      operation: 'WorkspaceSearchIndex.listGitIgnoredPaths',
+      command: 'git',
       args: [
-        "-c",
-        "core.fsmonitor=false",
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--directory",
-        "-z",
+        '-c',
+        'core.fsmonitor=false',
+        'ls-files',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '--directory',
+        '-z',
       ],
       cwd,
       allowNonZeroExit: true,
@@ -580,7 +577,7 @@ const listGitIgnoredPaths = Effect.fn("WorkspaceSearchIndex.listGitIgnoredPaths"
   if (!result || result.exitCode !== 0 || result.stdoutTruncated) return [];
   // Folders keep their trailing `/`.
   return result.stdout
-    .split("\0")
+    .split('\0')
     .filter((entry) => entry.length > 0)
     .map((entry) => toPosixPath(entry, hostIsWindows));
 });
@@ -605,7 +602,7 @@ function isIgnoredPath(
   return false;
 }
 
-const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
+const createFinder = Effect.fn('WorkspaceSearchIndex.createFinder')(function* (
   cwd: string,
   variant: WorkspaceSearchIndexVariant,
 ) {
@@ -615,13 +612,13 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
         basePath: cwd,
         disableMmapCache: true,
         // Content indexing costs CPU/memory; path-only consumers use the lightweight index.
-        disableContentIndexing: variant !== "content",
+        disableContentIndexing: variant !== 'content',
         aiMode: false,
       }),
     catch: (cause) =>
       new WorkspaceSearchIndexCreateFailed({
         cwd,
-        reason: "FileFinder.create threw unexpectedly.",
+        reason: 'FileFinder.create threw unexpectedly.',
         cause,
       }),
   });
@@ -632,7 +629,7 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
   });
 });
 
-const waitForIndexReady = Effect.fn("WorkspaceSearchIndex.waitForIndexReady")(function* <E>(
+const waitForIndexReady = Effect.fn('WorkspaceSearchIndex.waitForIndexReady')(function* <E>(
   cwd: string,
   finder: FileFinderType,
   onFailure: (input: { readonly reason: string; readonly cause?: unknown }) => E,
@@ -641,7 +638,7 @@ const waitForIndexReady = Effect.fn("WorkspaceSearchIndex.waitForIndexReady")(fu
     try: () => finder.waitForIndexReady(WORKSPACE_INDEX_SCAN_TIMEOUT_MS),
     catch: (cause) =>
       onFailure({
-        reason: "FileFinder.waitForIndexReady rejected unexpectedly.",
+        reason: 'FileFinder.waitForIndexReady rejected unexpectedly.',
         cause,
       }),
   });
@@ -656,9 +653,9 @@ const waitForIndexReady = Effect.fn("WorkspaceSearchIndex.waitForIndexReady")(fu
   }
 });
 
-export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
+export const make = Effect.fn('WorkspaceSearchIndex.make')(function* (
   cwd: string,
-  variant: WorkspaceSearchIndexVariant = "paths",
+  variant: WorkspaceSearchIndexVariant = 'paths',
 ) {
   const hostIsWindows = yield* HostProcess.isWindows;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -672,30 +669,30 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   let initialScanTimedOut = false;
   // The content index reads every file, which takes minutes where antivirus scans each open,
   // so content searches do not wait for it; git grep answers until it is ready.
-  let contentIndexPending = variant === "content";
+  let contentIndexPending = variant === 'content';
   const vcsProcess = yield* VcsProcess.VcsProcess;
 
   /** The nearest `.ignore` with a pattern matching `relativePath` itself decides. */
   const makeIgnoreFileDecider = () => {
     const ignoreFiles = new Map<string, IgnoreFile | undefined>();
-    const readIgnoreFile = Effect.fn("WorkspaceSearchIndex.readIgnoreFile")(function* (
+    const readIgnoreFile = Effect.fn('WorkspaceSearchIndex.readIgnoreFile')(function* (
       directory: string,
     ) {
       if (ignoreFiles.has(directory)) return ignoreFiles.get(directory);
       const contents = yield* fileSystem
-        .readFileString(path.join(cwd, directory, ".ignore"))
+        .readFileString(path.join(cwd, directory, '.ignore'))
         .pipe(Effect.option);
       const file = Option.isSome(contents) ? parseIgnoreFile(contents.value) : undefined;
       ignoreFiles.set(directory, file);
       return file;
     });
-    return Effect.fn("WorkspaceSearchIndex.decideByIgnoreFile")(function* (
+    return Effect.fn('WorkspaceSearchIndex.decideByIgnoreFile')(function* (
       relativePath: string,
       isFolder: boolean,
     ) {
-      const segments = relativePath.split("/");
+      const segments = relativePath.split('/');
       for (let ancestor = segments.length - 1; ancestor >= 0; ancestor -= 1) {
-        const directory = segments.slice(0, ancestor).join("/");
+        const directory = segments.slice(0, ancestor).join('/');
         const file = yield* readIgnoreFile(directory);
         const relative = directory ? relativePath.slice(directory.length + 1) : relativePath;
         const decision = file?.decide(relative, isFolder);
@@ -706,19 +703,19 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   };
 
   // Like ripgrep and fff, a `.ignore` that re-includes a path overrules Git's ignore rules for it.
-  const loadIgnoredPaths = Effect.fn("WorkspaceSearchIndex.loadIgnoredPaths")(function* () {
+  const loadIgnoredPaths = Effect.fn('WorkspaceSearchIndex.loadIgnoredPaths')(function* () {
     const decide = makeIgnoreFileDecider();
     const ignored = new Set<string>();
     for (const entry of yield* listGitIgnoredPaths(vcsProcess, cwd, hostIsWindows)) {
       const relativePath = trimDirectorySeparator(entry);
-      if ((yield* decide(relativePath, entry.endsWith("/"))) !== "included") {
+      if ((yield* decide(relativePath, entry.endsWith('/'))) !== 'included') {
         ignored.add(relativePath);
       }
     }
     return ignored;
   });
   let ignoredPaths = yield* loadIgnoredPaths();
-  if (variant === "paths") {
+  if (variant === 'paths') {
     yield* waitForIndexReady(
       cwd,
       finder,
@@ -749,7 +746,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   });
   const hasIncompleteInitialScan = () => (initialScanTimedOut ? isScanning : Effect.succeed(false));
 
-  const isContentIndexReady = Effect.fn("WorkspaceSearchIndex.isContentIndexReady")(function* () {
+  const isContentIndexReady = Effect.fn('WorkspaceSearchIndex.isContentIndexReady')(function* () {
     if (!contentIndexPending) return true;
     const progress = yield* Effect.promise(() =>
       finder.getScanProgressAsync().catch(() => undefined),
@@ -760,7 +757,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     return !contentIndexPending;
   });
 
-  const runGitGrep = Effect.fn("WorkspaceSearchIndex.runGitGrep")(function* (
+  const runGitGrep = Effect.fn('WorkspaceSearchIndex.runGitGrep')(function* (
     pattern: string,
     options: {
       readonly regexMode: boolean;
@@ -771,31 +768,31 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   ) {
     return yield* vcsProcess
       .run({
-        operation: "WorkspaceSearchIndex.gitGrep",
-        command: "git",
+        operation: 'WorkspaceSearchIndex.gitGrep',
+        command: 'git',
         args: [
-          "-c",
-          "core.quotePath=false",
-          "-c",
-          "core.fsmonitor=false",
-          "-c",
-          "grep.column=false",
-          "-c",
-          "grep.fullName=false",
-          "-c",
-          "submodule.recurse=false",
-          "grep",
-          "--untracked",
-          "--no-color",
-          "-I",
-          "-n",
-          "-z",
-          "-m",
+          '-c',
+          'core.quotePath=false',
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'grep.column=false',
+          '-c',
+          'grep.fullName=false',
+          '-c',
+          'submodule.recurse=false',
+          'grep',
+          '--untracked',
+          '--no-color',
+          '-I',
+          '-n',
+          '-z',
+          '-m',
           String(options.maxMatchesPerFile),
-          ...(options.onlyMatching ? ["-o", "--column"] : []),
-          ...(options.ignoreCase ? ["-i"] : []),
-          options.regexMode ? "-P" : "-F",
-          "-e",
+          ...(options.onlyMatching ? ['-o', '--column'] : []),
+          ...(options.ignoreCase ? ['-i'] : []),
+          options.regexMode ? '-P' : '-F',
+          '-e',
           pattern,
         ],
         cwd,
@@ -803,7 +800,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         // Defender scanning fff's warmup reads slows git too; a late answer beats a failure.
         timeoutMs: 30_000,
         maxOutputBytes: GIT_GREP_MAX_OUTPUT_BYTES,
-        outputMode: "truncate",
+        outputMode: 'truncate',
         appendTruncationMarker: false,
       })
       .pipe(Effect.option);
@@ -813,13 +810,13 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   // `.ignore` that matches a path or one of its folders decides, as in decideByIgnoreFiles.
   const makeIgnoreFileFilter = () => {
     const decide = makeIgnoreFileDecider();
-    return Effect.fn("WorkspaceSearchIndex.isExcludedByIgnoreFiles")(function* (
+    return Effect.fn('WorkspaceSearchIndex.isExcludedByIgnoreFiles')(function* (
       relativePath: string,
     ) {
-      const segments = relativePath.split("/");
+      const segments = relativePath.split('/');
       for (let depth = 1; depth <= segments.length; depth += 1) {
-        const candidate = segments.slice(0, depth).join("/");
-        if ((yield* decide(candidate, depth < segments.length)) === "ignored") return true;
+        const candidate = segments.slice(0, depth).join('/');
+        if ((yield* decide(candidate, depth < segments.length)) === 'ignored') return true;
       }
       return false;
     });
@@ -827,8 +824,8 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 
   // fff's grep before its content index is ready opens every file itself, as slowly as the build.
   // None when git cannot search this folder (not a repository, git missing, no PCRE for a regex).
-  const searchContentsWithGit = Effect.fn("WorkspaceSearchIndex.searchContentsWithGit")(function* (
-    input: Omit<ProjectSearchContentsInput, "cwd">,
+  const searchContentsWithGit = Effect.fn('WorkspaceSearchIndex.searchContentsWithGit')(function* (
+    input: Omit<ProjectSearchContentsInput, 'cwd'>,
   ): Effect.fn.Return<Option.Option<ProjectSearchContentsResult>> {
     const options = {
       ignoreCase: !input.caseSensitive,
@@ -841,7 +838,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     if (regexMode && Option.isSome(result) && result.value.exitCode === 128) {
       if (/USE_LIBPCRE|Perl-compatible/i.test(result.value.stderr)) return Option.none();
       // fff searches an invalid pattern as a literal and reports why.
-      regexFallbackError = result.value.stderr.trim().split("\n")[0] || "Invalid regex";
+      regexFallbackError = result.value.stderr.trim().split('\n')[0] || 'Invalid regex';
       regexMode = false;
       result = yield* runGitGrep(input.query, { ...options, regexMode });
     }
@@ -877,10 +874,10 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     }
     const literal = regexMode
       ? undefined
-      : new RegExp(escapeRegExp(input.query), input.caseSensitive ? "gu" : "giu");
+      : new RegExp(escapeRegExp(input.query), input.caseSensitive ? 'gu' : 'giu');
 
     const isExcludedByIgnoreFiles = makeIgnoreFileFilter();
-    const matches: Array<ProjectSearchContentsResult["matches"][number]> = [];
+    const matches: Array<ProjectSearchContentsResult['matches'][number]> = [];
     let rangesCutOff = false;
     for (const record of parseGitGrepRecords(
       result.value.stdout,
@@ -895,7 +892,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         rangesCutOff = true;
         break;
       }
-      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
       const lineContent = line.slice(
         0,
         splitsSurrogatePair(line, CONTENT_LINE_MAX_LENGTH)
@@ -930,10 +927,10 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     });
   });
 
-  const runSearch = Effect.fn("WorkspaceSearchIndex.runSearch")(function* <A>(
+  const runSearch = Effect.fn('WorkspaceSearchIndex.runSearch')(function* <A>(
     query: string,
     pageSize: number,
-    operation: "directorySearch" | "fileSearch" | "grep" | "mixedSearch",
+    operation: 'directorySearch' | 'fileSearch' | 'grep' | 'mixedSearch',
     execute: () => Promise<Result<A>>,
   ): Effect.fn.Return<A, WorkspaceSearchIndexSearchFailed> {
     // fff's searches wait on its picker lock, which its watcher can hold for minutes.
@@ -961,14 +958,14 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 
   const root = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
 
-  const listIndexedDirectories = Effect.fn("WorkspaceSearchIndex.listIndexedDirectories")(
+  const listIndexedDirectories = Effect.fn('WorkspaceSearchIndex.listIndexedDirectories')(
     function* () {
       const directories: string[] = [];
       // fff's pageIndex is an offset into the results, not a page number.
       for (let pageIndex = 0; ; pageIndex += SYMLINK_DIRECTORY_PAGE_SIZE) {
         const result = yield* Effect.promise(async () => {
           try {
-            return await finder.directorySearchAsync("", {
+            return await finder.directorySearchAsync('', {
               pageIndex,
               pageSize: SYMLINK_DIRECTORY_PAGE_SIZE,
             });
@@ -987,9 +984,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   );
 
   /** Ignore rules belong to the repository that owns a path, so each one answers for its own. */
-  const listGitIgnored = Effect.fn("WorkspaceSearchIndex.listGitIgnored")(function* (
+  const listGitIgnored = Effect.fn('WorkspaceSearchIndex.listGitIgnored')(function* (
     repository: string,
-    entries: ReadonlyArray<ProjectEntry>,
+    entries: readonly ProjectEntry[],
   ) {
     const relativePaths = entries.map(
       (entry) => `./${repository ? entry.path.slice(repository.length + 1) : entry.path}`,
@@ -997,13 +994,13 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const repositoryCwd = path.join(cwd, repository);
     const result = yield* vcsProcess
       .run({
-        operation: "WorkspaceSearchIndex.listGitIgnored",
-        command: "git",
+        operation: 'WorkspaceSearchIndex.listGitIgnored',
+        command: 'git',
         // fff applies ignore rules to tracked paths too, so the index is not consulted.
         // ./ avoids leading : pathspec magic; check-ignore rejects --literal-pathspecs.
-        args: ["-c", "core.fsmonitor=false", "check-ignore", "--no-index", "-z", "--stdin"],
+        args: ['-c', 'core.fsmonitor=false', 'check-ignore', '--no-index', '-z', '--stdin'],
         cwd: repositoryCwd,
-        stdin: `${relativePaths.join("\0")}\0`,
+        stdin: `${relativePaths.join('\0')}\0`,
         allowNonZeroExit: true,
         timeoutMs: 10_000,
         maxOutputBytes: 16 * 1024 * 1024,
@@ -1016,9 +1013,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       // Any other failure hides the repository's links rather than leaking ones it ignores.
       const insideRepository = yield* vcsProcess
         .run({
-          operation: "WorkspaceSearchIndex.listGitIgnored",
-          command: "git",
-          args: ["rev-parse", "--git-dir"],
+          operation: 'WorkspaceSearchIndex.listGitIgnored',
+          command: 'git',
+          args: ['rev-parse', '--git-dir'],
           cwd: repositoryCwd,
           timeoutMs: 10_000,
         })
@@ -1029,19 +1026,19 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       return insideRepository ? entries.map((entry) => entry.path) : [];
     }
     return result.stdout
-      .split("\0")
+      .split('\0')
       .filter(Boolean)
       .map((ignoredPath) => {
-        const relativePath = ignoredPath.replace(/^\.\//, "");
+        const relativePath = ignoredPath.replace(/^\.\//, '');
         return repository ? `${repository}/${relativePath}` : relativePath;
       });
   });
 
-  const scanSymlinkEntries = Effect.fn("WorkspaceSearchIndex.scanSymlinkEntries")(function* () {
+  const scanSymlinkEntries = Effect.fn('WorkspaceSearchIndex.scanSymlinkEntries')(function* () {
     const indexComplete = !(yield* isScanning);
     const directories = yield* listIndexedDirectories();
     const scanned = yield* Effect.forEach(
-      ["", ...directories],
+      ['', ...directories],
       (directory) => scanDirectory(fileSystem, path, cwd, root, directory),
       { concurrency: SYMLINK_SCAN_CONCURRENCY },
     );
@@ -1058,7 +1055,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       candidates.map((entry) => [entry.path, decideByIgnoreFiles(entry, ignoreFiles)]),
     );
     const repositories = [
-      "",
+      '',
       ...scanned.flatMap(({ directory, isRepository }) =>
         isRepository && directory ? [directory] : [],
       ),
@@ -1068,7 +1065,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       (entry) =>
         repositories.find(
           (repository) => isWithin(entry.path, repository) && entry.path !== repository,
-        ) ?? "",
+        ) ?? '',
     );
     const ignored = new Set(
       (yield* Effect.forEach(
@@ -1081,7 +1078,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       entries: candidates.filter((entry) =>
         decisions.get(entry.path) === undefined
           ? !ignored.has(entry.path)
-          : decisions.get(entry.path) === "included",
+          : decisions.get(entry.path) === 'included',
       ),
       linkPaths,
       indexComplete,
@@ -1104,11 +1101,11 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     [cwd, root].some((base) =>
       knownLinkPaths.has(toPosixPath(path.relative(base, absolutePath), hostIsWindows)),
     );
-  const onWatchBatch = (events: ReadonlyArray<WatchEvent>) => {
+  const onWatchBatch = (events: readonly WatchEvent[]) => {
     // fff reports a link replaced in place as `modified`, so edits to known links count too.
     const editsOnly = events.every(
       (event) =>
-        event.kind === "modified" &&
+        event.kind === 'modified' &&
         !/(^|[\\/])\.(git)?ignore$/.test(event.path) &&
         !isKnownLink(event.path),
     );
@@ -1119,7 +1116,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   // watcher holds while it indexes a new folder, so it runs off the JS thread.
   let unwatch: WatchUnsubscribe | undefined;
   yield* Effect.addFinalizer(() => Effect.sync(() => unwatch?.()));
-  const ensureWatching = Effect.fn("WorkspaceSearchIndex.ensureWatching")(function* () {
+  const ensureWatching = Effect.fn('WorkspaceSearchIndex.ensureWatching')(function* () {
     if (unwatch) return true;
     const result = yield* Effect.promise(() =>
       finder.watchAsync(onWatchBatch).catch(() => undefined),
@@ -1128,7 +1125,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     return unwatch !== undefined;
   });
   const indexScope = yield* Effect.scope;
-  const startSymlinkScan = Effect.fn("WorkspaceSearchIndex.startSymlinkScan")(function* () {
+  const startSymlinkScan = Effect.fn('WorkspaceSearchIndex.startSymlinkScan')(function* () {
     symlinkScanStale = false;
     const done = yield* Deferred.make<SymlinkScan>();
     pendingSymlinkScan = done;
@@ -1154,7 +1151,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     );
     return done;
   });
-  const listSymlinkEntries = Effect.fn("WorkspaceSearchIndex.listSymlinkEntries")(function* () {
+  const listSymlinkEntries = Effect.fn('WorkspaceSearchIndex.listSymlinkEntries')(function* () {
     if (
       lastSymlinkScanExpiresAt !== undefined &&
       (yield* Clock.currentTimeMillis) >= lastSymlinkScanExpiresAt
@@ -1171,8 +1168,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       const fresh = yield* Deferred.await(pending).pipe(Effect.timeoutOption(SYMLINK_RESCAN_WAIT));
       if (Option.isSome(fresh)) result = fresh.value;
     }
-    if (result === undefined)
-      return yield* Effect.die("The symlink scan finished without a result.");
+    if (result === undefined) {
+      return yield* Effect.die('The symlink scan finished without a result.');
+    }
     return {
       // Git's ignore rules hide a link the same way searchVisible hides the files it indexes.
       entries: result.entries.filter(
@@ -1183,10 +1181,10 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   });
 
   // Grows the first page until hidden entries can no longer crowd visible ones out of it.
-  const searchVisible = Effect.fn("WorkspaceSearchIndex.searchVisible")(function* <I, Metadata>(
+  const searchVisible = Effect.fn('WorkspaceSearchIndex.searchVisible')(function* <I, Metadata>(
     query: string,
     pageSize: number,
-    operation: "directorySearch" | "fileSearch" | "mixedSearch",
+    operation: 'directorySearch' | 'fileSearch' | 'mixedSearch',
     execute: (pageSize: number) => Promise<Result<SearchPage<I> & Metadata>>,
     pathOf: (item: I) => string,
   ): Effect.fn.Return<SearchPage<I> & Metadata, WorkspaceSearchIndexSearchFailed> {
@@ -1215,12 +1213,12 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 
   const refreshPermit = yield* Semaphore.make(1);
   let lastRefreshStartedAt: number | undefined;
-  const refresh: WorkspaceSearchIndex["Service"]["refresh"] = Effect.fn(
-    "WorkspaceSearchIndex.refresh",
+  const refresh: WorkspaceSearchIndex['Service']['refresh'] = Effect.fn(
+    'WorkspaceSearchIndex.refresh',
   )(
     function* (mode) {
       const now = yield* Clock.currentTimeMillis;
-      if (mode === "passive") {
+      if (mode === 'passive') {
         if (
           lastRefreshStartedAt !== undefined &&
           now - lastRefreshStartedAt < PASSIVE_REFRESH_INTERVAL_MS
@@ -1236,7 +1234,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         catch: (cause) =>
           new WorkspaceSearchIndexRefreshFailed({
             cwd,
-            reason: "FileFinder.scanFilesAsync rejected unexpectedly.",
+            reason: 'FileFinder.scanFilesAsync rejected unexpectedly.',
             cause,
           }),
       });
@@ -1263,19 +1261,19 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       invalidateSymlinkScan();
     },
     (effect, mode) =>
-      mode === "passive"
+      mode === 'passive'
         ? refreshPermit.withPermitsIfAvailable(1)(effect).pipe(Effect.asVoid)
         : refreshPermit.withPermit(effect),
   );
 
-  const list: WorkspaceSearchIndex["Service"]["list"] = Effect.fn("WorkspaceSearchIndex.list")(
+  const list: WorkspaceSearchIndex['Service']['list'] = Effect.fn('WorkspaceSearchIndex.list')(
     function* () {
       const incompleteBeforeQuery = yield* hasIncompleteInitialScan();
       const result = yield* searchVisible(
-        "",
+        '',
         WORKSPACE_INDEX_PAGE_SIZE,
-        "mixedSearch",
-        (pageSize) => finder.mixedSearchAsync("", { pageSize }),
+        'mixedSearch',
+        (pageSize) => finder.mixedSearchAsync('', { pageSize }),
         mixedItemPath,
       );
       const mapped = mapMixedSearchResult(result, WORKSPACE_INDEX_MAX_ENTRIES, hostIsWindows);
@@ -1294,7 +1292,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     },
   );
 
-  const searchNames = Effect.fn("WorkspaceSearchIndex.searchNames")(function* (
+  const searchNames = Effect.fn('WorkspaceSearchIndex.searchNames')(function* (
     query: string,
     limit: number,
     kind: ProjectEntryKind | undefined,
@@ -1303,7 +1301,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const { entries: allSymlinks, linkPaths } = yield* listSymlinkEntries();
     const symlinks = allSymlinks.filter((entry) =>
       imageOnly
-        ? entry.kind === "file" && isProjectFaviconPath(entry.path)
+        ? entry.kind === 'file' && isProjectFaviconPath(entry.path)
         : kind === undefined || entry.kind === kind,
     );
     // Index results that are filtered-out links get dropped in the merge, so fetch past them.
@@ -1311,12 +1309,12 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const pageSize = Math.max(1, indexLimit + 1);
     const merge = (indexed: ProjectSearchEntriesResult) =>
       mergeSymlinkMatches(indexed, linkPaths, symlinks, query, limit);
-    if (kind === "file" || imageOnly) {
+    if (kind === 'file' || imageOnly) {
       const searchFiles = (fileQuery: string, size: number) =>
         searchVisible(
           query,
           size,
-          "fileSearch",
+          'fileSearch',
           (fetchSize) => finder.fileSearchAsync(fileQuery, { pageSize: fetchSize }),
           (item: FileItem) => item.relativePath,
         );
@@ -1335,7 +1333,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         result.totalFiles > FFF_FILENAME_FALLBACK_MAX_MATCHES &&
         result.totalMatched > 0
       ) {
-        const unfiltered = yield* runSearch(query, 1, "fileSearch", () =>
+        const unfiltered = yield* runSearch(query, 1, 'fileSearch', () =>
           finder.fileSearchAsync(query, { pageSize: 1 }),
         );
         if (unfiltered.totalMatched > FFF_FILENAME_FALLBACK_MAX_MATCHES) {
@@ -1344,11 +1342,11 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       }
       return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, imageOnly));
     }
-    if (kind === "directory") {
+    if (kind === 'directory') {
       const result = yield* searchVisible(
         query,
         pageSize,
-        "directorySearch",
+        'directorySearch',
         (size) => finder.directorySearchAsync(query, { pageSize: size }),
         (item) => item.relativePath,
       );
@@ -1357,30 +1355,30 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const result = yield* searchVisible(
       query,
       pageSize,
-      "mixedSearch",
+      'mixedSearch',
       (size) => finder.mixedSearchAsync(query, { pageSize: size }),
       mixedItemPath,
     );
     return merge(mapMixedSearchResult(result, indexLimit, hostIsWindows));
   });
 
-  const search: WorkspaceSearchIndex["Service"]["search"] = Effect.fn(
-    "WorkspaceSearchIndex.search",
+  const search: WorkspaceSearchIndex['Service']['search'] = Effect.fn(
+    'WorkspaceSearchIndex.search',
   )(function* (rawQuery, limit, kind, imageOnly) {
     // fff parses any word containing "[" or "{" as a glob and has no escape for them; fuzzy
     // matching is subsequence-based, so dropping them still matches "[id]" and "a{b}" paths.
     // "{" is dropped only when the query finds nothing as a glob, so "*.{ts,tsx}" keeps working.
-    const query = rawQuery.replaceAll("[", "");
+    const query = rawQuery.replaceAll('[', '');
     const incompleteBeforeQuery = yield* hasIncompleteInitialScan();
     let mapped = yield* searchNames(query, limit, kind, imageOnly);
-    if (mapped.entries.length === 0 && query.includes("{")) {
-      mapped = yield* searchNames(query.replaceAll("{", ""), limit, kind, imageOnly);
+    if (mapped.entries.length === 0 && query.includes('{')) {
+      mapped = yield* searchNames(query.replaceAll('{', ''), limit, kind, imageOnly);
     }
     return { ...mapped, truncated: incompleteBeforeQuery || mapped.truncated };
   });
 
-  const searchContents: WorkspaceSearchIndex["Service"]["searchContents"] = Effect.fn(
-    "WorkspaceSearchIndex.searchContents",
+  const searchContents: WorkspaceSearchIndex['Service']['searchContents'] = Effect.fn(
+    'WorkspaceSearchIndex.searchContents',
   )(function* (input) {
     if (!(yield* isContentIndexReady())) {
       const gitResult = yield* searchContentsWithGit(input);
@@ -1409,16 +1407,17 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const rawPageSize = input.wholeWord
       ? Math.max(input.limit, CONTENT_SEARCH_MAX_MATCHES_PER_FILE)
       : input.limit;
-    const matches: Array<ProjectSearchContentsResult["matches"][number]> = [];
+    const matches: Array<ProjectSearchContentsResult['matches'][number]> = [];
     let nextCursor: GrepCursor | null = null;
     let regexFallbackError: string | undefined;
+    // oxlint-disable-next-line no-useless-assignment -- TypeScript wants a value before the loop that sets it
     let retryLiterally = false;
 
     do {
       const remainingTimeBudgetMs = Math.max(1, Math.ceil(deadline - performance.now()));
-      const result = yield* runSearch(input.query, input.limit, "grep", () =>
+      const result = yield* runSearch(input.query, input.limit, 'grep', () =>
         finder.grepAsync(searchQuery, {
-          mode: regexMode ? "regex" : "plain",
+          mode: regexMode ? 'regex' : 'plain',
           smartCase: !input.caseSensitive && !regexMode,
           maxMatchesPerFile: Math.min(CONTENT_SEARCH_MAX_MATCHES_PER_FILE, rawPageSize),
           pageSize: rawPageSize,
@@ -1467,7 +1466,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   return WorkspaceSearchIndex.of({ list, refresh, search, searchContents });
 });
 
-export const WORKSPACE_SEARCH_INDEX_VARIANTS = ["paths", "content"] as const;
+export const WORKSPACE_SEARCH_INDEX_VARIANTS = ['paths', 'content'] as const;
 export type WorkspaceSearchIndexVariant = (typeof WORKSPACE_SEARCH_INDEX_VARIANTS)[number];
 
 export const workspaceSearchIndexKey = (cwd: string, variant: WorkspaceSearchIndexVariant) =>
@@ -1477,7 +1476,7 @@ function parseWorkspaceSearchIndexKey(key: string): {
   readonly cwd: string;
   readonly variant: WorkspaceSearchIndexVariant;
 } {
-  const separatorIndex = key.indexOf("\n");
+  const separatorIndex = key.indexOf('\n');
   return {
     variant: key.slice(0, separatorIndex) as WorkspaceSearchIndexVariant,
     cwd: key.slice(separatorIndex + 1),
@@ -1491,7 +1490,7 @@ export const layer = (key: string) => {
 };
 
 export class WorkspaceSearchIndexMap extends LayerMap.Service<WorkspaceSearchIndexMap>()(
-  "@consola/orchestration/workspace/WorkspaceSearchIndexMap",
+  '@consola/orchestration/workspace/WorkspaceSearchIndexMap',
   {
     lookup: layer,
     idleTimeToLive: WORKSPACE_INDEX_IDLE_TTL,

@@ -14,9 +14,9 @@ sign-in and the token listener a managed Codex reads its tokens from, its
 installation service, its launch arguments, model catalog, usage and usage
 limits, its thread revert, tool presentation and token usage, and its text
 generation). It is the Codex part of t3code's server, which Track 0 lifted into
-`vendor/t3code/apps/server` and re-exported from `@t3tools/provider-codex`,
-forked out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of
-this folder") by 42.12 (Linear CON-180) of project 42 ("The t3 fork"). It is a
+the copy of t3 (its `apps/server`) and re-exported from
+`@t3tools/provider-codex`, forked out of the last copy of t3 (at t3's
+`c1bc3845`) by 42.12 (Linear CON-180) of project 42 ("The t3 fork"). It is a
 package for the first time: in t3, Codex lives inside its server.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
@@ -28,9 +28,16 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   adapter's module as `CodexAdapterV2` (as t3's server imports it) and its
   `createCodexAdapterV2`, `CODEX_DRIVER_KIND`, `CodexProviderCapabilitiesV2`
   and `normalizeCodexThreadLoadModelSelection`; the services a Codex session
-  composes (`CodexInstallation`, `CodexManagedTokenBroker`); and the helpers
+  composes (`CodexInstallation`, whose `layer` probes the `codex` on the
+  `PATH` as it is built and whose `layerLazy` builds it on its first use,
+  and `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
-  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`), and
+  `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`),
+  what the machine host reads for the folder-trust rule (CON-234): Codex's own
+  record of a trusted folder (`readCodexFolderTrust`, `codexTrustedFolders`,
+  `server/CodexFolderTrust.ts`: `[projects."<folder>"] trust_level = "trusted"`
+  in `<CODEX_HOME>/config.toml`, for the folder's real path or its repository's,
+  "untrusted" for anything else) and the CLI's version (`probeCodexCliVersion`), and
   what the host hands the orchestration of Codex's failures, which t3's turn
   start named itself (`codexOutcomeUnknown`, `codexFailureCode`,
   `server/turnFailures.ts`).
@@ -40,8 +47,9 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   harnesses' settings, since `ServerSettings` names it.
 - `./client` (`src/client.ts`): `codexClient`, Codex's provider client entry
   (its label, the model families its short names drop, the ACP registry agent
-  it stands for, its settings form), which `client-runtime`'s `providerClients`
-  lists. A browser reads it, so it imports harness-core's contract side and the
+  it stands for, its settings form), which `@consola/conversation-client`'s
+  `providerClients.ts` lists (`client-runtime`'s did, until 42.55). A browser
+  reads it, so it imports harness-core's contract side and the
   wire alone. t3 kept it as an unnamed entry of that registry, with no icon (the
   web app draws Codex's own).
 - `./testing` (`src/testing.ts`): the replay test kit, for tests only. Codex's
@@ -127,9 +135,13 @@ harness only reads.
 
 The host's boundary test lists the package among the harnesses it registers
 (`HARNESSES`): the rings that run t3's runtime may name its entries, never
-`core`, and its `testing` entry stays a test kit. Agent-ui's build lets in a
-harness's `client` and `settings` entries alone (`serverSdkGuard`'s allow-list),
-so a browser reads `./client` and `./settings`, never `./server` or `./testing`.
+`core`, and its `testing` entry stays a test kit. Every browser build Consola
+makes lets in a harness's `client` and `settings` entries alone
+(`HARNESS_CLIENT_ENTRIES`), and refuses any file under its `src/server…` or
+`src/testing…` however it was reached (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`), so a browser reads `./client` and
+`./settings`, never `./server` or `./testing`. It does not refuse a path to
+another file, so the Node side stays under those two folders.
 
 ## Where each file came from
 
@@ -147,6 +159,14 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   installation service takes its folder and compatibility from `ProviderHost`
   where it took `ServerConfig` and the model manifest; text generation, the
   managed runtime and the sign-in likewise.
+- The installation service can be built on its first use
+  (`CodexInstallation.layerLazy`, `makeLazyCodexInstallation`; 42.19's review,
+  CON-236): t3's is built as its layer is, and building it probes the `codex`
+  on the `PATH` (`reuseLocal`). The lazy one answers its managed folder and
+  its compatibility (the host's policy, which an unmanaged Codex alone reads)
+  without building it, and builds it once for the rest, in a fiber of its
+  layer's scope: a caller that is interrupted only stops waiting, so no build
+  is left half done (an install it started still running) for a second one.
 - The client version Codex is told at `initialize` is a constant,
   `CODEX_CLIENT_VERSION` (`0.1.13`, t3's server version at the last copy,
   which it read from the server's `package.json`).
@@ -169,10 +189,10 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   host and `replayAdapter`, in place of the orchestration's registry layer;
   `src/testing/` (copies of the setup files t3's root test config ran:
   `longTempDir.ts`, `providerEnv.ts`, `gitEnv.ts` over harness-testing's
-  `gitRepositoryEnv`); `vite.config.ts`, `tsconfig.json`,
-  `tsconfig.effect.json` (below); `src/boundary.test.ts`.
+  `gitRepositoryEnv`); `vite.config.ts` and `tsconfig.json` (below);
+  `src/boundary.test.ts`.
 
-Left in t3's server tree, as the orchestration's: the Codex replay fixtures
+Left with the orchestration, t3's server tree: the Codex replay fixtures
 (each scenario's `codex_transcript.ndjson` and `codex_output.ts`, beside the
 other drivers', with `fixtures/index.ts`), which run Codex's adapter through
 the orchestrator; the four adapter cases that run the orchestrator too
@@ -183,31 +203,39 @@ service; the manifest's fallback to its bundled Codex policy
 answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) took them with the
 orchestration (`packages/orchestration/src/`, at the same paths).
 
-Names, file names and temporary folders' prefixes are t3's (`T3 Code` as
-Codex's client name, `t3-…`) until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
+temporary folders' prefixes (`consola-…`) and Codex's client name (`Consola`, at
+t3's version, `CODEX_CLIENT_VERSION`), which the orchestration's Codex
+recordings now hold too. What keeps t3's name keeps it for a reason (root
+`AGENTS.md`, "The packages forked out of t3code"): above all the MCP server
+t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
+which models are taught and records hold. Its originator (`CODEX_ORIGINATOR`)
+stays t3's, "T3 Code": Codex's backend tailors the model catalog to the
+originator, and no catalog read under "Consola" has been checked yet.
 
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests and `effect-tsgo` for types, over the vendored
-`tsconfig.base.json`, as harness-core does:
+Vite+ for tests and `effect-tsgo` (a root devDependency) for types, as
+harness-core does:
 
 - `vite.config.ts`: t3's test settings (a node environment, 60 s timeouts, the
   timers it fakes, no retries), its setup files from `src/testing/`, and the
   one case not run here (`NOT_RUN_HERE`: it starts t3's CLI entry, which is not
   in Consola), as the lifted server's config skipped it;
-- `tsconfig.json` extends `tsconfig.effect.json`, a copy of t3's Effect
-  language service rules, with t3's server `lib`.
+- `tsconfig.json` extends the root's `tsconfig.base.json` (t3's compiler
+  options and Effect language service rules, whose overrides reach this
+  package's tests and test kits), with t3's server `lib`.
 
 ```bash
 pnpm --filter @consola/harness-codex test        # vp test run
 pnpm --filter @consola/harness-codex typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it (t3's server, `client-runtime`),
-so CI's `vendor` job runs too, with the orchestration's Codex replays. Biome,
-Oxlint and CodeQL skip the package, as they skip `vendor/`, until 42.52
-(CON-220) brings the forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it; a change to it checks the orchestration too, whose Codex
+replays run on its `testing` kit. Since 42.52 (CON-220), Biome, Oxlint and
+CodeQL read it like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

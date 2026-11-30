@@ -1,20 +1,20 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import { ServerProviderModel } from "@consola/harness-core";
-import { MuseSettings } from "../settings.ts";
-import { resolveSpawnCommand } from "@consola/harness-core/server/shell";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
-import * as ChildProcess from "effect/process/ChildProcess";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderModel } from '@consola/harness-core';
+import type { MuseSettings } from '../settings.ts';
+import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
+import * as ChildProcess from 'effect/process/ChildProcess';
 
-import { createMuseSdkHost, makeMuseEnvironment } from "./sdk.ts";
-import { parseMuseVersion } from "./maintenance.ts";
+import { createMuseSdkHost, makeMuseEnvironment } from './sdk.ts';
+import { parseMuseVersion } from './maintenance.ts';
 import {
   discoverMuseModels,
   museModelCapabilities,
   resolveMuseStartupTimeoutMs,
-} from "./modelCatalog.ts";
+} from './modelCatalog.ts';
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
@@ -24,20 +24,20 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
-  type ProviderProbeResult,
-} from "@consola/harness-core/server/snapshotProbe";
+} from '@consola/harness-core/server/snapshotProbe';
+import type { ProviderProbeResult } from '@consola/harness-core/server/snapshotProbe';
 
 const MUSE_PRESENTATION = {
-  displayName: "Muse Code",
+  displayName: 'Muse Code',
   showInteractionModeToggle: false,
   reportsContextWindow: true,
   // Muse has no accept-edits mode; map only :ask-me and :unrestricted.
-  supportedRuntimeModes: ["approval-required", "full-access"],
+  supportedRuntimeModes: ['approval-required', 'full-access'],
 } as const;
 
 const FALLBACK_CAPABILITIES = museModelCapabilities();
 
-export const makePendingMuseProvider = Effect.fn("makePendingMuseProvider")(function* (
+export const makePendingMuseProvider = Effect.fn('makePendingMuseProvider')(function* (
   settings: MuseSettings,
 ) {
   return buildServerProvider({
@@ -49,16 +49,16 @@ export const makePendingMuseProvider = Effect.fn("makePendingMuseProvider")(func
     probe: {
       installed: false,
       version: null,
-      status: "warning",
-      auth: { status: "unknown" },
+      status: 'warning',
+      auth: { status: 'unknown' },
       message: settings.enabled
-        ? "Checking Muse Code CLI availability..."
-        : "Muse Code is disabled in T3 Code settings.",
+        ? 'Checking Muse Code CLI availability...'
+        : 'Muse Code is disabled in Consola settings.',
     },
   });
 });
 
-export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(function* (
+export const checkMuseProviderStatus = Effect.fn('checkMuseProviderStatus')(function* (
   settings: MuseSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -67,7 +67,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
   if (!settings.enabled) return yield* makePendingMuseProvider(settings);
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const museEnvironment = providerProbeEnvironment(environment ?? makeMuseEnvironment());
-  const snapshot = (probe: ProviderProbeResult, models: ReadonlyArray<ServerProviderModel> = []) =>
+  const snapshot = (probe: ProviderProbeResult, models: readonly ServerProviderModel[] = []) =>
     buildServerProvider({
       presentation: MUSE_PRESENTATION,
       enabled: true,
@@ -77,7 +77,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
       probe,
     });
   const versionResult = yield* Effect.gen(function* () {
-    const spawnCommand = yield* resolveSpawnCommand(settings.binaryPath, ["--version"], {
+    const spawnCommand = yield* resolveSpawnCommand(settings.binaryPath, ['--version'], {
       env: museEnvironment,
     });
     return yield* spawnAndCollect(
@@ -90,7 +90,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
     );
   }).pipe(
     Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("muse", DEFAULT_TIMEOUT_MS, museEnvironment),
+      resolveProviderProbeTimeoutMs('muse', DEFAULT_TIMEOUT_MS, museEnvironment),
     ),
     Effect.result,
   );
@@ -100,20 +100,20 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
     return snapshot({
       installed: !missing,
       version: null,
-      status: "error",
-      auth: { status: "unknown" },
+      status: 'error',
+      auth: { status: 'unknown' },
       message: missing
-        ? "Muse Code CLI (`muse`) was not found. Install Muse Code and run `muse login` on this T3 server host."
-        : "Failed to execute Muse Code CLI. Check its binary path on this T3 server host.",
+        ? 'Muse Code CLI (`muse`) was not found. Install Muse Code and run `muse login` on this Consola server host.'
+        : 'Failed to execute Muse Code CLI. Check its binary path on this Consola server host.',
     });
   }
   if (Option.isNone(versionResult.success)) {
     return snapshot({
       installed: true,
       version: null,
-      status: "error",
-      auth: { status: "unknown" },
-      message: "Muse Code CLI version check timed out.",
+      status: 'error',
+      auth: { status: 'unknown' },
+      message: 'Muse Code CLI version check timed out.',
     });
   }
   const versionOutput = versionResult.success.value;
@@ -122,30 +122,30 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
     return snapshot({
       installed: true,
       version,
-      status: "error",
-      auth: { status: "unknown" },
-      // T3 runs Muse with MUSE_NO_AUTO_UPDATE=1, so a launcher whose runtime was never fetched
+      status: 'error',
+      auth: { status: 'unknown' },
+      // Consola runs Muse with MUSE_NO_AUTO_UPDATE=1, so a launcher whose runtime was never fetched
       // (common after a mise upgrade) refuses to install it; a manual run completes setup.
-      message: versionOutput.stderr.includes("installed binary is missing")
-        ? "Muse Code has not finished installing. Run `muse --version` on this T3 server host, then refresh its status."
-        : "Muse Code CLI is installed but failed to run.",
+      message: versionOutput.stderr.includes('installed binary is missing')
+        ? 'Muse Code has not finished installing. Run `muse --version` on this Consola server host, then refresh its status.'
+        : 'Muse Code CLI is installed but failed to run.',
     });
   }
 
   const catalog = yield* discoverMuseModels(settings, museEnvironment, cwd, createHost).pipe(
     Effect.scoped,
     // Startup shares the override, so the catalog keeps its 4 seconds on top of it.
-    Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4_000),
+    Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4000),
     Effect.result,
   );
   if (Result.isFailure(catalog) || Option.isNone(catalog.success)) {
     return snapshot({
       installed: true,
       version,
-      status: "error",
-      auth: { status: "unknown" },
+      status: 'error',
+      auth: { status: 'unknown' },
       message:
-        "Muse Code SDK could not read the model catalog. Check your Muse installation and run `muse login` on this T3 server host.",
+        'Muse Code SDK could not read the model catalog. Check your Muse installation and run `muse login` on this Consola server host.',
     });
   }
   const models = catalog.success.value;
@@ -154,13 +154,13 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
     {
       installed: true,
       version,
-      auth: { status: "unknown" },
+      auth: { status: 'unknown' },
       ...(models.length > 0
-        ? { status: "ready" }
+        ? { status: 'ready' }
         : {
-            status: "warning",
+            status: 'warning',
             message:
-              "Muse Code returned no models. Run `muse login` on this T3 server host and refresh its status.",
+              'Muse Code returned no models. Run `muse login` on this Consola server host and refresh its status.',
           }),
     },
     models,

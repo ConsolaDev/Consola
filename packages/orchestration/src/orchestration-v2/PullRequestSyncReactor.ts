@@ -1,64 +1,63 @@
-import { type PullRequestSummary } from "@t3tools/contracts";
-import {
-  CommandId,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
-  type ThreadPullRequestKey,
-  type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
-  type ThreadPullRequestStack,
-} from "@consola/conversation";
-import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
-import * as KeyedLock from "@consola/harness-core/shared/KeyedLock";
+import type { PullRequestSummary } from '../contracts/index.ts';
+import { CommandId, isOrchestrationV2WorkActive } from '@consola/conversation';
+import type {
+  OrchestrationV2TurnItem,
+  ThreadId,
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+  ThreadPullRequestStack,
+} from '@consola/conversation';
+import { makeDrainableWorker } from '../shared/DrainableWorker.ts';
+import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import {
   threadPullRequestKeyOf,
   normalizeThreadPullRequestKey,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
-} from "../sourceControl/threadPullRequests.ts";
+} from '../sourceControl/threadPullRequests.ts';
 import {
   isChangeRequestCloseCommand,
   sourceControlDefinitions,
-} from "../sourceControl/sourceControlDefinitions.ts";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Schedule from "effect/Schedule";
-import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+} from '../sourceControl/sourceControlDefinitions.ts';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as Schedule from 'effect/Schedule';
+import type * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
-import * as GitManager from "../git/GitManager.ts";
-import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
-import * as PullRequestService from "../pullRequest/PullRequestService.ts";
-import { forkParked } from "../serverActivation.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
-import * as Orchestrator from "./Orchestrator.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import { isTerminalRunStatus } from "./ThreadManagementService.ts";
+import * as GitManager from '../git/GitManager.ts';
+import { PullRequestProviderError } from '../sourceControl/core/PullRequestProvider.ts';
+import * as PullRequestService from '../pullRequest/PullRequestService.ts';
+import { forkParked } from '../serverActivation.ts';
+import * as VcsProcess from '../vcs/VcsProcess.ts';
+import * as Orchestrator from './Orchestrator.ts';
+import * as ProjectionStore from './ProjectionStore.ts';
+import { isTerminalRunStatus } from './ThreadManagementService.ts';
 
-const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
+const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 // Every server polls every open linked pull request, and most of them sit untouched for days.
 // One nobody has updated for QUIET_AFTER_MS is read on the quiet cadence instead of each sweep;
 // requested refreshes, watches and a host CLI's merge command still read it at once.
-export const QUIET_AFTER_MS = 30 * 60 * 1_000;
-export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1_000;
+export const QUIET_AFTER_MS = 30 * 60 * 1000;
+export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 // A pull request closed this long ago is rarely reopened, so the sweep stops reading it, as it
 // does merged ones. A reader that sees it open, or a requested refresh, still reads it at once.
-const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1_000;
+const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1000;
 // A link whose host read failed waits a sweep, then twice as long after each further failure.
-const FAILED_READ_BACKOFF_MS = 60 * 1_000;
+const FAILED_READ_BACKOFF_MS = 60 * 1000;
 
 // Where a shell starts a command, past `NAME=value` assignments and wrappers like `timeout 60`.
 // A create command anywhere else, as in `echo "gh pr create"`, is text, not a command that runs.
 const COMMAND_START =
-  "(?:^|[;&|({`\\n]|\\b(?:do|then|else)\\s)\\s*(?:(?:\\w+=\\S*|env|time|nohup|timeout\\s+\\S+)\\s+)*";
+  '(?:^|[;&|({`\\n]|\\b(?:do|then|else)\\s)\\s*(?:(?:\\w+=\\S*|env|time|nohup|timeout\\s+\\S+)\\s+)*';
 const CREATE_COMMANDS = sourceControlDefinitions.definitions.flatMap(
   ({ kind, changeRequestCreateCommand: command }) =>
     command === undefined
@@ -68,7 +67,7 @@ const CREATE_COMMANDS = sourceControlDefinitions.definitions.flatMap(
           {
             kind,
             command,
-            run: new RegExp(`${COMMAND_START}${command.source}(?=$|[\\s;&|)])`, "gu"),
+            run: new RegExp(`${COMMAND_START}${command.source}(?=$|[\\s;&|)])`, 'gu'),
           },
         ],
 );
@@ -77,7 +76,7 @@ const createCommandCount = (code: string) =>
 // A push, directly or through a stack tool, that can start checks on a linked pull request.
 const PUSH_COMMAND = new RegExp(
   `${COMMAND_START}(?:git(?:\\s+-[cC]\\s+\\S+)*\\s+push|gh\\s+stack\\s+(?:push|submit)|cafe\\s+stack\\s+submit|jj\\s+git\\s+push)(?=$|[\\s;&|)])`,
-  "u",
+  'u',
 );
 
 // Codex runs each command as `/bin/zsh -lc <script>`, quoting the script in pieces such as
@@ -86,7 +85,7 @@ const SHELL_WRAPPER = /^\s*(?:\S*\/)?(?:ba|z|da|k)?sh\s+-l?c\s+(?=["'])([\s\S]*)
 const SHELL_WORD_PIECE = /"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|\\([\s\S])|(\S)/gu;
 const HEREDOC_OPENER = /<<-?[ \t]*(['"]?)(\w+)\1/uy;
 const COMMAND_SEPARATOR = /&&|\|\||[;|\n]/u;
-const COMMAND_SEPARATORS = new RegExp(COMMAND_SEPARATOR, "gu");
+const COMMAND_SEPARATORS = new RegExp(COMMAND_SEPARATOR, 'gu');
 // Commands that print other change requests' URLs, so output beside them proves nothing.
 const LISTS_CHANGE_REQUESTS =
   /\b(?:gh\s+(?:pr\s+(?:list|status)|search\s+prs|api)|glab\s+(?:mr\s+list|api))\b/u;
@@ -100,8 +99,8 @@ function shellScript(input: string): string {
     : Array.from(
         wrapped.matchAll(SHELL_WORD_PIECE),
         ([, double, single, escaped, bare]) =>
-          double?.replace(/\\(["\\$`])/gu, "$1") ?? single ?? escaped ?? bare,
-      ).join("");
+          double?.replaceAll(/\\(["\\$`])/gu, '$1') ?? single ?? escaped ?? bare,
+      ).join('');
 }
 
 /** Where a heredoc opened at `at` ends: after its terminator line, or at the end of the script. */
@@ -109,10 +108,10 @@ function heredocEnd(script: string, at: number): number | undefined {
   HEREDOC_OPENER.lastIndex = at;
   const [opener, , tag] = HEREDOC_OPENER.exec(script) ?? [];
   if (opener === undefined || tag === undefined) return undefined;
-  let lineStart = script.indexOf("\n", at + opener.length);
+  let lineStart = script.indexOf('\n', at + opener.length);
   if (lineStart === -1) return undefined;
   while (lineStart !== -1) {
-    const lineEnd = script.indexOf("\n", lineStart + 1);
+    const lineEnd = script.indexOf('\n', lineStart + 1);
     const end = lineEnd === -1 ? script.length : lineEnd;
     if (script.slice(lineStart + 1, end).trim() === tag) return end;
     lineStart = lineEnd;
@@ -126,14 +125,14 @@ function doubleQuoteEnd(script: string, at: number): number {
   while (index < script.length) {
     const char = script[index];
     if (char === '"') return index + 1;
-    if (char === "\\") {
+    if (char === '\\') {
       index += 2;
       continue;
     }
-    if (script.startsWith("$(", index)) {
+    if (script.startsWith('$(', index)) {
       let opener = index + 2;
-      while (opener < script.length && !'"()'.includes(script[opener] ?? "")) {
-        if (script.startsWith("<<", opener)) break;
+      while (opener < script.length && !'"()'.includes(script[opener] ?? '')) {
+        if (script.startsWith('<<', opener)) break;
         opener++;
       }
       const end = heredocEnd(script, opener);
@@ -148,7 +147,7 @@ function doubleQuoteEnd(script: string, at: number): number {
 type CarriedText = {
   readonly start: number;
   readonly end: number;
-  readonly kind: "escape" | "text" | "heredoc";
+  readonly kind: 'escape' | 'text' | 'heredoc';
 };
 
 /**
@@ -156,32 +155,32 @@ type CarriedText = {
  * bodies, read in one left-to-right scan as the shell does. A `#` opens a comment only where an
  * unquoted, unescaped separator comes before it. An unclosed quote carries the rest of the script.
  */
-function carriedText(script: string): ReadonlyArray<CarriedText> {
-  const pieces: Array<CarriedText> = [];
+function carriedText(script: string): readonly CarriedText[] {
+  const pieces: CarriedText[] = [];
   let wordStart = true;
   let index = 0;
-  const carry = (end: number, kind: CarriedText["kind"]) => {
+  const carry = (end: number, kind: CarriedText['kind']) => {
     pieces.push({ start: index, end: Math.min(end, script.length), kind });
     index = end;
     wordStart = false;
   };
   while (index < script.length) {
-    const char = script[index] ?? "";
-    if (char === "\\") carry(index + 2, "escape");
+    const char = script[index] ?? '';
+    if (char === '\\') carry(index + 2, 'escape');
     else if (script.startsWith("$'", index)) {
       let end = index + 2;
-      while (end < script.length && script[end] !== "'") end += script[end] === "\\" ? 2 : 1;
-      carry(end + 1, "text");
+      while (end < script.length && script[end] !== "'") end += script[end] === '\\' ? 2 : 1;
+      carry(end + 1, 'text');
     } else if (char === "'") {
       const close = script.indexOf("'", index + 1);
-      carry(close === -1 ? script.length : close + 1, "text");
-    } else if (char === '"') carry(doubleQuoteEnd(script, index), "text");
-    else if (char === "#" && wordStart) {
-      const lineEnd = script.indexOf("\n", index);
-      carry(lineEnd === -1 ? script.length : lineEnd, "text");
+      carry(close === -1 ? script.length : close + 1, 'text');
+    } else if (char === '"') carry(doubleQuoteEnd(script, index), 'text');
+    else if (char === '#' && wordStart) {
+      const lineEnd = script.indexOf('\n', index);
+      carry(lineEnd === -1 ? script.length : lineEnd, 'text');
     } else {
-      const end = char === "<" ? heredocEnd(script, index) : undefined;
-      if (end !== undefined) carry(end, "heredoc");
+      const end = char === '<' ? heredocEnd(script, index) : undefined;
+      if (end !== undefined) carry(end, 'heredoc');
       else {
         wordStart = /[\s;&|(]/u.test(char);
         index++;
@@ -193,7 +192,7 @@ function carriedText(script: string): ReadonlyArray<CarriedText> {
 
 /** The script with each piece of text it carries replaced. */
 function replaceCarriedText(script: string, replace: (piece: CarriedText) => string): string {
-  let result = "";
+  let result = '';
   let index = 0;
   for (const piece of carriedText(script)) {
     result += script.slice(index, piece.start) + replace(piece);
@@ -205,13 +204,13 @@ function replaceCarriedText(script: string, replace: (piece: CarriedText) => str
 /** The commands a script runs, without the text it carries. */
 const shellCode = (script: string) =>
   replaceCarriedText(script, ({ start, end, kind }) =>
-    kind === "escape" ? script.slice(start, end) : kind === "heredoc" ? "<<" : "''",
+    kind === 'escape' ? script.slice(start, end) : kind === 'heredoc' ? '<<' : "''",
   );
 
 /** A script split at the command separators in its code, leaving carried text intact. */
-function shellSegments(script: string): ReadonlyArray<string> {
-  const masked = replaceCarriedText(script, ({ start, end }) => "_".repeat(end - start));
-  const segments: Array<string> = [];
+function shellSegments(script: string): readonly string[] {
+  const masked = replaceCarriedText(script, ({ start, end }) => '_'.repeat(end - start));
+  const segments: string[] = [];
   let start = 0;
   for (const separator of masked.matchAll(COMMAND_SEPARATORS)) {
     segments.push(script.slice(start, separator.index));
@@ -223,7 +222,7 @@ function shellSegments(script: string): ReadonlyArray<string> {
 
 const isPushCommand = (input: string) => PUSH_COMMAND.test(shellCode(shellScript(input)));
 
-type CommandExecution = Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>;
+type CommandExecution = Extract<OrchestrationV2TurnItem, { readonly type: 'command_execution' }>;
 
 /**
  * The change requests a shell command opened: URLs on lines of their own in the output of a
@@ -240,21 +239,21 @@ export function changeRequestsCreatedBy(input: string, output: string) {
   const otherCommands = code
     .split(COMMAND_SEPARATOR)
     .filter((part) => createCommandCount(part) === 0)
-    .join("\n");
+    .join('\n');
   if (LISTS_CHANGE_REQUESTS.test(otherCommands)) return [];
   const otherScript = shellSegments(script)
     .filter((segment) => createCommandCount(shellCode(segment)) === 0)
-    .join("\n");
+    .join('\n');
   const creators = new Set(
     CREATE_COMMANDS.filter(({ run }) => code.match(run) !== null).map(({ kind }) => kind),
   );
   const created = new Map<string, ThreadPullRequestKey & { readonly url: string }>();
-  for (const [, url = ""] of output.matchAll(URL_LINE)) {
+  for (const [, url = ''] of output.matchAll(URL_LINE)) {
     const parsed = sourceControlDefinitions.parseChangeRequestUrl(url);
     // Only the host whose create command ran can have printed a new change request.
     if (parsed === null || !creators.has(parsed.definition.kind)) continue;
     const { link } = parsed;
-    const named = new RegExp(`(?:^|(?<=[\\s#/=("']))${link.number}(?=$|[\\s);&|/"'])`, "u");
+    const named = new RegExp(`(?:^|(?<=[\\s#/=("']))${link.number}(?=$|[\\s);&|/"'])`, 'u');
     // Quoted text in the other commands counts, as in `printf '.../pull/12'`.
     if (named.test(otherScript)) continue;
     const key = normalizeThreadPullRequestKey(link);
@@ -265,7 +264,7 @@ export function changeRequestsCreatedBy(input: string, output: string) {
 
 const isPullRequestProviderError = Schema.is(PullRequestProviderError);
 
-type SnapshotFields = Omit<ThreadPullRequestSnapshot, "syncedAt">;
+type SnapshotFields = Omit<ThreadPullRequestSnapshot, 'syncedAt'>;
 
 interface LinkEntry {
   readonly thread: ProjectionStore.ProjectionThreadPullRequests;
@@ -324,27 +323,28 @@ function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
 function withKnownMergeability(
   previous: ThreadPullRequestSnapshot | null,
   fields: SnapshotFields,
-  provider: PullRequestSummary["provider"],
+  provider: PullRequestSummary['provider'],
 ): SnapshotFields {
   if (
-    provider !== "github" ||
-    fields.state !== "open" ||
-    fields.mergeability !== "unknown" ||
+    provider !== 'github' ||
+    fields.state !== 'open' ||
+    fields.mergeability !== 'unknown' ||
     previous?.updatedAt !== fields.updatedAt
-  )
+  ) {
     return fields;
-  const known = previous?.state === "open" ? previous.mergeability : undefined;
-  return known === undefined || known === "unknown" ? fields : { ...fields, mergeability: known };
+  }
+  const known = previous?.state === 'open' ? previous.mergeability : undefined;
+  return known === undefined || known === 'unknown' ? fields : { ...fields, mergeability: known };
 }
 
 // Rotating ghe.com avatar tokens should not make otherwise identical snapshots differ.
 function avatarIdentity(avatarUrl: string | null | undefined): string | null {
   if (avatarUrl === null || avatarUrl === undefined) return null;
   const url = URL.parse(avatarUrl);
-  if (url === null || (url.hostname !== "ghe.com" && !url.hostname.endsWith(".ghe.com"))) {
+  if (url === null || (url.hostname !== 'ghe.com' && !url.hostname.endsWith('.ghe.com'))) {
     return avatarUrl;
   }
-  url.searchParams.delete("token");
+  url.searchParams.delete('token');
   return url.href;
 }
 
@@ -414,14 +414,14 @@ function skipReason(cause: Cause.Cause<unknown>): string {
 function rateLimitRetryAt(cause: Cause.Cause<unknown>): number | undefined {
   let error: unknown = Cause.squash(cause);
   while (error instanceof Error) {
-    if (isPullRequestProviderError(error) && error.reason === "rate-limited") return error.retryAt;
+    if (isPullRequestProviderError(error) && error.reason === 'rate-limited') return error.retryAt;
     error = error.cause;
   }
   return undefined;
 }
 
 function isUnsettled(thread: ProjectionStore.ProjectionThreadPullRequests): boolean {
-  return thread.settledOverride !== "settled" && thread.settledAt === null;
+  return thread.settledOverride !== 'settled' && thread.settledAt === null;
 }
 
 export class PullRequestSyncReactor extends Context.Service<
@@ -432,7 +432,7 @@ export class PullRequestSyncReactor extends Context.Service<
     /** Forces reread on the next sweep, including terminal snapshots; rate-limited hosts wait until the pause ends. */
     readonly requestSync: (key: ThreadPullRequestKey) => Effect.Effect<void>;
   }
->()("@consola/orchestration/orchestration-v2/PullRequestSyncReactor") {}
+>()('@consola/orchestration/orchestration-v2/PullRequestSyncReactor') {}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -457,7 +457,7 @@ export const make = Effect.gen(function* () {
   // Pause per project and host because credentials are project-specific; leave paused PRs due until reset.
   const pausedUntil = new Map<string, number>();
 
-  const isDue = (key: string, entries: ReadonlyArray<LinkEntry>, nowMs: number): boolean => {
+  const isDue = (key: string, entries: readonly LinkEntry[], nowMs: number): boolean => {
     if ((failedReads.get(key)?.retryAtMs ?? 0) > nowMs) return false;
     if (requested.has(key)) return true;
     const active = entries.filter((entry) => isUnsettled(entry.thread));
@@ -468,12 +468,12 @@ export const make = Effect.gen(function* () {
     if (retryStacks.has(key) || active.some((entry) => entry.link.snapshot === null)) return true;
     // Merged snapshots without mergedAt cannot settle threads; reread slowly until supplied.
     const isFinal = ({ link: { snapshot } }: LinkEntry) =>
-      snapshot?.state === "merged"
+      snapshot?.state === 'merged'
         ? snapshot.mergedAt != null
-        : snapshot?.state === "closed" &&
-          nowMs - Date.parse(snapshot.closedAt ?? "") >= CLOSED_FINAL_AFTER_MS;
+        : snapshot?.state === 'closed' &&
+          nowMs - Date.parse(snapshot.closedAt ?? '') >= CLOSED_FINAL_AFTER_MS;
     if (active.every(isFinal)) return false;
-    const open = active.filter((entry) => entry.link.snapshot?.state === "open");
+    const open = active.filter((entry) => entry.link.snapshot?.state === 'open');
     if (open.length > 0) {
       const quiet = open.every((entry) => {
         const updatedAt = entry.link.snapshot?.updatedAt;
@@ -489,13 +489,13 @@ export const make = Effect.gen(function* () {
     <E>(cause: Cause.Cause<E>): Effect.Effect<void, E> =>
       Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logWarning(message, fields);
 
-  const sweep = Effect.fn("PullRequestSyncReactor.sweep")(function* (scope: "all" | "requested") {
+  const sweep = Effect.fn('PullRequestSyncReactor.sweep')(function* (scope: 'all' | 'requested') {
     const threads = yield* projections.getThreadsWithPullRequests();
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
     const nowIso = DateTime.formatIso(now);
 
-    const groups = new Map<string, Array<LinkEntry>>();
+    const groups = new Map<string, LinkEntry[]>();
     for (const thread of threads) {
       for (const link of visibleThreadPullRequests(thread.pullRequests ?? [])) {
         // Reads depend on the project's checkout and credentials, including their failures.
@@ -534,7 +534,7 @@ export const make = Effect.gen(function* () {
       entry: LinkEntry,
       hostFields: SnapshotFields,
       fetchedStack: { readonly stack: ThreadPullRequestStack | null } | null,
-      provider: PullRequestSummary["provider"],
+      provider: PullRequestSummary['provider'],
     ) {
       const { thread, link } = entry;
       const fields = withKnownMergeability(link.snapshot, hostFields, provider);
@@ -564,19 +564,19 @@ export const make = Effect.gen(function* () {
         if (url === null) continue;
         const uuid = yield* random.uuidV4();
         yield* engine.dispatch({
-          type: "thread.pull-request.link",
+          type: 'thread.pull-request.link',
           commandId: CommandId.make(`server:pr-stack-link:${thread.id}:${uuid}`),
           threadId: thread.id,
           ...layerKey,
           url,
-          source: "stack",
+          source: 'stack',
         });
         linkedThisSweep.add(dedupeKey);
       }
       if (changed) {
         const uuid = yield* random.uuidV4();
         yield* engine.dispatch({
-          type: "thread.pull-request-link.sync",
+          type: 'thread.pull-request-link.sync',
           commandId: CommandId.make(`server:pr-sync:${thread.id}:${uuid}`),
           threadId: thread.id,
           host: normalizeThreadPullRequestKey(link).host,
@@ -586,23 +586,23 @@ export const make = Effect.gen(function* () {
           stack: nextStack,
         });
       }
-    }, Effect.withSpan("PullRequestSyncReactor.syncEntry"));
+    }, Effect.withSpan('PullRequestSyncReactor.syncEntry'));
 
-    const syncGroup = Effect.fnUntraced(function* (key: string, entries: ReadonlyArray<LinkEntry>) {
+    const syncGroup = Effect.fnUntraced(function* (key: string, entries: readonly LinkEntry[]) {
       const first = entries[0]!;
       const ref = referenceOf(first);
       const refreshRequested = requested.has(key);
       // A held merged summary is served without asking the host, so a snapshot still missing its
       // merge time has to drop it or the slow-cadence re-read would hand back the same gap.
       const missingMergedAt = entries.some(
-        (entry) => entry.link.snapshot?.state === "merged" && entry.link.snapshot.mergedAt == null,
+        (entry) => entry.link.snapshot?.state === 'merged' && entry.link.snapshot.mergedAt == null,
       );
       // A stack retry reads past the cache, or it could get back the layer list it is retrying.
       const invalidated = refreshRequested || missingMergedAt || retryStacks.has(key);
       if (invalidated) yield* pullRequests.invalidate({ reference: ref });
       const summary = yield* pullRequests.summary(ref, { recoverTransientFailure: false }).pipe(
         Effect.tapError((error) =>
-          error.reason === "not-found" || error._tag === "PullRequestUnavailableError"
+          error.reason === 'not-found' || error._tag === 'PullRequestUnavailableError'
             ? Effect.sync(() => {
                 // Not-found, or a host this server cannot read, won't change by asking again
                 // next sweep: it consumes the refresh and starts the backoff.
@@ -644,7 +644,7 @@ export const make = Effect.gen(function* () {
           ? { stack: null }
           : yield* pullRequests.stack(ref, { includeDetails: false }).pipe(
               Effect.map((stack) => ({
-                stack: stack === null ? null : ({ kind: "native", ...stack } as const),
+                stack: stack === null ? null : ({ kind: 'native', ...stack } as const),
               })),
               Effect.catchCauseIf(
                 (cause) => !Cause.hasInterruptsOnly(cause),
@@ -653,7 +653,7 @@ export const make = Effect.gen(function* () {
                     ? Effect.sync(() => retryStacks.add(key)).pipe(
                         Effect.andThen(Effect.failCause(cause)),
                       )
-                    : Effect.logWarning("pull request stack lookup failed", {
+                    : Effect.logWarning('pull request stack lookup failed', {
                         key,
                       }).pipe(Effect.as(null)),
               ),
@@ -696,17 +696,17 @@ export const make = Effect.gen(function* () {
             persistence.withPermits(1),
             Effect.catchCause((cause) => {
               if (!Cause.hasInterruptsOnly(cause)) retryStacks.add(key);
-              return logSkipped("pull request sync skipped", { threadId: entry.thread.id, key })(
+              return logSkipped('pull request sync skipped', { threadId: entry.thread.id, key })(
                 cause,
               );
             }),
           ),
         { discard: true },
       );
-    }, Effect.withSpan("PullRequestSyncReactor.syncGroup"));
+    }, Effect.withSpan('PullRequestSyncReactor.syncGroup'));
 
     const skips = new Map<string, { count: number; readonly key: string }>();
-    const readGroup = (key: string, entries: ReadonlyArray<LinkEntry>, pauseKey: string) =>
+    const readGroup = (key: string, entries: readonly LinkEntry[], pauseKey: string) =>
       syncGroup(key, entries).pipe(
         Effect.catchCause((cause) => {
           if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
@@ -740,7 +740,7 @@ export const make = Effect.gen(function* () {
     // pauses set during the sweep apply at once.
     const readIfDue = (
       key: string,
-      entries: ReadonlyArray<LinkEntry>,
+      entries: readonly LinkEntry[],
       pauseKey: string,
       reads: Semaphore.Semaphore,
     ) =>
@@ -756,7 +756,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     const groupsByHost = Map.groupBy(
-      Array.from(groups).filter(([key]) => scope === "all" || requested.has(key)),
+      Array.from(groups).filter(([key]) => scope === 'all' || requested.has(key)),
       ([, entries]) => pauseKeyOf(entries[0]!),
     );
     yield* Effect.forEach(
@@ -784,20 +784,20 @@ export const make = Effect.gen(function* () {
           }),
         );
       },
-      { concurrency: "unbounded", discard: true },
+      { concurrency: 'unbounded', discard: true },
     );
     for (const [reason, { count, key }] of skips) {
-      yield* Effect.logWarning("pull request sync skipped", { count, key, reason });
+      yield* Effect.logWarning('pull request sync skipped', { count, key, reason });
     }
   });
 
-  const worker = yield* makeDrainableWorker((scope: "all" | "requested") =>
+  const worker = yield* makeDrainableWorker((scope: 'all' | 'requested') =>
     Effect.suspend(() => {
-      if (scope === "requested") requestedSweepQueued = false;
+      if (scope === 'requested') requestedSweepQueued = false;
       return pullRequests.withSharedProjectReads(sweep(scope));
     }).pipe(
       Effect.provideService(VcsProcess.Background, true),
-      Effect.catchCause(logSkipped("pull request sync sweep failed", {})),
+      Effect.catchCause(logSkipped('pull request sync sweep failed', {})),
     ),
   );
 
@@ -809,20 +809,20 @@ export const make = Effect.gen(function* () {
         Effect.forEach(
           threads.flatMap((thread) =>
             visibleThreadPullRequests(thread.pullRequests ?? []).filter(
-              (link) => link.snapshot?.state === "open" || link.snapshot?.state === "closed",
+              (link) => link.snapshot?.state === 'open' || link.snapshot?.state === 'closed',
             ),
           ),
           requestSync,
           { discard: true },
         ),
       ),
-      Effect.catchCause(logSkipped("pull request refresh after run skipped", { threadId })),
+      Effect.catchCause(logSkipped('pull request refresh after run skipped', { threadId })),
     );
 
   // A thread's sibling syncs and relinks must not re-read a pull request its project's host
   // could not find; the slow cadence and explicit refreshes still do.
   const requestUnsyncedLinks = Effect.fnUntraced(
-    function* (threadId: ThreadId, links: ReadonlyArray<ThreadPullRequestLink>) {
+    function* (threadId: ThreadId, links: readonly ThreadPullRequestLink[]) {
       const unsynced = links.filter((link) => link.snapshot === null);
       if (unsynced.length === 0) return;
       const [thread] =
@@ -837,30 +837,30 @@ export const make = Effect.gen(function* () {
         yield* requestSync(link);
       }
     },
-    Effect.catchCause(logSkipped("pull request refresh after link update skipped", {})),
+    Effect.catchCause(logSkipped('pull request refresh after link update skipped', {})),
   );
 
   // An agent that opens a pull request from a shell gets it linked as link_pull_request would.
-  const linkCreatedChangeRequests = Effect.fn("PullRequestSyncReactor.linkCreatedChangeRequests")(
+  const linkCreatedChangeRequests = Effect.fn('PullRequestSyncReactor.linkCreatedChangeRequests')(
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status)) return;
       yield* Effect.forEach(
-        changeRequestsCreatedBy(item.input, item.output ?? ""),
+        changeRequestsCreatedBy(item.input, item.output ?? ''),
         (created) =>
           engine
             .dispatch({
-              type: "thread.pull-request.link",
+              type: 'thread.pull-request.link',
               // Stable per command, so a repeated settlement cannot relink one the user unlinked.
               commandId: CommandId.make(
                 `server:pr-created-link:${threadId}:${item.id}:${threadPullRequestKeyOf(created)}`,
               ),
               threadId,
               ...created,
-              source: "created",
+              source: 'created',
             })
             .pipe(
               Effect.catchCause(
-                logSkipped("linking a pull request a command created failed", { threadId }),
+                logSkipped('linking a pull request a command created failed', { threadId }),
               ),
             ),
         { discard: true },
@@ -871,7 +871,7 @@ export const make = Effect.gen(function* () {
   // A push can start new checks, so the thread's watches forget whether checks were running and
   // hold the thread until they read the pull request again. The run is still going, so the
   // thread never shows as done in between.
-  const reopenWatchedChecks = Effect.fn("PullRequestSyncReactor.reopenWatchedChecks")(
+  const reopenWatchedChecks = Effect.fn('PullRequestSyncReactor.reopenWatchedChecks')(
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status) || !isPushCommand(item.input)) return;
       const threads = yield* projections.getThreadsWithPullRequests(threadId);
@@ -880,7 +880,7 @@ export const make = Effect.gen(function* () {
       );
       if (!answered) return;
       yield* engine.dispatch({
-        type: "thread.pull-request-watch.checks-reopen",
+        type: 'thread.pull-request-watch.checks-reopen',
         // Stable per command, so a repeated settlement clears an answer read since only once.
         commandId: CommandId.make(`server:pr-push-checks:${threadId}:${item.id}`),
         threadId,
@@ -894,8 +894,8 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
-    "PullRequestSyncReactor.start",
+  const start: PullRequestSyncReactor['Service']['start'] = Effect.fn(
+    'PullRequestSyncReactor.start',
   )(function* () {
     const events = engine.streamDomainEvents;
     // Linking and reopening dispatch under the thread's lock, so a busy thread delays only its
@@ -908,7 +908,7 @@ export const make = Effect.gen(function* () {
         Effect.catchCause(reaction, (cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.logWarning("pull request sync reaction failed", { threadId, cause }),
+            : Effect.logWarning('pull request sync reaction failed', { threadId, cause }),
         ),
       );
     const stateChanges = Stream.merge(
@@ -917,15 +917,15 @@ export const make = Effect.gen(function* () {
     );
     yield* forkParked(
       Stream.runForEach(stateChanges, requestSync).pipe(
-        Effect.catchCause(logSkipped("pull request state change stream failed", {})),
+        Effect.catchCause(logSkipped('pull request state change stream failed', {})),
       ),
     );
     yield* forkParked(
       Stream.runForEach(events, (event) => {
         switch (event.type) {
-          case "thread.pull-request-link-updated":
+          case 'thread.pull-request-link-updated':
             return requestUnsyncedLinks(event.threadId, [event.payload]);
-          case "thread.pull-request-synced":
+          case 'thread.pull-request-synced':
             return requestUnsyncedLinks(
               event.threadId,
               visibleThreadPullRequests(event.payload.pullRequests ?? []),
@@ -934,9 +934,9 @@ export const make = Effect.gen(function* () {
           // sends no merge notification. Read the thread's unmerged links fresh once that command
           // ends, while the agent usually still replies, so settlement can land before the run
           // ends. Read again when the run ends, since `merge --auto` returns before it merges.
-          case "turn-item.updated": {
+          case 'turn-item.updated': {
             const item = event.payload;
-            if (item.type !== "command_execution") return Effect.void;
+            if (item.type !== 'command_execution') return Effect.void;
             let reaction = Effect.andThen(
               linkCreatedChangeRequests(event.threadId, item),
               reopenWatchedChecks(event.threadId, item),
@@ -954,34 +954,34 @@ export const make = Effect.gen(function* () {
             return active ? Effect.void : inThreadOrder(event.threadId, reaction);
           }
           // Settled threads are not swept, so read their links once to settle with fresh status.
-          case "thread.settled":
+          case 'thread.settled':
             return inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId));
-          case "run.updated":
+          case 'run.updated':
             return isTerminalRunStatus(event.payload.status) && closeCommands.delete(event.threadId)
               ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId))
               : Effect.void;
           default:
             return Effect.void;
         }
-      }).pipe(Effect.catchCause(logSkipped("pull request sync event stream failed", {}))),
+      }).pipe(Effect.catchCause(logSkipped('pull request sync event stream failed', {}))),
     );
     yield* forkParked(
       Effect.gen(function* () {
-        yield* worker.enqueue("all");
+        yield* worker.enqueue('all');
         yield* worker.drain;
-      }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
+      }).pipe(Effect.repeat(Schedule.spaced('1 minute')), Effect.asVoid),
     );
   });
 
-  const requestSync: PullRequestSyncReactor["Service"]["requestSync"] = (key) =>
+  const requestSync: PullRequestSyncReactor['Service']['requestSync'] = (key) =>
     Effect.suspend(() => {
       pendingRequests.add(threadPullRequestKeyOf(key));
       if (requestedSweepQueued) return Effect.void;
       requestedSweepQueued = true;
-      return worker.enqueue("requested");
+      return worker.enqueue('requested');
     });
 
-  return { start, drain: worker.drain, requestSync } satisfies PullRequestSyncReactor["Service"];
+  return { start, drain: worker.drain, requestSync } satisfies PullRequestSyncReactor['Service'];
 });
 
 export const layer = Layer.effect(PullRequestSyncReactor, make);

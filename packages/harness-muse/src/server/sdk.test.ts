@@ -1,17 +1,18 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Mock native realpath to exercise macOS case correction on every platform.
-import * as NodeFSP from "node:fs/promises";
+import * as NodeFSP from 'node:fs/promises';
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The Muse SDK spawns with Node's child_process, so the launch test quotes arguments the same way.
-import * as NodeChildProcess from "node:child_process";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { spawnMspConnection, type MspHandshake, type SpawnedMspConnection } from "@muse-code/sdk";
-import { it } from "@effect/vitest";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { SpawnExecutableResolution } from "@consola/harness-core/server/shell";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import { afterEach, describe, expect, onTestFinished, vi } from "vite-plus/test";
+import * as NodeChildProcess from 'node:child_process';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { spawnMspConnection } from '@muse-code/sdk';
+import type { MspHandshake, SpawnedMspConnection } from '@muse-code/sdk';
+import { it } from '@effect/vitest';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import { afterEach, describe, expect, onTestFinished, vi } from 'vite-plus/test';
 import {
   createMuseSdkHost,
   createMuseSdkHostEffect,
@@ -20,12 +21,12 @@ import {
   museLaunch,
   museVerbatimPath,
   museWorkspaceRoot,
-  type MuseSdkHost,
-} from "./sdk.ts";
+} from './sdk.ts';
+import type { MuseSdkHost } from './sdk.ts';
 
-vi.mock("node:fs/promises", { spy: true });
+vi.mock('node:fs/promises', { spy: true });
 
-vi.mock("@muse-code/sdk", () => ({ spawnMspConnection: vi.fn() }));
+vi.mock('@muse-code/sdk', () => ({ spawnMspConnection: vi.fn() }));
 
 function pending<A>() {
   let resolve = (_value: A) => {};
@@ -56,7 +57,7 @@ function mockSpawn() {
     connection: {},
     initializeResult: { grantedCapabilities: [], schema: { version: 1 } },
     exited: shutdown.promise,
-    fingerprintWarning: { warning: "additive optional" },
+    fingerprintWarning: { warning: 'additive optional' },
   } as unknown as SpawnedMspConnection;
   return { startup, shutdown, closing, initializing, initialize, close, ready };
 }
@@ -66,43 +67,43 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Muse SDK host", () => {
-  it.each(["META_API_KEY", "meta_api_key", "Meta_Api_Key"])(
-    "excludes %s without reading its value or mutating the supplied environment",
+describe('Muse SDK host', () => {
+  it.each(['META_API_KEY', 'meta_api_key', 'Meta_Api_Key'])(
+    'excludes %s without reading its value or mutating the supplied environment',
     (key) => {
-      const source: NodeJS.ProcessEnv = { PATH: "/bin", MUSE_TEST: "yes" };
+      const source: NodeJS.ProcessEnv = { PATH: '/bin', MUSE_TEST: 'yes' };
       const read = vi.fn(() => {
-        throw new Error("The API override must not be read.");
+        throw new Error('The API override must not be read.');
       });
       Object.defineProperty(source, key, { enumerable: true, get: read });
       expect(makeMuseEnvironment(source)).toEqual({
-        PATH: "/bin",
-        MUSE_TEST: "yes",
-        MUSE_NO_AUTO_UPDATE: "1",
+        PATH: '/bin',
+        MUSE_TEST: 'yes',
+        MUSE_NO_AUTO_UPDATE: '1',
       });
       expect(read).not.toHaveBeenCalled();
       expect(Object.keys(source)).toContain(key);
     },
   );
 
-  it("selects full access explicitly and keeps other runtime modes sandboxed", async () => {
-    for (const mode of ["approval-required", "auto-accept-edits", "auto", "full-access"] as const) {
+  it('selects full access explicitly and keeps other runtime modes sandboxed', async () => {
+    for (const mode of ['approval-required', 'auto-accept-edits', 'auto', 'full-access'] as const) {
       const fake = mockSpawn();
       const running = createMuseSdkHost({
-        binaryPath: "/custom/muse",
-        cwd: "/workspace",
+        binaryPath: '/custom/muse',
+        cwd: '/workspace',
         runtimeMode: mode,
-        environment: { PATH: "/bin" },
+        environment: { PATH: '/bin' },
       });
       expect(vi.mocked(spawnMspConnection).mock.lastCall?.[0]).toMatchObject({
-        command: "/custom/muse",
-        cwd: "/workspace",
+        command: '/custom/muse',
+        cwd: '/workspace',
         args:
-          mode === "full-access"
-            ? ["serve", "--trust-workspace", "--disable-sandbox"]
-            : ["serve", "--trust-workspace"],
+          mode === 'full-access'
+            ? ['serve', '--trust-workspace', '--disable-sandbox']
+            : ['serve', '--trust-workspace'],
       });
-      expect(museApprovalMode(mode)).toBe(mode === "full-access" ? "allowAll" : "promptUnmatched");
+      expect(museApprovalMode(mode)).toBe(mode === 'full-access' ? 'allowAll' : 'promptUnmatched');
       fake.startup.resolve(fake.ready);
       const host = await running;
       fake.shutdown.resolve({ code: 0, signal: null });
@@ -113,20 +114,21 @@ describe("Muse SDK host", () => {
   });
 
   it.each([undefined, 2])(
-    "rejects unsupported envelope version %s and awaits shutdown",
+    'rejects unsupported envelope version %s and awaits shutdown',
     async (version) => {
       const fake = mockSpawn();
-      const started = createMuseSdkHost({ binaryPath: "muse" });
+      const started = createMuseSdkHost({ binaryPath: 'muse' });
       let settled = false;
       const outcome = started.catch((error: unknown) => {
         settled = true;
         return error;
       });
       fake.startup.resolve({
+        // oxlint-disable-next-line typescript/no-misused-spread -- a new startup result with the ready one's fields
         ...fake.ready,
         initializeResult: {
           ...fake.ready.initializeResult,
-          schema: { fingerprint: "test", version },
+          schema: { fingerprint: 'test', version },
         },
       } as unknown as SpawnedMspConnection);
       await fake.closing.promise;
@@ -134,18 +136,18 @@ describe("Muse SDK host", () => {
       expect(settled).toBe(false);
       fake.shutdown.resolve({ code: 0, signal: null });
       expect(await outcome).toMatchObject({
-        message: "Muse SDK returned an unsupported protocol envelope version.",
+        message: 'Muse SDK returned an unsupported protocol envelope version.',
       });
     },
   );
 
   it.effect(
-    "observes native host exit while the SDK still waits for a detached stdout holder",
+    'observes native host exit while the SDK still waits for a detached stdout holder',
     () =>
       Effect.gen(function* () {
-        if ((yield* HostProcess.Platform) === "win32") return;
+        if ((yield* HostProcess.Platform) === 'win32') return;
         yield* Effect.promise(async () => {
-          const sdk = await vi.importActual<typeof import("@muse-code/sdk")>("@muse-code/sdk");
+          const sdk = await vi.importActual<typeof import('@muse-code/sdk')>('@muse-code/sdk');
           const processExited = pending<{ code: number | null; signal: NodeJS.Signals | null }>();
           const holderSource = `process.send("ready", () => {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
@@ -172,7 +174,7 @@ describe("Muse SDK host", () => {
           const reap = () => {
             if (holderPid !== undefined) {
               try {
-                process.kill(holderPid, "SIGKILL");
+                process.kill(holderPid, 'SIGKILL');
               } catch {
                 /* Already reaped. */
               }
@@ -187,7 +189,7 @@ describe("Muse SDK host", () => {
             host = await createMuseSdkHost(
               {
                 binaryPath: process.execPath,
-                launch: { command: process.execPath, args: ["-e", fixture] },
+                launch: { command: process.execPath, args: ['-e', fixture] },
                 onProcessExit: processExited.resolve,
               },
               sdk.spawnMspConnection,
@@ -200,7 +202,7 @@ describe("Muse SDK host", () => {
             void host.connection.closed.then(() => {
               connectionClosed = true;
             });
-            const response = await host.connection.request("fixture/exit", {});
+            const response = await host.connection.request('fixture/exit', {});
             expect(response).toMatchObject({ pid: expect.any(Number) });
             holderPid = Number((response as { pid: number }).pid);
             expect(await processExited.promise).toEqual({ code: 7, signal: null });
@@ -218,7 +220,7 @@ describe("Muse SDK host", () => {
       }),
   );
 
-  it.effect("closes a fulfilled host when interruption wins before acquisition is delivered", () =>
+  it.effect('closes a fulfilled host when interruption wins before acquisition is delivered', () =>
     Effect.gen(function* () {
       const started = pending<void>();
       const startup = pending<MuseSdkHost>();
@@ -232,7 +234,7 @@ describe("Muse SDK host", () => {
       } as unknown as MuseSdkHost;
       let released = false;
       const fiber = yield* Effect.forkChild(
-        createMuseSdkHostEffect({ binaryPath: "muse" }, () => {
+        createMuseSdkHostEffect({ binaryPath: 'muse' }, () => {
           started.resolve();
           return startup.promise;
         }).pipe(
@@ -258,127 +260,132 @@ describe("Muse SDK host", () => {
   );
 });
 
-describe("Muse launch", () => {
-  const CMD = "C:\\Windows\\system32\\cmd.exe";
+describe('Muse launch', () => {
+  const CMD = String.raw`C:\Windows\system32\cmd.exe`;
   const onWindows = (resolved: string | undefined, env: NodeJS.ProcessEnv = { ComSpec: CMD }) =>
-    museLaunch("muse", env).pipe(
-      Effect.provideService(HostProcess.Platform, "win32"),
+    museLaunch('muse', env).pipe(
+      Effect.provideService(HostProcess.Platform, 'win32'),
       Effect.provideService(SpawnExecutableResolution, async () => resolved),
     );
 
-  it.effect("runs an exe directly and a launcher script under cmd.exe on Windows", () =>
+  it.effect('runs an exe directly and a launcher script under cmd.exe on Windows', () =>
     Effect.gen(function* () {
-      expect(yield* onWindows("C:\\Muse\\muse.exe")).toEqual({
-        command: "C:\\Muse\\muse.exe",
+      expect(yield* onWindows(String.raw`C:\Muse\muse.exe`)).toEqual({
+        command: String.raw`C:\Muse\muse.exe`,
         args: [],
       });
-      const spaced = "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\muse\\muse.cmd";
-      expect(yield* onWindows(spaced)).toEqual({ command: CMD, args: ["/d", "/c", "@", spaced] });
-      const spacedAmpersand = "C:\\Users\\R&D Team\\AppData\\Local\\Programs\\muse\\muse.cmd";
+      const spaced = String.raw`C:\Users\Jane Doe\AppData\Local\Programs\muse\muse.cmd`;
+      expect(yield* onWindows(spaced)).toEqual({ command: CMD, args: ['/d', '/c', '@', spaced] });
+      const spacedAmpersand = String.raw`C:\Users\R&D Team\AppData\Local\Programs\muse\muse.cmd`;
       expect(yield* onWindows(spacedAmpersand)).toEqual({
         command: CMD,
-        args: ["/d", "/c", "@", spacedAmpersand],
+        args: ['/d', '/c', '@', spacedAmpersand],
       });
-      expect(yield* onWindows("C:\\Users\\R&D(1)\\muse.cmd")).toEqual({
+      expect(yield* onWindows(String.raw`C:\Users\R&D(1)\muse.cmd`)).toEqual({
         command: CMD,
-        args: ["/d", "/c", "C:\\Users\\R^&D^(1^)\\muse.cmd"],
+        args: ['/d', '/c', String.raw`C:\Users\R^&D^(1^)\muse.cmd`],
       });
-      expect((yield* onWindows("C:\\Muse\\muse.bat", { SYSTEMROOT: "C:\\Windows" })).command).toBe(
-        "C:\\Windows\\System32\\cmd.exe",
-      );
-      expect(yield* onWindows(undefined)).toEqual({ command: "muse", args: [] });
+      expect(
+        (yield* onWindows(String.raw`C:\Muse\muse.bat`, { SYSTEMROOT: String.raw`C:\Windows` }))
+          .command,
+      ).toBe(String.raw`C:\Windows\System32\cmd.exe`);
+      expect(yield* onWindows(undefined)).toEqual({ command: 'muse', args: [] });
     }),
   );
 
   // The SDK spawns natively: libuv would wait on a hung mount under the cwd or PATH.
-  it.effect("launches through env on Linux, which enters the cwd and searches PATH", () =>
+  it.effect('launches through env on Linux, which enters the cwd and searches PATH', () =>
     Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "linux") return;
+      if ((yield* HostProcess.Platform) !== 'linux') return;
       const launched = (options: Parameters<typeof createMuseSdkHostEffect>[0]) =>
         Effect.gen(function* () {
           const createHost = vi.fn(async (_options: unknown) => ({}) as MuseSdkHost);
           yield* createMuseSdkHostEffect(options, createHost);
           return createHost.mock.calls[0]?.[0];
         });
-      const throughEnv = yield* launched({ binaryPath: "muse", cwd: "/work space" });
+      const throughEnv = yield* launched({ binaryPath: 'muse', cwd: '/work space' });
       expect(throughEnv).toMatchObject({
-        launch: { command: "/usr/bin/env", args: ["-C", "/work space", "--", "muse"] },
+        launch: { command: '/usr/bin/env', args: ['-C', '/work space', '--', 'muse'] },
       });
-      expect(throughEnv).not.toHaveProperty("cwd");
+      expect(throughEnv).not.toHaveProperty('cwd');
       // env would read this path as an assignment.
-      expect(yield* launched({ binaryPath: "/opt/a=b/muse", cwd: "/work" })).toMatchObject({
-        launch: { command: "/opt/a=b/muse", args: [] },
-        cwd: "/work",
+      expect(yield* launched({ binaryPath: '/opt/a=b/muse', cwd: '/work' })).toMatchObject({
+        launch: { command: '/opt/a=b/muse', args: [] },
+        cwd: '/work',
       });
     }),
   );
 
   // cmd's quote rules only show with a real cmd.exe, spawning as the SDK does.
-  it.effect("starts a real launcher from a folder with spaces and cmd metacharacters", () =>
+  it.effect('starts a real launcher from a folder with spaces and cmd metacharacters', () =>
     Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "win32") return;
+      if ((yield* HostProcess.Platform) !== 'win32') return;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const folder = path.join(
-        yield* fs.makeTempDirectoryScoped({ prefix: "MuseLaunch-" }),
-        "R&D Team (x) @ ^y",
+        yield* fs.makeTempDirectoryScoped({ prefix: 'MuseLaunch-' }),
+        'R&D Team (x) @ ^y',
       );
       yield* fs.makeDirectory(folder);
-      const launcher = path.join(folder, "muse.cmd");
+      const launcher = path.join(folder, 'muse.cmd');
       yield* fs.writeFileString(launcher, '@echo off\r\necho %*>"%~dp0args.txt"\r\n');
       const launch = yield* museLaunch(launcher);
-      const run = NodeChildProcess.spawnSync(launch.command, [...launch.args, "serve", "--x"], {
+      const run = NodeChildProcess.spawnSync(launch.command, [...launch.args, 'serve', '--x'], {
         cwd: folder,
-        encoding: "utf8",
+        encoding: 'utf8',
       });
       expect(run.status, run.stderr).toBe(0);
-      expect((yield* fs.readFileString(path.join(folder, "args.txt"))).trim()).toBe("serve --x");
+      expect((yield* fs.readFileString(path.join(folder, 'args.txt'))).trim()).toBe('serve --x');
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
 
-describe("Muse workspace root", () => {
-  it.effect("uses native canonical case off Windows", () =>
+describe('Muse workspace root', () => {
+  it.effect('uses native canonical case off Windows', () =>
     Effect.gen(function* () {
-      using _realpath = vi.spyOn(NodeFSP, "realpath").mockResolvedValue("/workspace/eevee");
-      expect(yield* museWorkspaceRoot("/workspace/EEVEE")).toBe("/workspace/eevee");
-    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+      using _realpath = vi.spyOn(NodeFSP, 'realpath').mockResolvedValue('/workspace/eevee');
+      expect(yield* museWorkspaceRoot('/workspace/EEVEE')).toBe('/workspace/eevee');
+    }).pipe(Effect.provideService(HostProcess.Platform, 'darwin')),
   );
 
-  it("writes Windows paths in their verbatim form", () => {
-    expect(museVerbatimPath("C:\\Users\\Person\\repo")).toBe("\\\\?\\C:\\Users\\Person\\repo");
-    expect(museVerbatimPath("\\\\server\\share\\repo")).toBe("\\\\?\\UNC\\server\\share\\repo");
-    expect(museVerbatimPath("\\\\?\\C:\\repo")).toBe("\\\\?\\C:\\repo");
+  it('writes Windows paths in their verbatim form', () => {
+    expect(museVerbatimPath(String.raw`C:\Users\Person\repo`)).toBe(
+      String.raw`\\?\C:\Users\Person\repo`,
+    );
+    expect(museVerbatimPath(String.raw`\\server\share\repo`)).toBe(
+      String.raw`\\?\UNC\server\share\repo`,
+    );
+    expect(museVerbatimPath(String.raw`\\?\C:\repo`)).toBe(String.raw`\\?\C:\repo`);
   });
 
-  it.effect("keeps a root it cannot resolve off Windows", () =>
+  it.effect('keeps a root it cannot resolve off Windows', () =>
     Effect.gen(function* () {
-      expect(yield* museWorkspaceRoot("/workspace/repo")).toBe("/workspace/repo");
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+      expect(yield* museWorkspaceRoot('/workspace/repo')).toBe('/workspace/repo');
+    }).pipe(Effect.provideService(HostProcess.Platform, 'linux')),
   );
 
-  it.effect("keeps a Windows root it cannot resolve, in verbatim form", () =>
+  it.effect('keeps a Windows root it cannot resolve, in verbatim form', () =>
     Effect.gen(function* () {
-      expect(yield* museWorkspaceRoot("C:\\definitely-missing\\repo")).toBe(
-        "\\\\?\\C:\\definitely-missing\\repo",
+      expect(yield* museWorkspaceRoot(String.raw`C:\definitely-missing\repo`)).toBe(
+        String.raw`\\?\C:\definitely-missing\repo`,
       );
-      expect(yield* museWorkspaceRoot("C:/definitely-missing/repo")).toBe(
-        "\\\\?\\C:\\definitely-missing\\repo",
+      expect(yield* museWorkspaceRoot('C:/definitely-missing/repo')).toBe(
+        String.raw`\\?\C:\definitely-missing\repo`,
       );
-      expect(yield* museWorkspaceRoot("//server/share/missing")).toBe(
-        "\\\\?\\UNC\\server\\share\\missing",
+      expect(yield* museWorkspaceRoot('//server/share/missing')).toBe(
+        String.raw`\\?\UNC\server\share\missing`,
       );
-    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+    }).pipe(Effect.provideService(HostProcess.Platform, 'win32')),
   );
 
   // FileSystem.realPath keeps the case it is given; Muse rejects a root whose case
   // differs from the disk's, and APFS is case-insensitive just like NTFS.
-  it.effect("fixes the case of a macOS root natively", () =>
+  it.effect('fixes the case of a macOS root natively', () =>
     Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "darwin") return;
+      if ((yield* HostProcess.Platform) !== 'darwin') return;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const created = yield* fs.makeTempDirectoryScoped({ prefix: "MuseRoot-" });
+      const created = yield* fs.makeTempDirectoryScoped({ prefix: 'MuseRoot-' });
       // Only a case-insensitive volume resolves the miscased path; skip on a case-sensitive one.
       if (!(yield* fs.exists(created.toUpperCase()))) return;
       const root = yield* museWorkspaceRoot(created.toUpperCase());
@@ -386,14 +393,14 @@ describe("Muse workspace root", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("fixes the case of a Windows root natively", () =>
+  it.effect('fixes the case of a Windows root natively', () =>
     Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "win32") return;
+      if ((yield* HostProcess.Platform) !== 'win32') return;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const created = yield* fs.makeTempDirectoryScoped({ prefix: "MuseRoot-" });
+      const created = yield* fs.makeTempDirectoryScoped({ prefix: 'MuseRoot-' });
       const root = yield* museWorkspaceRoot(created.toLowerCase());
-      expect(root.startsWith("\\\\?\\")).toBe(true);
+      expect(root.startsWith('\\\\?\\')).toBe(true);
       expect(root.endsWith(`\\${path.basename(created)}`)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

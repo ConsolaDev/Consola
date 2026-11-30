@@ -27,10 +27,11 @@ export type SessionAddress = { readonly sessionId: string; readonly tag: string 
 /**
  * The host name every session's address ends with, from the address template: `.sessions.localhost`
  * for `http://{session}.sessions.localhost:3200`. Null for a template whose host does not start
- * with `{session}.`, names it more than once, or carries a path, a query or a fragment.
+ * with `{session}.`, names it more than once, or carries a path, a query or a fragment. Another
+ * placeholder reads another template the same way: a sandbox link's (`{link}`).
  */
-export function hostSuffixOf(template: string): string | null {
-  const parts = template.split(SESSION_PLACEHOLDER);
+export function hostSuffixOf(template: string, placeholder = SESSION_PLACEHOLDER): string | null {
+  const parts = template.split(placeholder);
   if (parts.length !== 2) return null;
   const [scheme = '', rest = ''] = parts;
   if ((scheme !== 'https://' && scheme !== 'http://') || !rest.startsWith('.')) return null;

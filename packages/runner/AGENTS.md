@@ -35,13 +35,12 @@ package, and no host.
   `@consola/runner-protocol`, `@consola/sandbox`, `effect`,
   `@effect/platform-node` and `ws`, and no field names agent code
   (`boundary.test.ts`, "the package").
-- **Its imports.** No file, tests included, imports t3's vendored packages or
-  the lifted server (`@t3tools/*`, `t3`, anything under `vendor/t3code`), the
-  Claude Agent SDK or the Cursor SDK, t3's protocol clients (`effect-acp`,
-  `effect-codex-app-server`, and their forks `@consola/acp-protocol` and
-  `@consola/codex-protocol`), `@consola/orchestration`, a `@consola/harness-*`
-  package, a `@consola/conversation*` package or `@consola/agent-ui`
-  (`isAgentCode`). Only a test may name `@consola/host`, by path into its
+- **Its imports.** No file, tests included, imports t3's packages or its
+  server (`@t3tools/*`, `t3`), the Claude Agent SDK or the Cursor SDK, t3's
+  protocol clients (`effect-acp`, `effect-codex-app-server`, and their forks
+  `@consola/acp-protocol` and `@consola/codex-protocol`),
+  `@consola/orchestration`, a `@consola/harness-*`
+  package or a `@consola/conversation*` package (`isAgentCode`). Only a test may name `@consola/host`, by path into its
   testing ring; none does today.
 - **What it loads.** `bin.test.ts` starts the real bin, on E2B, with
   `testing/recordModules.ts` preloaded (`node --import`, Node's
@@ -113,15 +112,13 @@ To add a ring, add a row to `LAYERS` and a case to the table in
 the agent-code rule. `scripts/`, outside `src/` and the rings, holds
 `agent-run-smoke.ts` ("An agent run's sandbox", below).
 
-The tooling is the host's: Effect 4, Vite+ (`vp test run`) and `effect-tsgo`,
-whose configuration `tsconfig.json` takes from `vendor/t3code/`'s
-`tsconfig.base.json`, as the host and `@consola/cloud-session-e2e` do (the
-end-to-end test checks the runner's testing files under its own), and its
+The tooling is the host's: Effect 4, Vite+ (`vp test run`) and `effect-tsgo`
+(a root devDependency), whose configuration `tsconfig.json` takes from the
+root's `tsconfig.base.json`, as the host and `@consola/cloud-session-e2e` do
+(the end-to-end test checks the runner's testing files under its own), and its
 `effect`, `@effect/platform-node`, `@types/node` and `vite-plus` versions are
-t3's `catalog:` entries in `pnpm-workspace.yaml`. That is configuration only:
-no file imports anything from `vendor/`. Before `vendor/t3code` goes (CON-224),
-the base configuration moves out of it, for the host, the end-to-end test and
-the runner, and those catalog entries stay.
+the `catalog:` entries in `pnpm-workspace.yaml`, at t3's values when its
+packages were forked. That is configuration only: no file imports t3's code.
 
 ## The command
 
@@ -168,7 +165,11 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `MACHINE_VARIABLES` of the test machine (`PATH`, the home and XDG folders,
   the temporary folder, the locale), never the runner's own environment, so a
   test can check what a sandbox was given (its `printenv`;
-  `localProvider.test.ts`).
+  `localProvider.test.ts`). Its sandboxes have the template's finish script
+  too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
+  and a sandbox's stop sends SIGTERM to what still runs that was not asked to
+  finish, or, with `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`),
+  SIGKILL to all of it, as E2B's stop destroys a sandbox.
 - **A session's sandbox** (`adapters/sandboxSessions.ts`). A `session.start`
   for a repository or harness the runner does not offer is `failed`, with no
   sandbox (`offerRefusal`). Otherwise the sandbox is created from the template
@@ -225,7 +226,20 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
   callers add; an address or headers that cannot be had fail the session and
   stop its sandbox. The two are said again with `running` after every
-  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below). The start script's `clone-failed` says `failed` with its
+  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
+  `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
+  port it names, judged as the line is read (`sandboxLinkRefusal`): only after
+  `ready` and before the session's end, never the host's own port, never one
+  the sandbox provider's own services hold (its `Sandboxes.reservedPorts`, and
+  the protocol's `SANDBOX_PROVIDER_PORTS`, which `bin.test.ts` holds E2B's
+  within: a link to E2B's daemon would hand over the whole sandbox), each port
+  once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
+  runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
+  behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`
+  (`endsBy` the lifetime cap, in seconds), again after every `hello` behind
+  `running`; a port that cannot be exposed, or at an address or with headers
+  the cell does not take, is logged by its number, never the session's
+  failure. It names no one: who may open a link is the cell's to say. The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing, and the record's lines go to that session's own copy instead
@@ -277,8 +291,9 @@ left unsealed only for that runner's id ("Copying a session's record out",
     runner, from the repository's root: `node --env-file=packages/runner/.env
     packages/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
     <file.json> [--harness claude] [--timeout-minutes 45]`. It prints each update as
-    a line, the run's summary at its end, and an `@consola/agent-ui` dev page URL
-    with a fresh pass every four minutes (and on SIGUSR1); it stops the session and
+    a line, the run's summary at its end, and, for a client to watch the chat
+    with, the host's socket address, the session's id and a fresh pass every
+    four minutes (and on SIGUSR1); it stops the session and
     the runner, and exits 0 only for `done`.
 - **What an end becomes** (`updateForExit`), said once, the cell's stop always
   `stopped`. Before `ready`, any end the cell did not ask for is `failed` (the
@@ -289,6 +304,24 @@ left unsealed only for that runner's id ("Copying a session's record out",
   ended."), and so is exit 0 with no `exit` line, since the host ends that way
   only when something in the sandbox stopped it. A provider's failure (quota, a
   missing template's `not-found`) is `failed` with its message.
+- **A ready host finishes first.** Before the runner stops a ready session's
+  sandbox for the cell's `session.stop`, the lifetime cap or its own shutdown,
+  it asks the host to finish (`finishHost`): it runs the template's finish
+  script (`SESSION_FINISH_ARGV`, `consola-session-finish`), which sends the host
+  SIGTERM, on which the host prints its record's `record-done` as it stops. It
+  then waits for that line, the command's end or `HOST_FINISH_GRACE` (10 s,
+  over the host's 8 s for its thread's stop and the catch-up, and under its
+  15 s shutdown grace), whichever
+  comes first, and stops the sandbox. A finish script that is not there (a
+  template built before it: exit 127) or finds no host (exit 1) is logged and
+  waited for not at all, and a finish under way when the runner begins to stop
+  ends by half the shutdown's bound, so the stops keep the rest. A session that
+  failed, and one the backstop after an `exit` line stops (`exit-line`: its host
+  is ending by itself), are stopped without one. A host that said `exit` and is
+  stopped another way (the cell, the cap, the shutdown) is asked all the same:
+  it printed `record-done` before its `exit` line, so the wait ends at once.
+  The lifetime stop begins `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE`
+  before the cap, so both are over by it.
 - **Backstops.** The sandbox is stopped whenever its session ends: when its
   command ends, and at once when the session fails while its command runs on
   (a failed clone, a port that cannot be exposed), since an ended session is
@@ -298,8 +331,8 @@ left unsealed only for that runner's id ("Copying a session's record out",
   lifetime cap (`--max-session-minutes`), and on SIGTERM or SIGINT, when it says
   each session's end while the socket is still open, then stops every sandbox,
   then closes the socket (1001) and exits 0. Its stop for the cap comes
-  `SANDBOX_STOP_TIMEOUT` (30 s) before it (halfway to a cap under a minute;
-  `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
+  `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE` (30 s and 10 s) before it
+  (halfway to a cap under 80 s; `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
   second before it, and were it first the session's command would end before
   the runner's stop, and read as a sandbox that ended by itself (`failed`). So
   the runner's stop is asked first, and over by the cap, and the session is
@@ -391,15 +424,34 @@ and log), the clock and the sends `adapters/recordCopies.ts`
 runner's life).
 
 - **Each stream is its own session's.** `sandboxSessions.ts` hands a record line
-  (`record-head`, `record-event`, `record-app-document`, `record-done`,
-  `isRecordLine`) to the copy of the session whose sandbox printed it, keyed by
-  that session's id, never by anything the line says. Nothing a line carries
+  (`record-head`, `record-event`, `record-app-document`,
+  `record-app-document-chunk`, `record-done`, `isRecordLine`) to the copy of the
+  session whose sandbox printed it, keyed by that session's id, never by
+  anything the line says. Nothing a line carries
   is read for what it means: the events and documents go on as they came.
 - **Scrubbed first.** What a line carries (the head, an event, a document's
   entry) has every secret the runner holds taken out of its strings and keys
   (`JsonScrubber`, the value scrubbed, never its JSON text, so the JSON stays
   whole), and is measured after the scrub. The agent can print a token into
   its conversation, and the record is kept by the cell for good.
+- **A document's chunks are never changed** (42.46, CON-214): the cell checks a
+  document's bytes against its hash, so a scrub would only spoil them. A chunk
+  that holds a secret, alone or joined to the end of the chunk before it of
+  the same bytes (the tail, as long as a secret's longest form,
+  `JsonScrubber.reach`, so one cut across two chunks is seen), is left out and
+  logged, and so is one that fits in no batch; neither cuts the copy, and the
+  cell, finding that document's bytes not whole, leaves it out and names it.
+  A host prints a document's chunks right after its entry, so a copy follows
+  one document's chunks at a time (`chunking`): the entry just taken, until
+  any other line or its last chunk (its bytes reach the length the entry
+  says). A chunk of another hash, or of a document one of whose chunks was
+  left out, is left out and logged, so a host that prints chunks of many
+  hashes never has the runner hold a tail for each. The tail is a string of
+  its own (`ownCopy`: a slice would keep the whole chunk's text alive),
+  counted in what the copy holds, so the runner's holds cap covers it, and
+  dropped with its document's chunks or once the copy takes no more lines.
+  A batch carries its chunks in `appDocumentChunks`, after its documents, and
+  only when it has some. Chunks are not counted in `taken`.
 - **Batches.** The head starts the copy; each event and document joins the
   next batch, and a batch goes `RECORD_BATCH_WAIT_MS` (1 s) after its first
   line, or at once when the next would not fit beside it. Batch 0 carries the
@@ -418,7 +470,9 @@ runner's life).
   after the host's `record-done` are not taken, so the counts tell.
 - **The seal.** When the session ends, once every line of its command is read
   (whatever ended it: the cell's stop, the host's idle exit, the lifetime cap,
-  a crash, the runner's own stop, which seals before the socket closes), the
+  a crash, the runner's own stop, which seals before the socket closes; a stop
+  of the runner's or the cell's asks a ready host to finish first, so its
+  `record-done` is among those lines), the
   pending batch goes, then `record.seal` with the runner's end: `endedAt` now,
   and `cutOff` from `cutOffForHostCopy(done, taken)` (no `record-done` is
   `unfinished`; counts other than the lines taken are `copy-fell-behind`), or
@@ -534,17 +588,13 @@ runner's life).
   for, and half a minute after its ack the next brings the newest, whose
   resend sends the rest again.
 
-  **A stop on E2B seals `unfinished`.** The runner stops a session's sandbox
-  with the provider's stop (`stopSandbox`, `sandbox.stop()`), and on E2B that
-  destroys the VM at once: the host never prints `record-done`, so the
-  commonest end, a person's Stop, seals the record `unfinished` though nothing
-  was lost. (The local provider sends the host SIGTERM, which is why the tests'
-  records seal whole.) The host cannot print its last word earlier: after
-  `record-done` nothing more of the record is taken. The fix is a graceful
-  stop: the runner asks the host to finish (a stop request the host answers by
-  printing `record-done`), waits a grace for that line, then stops the sandbox.
-  `@consola/sandbox` has only a hard stop and a command's `kill()` today; 42.23
-  (CON-191) is to add it.
+  **A stop on E2B is graceful only through the finish script.** E2B's stop
+  destroys the sandbox at once, so a host the runner did not ask to finish
+  never prints `record-done`, and its record seals `unfinished` though nothing
+  was lost. The runner asks first ("A ready host finishes first", above), so
+  that holds only for a template built before the finish script, a host that
+  takes past `HOST_FINISH_GRACE` to finish, and an end the runner did not ask
+  for (a crash, the provider's own lifetime stop).
 
 ## Tests
 
@@ -562,7 +612,9 @@ replacement (4000) exits 1 saying why, both within the grace. With
 `CONSOLA_TEST_SANDBOX_CREATE=hangs` no create returns: SIGTERM exits 1 past
 the grace, saying the runner did not stop in time. With the stand-in's
 `--record`, a session's record reaches the cell in its first batch, the cell's
-stop seals it whole, and the seal the cell did not acknowledge goes again after
+stop seals it whole though the local sandbox's stop kills its processes at once
+(`CONSOLA_TEST_SANDBOX_STOP=kills`, as E2B's does), since the runner asks the
+host to finish first, and the seal the cell did not acknowledge goes again after
 the next `hello`, which lists the session; with `--record-thread`, nothing of
 the record is sent, and the log says why.
 It runs the real bin for each start failure, for a SIGTERM while it loads, and
@@ -570,7 +622,10 @@ on E2B for the modules it loads ("It loads no agent code"). No test starts a
 CLI or an agent: a local sandbox runs the stand-in host.
 `sandboxSessions.test.ts` drives the sessions over the fake provider (a
 session's record lines reach its own copy alone, scrubbed, and its end seals
-it), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
+it; the cell's stop, the lifetime cap and the runner's stop ask a ready host
+to finish first, so its record seals whole, while a template with no finish
+script, or a host that does not finish within the grace, leaves it
+`unfinished`), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
 and the resends after `hello`), and `core/recordCopies.test.ts` the copies'
 rules, against the protocol's own judge as the cell keeps it, and against a
 cell that reads all of the runner's sockets in one queue and counts what

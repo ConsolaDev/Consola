@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vite-plus/test';
 
 /**
  * Keeps the runner's two rules. It loads no agent code: no file, tests included, imports t3's
- * vendored code, an agent SDK, the orchestration, a harness or a conversation package, and only a
- * test may reach `@consola/host` (`isAgentCode`, `HOST`). And imports point inward only: `core`
- * holds the pure decisions, `adapters` what touches the outside (the cell's socket, the
- * sandboxes), `bin.ts` is the one place they are wired together and `main.ts` the bin that loads
- * it. `core` also reaches no global that touches the machine (`process`, `fetch`, `WebSocket`,
- * timers). Test files are exempt from the layer rules, since they wire real pieces together the
- * way the ring does, never from the first.
+ * packages, an agent SDK, the orchestration, a harness or a conversation package, and only a test
+ * may reach `@consola/host` (`isAgentCode`, `HOST`). And imports point inward only: `core` holds
+ * the pure decisions, `adapters` what touches the outside (the cell's socket, the sandboxes),
+ * `bin.ts` is the one place they are wired together and `main.ts` the bin that loads it. `core`
+ * also reaches no global that touches the machine (`process`, `fetch`, `WebSocket`, timers). Test
+ * files are exempt from the layer rules, since they wire real pieces together the way the ring
+ * does, never from the first.
  *
  * To add a ring, add a row to `LAYERS` and a case to the table of allowed imports below.
  */
@@ -72,10 +72,10 @@ const SANDBOX_E2B = '@consola/sandbox/e2b';
 const HOST = '@consola/host';
 
 /**
- * Agent code, which no file of the runner imports, tests included: t3's vendored packages (and
- * the lifted server, `t3`), the closed-source agent SDKs, t3's protocol clients (as t3 names them
- * and as their forks do), and the agent packages the t3 fork makes (the orchestration, every
- * harness, the conversation packages, the chat view).
+ * Agent code, which no file of the runner imports, tests included: t3's packages (`@t3tools/*`, and
+ * its server, `t3`), the closed-source agent SDKs, t3's protocol clients (as t3 names them and as
+ * their forks do), and the agent packages the t3 fork makes (the orchestration, every harness, the
+ * conversation packages, the chat view).
  */
 const AGENT_PACKAGES = new Set([
   't3',
@@ -85,18 +85,13 @@ const AGENT_PACKAGES = new Set([
   'effect-codex-app-server',
   '@consola/acp-protocol',
   '@consola/codex-protocol',
-  '@consola/agent-ui',
   '@consola/orchestration',
 ]);
 const AGENT_PREFIXES = ['@t3tools/', '@consola/harness-', '@consola/conversation'];
 
 function isAgentCode(specifier: string): boolean {
   const name = packageName(specifier);
-  return (
-    AGENT_PACKAGES.has(name) ||
-    AGENT_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
-    /(^|\/)vendor\/t3code(\/|$)/.test(specifier)
-  );
+  return AGENT_PACKAGES.has(name) || AGENT_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 const LAYERS: Layer[] = [
@@ -506,9 +501,7 @@ describe('the dependency rule', () => {
         '@consola/harness-claude',
         '@consola/conversation',
         '@consola/conversation-client',
-        '@consola/agent-ui',
         '@consola/cloud-api',
-        '../../../vendor/t3code/packages/contracts/src/index.ts',
       ].map((specifier): [string, string, boolean] => [file, specifier, false]),
     ),
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {

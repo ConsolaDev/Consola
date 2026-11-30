@@ -1,5 +1,5 @@
-import { forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import * as Schema from "effect/Schema";
+import { forkSession, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import * as Schema from 'effect/Schema';
 
 // Bundled import.meta.main is always true; imports must have no side effects.
 const decodeHistoryOptions = Schema.decodeSync(
@@ -17,12 +17,12 @@ export async function runClaudeHistoryWorker(
   sessionId: string | undefined,
   rawOptions: string | undefined,
 ): Promise<void> {
-  const options = decodeHistoryOptions(rawOptions ?? "{}");
-  if (!sessionId) throw new Error("Claude history session id is required.");
+  const options = decodeHistoryOptions(rawOptions ?? '{}');
+  if (!sessionId) throw new Error('Claude history session id is required.');
   const result =
-    method === "getSessionMessages"
+    method === 'getSessionMessages'
       ? await getSessionMessages(sessionId, options)
-      : method === "forkSession"
+      : method === 'forkSession'
         ? await forkSession(sessionId, options).then(async (forked) => {
             const headMessageId = await getSessionMessages(forked.sessionId, options)
               .then((messages) => messages.at(-1)?.uuid)
@@ -30,7 +30,7 @@ export async function runClaudeHistoryWorker(
             return headMessageId === undefined ? forked : { ...forked, headMessageId };
           })
         : (() => {
-            throw new Error("Unknown Claude history operation.");
+            throw new Error('Unknown Claude history operation.');
           })();
   process.stdout.write(JSON.stringify(result));
 }

@@ -1,12 +1,12 @@
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import type * as Fiber from "effect/Fiber";
-import type * as Scope from "effect/Scope";
-import * as Tracer from "effect/Tracer";
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import type * as Fiber from 'effect/Fiber';
+import type * as Scope from 'effect/Scope';
+import * as Tracer from 'effect/Tracer';
 
 export class ServerActivation extends Context.Reference<Effect.Effect<void> | undefined>(
-  "@consola/orchestration/serverActivation",
+  '@consola/orchestration/serverActivation',
   { defaultValue: () => undefined },
 ) {}
 

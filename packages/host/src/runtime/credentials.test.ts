@@ -23,7 +23,7 @@ import { PiDriver } from '@consola/harness-pi/server';
 import { HOST_DRIVERS } from './drivers.ts';
 
 /** t3's own drivers, unguarded, in t3's order. */
-const T3_DRIVERS = [CodexDriver, ClaudeDriver, OpenCodeDriver, PiDriver, AcpRegistryDriver];
+const UNGUARDED_DRIVERS = [CodexDriver, ClaudeDriver, OpenCodeDriver, PiDriver, AcpRegistryDriver];
 
 const DUMMY_TOKEN = 'sprocket-dummy-oauth-token';
 
@@ -141,10 +141,10 @@ describe('withoutCliCredentials', () => {
 describe('HOST_DRIVERS', () => {
   it('create every instance under the guard', () => {
     expect(HOST_DRIVERS.map((driver) => driver.driverKind)).toEqual(
-      T3_DRIVERS.map((driver) => driver.driverKind),
+      UNGUARDED_DRIVERS.map((driver) => driver.driverKind),
     );
     for (const [index, driver] of HOST_DRIVERS.entries()) {
-      expect(driver.create).not.toBe(T3_DRIVERS[index]?.create);
+      expect(driver.create).not.toBe(UNGUARDED_DRIVERS[index]?.create);
     }
   });
 

@@ -37,6 +37,7 @@ import {
 import type { TestProject } from 'vite-plus/test/node';
 
 import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
+import { holdAppDocumentRegistry } from './appDocumentRegistry.ts';
 import { startAppDocumentServer } from './appDocuments.ts';
 import type { AppDocumentServer } from './appDocuments.ts';
 import { REPLAY_APP } from './replayApp.ts';
@@ -234,6 +235,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
     startAppDocumentServer(appState),
   ]);
   appDocuments = documents;
+  // A browser test registers an app of its own with it through the config's command.
+  holdAppDocumentRegistry(documents);
   // The fixture's first message, sent as t3's chat sends it, before any page follows the thread.
   const port = new URL(timelineHost.httpBaseUrl).port;
   await runSender(env, [port, timelineHost.pass, timelineHost.sessionId]);
@@ -249,6 +252,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   } satisfies ProvidedAppHost);
 
   return async () => {
+    holdAppDocumentRegistry(undefined);
     await appDocuments?.close();
     await Promise.all(
       hosts.map(async (running) => {

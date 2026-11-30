@@ -4,6 +4,7 @@ import type { AgentTeam } from '@consola/factory-spec';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import type {
   AgentRun,
+  AppDocumentGrantClaims,
   ConversationRecordCopy,
   ConversationRecordPart,
   FollowUp,
@@ -11,12 +12,19 @@ import type {
   HostHeaders,
   PassClaims,
   RecordBatch,
+  SandboxLinkGrantClaims,
   Repository,
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
-import type { HeldCopy, RecordSealing, SessionRecord } from '../domain/sessionRecord.js';
+import type {
+  HeldCopy,
+  KeptAppDocument,
+  RecordSealing,
+  SessionRecord,
+} from '../domain/sessionRecord.js';
+import type { SandboxLink, SandboxLinkScope } from '../domain/sandboxLink.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
 import type {
@@ -333,6 +341,71 @@ export type PassSigner = {
 };
 
 /**
+ * Signs app documents' grants (42.45, CON-213) with the app's pass key, which the session gateway
+ * holds the public half of: never a pass, since a grant's `typ` and `aud` are its own.
+ */
+export type AppDocumentGrantSigner = {
+  /** The grant for `claims`: a compact JWS, EdDSA, with `typ` `APP_DOCUMENT_GRANT_TYPE`. */
+  sign(claims: AppDocumentGrantClaims): Promise<string>;
+};
+
+/**
+ * Signs sandbox links' grants (42.49, CON-217) with the app's pass key, which the session gateway
+ * holds the public half of: never a pass or an app document's grant, since its `typ` and `aud` are
+ * its own.
+ */
+export type SandboxLinkGrantSigner = {
+  /** The grant for `claims`: a compact JWS, EdDSA, with `typ` `SANDBOX_LINK_GRANT_TYPE`. */
+  sign(claims: SandboxLinkGrantClaims): Promise<string>;
+};
+
+/**
+ * Where the app keeps each session's sandbox links (`domain/sandboxLink.ts`), with the headers its
+ * sandbox needs for each port sealed beside it, never riding with a link. Every method throws when
+ * the database does not answer.
+ */
+export type SandboxLinkStore = {
+  /**
+   * Keeps a runner's report of a link: a new port while the session holds fewer than `max`, or a
+   * port it holds already, whose address, headers and end are replaced and whose scope is kept.
+   * `full` when the session holds `max` other ports, and nothing was kept.
+   */
+  keep(
+    link: Pick<SandboxLink, 'workspaceId' | 'sessionId' | 'port' | 'url' | 'endsBy'> & {
+      hostHeaders: Sealed | null;
+      now: number;
+    },
+    max: number,
+  ): Promise<'kept' | 'full'>;
+  /** The session's links in the workspace, by port. */
+  list(workspaceId: string, sessionId: string): Promise<SandboxLink[]>;
+  /**
+   * One link, whoever's, with its sandbox's sealed headers: for the gateway's route to it, never
+   * for a person's request.
+   */
+  findWithHeaders(
+    sessionId: string,
+    port: number,
+  ): Promise<{ link: SandboxLink; hostHeaders: Sealed | null } | null>;
+  /** One link of the session, in the workspace, or null. */
+  find(workspaceId: string, sessionId: string, port: number): Promise<SandboxLink | null>;
+  /** Sets who may open a link, by whom and when; the link as it now is, or null for none. */
+  setScope(
+    workspaceId: string,
+    sessionId: string,
+    port: number,
+    change: { scope: SandboxLinkScope; by: string; at: number },
+  ): Promise<SandboxLink | null>;
+};
+
+/**
+ * Where the session gateway serves a session's saved app documents: an origin of their own per
+ * session (`APP_DOCUMENTS_URL`, with the session's id and its address tag), never the page's or a
+ * session's gateway address. Null for an id that cannot be a host's label.
+ */
+export type AppDocumentOrigins = { originOf(sessionId: string): string | null };
+
+/**
  * What a session's host said of a follow-up: `delivered` now, or `already-delivered` (the same
  * follow-up, before); `not-ready` while its run's first message is not yet sent; `not-here` when
  * the host at that address takes no follow-up for the session (it refused the pass, or runs no
@@ -448,6 +521,16 @@ export type ConversationRecordStore = {
    * null when the workspace holds no sealed record of the session.
    */
   recordTextOf(workspaceId: string, sessionId: string): Promise<string | null>;
+  /**
+   * An MCP app document a sealed record of the session keeps beside it, by the attachment id its
+   * entry names, with its bytes; null when none is kept under that id.
+   */
+  appDocumentOf(sessionId: string, attachmentId: string): Promise<KeptAppDocument | null>;
+  /**
+   * Whether a sealed record of the session, in the workspace, keeps an MCP app document under the
+   * attachment id, its bytes left unread.
+   */
+  hasAppDocument(workspaceId: string, sessionId: string, attachmentId: string): Promise<boolean>;
 };
 
 /**
@@ -458,11 +541,46 @@ export type ConversationRecordStore = {
 export type RecordCopyPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
   records: ConversationRecordStore;
   report: (line: string) => void;
+  /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
+  sha256: (bytes: Uint8Array) => string;
 };
 
 /** What reading a session's record needs: the sessions the caller sees, and their records. */
 export type SessionRecordPorts = Pick<CloudSessionPorts, 'sessions'> & {
   records: ConversationRecordStore;
+};
+
+/**
+ * What handing a page a saved app document's address needs (42.45, CON-213): the sessions the
+ * caller sees, whether their records keep the document, the time, and, when the deployment serves
+ * app documents (`APP_DOCUMENTS_URL` and a pass key), where and with what grant.
+ */
+export type AppDocumentAddressPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
+  records: Pick<ConversationRecordStore, 'hasAppDocument'>;
+  appDocuments: { origins: AppDocumentOrigins; grants: AppDocumentGrantSigner } | null;
+};
+
+/**
+ * What keeping a runner's report of a sandbox link needs (42.49, CON-217): the sessions (whose
+ * runner a report must come from), where links are kept, the sealer of a sandbox's headers, the
+ * time, and a log that hears ids alone.
+ */
+export type SandboxLinkReportPorts = Pick<
+  CloudSessionPorts,
+  'sessions' | 'clock' | 'sessionSecrets'
+> & {
+  links: SandboxLinkStore;
+  report: (line: string) => void;
+};
+
+/**
+ * What a person's sandbox link routes need (42.49, CON-217): the sessions, the links, the time,
+ * and, when the deployment serves links (`SANDBOX_LINKS_URL`), where (`template`) and, with a pass
+ * key, with what grant.
+ */
+export type SandboxLinkPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
+  links: SandboxLinkStore;
+  sandboxLinks: { template: string; grants: SandboxLinkGrantSigner | null } | null;
 };
 
 /**
@@ -477,6 +595,10 @@ export type GatewayPorts = {
   addresses: HostAddressPolicy;
   /** Hears a route refused for an address the deployment does not call, by session id alone. */
   report: (line: string) => void;
+  /** The MCP app documents sealed records keep beside them. */
+  records: Pick<ConversationRecordStore, 'appDocumentOf'>;
+  /** Sessions' sandbox links, with their sandboxes' sealed headers (42.49, CON-217). */
+  links: Pick<SandboxLinkStore, 'findWithHeaders'>;
 };
 
 /**

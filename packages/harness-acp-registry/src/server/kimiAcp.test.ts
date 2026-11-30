@@ -1,48 +1,48 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as TestClock from "effect/testing/TestClock";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+import * as Queue from 'effect/Queue';
+import * as TestClock from 'effect/testing/TestClock';
 
-import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
+import { makeKimiPromptOutcomeWatch } from './kimiAcp.ts';
 
-const SESSION_ID = "session_06abd65a-ab8c-4f7a-a504-9b105fc7cd0d";
-const endTurn = { stopReason: "end_turn" } as const;
+const SESSION_ID = 'session_06abd65a-ab8c-4f7a-a504-9b105fc7cd0d';
+const endTurn = { stopReason: 'end_turn' } as const;
 // Records trimmed from Kimi Code 2.5.3's wire.jsonl after the follow-up model request failed.
 const failedTurn = (turnId: number) =>
   JSON.stringify({
-    type: "turn.ended",
-    agentId: "main",
+    type: 'turn.ended',
+    agentId: 'main',
     turnId,
-    reason: "failed",
+    reason: 'failed',
     error: {
-      code: "provider.overloaded",
-      message: "upstream overloaded",
-      name: "APIProviderOverloadedError",
+      code: 'provider.overloaded',
+      message: 'upstream overloaded',
+      name: 'APIProviderOverloadedError',
       details: { statusCode: 500 },
       retryable: true,
     },
-    durationMs: 138873,
-    time: 1794813146537,
-  }) + "\n";
+    durationMs: 138_873,
+    time: 1_794_813_146_537,
+  }) + '\n';
 const completedTurn = (turnId: number) =>
-  JSON.stringify({ type: "turn.ended", agentId: "main", turnId, reason: "completed" }) + "\n";
+  JSON.stringify({ type: 'turn.ended', agentId: 'main', turnId, reason: 'completed' }) + '\n';
 
-it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
-  it.effect("fails only the turn this prompt ended, once Kimi writes its outcome", () =>
+it.layer(NodeServices.layer)('makeKimiPromptOutcomeWatch', (it) => {
+  it.effect('fails only the turn this prompt ended, once Kimi writes its outcome', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fileSystem.makeTempDirectoryScoped();
-      const agentDirectory = path.join(home, "sessions", "wd_proj_1", SESSION_ID, "agents", "main");
+      const agentDirectory = path.join(home, 'sessions', 'wd_proj_1', SESSION_ID, 'agents', 'main');
       yield* fileSystem.makeDirectory(agentDirectory, { recursive: true });
-      const wire = path.join(agentDirectory, "wire.jsonl");
+      const wire = path.join(agentDirectory, 'wire.jsonl');
       // An earlier turn's failure is history, not this prompt's outcome.
       yield* fileSystem.writeFileString(wire, failedTurn(0));
-      const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
+      const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: 'a' });
       // Signals once a poll has closed the log, so the check is already waiting for its next poll.
       const polls = yield* Queue.unbounded<void>();
       const watch = yield* makeKimiPromptOutcomeWatch(home).pipe(
@@ -66,11 +66,11 @@ it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
       const pending = yield* failed(endTurn).pipe(Effect.forkChild);
       yield* Queue.take(polls);
       yield* append(failedTurn(2).slice(40));
-      yield* TestClock.adjust("50 millis");
+      yield* TestClock.adjust('50 millis');
       assert.deepStrictEqual(yield* Fiber.join(pending), {
-        class: "provider_error",
-        message: "upstream overloaded",
-        code: "provider.overloaded",
+        class: 'provider_error',
+        message: 'upstream overloaded',
+        code: 'provider.overloaded',
         retryable: true,
       });
     }),

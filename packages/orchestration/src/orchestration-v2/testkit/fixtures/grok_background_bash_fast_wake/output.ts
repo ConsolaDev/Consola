@@ -1,11 +1,11 @@
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { assertGrokBackgroundBashOutput } from "../grok_background_bash/output.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
+import { assertGrokBackgroundBashOutput } from '../grok_background_bash/output.ts';
 
 export function assertGrokBackgroundBashFastWakeOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertGrokBackgroundBashOutput(result, transcript, "Run tock loop in background");
+  assertGrokBackgroundBashOutput(result, transcript, 'Run tock loop in background');
 }

@@ -1,17 +1,22 @@
-import type { OrchestrationV2HistoricalMessage } from "@consola/conversation";
+import type {
+  OrchestrationV2HistoricalMessage,
+  ModelSelection,
+  NodeId,
+  OrchestrationV2ProviderCapabilities,
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+  RunAttemptId,
+} from '@consola/conversation';
 import {
   ChatAttachment,
   CheckpointId,
   MessageId,
-  ModelSelection,
-  NodeId,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderSession,
   OrchestrationV2PlanArtifact,
-  OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderThread,
@@ -19,33 +24,30 @@ import {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
-  ProviderApprovalDecision,
   ProviderInteractionMode,
   ProviderDriverKind,
   ProviderInstanceId,
   PositiveInt,
-  ProviderUserInputAnswers,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RuntimeMode,
   RuntimeRequestId,
-  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Schema from "effect/Schema";
-import type * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
-import type * as Stream from "effect/Stream";
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Schema from 'effect/Schema';
+import type * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
 import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
-} from "./selectionTransition.ts";
-import type { AgentFeedbackMode } from "../settings.ts";
-import { ProviderMcpSignInError } from "../provider.ts";
+} from './selectionTransition.ts';
+import type { AgentFeedbackMode } from '../settings.ts';
+import type { ProviderMcpSignInError } from '../provider.ts';
 
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
 export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({
@@ -69,7 +71,7 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   sandboxPolicy: Schema.optional(Schema.Unknown),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
-   * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.
+   * it; adapters use it to refuse native mode choices a user makes beside Consola's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
@@ -88,29 +90,29 @@ export const ProviderAdapterV2TurnMessage = Schema.Struct({
 export type ProviderAdapterV2TurnMessage = typeof ProviderAdapterV2TurnMessage.Type;
 
 export const ProviderAdapterV2SessionStatus = Schema.Literals([
-  "starting",
-  "ready",
-  "running",
-  "waiting",
-  "stopped",
-  "error",
+  'starting',
+  'ready',
+  'running',
+  'waiting',
+  'stopped',
+  'error',
 ]);
 export type ProviderAdapterV2SessionStatus = typeof ProviderAdapterV2SessionStatus.Type;
 
 export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal("app_thread.created"),
+    type: Schema.Literal('app_thread.created'),
     driver: ProviderDriverKind,
     appThread: OrchestrationV2AppThread,
     createOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider_session.updated"),
+    type: Schema.Literal('provider_session.updated'),
     driver: ProviderDriverKind,
     providerSession: OrchestrationV2ProviderSession,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider_thread.updated"),
+    type: Schema.Literal('provider_thread.updated'),
     driver: ProviderDriverKind,
     providerThread: OrchestrationV2ProviderThread,
     /** Work remaining at this point in the event stream, including native continuations. */
@@ -121,7 +123,7 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
   /** The agent changed selected options itself, such as leaving plan mode once its plan ran. */
   Schema.Struct({
-    type: Schema.Literal("thread_model_selection.updated"),
+    type: Schema.Literal('thread_model_selection.updated'),
     driver: ProviderDriverKind,
     threadId: ThreadId,
     instanceId: ProviderInstanceId,
@@ -131,7 +133,7 @@ export const ProviderAdapterV2Event = Schema.Union([
     ),
   }),
   Schema.Struct({
-    type: Schema.Literal("provider_turn.updated"),
+    type: Schema.Literal('provider_turn.updated'),
     driver: ProviderDriverKind,
     threadId: Schema.optional(ThreadId),
     providerTurn: OrchestrationV2ProviderTurn,
@@ -139,22 +141,22 @@ export const ProviderAdapterV2Event = Schema.Union([
     retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   }),
   Schema.Struct({
-    type: Schema.Literal("node.updated"),
+    type: Schema.Literal('node.updated'),
     driver: ProviderDriverKind,
     node: OrchestrationV2ExecutionNode,
   }),
   Schema.Struct({
-    type: Schema.Literal("subagent.updated"),
+    type: Schema.Literal('subagent.updated'),
     driver: ProviderDriverKind,
     subagent: OrchestrationV2Subagent,
   }),
   Schema.Struct({
-    type: Schema.Literal("message.updated"),
+    type: Schema.Literal('message.updated'),
     driver: ProviderDriverKind,
     message: OrchestrationV2ConversationMessage,
   }),
   Schema.Struct({
-    type: Schema.Literal("turn_item.updated"),
+    type: Schema.Literal('turn_item.updated'),
     driver: ProviderDriverKind,
     turnItem: OrchestrationV2TurnItem,
     /** Persist recovered activity independently of a run subscription. */
@@ -162,24 +164,24 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
   /** A steer the provider queued stays `pending` until the agent reads it; `cancelled` if dropped unread. */
   Schema.Struct({
-    type: Schema.Literal("steer.updated"),
+    type: Schema.Literal('steer.updated'),
     driver: ProviderDriverKind,
     threadId: ThreadId,
     runId: RunId,
     messageId: MessageId,
-    status: Schema.Literals(["pending", "completed", "cancelled"]),
+    status: Schema.Literals(['pending', 'completed', 'cancelled']),
   }),
   // Start before the root terminal; clear only after the final covered projection.
   // Consumer lifetime cannot depend on a producer probe that runs ahead of its queue.
   Schema.Struct({
-    type: Schema.Literal("background_work.updated"),
+    type: Schema.Literal('background_work.updated'),
     driver: ProviderDriverKind,
     providerTurnId: ProviderTurnId,
     pending: Schema.Boolean,
   }),
   // The query process exited under a live session before this work reported back.
   Schema.Struct({
-    type: Schema.Literal("background_work.lost"),
+    type: Schema.Literal('background_work.lost'),
     driver: ProviderDriverKind,
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
@@ -187,7 +189,7 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
   /** Unpersisted deltas go only to clients showing the row; final output arrives in turn_item.updated. */
   Schema.Struct({
-    type: Schema.Literal("command_output.delta"),
+    type: Schema.Literal('command_output.delta'),
     driver: ProviderDriverKind,
     threadId: ThreadId,
     itemId: TurnItemId,
@@ -195,39 +197,39 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
   /** Unpersisted predicted next prompt; arrives after the run's root terminal. */
   Schema.Struct({
-    type: Schema.Literal("prompt_suggestion.updated"),
+    type: Schema.Literal('prompt_suggestion.updated'),
     driver: ProviderDriverKind,
     threadId: ThreadId,
     runId: RunId,
     text: Schema.String,
   }),
   Schema.Struct({
-    type: Schema.Literal("runtime_request.updated"),
+    type: Schema.Literal('runtime_request.updated'),
     driver: ProviderDriverKind,
     threadId: Schema.optional(ThreadId),
     runtimeRequest: OrchestrationV2RuntimeRequest,
   }),
   Schema.Struct({
-    type: Schema.Literal("plan.updated"),
+    type: Schema.Literal('plan.updated'),
     driver: ProviderDriverKind,
     plan: OrchestrationV2PlanArtifact,
   }),
   Schema.Struct({
-    type: Schema.Literal("turn.terminal"),
+    type: Schema.Literal('turn.terminal'),
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
     runOrdinal: PositiveInt,
-    status: Schema.Literals(["completed", "interrupted", "cancelled"]),
+    status: Schema.Literals(['completed', 'interrupted', 'cancelled']),
     failure: Schema.Null,
     reason: Schema.optional(Schema.String),
-    threadDisposition: Schema.Literals(["reusable", "broken"]),
+    threadDisposition: Schema.Literals(['reusable', 'broken']),
     /** The provider dropped this turn's request before persisting it to native history. */
     promptDropped: Schema.optional(Schema.Literal(true)),
     retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   }),
   Schema.Struct({
-    type: Schema.Literal("turn.terminal"),
+    type: Schema.Literal('turn.terminal'),
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
@@ -235,11 +237,11 @@ export const ProviderAdapterV2Event = Schema.Union([
     failureItemOrdinal: PositiveInt,
     /** The row the failure lands on; defaults to the turn's `terminal-failure` row. */
     failureItemId: Schema.optional(TurnItemId),
-    status: Schema.Literal("failed"),
+    status: Schema.Literal('failed'),
     failure: OrchestrationV2ProviderFailure,
     retry: Schema.optional(OrchestrationV2ProviderRetry),
     retryStartedAt: Schema.optional(Schema.DateTimeUtc),
-    threadDisposition: Schema.Literals(["reusable", "broken"]),
+    threadDisposition: Schema.Literals(['reusable', 'broken']),
     /** The provider dropped this turn's request before persisting it to native history. */
     promptDropped: Schema.optional(Schema.Literal(true)),
     /** Child turns outlive root failure and report their own terminals; otherwise open children settle. */
@@ -250,7 +252,7 @@ export const ProviderAdapterV2Event = Schema.Union([
 export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;
 
 export class ProviderAdapterCapabilitiesError extends Schema.TaggedError<ProviderAdapterCapabilitiesError>()(
-  "ProviderAdapterCapabilitiesError",
+  'ProviderAdapterCapabilitiesError',
   {
     driver: ProviderDriverKind,
     cause: Schema.optional(Schema.Defect()),
@@ -262,7 +264,7 @@ export class ProviderAdapterCapabilitiesError extends Schema.TaggedError<Provide
 }
 
 export class ProviderAdapterOpenSessionError extends Schema.TaggedError<ProviderAdapterOpenSessionError>()(
-  "ProviderAdapterOpenSessionError",
+  'ProviderAdapterOpenSessionError',
   {
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
@@ -276,7 +278,7 @@ export class ProviderAdapterOpenSessionError extends Schema.TaggedError<Provider
 }
 
 export class ProviderAdapterCloseSessionError extends Schema.TaggedError<ProviderAdapterCloseSessionError>()(
-  "ProviderAdapterCloseSessionError",
+  'ProviderAdapterCloseSessionError',
   {
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
@@ -289,7 +291,7 @@ export class ProviderAdapterCloseSessionError extends Schema.TaggedError<Provide
 }
 
 export class ProviderAdapterResumeThreadError extends Schema.TaggedError<ProviderAdapterResumeThreadError>()(
-  "ProviderAdapterResumeThreadError",
+  'ProviderAdapterResumeThreadError',
   {
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
@@ -307,7 +309,7 @@ export class ProviderAdapterResumeThreadError extends Schema.TaggedError<Provide
  * a replacement would split the conversation, so callers must not fall back.
  */
 export class ProviderAdapterThreadInUseError extends Schema.TaggedError<ProviderAdapterThreadInUseError>()(
-  "ProviderAdapterThreadInUseError",
+  'ProviderAdapterThreadInUseError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -324,28 +326,28 @@ export class ProviderAdapterThreadInUseError extends Schema.TaggedError<Provider
  * The user sent `/compact` to a driver whose session has no native compaction.
  */
 export class ProviderResumeUnsupportedError extends Schema.TaggedError<ProviderResumeUnsupportedError>()(
-  "ProviderResumeUnsupportedError",
+  'ProviderResumeUnsupportedError',
   { driver: ProviderDriverKind, providerThreadId: ProviderThreadId },
 ) {
   override get message(): string {
-    return "This provider cannot resume without a new message. Send a message to continue.";
+    return 'This provider cannot resume without a new message. Send a message to continue.';
   }
 }
 
 export class ProviderCompactionUnsupportedError extends Schema.TaggedError<ProviderCompactionUnsupportedError>()(
-  "ProviderCompactionUnsupportedError",
+  'ProviderCompactionUnsupportedError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
   },
 ) {
   override get message(): string {
-    return "This provider does not support /compact. Start a new thread to continue with a fresh context.";
+    return 'This provider does not support /compact. Start a new thread to continue with a fresh context.';
   }
 }
 
 export class ProviderAdapterEnsureThreadError extends Schema.TaggedError<ProviderAdapterEnsureThreadError>()(
-  "ProviderAdapterEnsureThreadError",
+  'ProviderAdapterEnsureThreadError',
   {
     driver: ProviderDriverKind,
     threadId: ThreadId,
@@ -358,7 +360,7 @@ export class ProviderAdapterEnsureThreadError extends Schema.TaggedError<Provide
 }
 
 export class ProviderAdapterReadThreadSnapshotError extends Schema.TaggedError<ProviderAdapterReadThreadSnapshotError>()(
-  "ProviderAdapterReadThreadSnapshotError",
+  'ProviderAdapterReadThreadSnapshotError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -371,7 +373,7 @@ export class ProviderAdapterReadThreadSnapshotError extends Schema.TaggedError<P
 }
 
 export class ProviderAdapterRollbackThreadError extends Schema.TaggedError<ProviderAdapterRollbackThreadError>()(
-  "ProviderAdapterRollbackThreadError",
+  'ProviderAdapterRollbackThreadError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -385,7 +387,7 @@ export class ProviderAdapterRollbackThreadError extends Schema.TaggedError<Provi
 }
 
 export class ProviderAdapterForkThreadError extends Schema.TaggedError<ProviderAdapterForkThreadError>()(
-  "ProviderAdapterForkThreadError",
+  'ProviderAdapterForkThreadError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -398,7 +400,7 @@ export class ProviderAdapterForkThreadError extends Schema.TaggedError<ProviderA
 }
 
 export class ProviderAdapterTurnStartError extends Schema.TaggedError<ProviderAdapterTurnStartError>()(
-  "ProviderAdapterTurnStartError",
+  'ProviderAdapterTurnStartError',
   {
     driver: ProviderDriverKind,
     threadId: ThreadId,
@@ -415,7 +417,7 @@ export class ProviderAdapterTurnStartError extends Schema.TaggedError<ProviderAd
 }
 
 export class ProviderAdapterSteerRunUnsupportedError extends Schema.TaggedError<ProviderAdapterSteerRunUnsupportedError>()(
-  "ProviderAdapterSteerRunUnsupportedError",
+  'ProviderAdapterSteerRunUnsupportedError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -427,7 +429,7 @@ export class ProviderAdapterSteerRunUnsupportedError extends Schema.TaggedError<
 }
 
 export class ProviderAdapterSteerDeclinedError extends Schema.TaggedError<ProviderAdapterSteerDeclinedError>()(
-  "ProviderAdapterSteerDeclinedError",
+  'ProviderAdapterSteerDeclinedError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -436,7 +438,7 @@ export class ProviderAdapterSteerDeclinedError extends Schema.TaggedError<Provid
 ) {}
 
 export class ProviderAdapterSteerRunError extends Schema.TaggedError<ProviderAdapterSteerRunError>()(
-  "ProviderAdapterSteerRunError",
+  'ProviderAdapterSteerRunError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -450,7 +452,7 @@ export class ProviderAdapterSteerRunError extends Schema.TaggedError<ProviderAda
 }
 
 export class ProviderAdapterInterruptError extends Schema.TaggedError<ProviderAdapterInterruptError>()(
-  "ProviderAdapterInterruptError",
+  'ProviderAdapterInterruptError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -465,7 +467,7 @@ export class ProviderAdapterInterruptError extends Schema.TaggedError<ProviderAd
 
 /** The provider did not confirm a stop in time; its processes may still be running. */
 export class ProviderAdapterInterruptTimeoutError extends Schema.TaggedError<ProviderAdapterInterruptTimeoutError>()(
-  "ProviderAdapterInterruptTimeoutError",
+  'ProviderAdapterInterruptTimeoutError',
   {
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
@@ -479,7 +481,7 @@ export class ProviderAdapterInterruptTimeoutError extends Schema.TaggedError<Pro
 }
 
 export class ProviderAdapterRuntimeRequestResponseError extends Schema.TaggedError<ProviderAdapterRuntimeRequestResponseError>()(
-  "ProviderAdapterRuntimeRequestResponseError",
+  'ProviderAdapterRuntimeRequestResponseError',
   {
     driver: ProviderDriverKind,
     requestId: RuntimeRequestId,
@@ -492,14 +494,14 @@ export class ProviderAdapterRuntimeRequestResponseError extends Schema.TaggedErr
 }
 
 export class ProviderAdapterEventStreamError extends Schema.TaggedError<ProviderAdapterEventStreamError>()(
-  "ProviderAdapterEventStreamError",
+  'ProviderAdapterEventStreamError',
   {
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
-    /** Set when T3 closed the session because this thread detached from it, not the provider. */
+    /** Set when Consola closed the session because this thread detached from it, not the provider. */
     detachedThreadId: Schema.optional(ThreadId),
-    /** Set when T3 raised this itself; unset when the adapter reported its runtime failing. */
-    raisedByT3: Schema.optional(Schema.Boolean),
+    /** Set when Consola raised this itself; unset when the adapter reported its runtime failing. */
+    raisedByConsola: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -510,13 +512,13 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
 
 // Only fixed reasons reach failure messages; detail can contain private configuration.
 const ProviderAdapterFailureReason = Schema.Literals([
-  "previous_turn_active",
-  "attachment_unreadable",
+  'previous_turn_active',
+  'attachment_unreadable',
 ]);
 export type ProviderAdapterFailureReason = typeof ProviderAdapterFailureReason.Type;
 
 export class ProviderAdapterProtocolError extends Schema.TaggedError<ProviderAdapterProtocolError>()(
-  "ProviderAdapterProtocolError",
+  'ProviderAdapterProtocolError',
   {
     driver: ProviderDriverKind,
     detail: Schema.String,
@@ -531,7 +533,7 @@ export class ProviderAdapterProtocolError extends Schema.TaggedError<ProviderAda
 }
 
 export class ProviderAdapterSessionStoppedError extends Schema.TaggedError<ProviderAdapterSessionStoppedError>()(
-  "ProviderAdapterSessionStoppedError",
+  'ProviderAdapterSessionStoppedError',
   { driver: ProviderDriverKind },
 ) {
   override get message(): string {
@@ -613,7 +615,7 @@ export interface ProviderAdapterV2TurnInput {
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<
   ProviderAdapterV2TurnInput,
-  "message" | "resume"
+  'message' | 'resume'
 > & {
   readonly messageId: MessageId;
 };
@@ -625,7 +627,7 @@ export function resumeTurnInput(
   return {
     ...turn,
     resume: true,
-    message: { messageId, text: "", attachments: [], createdBy: "user", creationSource: "server" },
+    message: { messageId, text: '', attachments: [], createdBy: 'user', creationSource: 'server' },
   };
 }
 
@@ -638,7 +640,7 @@ export interface ProviderAdapterV2SteerInput {
   /** The selection sent with the message when it differs from the running turn's. */
   readonly modelSelection?: ModelSelection;
   /** The thread's MCP app notes; the adapter sends those the agent has not seen yet. */
-  readonly appContext?: ProviderAdapterV2TurnInput["appContext"];
+  readonly appContext?: ProviderAdapterV2TurnInput['appContext'];
 }
 
 export interface ProviderAdapterV2InterruptInput {
@@ -656,10 +658,10 @@ export interface ProviderAdapterV2RuntimeRequestResponseInput {
 
 export interface ProviderAdapterV2ThreadSnapshot {
   readonly providerThread: OrchestrationV2ProviderThread;
-  readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  readonly messages: readonly OrchestrationV2ConversationMessage[];
   /** Ids in `messages` that hold the agent's reasoning, not its reply. */
-  readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage["id"]>;
-  readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage['id']>;
+  readonly runtimeRequests: readonly OrchestrationV2RuntimeRequest[];
   readonly providerPayload?: unknown;
 }
 
@@ -669,27 +671,27 @@ export interface ProviderAdapterV2ReadThreadSnapshotInput {
 
 export type ProviderAdapterV2RollbackTarget =
   | {
-      readonly type: "thread_start";
+      readonly type: 'thread_start';
       readonly checkpointId: CheckpointId;
       readonly appRunOrdinal: 0;
     }
   | {
-      readonly type: "provider_turn";
+      readonly type: 'provider_turn';
       readonly checkpointId: CheckpointId;
       readonly appRunOrdinal: number;
       readonly providerTurn: OrchestrationV2ProviderTurn;
-      readonly message?: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "attachments">;
+      readonly message?: Pick<OrchestrationV2ConversationMessage, 'role' | 'text' | 'attachments'>;
     };
 
 export interface ProviderAdapterV2RollbackThreadInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly target: ProviderAdapterV2RollbackTarget;
-  readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly providerThreadTurns: readonly OrchestrationV2ProviderTurn[];
 }
 
 export interface ProviderAdapterV2ForkThreadInput {
   readonly sourceProviderThread: OrchestrationV2ProviderThread;
-  readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly sourceProviderTurns?: readonly OrchestrationV2ProviderTurn[];
   readonly providerTurnId?: ProviderTurnId;
   readonly targetThreadId: ThreadId;
   readonly ownerNodeId?: NodeId;
@@ -703,7 +705,7 @@ export interface ProviderAdapterV2EventSubscription {
 }
 
 export interface ProviderAdapterV2HistoricalContext {
-  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+  readonly messages: readonly OrchestrationV2HistoricalMessage[];
   readonly context: string;
 }
 
@@ -716,7 +718,7 @@ export interface ProviderAdapterV2McpTool {
 }
 
 export interface ProviderAdapterV2McpCallToolResult {
-  readonly content: ReadonlyArray<unknown>;
+  readonly content: readonly unknown[];
   readonly structuredContent?: unknown;
   readonly isError?: boolean;
   readonly _meta?: unknown;
@@ -726,7 +728,7 @@ export interface ProviderAdapterV2McpApps {
   readonly listTools: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
-  }) => Effect.Effect<ReadonlyArray<ProviderAdapterV2McpTool>, ProviderAdapterV2Error>;
+  }) => Effect.Effect<readonly ProviderAdapterV2McpTool[], ProviderAdapterV2Error>;
   readonly callTool: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
@@ -737,7 +739,7 @@ export interface ProviderAdapterV2McpApps {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;
     readonly uri: string;
-  }) => Effect.Effect<{ readonly contents: ReadonlyArray<unknown> }, ProviderAdapterV2Error>;
+  }) => Effect.Effect<{ readonly contents: readonly unknown[] }, ProviderAdapterV2Error>;
 }
 
 /**
@@ -761,9 +763,9 @@ export interface ProviderAdapterV2McpSignIn {
 }
 
 export type ProviderAdapterV2SubagentOutcome = {
-  readonly status: "completed" | "failed" | "cancelled";
-  readonly completedAt: NonNullable<OrchestrationV2Subagent["completedAt"]>;
-  readonly result: OrchestrationV2Subagent["result"];
+  readonly status: 'completed' | 'failed' | 'cancelled';
+  readonly completedAt: NonNullable<OrchestrationV2Subagent['completedAt']>;
+  readonly result: OrchestrationV2Subagent['result'];
 };
 
 export interface ProviderAdapterV2SessionRuntime {
@@ -852,9 +854,9 @@ export interface ProviderAdapterV2SessionRuntime {
    */
   readonly awaitBackgroundTasks?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
-    readonly taskIds: ReadonlyArray<string>;
+    readonly taskIds: readonly string[];
     readonly awaited: boolean;
-  }) => Effect.Effect<{ readonly matched: ReadonlyArray<string> }, ProviderAdapterV2Error>;
+  }) => Effect.Effect<{ readonly matched: readonly string[] }, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
@@ -862,7 +864,7 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly nativeTaskId: string;
     /** A delayed Stop must not interrupt a task resumed after this request. */
-    readonly requestedAt?: NonNullable<OrchestrationV2Subagent["startedAt"]>;
+    readonly requestedAt?: NonNullable<OrchestrationV2Subagent['startedAt']>;
   }) => Effect.Effect<void | ProviderAdapterV2SubagentOutcome, ProviderAdapterV2Error>;
   readonly unloadThread?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
@@ -914,4 +916,4 @@ export class ProviderAdapterV2 extends Context.Service<
       input: ProviderAdapterV2OpenSessionInput,
     ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
   }
->()("@consola/harness-core/server/ProviderAdapter/ProviderAdapterV2") {}
+>()('@consola/harness-core/server/ProviderAdapter/ProviderAdapterV2') {}

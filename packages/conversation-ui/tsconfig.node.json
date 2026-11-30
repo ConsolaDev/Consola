@@ -1,7 +1,8 @@
 {
   // Node's program: the config, the bundle check, the boundary test and the browser tests'
-  // global setup, which loads the host's test modules and through them t3's server, by path.
-  "extends": "../../vendor/t3code/tsconfig.base.json",
+  // global setup, which loads the host's test modules by path, and through them the
+  // orchestration's source.
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "module": "Preserve",
     "moduleResolution": "Bundler",
@@ -15,6 +16,7 @@
     "src/testing/hostSession.ts",
     "src/testing/sendFixtureMessage.ts",
     "src/testing/appDocuments.ts",
+    "src/testing/appDocumentRegistry.ts",
     "src/testing/replayApp.ts",
     "src/boundary.test.ts"
   ]

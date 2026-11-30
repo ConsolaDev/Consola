@@ -244,6 +244,8 @@ export async function composeApi(
     ports: { sessions, clock: systemClock, sessionSecrets },
     // Each session's record, kept as its runner copies it out, and served to whoever sees it.
     records: company.conversationRecords,
+    // Each person's session's sandbox links, as its runner exposes their ports (42.49, CON-217).
+    links: company.sandboxLinks,
   });
   const cloudSessions: CloudSessionPorts = {
     sessions,
@@ -313,6 +315,14 @@ export async function composeApi(
     publicUrl: config.publicUrl,
   });
 
+  // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
+  // with its app origin configured and a pass key to sign their grants with, else none.
+  const appDocumentsAt = gateway?.appDocumentsTemplate ?? null;
+  const appDocumentOrigins =
+    gateway && appDocumentsAt !== null ? gatewayAddresses(appDocumentsAt, gateway.secret) : null;
+  // Sandbox links, which the gateway serves on origins of their own (42.49, CON-217): listed with
+  // their origin under `SANDBOX_LINKS_URL`, and opened with a grant only with a pass key too.
+  const sandboxLinksAt = gateway?.sandboxLinksTemplate ?? null;
   registerCompanyRoutes(app, {
     whoIsAsking,
     membership,
@@ -321,6 +331,18 @@ export async function composeApi(
     runs: company.runs,
     cloudSessions,
     records: company.conversationRecords,
+    appDocuments:
+      appDocumentOrigins && passKey
+        ? {
+            origins: { originOf: (sessionId) => appDocumentOrigins.addressOf(sessionId) },
+            grants: passKey.grants,
+          }
+        : null,
+    links: company.sandboxLinks,
+    sandboxLinks:
+      sandboxLinksAt === null
+        ? null
+        : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
   });
 
   registerGitHubRoutes(app, {
@@ -426,6 +448,8 @@ export async function composeApi(
       sessionSecrets,
       addresses: config.sandboxHosts,
       report,
+      records: company.conversationRecords,
+      links: company.sandboxLinks,
     },
   });
 

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, posix, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
@@ -19,7 +20,11 @@ import { describe, expect, it } from 'vitest';
  * - The ring: `config.ts`, a pure parser; `compose.ts`, the one place adapters are built; `main.ts`,
  *   the Node entry.
  * - `testing/` is the tests' own (stand-ins for a host and the API), reached only by a test.
- * - No file imports another app, or a workspace package but `@consola/runner-protocol`.
+ * - No file imports another app, or a workspace package but `@consola/runner-protocol`, and, in
+ *   `application` alone (and tests), `@consola/conversation/mcpApp` by that entry point
+ *   (`MCP_APP`): the one answer every server of saved MCP app documents gives
+ *   (`mcpAppDocumentResponse`, 42.45, CON-213), whose own imports are held to `MCP_APP_IMPORTS`
+ *   below, so the core stays web-standard.
  */
 
 const SRC = import.meta.dirname;
@@ -72,6 +77,14 @@ const NODE_GLOBALS = [
 ];
 
 const PROTOCOL = '@consola/runner-protocol';
+/**
+ * The MCP app documents' answer (`mcpAppDocumentResponse`), which every server of saved documents
+ * gives, so the bootstraps a frame's bridge needs and the policy's headers are written once. Only
+ * this entry point of `@consola/conversation`, and only in `application`.
+ */
+const MCP_APP = '@consola/conversation/mcpApp';
+/** What that module itself imports: one pure module of `effect`, and nothing that does I/O. */
+const MCP_APP_IMPORTS = ['effect/Predicate'];
 const NODE = 'node:*';
 
 const LAYERS: Layer[] = [
@@ -79,7 +92,7 @@ const LAYERS: Layer[] = [
   {
     at: 'application',
     reaches: ['domain', 'application'],
-    allows: [PROTOCOL],
+    allows: [PROTOCOL, MCP_APP],
     noGlobals: MACHINE_GLOBALS,
   },
   {
@@ -98,6 +111,13 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/address',
     reaches: ['domain', 'application', 'adapters/address'],
+    allows: [],
+    noGlobals: NODE_GLOBALS,
+  },
+  {
+    // The gateway's own cookie on a sandbox link's origin (42.49, CON-217): WebCrypto alone.
+    at: 'adapters/cookie',
+    reaches: ['domain', 'application', 'adapters/cookie'],
     allows: [],
     noGlobals: NODE_GLOBALS,
   },
@@ -248,7 +268,9 @@ function violationsOf(file: string, source: string): string[] {
       if (isTestFile(`${target}.ts`)) return true;
       return own === null || !reachesLayer(own, target);
     }
-    // No other app, and of the workspace's packages only the protocol, by its entry point alone.
+    // No other app, and of the workspace's packages only the protocol, by its entry point alone,
+    // and the MCP app documents' answer where a layer allows it, by its own.
+    if (specifier === MCP_APP) return !test && !(own?.allows.includes(MCP_APP) ?? false);
     if ((specifier.startsWith('@consola/') || specifier === 'consola') && specifier !== PROTOCOL) {
       return true;
     }
@@ -304,6 +326,25 @@ describe('the rings', () => {
     expect(violationsOf(file, source)).toEqual(
       expect.arrayContaining([expect.stringContaining(problem)]),
     );
+  });
+
+  it("hold the MCP app documents' answer to its one entry point, in application alone", () => {
+    const using = "import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';";
+    expect(violationsOf('application/x.ts', using)).toEqual([]);
+    for (const file of ['domain/x.ts', 'adapters/api/x.ts', 'compose.ts']) {
+      expect(violationsOf(file, using)).toEqual([`${file} imports ${MCP_APP}`]);
+    }
+    // A test compares an answer with it.
+    expect(violationsOf('x.test.ts', using)).toEqual([]);
+    expect(
+      violationsOf('application/x.ts', "import { ThreadId } from '@consola/conversation';"),
+    ).toEqual(['application/x.ts imports @consola/conversation']);
+  });
+
+  it('take of @consola/conversation a module that loads nothing but one pure module of effect', () => {
+    const module = fileURLToPath(import.meta.resolve(MCP_APP));
+    expect(module.endsWith('.ts')).toBe(true);
+    expect(importsOf(readFileSync(module, 'utf8'))).toEqual(MCP_APP_IMPORTS);
   });
 
   it('take what each layer may hold', () => {

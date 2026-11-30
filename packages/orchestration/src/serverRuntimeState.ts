@@ -1,13 +1,13 @@
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import { formatHostForUrl, isWildcardHost } from "@consola/harness-core/shared/hostClassification";
-import packageJson from "../package.json" with { type: "json" };
-import type * as ServerConfig from "./config.ts";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import { formatHostForUrl, isWildcardHost } from '@consola/harness-core/shared/hostClassification';
+import packageJson from '../package.json' with { type: 'json' };
+import type * as ServerConfig from './config.ts';
 
 export const PersistedServerRuntimeState = Schema.Struct({
   version: Schema.Literal(1),
@@ -36,9 +36,9 @@ export const PersistedServerRuntimeState = Schema.Struct({
 export type PersistedServerRuntimeState = typeof PersistedServerRuntimeState.Type;
 
 export class ServerRuntimeStateError extends Schema.TaggedError<ServerRuntimeStateError>()(
-  "ServerRuntimeStateError",
+  'ServerRuntimeStateError',
   {
-    operation: Schema.Literals(["persist", "read", "decode", "clear"]),
+    operation: Schema.Literals(['persist', 'read', 'decode', 'clear']),
     statePath: Schema.String,
     cause: Schema.Defect(),
   },
@@ -53,22 +53,22 @@ const decodePersistedServerRuntimeState = Schema.decodeUnknownEffect(
 );
 
 const runtimeOriginForConfig = (
-  config: Pick<ServerConfig.ServerConfig["Service"], "host">,
+  config: Pick<ServerConfig.ServerConfig['Service'], 'host'>,
   port: number,
-): PersistedServerRuntimeState["origin"] => {
+): PersistedServerRuntimeState['origin'] => {
   const hostname =
-    config.host && !isWildcardHost(config.host) ? formatHostForUrl(config.host) : "127.0.0.1";
+    config.host && !isWildcardHost(config.host) ? formatHostForUrl(config.host) : '127.0.0.1';
   return `http://${hostname}:${port}`;
 };
 
 export const makePersistedServerRuntimeState = (input: {
   readonly config: Pick<
-    ServerConfig.ServerConfig["Service"],
-    "host" | "privateNetworkOnly" | "devUrl"
+    ServerConfig.ServerConfig['Service'],
+    'host' | 'privateNetworkOnly' | 'devUrl'
   >;
   readonly port: number;
   readonly serviceManaged?: boolean;
-  readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
+  readonly managedPolicy?: PersistedServerRuntimeState['managedPolicy'];
 }): Effect.Effect<PersistedServerRuntimeState> =>
   Effect.map(DateTime.now, (now) => ({
     version: 1,
@@ -95,7 +95,7 @@ export const persistServerRuntimeState = (input: {
     Effect.mapError(
       (cause) =>
         new ServerRuntimeStateError({
-          operation: "persist",
+          operation: 'persist',
           statePath: input.path,
           cause,
         }),
@@ -103,14 +103,14 @@ export const persistServerRuntimeState = (input: {
   );
 
 export const clearPersistedServerRuntimeState = Effect.fn(
-  "serverRuntimeState.clearPersistedServerRuntimeState",
+  'serverRuntimeState.clearPersistedServerRuntimeState',
 )(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.remove(path, { force: true }).pipe(
     Effect.mapError(
       (cause) =>
         new ServerRuntimeStateError({
-          operation: "clear",
+          operation: 'clear',
           statePath: path,
           cause,
         }),
@@ -135,23 +135,23 @@ export const isProcessAlive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
+    return error instanceof Error && 'code' in error && error.code === 'EPERM';
   }
 };
 
 export const readPersistedServerRuntimeState = Effect.fn(
-  "serverRuntimeState.readPersistedServerRuntimeState",
+  'serverRuntimeState.readPersistedServerRuntimeState',
 )(
   function* (path: string) {
     const fs = yield* FileSystem.FileSystem;
     const raw = yield* fs.readFileString(path).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
-          cause.reason._tag === "NotFound"
+          cause.reason._tag === 'NotFound'
             ? Effect.succeed(Option.none<string>())
             : Effect.fail(
                 new ServerRuntimeStateError({
-                  operation: "read",
+                  operation: 'read',
                   statePath: path,
                   cause,
                 }),
@@ -173,7 +173,7 @@ export const readPersistedServerRuntimeState = Effect.fn(
       Effect.mapError(
         (cause) =>
           new ServerRuntimeStateError({
-            operation: "decode",
+            operation: 'decode',
             statePath: path,
             cause,
           }),
@@ -199,7 +199,7 @@ export const readPersistedServerRuntimeState = Effect.fn(
  * another process may own its port by now.
  */
 export const readLiveServerRuntimeState = Effect.fn(
-  "serverRuntimeState.readLiveServerRuntimeState",
+  'serverRuntimeState.readLiveServerRuntimeState',
 )((path: string) =>
   readPersistedServerRuntimeState(path).pipe(
     Effect.map(Option.filter((state) => isProcessAlive(state.pid))),

@@ -9,7 +9,6 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from '@consola/orchestration/serverWire.ts';
-import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
   MCP_APPS_WS_METHODS,
@@ -17,7 +16,6 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2CommandOutputError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetThreadProjectionError,
   RpcScopeAuthorization,
@@ -35,6 +33,11 @@ import type {
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
+import {
+  ATTACHMENT_UPLOAD_WS_METHODS,
+  AttachmentUploadError,
+  AttachmentUploadRpcGroup,
+} from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -77,6 +80,7 @@ import {
 import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
 import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
 import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import { hostRefusalWords } from '../core/commandPolicy.ts';
 import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
@@ -85,50 +89,49 @@ import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
-import { subscribeHostShell } from './hostShell.ts';
 import { prepareSocketPath, sealSocket } from './socketPath.ts';
 
 /**
  * The methods of t3's `WsRpcGroup` this host serves; it answers every other with
- * `NotOfferedByHost`. The list is what t3's chat view and composer reach through
- * `@t3tools/client-runtime`:
+ * `NotOfferedByHost`. The list is what `@consola/conversation-client` calls (the client
+ * `@consola/conversation-ui` draws over, in the cloud web app and the desktop):
  *
- * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`,
- *   `orchestration.subscribeCommandOutput`: the thread, its commands (`decideCommand` offers
- *   four) and its command rows' live output (client-runtime `state/threads.ts`,
- *   `state/orchestration.ts`).
- * - `orchestration.subscribeShell`: the thread list's shell, which client-runtime follows for
- *   every environment it connects (`state/shell.ts`) and the chat reads the thread's title and
- *   status from: the session's project and thread alone (`hostShell.ts`).
- * - `subscribeServerConfig`: client-runtime's session (`rpc/session.ts`) subscribes as it
- *   connects and is ready only once its first snapshot arrives; it carries the provider list the
- *   composer's model picker reads.
+ * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`: the thread and its
+ *   commands (`decideCommand` offers four) (conversation-client `state/thread.ts`,
+ *   `operations/commands.ts`).
+ * - `subscribeServerConfig`: the client's session (`rpc/session.ts`) subscribes as it connects
+ *   and is ready only once its first snapshot arrives; it carries the host's provider list.
  * - `server.probe`: the session's liveness check (`rpc/session.ts`).
- * - `server.refreshProviders`: the composer's model picker and its workspace snapshot (slash
- *   commands and skills of the session's folder) (`apps/web` `chat/ProviderModelPicker.tsx`,
- *   `chat/useProviderWorkspaceSnapshotRefresh.ts`).
  * - `mcpApps.callTool`, `mcpApps.toolInfo`, `mcpApps.readResource`,
  *   `mcpApps.updateModelContext`: what an MCP app's frame asks of its server
- *   (`@consola/conversation-client`'s `state/mcpApps.ts`, which `@consola/conversation-ui`'s
- *   frame runs through the app that holds the connection), for an app drawn in the session's own
- *   thread, answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
- * - `orchestration.getTurnItem`: one of the session's thread's items as t3's client reads it on
- *   demand (`ThreadHandle.turnItem`): the result an MCP app's tool returned, which the thread's
- *   projection leaves out, for the app's frame to hand the app.
+ *   (conversation-client `state/mcpApps.ts`, which `@consola/conversation-ui`'s frame runs
+ *   through the app that holds the connection), for an app drawn in the session's own thread,
+ *   answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
+ * - `orchestration.getTurnItem`: one of the session's thread's items read whole on demand
+ *   (`ThreadHandle.turnItem`, conversation-client `state/mcpApps.ts`): the result an MCP app's
+ *   tool returned, which the thread's projection leaves out, for the app's frame to hand the app.
+ * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
+ *   CON-232): an attachment's chunks, which conversation-client sends before the message that
+ *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
+ *
+ * t3's client called three more, which the host served until no client called them (42.55,
+ * CON-223, removed it) and refuses like any other since (CON-222):
+ * `orchestration.subscribeCommandOutput` (a command row's live output; conversation-client keeps
+ * the fold of its frames, `state/commandOutput.ts`, but subscribes to none),
+ * `orchestration.subscribeShell` (the thread list's shell) and `server.refreshProviders` (the
+ * provider list again, with the session folder's slash commands and skills).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
   ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-  ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
-  ORCHESTRATION_V2_WS_METHODS.subscribeShell,
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
-  WS_METHODS.serverRefreshProviders,
   ORCHESTRATION_V2_WS_METHODS.getTurnItem,
   MCP_APPS_WS_METHODS.mcpAppsCallTool,
   MCP_APPS_WS_METHODS.mcpAppsToolInfo,
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
   MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
+  ATTACHMENT_UPLOAD_WS_METHODS.upload,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -195,7 +198,7 @@ export type SocketAdmission =
  * and keeps no credential of its own.
  */
 export interface HostAccess {
-  /** t3's auth descriptor, which its client reads in the config and the session route. */
+  /** t3's auth descriptor, which a client reads in the config. */
   readonly auth: ServerAuthDescriptor;
   /** Verifies the bearer credential of t3's calls before the socket (`hostHttp.ts`). */
   readonly verify: HostHttp['verify'];
@@ -246,8 +249,8 @@ export interface HostServerOptions {
   readonly access: HostAccess;
   /**
    * The session t3's calls before the socket serve (`hostHttp.ts`: the descriptor, which anyone
-   * who reaches the host reads, a ticket, and the session's reads), or `null` for a host that
-   * serves none of them: each is then the `404` of an unknown path.
+   * who reaches the host reads, and a ticket), or `null` for a host that serves none of them:
+   * each is then the `404` of an unknown path.
    */
   readonly httpSession: ServedSession | null;
   /**
@@ -281,15 +284,20 @@ const PROVIDER_STATUS_DEBOUNCE = Duration.millis(200);
 const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
 
 /**
- * The version of the t3 server whose code this host runs, which `@consola/orchestration` keeps as
- * its own: `packages/orchestration/package.json` `version` (`rpcServer.test.ts` checks they agree).
+ * The host's own version, which its descriptor names as the server's (`serverVersion`):
+ * `packages/host/package.json` `version` (`rpcServer.test.ts` checks they agree). It was t3's
+ * server version until 42.51; the orchestration still keeps t3's as its own, which t3's model
+ * manifest rates harnesses by (`packages/orchestration/AGENTS.md`).
  */
-export const T3_SERVER_VERSION = '0.1.13';
+export const HOST_VERSION = '0.0.0';
 
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-type WsRpc = RpcGroup.Rpcs<typeof WsRpcGroup>;
+/** t3's `WsRpcGroup`, with Consola's upload beside it. */
+const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup);
+
+type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
 type ServedRpc = Extract<WsRpc, { readonly _tag: ServedMethod }>;
 type OtherRpc = Exclude<WsRpc, ServedRpc>;
@@ -297,7 +305,7 @@ type OtherRpc = Exclude<WsRpc, ServedRpc>;
 const servedMethods: ReadonlySet<string> = new Set(SERVED_METHODS);
 const isServed = (rpc: WsRpc): rpc is ServedRpc => servedMethods.has(rpc._tag);
 const isOther = (rpc: WsRpc): rpc is OtherRpc => !isServed(rpc);
-const wsRpcs = Array.from(WsRpcGroup.requests.values());
+const wsRpcs = Array.from(HostRpcGroup.requests.values());
 // Two groups, as t3's `ws.ts` splits its own: typing every handler against every RPC at once
 // costs the type checker handlers × RPCs. The refusals are one handler each for some 250
 // methods, typed against no method (a refusal reads no payload and answers nothing).
@@ -350,7 +358,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends: what it does not serve, t3's UI does not offer.
  *
- * Anyone who reaches the port reads it, before any credential (`/.well-known/t3/environment`), so
+ * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
  * port public) names no operating system, architecture or version to scan for: `unknown`, `other`
  * and `GENERIC_SERVER_VERSION`. One that does names its own. The config a client it let in reads
@@ -358,7 +366,7 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  */
 export const hostEnvironment = (options: {
   readonly sessionId: string;
-  /** Whether it names this machine's platform and t3's server version (on loopback, say). */
+  /** Whether it names this machine's platform and the host's version (on loopback, say). */
   readonly namesMachine: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
@@ -366,15 +374,17 @@ export const hostEnvironment = (options: {
     environmentId: EnvironmentId.make(options.sessionId),
     label: 'Consola host',
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
-    serverVersion: named ? T3_SERVER_VERSION : GENERIC_SERVER_VERSION,
+    serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     capabilities: { repositoryIdentity: false, inlineMessageContext: true },
   };
 };
 
 /**
- * Providers without their workspace snapshots, for a client that fetches each folder's snapshot
- * itself (t3's `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches).
+ * Providers without their workspace snapshots, for a client that asks for them on demand (t3's
+ * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches). t3's client
+ * asked with `server.refreshProviders`, which the host no longer serves (CON-222), so such a client
+ * gets none.
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
@@ -451,10 +461,12 @@ const layerHandlers = (
           },
           settings,
           threadResumeCompletionMarker: true,
-          // t3's client opens a thread cold over the socket alone, the first time, from a server
-          // that says it pages snapshots (client-runtime `state/threads.ts`, `socketOnly`); a
-          // later cold open asks the HTTP route for a bounded one (`hostHttp.ts`). Either way the
-          // host's snapshot is the whole thread: a window with no older history to page.
+          // t3's field, kept as t3's server sets it. conversation-client does not read it: it
+          // opens a thread over the socket alone, every time (a snapshot first, then, after a
+          // reconnect, a resume from the last sequence it holds: `state/thread.ts`), and t3's
+          // client, which read a cold thread's bounded snapshot over HTTP on a later open, left in
+          // 42.55, so the host serves that route no more (CON-222). The host's snapshot is the
+          // whole thread anyway: a window with no older history to page.
           threadSnapshotPagination: true,
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
@@ -597,13 +609,20 @@ const layerHandlers = (
               if (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
-                error._tag === 'SessionClosed'
+                error._tag === 'QueuedRunRefused' ||
+                error._tag === 'RuntimeModeChangeRefused' ||
+                error._tag === 'InstanceRefused' ||
+                error._tag === 'SessionClosed' ||
+                error._tag === 'AttachmentRefused'
               ) {
                 return refused(error.message);
               }
               // As t3's `ws.ts`: the orchestrator's refusal in t3's own words, in `message` and
-              // `detail`, or its generic message when it has none.
-              const detail = userFacingDispatchErrorMessage(error.cause);
+              // `detail`, or its generic message when it has none; t3's words for the queue's
+              // commands where they name what Consola does not offer (`hostRefusalWords`).
+              const orchestrationWords = userFacingDispatchErrorMessage(error.cause);
+              const detail =
+                orchestrationWords === undefined ? undefined : hostRefusalWords(orchestrationWords);
               return new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,
                 commandType: command.type,
@@ -655,17 +674,16 @@ const layerHandlers = (
           ownApp(input, () => runtime.mcpApps.updateModelContext(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: subscribeThread,
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: dispatchCommand,
-        // The session's command rows, or a dispatched agent's (read-only).
-        [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
-          readableThread(runtime, sessionId, input.threadId)?.commandOutput(input.itemId) ??
-          Stream.fail(
-            new OrchestrationV2CommandOutputError({
-              threadId: input.threadId,
-              message: `This host serves one thread, not ${input.threadId}.`,
-            }),
-          ),
-        // t3's `ws.ts` `subscribeOrchestrationV2Shell`, for the session's thread alone.
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) => subscribeHostShell(runtime, input),
+        // An attachment's chunks, for the session's own thread alone.
+        [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
+          chunk.threadId === threadId
+            ? runtime.attachments.receive(chunk)
+            : Effect.fail(
+                new AttachmentUploadError({
+                  reason: 'not-this-thread',
+                  message: `This host runs one thread, not ${chunk.threadId}.`,
+                }),
+              ),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
@@ -726,61 +744,6 @@ const layerHandlers = (
               );
             }),
           ),
-        // t3's `ws.ts` handler over t3's provider registry, less usage-limit sources, a model
-        // refresh per instance and on-demand machine catalogs. A folder snapshot is only ever
-        // the session's own folder's.
-        [WS_METHODS.serverRefreshProviders]: (input) =>
-          Effect.gen(function* () {
-            const registry = server.providers;
-            if (input.modelCatalogOnly === true) {
-              yield* registry.refreshModelCatalog;
-              return { providers: [] };
-            }
-            // Usage limits alone, as t3 refreshes them (the host composes no usage-limit sources).
-            if (input.limitsOnly === true) {
-              yield* registry.refreshUsageLimits(input.instanceId);
-              return { providers: [] };
-            }
-            const { instanceId, cwd } = input;
-            if (instanceId !== undefined && cwd !== undefined && cwd !== server.cwd) {
-              return yield* new ProviderSetupError({
-                instanceId,
-                operation: 'refresh',
-                detail: 'This host scans only its session’s folder.',
-              });
-            }
-            if (input.refreshModels === true) {
-              yield* registry.invalidateModelCaches({ instanceId, cwd, fresh: input.fresh });
-            }
-            const providers = yield* instanceId !== undefined && cwd !== undefined
-              ? registry.refreshWorkspaceSnapshot({ instanceId, cwd, fresh: input.fresh === true })
-              : input.reloadSecrets === true
-                ? registry.reloadSecretsAndRefresh(instanceId)
-                : instanceId !== undefined
-                  ? registry.refreshInstance(instanceId)
-                  : registry.refresh();
-            if (input.omitProviders === true && (instanceId === undefined || cwd === undefined)) {
-              return { providers: [] };
-            }
-            if (input.workspaceSnapshotsOnDemand !== true) return { providers };
-            if (instanceId === undefined || cwd === undefined) {
-              return { providers: withoutWorkspaceSnapshots(providers) };
-            }
-            // Callers read only the folder's snapshot; the config stream carries the rest.
-            return {
-              providers: providers
-                .filter((provider) => provider.instanceId === instanceId)
-                .map((provider) => ({
-                  ...provider,
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                  workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
-                    (snapshot) => snapshot.cwd === cwd,
-                  ),
-                })),
-            };
-          }),
       });
       const refusals = Object.fromEntries(
         otherRpcs.map((rpc) => [rpc._tag, notOffered(rpc)]),
@@ -841,7 +804,7 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
 ) {
   const { until, sessionEnd } = admission;
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-  yield* RpcServer.make(WsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+  yield* RpcServer.make(HostRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
     Effect.provide(
       Layer.merge(
@@ -900,9 +863,8 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
 /**
  * Every request: the program's own routes first (`HostAccess.route`), then `GET /ws`, which
  * becomes an RPC connection once `HostAccess.admitSocket` lets it in, before anything else is
- * answered. The calls t3's client makes before the socket (the descriptor, a ticket for its
- * credential, the session) and its orchestration reads are `hostHttp.ts`'s, where the credential
- * is verified; neither is ever logged.
+ * answered. The calls a client makes before the socket (the descriptor, and a ticket for its
+ * credential) are `hostHttp.ts`'s, where the credential is verified; neither is ever logged.
  */
 const app = Effect.fn('host.app')(function* (
   options: HostServerOptions,
@@ -922,10 +884,8 @@ const app = Effect.fn('host.app')(function* (
     return yield* serveHostHttp(
       {
         environment: served.environment,
-        auth: access.auth,
         verify: access.verify,
         issueTicket: access.issueTicket,
-        runtime: served.runtime,
       },
       url,
     );

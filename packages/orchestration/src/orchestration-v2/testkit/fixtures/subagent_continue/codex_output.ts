@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertNoExtraAppRunsForProviderChildren,
@@ -11,7 +11,7 @@ import {
   SUBAGENT_CONTINUE_CHILD_PROMPT,
   SUBAGENT_CONTINUE_PARENT_PROMPT,
   SUBAGENT_CONTINUE_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertSubagentContinueOutput(
   result: OrchestratorV2ScenarioResult,
@@ -21,7 +21,7 @@ export function assertSubagentContinueOutput(
     result,
     transcript,
     runCount: 2,
-    runStatuses: ["completed", "completed"],
+    runStatuses: ['completed', 'completed'],
   });
 
   const projection = projectionFor(result, transcript.scenario);
@@ -34,12 +34,12 @@ export function assertSubagentContinueOutput(
   assert.lengthOf(projection.subagents, 1);
 
   const subagent = projection.subagents[0]!;
-  assert.equal(subagent.status, "completed");
-  assert.equal(subagent.result, "continued subagent response");
+  assert.equal(subagent.status, 'completed');
+  assert.equal(subagent.result, 'continued subagent response');
   assert.equal(subagent.runId, projection.runs[1]!.id);
   assert.isNotNull(subagent.childThreadId);
   if (subagent.childThreadId === null) {
-    throw new Error("Continued subagent is missing its child thread");
+    throw new Error('Continued subagent is missing its child thread');
   }
 
   const childProjection = result.projections.get(subagent.childThreadId);
@@ -49,12 +49,12 @@ export function assertSubagentContinueOutput(
   assertUserMessagesInclude(childProjection, [subagent.prompt, SUBAGENT_CONTINUE_CHILD_PROMPT]);
   assert.isTrue(
     childProjection.turnItems.some(
-      (item) => item.type === "assistant_message" && item.text === "initial subagent response",
+      (item) => item.type === 'assistant_message' && item.text === 'initial subagent response',
     ),
   );
   assert.isTrue(
     childProjection.turnItems.some(
-      (item) => item.type === "assistant_message" && item.text === "continued subagent response",
+      (item) => item.type === 'assistant_message' && item.text === 'continued subagent response',
     ),
   );
 }

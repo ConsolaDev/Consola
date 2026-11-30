@@ -1,14 +1,15 @@
-import { TaskFolder, TaskFolderError, TaskFolderRepository } from "@t3tools/contracts";
-import { ProjectId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import type { TaskFolder } from '../contracts/index.ts';
+import { TaskFolderError, TaskFolderRepository } from '../contracts/index.ts';
+import { ProjectId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
 /**
  * The record of each task folder. Reads live here so the services that only need to know where a
@@ -19,11 +20,11 @@ export class TaskFolderStore extends Context.Service<
   {
     /** The task folder that is, or contains, `target`. */
     readonly findContaining: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
-    readonly list: Effect.Effect<ReadonlyArray<TaskFolder>, TaskFolderError>;
+    readonly list: Effect.Effect<readonly TaskFolder[], TaskFolderError>;
     readonly put: (taskFolder: TaskFolder) => Effect.Effect<void, TaskFolderError>;
     readonly remove: (root: string) => Effect.Effect<void, TaskFolderError>;
   }
->()("@consola/orchestration/workspace/TaskFolderStore") {}
+>()('@consola/orchestration/workspace/TaskFolderStore') {}
 
 const TaskFolderRow = Schema.Struct({
   root: Schema.String,
@@ -41,7 +42,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
 
   const failed = (cause: unknown) =>
-    new TaskFolderError({ operation: "read", detail: "Could not read task folders.", cause });
+    new TaskFolderError({ operation: 'read', detail: 'Could not read task folders.', cause });
 
   // What Git and sandboxes resolve a path to: the nearest real ancestor plus what is missing.
   const realLocation = (target: string): Effect.Effect<string> =>
@@ -56,8 +57,13 @@ const make = Effect.gen(function* () {
 
   const ancestors = (target: string) => {
     const result = [target];
-    for (let parent = path.dirname(target); parent !== result.at(-1); parent = path.dirname(parent))
+    for (
+      let parent = path.dirname(target);
+      parent !== result.at(-1);
+      parent = path.dirname(parent)
+    ) {
       result.push(parent);
+    }
     return result;
   };
 
@@ -78,7 +84,7 @@ const make = Effect.gen(function* () {
     Result: TaskFolderRow,
     execute: (candidates) => sql`
       SELECT ${selectColumns} FROM task_folders
-      WHERE ${sql.in("root", candidates)} OR ${sql.in("real_root", candidates)}
+      WHERE ${sql.in('root', candidates)} OR ${sql.in('real_root', candidates)}
       ORDER BY length(root) DESC
       LIMIT 1
     `,
@@ -94,8 +100,8 @@ const make = Effect.gen(function* () {
     Schema.fromJsonString(Schema.Array(TaskFolderRepository)),
   );
 
-  const findContaining: TaskFolderStore["Service"]["findContaining"] = Effect.fn(
-    "TaskFolderStore.findContaining",
+  const findContaining: TaskFolderStore['Service']['findContaining'] = Effect.fn(
+    'TaskFolderStore.findContaining',
   )(function* (target) {
     if (!path.isAbsolute(target)) return null;
     const named = path.resolve(target);
@@ -106,7 +112,7 @@ const make = Effect.gen(function* () {
     return rows[0] ?? null;
   });
 
-  const put: TaskFolderStore["Service"]["put"] = Effect.fn("TaskFolderStore.put")(function* (
+  const put: TaskFolderStore['Service']['put'] = Effect.fn('TaskFolderStore.put')(function* (
     taskFolder,
   ) {
     const repositories = yield* encodeRepositories(taskFolder.repositories);
@@ -133,7 +139,7 @@ const make = Effect.gen(function* () {
     findContaining,
     list: listRows(undefined).pipe(Effect.mapError(failed)),
     put,
-    remove: Effect.fn("TaskFolderStore.remove")(function* (root) {
+    remove: Effect.fn('TaskFolderStore.remove')(function* (root) {
       yield* sql`DELETE FROM task_folders WHERE root = ${root}`.pipe(Effect.mapError(failed));
     }),
   });

@@ -18,17 +18,17 @@
  * storage, a URL, a log, an error or a span. It leaves only as the ticket request's bearer
  * header.
  */
-import * as Clock from "effect/Clock";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as Base64Url from "effect/encoding/Base64Url";
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
+import * as Ref from 'effect/Ref';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as Base64Url from 'effect/encoding/Base64Url';
 
-import { safeErrorLogAttributes } from "../errors/safeLog.ts";
-import type { ConnectionAttemptError } from "./model.ts";
+import { safeErrorLogAttributes } from '../errors/safeLog.ts';
+import type { ConnectionAttemptError } from './model.ts';
 
 /**
  * Where the app's passes come from: an effect that fetches a fresh one (cloud-web: cloud-api's
@@ -47,19 +47,17 @@ export const RENEW_BEFORE_EXPIRY_MS = 30_000;
  * completes. Such a pass runs out first, and the host's close is a lost session, retried with
  * backoff.
  */
-export const RENEW_NO_SOONER_THAN_MS = 5_000;
+export const RENEW_NO_SOONER_THAN_MS = 5000;
 
 /** The first wait before a failed renewal is tried again; each next wait doubles, up to the cap. */
-export const RENEWAL_RETRY_FIRST_MS = 1_000;
-export const RENEWAL_RETRY_MAX_MS = 8_000;
+export const RENEWAL_RETRY_FIRST_MS = 1000;
+export const RENEWAL_RETRY_MAX_MS = 8000;
 
 /** How long before the pass runs out a failing renewal stops being tried again. */
-export const RENEWAL_STOPS_BEFORE_EXPIRY_MS = 3_000;
+export const RENEWAL_STOPS_BEFORE_EXPIRY_MS = 3000;
 
 /** The two claims that time a pass, read from its payload without checking its signature. */
-const PassTimes = Schema.fromJsonString(
-  Schema.Struct({ iat: Schema.Finite, exp: Schema.Finite }),
-);
+const PassTimes = Schema.fromJsonString(Schema.Struct({ iat: Schema.Finite, exp: Schema.Finite }));
 const decodePassTimes = Schema.decodeUnknownOption(PassTimes);
 
 /**
@@ -67,9 +65,9 @@ const decodePassTimes = Schema.decodeUnknownOption(PassTimes);
  * compact JWS whose payload holds both as numbers with `exp` after `iat`.
  */
 export const passLifetimeMs = (pass: string): Option.Option<number> => {
-  const parts = pass.split(".");
+  const parts = pass.split('.');
   if (parts.length !== 3) return Option.none();
-  const payload = Base64Url.decodeString(parts[1] ?? "");
+  const payload = Base64Url.decodeString(parts[1] ?? '');
   if (Result.isFailure(payload)) return Option.none();
   return decodePassTimes(payload.success).pipe(
     Option.map(({ exp, iat }) => (exp - iat) * 1000),
@@ -99,8 +97,8 @@ const samePass = (a: Redacted.Redacted<string>, b: Redacted.Redacted<string>): b
 
 /** Why a try at renewing brought no new pass. */
 type RenewalMiss =
-  | { readonly _tag: "Failed"; readonly error: ConnectionAttemptError }
-  | { readonly _tag: "SamePass" };
+  | { readonly _tag: 'Failed'; readonly error: ConnectionAttemptError }
+  | { readonly _tag: 'SamePass' };
 
 export interface PassKeeper {
   /**
@@ -180,10 +178,10 @@ export const makePassKeeper = Effect.fnUntraced(function* (provider: PassProvide
     fetchFresh.pipe(
       Effect.map((next) =>
         samePass(next.pass, pass)
-          ? Result.fail<RenewalMiss>({ _tag: "SamePass" })
+          ? Result.fail<RenewalMiss>({ _tag: 'SamePass' })
           : Result.succeed(next.pass),
       ),
-      Effect.catch((error) => Effect.succeed(Result.fail<RenewalMiss>({ _tag: "Failed", error }))),
+      Effect.catch((error) => Effect.succeed(Result.fail<RenewalMiss>({ _tag: 'Failed', error }))),
     );
 
   const renewed = (pass: Redacted.Redacted<string>): Effect.Effect<void> =>
@@ -205,15 +203,13 @@ export const makePassKeeper = Effect.fnUntraced(function* (provider: PassProvide
         const now = yield* Clock.currentTimeMillis;
         if (now + waitMs > lastTryAtMs) {
           const miss = tried.failure;
-          yield* (
-            miss._tag === "Failed"
-              ? Effect.logWarning(
-                  "The session's pass could not be renewed before it runs out; the connection asks again once its host closes the socket.",
-                ).pipe(Effect.annotateLogs({ ...safeErrorLogAttributes(miss.error) }))
-              : Effect.logWarning(
-                  "The app answered every renewal with the pass it already held; the connection asks again once its host closes the socket.",
-                )
-          );
+          yield* miss._tag === 'Failed'
+            ? Effect.logWarning(
+                "The session's pass could not be renewed before it runs out; the connection asks again once its host closes the socket.",
+              ).pipe(Effect.annotateLogs({ ...safeErrorLogAttributes(miss.error) }))
+            : Effect.logWarning(
+                'The app answered every renewal with the pass it already held; the connection asks again once its host closes the socket.',
+              );
           return yield* Effect.never;
         }
         yield* Effect.sleep(waitMs);

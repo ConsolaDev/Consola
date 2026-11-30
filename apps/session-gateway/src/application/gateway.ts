@@ -1,6 +1,8 @@
 import type { HostHeaders } from '@consola/runner-protocol';
 import {
   badGateway,
+  documentNotFound,
+  linkNotFound,
   notFound,
   passRefused,
   preflight,
@@ -13,15 +15,27 @@ import { REQUEST_BODY_MAX_BYTES } from '../domain/limits.js';
 import { bearerOf, judgePass } from '../domain/pass.js';
 import type { PassClaims, PassRefusal } from '../domain/pass.js';
 import { kindOf, PASS_PARAM, SOCKET_PATH, TICKET_PARAM, TICKET_PATH } from '../domain/requests.js';
+import { sandboxLinkOfHost } from '../domain/sandboxLinks.js';
 import { sessionOfHost } from '../domain/sessionHost.js';
 import type { SessionAddress } from '../domain/sessionHost.js';
+import { appDocumentServer } from './appDocuments.js';
+import type { AppDocumentSettings } from './appDocuments.js';
+import { atHost, boundedBody } from './forwarding.js';
+import { sandboxLinkServer } from './sandboxLinks.js';
+import type { SandboxLinkSettings } from './sandboxLinks.js';
 import type {
   AddressTags,
+  AppDocuments,
   Clock,
+  GrantVerifier,
+  LinkCookies,
+  LinkGrantVerifier,
   Log,
   PassVerifier,
+  SandboxLinks,
   SessionApi,
   SocketCheck,
+  Timers,
   Upstream,
 } from './ports.js';
 import { routeBook } from './routeBook.js';
@@ -34,7 +48,19 @@ export type GatewayPorts = {
   passes: PassVerifier;
   addresses: AddressTags;
   upstream: Upstream;
+  /** Ended sessions' saved app documents, from the API (42.45, CON-213). */
+  documents: AppDocuments;
+  /** App documents' grants, checked offline with the API's pass key. */
+  grants: GrantVerifier;
+  /** Sandbox links (42.49, CON-217): each one's route for a person, from the API. */
+  links: SandboxLinks;
+  /** Links' grants, checked offline with the API's pass key. */
+  linkGrants: LinkGrantVerifier;
+  /** The gateway's own cookie on a link's origin. */
+  cookies: LinkCookies;
   clock: Clock;
+  /** When a link's answer still being relayed is checked again. */
+  timers: Timers;
   log: Log;
 };
 
@@ -44,6 +70,18 @@ export type GatewaySettings = {
   /** Bounds a test sets apart from the defaults (`domain/limits.ts`). */
   routes?: Partial<RouteBookLimits>;
   bodyMaxBytes?: number;
+  /**
+   * Saved app documents (42.45, CON-213): the host name every session's app origin ends with
+   * (`hostSuffixOf` of `APP_DOCUMENTS_URL`: `.apps.localhost`) and the web app's origin, which
+   * alone may frame one. Without it, no app origin is served.
+   */
+  appDocuments?: (AppDocumentSettings & { hostSuffix: string }) | undefined;
+  /**
+   * Sandbox links (42.49, CON-217): the host name every link's origin ends with (`hostSuffixOf`
+   * of `SANDBOX_LINKS_URL`: `.links.localhost`) and the web app's origin, where a visit with no
+   * cookie is sent. Without it, no link is served.
+   */
+  links?: (SandboxLinkSettings & { hostSuffix: string }) | undefined;
 };
 
 /**
@@ -67,34 +105,6 @@ export const NO_TICKET_CLOSE = { code: 4401, reason: 'A valid socket ticket is r
 
 /** The most of a ticket's answer the gateway reads, in bytes: a ticket and a time. */
 const TICKET_ANSWER_MAX_BYTES = 8 * 1024;
-
-/** The body of `request`, or null when it is over `max` bytes; none for a method with no body. */
-async function boundedBody(request: Request, max: number): Promise<ArrayBuffer | null | undefined> {
-  if (request.method === 'GET' || request.method === 'HEAD') return undefined;
-  const declared = Number(request.headers.get('content-length') ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > max) return null;
-  const reader = request.body?.getReader();
-  if (reader === undefined) return undefined;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return body.buffer;
-}
 
 /** The answer's text, or null past `max` bytes or when it cannot be read. */
 async function boundedText(response: Response, max: number): Promise<string | null> {
@@ -126,19 +136,6 @@ function ticketOf(text: string): string | null {
     if (typeof value !== 'object' || value === null) return null;
     const { ticket } = value as { ticket?: unknown };
     return typeof ticket === 'string' && ticket !== '' ? ticket : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * `path` (with its query) at the host's origin, joined as text so a path that starts with `//`
- * never names another host, and checked to stay at that origin.
- */
-function atHost(hostUrl: string, path: string): string | null {
-  const target = `${hostUrl}${path}`;
-  try {
-    return new URL(target).origin === new URL(hostUrl).origin ? target : null;
   } catch {
     return null;
   }
@@ -181,6 +178,15 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  *    at all is the gateway's own `502`, so nothing of the provider reaches the browser, and the
  *    route is asked again next time. A ticket the host issues is noted with the pass's person.
  *
+ * A request at a session's app origin (`settings.appDocuments`, the same label under the app
+ * documents' host name) is a saved MCP app document's and nothing else's: `appDocumentServer`
+ * answers it, behind a grant, and it never reaches a host (42.45, CON-213).
+ *
+ * A request at a sandbox link's origin (`settings.links`, `<session id>-<port>` under the links'
+ * host name) is that link's and nothing else's: `sandboxLinkServer` answers it, behind a grant
+ * and then the gateway's cookie, and it reaches the sandbox's port, never a session's host
+ * (42.49, CON-217). A socket's upgrade there is refused (404): a link carries no WebSocket yet.
+ *
  * A socket's upgrade is the host's `/ws`, at a verified address, with a ticket the gateway saw
  * issued (`TICKET_PARAM`), never a pass; it is served from the route held (a ticket was issued
  * through it), never asking the API, relayed for the ticket's person, and held, so the sockets'
@@ -193,6 +199,24 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   const ticketAsks = ticketRequests(ports.clock);
   const refused = revocations(ports.clock);
   const watch = socketWatch(ports, { revoke: refused.revoke, forget: routes.forget });
+  const documents =
+    settings.appDocuments === undefined
+      ? null
+      : {
+          hostSuffix: settings.appDocuments.hostSuffix,
+          server: appDocumentServer(ports, settings.appDocuments),
+        };
+  const links =
+    settings.links === undefined
+      ? null
+      : {
+          hostSuffix: settings.links.hostSuffix,
+          server: sandboxLinkServer(ports, settings.links),
+        };
+
+  /** The sandbox link `url` names, when links are served and its host is one's; else null. */
+  const linkOf = (url: URL) =>
+    links === null ? null : sandboxLinkOfHost(url.hostname, links.hostSuffix);
 
   const nowSeconds = () => Math.floor(ports.clock.nowMs() / 1000);
 
@@ -221,6 +245,17 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // A sandbox link's origin serves that link and nothing else, never a session's host.
+    const link = linkOf(url);
+    if (links !== null && link !== null) return links.server.serve(request, link);
+    if (links !== null && url.hostname.endsWith(links.hostSuffix)) return linkNotFound();
+    // A session's app origin serves its saved documents and nothing else, never its host. A label
+    // holds no dot, so a host is one origin's or the other's, whichever suffix ends the other.
+    const appOrigin = documents === null ? null : sessionOfHost(url.hostname, documents.hostSuffix);
+    if (documents !== null && appOrigin !== null) {
+      const tagged = await ports.addresses.verify(appOrigin.sessionId, appOrigin.tag);
+      return tagged ? documents.server.serve(request, appOrigin) : documentNotFound();
+    }
     const address = await addressOf(url);
     if (address === null) return notFound();
     const { sessionId } = address;
@@ -282,6 +317,10 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function upgrade(request: Request): Promise<UpgradeDecision> {
     const url = new URL(request.url);
+    // A link carries no WebSocket yet (a dev server's hot reload is left for later).
+    if (links !== null && url.hostname.endsWith(links.hostSuffix)) {
+      return { kind: 'refuse', response: linkNotFound() };
+    }
     const address = await addressOf(url);
     if (address === null || url.pathname !== SOCKET_PATH) {
       return { kind: 'refuse', response: notFound() };

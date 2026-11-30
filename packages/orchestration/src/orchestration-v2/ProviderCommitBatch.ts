@@ -1,14 +1,14 @@
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
-import * as Effect from "effect/Effect";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import * as Exit from "effect/Exit";
-import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Config from 'effect/Config';
+import * as Effect from 'effect/Effect';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Exit from 'effect/Exit';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;
@@ -20,40 +20,40 @@ const STARVATION_MILLIS = 30_000;
 const MAX_QUEUED = 4 * MAX_EVENTS;
 const encodeQueue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const enabled = Config.Boolean("T3CODE_PROVIDER_COMMIT_BATCHING").pipe(
+export const enabled = Config.Boolean('CONSOLA_PROVIDER_COMMIT_BATCHING').pipe(
   Config.withDefault(true),
   Effect.orDie,
 );
 
 type Snapshot =
   | {
-      readonly type: "node.updated";
+      readonly type: 'node.updated';
       readonly node: { readonly id: string; readonly threadId: string };
     }
   | {
-      readonly type: "message.updated";
+      readonly type: 'message.updated';
       readonly message: { readonly id: string; readonly threadId: string };
     }
   | {
-      readonly type: "turn_item.updated";
+      readonly type: 'turn_item.updated';
       readonly turnItem: { readonly id: string; readonly threadId: string };
     }
   | {
-      readonly type: "plan.updated";
+      readonly type: 'plan.updated';
       readonly plan: { readonly id: string; readonly threadId: string };
     };
 const isSnapshot = (event: { readonly type: string }): event is Snapshot =>
-  event.type === "node.updated" ||
-  event.type === "message.updated" ||
-  event.type === "turn_item.updated" ||
-  event.type === "plan.updated";
+  event.type === 'node.updated' ||
+  event.type === 'message.updated' ||
+  event.type === 'turn_item.updated' ||
+  event.type === 'plan.updated';
 const snapshotEntity = (event: Snapshot) => {
   const entity =
-    event.type === "node.updated"
+    event.type === 'node.updated'
       ? event.node
-      : event.type === "message.updated"
+      : event.type === 'message.updated'
         ? event.message
-        : event.type === "turn_item.updated"
+        : event.type === 'turn_item.updated'
           ? event.turnItem
           : event.plan;
   return { key: `${event.type}:${entity.id}`, threadId: entity.threadId };
@@ -66,7 +66,7 @@ export interface StreamPriority {
   readonly delegated: boolean;
 }
 
-export class CommitBatchError extends Schema.TaggedError<CommitBatchError>()("CommitBatchError", {
+export class CommitBatchError extends Schema.TaggedError<CommitBatchError>()('CommitBatchError', {
   cause: Schema.Defect(),
 }) {}
 export const isCommitBatchError = Schema.is(CommitBatchError);
@@ -75,7 +75,7 @@ interface StreamState {
   readonly owner: { active: boolean };
   readonly priority: StreamPriority | undefined;
   /** Queued snapshots not yet taken into a batch, in stream order. */
-  readonly jobs: Array<Job>;
+  readonly jobs: Job[];
   unsettled: number;
   servedAt: number;
   /** A control, failure or EOF of this stream waits for its queued snapshots. */
@@ -101,11 +101,11 @@ interface Job {
 }
 interface Unit {
   readonly job: Job;
-  readonly superseded: ReadonlyArray<Job>;
+  readonly superseded: readonly Job[];
 }
 interface Batch {
-  readonly units: ReadonlyArray<Unit>;
-  readonly reason: "ready" | "limit";
+  readonly units: readonly Unit[];
+  readonly reason: 'ready' | 'limit';
   readonly dequeued: number;
 }
 
@@ -114,12 +114,12 @@ interface Batch {
  * same entity follows it in this stream with no first appearance of another entity in between.
  * Kept jobs stay in stream order, and entities first appear in the same order as before.
  */
-function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
+function coalesce(jobs: readonly Job[]): Unit[] {
   const firstSeen = new Map<string, number>();
   jobs.forEach((job, index) => {
     if (!firstSeen.has(job.key)) firstSeen.set(job.key, index);
   });
-  const survivor: Array<number> = Array.from({ length: jobs.length }, (_, index) => index);
+  const survivor: number[] = Array.from({ length: jobs.length }, (_, index) => index);
   const nextOfKey = new Map<string, number>();
   for (let index = jobs.length - 1; index >= 0; index--) {
     const job = jobs[index]!;
@@ -132,7 +132,7 @@ function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
     }
     if (replaced) survivor[index] = survivor[next]!;
   }
-  const superseded = new Map<number, Array<Job>>();
+  const superseded = new Map<number, Job[]>();
   jobs.forEach((job, index) => {
     const kept = survivor[index]!;
     if (kept !== index) superseded.set(kept, [...(superseded.get(kept) ?? []), job]);
@@ -143,13 +143,13 @@ function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
 }
 
 const CurrentWorker = Context.Reference<number | undefined>(
-  "@consola/orchestration/ProviderCommitBatch/CurrentWorker",
+  '@consola/orchestration/ProviderCommitBatch/CurrentWorker',
   {
     defaultValue: () => undefined,
   },
 );
 
-export const make = Effect.fn("ProviderCommitBatch.make")(function* (
+export const make = Effect.fn('ProviderCommitBatch.make')(function* (
   commit: (work: Effect.Effect<void, CommitBatchError>) => Effect.Effect<void, CommitBatchError>,
   enabled: boolean,
   isolate: (
@@ -284,10 +284,10 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         return 0;
       });
     if (ready.length === 0) return undefined;
-    const units: Array<Unit> = [];
+    const units: Unit[] = [];
     let bytes = 0;
     let dequeued = 0;
-    let reason: Batch["reason"] = "ready";
+    let reason: Batch['reason'] = 'ready';
     for (const { stream } of ready) {
       let take = 0;
       while (take < stream.jobs.length && take < MAX_EVENTS - units.length) {
@@ -296,7 +296,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         bytes += next;
         take++;
       }
-      if (take < stream.jobs.length) reason = "limit";
+      if (take < stream.jobs.length) reason = 'limit';
       if (take === 0) break;
       const taken = stream.jobs.splice(0, take);
       for (const job of taken) job.queued = false;
@@ -308,7 +308,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     return { units, reason, dequeued };
   };
   // Commits a prefix of `units` in one transaction and returns how many it took.
-  const commitPrefix = (units: ReadonlyArray<Unit>, reason: Batch["reason"]) =>
+  const commitPrefix = (units: readonly Unit[], reason: Batch['reason']) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const outcomes = new Map<Job, Exit.Exit<void, CommitBatchError>>();
@@ -331,8 +331,9 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
                     (unit) => !jobs.has(unit.job) && !unit.superseded.some((j) => jobs.has(j)),
                   ),
               )
-            )
+            ) {
               return;
+            }
             taken++;
             if (!job.stream.owner.active) {
               yield* job.cancel;
@@ -355,14 +356,14 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         const committed = taken === 0 ? units : units.slice(0, taken);
         const jobs = committed.flatMap((unit) => [unit.job, ...unit.superseded]);
         yield* Effect.annotateCurrentSpan({
-          "orchestration_v2.work_item_count": committed.length,
-          "orchestration_v2.coalesced_work_item_count": jobs.length - committed.length,
-          "orchestration_v2.deferred_work_item_count": units.length - committed.length,
-          "orchestration_v2.consumer_count": new Set(jobs.map((job) => job.stream)).size,
-          "orchestration_v2.raw_json_bytes": jobs.reduce((bytes, job) => bytes + job.bytes, 0),
-          "orchestration_v2.batch_flush_reason": reason,
-          "orchestration_v2.backlog_batching": true,
-          "orchestration_v2.batch_wait_ms":
+          'orchestration_v2.work_item_count': committed.length,
+          'orchestration_v2.coalesced_work_item_count': jobs.length - committed.length,
+          'orchestration_v2.deferred_work_item_count': units.length - committed.length,
+          'orchestration_v2.consumer_count': new Set(jobs.map((job) => job.stream)).size,
+          'orchestration_v2.raw_json_bytes': jobs.reduce((bytes, job) => bytes + job.bytes, 0),
+          'orchestration_v2.batch_flush_reason': reason,
+          'orchestration_v2.backlog_batching': true,
+          'orchestration_v2.batch_wait_ms':
             (yield* Clock.currentTimeMillis) - Math.min(...jobs.map((job) => job.queuedAt)),
         });
         for (const { job, superseded } of committed) {
@@ -379,7 +380,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         }
         return committed.length;
       }),
-    ).pipe(Effect.withSpan("orchestrationV2.ProviderCommitBatch.flush"));
+    ).pipe(Effect.withSpan('orchestrationV2.ProviderCommitBatch.flush'));
   if (enabled) {
     yield* Effect.forever(
       Effect.gen(function* () {
@@ -397,7 +398,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
    */
   const barrier = Effect.fnUntraced(function* <A, E, R>(
     effect: Effect.Effect<A, E, R>,
-    threadIds?: ReadonlyArray<string>,
+    threadIds?: readonly string[],
   ) {
     if (closed) return yield* Effect.interrupt;
     if (!enabled || (yield* CurrentWorker) === (yield* Effect.fiberId)) return yield* effect;
@@ -430,12 +431,13 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     canBatch: Effect.Effect<boolean, never, R2> = Effect.succeed(true),
     priority?: StreamPriority,
   ) {
-    if (!enabled)
+    if (!enabled) {
       return yield* source.pipe(
         Stream.mapEffect((event) => process(event).pipe(Effect.andThen(after))),
         Stream.takeUntil(Boolean),
         Stream.runDrain,
       );
+    }
     const stream: StreamState = {
       owner: { active: true },
       priority,
@@ -446,9 +448,9 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     };
     streams.add(stream);
     const signals = source.pipe(
-      Stream.map((event) => ({ _tag: "Event" as const, event })),
-      Stream.catchCause((cause) => Stream.succeed({ _tag: "Failure" as const, cause })),
-      Stream.concat(Stream.succeed({ _tag: "End" as const })),
+      Stream.map((event) => ({ _tag: 'Event' as const, event })),
+      Stream.catchCause((cause) => Stream.succeed({ _tag: 'Failure' as const, cause })),
+      Stream.concat(Stream.succeed({ _tag: 'End' as const })),
     );
     let resume: Effect.Effect<void> = Effect.void;
     // Replies run in order, so EOF, failures and controls follow this stream's earlier snapshots
@@ -461,7 +463,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
           let reply: Effect.Effect<boolean, E | E2 | CommitBatchError, R2>;
           let check = false;
           const snapshot =
-            signal._tag === "Event" && isSnapshot(signal.event) && (yield* canBatch)
+            signal._tag === 'Event' && isSnapshot(signal.event) && (yield* canBatch)
               ? signal.event
               : undefined;
           if (snapshot !== undefined) {
@@ -475,8 +477,8 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
             );
           } else {
             if (stream.unsettled > 0) stream.finishing = true;
-            if (signal._tag === "End") reply = Effect.succeed(true);
-            else if (signal._tag === "Failure") reply = Effect.failCause(signal.cause);
+            if (signal._tag === 'End') reply = Effect.succeed(true);
+            else if (signal._tag === 'Failure') reply = Effect.failCause(signal.cause);
             else {
               const event = signal.event;
               reply = Effect.sync(() => {

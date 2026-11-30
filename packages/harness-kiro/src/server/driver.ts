@@ -1,41 +1,39 @@
-import { TextGenerationError } from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import { KiroSettings } from "../settings.ts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { TextGenerationError } from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import { KiroSettings } from '../settings.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from "@consola/harness-core/server/driver";
-import { ProviderDriverError } from "@consola/harness-core/server/errors";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { withInstanceIdentity } from "@consola/harness-core/server/instanceIdentity";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@consola/harness-core/server/maintenanceResolver";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
+import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
+import type { ProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
+import { ProviderDriverError } from '@consola/harness-core/server/errors';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { withInstanceIdentity } from '@consola/harness-core/server/instanceIdentity';
+import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
-} from "@consola/harness-core/server/snapshotSettings";
-import type { ProviderTextGeneration } from "@consola/harness-core/server/textGeneration";
-import { type KiroAdapterV2DriverEnv, makeKiroAdapterV2Driver } from "./adapter.ts";
+} from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
+import type { ProviderTextGeneration } from '@consola/harness-core/server/textGeneration';
+import { makeKiroAdapterV2Driver } from './adapter.ts';
+import type { KiroAdapterV2DriverEnv } from './adapter.ts';
 import {
   buildInitialKiroProviderSnapshot,
   checkKiroProviderStatus,
   kiroDefaultModelId,
-} from "./status.ts";
+} from './status.ts';
 
-const DRIVER_KIND = ProviderDriverKind.make("kiro");
+const DRIVER_KIND = ProviderDriverKind.make('kiro');
 const decodeKiroSettings = Schema.decodeSync(KiroSettings);
 // Kiro updates itself in the background (`kiro-cli update` reports only), so
-// T3 offers no one-click update.
+// Consola offers no one-click update.
 const MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
   provider: DRIVER_KIND,
   packageName: null,
@@ -46,16 +44,16 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     Effect.fail(
       new TextGenerationError({
         operation,
-        detail: "Kiro does not provide application text generation.",
+        detail: 'Kiro does not provide application text generation.',
       }),
     );
   return {
-    generateCommitMessage: () => unsupported("generateCommitMessage"),
-    generatePrContent: () => unsupported("generatePrContent"),
-    generateBranchName: () => unsupported("generateBranchName"),
-    generateThreadTitle: () => unsupported("generateThreadTitle"),
-    generateReviewGuide: () => unsupported("generateReviewGuide"),
-    generateTranscriptionPostProcessing: () => unsupported("generateTranscriptionPostProcessing"),
+    generateCommitMessage: () => unsupported('generateCommitMessage'),
+    generatePrContent: () => unsupported('generatePrContent'),
+    generateBranchName: () => unsupported('generateBranchName'),
+    generateThreadTitle: () => unsupported('generateThreadTitle'),
+    generateReviewGuide: () => unsupported('generateReviewGuide'),
+    generateTranscriptionPostProcessing: () => unsupported('generateTranscriptionPostProcessing'),
   };
 })();
 
@@ -68,12 +66,12 @@ export type KiroDriverEnv =
 export const KiroDriver: ProviderDriver<KiroSettings, KiroDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Kiro",
+    displayName: 'Kiro',
     supportsMultipleInstances: true,
   },
   configSchema: KiroSettings,
   defaultConfig: (): KiroSettings => decodeKiroSettings({}),
-  create: Effect.fn("KiroDriver.create")(function* ({
+  create: Effect.fn('KiroDriver.create')(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -123,7 +121,7 @@ export const KiroDriver: ProviderDriver<KiroSettings, KiroDriverEnv> = {
             driver: DRIVER_KIND,
             instanceId,
             // The cause keeps the failure; the detail reaches the snapshot, so it stays fixed.
-            detail: "Failed to build Kiro snapshot.",
+            detail: 'Failed to build Kiro snapshot.',
             cause,
           }),
       ),
@@ -147,7 +145,7 @@ export const KiroDriver: ProviderDriver<KiroSettings, KiroDriverEnv> = {
             new ProviderDriverError({
               driver: DRIVER_KIND,
               instanceId,
-              detail: "Failed to build Kiro orchestration adapter.",
+              detail: 'Failed to build Kiro orchestration adapter.',
               cause,
             }),
         ),

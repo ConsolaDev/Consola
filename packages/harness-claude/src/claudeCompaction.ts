@@ -1,6 +1,6 @@
 /** Adapter and client match these dialog strings; reword them only here. */
 export const CLAUDE_RESUME_COMPACTION_NEVER_ANSWER = "Don't ask again";
-export const CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER = "Compact and continue";
+export const CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER = 'Compact and continue';
 
 export function formatClaudeResumeCompactionQuestion(input: {
   readonly ageMinutes: number;
@@ -10,7 +10,7 @@ export function formatClaudeResumeCompactionQuestion(input: {
     input.ageMinutes >= 60
       ? `${Math.floor(input.ageMinutes / 60)}h ${input.ageMinutes % 60}m`
       : `${input.ageMinutes}m`;
-  return `This session is ${ageLabel} old and uses ${input.estimatedTokens.toLocaleString("en-US")} tokens. Compact it before continuing?`;
+  return `This session is ${ageLabel} old and uses ${input.estimatedTokens.toLocaleString('en-US')} tokens. Compact it before continuing?`;
 }
 
 const CLAUDE_RESUME_COMPACTION_QUESTION_PATTERN =
@@ -39,7 +39,7 @@ export function claudeResumeCompactionAge(questionAnswer: {
 }
 
 /**
- * Context size below which T3 does not suggest or run a Claude compaction:
+ * Context size below which Consola does not suggest or run a Claude compaction:
  * the stale-thread Compact chip and idle compaction. Matches Claude Code's
  * idleCompaction default of 200K.
  */

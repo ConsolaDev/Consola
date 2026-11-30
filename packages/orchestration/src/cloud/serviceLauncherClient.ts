@@ -1,67 +1,70 @@
-import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { ServerSelfUpdateOutcome } from '../contracts/index.ts';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import packageJson from "../../package.json" with { type: "json" };
+import packageJson from '../../package.json' with { type: 'json' };
 import {
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
   readPosixLauncherTarget,
   writePosixLauncher,
-} from "./pinnedRuntime.ts";
+} from './pinnedRuntime.ts';
 import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
   SERVICE_LAUNCHER_CONTEXT_ENV,
-  type ServiceLauncherChildMessage,
-  type ServiceLauncherParentMessage,
-  type SupportedLauncherProtocol,
-} from "./serviceProtocol.ts";
-import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
+} from './serviceProtocol.ts';
+import type {
+  ServiceLauncherChildMessage,
+  ServiceLauncherParentMessage,
+  SupportedLauncherProtocol,
+} from './serviceProtocol.ts';
+import { RESTORE_OOMD_WATCH_SCRIPT } from './userManagerOom.ts';
 
 export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLauncherClientError>()(
-  "ServiceLauncherClientError",
+  'ServiceLauncherClientError',
   {
     operation: Schema.Literals([
-      "decode-context",
-      "version-mismatch",
-      "unmanaged",
-      "send",
-      "disconnect",
-      "timeout",
+      'decode-context',
+      'version-mismatch',
+      'unmanaged',
+      'send',
+      'disconnect',
+      'timeout',
     ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.operation) {
-      case "decode-context":
-        return "The service launcher supplied invalid startup context.";
-      case "version-mismatch":
-        return "The service launcher started a different t3 version.";
-      case "unmanaged":
-        return "This server is not managed by the launcher.";
-      case "send":
-        return "Could not send a request to the service launcher.";
-      case "disconnect":
-        return "The service launcher disconnected before acknowledging the request.";
-      case "timeout":
-        return "The service launcher did not respond within 30 seconds.";
+      case 'decode-context':
+        return 'The service launcher supplied invalid startup context.';
+      case 'version-mismatch':
+        return 'The service launcher started a different t3 version.';
+      case 'unmanaged':
+        return 'This server is not managed by the launcher.';
+      case 'send':
+        return 'Could not send a request to the service launcher.';
+      case 'disconnect':
+        return 'The service launcher disconnected before acknowledging the request.';
+      case 'timeout':
+        return 'The service launcher did not respond within 30 seconds.';
     }
   }
 }
 
 export class ServiceLauncherRejectedError extends Schema.TaggedError<ServiceLauncherRejectedError>()(
-  "ServiceLauncherRejectedError",
+  'ServiceLauncherRejectedError',
   {
     targetVersion: Schema.String,
     reason: Schema.String,
@@ -79,17 +82,17 @@ interface ServiceLauncherProcess {
     callback?: (error: Error | null) => void,
   ) => boolean;
   readonly on: (
-    event: "message" | "disconnect",
-    listener: (...args: ReadonlyArray<unknown>) => void,
+    event: 'message' | 'disconnect',
+    listener: (...args: readonly unknown[]) => void,
   ) => void;
   readonly off: (
-    event: "message" | "disconnect",
-    listener: (...args: ReadonlyArray<unknown>) => void,
+    event: 'message' | 'disconnect',
+    listener: (...args: readonly unknown[]) => void,
   ) => void;
 }
 
 export const ServiceLauncherHostProcess = Context.Reference<ServiceLauncherProcess>(
-  "@consola/orchestration/cloud/serviceLauncherHostProcess",
+  '@consola/orchestration/cloud/serviceLauncherHostProcess',
   {
     defaultValue: () => ({
       connected: process.connected && process.send !== undefined,
@@ -123,9 +126,9 @@ export class ServiceLauncherClient extends Context.Service<
       readonly baseDir: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
   }
->()("@consola/orchestration/cloud/serviceLauncherClient") {}
+>()('@consola/orchestration/cloud/serviceLauncherClient') {}
 
-const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup")(
+const resolveStartup = Effect.fn('cloud.service_launcher_client.resolve_startup')(
   function* (options?: { readonly currentVersion?: string }) {
     const host = yield* ServiceLauncherHostProcess;
     const environment = yield* HostProcess.Environment;
@@ -135,10 +138,10 @@ const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup"
     const context = rawContext === undefined ? undefined : decodeServiceLauncherContext(rawContext);
 
     if (rawContext !== undefined && context === undefined) {
-      return yield* new ServiceLauncherClientError({ operation: "decode-context" });
+      return yield* new ServiceLauncherClientError({ operation: 'decode-context' });
     }
     if (context !== undefined && context.childVersion !== currentVersion) {
-      return yield* new ServiceLauncherClientError({ operation: "version-mismatch" });
+      return yield* new ServiceLauncherClientError({ operation: 'version-mismatch' });
     }
 
     const managed = context !== undefined;
@@ -147,35 +150,35 @@ const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup"
   },
 );
 
-export const resolveServiceLauncherMode = Effect.fn("cloud.service_launcher_client.resolve_mode")(
+export const resolveServiceLauncherMode = Effect.fn('cloud.service_launcher_client.resolve_mode')(
   function* () {
     const { managed } = yield* resolveStartup();
     return { managed };
   },
 );
 
-export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint_launchers")(
+export const repointLaunchers = Effect.fn('cloud.service_launcher_client.repoint_launchers')(
   function* (input: { readonly baseDir: string; readonly targetVersion: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const environment = yield* HostProcess.Environment;
     const platform = yield* HostProcess.Platform;
-    if (platform !== "linux" && platform !== "darwin") return;
+    if (platform !== 'linux' && platform !== 'darwin') return;
     const installBinDir =
-      environment["T3CODE_INSTALL_BIN_DIR"] ||
-      (environment["HOME"] ? path.join(environment["HOME"], ".local", "bin") : undefined);
+      environment['T3CODE_INSTALL_BIN_DIR'] ||
+      (environment['HOME'] ? path.join(environment['HOME'], '.local', 'bin') : undefined);
     const candidates = new Set<string>();
-    if (installBinDir !== undefined) candidates.add(path.join(installBinDir, "t3"));
-    const searchPath = environment["PATH"] ?? "";
+    if (installBinDir !== undefined) candidates.add(path.join(installBinDir, 't3'));
+    const searchPath = environment['PATH'] ?? '';
     const cwd = yield* HostProcess.WorkingDirectory;
-    for (const directory of searchPath.split(":")) {
+    for (const directory of searchPath.split(':')) {
       // Like the shell, an empty entry of a nonempty PATH is the working directory.
       if (directory.length === 0 && searchPath.length === 0) continue;
-      const candidate = path.join(directory || cwd, "t3");
+      const candidate = path.join(directory || cwd, 't3');
       if (directory.length === 0) {
         // The shell passes over a working-directory entry it cannot run and keeps searching.
         const info = yield* fs.stat(candidate).pipe(Effect.option);
-        if (Option.isNone(info) || info.value.type !== "File" || (info.value.mode & 0o111) === 0) {
+        if (Option.isNone(info) || info.value.type !== 'File' || (info.value.mode & 0o111) === 0) {
           continue;
         }
         candidates.add(candidate);
@@ -184,7 +187,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       if (
         yield* fs.exists(candidate).pipe(
           Effect.catch((cause) =>
-            Effect.logWarning("Could not check the t3 command on PATH", {
+            Effect.logWarning('Could not check the t3 command on PATH', {
               launchedAs: candidate,
               cause,
             }).pipe(Effect.as(false)),
@@ -204,8 +207,8 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
             Effect.asSome,
             Effect.catchIf(
               (error) =>
-                error.reason._tag === "NotFound" ||
-                (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "EINVAL",
+                error.reason._tag === 'NotFound' ||
+                (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === 'EINVAL',
               () => Effect.succeedNone,
             ),
           );
@@ -217,11 +220,12 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
           const relative = path.relative(versionsDir, current);
           if (
             relative.length === 0 ||
-            relative === ".." ||
+            relative === '..' ||
             relative.startsWith(`..${path.sep}`) ||
             path.isAbsolute(relative)
-          )
+          ) {
             return;
+          }
           yield* writePosixLauncher({
             launcher: launchedAs,
             executable: target.entryPath,
@@ -232,7 +236,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.interrupt
-            : Effect.logWarning("Could not move the t3 command to the updated version", {
+            : Effect.logWarning('Could not move the t3 command to the updated version', {
                 launchedAs,
                 cause,
               }),
@@ -243,22 +247,22 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
 );
 
 /** Completes when the launcher asks this server to stop, which Windows cannot signal. */
-export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client.await_stop")(
+export const awaitServiceLauncherStop = Effect.fn('cloud.service_launcher_client.await_stop')(
   function* (options?: { readonly currentVersion?: string }) {
     const startup = yield* resolveStartup(options).pipe(Effect.option);
     if (Option.isNone(startup) || !startup.value.managed) return yield* Effect.never;
     const { host } = startup.value;
     return yield* Effect.callback<void>((resume) => {
-      const onMessage = (...args: ReadonlyArray<unknown>) => {
-        if (decodeServiceLauncherParentMessage(args[0])?.type === "stop") resume(Effect.void);
+      const onMessage = (...args: readonly unknown[]) => {
+        if (decodeServiceLauncherParentMessage(args[0])?.type === 'stop') resume(Effect.void);
       };
-      host.on("message", onMessage);
-      return Effect.sync(() => host.off("message", onMessage));
+      host.on('message', onMessage);
+      return Effect.sync(() => host.off('message', onMessage));
     });
   },
 );
 
-export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
+export const make = Effect.fn('cloud.service_launcher_client.make')(function* (options?: {
   readonly currentVersion?: string;
 }) {
   const { host, context, managed } = yield* resolveStartup(options);
@@ -271,17 +275,17 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   // The launcher that commits a remote update is the old one; its reload after commit
   // keeps oomd's watch only if the policy is mirrored before it.
   const keepOomdWatch =
-    platform === "linux"
+    platform === 'linux'
       ? spawner
           .exitCode(
-            ChildProcess.make("/bin/sh", ["-c", RESTORE_OOMD_WATCH_SCRIPT], {
+            ChildProcess.make('/bin/sh', ['-c', RESTORE_OOMD_WATCH_SCRIPT], {
               env: environment,
-              stdin: "ignore",
-              stdout: "ignore",
-              stderr: "ignore",
+              stdin: 'ignore',
+              stdout: 'ignore',
+              stderr: 'ignore',
             }),
           )
-          .pipe(Effect.timeout("30 seconds"), Effect.ignore)
+          .pipe(Effect.timeout('30 seconds'), Effect.ignore)
       : Effect.void;
 
   const exchange = (
@@ -290,14 +294,14 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   ) =>
     Effect.callback<ServiceLauncherParentMessage, ServiceLauncherClientError>((resume) => {
       if (!managed) {
-        resume(Effect.fail(new ServiceLauncherClientError({ operation: "unmanaged" })));
+        resume(Effect.fail(new ServiceLauncherClientError({ operation: 'unmanaged' })));
         return;
       }
 
       let settled = false;
       const cleanup = () => {
-        host.off("message", onMessage);
-        host.off("disconnect", onDisconnect);
+        host.off('message', onMessage);
+        host.off('disconnect', onDisconnect);
       };
       const settle = (
         effect: Effect.Effect<ServiceLauncherParentMessage, ServiceLauncherClientError>,
@@ -307,57 +311,57 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
         cleanup();
         resume(effect);
       };
-      const onMessage = (...args: ReadonlyArray<unknown>) => {
+      const onMessage = (...args: readonly unknown[]) => {
         const reply = decodeServiceLauncherParentMessage(args[0]);
         if (reply !== undefined && accept(reply)) settle(Effect.succeed(reply));
       };
       const onDisconnect = () =>
-        settle(Effect.fail(new ServiceLauncherClientError({ operation: "disconnect" })));
+        settle(Effect.fail(new ServiceLauncherClientError({ operation: 'disconnect' })));
 
-      host.on("message", onMessage);
-      host.on("disconnect", onDisconnect);
+      host.on('message', onMessage);
+      host.on('disconnect', onDisconnect);
       try {
         host.send(message, (error) => {
           if (error !== null) {
             settle(
-              Effect.fail(new ServiceLauncherClientError({ operation: "send", cause: error })),
+              Effect.fail(new ServiceLauncherClientError({ operation: 'send', cause: error })),
             );
           }
         });
       } catch (cause) {
-        settle(Effect.fail(new ServiceLauncherClientError({ operation: "send", cause })));
+        settle(Effect.fail(new ServiceLauncherClientError({ operation: 'send', cause })));
       }
 
       return Effect.sync(cleanup);
     }).pipe(
       Effect.timeoutOrElse({
-        duration: "30 seconds",
-        orElse: () => Effect.fail(new ServiceLauncherClientError({ operation: "timeout" })),
+        duration: '30 seconds',
+        orElse: () => Effect.fail(new ServiceLauncherClientError({ operation: 'timeout' })),
       }),
     );
 
   const requestUpdate = (input: { readonly targetVersion: string; readonly dbPath: string }) =>
     exchange(
-      { type: "request-update", ...input },
-      (reply) => reply.type === "update-accepted" || reply.type === "update-rejected",
+      { type: 'request-update', ...input },
+      (reply) => reply.type === 'update-accepted' || reply.type === 'update-rejected',
     ).pipe(
       Effect.flatMap((reply) =>
-        reply.type === "update-accepted"
+        reply.type === 'update-accepted'
           ? Effect.succeed(reply.updateId)
-          : reply.type === "update-rejected"
+          : reply.type === 'update-rejected'
             ? Effect.fail(
                 new ServiceLauncherRejectedError({
                   targetVersion: input.targetVersion,
                   reason: reply.reason,
                 }),
               )
-            : Effect.die("service launcher returned an impossible update response"),
+            : Effect.die('service launcher returned an impossible update response'),
       ),
     );
 
-  const pending = context?.update?.status === "pending" ? context.update : undefined;
+  const pending = context?.update?.status === 'pending' ? context.update : undefined;
   const outcome =
-    context?.update === undefined || context.update.status === "pending"
+    context?.update === undefined || context.update.status === 'pending'
       ? undefined
       : context.update;
   const prepareTrial = (input: { readonly baseDir: string }) =>
@@ -365,12 +369,12 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       ? Effect.andThen(
           keepOomdWatch,
           exchange(
-            { type: "prepared", updateId: pending.id },
-            (reply) => reply.type === "committed" && reply.updateId === pending.id,
+            { type: 'prepared', updateId: pending.id },
+            (reply) => reply.type === 'committed' && reply.updateId === pending.id,
           ).pipe(
             Effect.flatMap((reply) =>
-              reply.type !== "committed"
-                ? Effect.die("service launcher returned an impossible prepared response")
+              reply.type !== 'committed'
+                ? Effect.die('service launcher returned an impossible prepared response')
                 : repointLaunchers({
                     baseDir: input.baseDir,
                     targetVersion: pending.targetVersion,
@@ -383,7 +387,7 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
                       id: pending.id,
                       fromVersion: pending.fromVersion,
                       targetVersion: pending.targetVersion,
-                      status: "committed" as const,
+                      status: 'committed' as const,
                     }),
                   ),
             ),

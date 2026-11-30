@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * over a shared core. The core is three rings: `core` holds the pure decisions and the types they
  * speak of, `runtime` the Effect services over Consola's packages (the thread runtime, its
  * composition, the harnesses it registers), `adapters` what touches the outside (the RPC server,
- * t3's HTTP calls, the shell). Each program is a folder of its own with the same three rings over
+ * t3's HTTP calls before the socket, a Unix socket's path). Each program is a folder of its own with the same three rings over
  * the core's (`session/`, the session host: the pass, the stdout lines, the idle exit, agent runs;
  * `machine/`, the machine host, to come), and the core reaches neither. A program's entry
  * (`session/main.ts`, the session host's bin and its bundle's entry) and its wiring
@@ -201,7 +201,7 @@ const LAYERS: Layer[] = [
     consola: RUNTIME_CONSOLA,
   },
   {
-    // The RPC server, t3's HTTP calls before the socket and the shell, behind a program's access.
+    // The RPC server and t3's HTTP calls before the socket, behind a program's access.
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
@@ -310,17 +310,10 @@ const LAYERS: Layer[] = [
 const NEVER = ['@consola/*'];
 
 /**
- * t3's copy (`vendor/t3code`: its packages and its lifted server, `t3`), which no file imports:
- * what the host runs is Consola's packages, and what they still take from the copy is theirs to
- * cut (42.54). One exception until 42.33: t3's client (`@t3tools/client-runtime`), which
- * `testing/t3Client.ts` and the tests connect with, as `@consola/agent-ui`'s chat does.
+ * t3's own packages and its server (`t3`), which no file imports, tests included: what the host
+ * runs is Consola's packages, the forks out of t3 among them.
  */
-const T3_COPY = ['@t3tools/*', 't3'];
-const T3_CLIENT = '@t3tools/client-runtime';
-
-/** Whether `file` (a test, or in the `testing` ring) may import t3's client. */
-const mayUseT3Client = (file: string): boolean =>
-  isTestFile(file) || layerOf(file.replace(SOURCE_EXTENSION, ''))?.at === 'testing';
+const T3_PACKAGES = ['@t3tools/*', 't3'];
 
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|tsx)$/;
 const isTestFile = (file: string): boolean => /\.test\.(?:[cm]?[jt]s|tsx)$/.test(file);
@@ -537,10 +530,14 @@ function layerOf(path: string): Layer | null {
 /**
  * Tests that sit beside no module of their own, and the module each tests:
  * `session/bundle.test.ts` tests the session host's wiring as `scripts/bundle.ts` bundles it from
- * the entry, and reads what it prints as the runner does.
+ * the entry, and reads what it prints as the runner does; `machine/machineBundle.test.ts` and
+ * `machine/machineStage.test.ts` test the machine host's as `scripts/bundle-machine.ts` bundles it
+ * and `scripts/stage-machine.ts` lays it out for the installer.
  */
 const TESTED_MODULE: Readonly<Record<string, string>> = {
   'session/bundle.test.ts': 'session/bin',
+  'machine/machineBundle.test.ts': 'machine/bin',
+  'machine/machineStage.test.ts': 'machine/bin',
 };
 
 /**
@@ -571,15 +568,17 @@ function violationsOf(file: string, source: string): string[] {
     if (specifier === NON_LITERAL) return true;
     if (specifier.startsWith('.')) {
       const target = posix.join(posix.dirname(file), specifier).replace(SOURCE_EXTENSION, '');
-      if (target === '..' || target.startsWith('../')) return true; // leaves src/
+      // Leaves src/: only a test may, and only for the package's build scripts (`scripts/`,
+      // outside the rings and in no bundle), which it runs.
+      if (target === '..' || target.startsWith('../')) {
+        return !(test && target.startsWith('../scripts/'));
+      }
       if (test) return false;
       if (isTestFile(`${target}.ts`)) return true; // test code would be compiled into the bundle
       const reached = layerOf(target);
       return !reached || !own?.reaches.includes(reached.at);
     }
-    if (T3_COPY.some((pattern) => matches(pattern, specifier))) {
-      return !(packageName(specifier) === T3_CLIENT && mayUseT3Client(file));
-    }
+    if (T3_PACKAGES.some((pattern) => matches(pattern, specifier))) return true;
     if (
       NEVER.some((pattern) => matches(pattern, specifier)) &&
       !consolaAllowedIn(file).some((entry) =>
@@ -663,20 +662,23 @@ describe('the dependency rule', () => {
     ['core/x.ts', '../session/bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../desktop/src/x.ts', false],
+    // The package's build scripts: a test may run them, no ring may import them.
+    ['machine/x.test.ts', '../../scripts/stage-machine.ts', true],
+    ['machine/runtime/x.test.ts', '../../../scripts/stage-machine.ts', true],
+    ['machine/runtime/x.ts', '../../../scripts/stage-machine.ts', false],
+    ['core/x.test.ts', '../../../desktop/src/x.ts', false],
     ['runtime/x.ts', '../core/commandPolicy.ts', true],
     ['runtime/x.ts', '@t3tools/contracts', false],
-    // t3's copy: no ring names it, tests included, but t3's client in `testing` and the tests;
-    // what the host took from it comes from the orchestration (`serverWire.ts`, `config.ts`).
+    // t3's packages: no ring names them, tests included, t3's client among them; what the host
+    // took from them comes from the orchestration (`serverWire.ts`, `config.ts`).
     ['runtime/x.ts', '@t3tools/shared/FeatureFlags', false],
     ['runtime/x.ts', '@t3tools/source-control-core/server/SourceControlRateLimit', false],
     ['adapters/x.ts', '@t3tools/contracts', false],
     ['session/bin.ts', 't3/orchestration-v2/Orchestrator.ts', false],
     ['runtime/x.test.ts', '@t3tools/contracts', false],
     ['testing/x.ts', '@t3tools/shared/testing/symlinks', false],
-    ['testing/x.ts', '@t3tools/client-runtime/rpc', true],
-    ['adapters/x.test.ts', '@t3tools/client-runtime/authorization', true],
-    ['adapters/x.ts', '@t3tools/client-runtime/rpc', false],
-    ['session/bin.ts', '@t3tools/client-runtime/rpc', false],
+    ['testing/x.ts', '@t3tools/client-runtime/rpc', false],
+    ['adapters/x.test.ts', '@t3tools/client-runtime/authorization', false],
     ['adapters/x.ts', '@consola/orchestration/serverWire.ts', true],
     // The shared core reaches no program: not the session host's pass, stdout lines, idle exit or
     // agent runs, and nothing of the machine host's.
@@ -920,7 +922,6 @@ describe('the dependency rule', () => {
       'adapters/x.test.ts',
     ].flatMap((file) =>
       [
-        '@consola/agent-ui',
         '@consola/cloud-api',
         '@consola/runner',
         '@consola/runner/src/core/runnerDecisions.ts',
@@ -1072,10 +1073,10 @@ describe('the package', () => {
     devDependencies: Record<string, string>;
   };
 
-  it('depends on nothing of t3’s copy, and develops against t3’s client alone', () => {
+  it('depends on nothing of t3’s copy, tests included', () => {
     const fromCopy = (names: Record<string, string>) =>
-      Object.keys(names).filter((name) => T3_COPY.some((pattern) => matches(pattern, name)));
+      Object.keys(names).filter((name) => T3_PACKAGES.some((pattern) => matches(pattern, name)));
     expect(fromCopy(manifest.dependencies)).toEqual([]);
-    expect(fromCopy(manifest.devDependencies)).toEqual([T3_CLIENT]);
+    expect(fromCopy(manifest.devDependencies)).toEqual([]);
   });
 });

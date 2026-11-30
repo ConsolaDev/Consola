@@ -1,16 +1,16 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import * as ServerConfig from "../config.ts";
+import * as ServerConfig from '../config.ts';
 
 export class ResourceMonitorBinaryUnsupported extends Schema.TaggedError<ResourceMonitorBinaryUnsupported>()(
-  "ResourceMonitorBinaryUnsupported",
+  'ResourceMonitorBinaryUnsupported',
   {
     platform: Schema.String,
     architecture: Schema.String,
@@ -22,7 +22,7 @@ export class ResourceMonitorBinaryUnsupported extends Schema.TaggedError<Resourc
 }
 
 export class ResourceMonitorBinaryNotFound extends Schema.TaggedError<ResourceMonitorBinaryNotFound>()(
-  "ResourceMonitorBinaryNotFound",
+  'ResourceMonitorBinaryNotFound',
   {
     platform: Schema.String,
     architecture: Schema.String,
@@ -35,7 +35,7 @@ export class ResourceMonitorBinaryNotFound extends Schema.TaggedError<ResourceMo
 }
 
 export class ResourceMonitorBinaryNotExecutable extends Schema.TaggedError<ResourceMonitorBinaryNotExecutable>()(
-  "ResourceMonitorBinaryNotExecutable",
+  'ResourceMonitorBinaryNotExecutable',
   {
     path: Schema.String,
     mode: Schema.Number,
@@ -56,10 +56,10 @@ export class ResourceMonitorBinary extends Context.Service<
   {
     readonly resolve: Effect.Effect<string, ResourceMonitorBinaryError>;
   }
->()("@consola/orchestration/resourceTelemetry/ResourceMonitorBinary") {}
+>()('@consola/orchestration/resourceTelemetry/ResourceMonitorBinary') {}
 
 function binaryName(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
+  return platform === 'win32' ? 't3-resource-monitor.exe' : 't3-resource-monitor';
 }
 
 function resourceMonitorPlatformKey(
@@ -67,8 +67,8 @@ function resourceMonitorPlatformKey(
   architecture: NodeJS.Architecture,
 ): string | undefined {
   if (
-    (platform !== "darwin" && platform !== "linux" && platform !== "win32") ||
-    (architecture !== "arm64" && architecture !== "x64")
+    (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') ||
+    (architecture !== 'arm64' && architecture !== 'x64')
   ) {
     return undefined;
   }
@@ -80,59 +80,59 @@ function resourceMonitorRustTarget(
   architecture: NodeJS.Architecture,
   linuxLibc?: typeof HostProcess.LinuxLibc.Service,
 ): string | undefined {
-  if (platform === "darwin") {
-    return architecture === "arm64"
-      ? "aarch64-apple-darwin"
-      : architecture === "x64"
-        ? "x86_64-apple-darwin"
+  if (platform === 'darwin') {
+    return architecture === 'arm64'
+      ? 'aarch64-apple-darwin'
+      : architecture === 'x64'
+        ? 'x86_64-apple-darwin'
         : undefined;
   }
-  if (platform === "linux") {
-    if (linuxLibc !== "gnu") {
+  if (platform === 'linux') {
+    if (linuxLibc !== 'gnu') {
       return undefined;
     }
-    return architecture === "arm64"
-      ? "aarch64-unknown-linux-gnu"
-      : architecture === "x64"
-        ? "x86_64-unknown-linux-gnu"
+    return architecture === 'arm64'
+      ? 'aarch64-unknown-linux-gnu'
+      : architecture === 'x64'
+        ? 'x86_64-unknown-linux-gnu'
         : undefined;
   }
-  if (platform === "win32") {
-    return architecture === "arm64"
-      ? "aarch64-pc-windows-msvc"
-      : architecture === "x64"
-        ? "x86_64-pc-windows-msvc"
+  if (platform === 'win32') {
+    return architecture === 'arm64'
+      ? 'aarch64-pc-windows-msvc'
+      : architecture === 'x64'
+        ? 'x86_64-pc-windows-msvc'
         : undefined;
   }
   return undefined;
 }
 
-export const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(function* () {
+export const make = Effect.fn('resourceTelemetry.resourceMonitorBinary.make')(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const environment = yield* HostProcess.Environment;
-  const linuxLibc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
+  const linuxLibc = platform === 'linux' ? yield* HostProcess.LinuxLibc : undefined;
   const executableName = binaryName(platform);
   const platformKey = resourceMonitorPlatformKey(platform, architecture);
   const rustTarget = resourceMonitorRustTarget(platform, architecture, linuxLibc);
   const overrideCandidates = [
-    environment.T3CODE_RESOURCE_MONITOR_PATH,
+    environment.CONSOLA_RESOURCE_MONITOR_PATH,
     config.resourceMonitorPath,
   ].filter((candidate): candidate is string => Boolean(candidate));
   const cargoOutputDirectories =
     rustTarget === undefined
       ? []
       : [
-          path.join("target", rustTarget, "release"),
-          path.join("target", "release"),
-          path.join("target", "debug"),
+          path.join('target', rustTarget, 'release'),
+          path.join('target', 'release'),
+          path.join('target', 'debug'),
         ];
   const sourceCandidates = [
-    path.resolve(import.meta.dirname, "../../../../native/resource-monitor"),
-    path.resolve(import.meta.dirname, "../../../native/resource-monitor"),
+    path.resolve(import.meta.dirname, '../../../../native/resource-monitor'),
+    path.resolve(import.meta.dirname, '../../../native/resource-monitor'),
   ].flatMap((crateDirectory) =>
     cargoOutputDirectories.map((directory) => path.join(crateDirectory, directory, executableName)),
   );
@@ -140,9 +140,9 @@ export const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(fu
     platformKey === undefined || rustTarget === undefined
       ? []
       : [
-          path.resolve(import.meta.dirname, "resource-monitor", platformKey, executableName),
-          path.resolve(import.meta.dirname, "resource-monitor", executableName),
-          path.resolve(import.meta.dirname, "../resource-monitor", executableName),
+          path.resolve(import.meta.dirname, 'resource-monitor', platformKey, executableName),
+          path.resolve(import.meta.dirname, 'resource-monitor', executableName),
+          path.resolve(import.meta.dirname, '../resource-monitor', executableName),
           ...sourceCandidates,
         ];
   if (overrideCandidates.length === 0 && bundledCandidates.length === 0) {
@@ -158,7 +158,7 @@ export const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(fu
 
   const candidates = [...overrideCandidates, ...bundledCandidates];
 
-  const resolve: ResourceMonitorBinary["Service"]["resolve"] = Effect.gen(function* () {
+  const resolve: ResourceMonitorBinary['Service']['resolve'] = Effect.gen(function* () {
     for (const candidate of candidates) {
       const exists = yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
       if (!exists) continue;
@@ -167,8 +167,8 @@ export const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(fu
       if (Option.isSome(stat)) {
         // Windows skips exec-bit checks, so directories would otherwise pass until spawn.
         const unusable =
-          stat.value.type === "Directory" ||
-          (platform !== "win32" && (stat.value.mode & 0o111) === 0);
+          stat.value.type === 'Directory' ||
+          (platform !== 'win32' && (stat.value.mode & 0o111) === 0);
         if (unusable) {
           return yield* new ResourceMonitorBinaryNotExecutable({
             path: candidate,

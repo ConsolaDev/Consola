@@ -1,21 +1,17 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import {
-  type CustomModelSetting,
-  MODEL_SLUG_ALIASES_BY_PROVIDER,
-  ModelCapabilities,
-  type ProviderOptionDescriptor,
-} from "../model.ts";
-import {
-  type ModelSelection,
-  ProviderDriverKind,
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { MODEL_SLUG_ALIASES_BY_PROVIDER, ModelCapabilities } from '../model.ts';
+import type { CustomModelSetting, ProviderOptionDescriptor } from '../model.ts';
+import type {
   ProviderInstanceId,
-  type ProviderOptionSelection,
-} from "@consola/conversation";
-import { copySorted } from "./Array.ts";
+  ModelSelection,
+  ProviderOptionSelection,
+} from '@consola/conversation';
+import { ProviderDriverKind } from '@consola/conversation';
+import { copySorted } from './Array.ts';
 
 export function createModelCapabilities(input: {
-  optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  optionDescriptors: readonly ProviderOptionDescriptor[];
 }): ModelCapabilities {
   return {
     optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
@@ -23,7 +19,7 @@ export function createModelCapabilities(input: {
 }
 
 function cloneDescriptor(descriptor: ProviderOptionDescriptor): ProviderOptionDescriptor {
-  return descriptor.type === "select"
+  return descriptor.type === 'select'
     ? {
         ...descriptor,
         options: [...descriptor.options],
@@ -36,7 +32,7 @@ function cloneDescriptor(descriptor: ProviderOptionDescriptor): ProviderOptionDe
 
 /** Custom model identifiers are provider-owned, so only trim them; never expand aliases. */
 export function normalizeCustomModelSlug(model: string | null | undefined): string | null {
-  if (typeof model !== "string") {
+  if (typeof model !== 'string') {
     return null;
   }
 
@@ -57,17 +53,17 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
   const seen = new Set<string>();
   for (const raw of value) {
     const record =
-      typeof raw === "string"
+      typeof raw === 'string'
         ? { slug: raw }
-        : raw !== null && typeof raw === "object"
+        : raw !== null && typeof raw === 'object'
           ? (raw as { slug?: unknown; name?: unknown; capabilities?: unknown })
           : null;
     if (!record) continue;
-    const slug = normalizeCustomModelSlug(typeof record.slug === "string" ? record.slug : null);
+    const slug = normalizeCustomModelSlug(typeof record.slug === 'string' ? record.slug : null);
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
     const name =
-      (typeof record.name === "string" ? normalizeCustomModelSlug(record.name) : null) ?? slug;
+      (typeof record.name === 'string' ? normalizeCustomModelSlug(record.name) : null) ?? slug;
     const capabilities =
       record.capabilities === undefined || record.capabilities === null
         ? null
@@ -82,25 +78,25 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
   }
   return entries;
 }
-const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
+const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make('codex');
 
 export function modelSelectionCommandType(
   currentInstanceId: ProviderInstanceId,
   selection: ModelSelection,
 ) {
   return currentInstanceId === selection.instanceId
-    ? ("thread.model-selection.set" as const)
-    : ("provider.switch" as const);
+    ? ('thread.model-selection.set' as const)
+    : ('provider.switch' as const);
 }
 
 export interface SelectableModelOption {
   slug: string;
   name: string;
-  aliases?: ReadonlyArray<string> | undefined;
+  aliases?: readonly string[] | undefined;
 }
 
 function getRawSelectionValueById(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | boolean | undefined {
   const selection = selections?.find((candidate) => candidate.id === id);
@@ -108,26 +104,26 @@ function getRawSelectionValueById(
 }
 
 function getProviderOptionSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | boolean | undefined {
   return getRawSelectionValueById(selections, id);
 }
 
 function getProviderOptionStringSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): string | undefined {
   const value = getProviderOptionSelectionValue(selections, id);
-  return typeof value === "string" ? value : undefined;
+  return typeof value === 'string' ? value : undefined;
 }
 
 function getProviderOptionBooleanSelectionValue(
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
   id: string,
 ): boolean | undefined {
   const value = getProviderOptionSelectionValue(selections, id);
-  return typeof value === "boolean" ? value : undefined;
+  return typeof value === 'boolean' ? value : undefined;
 }
 
 export function getModelSelectionStringOptionValue(
@@ -187,31 +183,31 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
     createModelSelection(
       selection.instanceId,
       selection.model,
-      selection.options?.filter((option) => option.id !== "fastMode" || option.value !== false),
+      selection.options?.filter((option) => option.id !== 'fastMode' || option.value !== false),
     );
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
 }
 
-/** Cursor ACP can default Fast to true; T3 requires a user selection. */
+/** Cursor ACP can default Fast to true; Consola requires a user selection. */
 export function withImplicitFastModeDefault(
   caps: ModelCapabilities,
-  modelOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
-): ReadonlyArray<ProviderOptionSelection> | undefined {
-  const hasExplicitFastMode = modelOptions?.some((selection) => selection.id === "fastMode");
+  modelOptions: readonly ProviderOptionSelection[] | null | undefined,
+): readonly ProviderOptionSelection[] | undefined {
+  const hasExplicitFastMode = modelOptions?.some((selection) => selection.id === 'fastMode');
   if (hasExplicitFastMode) {
     return modelOptions ?? undefined;
   }
   const hasFastModeDescriptor = caps.optionDescriptors?.some(
-    (descriptor) => descriptor.type === "boolean" && descriptor.id === "fastMode",
+    (descriptor) => descriptor.type === 'boolean' && descriptor.id === 'fastMode',
   );
   if (!hasFastModeDescriptor) {
     return modelOptions ?? undefined;
   }
-  return [...(modelOptions ?? []), { id: "fastMode", value: false }];
+  return [...(modelOptions ?? []), { id: 'fastMode', value: false }];
 }
 
 function resolveDescriptorChoiceValue(
-  descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
+  descriptor: Extract<ProviderOptionDescriptor, { type: 'select' }>,
   raw: string | null | undefined,
 ): string | undefined {
   const trimmed = trimOrNull(raw);
@@ -241,8 +237,8 @@ function withDescriptorCurrentValue(
   descriptor: ProviderOptionDescriptor,
   rawCurrentValue: string | boolean | undefined,
 ): ProviderOptionDescriptor {
-  if (descriptor.type === "boolean") {
-    if (typeof rawCurrentValue === "boolean") {
+  if (descriptor.type === 'boolean') {
+    if (typeof rawCurrentValue === 'boolean') {
       return {
         ...descriptor,
         currentValue: rawCurrentValue,
@@ -251,7 +247,7 @@ function withDescriptorCurrentValue(
     return descriptor;
   }
   const currentValue =
-    typeof rawCurrentValue === "string"
+    typeof rawCurrentValue === 'string'
       ? resolveDescriptorChoiceValue(descriptor, rawCurrentValue)
       : resolveDescriptorChoiceValue(descriptor, descriptor.currentValue);
   if (!currentValue) {
@@ -266,35 +262,35 @@ function withDescriptorCurrentValue(
 
 // Ultracode was a Claude effort level before it became its own toggle; that level ran at xhigh.
 export function withLegacyUltracodeEffort<
-  Selections extends ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  Selections extends readonly ProviderOptionSelection[] | null | undefined,
 >(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
   selections: Selections,
-): Selections | Array<ProviderOptionSelection> {
+): Selections | ProviderOptionSelection[] {
   if (
-    getRawSelectionValueById(selections, "effort") !== "ultracode" ||
+    getRawSelectionValueById(selections, 'effort') !== 'ultracode' ||
     !descriptors?.some(
-      (descriptor) => descriptor.id === "ultracode" && descriptor.type === "boolean",
+      (descriptor) => descriptor.id === 'ultracode' && descriptor.type === 'boolean',
     )
   ) {
     return selections;
   }
   return [
     ...(selections ?? []).map((selection) =>
-      selection.id === "effort" && selection.value === "ultracode"
-        ? { id: "effort", value: "xhigh" }
+      selection.id === 'effort' && selection.value === 'ultracode'
+        ? { id: 'effort', value: 'xhigh' }
         : selection,
     ),
-    ...(getRawSelectionValueById(selections, "ultracode") === undefined
-      ? [{ id: "ultracode", value: true }]
+    ...(getRawSelectionValueById(selections, 'ultracode') === undefined
+      ? [{ id: 'ultracode', value: true }]
       : []),
   ];
 }
 
 export function getProviderOptionDescriptors(input: {
   caps: ModelCapabilities;
-  selections?: ReadonlyArray<ProviderOptionSelection> | null | undefined;
-}): ReadonlyArray<ProviderOptionDescriptor> {
+  selections?: readonly ProviderOptionSelection[] | null | undefined;
+}): readonly ProviderOptionDescriptor[] {
   const { caps } = input;
   const baseDescriptors = (caps.optionDescriptors ?? []).map(cloneDescriptor);
   const selections = withLegacyUltracodeEffort(baseDescriptors, input.selections);
@@ -318,8 +314,9 @@ function getReportedOptionValue(
     selection.instanceId !== reportedSelection.instanceId ||
     selection.model !== reportedSelection.model ||
     selection.options?.some((option) => option.id === id)
-  )
+  ) {
     return undefined;
+  }
   return getRawSelectionValueById(reportedSelection.options, id);
 }
 
@@ -335,7 +332,7 @@ export function getProviderOptionStatedValue(
 }
 
 /** The variant choice that sends no variant; distinct from any variant name a provider defines. */
-export const DEFAULT_VARIANT_CHOICE_ID = "t3:default";
+export const DEFAULT_VARIANT_CHOICE_ID = 't3:default';
 
 export function getProviderOptionCurrentValue(
   descriptor: ProviderOptionDescriptor | null | undefined,
@@ -351,16 +348,16 @@ export function getProviderOptionCurrentValue(
   if (reportedValue !== undefined) return reportedValue;
   // Without an explicit variant none is sent, which is exactly the catalog's Default choice.
   if (
-    descriptor.type === "select" &&
-    descriptor.id === "variant" &&
+    descriptor.type === 'select' &&
+    descriptor.id === 'variant' &&
     selection &&
     !hasExplicitOption &&
     descriptor.options.some((option) => option.id === DEFAULT_VARIANT_CHOICE_ID)
   ) {
     return DEFAULT_VARIANT_CHOICE_ID;
   }
-  if (descriptor.id === "variant" && selection && !hasExplicitOption) return undefined;
-  if (descriptor.type === "boolean") {
+  if (descriptor.id === 'variant' && selection && !hasExplicitOption) return undefined;
+  if (descriptor.type === 'boolean') {
     return descriptor.currentValue;
   }
   if (descriptor.currentValue) {
@@ -377,36 +374,36 @@ export function getProviderOptionCurrentLabel(
   if (!descriptor) {
     return undefined;
   }
-  if (descriptor.type === "boolean") {
-    return typeof descriptor.currentValue === "boolean"
+  if (descriptor.type === 'boolean') {
+    return typeof descriptor.currentValue === 'boolean'
       ? descriptor.currentValue
-        ? "On"
-        : "Off"
+        ? 'On'
+        : 'Off'
       : undefined;
   }
   const currentValue = getProviderOptionCurrentValue(descriptor, selection, reportedSelection);
   return (
     descriptor.options.find((option) => option.id === currentValue)?.label ??
-    (getReportedOptionValue(descriptor.id, selection, reportedSelection) === "default"
-      ? "Default"
-      : descriptor.id === "variant"
-        ? "Unknown"
+    (getReportedOptionValue(descriptor.id, selection, reportedSelection) === 'default'
+      ? 'Default'
+      : descriptor.id === 'variant'
+        ? 'Unknown'
         : undefined)
   );
 }
 
 export function buildProviderOptionSelectionsFromDescriptors(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
-): Array<ProviderOptionSelection> | undefined {
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
+): ProviderOptionSelection[] | undefined {
   if (!descriptors || descriptors.length === 0) {
     return undefined;
   }
 
-  const nextSelections: Array<ProviderOptionSelection> = [];
+  const nextSelections: ProviderOptionSelection[] = [];
 
   for (const descriptor of descriptors) {
     const value = getProviderOptionCurrentValue(descriptor);
-    if (typeof value === "string" || typeof value === "boolean") {
+    if (typeof value === 'string' || typeof value === 'boolean') {
       nextSelections.push({ id: descriptor.id, value });
     }
   }
@@ -415,9 +412,9 @@ export function buildProviderOptionSelectionsFromDescriptors(
 }
 
 export function buildExplicitProviderOptionSelectionsFromDescriptors(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
-  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
-): Array<ProviderOptionSelection> | undefined {
+  descriptors: readonly ProviderOptionDescriptor[] | null | undefined,
+  selections: readonly ProviderOptionSelection[] | null | undefined,
+): ProviderOptionSelection[] | undefined {
   if (!selections || selections.length === 0) {
     return undefined;
   }
@@ -431,19 +428,19 @@ export function buildExplicitProviderOptionSelectionsFromDescriptors(
 }
 
 export function isClaudeUltrathinkPrompt(text: string | null | undefined): boolean {
-  return typeof text === "string" && /\bultrathink\b/i.test(text);
+  return typeof text === 'string' && /\bultrathink\b/i.test(text);
 }
 
 export function codexModelFamily(slug: string): string {
-  return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
+  return slug.startsWith('openai.gpt-') ? slug.slice('openai.'.length) : slug;
 }
 
 export function formatCodexModelName(name: string): string {
-  return name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase());
+  return name.replace(/^gpt/i, 'GPT').replaceAll(/-([a-z])/g, (_, c) => '-' + c.toUpperCase());
 }
 
 export function formatModelSlugName(slug: string): string {
-  const separator = slug.lastIndexOf("/") + 1;
+  const separator = slug.lastIndexOf('/') + 1;
   const prefix = slug.slice(0, separator);
   const name = slug.slice(separator);
   if (/^gpt-\d/i.test(name)) return prefix + formatCodexModelName(name);
@@ -451,10 +448,10 @@ export function formatModelSlugName(slug: string): string {
   return (
     prefix +
     name
-      .replace(/^(claude-[a-z]+-\d+)-(\d{1,2})(?=-|\[|$)/i, "$1.$2")
-      .split("-")
+      .replace(/^(claude-[a-z]+-\d+)-(\d{1,2})(?=-|\[|$)/i, '$1.$2')
+      .split('-')
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
+      .join(' ')
   );
 }
 
@@ -468,10 +465,8 @@ export function normalizeModelSlug(
   }
 
   const aliases = MODEL_SLUG_ALIASES_BY_PROVIDER[provider] ?? {};
-  const aliased = Object.prototype.hasOwnProperty.call(aliases, trimmed)
-    ? aliases[trimmed]
-    : undefined;
-  return typeof aliased === "string" ? aliased : trimmed;
+  const aliased = Object.hasOwn(aliases, trimmed) ? aliases[trimmed] : undefined;
+  return typeof aliased === 'string' ? aliased : trimmed;
 }
 
 export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {
@@ -490,9 +485,9 @@ export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelS
 export function resolveSelectableModel(
   provider: ProviderDriverKind,
   value: string | null | undefined,
-  options: ReadonlyArray<SelectableModelOption>,
+  options: readonly SelectableModelOption[],
 ): string | null {
-  if (typeof value !== "string") {
+  if (typeof value !== 'string') {
     return null;
   }
 
@@ -528,21 +523,21 @@ export function resolveSelectableModel(
 }
 
 function trimOrNull<T extends string>(value: T | null | undefined): T | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim() as T;
   return trimmed || null;
 }
 
 function cloneSelections(
-  selections: ReadonlyArray<ProviderOptionSelection>,
-): Array<ProviderOptionSelection> {
+  selections: readonly ProviderOptionSelection[],
+): ProviderOptionSelection[] {
   return selections.map(cloneSelection);
 }
 
 export function createModelSelection(
   instanceId: ProviderInstanceId,
   model: string,
-  options?: ReadonlyArray<ProviderOptionSelection> | null,
+  options?: readonly ProviderOptionSelection[] | null,
 ): ModelSelection {
   const selections = options ? cloneSelections(options) : [];
   const base: ModelSelection = {
@@ -571,7 +566,7 @@ export function resolvePromptInjectedEffort(
   if (!trimmed) return null;
   const descriptors = getProviderOptionDescriptors({ caps });
   for (const descriptor of descriptors) {
-    if (descriptor.type === "select" && descriptor.promptInjectedValues?.includes(trimmed)) {
+    if (descriptor.type === 'select' && descriptor.promptInjectedValues?.includes(trimmed)) {
       return trimmed;
     }
   }
@@ -587,10 +582,10 @@ export function applyClaudePromptEffortPrefix(
     return trimmed;
   }
   // Prefixing slash commands prevents Claude invocation; command names allow any token without a second slash.
-  if (effort !== "ultrathink" || /^\/[^\s/]+(?:\s|$)/u.test(trimmed)) {
+  if (effort !== 'ultrathink' || /^\/[^\s/]+(?:\s|$)/u.test(trimmed)) {
     return trimmed;
   }
-  if (trimmed.startsWith("Ultrathink:")) {
+  if (trimmed.startsWith('Ultrathink:')) {
     return trimmed;
   }
   return `Ultrathink:\n${trimmed}`;

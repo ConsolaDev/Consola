@@ -21,6 +21,7 @@ import {
 import type {
   AgentRunReport,
   HostHeaders,
+  SandboxLinkReport,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
@@ -42,10 +43,12 @@ import {
   offerRefusal,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
+  SESSION_FINISH_ARGV,
   SESSION_START_ARGV,
   StderrTail,
   sandboxEnvFor,
   sandboxLifetimeSeconds,
+  sandboxLinkRefusal,
   scrubSecrets,
   scrubUpdate,
   updateForExit,
@@ -69,6 +72,15 @@ export const EXIT_LINE_GRACE = Duration.seconds(30);
 const STOPPED_COMMAND_WAIT = Duration.seconds(10);
 
 /**
+ * How long the runner waits, once it has asked a ready session's host to finish
+ * (`SESSION_FINISH_ARGV`), for the host's `record-done` or its command's end before it stops the
+ * sandbox: over the host's own end of its record (8 s, `@consola/host`'s `RECORD_CATCH_UP`: its
+ * thread's stop and the catch-up), under its shutdown grace (15 s). A provider's stop may end the host at once (E2B destroys the sandbox),
+ * and a host that never printed `record-done` leaves its record sealed `unfinished`.
+ */
+export const HOST_FINISH_GRACE = Duration.seconds(10);
+
+/**
  * How long a provider's call that makes or reaches a sandbox may take (`create`, `start`,
  * `exposePort`; E2B's are network calls) before the session is failed. A provider's call cannot
  * be cancelled: a sandbox made after its create timed out is stopped as it arrives.
@@ -78,8 +90,8 @@ export const SANDBOX_CALL_TIMEOUT = Duration.seconds(60);
 /**
  * How long a sandbox's `stop` may take before the runner goes on without it, so that a provider
  * that hangs never keeps a session's end from being said. The runner's stop for the lifetime cap
- * begins this long before it, so it comes before the provider's own and is over by the cap
- * (`lifetimeStopAfterMs`).
+ * begins this long, and `HOST_FINISH_GRACE` more, before it (40 s), so the host's finish and the
+ * stop come before the provider's own and are over by the cap (`lifetimeStopAfterMs`).
  */
 export const SANDBOX_STOP_TIMEOUT = Duration.seconds(30);
 
@@ -109,13 +121,21 @@ export type SandboxSessionsOptions = {
   readonly idleMinutes: number;
   /**
    * The longest a session's sandbox runs. Its provider stops it then; the runner stops it first,
-   * whatever it is doing, a stop's length before (`lifetimeStopAfterMs`).
+   * whatever it is doing, a stop's length and a finish's grace before (`lifetimeStopAfterMs`).
    */
   readonly maxLifetime: Duration.Input;
   /** `EXIT_LINE_GRACE` unless a test shortens it. */
   readonly exitLineGrace?: Duration.Input;
-  /** `SANDBOX_STOP_TIMEOUT` unless a test shortens it; the lead of the lifetime stop too. */
+  /**
+   * `SANDBOX_STOP_TIMEOUT` unless a test shortens it; with the finish's grace, the lead of the
+   * lifetime stop too.
+   */
   readonly stopTimeout?: Duration.Input;
+  /**
+   * `HOST_FINISH_GRACE` unless a test shortens it; part of the lifetime stop's lead too. Once the
+   * runner begins to stop, a finish ends by half the shutdown's bound (`shutdownStopTimeout`).
+   */
+  readonly hostFinishGrace?: Duration.Input;
   /** `SHUTDOWN_STOP_TIMEOUT` unless a test shortens it. */
   readonly shutdownStopTimeout?: Duration.Input;
   /** `SANDBOX_CALL_TIMEOUT` unless a test shortens it. */
@@ -198,8 +218,18 @@ type Held = {
   title: string | null;
   /** An agent run's last report, said again with the session's state after each `hello`. */
   agentRun: AgentRunReport | null;
+  /** The port its host serves on, as `ready` named it: no link may name it. */
+  hostPort: number | null;
+  /** When its sandbox ends at the latest (the lifetime cap), in ms since the epoch. */
+  capAtMs: number | null;
+  /** The ports a `sandbox-link` line asked for, each once: exposed or under way. */
+  readonly linksAsked: Set<number>;
+  /** Its links as the cell was told them, said again after each `hello`. */
+  readonly links: Map<number, SandboxLinkReport>;
   /** Its record's copy was told the session ended: no line reaches it after. */
   recordEnded: boolean;
+  /** Done once its host printed `record-done`: a stop that asked it to finish goes on then. */
+  readonly recordDone: Deferred.Deferred<void>;
 };
 
 const COULD_NOT_RUN = 'The runner could not run the session.';
@@ -245,6 +275,7 @@ export const makeSandboxSessions = (
     const shutdownDeadline = Deferred.makeUnsafe<number>();
     const exitLineGrace = options.exitLineGrace ?? EXIT_LINE_GRACE;
     const stopTimeout = options.stopTimeout ?? SANDBOX_STOP_TIMEOUT;
+    const hostFinishGrace = options.hostFinishGrace ?? HOST_FINISH_GRACE;
     const shutdownStopTimeout = options.shutdownStopTimeout ?? SHUTDOWN_STOP_TIMEOUT;
     const callTimeout = options.callTimeout ?? SANDBOX_CALL_TIMEOUT;
     const leaseRenewEvery =
@@ -259,6 +290,22 @@ export const makeSandboxSessions = (
       Effect.flatMap((deadline) =>
         Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
           Effect.sleep(Duration.millis(Math.max(0, deadline - nowMs))),
+        ),
+      ),
+    );
+
+    /**
+     * Returns once the first half of the shutdown's bound has passed, once the runner began
+     * stopping; never before. A host's finish ends by then, leaving the rest to the stops.
+     */
+    const untilShutdownFinishEnds = Deferred.await(shutdownDeadline).pipe(
+      Effect.flatMap((deadline) =>
+        Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+          Effect.sleep(
+            Duration.millis(
+              Math.max(0, deadline - Duration.toMillis(shutdownStopTimeout) / 2 - nowMs),
+            ),
+          ),
         ),
       ),
     );
@@ -368,6 +415,62 @@ export const makeSandboxSessions = (
       );
     };
 
+    /**
+     * Asks a ready session's host to finish before its sandbox is stopped, so its record is done
+     * however the provider stops a sandbox: the template's finish script signals the host, which
+     * prints `record-done` as it stops. Then waits for that line, the command's end or `grace`,
+     * whichever comes first. A template with no such script, or a host that is not running,
+     * answers non-zero, and nothing is waited for. Never fails: the stop goes on either way.
+     */
+    const finishHost = (
+      session: Held,
+      sandbox: Sandbox,
+      ended: Effect.Effect<unknown>,
+      grace: Duration.Input,
+    ): Effect.Effect<void> => {
+      const { sessionId } = session.start;
+      const seconds = Duration.toSeconds(grace);
+      return Effect.gen(function* () {
+        const asked = yield* attempt(() => sandbox.run({ argv: [...SESSION_FINISH_ARGV] })).pipe(
+          Effect.map((result) => result.exitCode),
+          Effect.catchTag('SandboxCallFailed', (error) =>
+            log(`session ${sessionId}: its host was not asked to finish: ${error.problem}`).pipe(
+              Effect.as(null),
+            ),
+          ),
+        );
+        if (asked !== 0) {
+          if (asked !== null) {
+            yield* log(
+              `session ${sessionId}: its host was not asked to finish (exit ${asked}); its sandbox is stopped now`,
+            );
+          }
+          return;
+        }
+        yield* Effect.raceFirst(Deferred.await(session.recordDone), ended);
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: grace,
+          orElse: () =>
+            log(
+              `session ${sessionId}: its host did not finish within ${seconds} s; its sandbox is stopped anyway`,
+            ),
+        }),
+        // The runner stopping cuts a finish short, so the stops keep the rest of its bound.
+        (finishing) =>
+          Effect.raceFirst(
+            finishing,
+            untilShutdownFinishEnds.pipe(
+              Effect.andThen(
+                log(
+                  `session ${sessionId}: the runner is stopping, so its host's finish is cut short`,
+                ),
+              ),
+            ),
+          ),
+      );
+    };
+
     /** `ready`: the port it names is exposed, and the cell told the session runs there. */
     const becomeReady = (session: Held, sandbox: Sandbox, port: number): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -398,6 +501,7 @@ export const makeSandboxSessions = (
           );
         }
         session.ready = true;
+        session.hostPort = port;
         session.hostUrl = exposed.url;
         session.hostHeaders = exposed.headers;
         // The headers are the sandbox's credential: they go to the cell, never to a log.
@@ -408,6 +512,66 @@ export const makeSandboxSessions = (
           hostUrl: exposed.url,
           hostHeaders: exposed.headers,
         });
+      });
+
+    /**
+     * `sandbox-link` (42.49, CON-217): the port it names is exposed, and the cell told where and
+     * with what credential, as `ready`'s port is, and when the sandbox ends at the latest. The line
+     * may be the agent's, so it reaches only this sandbox's ports (`sandboxLinkRefusal`), and a
+     * port that cannot be exposed is logged, never the session's failure. Who may open the link is
+     * the cell's to say: nothing here names anyone.
+     */
+    const exposeLink = (session: Held, sandbox: Sandbox, port: number): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        // Judged as the line is read, in the order the lines came; only the provider's call goes
+        // on a fiber of its own, so the lines behind this one go on being read meanwhile.
+        const { sessionId } = session.start;
+        const refusal = sandboxLinkRefusal(
+          {
+            ready: session.ready,
+            over: session.ended || session.ending,
+            hostPort: session.hostPort,
+            asked: session.linksAsked,
+            reserved: options.sandboxes.reservedPorts,
+          },
+          port,
+        );
+        if (refusal !== null) {
+          return log(`session ${sessionId}: port ${port} has no link: ${refusal}`);
+        }
+        session.linksAsked.add(port);
+        return linkPort(session, sandbox, port).pipe(Effect.forkChild, Effect.asVoid);
+      });
+
+    /** Exposes a port a link was asked for, and tells the cell. */
+    const linkPort = (session: Held, sandbox: Sandbox, port: number): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const { sessionId } = session.start;
+        const exposed = yield* withinCallTimeout(
+          () => sandbox.exposePort(port),
+          `The sandbox did not expose port ${port} ${withinCallTimeoutText}.`,
+        ).pipe(
+          Effect.catchTag('SandboxCallFailed', (error) =>
+            log(`session ${sessionId}: port ${port} has no link: ${error.problem}`).pipe(
+              Effect.as(null),
+            ),
+          ),
+        );
+        if (exposed === null || session.capAtMs === null) return;
+        if (!isHostUrl(exposed.url) || !isHostHeaders(exposed.headers)) {
+          return yield* log(
+            `session ${sessionId}: port ${port} has no link: the sandbox exposed it at an address or with headers the cell does not take`,
+          );
+        }
+        const link: SandboxLinkReport = {
+          port,
+          url: exposed.url,
+          headers: exposed.headers,
+          endsBy: Math.floor(session.capAtMs / 1000),
+        };
+        session.links.set(port, link);
+        // The headers are the sandbox's credential: they go to the cell, never to a log.
+        yield* send(session, { type: 'session.update', sessionId, link });
       });
 
     /**
@@ -426,9 +590,12 @@ export const makeSandboxSessions = (
         const read = readSessionLine(text);
         // A record's line goes to this sandbox's own session's copy, whatever it says.
         if (read.kind === 'host' && isRecordLine(read.line)) {
-          return session.recordEnded
-            ? Effect.void
-            : options.records.take(session.start.sessionId, read.line);
+          if (session.recordEnded) return Effect.void;
+          const taken = options.records.take(session.start.sessionId, read.line);
+          // The host's last word on its record: a stop that asked it to finish may go on.
+          return read.line.type === 'record-done'
+            ? taken.pipe(Effect.andThen(Deferred.succeed(session.recordDone, undefined)))
+            : taken;
         }
         // The start script prints it before the host runs, never after the host said `ready`.
         if (read.kind === 'clone-failed' && session.ready) {
@@ -438,6 +605,9 @@ export const makeSandboxSessions = (
         }
         if (read.kind === 'host' && read.line.type === 'ready') {
           return becomeReady(session, sandbox, read.line.port);
+        }
+        if (read.kind === 'host' && read.line.type === 'sandbox-link') {
+          return exposeLink(session, sandbox, read.line.port);
         }
         if (read.kind === 'host' && read.line.type === 'exit') {
           if (session.sawExitLine) return Effect.void;
@@ -505,10 +675,16 @@ export const makeSandboxSessions = (
         if (refusal !== null) return yield* failedWith(session, refusal);
         const maxLifetimeMs = Duration.toMillis(options.maxLifetime);
         const capAtMs = (yield* Clock.currentTimeMillis) + maxLifetimeMs;
+        session.capAtMs = capAtMs;
         // The runner's own stop comes first, so the session ends `stopped`, never as a sandbox
         // its provider ended at the cap.
         yield* Effect.sleep(
-          Duration.millis(lifetimeStopAfterMs(maxLifetimeMs, Duration.toMillis(stopTimeout))),
+          Duration.millis(
+            lifetimeStopAfterMs(
+              maxLifetimeMs,
+              Duration.toMillis(stopTimeout) + Duration.toMillis(hostFinishGrace),
+            ),
+          ),
         ).pipe(
           Effect.andThen(Deferred.succeed(session.stopSignal, { kind: 'lifetime' })),
           Effect.forkChild,
@@ -618,6 +794,21 @@ export const makeSandboxSessions = (
               }),
             );
           }
+          // A ready host is asked to finish first, so its record is done before the provider's
+          // stop, which may end it at once: for the cell's stop, the lifetime cap and the
+          // runner's shutdown. A failed session's sandbox is stopped now, and so is one the
+          // backstop after an `exit` line stops (`exit-line`), whose host is ending by itself.
+          // A host that said `exit` and is stopped another way is asked all the same; its
+          // `record-done` came before its `exit` line, so the wait for it ends at once.
+          const stop = outcome.stop.kind;
+          if (session.ready && (stop === 'cell' || stop === 'lifetime' || stop === 'shutdown')) {
+            yield* finishHost(
+              session,
+              sandbox,
+              attempt(() => command.wait()).pipe(Effect.ignore),
+              hostFinishGrace,
+            );
+          }
           // A sandbox that did not stop may run its command on, and a session whose end is said
           // needs no exit code: neither is waited for.
           const stopped = yield* stopSandbox(session);
@@ -693,11 +884,20 @@ export const makeSandboxSessions = (
           }
           if (session.title !== null) state.title = session.title;
           if (session.agentRun !== null) state.agentRun = session.agentRun;
+          // Each link again, after the state that says the session runs.
+          const links: SessionUpdate[] =
+            state.status === 'running'
+              ? [...session.links.values()].map((link) => ({
+                  type: 'session.update',
+                  sessionId: session.start.sessionId,
+                  link,
+                }))
+              : [];
           return state.status === undefined &&
             state.title === undefined &&
             state.agentRun === undefined
             ? []
-            : [scrubUpdate(state, options.secretValues)];
+            : [scrubUpdate(state, options.secretValues), ...links];
         }),
       };
     };
@@ -729,7 +929,12 @@ export const makeSandboxSessions = (
           hostHeaders: {},
           title: null,
           agentRun: null,
+          hostPort: null,
+          capAtMs: null,
+          linksAsked: new Set(),
+          links: new Map(),
           recordEnded: false,
+          recordDone: yield* Deferred.make<void>(),
         };
         held.set(start.sessionId, session);
         yield* log(

@@ -10,6 +10,14 @@ Desktop component and style changes are included automatically in the next websi
 
 `demo/fixtures.ts` defines fictional Work and Personal profiles, configured harnesses, GitHub PRs/issues, sessions, and sample source changes. `demo/mock.ts` handles workspace/group/session edits, custom action prompts, terminal output, file reads, staging, and sample commits. The real xterm terminal renders deterministic responses; it never launches a CLI, shell, Git, or AI request. Typed prompts and settings remain in memory. Resetting or reloading restores the fixtures. Product preferences use an isolated in-memory Storage implementation, not the host site's localStorage.
 
+### Conversations
+
+In the app, a new session is a conversation on the Mac's machine host, drawn by `@consola/conversation-ui`. The demo has no host, so its conversations are recorded threads (`demo/conversation/threads.ts`), in a third workspace, Sprocket (`sprocket/catalog-portal`): a finished turn with its tool calls, a turn that waits for an approval (Sprocket opens on it), and a question about the code, answered. A session made in the demo with New session is a conversation too, and starts empty.
+
+`vite.config.mjs` (`demoConversations`) resolves every import of the renderer's `services/sessionConversation.ts` to `demo/conversation/sessionConversation.ts`, which hands the renderer's own pane a projection held in the page's memory. Nothing opens a port or a socket, and no conversation client loads. A message is drawn and answered with a line saying no agent runs in the demo; Approve or Decline finishes the waiting turn; Stop stops one. What a visitor does stays until the page reloads, even when they switch workspaces. No demo thread carries an MCP app, so the stand-in serves no app document and runs no app command. The stand-in is typed by the live module, and a bundle that holds the pane when it replaced nothing fails.
+
+The conversation's code is a chunk of its own (`ConversationPane`, about 390 kB, 117 kB gzipped), loaded only when a conversation is shown. The build fails if any page holds an agent SDK, a Node module, or the client's connection (`refuseModules`). Vercel builds the chunk from the workspace packages `.vercelignore` uploads (below); a new package the pane imports joins that list.
+
 The demo starts on Acme’s Home view with grouped conversations and a sample session selected. Visitors can use the real menus, change workspace settings, edit saved action prompts and destination groups, launch sessions from PRs, organize conversation groups, type sample instructions, inspect diffs, approve files, and create a sample commit. Unsupported desktop-only operations explain their limitation. Parent-page shortcuts send origin-checked messages to explore Home, switch profiles, open the inbox, inspect changes, or reset. The selected shortcut follows navigation inside the app; resetting returns to Home.
 
 The app keeps its desktop layout. On narrow screens, the frame scrolls horizontally; the page itself does not overflow. An “Open full demo” link is also available. There is no automatic tour advancing underneath visitors.
@@ -35,20 +43,20 @@ PLAYWRIGHT_CHANNEL=chrome pnpm --filter @consola/website test
 pnpm --filter @consola/website build
 ```
 
-The tests start a preview server if needed and stub GitHub release responses. They exercise PR actions, terminal input, diff approval and commits, profile separation, editing prompts, conversation groups, reset, browser-only data handling, responsive widths, release installers/fallbacks, and the no-JavaScript screenshot and download links. To use Playwright Chromium instead of a local Chrome, install it with `pnpm --filter @consola/website exec playwright install chromium`, then omit `PLAYWRIGHT_CHANNEL`.
+The tests start a preview server if needed and stub GitHub release responses. They exercise PR actions, terminal input, conversations, diff approval and commits, profile separation, editing prompts, conversation groups, reset, browser-only data handling, responsive widths, release installers/fallbacks, and the no-JavaScript screenshot and download links. To use Playwright Chromium instead of a local Chrome, install it with `pnpm --filter @consola/website exec playwright install chromium`, then omit `PLAYWRIGHT_CHANNEL`.
 
 ## Vercel deployment
 
 Production URL: https://www.consola.dev (also available at https://consola-peach.vercel.app). The apex domain redirects to `www`.
 
-Keep the Vercel project Root Directory at the repository root (`.`). The repository-root `vercel.json` installs workspace dependencies with lifecycle scripts disabled, builds only the website, and serves `apps/website/dist`. Electron is never built or launched. The `.vercelignore` includes the website plus the desktop renderer/shared source and package/configuration files needed to bundle the actual UI. No main-process code or native Electron API is shipped to the browser.
+Keep the Vercel project Root Directory at the repository root (`.`). The repository-root `vercel.json` installs workspace dependencies with lifecycle scripts disabled, builds only the website, and serves `apps/website/dist`. Electron is never built or launched. The `.vercelignore` includes the website plus the desktop renderer/shared source and package/configuration files needed to bundle the actual UI, and the workspace packages the renderer bundles: the conversation view and its client, the wire, `runner-protocol` (whose entry is its build, so the website's `build`, `dev` and `typecheck` build it first), `harness-core` and the harnesses, whose client entries name each harness, with the compiler options their `tsconfig.json` extends from the root's `tsconfig.base.json`. No main-process code or native Electron API is shipped to the browser.
 
 Not every push deploys. `vercel.json`'s `ignoreCommand` runs `tools/vercel-ignore.mjs`, which compares the pushed commit with the one Vercel last deployed on that branch (or, on a branch's first deployment, with where it left `main`), and lets Vercel skip the build (shown as canceled) when nothing that matters changed:
 
 - **Production (`main`)** deploys when any file `.vercelignore` uploads changed, the desktop renderer and the lockfile included, so the demo never shows an older app.
 - **A preview** deploys only when the website's own uploaded files (`apps/website`) or the deployment's configuration changed, so a pull request that touches only the desktop gets no preview.
 
-A deployment from the CLI, or one the script cannot judge, always builds. A new file the site needs goes in `.vercelignore`, and then counts.
+A deployment from the CLI, or one the script cannot judge, always builds. A new file the site needs goes in `.vercelignore`, and then counts. CI's Website job builds the site as Vercel does, from the files `.vercelignore` uploads alone (`tools/vercel-upload.mjs` copies them into a folder of their own), so a file the site needs that is not uploaded fails the pull request, even one that gets no preview.
 
 ```sh
 vercel link --project consola --scope javier-tarazaga-gomezs-projects

@@ -124,7 +124,12 @@ describe('describeStartupFailure', () => {
     const secret = 'sprocket-gateway-secret-0123456789abcdef';
     const withGateway: CloudConfig = {
       ...config,
-      gateway: { secret, addressTemplate: 'https://{session}.sessions.sprocket.test' },
+      gateway: {
+        secret,
+        addressTemplate: 'https://{session}.sessions.sprocket.test',
+        appDocumentsTemplate: null,
+        sandboxLinksTemplate: null,
+      },
     };
     const failure = new Error(`the gateway presented ${secret}`);
     expect(describeStartupFailure(failure, withGateway)).toBe('the gateway presented <hidden>');

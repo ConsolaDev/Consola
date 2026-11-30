@@ -10,6 +10,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./attachmentUpload": {
+      "types": "./src/attachmentUpload.ts",
+      "import": "./src/attachmentUpload.ts"
+    },
     "./conversationRecord": {
       "types": "./src/conversationRecord.ts",
       "import": "./src/conversationRecord.ts"
@@ -30,6 +34,10 @@
       "types": "./src/orchestrationV2ManualContinuation.ts",
       "import": "./src/orchestrationV2ManualContinuation.ts"
     },
+    "./orchestrationV2Projection": {
+      "types": "./src/orchestrationV2Projection.ts",
+      "import": "./src/orchestrationV2Projection.ts"
+    },
     "./orchestrationV2ThreadError": {
       "types": "./src/orchestrationV2ThreadError.ts",
       "import": "./src/orchestrationV2ThreadError.ts"
@@ -37,6 +45,10 @@
     "./orchestrationV2Timeline": {
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
+    },
+    "./sandboxLink": {
+      "types": "./src/sandboxLink.ts",
+      "import": "./src/sandboxLink.ts"
     },
     "./socketFrameParts": {
       "types": "./src/socketFrameParts.ts",

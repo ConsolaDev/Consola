@@ -79,7 +79,7 @@ test("a path to a test-only package's folder is refused, relative or absolute", 
   }
   // From another folder, the same package by its own relative path.
   assert.equal(
-    pointsAt('link:../../../../packages/harness-testing', '/repo/vendor/t3code/apps/server', {
+    pointsAt('link:../../../../packages/harness-testing', '/repo/apps/desktop/tests/fixture', {
       [KIT]: '/repo/packages/harness-testing',
     }),
     KIT,

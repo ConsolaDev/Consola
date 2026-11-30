@@ -1,5 +1,5 @@
 {
-  "extends": "../../vendor/t3code/tsconfig.base.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
     "lib": ["ESNext", "esnext.disposable"]

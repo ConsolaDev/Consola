@@ -156,6 +156,30 @@ describe('WorkspaceService', () => {
     expect(service.getAll()[0].sessions).toHaveLength(1);
   });
 
+  it('never marks a conversation on the machine host started, which would make it a terminal (42.39)', () => {
+    const workspace = service.createWorkspace('consola', '/code/consola', true);
+    const fields = {
+      name: 'New Session',
+      workspaceId: workspace.id,
+      harnessId: 'default',
+      scopeId: workspace.scopes[0].id,
+    };
+    const conversation = service.createSession(workspace.id, {
+      ...fields,
+      instanceId: 'instance-1',
+      onMachineHost: true,
+    });
+    const terminal = service.createSession(workspace.id, { ...fields, instanceId: 'instance-2' });
+    if (!conversation || !terminal) throw new Error('The sessions were not made.');
+
+    service.updateSession(workspace.id, conversation.id, { hasStarted: true, name: 'Renamed' });
+    service.updateSession(workspace.id, terminal.id, { hasStarted: true });
+
+    const [kept, started] = build().getAll()[0].sessions;
+    expect(kept).toMatchObject({ onMachineHost: true, hasStarted: false, name: 'Renamed' });
+    expect(started?.hasStarted).toBe(true);
+  });
+
   it('returns undefined rather than throwing for a session in a missing workspace', () => {
     const session = service.createSession('nope', {
       name: 'New Session',

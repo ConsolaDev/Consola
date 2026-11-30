@@ -1,4 +1,4 @@
-import { SandboxNotRunningError } from 'e2b';
+import { ConnectionConfig, SandboxNotRunningError } from 'e2b';
 import type {
   ProviderCommand,
   ProviderKeepAlive,
@@ -39,6 +39,11 @@ const TRAFFIC_TOKEN_HEADER = 'e2b-traffic-access-token';
  * has, wait for code that needs them.
  */
 export class E2BProvider implements SandboxProvider {
+  /**
+   * E2B's in-sandbox daemon (envd), which runs commands and reads and writes files for the SDK:
+   * its port, as the SDK names it (49983), is never exposed.
+   */
+  readonly reservedPorts: readonly number[] = [ConnectionConfig.envdPort];
   readonly keepAlive: ProviderKeepAlive;
   private readonly api: E2BApi;
   private readonly fail: (error: unknown, gone?: 'not-running' | 'not-found') => SandboxError;

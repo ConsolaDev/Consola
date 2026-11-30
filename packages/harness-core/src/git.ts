@@ -1,7 +1,7 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 
 export class TextGenerationError extends Schema.TaggedError<TextGenerationError>()(
-  "TextGenerationError",
+  'TextGenerationError',
   {
     operation: Schema.String,
     detail: Schema.String,

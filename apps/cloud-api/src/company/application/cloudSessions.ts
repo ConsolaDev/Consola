@@ -11,6 +11,7 @@ import {
   transition,
 } from '../domain/cloudSession.js';
 import type { CloudSession, StartRequest } from '../domain/cloudSession.js';
+import type { HostVia } from '../domain/sessionGateway.js';
 import { sealHostHeaders } from './hostHeaders.js';
 import type {
   CloudSessionChanges,
@@ -25,13 +26,24 @@ import type {
 export { readStartRequest };
 
 /**
- * The session as a person's page reads it. With a gateway, its host is named by its gateway
- * address (`SessionGateway.addressOf`), never by its sandbox's, so the browser never learns where
- * the sandbox is; an id with no gateway address names none.
+ * Where a person's page reaches the session's host, and what that address is (`via`). With a
+ * gateway, the session's gateway address (`SessionGateway.addressOf`), never its sandbox's, so the
+ * browser never learns where the sandbox is; without one, the address its runner reported. Null
+ * while the host has no address, and for an id with no gateway address.
  */
+export function shownAddress(
+  session: CloudSession,
+  gateway: SessionGateway | null,
+): { hostUrl: string; via: HostVia } | null {
+  if (session.hostUrl === null) return null;
+  if (gateway === null) return { hostUrl: session.hostUrl, via: 'host' };
+  const hostUrl = gateway.addressOf(session.id);
+  return hostUrl === null ? null : { hostUrl, via: 'gateway' };
+}
+
+/** The session as a person's page reads it: its host named by `shownAddress`, or by none. */
 export function shownSession(session: CloudSession, gateway: SessionGateway | null): CloudSession {
-  if (gateway === null || session.hostUrl === null) return session;
-  return { ...session, hostUrl: gateway.addressOf(session.id) };
+  return { ...session, hostUrl: shownAddress(session, gateway)?.hostUrl ?? null };
 }
 
 /** What the connected runner offers the caller's workspace. */
@@ -290,7 +302,7 @@ export async function applyRunnerUpdate(
 export const PASS_LIFETIME_SECONDS = PASS_MAX_LIFETIME_SECONDS;
 
 export type PassAnswer =
-  | { kind: 'ok'; pass: string; hostUrl: string; expiresAt: number }
+  | { kind: 'ok'; pass: string; hostUrl: string; via: HostVia; expiresAt: number }
   | { kind: 'not_found' | 'no_runner' };
 
 /**
@@ -302,9 +314,10 @@ export type PassAnswer =
  * or an id the app does not hold. An app with no pass key issues none (`no_runner`: such an app
  * has no runner either).
  *
- * `hostUrl` is where the chat reaches the host: with a gateway, the session's gateway address
- * (which the gateway checks the pass against), never the sandbox's; without one, the address its
- * runner reported. A session with no gateway address is `not_found` then.
+ * `hostUrl` is where the chat reaches the host, and `via` says what it is (`shownAddress`): with a
+ * gateway, the session's gateway address (`gateway`, which the gateway checks the pass against),
+ * never the sandbox's; without one, the address its runner reported (`host`). A session with no
+ * gateway address is `not_found` then.
  */
 export async function issuePass(
   ports: CloudSessionPorts,
@@ -323,8 +336,8 @@ export async function issuePass(
     issuedAt: ports.clock.nowSeconds(),
     lifetimeSeconds: PASS_LIFETIME_SECONDS,
   });
-  const hostUrl = shownSession(session, ports.gateway).hostUrl;
-  if (hostUrl === null) return { kind: 'not_found' };
+  const address = shownAddress(session, ports.gateway);
+  if (address === null) return { kind: 'not_found' };
   const pass = await ports.passes.sign(claims);
-  return { kind: 'ok', pass, hostUrl, expiresAt: claims.exp };
+  return { kind: 'ok', pass, hostUrl: address.hostUrl, via: address.via, expiresAt: claims.exp };
 }

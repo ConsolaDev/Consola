@@ -13,13 +13,18 @@ import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.
 export const encodeHostLine = (line: HostLine): string => `${JSON.stringify(line)}\n`;
 
 /**
- * Prints one line on stdout and waits until Node has handed it on (a pipe to the runner is
- * asynchronous on macOS), so a process that exits right after loses no line.
+ * Prints one line's text (`encodeHostLine`'s, its newline included) on stdout and waits until
+ * Node has handed it on (a pipe to the runner is asynchronous), so a process that exits right
+ * after loses no line, and a writer that waits for each never piles lines up in Node's buffer.
  */
-export const writeHostLine = (line: HostLine): Effect.Effect<void> =>
+export const writeHostText = (text: string): Effect.Effect<void> =>
   Effect.callback<void>((resume) => {
-    process.stdout.write(encodeHostLine(line), () => resume(Effect.void));
+    process.stdout.write(text, () => resume(Effect.void));
   });
+
+/** Prints one line on stdout and waits until Node has handed it on (`writeHostText`). */
+export const writeHostLine = (line: HostLine): Effect.Effect<void> =>
+  writeHostText(encodeHostLine(line));
 
 /**
  * The session's status from t3's projection of its thread: a pending runtime request (t3's

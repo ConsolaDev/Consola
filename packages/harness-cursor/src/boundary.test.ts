@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - **The client side**: `client.ts`, `settings.ts` and `usageWindows.ts` (`./client`,
  *   `./settings`), the label, icon, settings form and usage windows a browser reads
- *   (`conversation-client`, 42.24, and t3's chat through `client-runtime` and `shared` today). A
+ *   (`conversation-client`, 42.24, and t3's `shared` today). A
  *   file there imports only harness-core's contract side (its root, `client`, `modelShortName` and
  *   `shared/` entry points), the wire, the modules of `effect` it lists (`CLIENT_EFFECT_MODULES`)
  *   and other client-side files: never harness-core's `server/`, never the SDK, never a `node:`
@@ -28,11 +28,11 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * No file, tests included, imports another workspace package than `@consola/harness-core` and
  * `@consola/conversation` (each by its name or an entry point it exports, never a path inside it),
- * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points;
- * so no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing from
- * `vendor/t3code`, nothing outside `src/`. A source file imports no test code. Every Effect key it
- * declares starts with the package's name. Tests (and `testing/`, their setup) may reach the
- * machine and import the package's `devDependencies`.
+ * but the tests and `testing/`, which may also import `@consola/harness-testing`'s entry points; so
+ * no `@t3tools/*` (t3's contracts, shared, the lifted server), no other harness, nothing outside
+ * `src/`. A source file imports no test code. Every Effect key it declares starts with the
+ * package's name. Tests (and `testing/`, their setup) may reach the machine and import the
+ * package's `devDependencies`.
  */
 
 const SRC = import.meta.dirname;
@@ -46,7 +46,7 @@ const SDK_LOADS = ['@cursor/sdk', '@cursor/sdk/sqlite'];
  * (`requiredThrough`), and its test, which stands in for `node:module`'s `createRequire` to see
  * what the loader asks for.
  */
-const CREATE_REQUIRE_FILES = [SDK_LOADER, 'server/sdk.test.ts'];
+const CREATE_REQUIRE_FILES = new Set([SDK_LOADER, 'server/sdk.test.ts']);
 /** The client side's files: what `./client` and `./settings` load. */
 const CLIENT_FILES = ['client.ts', 'settings.ts', 'usageWindows.ts'];
 
@@ -371,7 +371,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -428,7 +429,7 @@ function violationsOf(file: string, source: string): string[] {
   const loader = file === SDK_LOADER;
 
   const broken = (specifier: string): boolean => {
-    if (specifier === CREATE_REQUIRE) return !CREATE_REQUIRE_FILES.includes(file); // read below
+    if (specifier === CREATE_REQUIRE) return !CREATE_REQUIRE_FILES.has(file); // read below
     if (specifier === NON_LITERAL) return true;
     if (specifier.startsWith('.')) {
       const target = targetOf(file, specifier);
@@ -527,7 +528,10 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
   it("the client entry points load only the client side, harness-core's contract side, the wire and effect's listed modules", () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -635,7 +639,7 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
     ['server/driver.ts', '@effect/platform-node/NodeServices', false],
     ['server/driver.ts', '@muse-code/sdk', false],
     ['server/driver.ts', 'jose', false],
-    // No side reaches another workspace package, t3's copy, test code or out of src/.
+    // No side reaches another workspace package, t3's packages, test code or out of src/.
     ['server/usageLimits.ts', '@t3tools/shared/usageLimits', false],
     ['server/adapter.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@consola/harness-muse/server', false],
@@ -671,7 +675,11 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
     ['import { type … }', "import { type SDKModel } from '@cursor/sdk';", ['loads @cursor/sdk']],
     ['a side-effect import', "import '@cursor/sdk';", ['loads @cursor/sdk']],
     ['export … from', "export { Agent } from '@cursor/sdk';", ['loads @cursor/sdk']],
-    ['dynamic import()', "const sdk = await import('@cursor/sdk/sqlite');", ['loads @cursor/sdk/sqlite']],
+    [
+      'dynamic import()',
+      "const sdk = await import('@cursor/sdk/sqlite');",
+      ['loads @cursor/sdk/sqlite'],
+    ],
     ['require()', "const sdk = require('@cursor/sdk');", ['loads @cursor/sdk']],
   ])('the checker lets the SDK in as types alone: %s', (_spelling, source, expected) => {
     for (const file of ['server/adapter.ts', 'server/adapter.test.ts', SDK_LOADER]) {
@@ -705,7 +713,10 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
     expect(other('load(name);')).toEqual([`${SDK_LOADER} requires ${NON_LITERAL}`]);
     expect(other('export const loader = load;')).toEqual([`${SDK_LOADER} requires ${NON_LITERAL}`]);
     expect(
-      violationsOf(SDK_LOADER, "import { createRequire } from 'node:module';\ncreateRequire('/')('jose');"),
+      violationsOf(
+        SDK_LOADER,
+        "import { createRequire } from 'node:module';\ncreateRequire('/')('jose');",
+      ),
     ).toEqual([`${SDK_LOADER} requires ${NON_LITERAL}`]);
   });
 
@@ -715,9 +726,7 @@ describe("the package is Cursor's harness, a client side and a Node side, with t
         `client.ts uses ${name}`,
       ]);
     }
-    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual(
-      [],
-    );
+    expect(violationsOf('client.ts', "const at = Date.parse('2026-11-29T00:00:00Z');")).toEqual([]);
   });
 
   it('the checker lets the server side and tests reach the machine', () => {

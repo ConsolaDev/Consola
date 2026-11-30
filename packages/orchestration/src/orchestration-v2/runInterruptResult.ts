@@ -3,12 +3,12 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-} from "@consola/conversation";
-import type * as DateTime from "effect/DateTime";
-import type * as IdAllocator from "@consola/harness-core/server/IdAllocator";
+} from '@consola/conversation';
+import type * as DateTime from 'effect/DateTime';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 
 export function makeInterruptResultTurnItem(input: {
-  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly idAllocator: IdAllocator.IdAllocatorV2['Service'];
   readonly run: OrchestrationV2Run;
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly providerThread: OrchestrationV2ProviderThread;
@@ -18,7 +18,7 @@ export function makeInterruptResultTurnItem(input: {
   return {
     id: input.idAllocator.derive.runSignalTurnItem({
       runId: input.run.id,
-      signal: "interrupt-result",
+      signal: 'interrupt-result',
     }),
     threadId: input.run.threadId,
     runId: input.run.id,
@@ -28,15 +28,15 @@ export function makeInterruptResultTurnItem(input: {
     nativeItemRef: null,
     parentItemId: input.idAllocator.derive.runSignalTurnItem({
       runId: input.run.id,
-      signal: "interrupt-request",
+      signal: 'interrupt-request',
     }),
     ordinal: input.run.ordinal * 100 + 98,
-    status: "interrupted",
-    title: "Interrupted",
+    status: 'interrupted',
+    title: 'Interrupted',
     startedAt: input.completedAt,
     completedAt: input.completedAt,
     updatedAt: input.completedAt,
-    type: "run_interrupt_result",
-    message: input.reason ?? "Stopped by the provider",
+    type: 'run_interrupt_result',
+    message: input.reason ?? 'Stopped by the provider',
   };
 }

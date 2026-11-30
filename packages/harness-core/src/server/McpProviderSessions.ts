@@ -1,16 +1,20 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pure synchronous hashing keeps page matching bounded without a runtime dependency.
-import * as NodeCrypto from "node:crypto";
-import type { ProviderApprovalPushHooks, ProviderInstanceId, ThreadId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
-import * as Ref from "effect/Ref";
-import type { McpProviderSessionConfig } from "./mcpSession.ts";
-import { randomUuidV4 } from "./randomUuid.ts";
-import type { HtmlRenderReference } from "../shared/htmlRender.ts";
-import { stableStringify } from "../shared/relaySigning.ts";
-import { resolveT3McpToolId } from "../shared/t3McpToolPresentation.ts";
+import * as NodeCrypto from 'node:crypto';
+import type {
+  ProviderApprovalPushHooks,
+  ProviderInstanceId,
+  ThreadId,
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Predicate from 'effect/Predicate';
+import * as Ref from 'effect/Ref';
+import type { McpProviderSessionConfig } from './mcpSession.ts';
+import { randomUuidV4 } from './randomUuid.ts';
+import type { HtmlRenderReference } from '../shared/htmlRender.ts';
+import { stableStringify } from '../shared/relaySigning.ts';
+import { resolveConsolaMcpToolId } from '../shared/consolaMcpToolPresentation.ts';
 
 // Other providers may never consume these references.
 const MAX_KEPT_HTML_RENDERS = 64;
@@ -21,8 +25,8 @@ const MAX_KEPT_TOOL_RESULT_BYTES = 32 * 1024 * 1024;
 const MAX_KEPT_APPROVAL_REQUESTS = 8;
 
 // Antigravity truncates long HTML arguments to a marked tail of at most 8,000 characters.
-const BOUNDED_TEXT_MARKER = "[Earlier output truncated]\n\n";
-const KEPT_HTML_END_LENGTH = 8_000;
+const BOUNDED_TEXT_MARKER = '[Earlier output truncated]\n\n';
+const KEPT_HTML_END_LENGTH = 8000;
 
 interface KeptHtmlRender {
   readonly path: string | undefined;
@@ -42,7 +46,7 @@ interface KeptToolResult {
 }
 
 /** What one of T3's own MCP tools is asking the person behind a thread to approve. */
-export interface T3ApprovalRequest {
+export interface ConsolaApprovalRequest {
   /** The whole question, as the provider's client hands it on. */
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
@@ -50,18 +54,18 @@ export interface T3ApprovalRequest {
   readonly state?: string | undefined;
 }
 
-/** A request T3 is waiting on, and what the person answered once an adapter has shown it. */
-export interface KeptApprovalRequest extends T3ApprovalRequest {
+/** A request Consola is waiting on, and what the person answered once an adapter has shown it. */
+export interface KeptApprovalRequest extends ConsolaApprovalRequest {
   readonly id: string;
   readonly approved?: boolean | undefined;
 }
 
 interface ToolResultState {
-  readonly entries: ReadonlyMap<ThreadId, ReadonlyArray<KeptToolResult>>;
+  readonly entries: ReadonlyMap<ThreadId, readonly KeptToolResult[]>;
   readonly epochs: ReadonlyMap<ThreadId, number>;
 }
 
-const hashText = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+const hashText = (text: string) => NodeCrypto.createHash('sha256').update(text).digest('hex');
 
 export const hashToolInput = (input: unknown): string => {
   const normalized = Predicate.isObject(input) && !Array.isArray(input) ? input : {};
@@ -112,12 +116,12 @@ export class McpProviderSessions extends Context.Service<
     ) => Effect.Effect<Record<string, unknown> | undefined>;
     readonly clearToolResults: (threadId: ThreadId) => Effect.Effect<void>;
     // The provider's client hands an adapter a server name and the message. This is how the
-    // adapter learns a request is T3's own, and what it names, from T3 itself: kept from when
-    // T3 asks until it has the answer. Recording returns the request's own id, and only that id
+    // adapter learns a request is T3's own, and what it names, from Consola itself: kept from when
+    // Consola asks until it has the answer. Recording returns the request's own id, and only that id
     // forgets it: two calls may ask the same thing at once, and one may outlive its session.
     readonly recordApprovalRequest: (
       threadId: ThreadId,
-      request: T3ApprovalRequest,
+      request: ConsolaApprovalRequest,
     ) => Effect.Effect<string>;
     readonly findApprovalRequest: (
       threadId: ThreadId,
@@ -127,9 +131,9 @@ export class McpProviderSessions extends Context.Service<
     // An adapter that shows T3's own requests says so for its provider instance and passes on
     // each answer the person gave in the app. It is handed the message and no id, so the answer
     // counts for every request of the thread asking `message` that has none yet. For those
-    // instances that answer, not the client's reply, is what T3 goes by.
+    // instances that answer, not the client's reply, is what Consola goes by.
     readonly showsApprovalRequests: (providerInstanceId: ProviderInstanceId) => Effect.Effect<void>;
-    // An adapter that recovers T3 tool results says so for its provider instance, so screenshot
+    // An adapter that recovers Consola tool results says so for its provider instance, so screenshot
     // results are kept only where something will take them back out.
     readonly recoversToolResultImages: (
       providerInstanceId: ProviderInstanceId,
@@ -151,7 +155,7 @@ export class McpProviderSessions extends Context.Service<
       id: string,
     ) => Effect.Effect<KeptApprovalRequest | undefined>;
   }
->()("@consola/harness-core/server/McpProviderSessions") {}
+>()('@consola/harness-core/server/McpProviderSessions') {}
 
 interface PageInput {
   readonly html?: unknown;
@@ -160,9 +164,9 @@ interface PageInput {
   readonly height?: unknown;
 }
 
-const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput): number => {
+const matchingPageIndex = (kept: readonly KeptHtmlRender[], input: PageInput): number => {
   const height =
-    typeof input.height === "string" && input.height.trim() !== ""
+    typeof input.height === 'string' && input.height.trim() !== ''
       ? Number(input.height)
       : input.height;
   const sameFrame = (page: KeptHtmlRender) => page.title === input.title && page.height === height;
@@ -172,12 +176,12 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
   if (path !== undefined && path !== null && input.html !== undefined && input.html !== null) {
     return -1;
   }
-  if (typeof path === "string" && path.length > 0) {
+  if (typeof path === 'string' && path.length > 0) {
     // An edited file is published again under the same path; completions arrive in publish order.
     return kept.findIndex((page) => page.path === path && sameFrame(page));
   }
   const html = input.html;
-  if (typeof html !== "string" || html.length === 0) {
+  if (typeof html !== 'string' || html.length === 0) {
     return -1;
   }
   const htmlHash = hashText(html);
@@ -203,7 +207,7 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
 };
 
 const matchingToolResultIndex = (
-  kept: ReadonlyArray<KeptToolResult>,
+  kept: readonly KeptToolResult[],
   toolName: string,
   input: unknown,
   reported?: Record<string, unknown>,
@@ -233,7 +237,7 @@ const matchingToolResultIndex = (
  * Drops the oldest results until the thread fits. Every result kept for the same call input goes
  * with it, so an input-only lookup can never hand the dropped call's sibling output to another call.
  */
-const withinByteLimit = (kept: ReadonlyArray<KeptToolResult>): ReadonlyArray<KeptToolResult> => {
+const withinByteLimit = (kept: readonly KeptToolResult[]): readonly KeptToolResult[] => {
   let rest = kept;
   let bytes = rest.reduce((total, entry) => total + entry.outputJson.length, 0);
   while (bytes > MAX_KEPT_TOOL_RESULT_BYTES && rest.length > 0) {
@@ -257,12 +261,12 @@ const clearThreadToolResults = (state: ToolResultState, threadId: ThreadId): Too
 
 const make = Effect.gen(function* () {
   const sessions = yield* Ref.make(new Map<ThreadId, McpProviderSessionConfig>());
-  const htmlRenders = yield* Ref.make(new Map<ThreadId, ReadonlyArray<KeptHtmlRender>>());
+  const htmlRenders = yield* Ref.make(new Map<ThreadId, readonly KeptHtmlRender[]>());
   const toolResultState = yield* Ref.make<ToolResultState>({
     entries: new Map(),
     epochs: new Map(),
   });
-  const approvalRequests = yield* Ref.make(new Map<ThreadId, ReadonlyArray<KeptApprovalRequest>>());
+  const approvalRequests = yield* Ref.make(new Map<ThreadId, readonly KeptApprovalRequest[]>());
   const approvalRequestsShownBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const toolResultImagesRecoveredBy = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
   const withoutThread = <A>(kept: ReadonlyMap<ThreadId, A>, threadId: ThreadId) => {
@@ -282,7 +286,7 @@ const make = Effect.gen(function* () {
       ];
     });
   return McpProviderSessions.of({
-    set: Effect.fn("McpProviderSessions.set")(function* (config) {
+    set: Effect.fn('McpProviderSessions.set')(function* (config) {
       const current = yield* Ref.get(sessions);
       if (current.get(config.threadId)?.providerSessionId !== config.providerSessionId) {
         yield* Ref.update(htmlRenders, (kept) => {
@@ -297,10 +301,10 @@ const make = Effect.gen(function* () {
       }
       yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, config));
     }),
-    read: Effect.fn("McpProviderSessions.read")(function (threadId) {
+    read: Effect.fn('McpProviderSessions.read')((threadId) => {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));
     }),
-    clear: Effect.fn("McpProviderSessions.clear")(function (threadId) {
+    clear: Effect.fn('McpProviderSessions.clear')((threadId) => {
       return Ref.update(sessions, (current) => {
         const next = new Map(current);
         next.delete(threadId);
@@ -319,8 +323,8 @@ const make = Effect.gen(function* () {
         Effect.andThen(Ref.update(approvalRequests, (kept) => withoutThread(kept, threadId))),
       );
     }),
-    recordHtmlRender: Effect.fn("McpProviderSessions.recordHtmlRender")(
-      function (threadId, input, reference) {
+    recordHtmlRender: Effect.fn('McpProviderSessions.recordHtmlRender')(
+      (threadId, input, reference) => {
         return Ref.update(htmlRenders, (current) =>
           new Map(current).set(
             threadId,
@@ -333,8 +337,8 @@ const make = Effect.gen(function* () {
                 htmlLength: input.html.length,
                 htmlHash: hashText(input.html),
                 // Copy the tail so its backing storage cannot retain the entire HTML string.
-                htmlEnd: Buffer.from(input.html.slice(-KEPT_HTML_END_LENGTH), "utf16le").toString(
-                  "utf16le",
+                htmlEnd: Buffer.from(input.html.slice(-KEPT_HTML_END_LENGTH), 'utf16le').toString(
+                  'utf16le',
                 ),
                 reference,
               },
@@ -343,32 +347,30 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    takeHtmlRender: Effect.fn("McpProviderSessions.takeHtmlRender")(
-      function (threadId, input, reported) {
-        return Ref.modify(htmlRenders, (current) => {
-          const kept = current.get(threadId) ?? [];
-          const index =
-            reported === undefined
-              ? matchingPageIndex(kept, input)
-              : kept.findIndex((page) => page.reference.attachmentId === reported.attachmentId);
-          if (index === -1) {
-            return [undefined, current];
-          }
-          const rest = kept.filter((_, keptIndex) => keptIndex !== index);
-          const next = new Map(current);
-          if (rest.length === 0) {
-            next.delete(threadId);
-          } else {
-            next.set(threadId, rest);
-          }
-          return [kept[index]!.reference, next];
-        });
-      },
-    ),
-    toolResultEpoch: Effect.fn("McpProviderSessions.toolResultEpoch")(function (threadId) {
+    takeHtmlRender: Effect.fn('McpProviderSessions.takeHtmlRender')((threadId, input, reported) => {
+      return Ref.modify(htmlRenders, (current) => {
+        const kept = current.get(threadId) ?? [];
+        const index =
+          reported === undefined
+            ? matchingPageIndex(kept, input)
+            : kept.findIndex((page) => page.reference.attachmentId === reported.attachmentId);
+        if (index === -1) {
+          return [undefined, current];
+        }
+        const rest = kept.filter((_, keptIndex) => keptIndex !== index);
+        const next = new Map(current);
+        if (rest.length === 0) {
+          next.delete(threadId);
+        } else {
+          next.set(threadId, rest);
+        }
+        return [kept[index]!.reference, next];
+      });
+    }),
+    toolResultEpoch: Effect.fn('McpProviderSessions.toolResultEpoch')((threadId) => {
       return Ref.get(toolResultState).pipe(Effect.map((state) => state.epochs.get(threadId) ?? 0));
     }),
-    recordToolResult: Effect.fn("McpProviderSessions.recordToolResult")(
+    recordToolResult: Effect.fn('McpProviderSessions.recordToolResult')(
       function* (threadId, toolName, input, output, options) {
         const providerSessionId = options?.providerSessionId;
         if (providerSessionId !== undefined) {
@@ -381,7 +383,7 @@ const make = Effect.gen(function* () {
             return;
           }
         }
-        const canonicalTool = resolveT3McpToolId(toolName) ?? toolName;
+        const canonicalTool = resolveConsolaMcpToolId(toolName) ?? toolName;
         const entry: KeptToolResult = {
           toolName: canonicalTool,
           inputHash: hashToolInput(input),
@@ -405,9 +407,9 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    takeToolResult: Effect.fn("McpProviderSessions.takeToolResult")(
-      function (threadId, toolName, input, reported) {
-        const canonicalTool = resolveT3McpToolId(toolName) ?? toolName;
+    takeToolResult: Effect.fn('McpProviderSessions.takeToolResult')(
+      (threadId, toolName, input, reported) => {
+        const canonicalTool = resolveConsolaMcpToolId(toolName) ?? toolName;
         return Ref.modify(toolResultState, (state) => {
           const kept = state.entries.get(threadId) ?? [];
           const index = matchingToolResultIndex(kept, canonicalTool, input, reported);
@@ -425,11 +427,11 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    clearToolResults: Effect.fn("McpProviderSessions.clearToolResults")(function (threadId) {
+    clearToolResults: Effect.fn('McpProviderSessions.clearToolResults')((threadId) => {
       return Ref.update(toolResultState, (state) => clearThreadToolResults(state, threadId));
     }),
-    recordApprovalRequest: Effect.fn("McpProviderSessions.recordApprovalRequest")(
-      function (threadId, request) {
+    recordApprovalRequest: Effect.fn('McpProviderSessions.recordApprovalRequest')(
+      (threadId, request) => {
         return randomUuidV4.pipe(
           Effect.tap((id) =>
             Ref.update(approvalRequests, (current) =>
@@ -444,48 +446,48 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    findApprovalRequest: Effect.fn("McpProviderSessions.findApprovalRequest")(
-      function (threadId, message) {
+    findApprovalRequest: Effect.fn('McpProviderSessions.findApprovalRequest')(
+      (threadId, message) => {
         return Ref.get(approvalRequests).pipe(
           Effect.map((current) => current.get(threadId)?.find((kept) => kept.message === message)),
         );
       },
     ),
-    forgetApprovalRequest: Effect.fn("McpProviderSessions.forgetApprovalRequest")(
-      function (threadId, id) {
+    forgetApprovalRequest: Effect.fn('McpProviderSessions.forgetApprovalRequest')(
+      (threadId, id) => {
         return Effect.asVoid(takeApprovalRequest(threadId, id));
       },
     ),
-    recoversToolResultImages: Effect.fn("McpProviderSessions.recoversToolResultImages")(
-      function (providerInstanceId) {
+    recoversToolResultImages: Effect.fn('McpProviderSessions.recoversToolResultImages')(
+      (providerInstanceId) => {
         return Ref.update(toolResultImagesRecoveredBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
-    areToolResultImagesRecovered: Effect.fn("McpProviderSessions.areToolResultImagesRecovered")(
-      function (providerInstanceId) {
+    areToolResultImagesRecovered: Effect.fn('McpProviderSessions.areToolResultImagesRecovered')(
+      (providerInstanceId) => {
         return Ref.get(toolResultImagesRecoveredBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
-    showsApprovalRequests: Effect.fn("McpProviderSessions.showsApprovalRequests")(
-      function (providerInstanceId) {
+    showsApprovalRequests: Effect.fn('McpProviderSessions.showsApprovalRequests')(
+      (providerInstanceId) => {
         return Ref.update(approvalRequestsShownBy, (current) =>
           new Set(current).add(providerInstanceId),
         );
       },
     ),
-    areApprovalRequestsShown: Effect.fn("McpProviderSessions.areApprovalRequestsShown")(
-      function (providerInstanceId) {
+    areApprovalRequestsShown: Effect.fn('McpProviderSessions.areApprovalRequestsShown')(
+      (providerInstanceId) => {
         return Ref.get(approvalRequestsShownBy).pipe(
           Effect.map((current) => current.has(providerInstanceId)),
         );
       },
     ),
-    answerApprovalRequests: Effect.fn("McpProviderSessions.answerApprovalRequests")(
-      function (threadId, message, approved) {
+    answerApprovalRequests: Effect.fn('McpProviderSessions.answerApprovalRequests')(
+      (threadId, message, approved) => {
         return Ref.update(approvalRequests, (current) => {
           const kept = current.get(threadId);
           // A request's first answer stands.
@@ -499,7 +501,7 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    takeApprovalRequest: Effect.fn("McpProviderSessions.takeApprovalRequest")(takeApprovalRequest),
+    takeApprovalRequest: Effect.fn('McpProviderSessions.takeApprovalRequest')(takeApprovalRequest),
   });
 });
 

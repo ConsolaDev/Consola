@@ -1,5 +1,5 @@
-import type { ProviderApprovalDecision } from "@consola/conversation";
-import * as Schema from "effect/Schema";
+import type { ProviderApprovalDecision } from '@consola/conversation';
+import * as Schema from 'effect/Schema';
 
 /**
  * How an MCP server's elicitation (a form it asks the person to fill, or a URL to open) is
@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 /** An elicitation's answer: MCP's `ElicitResult`, as Codex's app-server and Claude take it. */
 export interface McpElicitationResponse {
   readonly _meta?: Schema.Json;
-  readonly action: "accept" | "decline" | "cancel";
+  readonly action: 'accept' | 'decline' | 'cancel';
   readonly content?: Schema.Json;
 }
 
@@ -43,21 +43,21 @@ export const isMcpElicitationForm = Schema.is(McpElicitationForm);
 
 export type McpElicitationPersistenceDecision = Extract<
   ProviderApprovalDecision,
-  "acceptForSession" | "acceptAlways"
+  'acceptForSession' | 'acceptAlways'
 >;
 
 export function mcpElicitationPersistenceDecision(
   value: string,
 ): McpElicitationPersistenceDecision | null {
   const normalized = value.toLowerCase();
-  if (normalized.includes("session")) return "acceptForSession";
+  if (normalized.includes('session')) return 'acceptForSession';
   if (
-    normalized.includes("always") ||
-    normalized.includes("permanent") ||
-    normalized.includes("forever") ||
-    normalized.includes("persistent")
+    normalized.includes('always') ||
+    normalized.includes('permanent') ||
+    normalized.includes('forever') ||
+    normalized.includes('persistent')
   ) {
-    return "acceptAlways";
+    return 'acceptAlways';
   }
   return null;
 }
@@ -70,7 +70,7 @@ export type McpElicitationResponseInput = {
 };
 
 export function mcpElicitationFormFields(payload: McpElicitationResponseInput) {
-  if (payload.mode === "url" || !isMcpElicitationForm(payload.requestedSchema)) {
+  if (payload.mode === 'url' || !isMcpElicitationForm(payload.requestedSchema)) {
     return undefined;
   }
   return payload.requestedSchema;
@@ -92,9 +92,9 @@ export function isMcpElicitationPersistenceField(
 ): boolean {
   return (
     mcpElicitationPersistenceDecision(key) !== null ||
-    key.toLowerCase() === "persist" ||
-    mcpElicitationPersistenceDecision(field.title ?? "") !== null ||
-    mcpElicitationPersistenceDecision(field.description ?? "") !== null
+    key.toLowerCase() === 'persist' ||
+    mcpElicitationPersistenceDecision(field.title ?? '') !== null ||
+    mcpElicitationPersistenceDecision(field.description ?? '') !== null
   );
 }
 
@@ -102,21 +102,21 @@ export function toMcpElicitationResponse(
   payload: McpElicitationResponseInput,
   decision: ProviderApprovalDecision,
 ): McpElicitationResponse {
-  if (decision === "decline" || decision === "cancel") {
+  if (decision === 'decline' || decision === 'cancel') {
     return { action: decision };
   }
 
-  // T3 cannot answer these itself. `decline` reads as the user's refusal, and Codex's browser
+  // Consola cannot answer these itself. `decline` reads as the user's refusal, and Codex's browser
   // plugin saves it as a thread-wide site denial; `cancel` leaves no saved decision.
-  if (payload.mode === "url") {
-    return { action: "cancel" };
+  if (payload.mode === 'url') {
+    return { action: 'cancel' };
   }
 
   const persist =
-    decision === "acceptForSession"
-      ? "session"
-      : decision === "acceptAlways"
-        ? "always"
+    decision === 'acceptForSession'
+      ? 'session'
+      : decision === 'acceptAlways'
+        ? 'always'
         : undefined;
   const form = mcpElicitationFormFields(payload);
   const content: Record<string, Schema.Json> = {};
@@ -132,19 +132,19 @@ export function toMcpElicitationResponse(
     );
     if (chosenOption) {
       content[key] = chosenOption.value;
-    } else if (field.type === "boolean" && isMcpElicitationPersistenceField(key, field)) {
-      content[key] = decision === "acceptAlways";
+    } else if (field.type === 'boolean' && isMcpElicitationPersistenceField(key, field)) {
+      content[key] = decision === 'acceptAlways';
     } else if (field.default !== undefined && field.default !== null) {
       content[key] = field.default;
     }
   }
 
   if (form?.required?.some((key) => !Object.hasOwn(content, key))) {
-    return { action: "cancel" };
+    return { action: 'cancel' };
   }
 
   return {
-    action: "accept",
+    action: 'accept',
     ...(persist ? { _meta: { persist } } : {}),
     ...(form ? { content } : {}),
   };

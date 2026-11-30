@@ -1,22 +1,22 @@
 // Client-supplied worktrees count only under managed folders or when Git lists them for the project.
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
-import * as ServerConfig from "../config.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { isFilesystemRoot, managedWorktreesDirectories } from "../worktreesDirectory.ts";
+import * as ServerConfig from '../config.ts';
+import * as ProjectStore from '../orchestration-v2/ProjectStore.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import * as GitVcsDriver from '../vcs/GitVcsDriver.ts';
+import { isFilesystemRoot, managedWorktreesDirectories } from '../worktreesDirectory.ts';
 
 export class UnknownWorkspaceError extends Schema.TaggedError<UnknownWorkspaceError>()(
-  "UnknownWorkspaceError",
+  'UnknownWorkspaceError',
   {
     cwd: Schema.String,
     cause: Schema.optional(Schema.Defect()),
@@ -31,8 +31,8 @@ export class UnknownWorkspaceError extends Schema.TaggedError<UnknownWorkspaceEr
 export const isWithinRoot = (path: Path.Path, candidate: string, root: string) => {
   const relative = path.relative(root, candidate);
   return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
   );
 };
 
@@ -44,7 +44,7 @@ export class KnownWorkspaces extends Context.Service<
     /** Fails unless `cwd` exists and resolves inside a known workspace. */
     readonly assertContains: (cwd: string) => Effect.Effect<void, UnknownWorkspaceError>;
   }
->()("@consola/orchestration/workspace/KnownWorkspaces") {}
+>()('@consola/orchestration/workspace/KnownWorkspaces') {}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -62,17 +62,17 @@ export const make = Effect.gen(function* () {
     return fileSystem.realPath(resolvedPath).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
-          Effect.succeed(cause.reason._tag === "NotFound" ? resolvedPath : null),
+          Effect.succeed(cause.reason._tag === 'NotFound' ? resolvedPath : null),
       }),
       Effect.map((root) => (root === null || isFilesystemRoot(root, path) ? null : root)),
     );
   };
 
-  const contains: KnownWorkspaces["Service"]["contains"] = Effect.fn("KnownWorkspaces.contains")(
+  const contains: KnownWorkspaces['Service']['contains'] = Effect.fn('KnownWorkspaces.contains')(
     function* (realPath) {
       const within = (root: string | null) => root !== null && isWithinRoot(path, realPath, root);
       const worktreeSettings = yield* settings.getSettings.pipe(
-        Effect.orElseSucceed(() => ({ worktreesDirectory: "", previousWorktreesDirectories: [] })),
+        Effect.orElseSucceed(() => ({ worktreesDirectory: '', previousWorktreesDirectories: [] })),
       );
       const home = yield* HostProcess.HomeDirectory;
       const managedDirectories = managedWorktreesDirectories(
@@ -107,7 +107,7 @@ export const make = Effect.gen(function* () {
         NodeSqliteClient.readOnly,
         Effect.orElseSucceed(() => []),
       );
-      const projectWorktrees = new Map<string, ReadonlyArray<string>>();
+      const projectWorktrees = new Map<string, readonly string[]>();
       const isProjectWorktree = Effect.fnUntraced(function* (
         projectId: string,
         worktreePath: string,
@@ -119,7 +119,7 @@ export const make = Effect.gen(function* () {
           listed = yield* git.listWorktreePaths(project.workspaceRoot).pipe(
             Effect.flatMap((paths) => Effect.forEach(paths, resolveRoot)),
             Effect.map((paths) => paths.filter((listedPath) => listedPath !== null)),
-            Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            Effect.orElseSucceed((): readonly string[] => []),
           );
           projectWorktrees.set(projectId, listed);
         }
@@ -140,8 +140,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const assertContains: KnownWorkspaces["Service"]["assertContains"] = Effect.fn(
-    "KnownWorkspaces.assertContains",
+  const assertContains: KnownWorkspaces['Service']['assertContains'] = Effect.fn(
+    'KnownWorkspaces.assertContains',
   )(function* (cwd) {
     // `..` collapses on the path as named before symlinks resolve, as the write does.
     const realCwd = yield* fileSystem

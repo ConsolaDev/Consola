@@ -1,28 +1,23 @@
-import {
-  ProviderApprovalDecision,
-  ProviderSessionId,
-  ProviderUserInputAnswers,
-  RuntimeRequestId,
-  ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import type { ProviderApprovalDecision, ProviderUserInputAnswers } from '@consola/conversation';
+import { ProviderSessionId, RuntimeRequestId, ThreadId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as ProjectionStore from './ProjectionStore.ts';
+import * as ProviderSessionManager from './ProviderSessionManager.ts';
 
 export class RuntimeRequestResponseExecutionError extends Schema.TaggedError<RuntimeRequestResponseExecutionError>()(
-  "RuntimeRequestResponseExecutionError",
+  'RuntimeRequestResponseExecutionError',
   {
     reason: Schema.Literals([
-      "request-missing",
-      "request-not-ready",
-      "request-not-resumable",
-      "provider-session-not-active",
-      "unexpected-failure",
+      'request-missing',
+      'request-not-ready',
+      'request-not-resumable',
+      'provider-session-not-active',
+      'unexpected-failure',
     ]),
     threadId: ThreadId,
     providerSessionId: ProviderSessionId,
@@ -30,17 +25,18 @@ export class RuntimeRequestResponseExecutionError extends Schema.TaggedError<Run
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
-      case "request-missing":
+      case 'request-missing':
         return `Runtime request ${this.requestId} no longer exists on thread ${this.threadId}.`;
-      case "request-not-ready":
+      case 'request-not-ready':
         return `Runtime request ${this.requestId} on thread ${this.threadId} is not ready for response execution.`;
-      case "request-not-resumable":
+      case 'request-not-resumable':
         return `Runtime request ${this.requestId} on thread ${this.threadId} is not resumable on provider session ${this.providerSessionId}.`;
-      case "provider-session-not-active":
+      case 'provider-session-not-active':
         return `Provider session ${this.providerSessionId} is not active for runtime request ${this.requestId} on thread ${this.threadId}.`;
-      case "unexpected-failure":
+      case 'unexpected-failure':
         return `Failed to respond to runtime request ${this.requestId} on thread ${this.threadId} via provider session ${this.providerSessionId}.`;
     }
   }
@@ -62,7 +58,7 @@ export interface RuntimeRequestServiceV2Shape {
 export class RuntimeRequestServiceV2 extends Context.Service<
   RuntimeRequestServiceV2,
   RuntimeRequestServiceV2Shape
->()("@consola/orchestration/orchestration-v2/RuntimeRequestService/RuntimeRequestServiceV2") {}
+>()('@consola/orchestration/orchestration-v2/RuntimeRequestService/RuntimeRequestServiceV2') {}
 
 export const layer: Layer.Layer<
   RuntimeRequestServiceV2,
@@ -75,32 +71,32 @@ export const layer: Layer.Layer<
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
     return RuntimeRequestServiceV2.of({
-      respond: Effect.fn("RuntimeRequestService.respond")(
+      respond: Effect.fn('RuntimeRequestService.respond')(
         function* (input) {
           const request = yield* projections.getRuntimeRequest(input.threadId, input.requestId);
           if (request === undefined) {
             return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-missing",
+              reason: 'request-missing',
               threadId: input.threadId,
               providerSessionId: input.providerSessionId,
               requestId: input.requestId,
             });
           }
           // Dispatch persists resolution before this effect runs; pending requests are not executable.
-          if (request.status !== "resolved") {
+          if (request.status !== 'resolved') {
             return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-not-ready",
+              reason: 'request-not-ready',
               threadId: input.threadId,
               providerSessionId: input.providerSessionId,
               requestId: input.requestId,
             });
           }
           if (
-            request.responseCapability.type !== "live" ||
+            request.responseCapability.type !== 'live' ||
             request.responseCapability.providerSessionId !== input.providerSessionId
           ) {
             return yield* new RuntimeRequestResponseExecutionError({
-              reason: "request-not-resumable",
+              reason: 'request-not-resumable',
               threadId: input.threadId,
               providerSessionId: input.providerSessionId,
               requestId: input.requestId,
@@ -109,7 +105,7 @@ export const layer: Layer.Layer<
           const session = yield* sessions.get(input.providerSessionId);
           if (Option.isNone(session)) {
             return yield* new RuntimeRequestResponseExecutionError({
-              reason: "provider-session-not-active",
+              reason: 'provider-session-not-active',
               threadId: input.threadId,
               providerSessionId: input.providerSessionId,
               requestId: input.requestId,
@@ -128,7 +124,7 @@ export const layer: Layer.Layer<
               isRuntimeRequestResponseExecutionError(cause)
                 ? cause
                 : new RuntimeRequestResponseExecutionError({
-                    reason: "unexpected-failure",
+                    reason: 'unexpected-failure',
                     threadId: input.threadId,
                     providerSessionId: input.providerSessionId,
                     requestId: input.requestId,

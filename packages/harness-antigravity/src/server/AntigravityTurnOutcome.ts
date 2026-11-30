@@ -1,17 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off -- node:sqlite and lstat read the native session log.
-import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
-import * as NodeSqlite from "node:sqlite";
+import * as NodeFSP from 'node:fs/promises';
+import * as NodePath from 'node:path';
+import * as NodeSqlite from 'node:sqlite';
 
-import type { OrchestrationV2ProviderFailure } from "@consola/conversation";
-import { makeProviderFailure } from "@consola/harness-core/server/failure";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import type { OrchestrationV2ProviderFailure } from '@consola/conversation';
+import { makeProviderFailure } from '@consola/harness-core/server/failure';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
+import { antigravityManagedPath, antigravityProfileRoot } from './AntigravityProfilePaths.ts';
 
 // CORTEX_STEP_TYPE_ERROR_MESSAGE in the native trajectory.
 const ERROR_STEP_TYPE = 17;
@@ -35,7 +35,7 @@ const decodeVerificationError = Schema.decodeUnknownOption(
     Schema.Struct({
       error: Schema.Struct({
         code: Schema.Literal(403),
-        status: Schema.Literal("PERMISSION_DENIED"),
+        status: Schema.Literal('PERMISSION_DENIED'),
         details: Schema.Array(Schema.Unknown),
       }),
     }),
@@ -43,9 +43,9 @@ const decodeVerificationError = Schema.decodeUnknownOption(
 );
 const decodeVerificationErrorInfo = Schema.decodeUnknownOption(
   Schema.Struct({
-    "@type": Schema.Literal("type.googleapis.com/google.rpc.ErrorInfo"),
-    domain: Schema.Literal("cloudcode-pa.googleapis.com"),
-    reason: Schema.Literal("VALIDATION_REQUIRED"),
+    '@type': Schema.Literal('type.googleapis.com/google.rpc.ErrorInfo'),
+    domain: Schema.Literal('cloudcode-pa.googleapis.com'),
+    reason: Schema.Literal('VALIDATION_REQUIRED'),
     metadata: Schema.optionalKey(
       Schema.NullOr(Schema.Struct({ validation_url: Schema.optionalKey(Schema.Unknown) })),
     ),
@@ -69,7 +69,7 @@ const GO_DURATION_UNIT_MS: Record<string, number> = {
   µs: 1e-3,
   μs: 1e-3,
   ms: 1,
-  s: 1_000,
+  s: 1000,
   m: 60_000,
   h: 3_600_000,
 };
@@ -83,11 +83,11 @@ interface LastStep {
 }
 
 class AntigravitySessionLogError extends Schema.TaggedError<AntigravitySessionLogError>()(
-  "AntigravitySessionLogError",
+  'AntigravitySessionLogError',
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read the Antigravity session log.";
+    return 'Could not read the Antigravity session log.';
   }
 }
 
@@ -98,7 +98,7 @@ const readSteps = <A>(file: string, read: (database: NodeSqlite.DatabaseSync) =>
     try: () => {
       const database = new NodeSqlite.DatabaseSync(file, { readOnly: true });
       try {
-        database.exec("PRAGMA busy_timeout = 100");
+        database.exec('PRAGMA busy_timeout = 100');
         const hasSteps =
           database
             .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'steps'")
@@ -112,8 +112,8 @@ const readSteps = <A>(file: string, read: (database: NodeSqlite.DatabaseSync) =>
   });
 
 const lastStepIndex = (database: NodeSqlite.DatabaseSync) => {
-  const index = database.prepare("SELECT max(idx) AS idx FROM steps").get()?.idx;
-  return typeof index === "number" ? index : -1;
+  const index = database.prepare('SELECT max(idx) AS idx FROM steps').get()?.idx;
+  return typeof index === 'number' ? index : -1;
 };
 
 const lastStepAfter =
@@ -124,19 +124,19 @@ const lastStepAfter =
       undefined;
     const row = database
       .prepare(
-        `SELECT step_type AS type, ${hasStatus ? "status" : "NULL"} AS status,
+        `SELECT step_type AS type, ${hasStatus ? 'status' : 'NULL'} AS status,
            substr(step_payload, 1, ?) AS payload
          FROM steps WHERE idx > ? ORDER BY idx DESC LIMIT 1`,
       )
       .get(MAX_ERROR_PAYLOAD_BYTES, index);
-    if (typeof row?.type !== "number") return undefined;
+    if (typeof row?.type !== 'number') return undefined;
     const reachedModel =
       database
-        .prepare("SELECT 1 FROM steps WHERE idx > ? AND step_type = ? LIMIT 1")
+        .prepare('SELECT 1 FROM steps WHERE idx > ? AND step_type = ? LIMIT 1')
         .get(index, PLANNER_RESPONSE_STEP_TYPE) !== undefined;
     return {
       type: row.type,
-      status: typeof row.status === "number" ? row.status : null,
+      status: typeof row.status === 'number' ? row.status : null,
       payload: row.payload instanceof Uint8Array ? row.payload : null,
       reachedModel,
     };
@@ -171,7 +171,7 @@ function balancedJsonObject(text: string, start: number): string | undefined {
     if (inString) {
       if (escaped) {
         escaped = false;
-      } else if (ch === "\\") {
+      } else if (ch === '\\') {
         escaped = true;
       } else if (ch === '"') {
         inString = false;
@@ -180,9 +180,9 @@ function balancedJsonObject(text: string, start: number): string | undefined {
     }
     if (ch === '"') {
       inString = true;
-    } else if (ch === "{") {
+    } else if (ch === '{') {
       depth += 1;
-    } else if (ch === "}") {
+    } else if (ch === '}') {
       depth -= 1;
       if (depth === 0) return text.slice(start, i + 1);
     }
@@ -211,7 +211,7 @@ function turnFailure(
 ):
   | {
       readonly failure: OrchestrationV2ProviderFailure;
-      readonly threadDisposition: "reusable" | "broken";
+      readonly threadDisposition: 'reusable' | 'broken';
       readonly resumeWith?: string;
     }
   | undefined {
@@ -220,17 +220,17 @@ function turnFailure(
       ? new TextDecoder().decode(step.payload ?? new Uint8Array())
       : undefined;
   // The agent maps only the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
-  if (errorText === undefined && stopReason !== "refusal") return undefined;
-  const text = errorText ?? "";
+  if (errorText === undefined && stopReason !== 'refusal') return undefined;
+  const text = errorText ?? '';
   const apiError = API_ERROR.exec(text) ?? statusError(text);
   const reusable = (failure: OrchestrationV2ProviderFailure) =>
-    ({ failure, threadDisposition: "reusable" }) as const;
-  if (stopReason === "refusal" || QUOTA_EXHAUSTED.test(text)) {
+    ({ failure, threadDisposition: 'reusable' }) as const;
+  if (stopReason === 'refusal' || QUOTA_EXHAUSTED.test(text)) {
     return reusable(
       makeProviderFailure({
-        class: "usage_limit",
-        message: "You have reached your Antigravity quota for this period.",
-        code: apiError?.[3] ?? "QUOTA_EXHAUSTED",
+        class: 'usage_limit',
+        message: 'You have reached your Antigravity quota for this period.',
+        code: apiError?.[3] ?? 'QUOTA_EXHAUSTED',
         retryable: true,
         resetAt: resetAtFrom(text, now) ?? null,
       }),
@@ -239,22 +239,22 @@ function turnFailure(
   if (INVALID_THINKING_SIGNATURE.test(text)) {
     return {
       failure: makeProviderFailure({
-        class: "provider_error",
+        class: 'provider_error',
         message:
           "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
-        code: "INVALID_THINKING_SIGNATURE",
+        code: 'INVALID_THINKING_SIGNATURE',
         retryable: true,
       }),
-      threadDisposition: "broken",
+      threadDisposition: 'broken',
     };
   }
   const verification = verificationErrorInfo(text);
   if (verification !== undefined) {
     return reusable(
       makeProviderFailure({
-        class: "permission_error",
-        message: "Verify your Google account, then retry this turn.",
-        code: "VALIDATION_REQUIRED",
+        class: 'permission_error',
+        message: 'Verify your Google account, then retry this turn.',
+        code: 'VALIDATION_REQUIRED',
         retryable: false,
         verificationUrl: verification.metadata?.validation_url,
       }),
@@ -263,28 +263,28 @@ function turnFailure(
   if (apiError === null) {
     return reusable(
       makeProviderFailure({
-        class: "provider_error",
-        message: "Antigravity stopped this turn because of an error.",
+        class: 'provider_error',
+        message: 'Antigravity stopped this turn because of an error.',
       }),
     );
   }
   const [, httpStatus, message, status] = apiError;
-  const rateLimited = httpStatus === "429" || status === "RESOURCE_EXHAUSTED";
+  const rateLimited = httpStatus === '429' || status === 'RESOURCE_EXHAUSTED';
   // A 404 before the model answered is an unknown or unentitled model; after, a transient edge error.
-  const transientNotFound = httpStatus === "404" && step?.reachedModel === true;
+  const transientNotFound = httpStatus === '404' && step?.reachedModel === true;
   const failure = makeProviderFailure({
-    class: rateLimited ? "usage_limit" : "provider_error",
+    class: rateLimited ? 'usage_limit' : 'provider_error',
     message: message!.trim(),
     code: status ?? null,
     retryable: rateLimited || transientNotFound || Number(httpStatus) >= 500,
     resetAt: resetAtFrom(text, now) ?? null,
   });
   return transientNotFound
-    ? { failure, threadDisposition: "reusable", resumeWith: "continue" }
+    ? { failure, threadDisposition: 'reusable', resumeWith: 'continue' }
     : reusable(failure);
 }
 
-const conversationSegments = ["antigravity-acp", "conversations"];
+const conversationSegments = ['antigravity-acp', 'conversations'];
 
 /**
  * Antigravity reports an upstream API failure as a chat message and `end_turn`. Its
@@ -292,7 +292,7 @@ const conversationSegments = ["antigravity-acp", "conversations"];
  * current prompt added, read-only, from this session's own unlinked database. Without
  * that evidence a typed `refusal` still fails the turn.
  */
-export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.watch")(function* (
+export const watchAntigravityPromptOutcome = Effect.fn('AntigravityTurnOutcome.watch')(function* (
   profileDirectory: string,
   sessionId: string,
 ) {
@@ -304,10 +304,10 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     try: async () => {
       const root = await antigravityProfileRoot(profileDirectory);
       if (root === undefined) return undefined;
-      if ((await antigravityManagedPath(root, conversationSegments, "directory")) === undefined) {
+      if ((await antigravityManagedPath(root, conversationSegments, 'directory')) === undefined) {
         return undefined;
       }
-      const database = await antigravityManagedPath(root, segments, "file");
+      const database = await antigravityManagedPath(root, segments, 'file');
       // A path that exists but fails the proof is a link or other foreign entry.
       if (database === undefined) {
         const present = await NodeFSP.lstat(NodePath.join(root, ...segments)).then(
@@ -331,16 +331,16 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
       Effect.orElseSucceed(() => undefined),
     ));
   if (startIndex === undefined) {
-    yield* Effect.logWarning("Could not read the Antigravity session log before the prompt.");
+    yield* Effect.logWarning('Could not read the Antigravity session log before the prompt.');
     return typedOnly;
   }
-  return Effect.fn("AntigravityTurnOutcome.check")(function* (
+  return Effect.fn('AntigravityTurnOutcome.check')(function* (
     result: EffectAcpSchema.PromptResponse,
     options?: { readonly retired?: boolean },
   ) {
     // The same file as before the prompt, or one this prompt created, still unlinked.
     const after = yield* Effect.tryPromise({
-      try: () => antigravityManagedPath(before.root, segments, "file"),
+      try: () => antigravityManagedPath(before.root, segments, 'file'),
       catch: sessionLogError,
     }).pipe(Effect.orElseSucceed(() => undefined));
     const sameFile =
@@ -350,7 +350,7 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     const step = sameFile
       ? yield* readSteps(after.path, lastStepAfter(startIndex)).pipe(
           Effect.tapError(() =>
-            Effect.logWarning("Could not read the Antigravity session log after the prompt."),
+            Effect.logWarning('Could not read the Antigravity session log after the prompt.'),
           ),
           Effect.orElseSucceed(() => undefined),
         )
@@ -365,6 +365,6 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
       failure === undefined &&
       step?.type === PLANNER_RESPONSE_STEP_TYPE &&
       step.status === DONE_STEP_STATUS;
-    return finished ? ("completed" as const) : failure;
+    return finished ? ('completed' as const) : failure;
   });
 });

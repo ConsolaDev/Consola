@@ -2,19 +2,19 @@ import type {
   ModelSelection as CursorSdkModelSelection,
   ModelParameterValue,
   SDKModel,
-} from "@cursor/sdk";
-import type { ServerProviderModel } from "@consola/harness-core";
-import type { ModelSelection } from "@consola/conversation";
-import { getProviderOptionCurrentValue } from "@consola/harness-core/shared/model";
+} from '@cursor/sdk';
+import type { ServerProviderModel } from '@consola/harness-core';
+import type { ModelSelection } from '@consola/conversation';
+import { getProviderOptionCurrentValue } from '@consola/harness-core/shared/model';
 
 const CURSOR_SDK_PARAMETER_TO_PROVIDER_OPTION: Readonly<Record<string, string>> = {
-  context: "contextWindow",
-  fast: "fastMode",
+  context: 'contextWindow',
+  fast: 'fastMode',
 };
 
 const PROVIDER_OPTION_TO_CURSOR_SDK_PARAMETER: Readonly<Record<string, string>> = {
-  contextWindow: "context",
-  fastMode: "fast",
+  contextWindow: 'context',
+  fastMode: 'fast',
 };
 
 export function cursorSdkProviderOptionId(parameterId: string): string {
@@ -27,14 +27,14 @@ function cursorSdkParameterId(providerOptionId: string): string {
 
 export function cursorSdkParameterPriority(parameterId: string): number {
   switch (parameterId) {
-    case "effort":
-    case "reasoning":
+    case 'effort':
+    case 'reasoning':
       return 0;
-    case "context":
+    case 'context':
       return 1;
-    case "fast":
+    case 'fast':
       return 2;
-    case "thinking":
+    case 'thinking':
       return 3;
     default:
       return 4;
@@ -43,27 +43,27 @@ export function cursorSdkParameterPriority(parameterId: string): number {
 
 export function cursorContextWindowTokens(
   modelSelection: ModelSelection,
-  models: ReadonlyArray<ServerProviderModel>,
+  models: readonly ServerProviderModel[],
 ): number | undefined {
   // The SDK forwards explicit values even when the catalog does not list them.
-  const explicit = modelSelection.options?.find((option) => option.id === "contextWindow");
+  const explicit = modelSelection.options?.find((option) => option.id === 'contextWindow');
   let value = explicit?.value;
   if (explicit === undefined) {
     const descriptor = models
       .find((model) => model.slug === modelSelection.model)
-      ?.capabilities?.optionDescriptors?.find((option) => option.id === "contextWindow");
+      ?.capabilities?.optionDescriptors?.find((option) => option.id === 'contextWindow');
     value = getProviderOptionCurrentValue(descriptor);
   }
-  const match = /^(\d+)([km])$/i.exec(typeof value === "string" ? value.trim() : "");
+  const match = /^(\d+)([km])$/i.exec(typeof value === 'string' ? value.trim() : '');
   if (match === null) return undefined;
-  const tokens = Number(match[1]) * (match[2]?.toLowerCase() === "m" ? 1_000_000 : 1_000);
+  const tokens = Number(match[1]) * (match[2]?.toLowerCase() === 'm' ? 1_000_000 : 1000);
   return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
 }
 
 // The SDK infers Max Mode from a model list it never refreshes, so pass it from T3's fresher catalog.
 function cursorSdkMaxMode(
   sdkModel: SDKModel | undefined,
-  params: ReadonlyArray<ModelParameterValue>,
+  params: readonly ModelParameterValue[],
 ): boolean {
   if (params.length === 0) return false;
   const variants = (sdkModel?.variants ?? []).filter((variant) =>
@@ -79,28 +79,30 @@ function cursorSdkMaxMode(
 
 export function cursorSdkModelSelection(
   modelSelection: ModelSelection,
-  models: ReadonlyArray<ServerProviderModel> = [],
-  sdkModels: ReadonlyArray<SDKModel> = [],
+  models: readonly ServerProviderModel[] = [],
+  sdkModels: readonly SDKModel[] = [],
 ): CursorSdkModelSelection {
   const explicit = modelSelection.options ?? [];
   const descriptors =
     models.find((model) => model.slug === modelSelection.model)?.capabilities?.optionDescriptors ??
     [];
-  // Some Cursor plans reject runs that leave a catalog parameter unset; T3 keeps Fast off until picked.
+  // Some Cursor plans reject runs that leave a catalog parameter unset; Consola keeps Fast off until picked.
   const defaults = descriptors.flatMap((descriptor) => {
     if (explicit.some((option) => option.id === descriptor.id)) return [];
-    const value = descriptor.id === "fastMode" ? false : getProviderOptionCurrentValue(descriptor);
+    const value = descriptor.id === 'fastMode' ? false : getProviderOptionCurrentValue(descriptor);
     return value === undefined ? [] : [{ id: descriptor.id, value }];
   });
-  const params = [...explicit, ...defaults].map((option): ModelParameterValue => ({
-    id: cursorSdkParameterId(option.id),
-    value: String(option.value),
-  }));
+  const params = [...explicit, ...defaults].map(
+    (option): ModelParameterValue => ({
+      id: cursorSdkParameterId(option.id),
+      value: String(option.value),
+    }),
+  );
   const sdkModel = sdkModels.find(
     (model) => model.id === modelSelection.model || model.aliases?.includes(modelSelection.model),
   );
   return {
-    id: modelSelection.model === "auto" ? "default" : modelSelection.model,
+    id: modelSelection.model === 'auto' ? 'default' : modelSelection.model,
     ...(params.length === 0 ? {} : { params }),
     ...(cursorSdkMaxMode(sdkModel, params) ? { maxMode: true } : {}),
   };

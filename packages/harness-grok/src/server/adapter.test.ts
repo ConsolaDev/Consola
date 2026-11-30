@@ -1,11 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
+import * as NodeFS from 'node:fs';
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { assert, describe, it } from '@effect/vitest';
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -13,25 +12,26 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation } from "@consola/harness-core/server/nodeRuntime";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
+} from '@consola/conversation';
+import type { ModelSelection } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 
-import * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import * as ProviderAdapter from "@consola/harness-core/server/ProviderAdapter";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import { GrokSettings } from "../settings.ts";
-import { makeGrokAcpAdapterFlavor, makeGrokAdapterV2 } from "./adapter.ts";
+import * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import { GrokSettings } from '../settings.ts';
+import { makeGrokAcpAdapterFlavor, makeGrokAdapterV2 } from './adapter.ts';
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
@@ -42,13 +42,13 @@ const layerTest = Layer.mergeAll(
 );
 
 const DEFAULT_GROK_SETTINGS = Schema.decodeSync(GrokSettings)({});
-const instanceId = ProviderInstanceId.make("grok");
+const instanceId = ProviderInstanceId.make('grok');
 const select = (model: string, reasoningEffort?: string): ModelSelection => ({
   instanceId,
   model,
   ...(reasoningEffort === undefined
     ? {}
-    : { options: [{ id: "reasoningEffort", value: reasoningEffort }] }),
+    : { options: [{ id: 'reasoningEffort', value: reasoningEffort }] }),
 });
 
 const ModelRequest = Schema.Struct({
@@ -63,17 +63,17 @@ const ModelRequest = Schema.Struct({
 const decodeModelRequest = Schema.decodeUnknownSync(Schema.fromJsonString(ModelRequest));
 
 /** The model and effort writes Grok received, in wire order. */
-function modelWrites(requestLogPath: string): ReadonlyArray<string> {
-  return NodeFS.readFileSync(requestLogPath, "utf8")
-    .split("\n")
+function modelWrites(requestLogPath: string): readonly string[] {
+  return NodeFS.readFileSync(requestLogPath, 'utf8')
+    .split('\n')
     .filter(
       (line) =>
         line.includes('"session/set_model"') || line.includes('"session/set_config_option"'),
     )
     .map((line) => {
       const { method, params } = decodeModelRequest(line);
-      return method === "session/set_model"
-        ? `set_model ${params.modelId}${params._meta?.reasoningEffort ? ` effort=${params._meta.reasoningEffort}` : ""}`
+      return method === 'session/set_model'
+        ? `set_model ${params.modelId}${params._meta?.reasoningEffort ? ` effort=${params._meta.reasoningEffort}` : ''}`
         : `set_config_option ${params.configId}=${params.value}`;
     });
 }
@@ -84,17 +84,17 @@ function modelWrites(requestLogPath: string): ReadonlyArray<string> {
  * step sent.
  */
 const writesPerSelection = (
-  selections: ReadonlyArray<ModelSelection>,
+  selections: readonly ModelSelection[],
   agentEnvironment: Readonly<Record<string, string>>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-grok-effort-" });
-    const requestLogPath = path.join(directory, "requests.ndjson");
-    yield* fileSystem.writeFileString(requestLogPath, "");
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-grok-effort-' });
+    const requestLogPath = path.join(directory, 'requests.ndjson');
+    yield* fileSystem.writeFileString(requestLogPath, '');
     const agentPath = yield* path.fromFileUrl(
-      new URL("./testFixtures/grok-model-selection-agent.mjs", import.meta.url),
+      new URL('./testFixtures/grok-model-selection-agent.mjs', import.meta.url),
     );
     const adapter = yield* makeGrokAdapterV2({
       instanceId,
@@ -111,9 +111,9 @@ const writesPerSelection = (
                 command: process.execPath,
                 args: [agentPath],
                 cwd: runtimeInput.cwd,
-                env: { ...agentEnvironment, T3_ACP_REQUEST_LOG_PATH: requestLogPath },
+                env: { ...agentEnvironment, CONSOLA_ACP_REQUEST_LOG_PATH: requestLogPath },
               },
-              authMethodId: "cached_token",
+              authMethodId: 'cached_token',
             }),
           );
           return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
@@ -121,15 +121,15 @@ const writesPerSelection = (
           );
         }),
     });
-    const threadId = ThreadId.make("grok-effort-thread");
+    const threadId = ThreadId.make('grok-effort-thread');
     const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-      runtimeMode: "full-access",
-      interactionMode: "default",
+      runtimeMode: 'full-access',
+      interactionMode: 'default',
       cwd: directory,
     });
     const [first, ...rest] = selections;
     if (first === undefined) return [];
-    const writes: Array<ReadonlyArray<string>> = [];
+    const writes: Array<readonly string[]> = [];
     const step = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         const before = modelWrites(requestLogPath).length;
@@ -140,7 +140,7 @@ const writesPerSelection = (
     const runtime = yield* step(
       adapter.openSession({
         threadId,
-        providerSessionId: ProviderSessionId.make("grok-effort-session"),
+        providerSessionId: ProviderSessionId.make('grok-effort-session'),
         modelSelection: first,
         runtimePolicy,
       }),
@@ -157,15 +157,15 @@ const writesPerSelection = (
       yield* step(
         runtime.startTurn({
           appThread: {
-            createdBy: "user",
-            creationSource: "web",
+            createdBy: 'user',
+            creationSource: 'web',
             id: threadId,
-            projectId: ProjectId.make("grok-effort-project"),
-            title: "Grok effort",
+            projectId: ProjectId.make('grok-effort-project'),
+            title: 'Grok effort',
             providerInstanceId: instanceId,
             modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
+            runtimeMode: 'full-access',
+            interactionMode: 'default',
             branch: null,
             worktreePath: null,
             activeProviderThreadId: providerThread.id,
@@ -187,10 +187,10 @@ const writesPerSelection = (
           rootNodeId: NodeId.make(`node:${suffix}`),
           providerThread,
           message: {
-            createdBy: "user",
-            creationSource: "web",
+            createdBy: 'user',
+            creationSource: 'web',
             messageId: MessageId.make(`message:${suffix}`),
-            text: "hello",
+            text: 'hello',
             attachments: [],
           },
           modelSelection,
@@ -198,102 +198,102 @@ const writesPerSelection = (
         }),
       );
       yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.filter((event) => event.type === 'turn.terminal'),
         Stream.runHead,
       );
     }
     return writes;
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
-describe("Grok reasoning effort", () => {
+describe('Grok reasoning effort', () => {
   // Grok's session starts at xhigh on grok-4.6. grok-4.6-fast offers only
   // high and low, and resets to high when a switch carries no effort.
   const selections = [
-    select("grok-4.6", "low"),
-    select("grok-4.6", "high"),
-    select("grok-4.6"),
-    select("grok-4.6", "high"),
-    select("grok-4.6-fast", "xhigh"),
-    select("grok-4.6", "low"),
+    select('grok-4.6', 'low'),
+    select('grok-4.6', 'high'),
+    select('grok-4.6'),
+    select('grok-4.6', 'high'),
+    select('grok-4.6-fast', 'xhigh'),
+    select('grok-4.6', 'low'),
   ];
 
-  it.live("protocol 1 carries the selected effort on session/set_model", () =>
+  it.live('protocol 1 carries the selected effort on session/set_model', () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* writesPerSelection(selections, { T3_GROK_MOCK_PROTOCOL: "1" }), [
-        ["set_model grok-4.6 effort=low"],
-        ["set_model grok-4.6 effort=high"],
+      assert.deepEqual(yield* writesPerSelection(selections, { CONSOLA_GROK_MOCK_PROTOCOL: '1' }), [
+        ['set_model grok-4.6 effort=low'],
+        ['set_model grok-4.6 effort=high'],
         [],
-        ["set_model grok-4.6 effort=high"],
-        ["set_model grok-4.6-fast"],
-        ["set_model grok-4.6 effort=low"],
+        ['set_model grok-4.6 effort=high'],
+        ['set_model grok-4.6-fast'],
+        ['set_model grok-4.6 effort=low'],
       ]);
     }),
   );
 
   it.live("newer protocols write the session's own reasoning_effort option", () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* writesPerSelection(selections, { T3_GROK_MOCK_PROTOCOL: "2" }), [
-        ["set_config_option reasoning_effort=low"],
-        ["set_config_option reasoning_effort=high"],
+      assert.deepEqual(yield* writesPerSelection(selections, { CONSOLA_GROK_MOCK_PROTOCOL: '2' }), [
+        ['set_config_option reasoning_effort=low'],
+        ['set_config_option reasoning_effort=high'],
         [],
         [],
-        ["set_config_option model=grok-4.6-fast"],
-        ["set_config_option model=grok-4.6", "set_config_option reasoning_effort=low"],
+        ['set_config_option model=grok-4.6-fast'],
+        ['set_config_option model=grok-4.6', 'set_config_option reasoning_effort=low'],
       ]);
     }),
   );
 
-  it.live("an effort Grok refuses keeps the model switch and opens the session", () =>
+  it.live('an effort Grok refuses keeps the model switch and opens the session', () =>
     Effect.gen(function* () {
-      const refused = [select("grok-4.6-fast", "low")];
+      const refused = [select('grok-4.6-fast', 'low')];
       assert.deepEqual(
         yield* writesPerSelection(refused, {
-          T3_GROK_MOCK_PROTOCOL: "1",
-          T3_GROK_MOCK_REJECT_EFFORT: "low",
+          CONSOLA_GROK_MOCK_PROTOCOL: '1',
+          CONSOLA_GROK_MOCK_REJECT_EFFORT: 'low',
         }),
-        [["set_model grok-4.6-fast effort=low", "set_model grok-4.6-fast"]],
+        [['set_model grok-4.6-fast effort=low', 'set_model grok-4.6-fast']],
       );
       assert.deepEqual(
         yield* writesPerSelection(refused, {
-          T3_GROK_MOCK_PROTOCOL: "2",
-          T3_GROK_MOCK_REJECT_EFFORT: "low",
+          CONSOLA_GROK_MOCK_PROTOCOL: '2',
+          CONSOLA_GROK_MOCK_REJECT_EFFORT: 'low',
         }),
-        [["set_config_option model=grok-4.6-fast", "set_config_option reasoning_effort=low"]],
+        [['set_config_option model=grok-4.6-fast', 'set_config_option reasoning_effort=low']],
       );
     }),
   );
 });
 
-it.effect("a steer reaches Grok as an interjection that carries its images", () =>
+it.effect('a steer reaches Grok as an interjection that carries its images', () =>
   Effect.gen(function* () {
     const requests: Array<{ readonly method: string; readonly params: unknown }> = [];
-    let reply: unknown = { result: { status: "queued" } };
+    let reply: unknown = { result: { status: 'queued' } };
     const runtime = {
       request: (method: string, params: unknown) => {
         requests.push({ method, params });
         return Effect.succeed(reply);
       },
-    } as unknown as AcpSessionRuntime.AcpSessionRuntime["Service"];
+    } as unknown as AcpSessionRuntime.AcpSessionRuntime['Service'];
     const steering = makeGrokAcpAdapterFlavor(
       { makeRuntime: () => Effect.never } as unknown as Parameters<
         typeof makeGrokAcpAdapterFlavor
       >[0],
-      "/home/ada",
+      '/home/ada',
     ).steering!;
-    const image = { type: "image", data: "aGk=", mimeType: "image/png" } as const;
+    const image = { type: 'image', data: 'aGk=', mimeType: 'image/png' } as const;
 
-    assert.isUndefined(yield* steering.send(runtime, "session-1", "Look at this", [image]));
-    yield* steering.send(runtime, "session-1", "Text only", []);
+    assert.isUndefined(yield* steering.send(runtime, 'session-1', 'Look at this', [image]));
+    yield* steering.send(runtime, 'session-1', 'Text only', []);
     assert.deepEqual(requests, [
       {
-        method: "_x.ai/interject",
-        params: { sessionId: "session-1", text: "Look at this", content: [image] },
+        method: '_x.ai/interject',
+        params: { sessionId: 'session-1', text: 'Look at this', content: [image] },
       },
-      { method: "_x.ai/interject", params: { sessionId: "session-1", text: "Text only" } },
+      { method: '_x.ai/interject', params: { sessionId: 'session-1', text: 'Text only' } },
     ]);
 
-    reply = { result: { status: "rejected" } };
-    const refused = yield* steering.send(runtime, "session-1", "Late", []).pipe(Effect.flip);
-    assert.strictEqual(refused._tag, "AcpRequestError");
+    reply = { result: { status: 'rejected' } };
+    const refused = yield* steering.send(runtime, 'session-1', 'Late', []).pipe(Effect.flip);
+    assert.strictEqual(refused._tag, 'AcpRequestError');
   }),
 );

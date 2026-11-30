@@ -1,22 +1,22 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import type { SourceControlProviderKind } from "@consola/conversation";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import type { SourceControlProviderKind } from '@consola/conversation';
 
-import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
-import type { PullRequestProviderApi } from "@t3tools/source-control-core/server/PullRequestProvider";
+import * as BuiltInDrivers from '../sourceControl/builtInDrivers.ts';
+import type { PullRequestProviderApi } from '../sourceControl/core/PullRequestProvider.ts';
 
 export class PullRequestProviderRegistry extends Context.Service<
   PullRequestProviderRegistry,
   {
     readonly get: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
-    readonly kinds: ReadonlyArray<SourceControlProviderKind>;
+    readonly kinds: readonly SourceControlProviderKind[];
   }
->()("@consola/orchestration/pullRequest/PullRequestProviderRegistry") {}
+>()('@consola/orchestration/pullRequest/PullRequestProviderRegistry') {}
 
 export function fromProviders(
-  providers: ReadonlyArray<PullRequestProviderApi>,
-): PullRequestProviderRegistry["Service"] {
+  providers: readonly PullRequestProviderApi[],
+): PullRequestProviderRegistry['Service'] {
   const byKind = new Map(providers.map((provider) => [provider.kind, provider]));
   return {
     get: (kind) => byKind.get(kind) ?? null,

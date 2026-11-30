@@ -8,15 +8,15 @@ import { describe, expect, it } from 'vite-plus/test';
 /**
  * Keeps the package the shared adapter the ACP harnesses build on, and nothing more.
  *
- * Its source files (every file outside `testing/` that is not a test) are Node code a harness
- * runs. Among workspace packages they import only what every ACP harness already builds on:
+ * Its source files (every file outside `testing/` that is not a test) are Node code a harness runs.
+ * Among workspace packages they import only what every ACP harness already builds on:
  * `@consola/harness-core` (the contract and the helpers harnesses share), `@consola/conversation`
  * (the wire) and `@consola/acp-protocol` (the protocol's generated client), each by its name or an
  * entry point it exports. Beyond those, `effect`, `diff` and Node's builtins by their `node:`
- * names: no `@t3tools/*` package, nothing from `vendor/t3code` (the lifted server included), no
- * harness (the ACP ones build on this package, never the other way), no SDK. So Grok, Kiro, FX,
- * the ACP registry and Antigravity, each held to harness-core, the wire, acp-protocol and this
- * package by its own test, reach nothing through it that they could not import themselves.
+ * names: no `@t3tools/*` package, no lifted server (`t3`), no harness (the ACP ones build on this
+ * package, never the other way), no SDK. So Grok, Kiro, FX, the ACP registry and Antigravity, each
+ * held to harness-core, the wire, acp-protocol and this package by its own test, reach nothing
+ * through it that they could not import themselves.
  *
  * Every Effect key it declares starts with the package's name. Tests (and `testing/`, their setup)
  * may also import the package's `devDependencies`, and of the workspace's test kits only
@@ -107,7 +107,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -165,7 +166,9 @@ function violationsOf(file: string, source: string): string[] {
       return isTestCode(`${target}.ts`); // test code would load with what a harness runs
     }
     if (WORKSPACE_PACKAGES.test(specifier)) {
-      const allowed = test ? [...WORKSPACE_ALLOWED, ...WORKSPACE_ALLOWED_IN_TESTS] : WORKSPACE_ALLOWED;
+      const allowed = test
+        ? [...WORKSPACE_ALLOWED, ...WORKSPACE_ALLOWED_IN_TESTS]
+        : WORKSPACE_ALLOWED;
       return !isAllowedWorkspaceImport(specifier, allowed);
     }
     if (PACKAGES_ALLOWED.includes(packageName(specifier))) return false;
@@ -282,8 +285,8 @@ describe('the package is the shared ACP adapter, over harness-core, the wire and
     ['server/clientPolicy.ts', 'node:fs', true],
     ['server/clientPolicy.ts', 'fs', false],
     ['server/mcpOverAcpBridge.ts', './mcpResponsePayloads.ts', true],
-    // Never t3's copy, the lifted server, a harness, another workspace package, a path inside an
-    // allowed one, a package only tests use, or an SDK.
+    // Never t3's packages, the lifted server, a harness, another workspace package, a path inside
+    // an allowed one, a package only tests use, or an SDK.
     ['server/adapter.ts', '@t3tools/contracts', false],
     ['server/mcpOverAcpBridge.ts', '@t3tools/shared/mcpResponsePayloads', false],
     ['server/adapter.ts', '@t3tools/provider-acp-registry/server', false],
@@ -294,7 +297,11 @@ describe('the package is the shared ACP adapter, over harness-core, the wire and
     ['server/adapter.ts', '@consola/harness-testing/fakeCli', false],
     ['server/adapter.ts', '@consola/harness-core/src/index.ts', false],
     ['server/adapter.ts', '@consola/acp-protocol/src/client.ts', false],
-    ['server/adapter.ts', '../../../vendor/t3code/apps/server/src/provider/acp/AntigravityProtocol.ts', false],
+    [
+      'server/adapter.ts',
+      '../../../harness-antigravity/src/server/AntigravityAcpSupport.ts',
+      false,
+    ],
     ['server/adapter.ts', '@effect/platform-node/NodeServices', false],
     ['server/adapter.ts', '@anthropic-ai/claude-agent-sdk', false],
     ['server/adapter.ts', 'vite-plus/test', false],

@@ -18,6 +18,13 @@ const blank = (id: string, extra: Partial<Session> = {}) =>
     ...extra,
   });
 
+/**
+ * A conversation on the machine host after a long chat, as main sees it: still
+ * "New Session", since nothing names it yet, and its `claudeSessionId` is the
+ * host's thread id, under which the CLI wrote no transcript.
+ */
+const conversation = (id: string) => blank(id, { onMachineHost: true, hasStarted: false });
+
 let workspaces: Workspace[];
 let attention: Map<string, Attention>;
 let shown: Set<string>;
@@ -82,6 +89,10 @@ describe('mayBeEmpty', () => {
       carried: 'native' as const,
     };
     expect(mayBeEmpty(blank('a', { priorConversations: [prior] }))).toBe(false);
+  });
+
+  it('is never a conversation on the machine host, whose name and transcript say nothing', () => {
+    expect(mayBeEmpty(conversation('a'))).toBe(false);
   });
 });
 
@@ -298,6 +309,23 @@ describe('EmptySessionReaper.settled', () => {
   it('does nothing for an empty list', async () => {
     given(blank('a'));
     expect(await reaper().settled([])).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+});
+
+describe('EmptySessionReaper and conversations on the machine host', () => {
+  it('keeps a settled conversation in the sweep, without reading a transcript', async () => {
+    given(conversation('a'), blank('b'));
+    expect(await reaper().sweep()).toEqual(['b']);
+    expect(workspaces[0].sessions.map((session) => session.id)).toEqual(['a']);
+    expect(reads).toEqual(['b']);
+  });
+
+  it('keeps a conversation the person settles by hand, even on screen', async () => {
+    given(conversation('a'));
+    shown.add('inst-a');
+    expect(await reaper().settled(['a'])).toEqual([]);
+    expect(workspaces[0].sessions.map((session) => session.id)).toEqual(['a']);
     expect(reads).toEqual([]);
   });
 });

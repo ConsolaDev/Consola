@@ -13,6 +13,8 @@ import {
   REDACTED,
   readSessionLine,
   readSessionTemplate,
+  SANDBOX_LINKS_PER_SESSION_MAX,
+  SANDBOX_PROVIDER_PORTS,
   SESSION_TEMPLATE_VARIABLE,
 } from '@consola/runner-protocol';
 import type {
@@ -73,6 +75,14 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
  * (`packages/host/sandbox-template/consola-session-start`), which runs the host.
  */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
+
+/**
+ * The command that asks a session's host to finish before its sandbox is stopped: the template's
+ * finish script (`packages/host/sandbox-template/consola-session-finish`), which sends the host
+ * SIGTERM, so it prints its record's `record-done` as it stops, and exits 0 once it has. A template
+ * made before it has no such script (exit 127), and a sandbox whose host is not running answers 1.
+ */
+export const SESSION_FINISH_ARGV: readonly string[] = ['consola-session-finish'];
 
 /** The variable holding the API key each harness signs in with, and only that one. */
 export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
@@ -316,6 +326,45 @@ export class HostLineBuffer {
   }
 }
 
+/** What a session's runner knows when its sandbox prints a `sandbox-link` line. */
+export type SandboxLinkFacts = {
+  /** The host said `ready`, and its port is exposed. */
+  readonly ready: boolean;
+  /** Its end was said, or its command has ended: nothing more is exposed. */
+  readonly over: boolean;
+  /** The port the host serves the session on, as its `ready` named it. */
+  readonly hostPort: number | null;
+  /** The ports asked for so far, exposed or under way. */
+  readonly asked: ReadonlySet<number>;
+  /**
+   * The ports the sandbox provider's own services hold (`Sandboxes.reservedPorts`: E2B's daemon,
+   * which runs commands and reads files for it), which no link may reach, as no port of the
+   * protocol's `SANDBOX_PROVIDER_PORTS` may.
+   */
+  readonly reserved: readonly number[];
+};
+
+/**
+ * Whether the runner exposes the port a `sandbox-link` line names (42.49, CON-217), or why not, in
+ * words for its log. The line may be the agent's (any line may), so it moves nothing beyond its
+ * own sandbox's ports, each once, no more than `SANDBOX_LINKS_PER_SESSION_MAX`, and never the
+ * host's own port, which the cell reaches already, nor one the provider's own services hold, which
+ * would hand whoever opens the link the whole sandbox. Who may open a link is the cell's to say.
+ */
+export function sandboxLinkRefusal(facts: SandboxLinkFacts, port: number): string | null {
+  if (facts.over) return 'the session has ended';
+  if (!facts.ready) return 'its host is not ready';
+  if (port === facts.hostPort) return "it names the host's own port";
+  if (facts.reserved.includes(port) || SANDBOX_PROVIDER_PORTS.includes(port)) {
+    return "it names a port the sandbox provider's own service holds";
+  }
+  if (facts.asked.has(port)) return 'that port was asked for before';
+  if (facts.asked.size >= SANDBOX_LINKS_PER_SESSION_MAX) {
+    return `the session has ${SANDBOX_LINKS_PER_SESSION_MAX} links already`;
+  }
+  return null;
+}
+
 /**
  * What one stdout line tells the cell: a `title` its title, an `agent-run` the run's report, the
  * start script's `clone-failed` a failure with its message. Nothing for `status` and `dev-pass`
@@ -441,6 +490,14 @@ export class JsonScrubber {
   constructor(secrets: readonly string[]) {
     this.forms = secretForms(secrets);
     this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  }
+
+  /**
+   * How much of a text's end a secret could begin in and run past, in UTF-16 code units: its
+   * longest form, as it is or escaped, less one; 0 with no secret.
+   */
+  get reach(): number {
+    return Math.max(1, ...[...this.forms, ...this.inJson].map((form) => form.length)) - 1;
   }
 
   /**
@@ -723,7 +780,8 @@ export function sandboxLifetimeSeconds(remainingMs: number, leaseSeconds: number
 /**
  * When the runner itself stops a session's sandbox for its lifetime cap, in milliseconds from the
  * session's start (`maxLifetimeMs` being the cap): `stopTimeoutMs`, the longest its stop may take
- * (`SANDBOX_STOP_TIMEOUT`), before the cap, or halfway to a cap under twice that. Its provider
+ * with the host's finish before it (`SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE`), before the
+ * cap, or halfway to a cap under twice that. Its provider
  * stops the sandbox at the cap too (`sandboxLifetimeSeconds`), or up to the second a lifetime is
  * counted in before it. Were the provider first, the session's command would end before the
  * runner's stop, and the session read as a sandbox that ended by itself, `failed`; the runner

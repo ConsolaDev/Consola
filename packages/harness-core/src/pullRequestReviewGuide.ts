@@ -1,20 +1,20 @@
-import * as Schema from "effect/Schema";
+import * as Schema from 'effect/Schema';
 import {
   IsoDateTime,
   ModelSelection,
   PositiveInt,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
 export const PullRequestReviewGuideAttention = Schema.Struct({
-  kind: Schema.Literals(["tradeoff", "contract", "product", "risk", "accessibility"]),
+  kind: Schema.Literals(['tradeoff', 'contract', 'product', 'risk', 'accessibility']),
   note: TrimmedNonEmptyString,
 });
 export type PullRequestReviewGuideAttention = typeof PullRequestReviewGuideAttention.Type;
 
 export const PullRequestReviewGuideExcerpt = Schema.Struct({
   path: TrimmedNonEmptyString,
-  side: Schema.Literals(["new", "old"]),
+  side: Schema.Literals(['new', 'old']),
   start: PositiveInt,
   end: PositiveInt,
   caption: Schema.String,

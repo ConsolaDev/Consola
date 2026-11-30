@@ -14,13 +14,14 @@ export const NOT_RUN_HERE = [
   'managed Codex primary account shares home state without routing owned tokens through ambient CLI overrides',
 ];
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
-// The package's tests are plain files under src/. They ran under the lifted server's config
-// (`vendor/t3code/apps/server/vitest.config.ts`, over t3's root config) before the fork, so this
-// keeps its test settings, as harness-core's does: a node environment, its timeouts, the timers it
-// fakes, no retries, and its setup files, copied into src/testing/ (a long temporary folder on
-// Windows, no provider credential or T3 state from the shell that runs them, no inherited GIT_DIR).
+// The package's tests are plain files under src/. They ran under the lifted server's config (its
+// `vitest.config.ts`, over t3's root config) before the fork, so this keeps its test settings, as
+// harness-core's does: a node environment, its timeouts, the timers it fakes, no retries, and its
+// setup files, copied into src/testing/ (a long temporary folder on Windows, no provider credential
+// or Consola state from the shell that runs them, no inherited GIT_DIR).
 export default defineConfig({
   test: {
     environment: 'node',

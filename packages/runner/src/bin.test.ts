@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { conversationRecordHead, REDACTED } from '@consola/runner-protocol';
+import { conversationRecordHead, REDACTED, SANDBOX_PROVIDER_PORTS } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -47,17 +47,16 @@ const LINE_TIMEOUT = Duration.seconds(60);
 const TEST_TIMEOUT_MS = 150_000;
 
 /**
- * Modules no runner loads, by the URL a module loads from: t3's vendored packages and server
- * files, the agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration,
- * the harnesses, the protocol clients, the conversation packages and the chat view).
+ * Modules no runner loads, by the URL a module loads from: t3's packages and server files, the
+ * agent SDKs, the host, and the agent packages the t3 fork makes (the orchestration, the harnesses,
+ * the protocol clients, the conversation packages and the chat view).
  */
 const AGENT_CODE: readonly RegExp[] = [
-  /\/vendor\/t3code\//,
   /@t3tools[/+]/,
   /@anthropic-ai[/+]claude-agent-sdk/,
   /@cursor[/+]sdk/,
-  /\/packages\/(?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
-  /@consola[/+](?:host|agent-ui|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
+  /\/packages\/(?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
+  /@consola[/+](?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
 ];
 
 type Exited = { readonly code: number | null; readonly signal: NodeJS.Signals | null };
@@ -275,7 +274,7 @@ describe('consola-runner', () => {
         const hostUrl = String(running.hostUrl);
         expect(hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
         // The session's host listens where the runner said: the stand-in answers.
-        expect(yield* statusOf(`${hostUrl}/.well-known/t3/environment`)).toBe(200);
+        expect(yield* statusOf(`${hostUrl}/.well-known/consola/environment`)).toBe(200);
         const inSandbox = descendantsOf(runner.pid);
         expect(inSandbox.length).toBeGreaterThan(0);
 
@@ -463,7 +462,7 @@ describe('consola-runner', () => {
   );
 
   it(
-    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or vendored t3',
+    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or t3 package',
     () =>
       Effect.gen(function* () {
         const cell = yield* fakeRunnerCell;
@@ -609,7 +608,13 @@ describe("consola-runner and a session's record", () => {
         const runner = yield* startRunner(
           LOCAL_RUNNER,
           ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: RECORDING_HOST },
+          // A sandbox's stop ends the host at once, as E2B's does: the record is whole only
+          // because the runner asks the host to finish first.
+          {
+            ...RUNNER_ENV,
+            CONSOLA_TEST_SESSION_HOST: RECORDING_HOST,
+            CONSOLA_TEST_SANDBOX_STOP: 'kills',
+          },
         );
         expect(yield* cell.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
         const sessionId = 'session-sprocket-runner-rec';
@@ -631,7 +636,8 @@ describe("consola-runner and a session's record", () => {
         });
         cell.send({ type: 'record.ack', sessionId, sequence: 0 });
 
-        // The cell's stop: the host's last word, then the seal, the end the runner's own.
+        // The cell's stop: the host asked to finish, its last word, then the sandbox's stop and
+        // the seal, the end the runner's own.
         cell.send({ type: 'session.stop', sessionId });
         const [seal, ...rest] = yield* untilEnd(cell, sessionId);
         expect(seal).toMatchObject({
@@ -805,6 +811,13 @@ describe('productionProvider', () => {
     expect(await productionProvider({})).toBeNull();
     expect(await productionProvider({ E2B_API_KEY: '' })).toBeNull();
     expect(await productionProvider({ E2B_API_KEY: '  ' })).toBeNull();
+  });
+
+  it("reserves no port the protocol leaves out, so the host refuses the agent every port E2B's services hold", async () => {
+    const provider = await productionProvider({ E2B_API_KEY: 'e2b_sprocket_0123456789' });
+    const reserved = provider?.reservedPorts ?? [];
+    expect(reserved.length).toBeGreaterThan(0);
+    for (const port of reserved) expect(SANDBOX_PROVIDER_PORTS).toContain(port);
   });
 
   it('holds E2B_API_KEY among the secrets the runner scrubs', () => {

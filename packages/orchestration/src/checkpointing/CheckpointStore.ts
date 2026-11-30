@@ -1,11 +1,11 @@
-import { type CheckpointRef } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import type { CheckpointRef } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
-import type { CheckpointStoreError } from "./Errors.ts";
-import type { VcsCheckpointOps, VcsCheckpointRange } from "../vcs/VcsDriver.ts";
-import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import type { CheckpointStoreError } from './Errors.ts';
+import type { VcsCheckpointOps, VcsCheckpointRange } from '../vcs/VcsDriver.ts';
+import * as VcsDriverRegistry from '../vcs/VcsDriverRegistry.ts';
 
 export interface CaptureCheckpointInput {
   readonly cwd: string;
@@ -13,7 +13,7 @@ export interface CaptureCheckpointInput {
   /** The checkpoint this one follows, so a turn that switched branches starts where it landed. */
   readonly previousCheckpointRef?: CheckpointRef;
   /** Folders below `cwd` (relative, `/`-separated) that have their own checkpoints. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
 }
 
 export type CheckpointRange = VcsCheckpointRange;
@@ -35,7 +35,7 @@ export interface RestoreCheckpointInput {
   readonly checkpointRef: CheckpointRef;
   readonly fallbackToHead?: boolean;
   /** Folders below `cwd` the restore leaves as they are, as in a capture. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
 }
 
 export interface DiffCheckpointsInput {
@@ -44,13 +44,13 @@ export interface DiffCheckpointsInput {
   readonly toCheckpointRef: CheckpointRef;
   readonly fallbackFromToHead?: boolean;
   readonly ignoreWhitespace: boolean;
-  readonly format?: "patch" | "numstat";
+  readonly format?: 'patch' | 'numstat';
   /** Maximum bytes collected from the diff command. */
   readonly maxOutputBytes?: number;
   /** Limits the diff to these exact paths. An empty list yields an empty diff. */
-  readonly filePaths?: ReadonlyArray<string>;
+  readonly filePaths?: readonly string[];
   /** Folders below `cwd` left out of the diff, as in a capture. */
-  readonly excludePaths?: ReadonlyArray<string>;
+  readonly excludePaths?: readonly string[];
   /** The refs' range as their capture returned it; the refs are then not read. */
   readonly range?: VcsCheckpointRange;
 }
@@ -65,7 +65,7 @@ export interface ListAuthoredPathsInput {
 
 export interface DeleteCheckpointRefsInput {
   readonly cwd: string;
-  readonly checkpointRefs: ReadonlyArray<CheckpointRef>;
+  readonly checkpointRefs: readonly CheckpointRef[];
 }
 
 export class CheckpointStore extends Context.Service<
@@ -90,10 +90,10 @@ export class CheckpointStore extends Context.Service<
     ) => Effect.Effect<void, CheckpointStoreError>;
 
     readonly hasCheckpointRef: (
-      input: Omit<RestoreCheckpointInput, "fallbackToHead">,
+      input: Omit<RestoreCheckpointInput, 'fallbackToHead'>,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
 
-    readonly copyCheckpointRef: VcsCheckpointOps["copyCheckpointRef"];
+    readonly copyCheckpointRef: VcsCheckpointOps['copyCheckpointRef'];
 
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
@@ -112,13 +112,13 @@ export class CheckpointStore extends Context.Service<
       input: DeleteCheckpointRefsInput,
     ) => Effect.Effect<void, CheckpointStoreError>;
   }
->()("@consola/orchestration/checkpointing/CheckpointStore") {}
+>()('@consola/orchestration/checkpointing/CheckpointStore') {}
 
 /** @public */
 export const make = Effect.gen(function* () {
   const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
 
-  const resolveCheckpoints = Effect.fn("CheckpointStore.resolveCheckpoints")(function* (
+  const resolveCheckpoints = Effect.fn('CheckpointStore.resolveCheckpoints')(function* (
     cwd: string,
   ) {
     const handle = yield* vcsRegistry.resolve({ cwd });
@@ -126,72 +126,72 @@ export const make = Effect.gen(function* () {
   });
 
   // The registry reads an unreadable repository as none; ask Git again so that fails here.
-  const isGitRepository: CheckpointStore["Service"]["isGitRepository"] = Effect.fn(
-    "CheckpointStore.isGitRepository",
+  const isGitRepository: CheckpointStore['Service']['isGitRepository'] = Effect.fn(
+    'CheckpointStore.isGitRepository',
   )(function* (cwd) {
-    if ((yield* vcsRegistry.detect({ cwd, requestedKind: "git" })) !== null) return true;
-    const git = yield* vcsRegistry.get("git");
+    if ((yield* vcsRegistry.detect({ cwd, requestedKind: 'git' })) !== null) return true;
+    const git = yield* vcsRegistry.get('git');
     return (yield* git.detectRepository(cwd)) !== null;
   });
 
-  const captureCheckpoint: CheckpointStore["Service"]["captureCheckpoint"] = Effect.fn(
-    "captureCheckpoint",
+  const captureCheckpoint: CheckpointStore['Service']['captureCheckpoint'] = Effect.fn(
+    'captureCheckpoint',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.captureCheckpoint(input);
   });
 
-  const resolveCleanHead: CheckpointStore["Service"]["resolveCleanHead"] = Effect.fn(
-    "CheckpointStore.resolveCleanHead",
+  const resolveCleanHead: CheckpointStore['Service']['resolveCleanHead'] = Effect.fn(
+    'CheckpointStore.resolveCleanHead',
   )(function* (cwd) {
     const checkpoints = yield* resolveCheckpoints(cwd);
     return yield* checkpoints.resolveCleanHead(cwd);
   });
 
-  const captureHeadCheckpoint: CheckpointStore["Service"]["captureHeadCheckpoint"] = Effect.fn(
-    "CheckpointStore.captureHeadCheckpoint",
+  const captureHeadCheckpoint: CheckpointStore['Service']['captureHeadCheckpoint'] = Effect.fn(
+    'CheckpointStore.captureHeadCheckpoint',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.captureHeadCheckpoint(input);
   });
 
-  const hasCheckpointRef: CheckpointStore["Service"]["hasCheckpointRef"] = Effect.fn(
-    "hasCheckpointRef",
+  const hasCheckpointRef: CheckpointStore['Service']['hasCheckpointRef'] = Effect.fn(
+    'hasCheckpointRef',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.hasCheckpointRef(input);
   });
 
-  const copyCheckpointRef: CheckpointStore["Service"]["copyCheckpointRef"] = Effect.fn(
-    "CheckpointStore.copyCheckpointRef",
+  const copyCheckpointRef: CheckpointStore['Service']['copyCheckpointRef'] = Effect.fn(
+    'CheckpointStore.copyCheckpointRef',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.copyCheckpointRef(input);
   });
 
-  const restoreCheckpoint: CheckpointStore["Service"]["restoreCheckpoint"] = Effect.fn(
-    "restoreCheckpoint",
+  const restoreCheckpoint: CheckpointStore['Service']['restoreCheckpoint'] = Effect.fn(
+    'restoreCheckpoint',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.restoreCheckpoint(input);
   });
 
-  const diffCheckpoints: CheckpointStore["Service"]["diffCheckpoints"] = Effect.fn(
-    "diffCheckpoints",
+  const diffCheckpoints: CheckpointStore['Service']['diffCheckpoints'] = Effect.fn(
+    'diffCheckpoints',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.diffCheckpoints(input);
   });
 
-  const listAuthoredPaths: CheckpointStore["Service"]["listAuthoredPaths"] = Effect.fn(
-    "listAuthoredPaths",
+  const listAuthoredPaths: CheckpointStore['Service']['listAuthoredPaths'] = Effect.fn(
+    'listAuthoredPaths',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.listAuthoredPaths(input);
   });
 
-  const deleteCheckpointRefs: CheckpointStore["Service"]["deleteCheckpointRefs"] = Effect.fn(
-    "deleteCheckpointRefs",
+  const deleteCheckpointRefs: CheckpointStore['Service']['deleteCheckpointRefs'] = Effect.fn(
+    'deleteCheckpointRefs',
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.deleteCheckpointRefs(input);

@@ -1,40 +1,42 @@
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import {
   CommandId,
   isProviderNativeSubagentThread,
-  type OrchestrationV2DomainEvent,
-  type ProviderThreadId,
-  type RunAttemptId,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
   ThreadId,
-} from "@consola/conversation";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+} from '@consola/conversation';
+import type {
+  OrchestrationV2DomainEvent,
+  ProviderThreadId,
+  RunAttemptId,
+  OrchestrationV2RestartCancelledBackgroundWork,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from '@consola/conversation';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
-import * as EffectOutbox from "./EffectOutbox.ts";
-import * as EventSink from "./EventSink.ts";
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as EffectOutbox from './EffectOutbox.ts';
+import * as EventSink from './EventSink.ts';
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as ProjectionStore from './ProjectionStore.ts';
+import * as ServerSettings from '../serverSettings.ts';
 import {
   restartContinuationBlocked,
   restartContinuationRun,
   restartStopRequested,
-} from "./RestartContinuation.ts";
-import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+} from './RestartContinuation.ts';
+import { isBufferedProviderNotification } from './NotificationMailbox.ts';
+import { queuedRunsInDeliveryOrder } from './QueuedRunOrder.ts';
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
-} from "@consola/harness-core/server/subagentProjection";
+} from '@consola/harness-core/server/subagentProjection';
 import {
   awaitingProviderThreadId,
   cancelledRosterTaskWork,
@@ -42,12 +44,12 @@ import {
   mergeRestartCancelledBackgroundWork,
   latestStartedRun,
   neverStarted,
-} from "./RestartBackgroundNote.ts";
+} from './RestartBackgroundNote.ts';
 
 export class ProviderRuntimeRecoveryError extends Schema.TaggedError<ProviderRuntimeRecoveryError>()(
-  "ProviderRuntimeRecoveryError",
+  'ProviderRuntimeRecoveryError',
   {
-    operation: Schema.Literals(["read-projections", "reconcile", "drain-outbox"]),
+    operation: Schema.Literals(['read-projections', 'reconcile', 'drain-outbox']),
     threadId: Schema.optional(ThreadId),
     cause: Schema.Defect(),
   },
@@ -81,31 +83,31 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
   ProviderRuntimeRecoveryService,
   {
     readonly reconcile: (
-      trigger: "startup" | "shutdown",
+      trigger: 'startup' | 'shutdown',
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
   }
->()("@consola/orchestration/orchestration-v2/ProviderRuntimeRecoveryService") {}
+>()('@consola/orchestration/orchestration-v2/ProviderRuntimeRecoveryService') {}
 
 function nonterminalRuns(projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
   return projection.runs.filter((run) => {
     const status: string = run.status;
     return (
-      status === "preparing" ||
-      run.status === "starting" ||
-      run.status === "running" ||
-      run.status === "waiting"
+      status === 'preparing' ||
+      run.status === 'starting' ||
+      run.status === 'running' ||
+      run.status === 'waiting'
     );
   });
 }
 
 function isBackgroundCapableTurnItemType(type: string): boolean {
-  return type === "command_execution" || type === "dynamic_tool" || type === "subagent";
+  return type === 'command_execution' || type === 'dynamic_tool' || type === 'subagent';
 }
 
 function isNonterminalTurnItemStatus(status: string): boolean {
-  return status === "pending" || status === "running" || status === "waiting";
+  return status === 'pending' || status === 'running' || status === 'waiting';
 }
 
 /**
@@ -114,38 +116,38 @@ function isNonterminalTurnItemStatus(status: string): boolean {
  * the app, so it is not provider background work.
  */
 function isAppOwnedDelegation(task: {
-  readonly origin: OrchestrationV2Subagent["origin"];
+  readonly origin: OrchestrationV2Subagent['origin'];
   readonly childThreadId: ThreadId | null;
-  readonly remoteChild?: OrchestrationV2Subagent["remoteChild"];
+  readonly remoteChild?: OrchestrationV2Subagent['remoteChild'];
 }): boolean {
   return (
-    task.origin === "app_owned" && (task.childThreadId !== null || task.remoteChild !== undefined)
+    task.origin === 'app_owned' && (task.childThreadId !== null || task.remoteChild !== undefined)
   );
 }
 
 function isAppOwnedDelegationItem(
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
+  item: OrchestrationV2ThreadProjection['turnItems'][number],
 ): boolean {
-  return item.type === "subagent" && isAppOwnedDelegation(item);
+  return item.type === 'subagent' && isAppOwnedDelegation(item);
 }
 
 function providerThreadHasPendingBackgroundTasks(
-  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number],
+  providerThread: OrchestrationV2ThreadProjection['providerThreads'][number],
 ): boolean {
   return (providerThread.pendingBackgroundTasks?.length ?? 0) > 0;
 }
 
 function resolveStaleBackgroundItemProviderInstanceId(
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
+  item: OrchestrationV2ThreadProjection['turnItems'][number],
   projection: ProjectionStore.ProjectionRuntimeRecoveryState,
-): OrchestrationV2ThreadProjection["thread"]["providerInstanceId"] {
+): OrchestrationV2ThreadProjection['thread']['providerInstanceId'] {
   if (item.runId !== null) {
     const run = projection.runs.find((candidate) => candidate.id === item.runId);
     if (run !== undefined) {
       return run.providerInstanceId;
     }
   }
-  if (item.type === "subagent") {
+  if (item.type === 'subagent') {
     return item.providerInstanceId;
   }
   if (item.providerThreadId !== null && item.providerThreadId !== undefined) {
@@ -160,15 +162,15 @@ function resolveStaleBackgroundItemProviderInstanceId(
 }
 
 const cancelledItem = (
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
+  item: OrchestrationV2ThreadProjection['turnItems'][number],
   now: DateTime.Utc,
-): OrchestrationV2ThreadProjection["turnItems"][number] =>
-  item.type === "secret_request" && item.secretStatus === "pending"
-    ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
+): OrchestrationV2ThreadProjection['turnItems'][number] =>
+  item.type === 'secret_request' && item.secretStatus === 'pending'
+    ? { ...item, status: 'cancelled', secretStatus: 'cancelled', completedAt: now, updatedAt: now }
     : {
         ...item,
-        ...("streaming" in item ? { streaming: false } : {}),
-        status: "cancelled",
+        ...('streaming' in item ? { streaming: false } : {}),
+        status: 'cancelled',
         completedAt: now,
         updatedAt: now,
       };
@@ -179,7 +181,7 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
+  type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState['providerSessions'][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
     projection: ProjectionStore.ProjectionRuntimeRecoveryState,
@@ -200,11 +202,11 @@ export const make = Effect.gen(function* () {
    * A run is marked running before its provider accepts the prompt, so only a provider turn of
    * one of its attempts proves the prompt arrived. Recovery treats the others as never started.
    */
-  const rewindUnacceptedRuns = Effect.fn("ProviderRuntimeRecoveryService.rewindUnacceptedRuns")(
+  const rewindUnacceptedRuns = Effect.fn('ProviderRuntimeRecoveryService.rewindUnacceptedRuns')(
     function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
       const runIdByAttempt = new Map(
         projection.runs.flatMap((run) =>
-          (run.status === "running" || (run.status === "starting" && run.startedAt !== null)) &&
+          (run.status === 'running' || (run.status === 'starting' && run.startedAt !== null)) &&
           run.activeAttemptId !== null
             ? [[run.activeAttemptId, run.id] as const]
             : [],
@@ -227,7 +229,7 @@ export const make = Effect.gen(function* () {
       // The recovery projection omits ended provider turns, such as one a steer replaced.
       accept(
         (yield* projections
-          .getThreadRecords(projection.thread.id, ["providerTurns"], {
+          .getThreadRecords(projection.thread.id, ['providerTurns'], {
             providerTurnAttemptIds: [...runIdByAttempt].flatMap(([attemptId, runId]) =>
               unaccepted.has(runId) ? [attemptId] : [],
             ),
@@ -236,7 +238,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
+                  operation: 'read-projections',
                   threadId: projection.thread.id,
                   cause,
                 }),
@@ -246,31 +248,31 @@ export const make = Effect.gen(function* () {
       return {
         ...projection,
         runs: projection.runs.map((run) =>
-          unaccepted.has(run.id) ? { ...run, status: "starting" as const, startedAt: null } : run,
+          unaccepted.has(run.id) ? { ...run, status: 'starting' as const, startedAt: null } : run,
         ),
       };
     },
   );
 
-  const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
+  const reconcileProjection = Effect.fn('ProviderRuntimeRecoveryService.reconcileProjection')(
     function* (
       stored: ProjectionStore.ProjectionRuntimeRecoveryState,
-      trigger: "startup" | "shutdown",
+      trigger: 'startup' | 'shutdown',
       continueAfterRestart: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
-      let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
+      let runs = [] as Array<OrchestrationV2ThreadProjection['runs'][number]>;
       for (const run of nonterminalRuns(projection)) {
-        if (run.status === "waiting") {
+        if (run.status === 'waiting') {
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))
             .pipe(
               Effect.mapError(
                 (cause) =>
                   new ProviderRuntimeRecoveryError({
-                    operation: "reconcile",
+                    operation: 'reconcile',
                     threadId: projection.thread.id,
                     cause,
                   }),
@@ -278,26 +280,26 @@ export const make = Effect.gen(function* () {
             );
           const hasReplayableCheckpoint = checkpointEffects.some(
             (effect) =>
-              effect.request.type === "checkpoint.capture" &&
+              effect.request.type === 'checkpoint.capture' &&
               effect.request.runId === run.id &&
-              (effect.status === "pending" || effect.status === "running"),
+              (effect.status === 'pending' || effect.status === 'running'),
           );
           if (hasReplayableCheckpoint) continue;
         }
         runs.push(run);
       }
       const pendingRequests = projection.runtimeRequests.filter(
-        (request) => request.status === "pending",
+        (request) => request.status === 'pending',
       );
       // The lost provider callback cannot resume; persisted questions can be
       // answered by a new user message in threads that accept messages.
       const questions = pendingRequests.filter(
         (request) =>
-          request.kind === "user_input" &&
-          request.responseCapability.type === "live" &&
+          request.kind === 'user_input' &&
+          request.responseCapability.type === 'live' &&
           projection.turnItems.some(
             (item) =>
-              item.type === "user_input_request" &&
+              item.type === 'user_input_request' &&
               item.requestId === request.id &&
               item.nodeId === request.nodeId &&
               item.questions.length > 0 &&
@@ -310,22 +312,22 @@ export const make = Effect.gen(function* () {
         pendingRequests
           .filter(
             (request) =>
-              request.responseCapability.type === "message" || recoveredRequestIds.has(request.id),
+              request.responseCapability.type === 'message' || recoveredRequestIds.has(request.id),
           )
           .map((request) => request.nodeId),
       );
       const requests = pendingRequests.filter(
         (request) =>
-          request.responseCapability.type !== "message" && !recoveredRequestIds.has(request.id),
+          request.responseCapability.type !== 'message' && !recoveredRequestIds.has(request.id),
       );
       // Delegated task rows, items and nodes stay open: the child settles them.
       const delegatedTaskNodeIds = new Set<string>([
         ...(projection.subagents ?? []).filter(isAppOwnedDelegation).map((subagent) => subagent.id),
         ...(projection.turnItems ?? []).flatMap((item) =>
-          item.type === "subagent" && isAppOwnedDelegation(item) ? [item.subagentId] : [],
+          item.type === 'subagent' && isAppOwnedDelegation(item) ? [item.subagentId] : [],
         ),
       ]);
-      const detail = `Cancelled because the server ${trigger === "startup" ? "restarted" : "shut down"} before the provider work completed.`;
+      const detail = `Cancelled because the server ${trigger === 'startup' ? 'restarted' : 'shut down'} before the provider work completed.`;
       const commandId = CommandId.make(
         `command:runtime-reconcile:${trigger}:${projection.thread.id}:${DateTime.formatIso(now)}`,
       );
@@ -334,16 +336,16 @@ export const make = Effect.gen(function* () {
           Effect.mapError(
             (cause) =>
               new ProviderRuntimeRecoveryError({
-                operation: "reconcile",
+                operation: 'reconcile',
                 threadId: projection.thread.id,
                 cause,
               }),
           ),
         );
-      const events: Array<OrchestrationV2DomainEvent> = [];
+      const events: OrchestrationV2DomainEvent[] = [];
       const cancelledBackgroundWork = new Map<
         ProviderThreadId,
-        Array<OrchestrationV2RestartCancelledBackgroundWork>
+        OrchestrationV2RestartCancelledBackgroundWork[]
       >();
       const cancelledBackgroundNativeIds = new Set<string>();
       const recordCancelledBackgroundWork = (
@@ -356,7 +358,7 @@ export const make = Effect.gen(function* () {
         else existing.push(work);
       };
       const recordCancelledBackgroundItem = (
-        item: OrchestrationV2ThreadProjection["turnItems"][number],
+        item: OrchestrationV2ThreadProjection['turnItems'][number],
       ) => {
         if (!isBackgroundCapableTurnItemType(item.type)) return;
         const awaitingId = awaitingProviderThreadId(item, projection.runs);
@@ -374,7 +376,7 @@ export const make = Effect.gen(function* () {
         const nativeId = item.nativeItemRef?.nativeId;
         // The roster lists this shell too, by its own id or the item's: record it once, keeping its wait.
         const rosterTask =
-          item.type === "command_execution" && nativeId != null
+          item.type === 'command_execution' && nativeId != null
             ? projection.providerThreads
                 ?.find((candidate) => candidate.id === awaitingId)
                 ?.pendingBackgroundTasks?.find(
@@ -394,16 +396,16 @@ export const make = Effect.gen(function* () {
       };
       const unstartedRuns = runs.filter(
         (run) =>
-          run.status === "starting" &&
+          run.status === 'starting' &&
           neverStarted(run) &&
           !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId) &&
           !projection.runtimeRequests.some(
             (request) =>
-              request.status === "pending" &&
+              request.status === 'pending' &&
               projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
           ),
       );
-      const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+      const queuedRuns = projection.runs.filter((run) => run.status === 'queued');
       const pendingRuns = [...unstartedRuns, ...queuedRuns];
       const queuedMessages =
         pendingRuns.length === 0
@@ -418,7 +420,7 @@ export const make = Effect.gen(function* () {
                   Effect.mapError(
                     (cause) =>
                       new ProviderRuntimeRecoveryError({
-                        operation: "read-projections",
+                        operation: 'read-projections',
                         threadId: projection.thread.id,
                         cause,
                       }),
@@ -432,7 +434,7 @@ export const make = Effect.gen(function* () {
         queuedMessages
           .filter(
             (message) =>
-              message.createdBy === "user" &&
+              message.createdBy === 'user' &&
               message.scheduledTaskId === undefined &&
               message.notification === undefined &&
               message.delegatedCompletion === undefined,
@@ -452,12 +454,12 @@ export const make = Effect.gen(function* () {
                 !retryableMessageIds.has(message.id) &&
                 message.notification === undefined &&
                 message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+                (message.scheduledTaskId !== undefined || message.creationSource === 'mcp'),
             ),
           )
         : [];
-      const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
-      const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+      const resentRuns: Array<OrchestrationV2ThreadProjection['runs'][number]> = [];
+      const resends: EffectOutbox.PendingOrchestrationEffectV2[] = [];
       for (const run of unattendedRuns) {
         if (
           restartContinuationBlocked(projection, run, now, false) ||
@@ -465,20 +467,21 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
+                  operation: 'read-projections',
                   threadId: projection.thread.id,
                   cause,
                 }),
             ),
           ))
-        )
+        ) {
           continue;
+        }
         const resendCommandId = CommandId.make(`command:restart-resend:${run.id}`);
         const earlierResends = yield* outbox.listByCommandId(resendCommandId).pipe(
           Effect.mapError(
             (cause) =>
               new ProviderRuntimeRecoveryError({
-                operation: "reconcile",
+                operation: 'reconcile',
                 threadId: projection.thread.id,
                 cause,
               }),
@@ -486,7 +489,7 @@ export const make = Effect.gen(function* () {
         );
         // A prompt whose start keeps crashing the server would otherwise be sent forever.
         if (earlierResends.filter((effect) => effect.attemptCount > 0).length >= MAX_RESENDS) {
-          yield* Effect.logWarning("Not resending a prompt that restarts cut too many times", {
+          yield* Effect.logWarning('Not resending a prompt that restarts cut too many times', {
             threadId: projection.thread.id,
             runId: run.id,
           });
@@ -497,13 +500,13 @@ export const make = Effect.gen(function* () {
           id: `effect:restart-resend:${run.id}:${commandId}`,
           commandId: resendCommandId,
           threadId: projection.thread.id,
-          request: { type: "provider-turn.start", runId: run.id },
+          request: { type: 'provider-turn.start', runId: run.id },
         });
       }
       for (const run of resentRuns) {
         events.push({
           id: yield* allocateEventId(),
-          type: "run.updated",
+          type: 'run.updated',
           threadId: projection.thread.id,
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
@@ -514,31 +517,31 @@ export const make = Effect.gen(function* () {
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
         for (const attempt of projection.attempts.filter(
-          (candidate) => candidate.id === run.activeAttemptId && candidate.status === "running",
+          (candidate) => candidate.id === run.activeAttemptId && candidate.status === 'running',
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "run-attempt.updated",
+            type: 'run-attempt.updated',
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: attempt.rootNodeId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...attempt, status: "pending", startedAt: null },
+            payload: { ...attempt, status: 'pending', startedAt: null },
           });
         }
         for (const node of projection.nodes.filter(
-          (candidate) => candidate.id === run.rootNodeId && candidate.status === "running",
+          (candidate) => candidate.id === run.rootNodeId && candidate.status === 'running',
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "node.updated",
+            type: 'node.updated',
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: node.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...node, status: "pending", startedAt: null },
+            payload: { ...node, status: 'pending', startedAt: null },
           });
         }
       }
@@ -546,32 +549,32 @@ export const make = Effect.gen(function* () {
         retryableRuns.length === 0
           ? []
           : (yield* projections
-              .getThreadRecords(projection.thread.id, ["turnItems"], {
-                turnItemTypes: ["user_message"],
+              .getThreadRecords(projection.thread.id, ['turnItems'], {
+                turnItemTypes: ['user_message'],
                 turnItemRunIds: retryableRuns.map((run) => run.id),
               })
               .pipe(
                 Effect.mapError(
                   (cause) =>
                     new ProviderRuntimeRecoveryError({
-                      operation: "read-projections",
+                      operation: 'read-projections',
                       threadId: projection.thread.id,
                       cause,
                     }),
                 ),
               )).turnItems;
       for (const item of retryableItems) {
-        if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
+        if (item.type !== 'user_message' || !retryableMessageIds.has(item.messageId)) continue;
         events.push({
           id: yield* allocateEventId(),
-          type: "turn-item.updated",
+          type: 'turn-item.updated',
           threadId: projection.thread.id,
           ...(item.runId === null ? {} : { runId: item.runId }),
           occurredAt: now,
           payload: {
             ...item,
-            inputIntent: "queued_turn",
-            status: "pending",
+            inputIntent: 'queued_turn',
+            status: 'pending',
             startedAt: null,
             completedAt: null,
             updatedAt: now,
@@ -591,14 +594,14 @@ export const make = Effect.gen(function* () {
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
-          type: "run.updated",
+          type: 'run.updated',
           threadId: projection.thread.id,
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: {
             ...run,
-            status: "queued",
+            status: 'queued',
             queueHeld: true,
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
@@ -613,7 +616,7 @@ export const make = Effect.gen(function* () {
       if (limitRecovery?.autoResume === true && unsentResumeRunIds.length > 0) {
         events.push({
           id: yield* allocateEventId(),
-          type: "thread.metadata-updated",
+          type: 'thread.metadata-updated',
           threadId: projection.thread.id,
           occurredAt: now,
           payload: {
@@ -629,15 +632,15 @@ export const make = Effect.gen(function* () {
         unsentResumeRunIds.length === 0
           ? []
           : (yield* projections
-              .getThreadRecords(projection.thread.id, ["turnItems"], {
-                turnItemTypes: ["user_message"],
+              .getThreadRecords(projection.thread.id, ['turnItems'], {
+                turnItemTypes: ['user_message'],
                 turnItemRunIds: unsentResumeRunIds,
               })
               .pipe(
                 Effect.mapError(
                   (cause) =>
                     new ProviderRuntimeRecoveryError({
-                      operation: "read-projections",
+                      operation: 'read-projections',
                       threadId: projection.thread.id,
                       cause,
                     }),
@@ -645,19 +648,19 @@ export const make = Effect.gen(function* () {
               )).turnItems;
       const unsentResumePromptIds = new Set(unsentResumePrompts.map((item) => item.id));
       for (const item of unsentResumePrompts) {
-        if (item.type !== "user_message") continue;
+        if (item.type !== 'user_message') continue;
         const active =
-          item.status === "pending" || item.status === "running" || item.status === "waiting";
+          item.status === 'pending' || item.status === 'running' || item.status === 'waiting';
         events.push({
           id: yield* allocateEventId(),
-          type: "turn-item.updated",
+          type: 'turn-item.updated',
           threadId: projection.thread.id,
           ...(item.runId === null ? {} : { runId: item.runId }),
           occurredAt: now,
           payload: {
             ...item,
-            ...(active ? { status: "cancelled", completedAt: now } : {}),
-            inputIntent: "queued_turn",
+            ...(active ? { status: 'cancelled', completedAt: now } : {}),
+            inputIntent: 'queued_turn',
             updatedAt: now,
           },
         });
@@ -665,26 +668,26 @@ export const make = Effect.gen(function* () {
       for (const question of questions) {
         events.push({
           id: yield* allocateEventId(),
-          type: "runtime-request.updated",
+          type: 'runtime-request.updated',
           threadId: projection.thread.id,
           nodeId: question.nodeId,
           occurredAt: now,
-          payload: { ...question, responseCapability: { type: "message" } },
+          payload: { ...question, responseCapability: { type: 'message' } },
         });
       }
       for (const request of requests) {
         events.push({
           id: yield* allocateEventId(),
-          type: "runtime-request.updated",
+          type: 'runtime-request.updated',
           threadId: projection.thread.id,
           nodeId: request.nodeId,
           occurredAt: now,
           payload: {
             ...request,
-            status: trigger === "startup" ? "expired" : "cancelled",
+            status: trigger === 'startup' ? 'expired' : 'cancelled',
             responseCapability: {
-              type: "not_resumable",
-              reason: `The server ${trigger === "startup" ? "restarted" : "shut down"} before this runtime request was resolved.`,
+              type: 'not_resumable',
+              reason: `The server ${trigger === 'startup' ? 'restarted' : 'shut down'} before this runtime request was resolved.`,
             },
             resolvedAt: now,
           },
@@ -693,27 +696,27 @@ export const make = Effect.gen(function* () {
       for (const run of runs) {
         events.push({
           id: yield* allocateEventId(),
-          type: "run.updated",
+          type: 'run.updated',
           threadId: projection.thread.id,
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+          payload: { ...run, status: 'cancelled', queuePosition: null, completedAt: now },
         });
         for (const attempt of projection.attempts.filter(
           (candidate) =>
             candidate.runId === run.id &&
-            (candidate.status === "pending" || candidate.status === "running"),
+            (candidate.status === 'pending' || candidate.status === 'running'),
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "run-attempt.updated",
+            type: 'run-attempt.updated',
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: attempt.rootNodeId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...attempt, status: "cancelled", completedAt: now },
+            payload: { ...attempt, status: 'cancelled', completedAt: now },
           });
         }
         for (const node of projection.nodes.filter(
@@ -721,19 +724,19 @@ export const make = Effect.gen(function* () {
             candidate.runId === run.id &&
             !messageRequestNodeIds.has(candidate.id) &&
             !delegatedTaskNodeIds.has(candidate.id) &&
-            (candidate.status === "pending" ||
-              candidate.status === "running" ||
-              candidate.status === "waiting"),
+            (candidate.status === 'pending' ||
+              candidate.status === 'running' ||
+              candidate.status === 'waiting'),
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "node.updated",
+            type: 'node.updated',
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: node.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...node, status: "cancelled", completedAt: now },
+            payload: { ...node, status: 'cancelled', completedAt: now },
           });
         }
         for (const providerTurn of projection.providerTurns.filter(
@@ -742,17 +745,17 @@ export const make = Effect.gen(function* () {
             projection.attempts.some(
               (attempt) => attempt.id === candidate.runAttemptId && attempt.runId === run.id,
             ) &&
-            (candidate.status === "pending" || candidate.status === "running"),
+            (candidate.status === 'pending' || candidate.status === 'running'),
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "provider-turn.updated",
+            type: 'provider-turn.updated',
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: providerTurn.nodeId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...providerTurn, status: "cancelled", completedAt: now },
+            payload: { ...providerTurn, status: 'cancelled', completedAt: now },
           });
         }
         for (const message of projection.messages.filter(
@@ -760,7 +763,7 @@ export const make = Effect.gen(function* () {
         )) {
           events.push({
             id: yield* allocateEventId(),
-            type: "message.updated",
+            type: 'message.updated',
             threadId: projection.thread.id,
             runId: run.id,
             ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
@@ -776,27 +779,28 @@ export const make = Effect.gen(function* () {
             (candidate.nodeId === null || !messageRequestNodeIds.has(candidate.nodeId)) &&
             !isAppOwnedDelegationItem(candidate) &&
             // A link card waits on the user, not the run, and answers by message.
-            candidate.type !== "link_request" &&
+            candidate.type !== 'link_request' &&
             // So does a feedback card, answered from what it recorded.
-            candidate.type !== "feedback_request" &&
+            candidate.type !== 'feedback_request' &&
             // The orchestrator queues a steer the provider never reported reading.
             !(
-              candidate.type === "user_message" &&
-              candidate.status === "pending" &&
-              (candidate.inputIntent === "steer" ||
-                candidate.inputIntent === "promoted_queued_to_steer")
+              candidate.type === 'user_message' &&
+              candidate.status === 'pending' &&
+              (candidate.inputIntent === 'steer' ||
+                candidate.inputIntent === 'promoted_queued_to_steer')
             ) &&
-            (candidate.status === "pending" ||
-              candidate.status === "running" ||
-              candidate.status === "waiting"),
+            (candidate.status === 'pending' ||
+              candidate.status === 'running' ||
+              candidate.status === 'waiting'),
         )) {
           // Cut native subagents do not resume; record them for the continuation to restart.
-          if (run.status === "waiting") recordCancelledBackgroundItem(item);
-          else if (item.type === "subagent" && item.origin === "provider_native")
+          if (run.status === 'waiting') recordCancelledBackgroundItem(item);
+          else if (item.type === 'subagent' && item.origin === 'provider_native') {
             recordCancelledBackgroundItem(item);
+          }
           events.push({
             id: yield* allocateEventId(),
-            type: "turn-item.updated",
+            type: 'turn-item.updated',
             threadId: projection.thread.id,
             runId: run.id,
             ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
@@ -806,17 +810,17 @@ export const make = Effect.gen(function* () {
           });
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
-        if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
+        if (run.status === 'queued' || unsentResumeRunIds.includes(run.id)) continue;
         events.push({
           id: yield* allocateEventId(),
-          type: "turn-item.updated",
+          type: 'turn-item.updated',
           threadId: projection.thread.id,
           runId: run.id,
           ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: {
-            id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "server-recovery" }),
+            id: ids.derive.runSignalTurnItem({ runId: run.id, signal: 'server-recovery' }),
             threadId: projection.thread.id,
             runId: run.id,
             nodeId: run.rootNodeId,
@@ -826,12 +830,12 @@ export const make = Effect.gen(function* () {
             parentItemId: null,
             // EventSink allocates the real position, after the run's existing items.
             ordinal: 0,
-            status: "completed",
-            title: trigger === "startup" ? "Server restarted" : "Server shut down",
+            status: 'completed',
+            title: trigger === 'startup' ? 'Server restarted' : 'Server shut down',
             startedAt: now,
             completedAt: now,
             updatedAt: now,
-            type: "system_notice",
+            type: 'system_notice',
             message: detail,
           },
         });
@@ -840,23 +844,24 @@ export const make = Effect.gen(function* () {
       const cutRunIds = new Set(runs.map((run) => run.id));
       for (const task of projection.subagents ?? []) {
         if (
-          task.origin !== "app_owned" ||
+          task.origin !== 'app_owned' ||
           task.runId === null ||
           !cutRunIds.has(task.runId) ||
-          task.completionWake !== "settled_only" ||
+          task.completionWake !== 'settled_only' ||
           !isOrchestrationV2WorkActive(task.status)
-        )
+        ) {
           continue;
+        }
         events.push({
           id: yield* allocateEventId(),
-          type: "subagent.updated",
+          type: 'subagent.updated',
           threadId: projection.thread.id,
           runId: task.runId,
           nodeId: task.id,
           driver: task.driver,
           providerInstanceId: task.providerInstanceId,
           occurredAt: now,
-          payload: { ...task, completionWake: "always", updatedAt: now },
+          payload: { ...task, completionWake: 'always', updatedAt: now },
         });
       }
       const recoveredNonterminalRunIds = new Set(runs.map((run) => run.id));
@@ -875,7 +880,7 @@ export const make = Effect.gen(function* () {
         recordCancelledBackgroundItem(item);
         events.push({
           id: yield* allocateEventId(),
-          type: "turn-item.updated",
+          type: 'turn-item.updated',
           threadId: projection.thread.id,
           ...(item.runId === null ? {} : { runId: item.runId }),
           ...(item.nodeId === null || item.nodeId === undefined ? {} : { nodeId: item.nodeId }),
@@ -892,13 +897,13 @@ export const make = Effect.gen(function* () {
             cancelledStaleNodeIds.add(staleItemNode.id);
             events.push({
               id: yield* allocateEventId(),
-              type: "node.updated",
+              type: 'node.updated',
               threadId: projection.thread.id,
               ...(item.runId === null ? {} : { runId: item.runId }),
               nodeId: staleItemNode.id,
               providerInstanceId,
               occurredAt: now,
-              payload: { ...staleItemNode, status: "cancelled", completedAt: now },
+              payload: { ...staleItemNode, status: 'cancelled', completedAt: now },
             });
           }
         }
@@ -909,7 +914,7 @@ export const make = Effect.gen(function* () {
           ...(yield* endOrphanedNativeSubagent({
             projection,
             subagentId: subagent.id,
-            status: "cancelled",
+            status: 'cancelled',
             now,
             emitted: events,
             allocateEventId,
@@ -922,14 +927,14 @@ export const make = Effect.gen(function* () {
           threadId: projection.thread.id,
           providerInstanceId: projection.thread.providerInstanceId,
           projection,
-          status: "cancelled",
+          status: 'cancelled',
           now,
           emitted: events,
           allocateEventId,
         })),
       );
       for (const providerThread of projection.providerThreads ?? []) {
-        const needsIdle = providerThread.status === "active";
+        const needsIdle = providerThread.status === 'active';
         const needsRosterClear = providerThreadHasPendingBackgroundTasks(providerThread);
         if (!needsIdle && !needsRosterClear) {
           continue;
@@ -941,22 +946,23 @@ export const make = Effect.gen(function* () {
               cancelledBackgroundNativeIds.has(task.taskId) ||
               (task.parentTaskId !== undefined &&
                 cancelledBackgroundNativeIds.has(task.parentTaskId))
-            )
+            ) {
               continue;
+            }
             cancelledBackgroundNativeIds.add(task.taskId);
             recordCancelledBackgroundWork(providerThread.id, cancelledRosterTaskWork(task));
           }
         }
         events.push({
           id: yield* allocateEventId(),
-          type: "provider-thread.updated",
+          type: 'provider-thread.updated',
           threadId: projection.thread.id,
           driver: providerThread.driver,
           providerInstanceId: providerThread.providerInstanceId,
           occurredAt: now,
           payload: {
             ...providerThread,
-            status: needsIdle ? "idle" : providerThread.status,
+            status: needsIdle ? 'idle' : providerThread.status,
             pendingBackgroundTasks: [],
             updatedAt: now,
           },
@@ -964,22 +970,22 @@ export const make = Effect.gen(function* () {
       }
       for (const session of projection.providerSessions.filter(
         (candidate) =>
-          (candidate.status !== "stopped" && candidate.status !== "error") ||
-          (candidate.status === "error" && (candidate.extensionStatuses?.length ?? 0) > 0),
+          (candidate.status !== 'stopped' && candidate.status !== 'error') ||
+          (candidate.status === 'error' && (candidate.extensionStatuses?.length ?? 0) > 0),
       )) {
         events.push({
           id: yield* allocateEventId(),
-          type: "provider-session.updated",
+          type: 'provider-session.updated',
           threadId: projection.thread.id,
           driver: session.driver,
           providerInstanceId: session.providerInstanceId,
           occurredAt: now,
           payload: {
             ...session,
-            status: session.status === "error" ? "error" : "stopped",
+            status: session.status === 'error' ? 'error' : 'stopped',
             ...(session.extensionStatuses === undefined ? {} : { extensionStatuses: [] }),
             updatedAt: now,
-            lastError: session.status === "error" ? session.lastError : null,
+            lastError: session.status === 'error' ? session.lastError : null,
           },
         });
       }
@@ -989,7 +995,7 @@ export const make = Effect.gen(function* () {
         // Use a separate event; stale run snapshots can overwrite intervening lifecycle changes.
         events.push({
           id: yield* allocateEventId(),
-          type: "run.background-work-cancelled",
+          type: 'run.background-work-cancelled',
           threadId: projection.thread.id,
           runId: noteRun.id,
           providerInstanceId: noteRun.providerInstanceId,
@@ -1004,7 +1010,7 @@ export const make = Effect.gen(function* () {
         });
       }
       const continuationRun =
-        continueAfterRestart && trigger === "startup"
+        continueAfterRestart && trigger === 'startup'
           ? restartContinuationRun(
               { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
               now,
@@ -1014,8 +1020,8 @@ export const make = Effect.gen(function* () {
       // Normal upgrades must not exhaust an unfinished turn's crash allowance.
       if (
         continuationRun?.restartContinuationOfRunId !== undefined &&
-        continuationRun.status !== "completed" &&
-        continuationRun.status !== "waiting"
+        continuationRun.status !== 'completed' &&
+        continuationRun.status !== 'waiting'
       ) {
         const previous = yield* outbox
           .get(`effect:restart-continuation:${continuationRun.restartContinuationOfRunId}`)
@@ -1023,23 +1029,27 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
+                  operation: 'reconcile',
                   threadId: projection.thread.id,
                   cause,
                 }),
             ),
           );
-        if (Option.isSome(previous) && previous.value.request.type === "provider-runtime.continue")
+        if (
+          Option.isSome(previous) &&
+          previous.value.request.type === 'provider-runtime.continue'
+        ) {
           processLossCount += previous.value.request.processLossCount ?? 0;
+        }
       }
-      const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
+      const effects: EffectOutbox.PendingOrchestrationEffectV2[] = continuationRun
         ? [
             {
               id: `effect:restart-continuation:${continuationRun.id}`,
               commandId,
               threadId: projection.thread.id,
               request: {
-                type: "provider-runtime.continue",
+                type: 'provider-runtime.continue',
                 sourceRunId: continuationRun.id,
                 processLossCount,
               },
@@ -1047,10 +1057,10 @@ export const make = Effect.gen(function* () {
           ]
         : [];
       const stoppedSessions = projection.providerSessions.filter(
-        (candidate) => candidate.status !== "stopped" && candidate.status !== "error",
+        (candidate) => candidate.status !== 'stopped' && candidate.status !== 'error',
       ).length;
       let retiredEffects: number;
-      let cancelledEffectIds: ReadonlyArray<string> = [];
+      let cancelledEffectIds: readonly string[] = [];
       if (events.length === 0) {
         const retiredEffectIds = yield* outbox
           .cancelUnsettled({
@@ -1062,7 +1072,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
+                  operation: 'reconcile',
                   threadId: projection.thread.id,
                   cause: { detail, cause },
                 }),
@@ -1075,7 +1085,7 @@ export const make = Effect.gen(function* () {
           .commitCommand({
             commandId,
             threadId: projection.thread.id,
-            commandType: "provider-runtime.reconcile",
+            commandType: 'provider-runtime.reconcile',
             acceptedAt: now,
             events,
             effects,
@@ -1088,7 +1098,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
+                  operation: 'reconcile',
                   threadId: projection.thread.id,
                   cause,
                 }),
@@ -1107,24 +1117,24 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
-    trigger: "startup" | "shutdown",
+  const reconcile = Effect.fn('ProviderRuntimeRecoveryService.reconcile')(function* (
+    trigger: 'startup' | 'shutdown',
   ) {
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections
-      .getRecoveryThreadIds("runtime")
+      .getRecoveryThreadIds('runtime')
       .pipe(
         Effect.mapError(
-          (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
+          (cause) => new ProviderRuntimeRecoveryError({ operation: 'read-projections', cause }),
         ),
       );
     let terminalizedRuns = 0;
     let stoppedSessions = 0;
     let closedRequests = 0;
     let retiredEffects = 0;
-    const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+    const resends: EffectOutbox.PendingOrchestrationEffectV2[] = [];
     const stoppedThisPass = new Map<string, RecoverySession>();
-    const grouped = trigger === "shutdown" && threadIds.length > 1;
+    const grouped = trigger === 'shutdown' && threadIds.length > 1;
     const groupSize = grouped ? 32 : 1;
     for (let offset = 0; offset < threadIds.length; offset += groupSize) {
       const cancelledEffectIds: string[] = [];
@@ -1135,7 +1145,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
+                  operation: 'read-projections',
                   threadId,
                   cause,
                 }),
@@ -1147,7 +1157,7 @@ export const make = Effect.gen(function* () {
               .continueThreadsAfterServerUpdate;
           const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);
           for (const session of projection.providerSessions) {
-            if (session.status !== "stopped" && session.status !== "error") {
+            if (session.status !== 'stopped' && session.status !== 'error') {
               stoppedThisPass.set(session.id, session);
             }
           }
@@ -1163,7 +1173,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError((cause) =>
           isProviderRuntimeRecoveryError(cause)
             ? cause
-            : new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
+            : new ProviderRuntimeRecoveryError({ operation: 'reconcile', cause }),
         ),
       );
       // Eventless outbox cancellations also wait for the group's durable commit.
@@ -1171,7 +1181,7 @@ export const make = Effect.gen(function* () {
     }
     const outboxReconciliation = yield* outbox.reconcileAfterProcessLoss.pipe(
       Effect.mapError(
-        (cause) => new ProviderRuntimeRecoveryError({ operation: "drain-outbox", cause }),
+        (cause) => new ProviderRuntimeRecoveryError({ operation: 'drain-outbox', cause }),
       ),
     );
     // After the drain, which cancels every unsettled provider start. A crash before this write
@@ -1181,7 +1191,7 @@ export const make = Effect.gen(function* () {
         .writeWithEffects({ events: [], effects: resends })
         .pipe(
           Effect.mapError(
-            (cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
+            (cause) => new ProviderRuntimeRecoveryError({ operation: 'reconcile', cause }),
           ),
         );
     }
@@ -1205,7 +1215,7 @@ export const make = Effect.gen(function* () {
       .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === false)
       .map(([id]) => id);
     const threadIds = yield* projections.getRecoveryThreadIds(
-      "restart-continuations",
+      'restart-continuations',
       enabled.continueThreadsAfterServerUpdate
         ? { exclude: disabledProjects }
         : { include: enabledProjects },
@@ -1218,8 +1228,9 @@ export const make = Effect.gen(function* () {
           if (
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate
-          )
+          ) {
             return;
+          }
           const run = restartContinuationRun(
             yield* rewindUnacceptedRuns(projection),
             yield* DateTime.now,
@@ -1235,7 +1246,7 @@ export const make = Effect.gen(function* () {
                 commandId,
                 threadId,
                 request: {
-                  type: "provider-runtime.continue",
+                  type: 'provider-runtime.continue',
                   sourceRunId: run.id,
                   processLossCount: 0,
                 },
@@ -1246,19 +1257,19 @@ export const make = Effect.gen(function* () {
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
-              Effect.logWarning("Failed to prepare a restart continuation", { threadId, cause }),
+              Effect.logWarning('Failed to prepare a restart continuation', { threadId, cause }),
           ),
         ),
       // Leave room in the four-reader pool for other shutdown reads.
       { concurrency: 2, discard: true },
     );
   }).pipe(
-    Effect.withSpan("ProviderRuntimeRecoveryService.prepareForShutdown"),
-    Effect.mapError((cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause })),
+    Effect.withSpan('ProviderRuntimeRecoveryService.prepareForShutdown'),
+    Effect.mapError((cause) => new ProviderRuntimeRecoveryError({ operation: 'reconcile', cause })),
   );
 
   const recover = Effect.gen(function* () {
-    return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
+    return (yield* reconcile('startup')) satisfies ProviderRuntimeRecoverySummary;
   });
 
   return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });

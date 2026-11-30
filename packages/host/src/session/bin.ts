@@ -9,8 +9,8 @@
  *     [--agent-run <JSON file>]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
- * `adapters/stdoutEvents.ts`): the runner (`@consola/runner`) starts it in a sandbox and
- * reads them. t3's logs and every error go to stderr. It exits 0 after
+ * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`): the runner
+ * (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go to stderr. It exits 0 after
  * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
  * a message on stderr and nothing on stdout, when it cannot start.
  *
@@ -49,13 +49,16 @@ import {
   reportAgentRun,
   reportSession,
   writeHostLine,
+  writeHostText,
 } from './adapters/stdoutEvents.ts';
+import { printRecord } from './adapters/stdoutRecord.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
 import type { SessionHostSpec } from './core/sessionHostSpec.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { openSession } from './runtime/agentRunSession.ts';
 import type { SessionHandle } from './runtime/agentRunSession.ts';
+import type { SandboxLinkRequester } from './runtime/sandboxLinks.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
@@ -354,6 +357,12 @@ const beginStopping = Effect.gen(function* () {
   yield* stopping;
 });
 
+/**
+ * How a session is opened beyond its arguments: `consolaApps: false` gives a session that is no
+ * agent run no MCP server (`openSession`), as a replay's recording has none.
+ */
+export type SessionOptions = { readonly consolaApps?: boolean };
+
 /** Builds the session's runtime over its state folder: `ThreadRuntime.layer` in production. */
 export type RuntimeFor = (
   options: ThreadRuntime.ThreadRuntimeOptions,
@@ -361,13 +370,15 @@ export type RuntimeFor = (
 
 /**
  * Runs one session until it is idle: opens its thread on `runtimeFor`'s runtime, serves it, prints
- * `ready` (and, with `--dev`, the pass), then `title` and `status` lines as they change, and
- * `exit` when it is idle. Everything it starts (the server, the thread, the provider session and
- * the CLI it runs) stops when it returns or is interrupted, `HostStopping` first.
+ * `ready` (and, with `--dev`, the pass), then the session's record and `title` and `status` lines
+ * as they change, and `record-done` then `exit` when it is idle. Everything it starts (the server,
+ * the thread, the provider session and the CLI it runs) stops when it returns or is interrupted,
+ * `HostStopping` first, and the record's `record-done` before the rest.
  */
 export const runSession = (
   args: SessionArgs,
   runtimeFor: RuntimeFor,
+  options?: SessionOptions,
 ): Effect.Effect<
   void,
   StartFailed | PassKeyInvalid | ThreadRuntime.ThreadRuntimeError | ThreadRuntime.ThreadStreamEnded
@@ -382,7 +393,19 @@ export const runSession = (
     yield* folderMustExist(spec.cwd);
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
-    const handle = yield* openSession(spec).pipe(Effect.provide(runtimeFor({ stateDir })));
+    // A session a cell started (a runner reads its lines) gives sandbox links: the agent's ask is
+    // a `sandbox-link` line, which the runner reads; a `--dev` host has no runner to hear one.
+    const served: { port: number | null } = { port: null };
+    const links: SandboxLinkRequester | undefined =
+      cellKey === null
+        ? undefined
+        : {
+            hostPort: () => served.port,
+            ask: (port) => writeHostLine({ type: 'sandbox-link', port }),
+          };
+    const handle = yield* openSession(spec, { ...options, links }).pipe(
+      Effect.provide(runtimeFor({ stateDir })),
+    );
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
     const listening = yield* listenSessionHost({
       port: args.port,
@@ -401,9 +424,11 @@ export const runSession = (
       ),
     );
 
-    // An agent run's MCP credentials name the port `/mcp` is served on, now known.
+    // Consola's MCP credentials name the port `/mcp` is served on, now known, and no link may
+    // name it.
+    served.port = listening.port;
+    if (handle.mcp !== null) yield* handle.mcp.setPort(listening.port);
     const agentRun = handle.agentRun;
-    if (agentRun !== null) yield* agentRun.setPort(listening.port);
 
     // What `ready` says, read before it is written: a retitle after it is the report's to say.
     const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
@@ -415,6 +440,13 @@ export const runSession = (
         expiresInSeconds: access.devPass.expiresInSeconds,
       });
     }
+    // The session's record, for the runner to copy out: its `record-done` is printed as the
+    // session stops, however it stops (this scope's close does it, before the thread closes).
+    const record = yield* printRecord({
+      handle,
+      sessionId: args.spec.sessionId,
+      write: writeHostText,
+    });
     const reporting = yield* reportSession(handle, writeHostLine, said).pipe(Effect.forkScoped);
     // An agent run: its report as it changes, and its prompt, which the host sends itself (past
     // the client command policy, `src/core/commandPolicy.ts`, which governs RPC clients alone).
@@ -434,6 +466,7 @@ export const runSession = (
     yield* Effect.raceFirst(untilIdle(handle, listening, args.idleMinutes), handle.ended);
     yield* Fiber.interrupt(reporting);
     if (reportingRun !== null) yield* Fiber.interrupt(reportingRun);
+    yield* record.done;
     yield* writeHostLine({ type: 'exit', reason: 'idle' });
   }).pipe(
     // However the session ends (idle, a failure, a signal), the forced exit is armed before
@@ -446,6 +479,7 @@ export const runSession = (
 export const sessionCommand = (
   argv: readonly string[],
   runtimeFor: RuntimeFor,
+  options?: SessionOptions,
 ): Effect.Effect<
   void,
   | UsageError
@@ -453,7 +487,7 @@ export const sessionCommand = (
   | PassKeyInvalid
   | ThreadRuntime.ThreadRuntimeError
   | ThreadRuntime.ThreadStreamEnded
-> => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor)));
+> => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor, options)));
 
 /** How long the session may take to stop after a signal before the host gives up. */
 const SHUTDOWN_GRACE = Duration.seconds(15);

@@ -1,58 +1,54 @@
-import { resolveProviderProbeTimeoutMs } from "@consola/harness-core/server/snapshotProbe";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderSetupError,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-} from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  type RuntimeMode,
-} from "@consola/conversation";
-import { createModelCapabilities } from "@consola/harness-core/shared/model";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
-import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import type * as EffectAcpSchema from "@consola/acp-protocol/compat";
+import { resolveProviderProbeTimeoutMs } from '@consola/harness-core/server/snapshotProbe';
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@consola/harness-core';
+import type {
+  ProviderSetupError,
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+} from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import type { RuntimeMode } from '@consola/conversation';
+import { createModelCapabilities } from '@consola/harness-core/shared/model';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
+import * as Option from 'effect/Option';
+import * as Predicate from 'effect/Predicate';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import type * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import { parseSessionModeState } from "@consola/harness-acp/server/runtimeModel";
-import { acpProviderOptionDescriptors } from "@consola/harness-acp/server/sessionConfig";
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import { parseSessionModeState } from '@consola/harness-acp/server/runtimeModel';
+import { acpProviderOptionDescriptors } from '@consola/harness-acp/server/sessionConfig';
 import {
   DeferringFailedCheck,
   makeManagedServerProvider,
-} from "@consola/harness-core/server/managedProvider";
-import {
-  makeManualOnlyProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
-} from "@consola/harness-core/server/maintenanceResolver";
+} from '@consola/harness-core/server/managedProvider';
+import { makeManualOnlyProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
+import type { ProviderMaintenanceCapabilities } from '@consola/harness-core/server/maintenanceResolver';
 import {
   buildServerProvider,
   isCommandMissingCause,
-  type ServerProviderDraft,
-} from "@consola/harness-core/server/snapshotProbe";
+} from '@consola/harness-core/server/snapshotProbe';
+import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
 
-import { antigravityThinkingConfig } from "./AntigravityAcpSupport.ts";
-import type { AntigravitySettings } from "../settings.ts";
+import { antigravityThinkingConfig } from './AntigravityAcpSupport.ts';
+import type { AntigravitySettings } from '../settings.ts';
 
 const EMPTY_MODEL_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
 const MAX_WORKSPACE_SNAPSHOTS = 32;
 const HEALTH_CHECK_TIMEOUT_MS = 90_000;
-const SIGN_IN_MESSAGE = "Sign in with Google to use Antigravity.";
+const SIGN_IN_MESSAGE = 'Sign in with Google to use Antigravity.';
 const AUTH_UNCHECKED_MESSAGE =
-  "Antigravity is installed. Google account access is not checked yet.";
+  'Antigravity is installed. Google account access is not checked yet.';
 
 type SessionSetupResult = Pick<
-  AcpSessionRuntime.AcpSessionRuntimeStartResult["sessionSetupResult"],
-  "configOptions" | "models"
+  AcpSessionRuntime.AcpSessionRuntimeStartResult['sessionSetupResult'],
+  'configOptions' | 'models'
 >;
 
 type ThinkingConfig = NonNullable<ReturnType<typeof antigravityThinkingConfig>>;
@@ -64,13 +60,13 @@ function thinkingCapabilities(config: ThinkingConfig | null | undefined) {
   const descriptor = config
     ? acpProviderOptionDescriptors({ configOptions: [config], modeState: undefined })[0]
     : undefined;
-  if (descriptor?.type !== "select") return EMPTY_MODEL_CAPABILITIES;
+  if (descriptor?.type !== 'select') return EMPTY_MODEL_CAPABILITIES;
   return createModelCapabilities({ optionDescriptors: [descriptor] });
 }
 
-function selectOptionValues(config: ThinkingConfig): ReadonlyArray<string> {
+function selectOptionValues(config: ThinkingConfig): readonly string[] {
   return config.options.flatMap((entry) =>
-    "value" in entry ? [entry.value] : entry.options.map((option) => option.value),
+    'value' in entry ? [entry.value] : entry.options.map((option) => option.value),
   );
 }
 
@@ -88,9 +84,9 @@ function mergeLiveThinkingConfig(
 
 function sessionModelSlug(setup: SessionSetupResult): string | undefined {
   const config = setup.configOptions?.find(
-    (option) => option.id === "model" || option.category === "model",
+    (option) => option.id === 'model' || option.category === 'model',
   );
-  return config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
+  return config?.type === 'select' ? config.currentValue : setup.models?.currentModelId;
 }
 
 export function buildAntigravityModelsFromSession(
@@ -100,15 +96,15 @@ export function buildAntigravityModelsFromSession(
     readonly defaultModel?: string | undefined;
     readonly authoritative?: boolean;
   },
-): ReadonlyArray<ServerProviderModel> {
+): readonly ServerProviderModel[] {
   const config = setup.configOptions?.find(
-    (option) => option.id === "model" || option.category === "model",
+    (option) => option.id === 'model' || option.category === 'model',
   );
   const currentValue =
-    config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
+    config?.type === 'select' ? config.currentValue : setup.models?.currentModelId;
   const entries =
-    config?.type === "select"
-      ? config.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    config?.type === 'select'
+      ? config.options.flatMap((entry) => ('value' in entry ? [entry] : entry.options))
       : config === undefined
         ? (setup.models?.availableModels.map((model) => ({
             value: model.modelId,
@@ -154,8 +150,8 @@ export function buildAntigravityModelsFromSession(
 }
 
 function nativeCommands(
-  commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
-): ReadonlyArray<ServerProviderSlashCommand> {
+  commands: readonly EffectAcpSchema.AvailableCommand[],
+): readonly ServerProviderSlashCommand[] {
   const seen = new Set<string>();
   return commands.flatMap((command): ServerProviderSlashCommand[] => {
     if (!command.name.trim() || seen.has(command.name)) return [];
@@ -175,15 +171,15 @@ function nativeCommands(
 function isMissingInstallation(
   error: EffectAcpErrors.AcpError | ProviderSetupError | AntigravityProbeIncompatibility,
 ): boolean {
-  if (error._tag === "AcpSpawnError") {
+  if (error._tag === 'AcpSpawnError') {
     return (
       isCommandMissingCause(error.cause) ||
-      (Predicate.isObject(error.cause) && error.cause.code === "ENOENT")
+      (Predicate.isObject(error.cause) && error.cause.code === 'ENOENT')
     );
   }
   return (
-    error._tag === "ProviderSetupError" &&
-    error.operation === "resolve" &&
+    error._tag === 'ProviderSetupError' &&
+    error.operation === 'resolve' &&
     /not installed|missing|incomplete|changed on disk|does not publish/i.test(error.detail)
   );
 }
@@ -194,7 +190,7 @@ interface AntigravityProviderState {
 }
 
 export class AntigravityProbeIncompatibility extends Schema.TaggedError<AntigravityProbeIncompatibility>()(
-  "AntigravityProbeIncompatibility",
+  'AntigravityProbeIncompatibility',
   { version: Schema.String, detail: Schema.String },
 ) {}
 
@@ -209,33 +205,33 @@ interface AntigravityProviderOptions {
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
-  readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
-  readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
+  readonly rememberedRuntimeModes?: readonly RuntimeMode[];
+  readonly rememberRuntimeModes?: (modes: readonly RuntimeMode[]) => Effect.Effect<void>;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
-  "approval-required",
-  "auto-accept-edits",
-  "full-access",
+  'approval-required',
+  'auto-accept-edits',
+  'full-access',
 ] as const;
 
 /** Auto is offered only where the session advertises agy's own Auto; elsewhere it runs Supervised. */
 function antigravityRuntimeModes(
-  sessionSetupResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["sessionSetupResult"],
-): ReadonlyArray<RuntimeMode> {
+  sessionSetupResult: AcpSessionRuntime.AcpSessionRuntimeStartResult['sessionSetupResult'],
+): readonly RuntimeMode[] {
   return parseSessionModeState(sessionSetupResult)?.availableModes.some(
-    (mode) => mode.id === "auto",
+    (mode) => mode.id === 'auto',
   )
-    ? ["approval-required", "auto-accept-edits", "auto", "full-access"]
+    ? ['approval-required', 'auto-accept-edits', 'auto', 'full-access']
     : RUNTIME_MODES_WITHOUT_AUTO;
 }
 
-export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(function* (
+export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(function* (
   settings: AntigravitySettings,
   options: AntigravityProviderOptions,
 ) {
   const usesCredentials =
-    options.auth?.type === "gemini-api-key" || options.auth?.type === "agent-platform";
+    options.auth?.type === 'gemini-api-key' || options.auth?.type === 'agent-platform';
   const signInMessage = usesCredentials
     ? `Connect with ${options.auth.label} to use Antigravity and load models.`
     : SIGN_IN_MESSAGE;
@@ -246,7 +242,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const initialDraft = {
     ...buildServerProvider({
       presentation: {
-        displayName: "Antigravity",
+        displayName: 'Antigravity',
         showInteractionModeToggle: false,
         supportedRuntimeModes: options.rememberedRuntimeModes ?? RUNTIME_MODES_WITHOUT_AUTO,
       },
@@ -256,11 +252,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       probe: {
         installed: false,
         version: null,
-        status: "warning",
-        auth: { status: "unknown", ...(options.auth ? { type: options.auth.type } : {}) },
+        status: 'warning',
+        auth: { status: 'unknown', ...(options.auth ? { type: options.auth.type } : {}) },
         message: settings.enabled
-          ? "Checking Antigravity availability."
-          : "Antigravity is disabled in T3 Code settings.",
+          ? 'Checking Antigravity availability.'
+          : 'Antigravity is disabled in Consola settings.',
       },
     }),
     setup: { canAuthenticate: true, canInstall: true },
@@ -273,19 +269,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     authRevision: 0,
   });
   // Skills from the registry's last scan of each folder. A folder without them stays pending so it is scanned.
-  const discoveredSkills = new Map<string, ServerProvider["skills"]>();
+  const discoveredSkills = new Map<string, ServerProvider['skills']>();
   // Commands of folders whose draft entry a skill scan dropped, so later scans still report them.
-  const workspaceCommands = new Map<string, ServerProvider["slashCommands"]>();
+  const workspaceCommands = new Map<string, ServerProvider['slashCommands']>();
   const thinkingLevels = new Map<string, ThinkingConfig | null>();
   let defaultModelSlug: string | undefined;
   const observeThinkingLevels = (
-    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+    configOptions: readonly EffectAcpSchema.SessionConfigOption[] | null | undefined,
     authoritative: boolean,
   ) => {
     const model = configOptions?.find(
-      (option) => option.id === "model" || option.category === "model",
+      (option) => option.id === 'model' || option.category === 'model',
     );
-    if (model?.type !== "select" || !model.currentValue) return;
+    if (model?.type !== 'select' || !model.currentValue) return;
     const next = antigravityThinkingConfig(configOptions) ?? null;
     if (authoritative) {
       thinkingLevels.set(model.currentValue, next);
@@ -296,9 +292,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       thinkingLevels.set(model.currentValue, merged);
     }
   };
-  const rememberRuntimeModes = Effect.fn("AntigravityProvider.rememberRuntimeModes")(function* (
-    previous: ReadonlyArray<RuntimeMode> | undefined,
-    next: ReadonlyArray<RuntimeMode>,
+  const rememberRuntimeModes = Effect.fn('AntigravityProvider.rememberRuntimeModes')(function* (
+    previous: readonly RuntimeMode[] | undefined,
+    next: readonly RuntimeMode[],
   ) {
     if (options.rememberRuntimeModes && previous?.join() !== next.join()) {
       yield* options.rememberRuntimeModes(next);
@@ -308,11 +304,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     Effect.flatMap((state) => options.stampIdentity(state.draft)),
   );
 
-  const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
+  const checkProvider = Effect.fn('checkAntigravityProvider')(function* () {
     if (!settings.enabled) return yield* getSnapshot;
     const before = yield* SubscriptionRef.get(metadata);
     const timeoutMs = resolveProviderProbeTimeoutMs(
-      "antigravity",
+      'antigravity',
       HEALTH_CHECK_TIMEOUT_MS,
       options.environment,
     );
@@ -320,20 +316,20 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const initialized =
       Result.isSuccess(result) && Option.isSome(result.success) ? result.success.value : undefined;
     const failure = Result.isFailure(result) ? result.failure : undefined;
-    const incompatible = failure?._tag === "AntigravityProbeIncompatibility" ? failure : undefined;
+    const incompatible = failure?._tag === 'AntigravityProbeIncompatibility' ? failure : undefined;
     const version = incompatible?.version ?? initialized?.agentInfo?.version;
     const missingInstallation = failure !== undefined && isMissingInstallation(failure);
-    const detail = failure?._tag === "ProviderSetupError" ? failure.detail : incompatible?.detail;
+    const detail = failure?._tag === 'ProviderSetupError' ? failure.detail : incompatible?.detail;
     const errorMessage =
       initialized !== undefined
         ? undefined
         : detail !== undefined
-          ? detail.trim() || "Antigravity could not complete its local health check."
+          ? detail.trim() || 'Antigravity could not complete its local health check.'
           : missingInstallation
-            ? "Antigravity ACP runtime is not installed or its executable could not be found."
+            ? 'Antigravity ACP runtime is not installed or its executable could not be found.'
             : failure
-              ? "Antigravity could not complete its local health check."
-              : `Antigravity did not respond to its local health check within ${timeoutMs / 1_000} seconds.`;
+              ? 'Antigravity could not complete its local health check.'
+              : `Antigravity did not respond to its local health check within ${timeoutMs / 1000} seconds.`;
     const supportsTextGeneration =
       initialized !== undefined ? yield* options.supportsTextGeneration : false;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -342,12 +338,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const { message: _previousMessage, ...draft } = state.draft;
       const previousVersion =
         initialized?.invalidatedVersion === draft.version ? null : draft.version;
-      const authenticated = draft.auth.status === "authenticated";
+      const authenticated = draft.auth.status === 'authenticated';
       const message =
         errorMessage ??
         (authenticated
           ? undefined
-          : draft.auth.status === "unauthenticated"
+          : draft.auth.status === 'unauthenticated'
             ? signInMessage
             : authUncheckedMessage);
       return {
@@ -356,8 +352,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           ...draft,
           installed: !missingInstallation,
           // Lightweight custom-launcher probes lack versions; preserve the real handshake's version.
-          version: version === "unknown" ? previousVersion : version || previousVersion,
-          status: errorMessage ? "error" : authenticated ? "ready" : "warning",
+          version: version === 'unknown' ? previousVersion : version || previousVersion,
+          status: errorMessage ? 'error' : authenticated ? 'ready' : 'warning',
           checkedAt: updatedAt,
           ...(missingInstallation
             ? {
@@ -371,7 +367,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           ...(initialized !== undefined
             ? {
                 supportsTextGeneration:
-                  supportsTextGeneration && draft.auth.status !== "unauthenticated",
+                  supportsTextGeneration && draft.auth.status !== 'unauthenticated',
               }
             : {}),
           ...(message ? { message } : {}),
@@ -382,7 +378,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const deferFailure = errorMessage !== undefined && (yield* DeferringFailedCheck);
     const next = yield* SubscriptionRef.modifySome(metadata, (state) => {
       const checked = applyCheck(state);
-      const stored = deferFailure && state.draft.status === "ready" ? state : checked;
+      const stored = deferFailure && state.draft.status === 'ready' ? state : checked;
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
     return yield* options.stampIdentity(next.draft);
@@ -391,7 +387,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const maintenanceCapabilities =
     options.maintenanceCapabilities ??
     makeManualOnlyProviderMaintenanceCapabilities({
-      provider: ProviderDriverKind.make("antigravity"),
+      provider: ProviderDriverKind.make('antigravity'),
       packageName: null,
     });
   const managed = yield* makeManagedServerProvider({
@@ -409,7 +405,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       ),
   });
 
-  const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
+  const onSessionStarted = Effect.fn('AntigravityProvider.onSessionStarted')(function* (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
     cwd?: string,
     session?: { readonly resumed?: boolean },
@@ -428,7 +424,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => {
       if (
         state.authRevision !== before.authRevision &&
-        state.draft.auth.status === "unauthenticated"
+        state.draft.auth.status === 'unauthenticated'
       ) {
         return [supportedRuntimeModes, state] as const;
       }
@@ -441,12 +437,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         draft: {
           ...draft,
           installed: true,
-          status: "ready",
+          status: 'ready',
           version: started.initializeResult.agentInfo?.version || draft.version,
           auth: {
-            status: "authenticated",
-            type: options.auth?.type ?? "oauth-personal",
-            label: options.auth?.label ?? "Google account",
+            status: 'authenticated',
+            type: options.auth?.type ?? 'oauth-personal',
+            label: options.auth?.label ?? 'Google account',
           },
           checkedAt: updatedAt,
           models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
@@ -477,8 +473,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     yield* rememberRuntimeModes(previousModes, supportedRuntimeModes);
   });
 
-  const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
-    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  const onConfigOptionsUpdated = Effect.fn('AntigravityProvider.onConfigOptionsUpdated')(function* (
+    configOptions: readonly EffectAcpSchema.SessionConfigOption[],
     update?: { readonly fromCatalogProbe?: boolean },
   ) {
     // Only catalog probes report a model's default level; live sessions carry per-thread overrides.
@@ -489,15 +485,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       authoritative,
     });
     yield* SubscriptionRef.updateSome(metadata, (state) => {
-      if (state.draft.auth.status !== "authenticated" || Equal.equals(state.draft.models, models)) {
+      if (state.draft.auth.status !== 'authenticated' || Equal.equals(state.draft.models, models)) {
         return Option.none();
       }
       return Option.some({ ...state, draft: { ...state.draft, models } });
     });
   });
 
-  const onAvailableCommands = Effect.fn("AntigravityProvider.onAvailableCommands")(function* (
-    commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+  const onAvailableCommands = Effect.fn('AntigravityProvider.onAvailableCommands')(function* (
+    commands: readonly EffectAcpSchema.AvailableCommand[],
     cwd?: string,
   ) {
     if (!settings.enabled) return;
@@ -505,7 +501,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const skills = cwd ? discoveredSkills.get(cwd) : undefined;
     yield* SubscriptionRef.update(metadata, (state) => {
-      if (state.draft.auth.status === "unauthenticated") return state;
+      if (state.draft.auth.status === 'unauthenticated') return state;
       return {
         ...state,
         draft: {
@@ -533,7 +529,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     });
   });
 
-  const clearAccountMetadata = Effect.fn("AntigravityProvider.clearAccountMetadata")(function* () {
+  const clearAccountMetadata = Effect.fn('AntigravityProvider.clearAccountMetadata')(function* () {
     if (!settings.enabled) return;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
@@ -543,10 +539,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         draft: {
           ...state.draft,
           auth: {
-            status: "unauthenticated",
+            status: 'unauthenticated',
             ...(usesCredentials ? options.auth : {}),
           },
-          status: "warning",
+          status: 'warning',
           message: signInMessage,
           checkedAt: updatedAt,
           models: [],
@@ -565,9 +561,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     defaultModelSlug = undefined;
   });
 
-  const snapshotForCwd = Effect.fn("AntigravityProvider.snapshotForCwd")(function* (
+  const snapshotForCwd = Effect.fn('AntigravityProvider.snapshotForCwd')(function* (
     cwd: string,
-    skills?: ServerProvider["skills"],
+    skills?: ServerProvider['skills'],
   ) {
     const snapshot = yield* getSnapshot;
     const workspace = snapshot.workspaceSnapshots?.find((entry) => entry.cwd === cwd);

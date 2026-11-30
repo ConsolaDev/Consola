@@ -51,6 +51,25 @@ const CLI_VARIABLES = [
   'FNM_DIR',
   'FNM_MULTISHELL_PATH',
   'VP_HOME',
+  // t3's own variables, under `T3CODE_` until 42.51 named them Consola's: the harnesses and the
+  // orchestration read them, and a host's agents are started with `CONSOLA_THREAD_ID` set.
+  'CONSOLA_THREAD_ID',
+  'CONSOLA_CODEX_LAUNCH_ARGS',
+  'CONSOLA_CONTEXT_HANDOFF_TOKEN_CAP',
+  'CONSOLA_DEV_MANAGED_POLICY_PATH',
+  'CONSOLA_ENVIRONMENT_LABEL',
+  'CONSOLA_ENVIRONMENT_MACHINE_KIND',
+  'CONSOLA_PORT_DISCOVERY',
+  'CONSOLA_PROVIDER_COMMIT_BATCHING',
+  'CONSOLA_STARTUP_PROFILE_DIR',
+  'CONSOLA_TERMINAL_SHELL',
+  'CONSOLA_MCP_URL',
+  'CONSOLA_MCP_BEARER_TOKEN',
+  'CONSOLA_PI_MCP_EXTENSION_PATH',
+  'CONSOLA_PI_RUNTIME_MODE',
+  'CONSOLA_ACP_MCP_ENDPOINT',
+  'CONSOLA_ACP_MCP_AUTHORIZATION',
+  'CONSOLA_ACP_MCP_TOOL_EXPOSURE',
   'APPDATA',
   'LOCALAPPDATA',
   'HOMEDRIVE',
@@ -102,11 +121,15 @@ export type CliCall = {
   args: string;
 };
 
-/** A fake CLI: it records its call and fails, so no real CLI on the machine ever runs. */
-const fakeCli = (name: string, record: string) =>
+/**
+ * A fake CLI: it records its call and fails, so no real CLI on the machine ever runs; given a
+ * `version`, it prints that line for `--version` and succeeds, as the CLI would.
+ */
+const fakeCli = (name: string, record: string, version?: string) =>
   [
     '#!/bin/sh',
     `printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${name}' "\${HOME-}" "\${CLAUDE_CONFIG_DIR-}" "\${CODEX_HOME-}" "$*" >> '${record}'`,
+    ...(version === undefined ? [] : [`[ "$*" = "--version" ] && echo '${version}' && exit 0`]),
     'exit 1',
     '',
   ].join('\n');
@@ -116,10 +139,11 @@ export const writeFakeClis = (
   bin: string,
   record: string,
   names: readonly string[] = FAKE_CLIS,
+  versions: Readonly<Record<string, string>> = {},
 ) => {
   for (const name of names) {
     const script = join(bin, name);
-    writeFileSync(script, fakeCli(name, record));
+    writeFileSync(script, fakeCli(name, record, versions[name]));
     chmodSync(script, 0o755);
   }
 };

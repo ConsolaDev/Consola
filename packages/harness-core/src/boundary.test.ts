@@ -19,10 +19,10 @@ import { describe, expect, it } from 'vite-plus/test';
  *   snapshots, the CLI helpers). It may also import Node's builtins and reach the machine.
  *
  * Neither side imports another package than `effect` and `@consola/conversation`: no other
- * workspace package (`@consola/*`, `@t3tools/*`), nothing from `vendor/t3code`, no SDK. Every
- * Effect key it declares starts with the package's name. Tests (and `testing/`, their setup)
- * may reach the machine and import the package's `devDependencies`, but no file, tests included,
- * imports another workspace package or leaves `src/`, and no source file imports test code.
+ * workspace package (`@consola/*`, `@t3tools/*`), no SDK. Every Effect key it declares starts with
+ * the package's name. Tests (and `testing/`, their setup) may reach the machine and import the
+ * package's `devDependencies`, but no file, tests included, imports another workspace package or
+ * leaves `src/`, and no source file imports test code.
  */
 
 const SRC = import.meta.dirname;
@@ -288,7 +288,8 @@ function entryStatementsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -360,12 +361,7 @@ function violationsOf(file: string, source: string): string[] {
     file === ENTRY
       ? entryStatementsOf(source, file).map((statement) => `${file} holds ${statement}`)
       : [];
-  return [
-    ...imports,
-    ...globals.map((name) => `${file} uses ${name}`),
-    ...keys,
-    ...statements,
-  ];
+  return [...imports, ...globals.map((name) => `${file} uses ${name}`), ...keys, ...statements];
 }
 
 /** Every source file under `src/`, relative to it. */
@@ -415,12 +411,14 @@ describe('the package is what a harness builds on: a contract side and a Node si
   it('the client entry point, and the root, load only the contract side, effect and the wire', () => {
     for (const entry of [CLIENT, ENTRY, 'modelShortName.ts']) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isContractFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isContractFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
-            !CONTRACT_EFFECT_MODULES.includes(specifier) &&
-            packageName(specifier) !== CONVERSATION,
+            !CONTRACT_EFFECT_MODULES.includes(specifier) && packageName(specifier) !== CONVERSATION,
         ),
         entry,
       ).toEqual([]);
@@ -504,7 +502,7 @@ describe('the package is what a harness builds on: a contract side and a Node si
     ['server/driver.ts', '@anthropic-ai/claude-agent-sdk', false],
     ['server/driver.ts', '@cursor/sdk', false],
     ['server/driver.ts', 'effect-acp', false],
-    // No side reaches another workspace package, t3's copy, test code or out of src/.
+    // No side reaches another workspace package, t3's packages, test code or out of src/.
     ['server/driver.ts', '@t3tools/contracts', false],
     ['server/driver.ts', '@t3tools/shared/HostProcess', false],
     ['settings.ts', '@t3tools/provider-core/client', false],
@@ -565,9 +563,15 @@ describe('the package is what a harness builds on: a contract side and a Node si
   });
 
   it.each([
-    ['a t3 service', 'class B extends Context.Service<B, 1>()("@t3tools/provider-core/server/B") {}'],
+    [
+      'a t3 service',
+      'class B extends Context.Service<B, 1>()("@t3tools/provider-core/server/B") {}',
+    ],
     ['a t3 reference', 'const C = Context.Reference<boolean>("t3/provider/C", { defaultValue });'],
-    ['a shared reference', 'const D = Context.Reference<string>("@t3tools/shared/HostProcess/D", {});'],
+    [
+      'a shared reference',
+      'const D = Context.Reference<string>("@t3tools/shared/HostProcess/D", {});',
+    ],
   ])('the checker refuses a key outside the package: %s', (_name, source) => {
     expect(violationsOf('server/managedProvider.ts', source)).toHaveLength(1);
     expect(violationsOf('server/managedProvider.ts', source)[0]).toMatch(/declares the key /);

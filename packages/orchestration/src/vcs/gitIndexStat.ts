@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Pure helpers; the index checksum is SHA-1 over bytes.
-import * as NodeCrypto from "node:crypto";
+import * as NodeCrypto from 'node:crypto';
 
 /** What Git compares in an index entry's stat data. Numbers are already truncated to 32 bits. */
 export interface IndexEntryStat {
@@ -12,7 +12,7 @@ export interface IndexEntryStat {
   readonly uid: number;
   readonly gid: number;
   readonly size: number;
-  readonly kind: "file" | "executable" | "symlink" | "directory" | "other";
+  readonly kind: 'file' | 'executable' | 'symlink' | 'directory' | 'other';
 }
 
 export interface ParsedIndex {
@@ -22,31 +22,31 @@ export interface ParsedIndex {
 
 const ENTRY_FIXED_BYTES = 62;
 const SHA1_BYTES = 20;
-const MODE_TYPE_MASK = 0o170000;
-const MODE_REGULAR = 0o100000;
-const MODE_SYMLINK = 0o120000;
-const MODE_GITLINK = 0o160000;
-const FLAG_ASSUME_VALID = 0x8000;
-const FLAG_EXTENDED = 0x4000;
-const FLAG_STAGE = 0x3000;
-const FLAG_NAME_LENGTH = 0x0fff;
-const EXTENDED_SKIP_WORKTREE = 0x4000;
+const MODE_TYPE_MASK = 0o17_0000;
+const MODE_REGULAR = 0o10_0000;
+const MODE_SYMLINK = 0o12_0000;
+const MODE_GITLINK = 0o16_0000;
+const FLAG_ASSUME_VALID = 0x80_00;
+const FLAG_EXTENDED = 0x40_00;
+const FLAG_STAGE = 0x30_00;
+const FLAG_NAME_LENGTH = 0x0f_ff;
+const EXTENDED_SKIP_WORKTREE = 0x40_00;
 // Extensions that let Git trust an entry without checking the file, or that point at another index.
-const UNSAFE_EXTENSIONS = new Set(["link", "FSMN", "sdir", "UNTR"]);
+const UNSAFE_EXTENSIONS = new Set(['link', 'FSMN', 'sdir', 'UNTR']);
 
 const decoder = new TextDecoder();
 
 /**
- * Reads a SHA-1 index that T3 wrote itself (versions 2 and 3). Anything else, including
+ * Reads a SHA-1 index that Consola wrote itself (versions 2 and 3). Anything else, including
  * conflicts, sparse entries, split indexes and fsmonitor data, returns null so callers use Git.
  */
 export function parseIndex(bytes: Uint8Array): ParsedIndex | null {
   if (bytes.length < 12 + SHA1_BYTES) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (decoder.decode(bytes.subarray(0, 4)) !== "DIRC") return null;
+  if (decoder.decode(bytes.subarray(0, 4)) !== 'DIRC') return null;
   const version = view.getUint32(4);
   if (version !== 2 && version !== 3) return null;
-  const expected = NodeCrypto.createHash("sha1")
+  const expected = NodeCrypto.createHash('sha1')
     .update(bytes.subarray(0, bytes.length - SHA1_BYTES))
     .digest();
   if (!expected.equals(bytes.subarray(bytes.length - SHA1_BYTES))) return null;
@@ -81,16 +81,16 @@ export function parseIndex(bytes: Uint8Array): ParsedIndex | null {
   return offset === bytes.length - SHA1_BYTES ? { bytes, entries } : null;
 }
 
-function kindForMode(mode: number): IndexEntryStat["kind"] {
+function kindForMode(mode: number): IndexEntryStat['kind'] {
   switch (mode & MODE_TYPE_MASK) {
     case MODE_REGULAR:
-      return mode & 0o111 ? "executable" : "file";
+      return mode & 0o111 ? 'executable' : 'file';
     case MODE_SYMLINK:
-      return "symlink";
+      return 'symlink';
     case MODE_GITLINK:
-      return "directory";
+      return 'directory';
     default:
-      return "other";
+      return 'other';
   }
 }
 
@@ -114,18 +114,18 @@ export function restatIndex(
     const offset = entry.offset;
     const kind = kindForMode(view.getUint32(offset + 24));
     if (stat === undefined) {
-      if (kind !== "directory") return null;
+      if (kind !== 'directory') return null;
       continue;
     }
     if (stat.kind !== kind) return null;
-    if (kind !== "directory") {
+    if (kind !== 'directory') {
       const file = `${stat.dev}:${stat.ino}`;
       if (files.has(file)) return null;
       files.add(file);
     }
     if (
       options.verify &&
-      kind !== "directory" &&
+      kind !== 'directory' &&
       (view.getUint32(offset + 8) !== stat.mtimeSeconds ||
         view.getUint32(offset + 12) !== stat.mtimeNanoseconds ||
         view.getUint32(offset + 36) !== stat.size)
@@ -143,7 +143,7 @@ export function restatIndex(
     view.setUint32(offset + 36, stat.size);
   }
   bytes.set(
-    NodeCrypto.createHash("sha1")
+    NodeCrypto.createHash('sha1')
       .update(bytes.subarray(0, bytes.length - SHA1_BYTES))
       .digest(),
     bytes.length - SHA1_BYTES,
@@ -151,7 +151,7 @@ export function restatIndex(
   return bytes;
 }
 
-const U32 = 0xffff_ffffn;
+const U32 = 0xff_ff_ff_ffn;
 const BILLION = 1_000_000_000n;
 
 /** Converts a bigint `lstat` result the way Git does: each field truncated to 32 bits. */
@@ -179,12 +179,12 @@ export function indexEntryStat(stat: {
     kind:
       type === MODE_REGULAR
         ? Number(stat.mode) & 0o111
-          ? "executable"
-          : "file"
+          ? 'executable'
+          : 'file'
         : type === MODE_SYMLINK
-          ? "symlink"
-          : type === 0o040000
-            ? "directory"
-            : "other",
+          ? 'symlink'
+          : type === 0o04_0000
+            ? 'directory'
+            : 'other',
   };
 }

@@ -1,21 +1,21 @@
 // @effect-diagnostics nodeBuiltinImport:off - Server-owned private pipe/Unix socket, never a public listener.
-import * as NodeFSP from "node:fs/promises";
-import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-import * as NodeCrypto from "node:crypto";
-import { EnvironmentId, ProviderInstanceId } from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FiberSet from "effect/FiberSet";
-import * as Layer from "effect/Layer";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
-import * as Schema from "effect/Schema";
-import * as ServerEnvironment from "@consola/harness-core/server/ServerEnvironment";
-import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
-import * as Protocol from "./CodexManagedTokenProtocol.ts";
+import * as NodeFSP from 'node:fs/promises';
+import * as NodeNet from 'node:net';
+import * as NodeOS from 'node:os';
+import * as NodePath from 'node:path';
+import * as NodeCrypto from 'node:crypto';
+import { EnvironmentId, ProviderInstanceId } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FiberSet from 'effect/FiberSet';
+import * as Layer from 'effect/Layer';
+import * as Exit from 'effect/Exit';
+import * as Scope from 'effect/Scope';
+import * as Schema from 'effect/Schema';
+import * as ServerEnvironment from '@consola/harness-core/server/ServerEnvironment';
+import { makeCodexChatGptAuth } from './CodexChatGptAuth.ts';
+import * as Protocol from './CodexManagedTokenProtocol.ts';
 
 const MAX_CONNECTIONS = 32;
 const MAX_JOBS = 16;
@@ -23,13 +23,13 @@ const MAX_JOBS = 16;
 const UNIX_SOCKET_PATH_BYTES = 100;
 const encodeResponse = Schema.encodeSync(Schema.fromJsonString(Protocol.Response));
 class BrokerStartError extends Schema.TaggedError<BrokerStartError>()(
-  "ManagedTokenBrokerStartError",
+  'ManagedTokenBrokerStartError',
   {
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
-    return "Could not start the private managed token listener.";
+    return 'Could not start the private managed token listener.';
   }
 }
 export class CodexManagedTokenBroker extends Context.Service<
@@ -38,7 +38,7 @@ export class CodexManagedTokenBroker extends Context.Service<
     readonly endpoint: Effect.Effect<string, BrokerStartError>;
     readonly awaitIdle: Effect.Effect<void>;
   }
->()("@consola/harness-codex/server/CodexManagedTokenBroker") {}
+>()('@consola/harness-codex/server/CodexManagedTokenBroker') {}
 
 const io = <A>(f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (cause) => new BrokerStartError({ cause }) });
@@ -49,9 +49,10 @@ const acquireListener = Effect.gen(function* () {
   const uid = yield* HostProcess.UserId;
   const owned = yield* Effect.acquireRelease(
     io(async () => {
-      if (platform === "win32")
-        return { endpoint: `\\\\.\\pipe\\t3-token-${NodeCrypto.randomUUID()}` };
-      if (uid === undefined) throw new Error("Missing IPC owner");
+      if (platform === 'win32') {
+        return { endpoint: `\\\\.\\pipe\\consola-token-${NodeCrypto.randomUUID()}` };
+      }
+      if (uid === undefined) throw new Error('Missing IPC owner');
       const acquireDirectory = async (candidate: string) => {
         const parent = await NodeFSP.realpath(candidate);
         const stat = await NodeFSP.lstat(parent);
@@ -62,9 +63,10 @@ const acquireListener = Effect.gen(function* () {
             (stat.uid === uid && (stat.mode & 0o022) === 0) ||
             (stat.uid === 0 && ((stat.mode & 0o022) === 0 || (stat.mode & 0o1000) !== 0))
           )
-        )
-          throw new Error("Untrusted IPC parent");
-        const directory = await NodeFSP.mkdtemp(NodePath.join(parent, "t3-token-"));
+        ) {
+          throw new Error('Untrusted IPC parent');
+        }
+        const directory = await NodeFSP.mkdtemp(NodePath.join(parent, 'consola-token-'));
         try {
           await NodeFSP.chmod(directory, 0o700);
           const created = await NodeFSP.lstat(directory);
@@ -73,22 +75,24 @@ const acquireListener = Effect.gen(function* () {
             created.isSymbolicLink() ||
             created.uid !== uid ||
             (created.mode & 0o777) !== 0o700
-          )
-            throw new Error("Unprotected IPC directory");
-          const endpoint = NodePath.join(directory, "s");
-          if (Buffer.byteLength(endpoint) > UNIX_SOCKET_PATH_BYTES)
-            throw new Error("IPC path too long");
+          ) {
+            throw new Error('Unprotected IPC directory');
+          }
+          const endpoint = NodePath.join(directory, 's');
+          if (Buffer.byteLength(endpoint) > UNIX_SOCKET_PATH_BYTES) {
+            throw new Error('IPC path too long');
+          }
           return { endpoint, directory, created };
         } catch (error) {
           await NodeFSP.rmdir(directory);
           throw error;
         }
       };
-      return acquireDirectory(NodeOS.tmpdir()).catch(() => acquireDirectory("/tmp"));
+      return acquireDirectory(NodeOS.tmpdir()).catch(() => acquireDirectory('/tmp'));
     }),
     (owned) =>
       Effect.promise(async () => {
-        if (!("directory" in owned)) return;
+        if (!('directory' in owned)) return;
         // Never recursively remove a replaced directory or another process's files.
         const current = await NodeFSP.lstat(owned.directory).catch(() => undefined);
         if (
@@ -96,8 +100,9 @@ const acquireListener = Effect.gen(function* () {
           current.dev === owned.created.dev &&
           current.ino === owned.created.ino &&
           !current.isSymbolicLink()
-        )
+        ) {
           await NodeFSP.rmdir(owned.directory).catch(() => undefined);
+        }
       }),
   );
   const jobs = yield* FiberSet.make<void>();
@@ -105,7 +110,7 @@ const acquireListener = Effect.gen(function* () {
     yield* FiberSet.runtime(jobs)<
       Exclude<
         Effect.Services<ReturnType<typeof makeCodexChatGptAuth>>,
-        import("effect/Scope").Scope
+        import('effect/Scope').Scope
       >
     >();
   const connections = yield* FiberSet.make<void>();
@@ -123,17 +128,17 @@ const acquireListener = Effect.gen(function* () {
       }),
     ),
     {
-      onExcessProperty: "error",
+      onExcessProperty: 'error',
     },
   );
   const server = NodeNet.createServer((socket) => {
-    socket.on("error", () => {});
+    socket.on('error', () => {});
     if (closing || sockets.size >= MAX_CONNECTIONS) {
       socket.destroy();
       return;
     }
     sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
+    socket.once('close', () => sockets.delete(socket));
     let transferred = false;
     runConnection(
       Effect.gen(function* () {
@@ -183,7 +188,7 @@ const acquireListener = Effect.gen(function* () {
       ),
     );
   });
-  server.on("error", () => {});
+  server.on('error', () => {});
   // Drain accepted rotations before the FiberSet finalizers interrupt their fibers.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -196,21 +201,21 @@ const acquireListener = Effect.gen(function* () {
   );
   yield* Effect.callback<void, BrokerStartError>((resume) => {
     const onError = (cause: Error) => resume(Effect.fail(new BrokerStartError({ cause })));
-    server.once("error", onError);
+    server.once('error', onError);
     try {
       server.listen(owned.endpoint, () => resume(Effect.void));
     } catch (cause) {
       resume(Effect.fail(new BrokerStartError({ cause })));
     }
-    return Effect.sync(() => server.off("error", onError));
+    return Effect.sync(() => server.off('error', onError));
   });
-  if (platform !== "win32") yield* io(() => NodeFSP.chmod(owned.endpoint, 0o600));
+  if (platform !== 'win32') yield* io(() => NodeFSP.chmod(owned.endpoint, 0o600));
   return { endpoint: owned.endpoint, awaitIdle: FiberSet.awaitEmpty(jobs) };
 });
 const make = Effect.gen(function* () {
   const scope = yield* Scope.fork(yield* Effect.scope);
   const acquired = yield* acquireListener.pipe(Scope.provide(scope), Effect.result);
-  if (acquired._tag === "Failure") {
+  if (acquired._tag === 'Failure') {
     yield* Scope.close(scope, Exit.fail(acquired.failure));
     return CodexManagedTokenBroker.of({
       endpoint: Effect.fail(acquired.failure),

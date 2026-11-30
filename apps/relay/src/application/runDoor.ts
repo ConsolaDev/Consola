@@ -1,7 +1,7 @@
 import { OUTCOME_OF, reportedTool } from '../domain/calls.js';
 import type { CallOutcome } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
-import { canonicalJson, onlyGranted, toolsHash, utf8Bytes } from '../domain/tools.js';
+import { appOf, canonicalJson, onlyGranted, toolsHash, utf8Bytes } from '../domain/tools.js';
 import type { ToolDefinition } from '../domain/tools.js';
 import {
   RUN_WORDS,
@@ -16,6 +16,7 @@ import type {
   Clock,
   Hasher,
   Progress,
+  ReadResult,
   ResolvePort,
   RunReach,
   Upstream,
@@ -35,6 +36,11 @@ import type {
  *   address or key changed ends it too, so the agent's next session uses the new one.
  * - **The tools are the API's**: a list is the server's live list cut to the names the API gave
  *   (`onlyGranted`), and a call to any other tool is refused in words, never sent.
+ * - **An MCP app goes through as its agent does** (`AGENTS.md`, "MCP apps"): a tool only an app
+ *   may call (`appOf`'s `appOnly`) is left out of every list and its call refused in words, since
+ *   no grant reaches those yet; the only resource read is the `ui://` document of a tool the run
+ *   was given, read from the server the session reaches, as a call is. What a session's last list
+ *   said decides both, and a session that never listed lists first.
  * - **At most `LIMITS.callsPerRun` requests to the server at once for one token**, every session
  *   of it together, a list and a session's handshake each counted as a call; and **one list at a
  *   time in a session**, every list asked meanwhile sharing its answer, so an agent cannot fill a
@@ -61,6 +67,10 @@ export type RefusalCode =
   | 'upstream_failed'
   /** A tool the run was not given. */
   | 'not_granted'
+  /** A tool only an app may call, which no grant reaches yet. */
+  | 'app_only'
+  /** A read of anything but the `ui://` document of a tool the run was given. */
+  | 'not_an_app_document'
   /** The run has `LIMITS.callsPerRun` requests (calls, lists, handshakes) open already. */
   | 'too_many_calls';
 
@@ -98,6 +108,11 @@ export type RunSession = {
     signal: AbortSignal,
     onProgress?: (progress: Progress) => void,
   ): Promise<CallResult | Refusal>;
+  /**
+   * Reads the `ui://` document of an MCP app (`resources/read`), only one a tool the run was given
+   * names in the session's last list.
+   */
+  readResource(uri: string, signal: AbortSignal): Promise<ReadResult | Refusal>;
   /** Asks the API again, as a request would (an idle session's): it ends on a 404 or a 410. */
   recheck(): Promise<void>;
   /** Ends the session and its server's. Says nothing: its opener closed it. */
@@ -121,6 +136,12 @@ export type RunDoorPorts = {
   report: (call: CallReport) => void;
   clock: Clock;
 };
+
+/**
+ * What a session's last list said of the run's tools (`appOf`): the tools only an app may call,
+ * and the `ui://` documents of the others, each with the tools that name it.
+ */
+type SessionApps = { appOnly: Set<string>; documents: Map<string, string[]> };
 
 /** The words an agent is shown for a failure to talk to the server, its own marked as its. */
 const wordsOf = (failure: UpstreamFailed): string =>
@@ -225,6 +246,18 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       const connected = upstream;
       /** The list open in this session, which every list asked meanwhile shares. */
       let listing: Promise<ToolDefinition[] | Refusal> | undefined;
+      /** What the session's last list said of its apps: undefined until it lists. */
+      let apps: SessionApps | undefined;
+      const lastApps = (): SessionApps | undefined => apps;
+
+      /** What the session's last list said of its apps, listing first when it never listed. */
+      const appsKnown = async (): Promise<SessionApps | Refusal> => {
+        const before = lastApps();
+        if (before !== undefined) return before;
+        const listed = await session.listTools();
+        if (listed instanceof Refusal) return listed;
+        return lastApps() ?? { appOnly: new Set(), documents: new Map() };
+      };
       // A session its server ended before the opener returned is closed with it.
       if (ended) void connected.close();
 
@@ -280,8 +313,26 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             }
             // The hash is of the list as the server gave it, on this list's report alone, dated by
             // its start: a call carries none, so a call made after a Check never brings back a
-            // list read before it. The agent sees the list granted, masked.
-            const granted = redactedEverywhere(onlyGranted(tools, reach.tools), secrets);
+            // list read before it. The agent sees the list granted, masked, less the tools only an
+            // app may call.
+            const seen: SessionApps = { appOnly: new Set(), documents: new Map() };
+            const agents: ToolDefinition[] = [];
+            for (const tool of onlyGranted(tools, reach.tools)) {
+              const app = appOf(tool);
+              if (app.appOnly) {
+                seen.appOnly.add(tool.name);
+                continue;
+              }
+              agents.push(tool);
+              if (app.document !== null) {
+                seen.documents.set(app.document, [
+                  ...(seen.documents.get(app.document) ?? []),
+                  tool.name,
+                ]);
+              }
+            }
+            apps = seen;
+            const granted = redactedEverywhere(agents, secrets);
             const bytes = utf8Bytes(JSON.stringify(granted));
             reported(started, null, 'ok', null, bytes, toolsHash(tools, hash));
             return granted;
@@ -302,6 +353,11 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           if (reach instanceof Refusal) return refuse(reach);
           if (!reach.tools.includes(name)) {
             return refuse(new Refusal('not_granted', refusalWords(name)));
+          }
+          const known = await appsKnown();
+          if (known instanceof Refusal) return refuse(known);
+          if (known.appOnly.has(name)) {
+            return refuse(new Refusal('app_only', RUN_WORDS.appOnly(name)));
           }
           const open = callsOpen.get(token) ?? 0;
           if (open >= LIMITS.callsPerRun) {
@@ -338,6 +394,48 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             reported(started, tool, 'upstream_unreachable', null, 0);
             // Never the error's own words: the agent hears fixed ones (the SDK sends only a
             // message), and the cause stays in the relay.
+            throw new Error(RUN_WORDS.relayFailed, { cause: error });
+          } finally {
+            release(token);
+          }
+        },
+
+        async readResource(uri, callers) {
+          const started = clock.now();
+          // A read names no tool: it is reported as a list is, with no tool and no hash.
+          const refuse = (refusal: Refusal): Refusal => {
+            reported(started, null, 'refused', refusal.code, 0);
+            return refusal;
+          };
+          const reach = await now();
+          if (reach instanceof Refusal) return refuse(reach);
+          const known = await appsKnown();
+          if (known instanceof Refusal) return refuse(known);
+          // Only a document a tool of the run names, as the session's last list said and the API's
+          // grant says now: never another resource, and never another server's.
+          const named = known.documents.get(uri) ?? [];
+          if (!named.some((tool) => reach.tools.includes(tool))) {
+            return refuse(new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument));
+          }
+          const open = callsOpen.get(token) ?? 0;
+          if (open >= LIMITS.callsPerRun) {
+            return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+          }
+          callsOpen.set(token, open + 1);
+          try {
+            const result = redactedEverywhere(await connected.read(uri, callers), secrets);
+            reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(result)));
+            return result;
+          } catch (error) {
+            if (error instanceof UpstreamFailed) {
+              reported(started, null, OUTCOME_OF[error.kind], null, 0);
+              return new Refusal('upstream_failed', wordsOf(error));
+            }
+            if (callers.aborted) {
+              reported(started, null, 'refused', 'cancelled', 0);
+              throw error;
+            }
+            reported(started, null, 'upstream_unreachable', null, 0);
             throw new Error(RUN_WORDS.relayFailed, { cause: error });
           } finally {
             release(token);

@@ -118,7 +118,6 @@ const makeFakeOrchestrator = Effect.gen(function* () {
         snapshotSequence: sequence,
         projection: structuredClone(thread(id)),
       })),
-    getThreadShell: () => Effect.succeed(null),
     streamStoredEvents: Stream.fromPubSub(events),
     streamStoredEventsFrom: () => Stream.empty,
   };
@@ -171,7 +170,6 @@ const open = Effect.gen(function* () {
     defaultModel: MODEL,
     orchestrator: fake.orchestrator,
     providers: {},
-    commandOutput: {},
   } as unknown as AgentRunInput;
   const handle = yield* openAgentRun(input);
   return { ...fake, handle };
@@ -189,6 +187,7 @@ const waitUntil = (done: () => boolean, what: string | (() => string)) =>
 
 const answered = (answer: ToolAnswer) => {
   if (answer.isError) throw new Error(`a tool error: ${answer.text}`);
+  if (!('value' in answer)) throw new Error('an answer with its own text');
   return answer.value;
 };
 
@@ -393,7 +392,13 @@ describe('openAgentRun', () => {
             ),
           'the interrupted report',
         );
-        expect(handle.children().map((each) => each.threadId)).toEqual(ids);
+        // The four it dispatched are its children, and no refused call made another thread.
+        expect(
+          dispatched.flatMap((command) =>
+            command.type === 'thread.create' ? [command.threadId] : [],
+          ),
+        ).toEqual(ids);
+        expect(ids.map((id) => handle.child(id)?.threadId)).toEqual(ids);
       }).pipe(Effect.scoped, Effect.runPromise),
     20_000,
   );

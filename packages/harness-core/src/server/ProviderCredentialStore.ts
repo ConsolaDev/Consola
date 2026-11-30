@@ -1,9 +1,9 @@
-import * as Digest from "effect/crypto/Digest";
-import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
-import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
+import * as Hex from 'effect/encoding/Hex';
+import * as ServerSecretStore from './ServerSecretStore.ts';
 
-export const make = Effect.fn("ProviderCredentialStore.make")(function* (
+export const make = Effect.fn('ProviderCredentialStore.make')(function* (
   driver: string,
   bindingId: string,
 ) {
@@ -15,7 +15,7 @@ export const make = Effect.fn("ProviderCredentialStore.make")(function* (
     .pipe(Effect.map(Hex.encode), Effect.orDie);
   const key = `provider-auth-${bindingHash}`;
   return {
-    binding: { owner: "t3" as const, key },
+    binding: { owner: 't3' as const, key },
     get: secrets.get(key),
     set: (credentials: Uint8Array) => secrets.set(key, credentials),
     remove: secrets.remove(key),

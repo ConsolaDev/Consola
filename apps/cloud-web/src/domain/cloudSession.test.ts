@@ -4,10 +4,12 @@ import {
   agentRunPhase,
   agentRunPhaseWords,
   agentRunSummary,
-  chatMounted,
+  chatOnRead,
+  hadConversation,
   conversationSlackSource,
   dispatchedAgents,
   isAgentRun,
+  isPassVia,
   keepsShownOn,
   originFacts,
   listPollIntervalMs,
@@ -209,25 +211,86 @@ describe('keepsShownOn', () => {
 });
 
 describe('the chat and its pass', () => {
-  it('mounts the chat and renews its pass only while the session runs', () => {
-    expect(chatMounted('running')).toBe(true);
+  it('renews its pass only while the session runs', () => {
     expect(shouldRenewPass('running')).toBe(true);
     for (const status of ['starting', 'stopped', 'failed'] as const) {
-      expect(chatMounted(status)).toBe(false);
       expect(shouldRenewPass(status)).toBe(false);
     }
   });
 
-  it('unmounts the chat and asks no new pass once a running session stops', () => {
+  /** The session in `status`; a session that ended keeps the address its host had. */
+  const at = (status: CloudSessionStatus, hostUrl: string | null = session.hostUrl) => ({
+    ...session,
+    status,
+    hostUrl,
+  });
+
+  it('has no chat while the session starts, and asks a pass for one once it runs', () => {
+    for (const held of ['none', 'live', 'stored', 'refused'] as const) {
+      expect(chatOnRead(at('starting', null), held)).toBe('none');
+    }
+    expect(chatOnRead(at('running'), 'none')).toBe('ask-pass');
+    expect(chatOnRead(at('running'), 'refused')).toBe('ask-pass');
+    expect(chatOnRead(at('running'), 'live')).toBe('keep');
+  });
+
+  it('keeps the chat it holds once the session ends, and asks no new pass for it', () => {
     const seen = (['running', 'stopped'] as const).map((status) => ({
-      mounted: chatMounted(status),
+      chat: chatOnRead(at(status), 'live'),
       renew: shouldRenewPass(status),
       poll: pollIntervalMs(status),
     }));
     expect(seen).toEqual([
-      { mounted: true, renew: true, poll: 10_000 },
-      { mounted: false, renew: false, poll: null },
+      { chat: 'keep', renew: true, poll: 10_000 },
+      { chat: 'keep', renew: false, poll: null },
     ]);
+    expect(chatOnRead(at('failed'), 'live')).toBe('keep');
+    expect(chatOnRead(at('stopped'), 'stored')).toBe('keep');
+  });
+
+  it('reads an ended session that ran, and holds no chat, from its record alone, with no pass', () => {
+    for (const status of ['stopped', 'failed'] as const) {
+      expect(hadConversation(at(status))).toBe(true);
+      expect(chatOnRead(at(status), 'none')).toBe('stored');
+      expect(chatOnRead(at(status), 'refused')).toBe('stored');
+    }
+  });
+
+  it.each([
+    // An agent run no runner took, or whose start Consola could not make or the runner refused.
+    ['runner_unavailable', null],
+    ['repository_not_offered', null],
+    ['harness_not_offered', null],
+    ['agent_run_invalid', null],
+    ['connections_unresolved', null],
+    // A runner that restarted, could not be reached or failed while the sandbox came up.
+    ['runner_restarted', null],
+    ['runner_unreachable', null],
+    ['runner_failed', null],
+    // The sandbox, or the clone, failed before the host was up: the runner's own message.
+    [null, 'The sandbox was not made within 60 s.'],
+  ] as const)(
+    'has no conversation for a session whose start failed (%s %s): its words alone',
+    (errorCode, error) => {
+      const failed = { ...at('failed', null), errorCode, error };
+      expect(hadConversation(failed)).toBe(false);
+      for (const held of ['none', 'refused'] as const) {
+        expect(chatOnRead(failed, held)).toBe('none');
+      }
+      expect(sessionScreen(failed).kind).toBe('failed');
+    },
+  );
+
+  it('has no conversation for a session stopped before it ran', () => {
+    expect(chatOnRead(at('stopped', null), 'none')).toBe('none');
+  });
+
+  it('reads where a pass leads only as the API names it', () => {
+    expect(isPassVia('gateway')).toBe(true);
+    expect(isPassVia('host')).toBe(true);
+    for (const via of ['Gateway', 'sandbox', '', undefined, null, 1, '__proto__', 'toString']) {
+      expect(isPassVia(via)).toBe(false);
+    }
   });
 });
 

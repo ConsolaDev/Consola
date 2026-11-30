@@ -4,6 +4,8 @@ import type { Server } from 'node:http';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
+import { registerAppDocument } from './src/testing/appDocumentRegistry.ts';
+import type { AppDocument } from './src/testing/appDocumentRegistry.ts';
 
 /** A one-pixel PNG, what the tests' image server answers every request with. */
 const PIXEL = Buffer.from(
@@ -44,7 +46,7 @@ const startImageServer = (): Promise<number> => {
 type RequestPage = { on(event: 'request', listener: (request: { url(): string }) => void): void };
 
 /**
- * Vitest's browser mode: Playwright's Chromium, as `@consola/agent-ui` runs its browser tests.
+ * Vitest's browser mode: Playwright's Chromium.
  * One object per project, as Vitest names a project's instances in place.
  */
 const browser = () => ({
@@ -66,6 +68,11 @@ const browser = () => ({
     },
     /** Every address `watchRequests` recorded. */
     pageRequests: () => [...pageRequests],
+    /**
+     * Registers a test's own app with the global setup's server of app documents, and answers the
+     * address that server chose for it (`src/testing/appDocuments.ts`).
+     */
+    appDocument: (_context: unknown, document: AppDocument) => registerAppDocument(document),
   },
 });
 

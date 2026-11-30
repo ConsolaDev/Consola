@@ -1,21 +1,19 @@
 // @effect-diagnostics globalJsonInEffect:off
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
-import type * as AcpSchema from "@consola/acp-protocol/compat";
-import {
-  MCP_TOOL_EXPOSURE_HEADER,
-  type McpToolExposureMode,
-} from "@consola/harness-core/server/mcpSession";
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
+import type * as AcpSchema from '@consola/acp-protocol/compat';
+import { MCP_TOOL_EXPOSURE_HEADER } from '@consola/harness-core/server/mcpSession';
+import type { McpToolExposureMode } from '@consola/harness-core/server/mcpSession';
 
-import { responsePayloads } from "./mcpResponsePayloads.ts";
+import { responsePayloads } from './mcpResponsePayloads.ts';
 
 const MAX_CONNECTIONS = 16;
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 // Runtime teardown waits on disconnect, so an endpoint that never answers must not hold it.
-const DISCONNECT_TIMEOUT = "5 seconds";
+const DISCONNECT_TIMEOUT = '5 seconds';
 
 interface JsonRpcEnvelope {
   readonly id?: unknown;
@@ -32,7 +30,7 @@ interface Connection {
 }
 
 export class AcpMcpOverAcpError extends Schema.TaggedError<AcpMcpOverAcpError>()(
-  "AcpMcpOverAcpError",
+  'AcpMcpOverAcpError',
   { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
@@ -47,25 +45,23 @@ const bridgeError = (cause: unknown): AcpMcpOverAcpError =>
       });
 
 const asEnvelope = (value: unknown): JsonRpcEnvelope | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRpcEnvelope)
-    : null;
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? value : null;
 
 function protocolVersionOf(payload: unknown): string | null {
   const result = asEnvelope(payload)?.result;
-  if (typeof result !== "object" || result === null || Array.isArray(result)) return null;
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) return null;
   const protocolVersion = (result as { readonly protocolVersion?: unknown }).protocolVersion;
-  return typeof protocolVersion === "string" && protocolVersion.length > 0 ? protocolVersion : null;
+  return typeof protocolVersion === 'string' && protocolVersion.length > 0 ? protocolVersion : null;
 }
 
 function errorMessage(error: unknown): string {
-  if (typeof error !== "object" || error === null || Array.isArray(error)) {
-    return "The MCP server returned an error.";
+  if (typeof error !== 'object' || error === null || Array.isArray(error)) {
+    return 'The MCP server returned an error.';
   }
   const message = (error as { readonly message?: unknown }).message;
-  return typeof message === "string" && message.length > 0
+  return typeof message === 'string' && message.length > 0
     ? message
-    : "The MCP server returned an error.";
+    : 'The MCP server returned an error.';
 }
 
 export interface AcpMcpOverAcpBridgeOptions {
@@ -94,7 +90,7 @@ export interface AcpMcpOverAcpBridge {
   readonly dispose: Effect.Effect<void>;
 }
 
-export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(function* (
+export const makeAcpMcpOverAcpBridge = Effect.fn('AcpMcpOverAcpBridge.make')(function* (
   options: AcpMcpOverAcpBridgeOptions,
 ): Effect.fn.Return<AcpMcpOverAcpBridge> {
   const fetchImplementation = options.fetchImplementation ?? fetch;
@@ -122,44 +118,44 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
   const sendNow = (
     connection: Connection,
     message: unknown,
-  ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
+  ): Effect.Effect<readonly unknown[], AcpMcpOverAcpError> =>
     untilNegotiated(
       connection,
       Effect.gen(function* () {
         const body = JSON.stringify(message);
         if (Buffer.byteLength(body) > MAX_MESSAGE_BYTES) {
-          return yield* new AcpMcpOverAcpError({ message: "MCP-over-ACP message exceeds 8 MiB." });
+          return yield* new AcpMcpOverAcpError({ message: 'MCP-over-ACP message exceeds 8 MiB.' });
         }
         const response = yield* Effect.tryPromise({
           try: (signal) =>
             fetchImplementation(options.endpoint, {
-              method: "POST",
+              method: 'POST',
               signal,
               headers: {
-                "content-type": "application/json",
-                accept: "application/json, text/event-stream",
+                'content-type': 'application/json',
+                accept: 'application/json, text/event-stream',
                 authorization: options.authorization,
                 ...(options.toolExposure === undefined
                   ? {}
                   : { [MCP_TOOL_EXPOSURE_HEADER]: options.toolExposure }),
                 ...(connection.sessionId === null
                   ? {}
-                  : { "mcp-session-id": connection.sessionId }),
+                  : { 'mcp-session-id': connection.sessionId }),
                 ...(connection.protocolVersion === null
                   ? {}
-                  : { "mcp-protocol-version": connection.protocolVersion }),
+                  : { 'mcp-protocol-version': connection.protocolVersion }),
               },
               body,
             }),
           catch: bridgeError,
         });
-        connection.sessionId = response.headers.get("mcp-session-id") ?? connection.sessionId;
+        connection.sessionId = response.headers.get('mcp-session-id') ?? connection.sessionId;
         if (!response.ok) {
           yield* Effect.promise(
             () => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
           );
           return yield* new AcpMcpOverAcpError({
-            message: `T3 Code MCP endpoint responded with HTTP ${response.status}.`,
+            message: `Consola MCP endpoint responded with HTTP ${response.status}.`,
           });
         }
         const payloads = [...(yield* Stream.runCollect(responsePayloads(response, bridgeError)))];
@@ -173,19 +169,19 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
   const send = (
     connection: Connection,
     message: unknown,
-  ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
+  ): Effect.Effect<readonly unknown[], AcpMcpOverAcpError> =>
     Effect.suspend(() =>
       Effect.raceFirst(
         sendNow(connection, message),
         Deferred.await(callsStopped).pipe(
           Effect.andThen(
-            Effect.fail(new AcpMcpOverAcpError({ message: "The MCP call was stopped." })),
+            Effect.fail(new AcpMcpOverAcpError({ message: 'The MCP call was stopped.' })),
           ),
         ),
       ),
     );
 
-  const disconnect = Effect.fn("mcpOverAcpBridge.disconnect")(function* (
+  const disconnect = Effect.fn('mcpOverAcpBridge.disconnect')(function* (
     request: AcpSchema.DisconnectMcpRequest,
   ): Effect.fn.Return<AcpSchema.DisconnectMcpResponse, AcpMcpOverAcpError> {
     const connection = yield* connectionFor(request.connectionId);
@@ -196,21 +192,21 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
         const response = yield* Effect.tryPromise({
           try: (signal) =>
             fetchImplementation(options.endpoint, {
-              method: "DELETE",
+              method: 'DELETE',
               signal,
               headers: {
                 authorization: options.authorization,
-                "mcp-session-id": sessionId,
+                'mcp-session-id': sessionId,
                 ...(connection.protocolVersion === null
                   ? {}
-                  : { "mcp-protocol-version": connection.protocolVersion }),
+                  : { 'mcp-protocol-version': connection.protocolVersion }),
               },
             }),
           catch: bridgeError,
         });
         if (!response.ok && response.status !== 404) {
           return yield* new AcpMcpOverAcpError({
-            message: `T3 Code MCP endpoint rejected disconnect with HTTP ${response.status}.`,
+            message: `Consola MCP endpoint rejected disconnect with HTTP ${response.status}.`,
           });
         }
         yield* Effect.promise(
@@ -222,7 +218,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
           orElse: () =>
             Effect.fail(
               new AcpMcpOverAcpError({
-                message: "T3 Code MCP endpoint did not answer disconnect.",
+                message: 'Consola MCP endpoint did not answer disconnect.',
               }),
             ),
         }),
@@ -234,14 +230,14 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
   });
 
   return {
-    connect: Effect.fn("mcpOverAcpBridge.connect")(function* (request) {
-      if (request.serverId !== "t3-code") {
+    connect: Effect.fn('mcpOverAcpBridge.connect')(function* (request) {
+      if (request.serverId !== 't3-code') {
         return yield* new AcpMcpOverAcpError({
           message: `Unknown ACP MCP server "${request.serverId}".`,
         });
       }
       if (connections.size >= MAX_CONNECTIONS) {
-        return yield* new AcpMcpOverAcpError({ message: "Too many MCP-over-ACP connections." });
+        return yield* new AcpMcpOverAcpError({ message: 'Too many MCP-over-ACP connections.' });
       }
       const connectionId = yield* options.allocateConnectionId;
       connections.set(connectionId, {
@@ -252,11 +248,11 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       });
       return { connectionId };
     }),
-    message: Effect.fn("mcpOverAcpBridge.message")(function* (request) {
+    message: Effect.fn('mcpOverAcpBridge.message')(function* (request) {
       const connection = yield* connectionFor(request.connectionId);
       const id = ++connection.nextRequestId;
       const payloads = yield* send(connection, {
-        jsonrpc: "2.0",
+        jsonrpc: '2.0',
         id,
         method: request.method,
         ...(request.params == null ? {} : { params: request.params }),
@@ -265,7 +261,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       const envelope = asEnvelope(response);
       if (envelope === null) {
         return yield* new AcpMcpOverAcpError({
-          message: "MCP server did not return a matching response.",
+          message: 'MCP server did not return a matching response.',
         });
       }
       if (envelope.error !== undefined) {
@@ -273,10 +269,10 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       }
       return (envelope.result ?? null) as AcpSchema.MessageMcpResponse;
     }),
-    notification: Effect.fn("mcpOverAcpBridge.notification")(function* (request) {
+    notification: Effect.fn('mcpOverAcpBridge.notification')(function* (request) {
       const connection = yield* connectionFor(request.connectionId);
       yield* send(connection, {
-        jsonrpc: "2.0",
+        jsonrpc: '2.0',
         method: request.method,
         ...(request.params == null ? {} : { params: request.params }),
       });
@@ -291,7 +287,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       Effect.forEach(
         [...connections.keys()],
         (connectionId) => disconnect({ connectionId }).pipe(Effect.ignore),
-        { concurrency: "unbounded", discard: true },
+        { concurrency: 'unbounded', discard: true },
       ),
     ),
   };

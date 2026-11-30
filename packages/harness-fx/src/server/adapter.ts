@@ -1,52 +1,52 @@
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { resolveSelfInvocation, type SelfInvocation } from "@consola/harness-core/server/nodeRuntime";
-import { type OrchestrationV2ProviderCapabilities } from "@consola/conversation";
-import { FxSettings } from "../settings.ts";
-import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import type * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpErrors from "@consola/acp-protocol/errors";
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { SelfInvocation } from '@consola/harness-core/server/nodeRuntime';
+import type { OrchestrationV2ProviderCapabilities } from '@consola/conversation';
+import { FxSettings } from '../settings.ts';
+import type * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import type * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import type * as EffectAcpErrors from '@consola/acp-protocol/errors';
 
-import type * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
-import type * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeAcpNativeLoggerFactory } from "@consola/harness-acp/server/nativeLogging";
+import type * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { makeAcpNativeLoggerFactory } from '@consola/harness-acp/server/nativeLogging';
 import {
   applyFxEffortDefault,
   applyFxModelSelection,
   FX_DRIVER_KIND,
   FX_SESSION_META,
   fxPermissionDisposition,
-  type FxModelChoice,
   FX_MODE_CONFIG_ID,
   fxToolCallWasCancelled,
   fxSessionModeForPolicy,
   makeFxAcpRuntime,
   withFxSessionMode,
-} from "./acpSupport.ts";
-import { mergeProviderInstanceEnvironment } from "@consola/harness-core/server/instanceEnvironment";
-import type * as AcpSessionRuntime from "@consola/harness-acp/server/AcpSessionRuntime";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import type * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
-} from "@consola/harness-core/server/adapterDriver";
-import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
-  type AcpAdapterV2SubagentUpdate,
-} from "@consola/harness-acp/server/adapter";
-import type { AcpToolCallState } from "@consola/harness-acp/server/runtimeModel";
+} from './acpSupport.ts';
+import type { FxModelChoice } from './acpSupport.ts';
+import { mergeProviderInstanceEnvironment } from '@consola/harness-core/server/instanceEnvironment';
+import type * as AcpSessionRuntime from '@consola/harness-acp/server/AcpSessionRuntime';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import type * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import { ProviderAdapterDriverCreateError } from '@consola/harness-core/server/adapterDriver';
+import type {
+  ProviderAdapterDriver,
+  ProviderAdapterDriverCreateInput,
+} from '@consola/harness-core/server/adapterDriver';
+import { AcpProviderCapabilitiesV2, makeAcpAdapterV2 } from '@consola/harness-acp/server/adapter';
+import type {
+  AcpAdapterV2Flavor,
+  AcpAdapterV2RuntimeInput,
+  AcpAdapterV2SubagentUpdate,
+} from '@consola/harness-acp/server/adapter';
+import type { AcpToolCallState } from '@consola/harness-acp/server/runtimeModel';
 
-export { FX_DRIVER_KIND } from "./acpSupport.ts";
+export { FX_DRIVER_KIND } from './acpSupport.ts';
 
 const DEFAULT_FX_SETTINGS = Schema.decodeSync(FxSettings)({});
 
@@ -77,12 +77,12 @@ const FxProviderCapabilitiesV2 = {
 
 const FxSubagentRequest = Schema.Union([
   Schema.Struct({
-    action: Schema.Literal("run"),
+    action: Schema.Literal('run'),
     task: Schema.String,
     model: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
-    action: Schema.Literal("message"),
+    action: Schema.Literal('message'),
     agent: Schema.String,
     message: Schema.String,
     model: Schema.optionalKey(Schema.String),
@@ -124,23 +124,23 @@ export function fxSubagentOutcome(
   if (Option.isSome(whole)) return whole.value;
   const clipped = /^\{"ok":(true|false),"result":"((?:[^"\\]|\\.)*)/.exec(text);
   if (clipped === null) return undefined;
-  const fragment = clipped[2] ?? "";
+  const fragment = clipped[2] ?? '';
   const prefix = decodeJsonString(`"${fragment}"`).pipe(
-    Option.orElse(() => decodeJsonString(`"${fragment.replace(/\\u[0-9a-fA-F]{0,3}$/, "")}"`)),
+    Option.orElse(() => decodeJsonString(`"${fragment.replace(/\\u[0-9a-fA-F]{0,3}$/, '')}"`)),
   );
   const cut = text[clipped[0].length] !== '"';
   return {
-    ok: clipped[1] === "true",
-    result: Option.isSome(prefix) ? `${prefix.value}${cut ? "…" : ""}` : null,
+    ok: clipped[1] === 'true',
+    result: Option.isSome(prefix) ? `${prefix.value}${cut ? '…' : ''}` : null,
   };
 }
 
 /** fx streams no child frames over ACP, so each `subagent` call becomes a child thread holding its task and reply. */
 function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUpdate | undefined {
-  if (tool.data.name !== "subagent") return undefined;
+  if (tool.data.name !== 'subagent') return undefined;
   const input = decodeFxSubagentInput(tool.data.rawInput);
   if (Option.isNone(input)) return undefined;
-  const request = "request" in input.value ? input.value.request : input.value;
+  const request = 'request' in input.value ? input.value.request : input.value;
   const text = Option.getOrUndefined(decodeFxToolContent(tool.data.content))?.[0]?.content.text;
   const outcome = text === undefined ? undefined : fxSubagentOutcome(text);
   // A failed call carries fx's error envelope, e.g. `Cancelled` after Stop.
@@ -148,22 +148,22 @@ function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUp
     text === undefined ? Option.none() : decodeFxToolError(text),
   )?.error;
   const status =
-    tool.status === "completed"
+    tool.status === 'completed'
       ? outcome?.ok === false
-        ? "failed"
-        : "completed"
-      : tool.status === "failed"
-        ? "failed"
-        : "running";
+        ? 'failed'
+        : 'completed'
+      : tool.status === 'failed'
+        ? 'failed'
+        : 'running';
   return {
     nativeTaskId: tool.toolCallId,
     childSessionId: null,
-    prompt: request.action === "run" ? request.task : request.message,
-    title: request.action === "message" ? request.agent : null,
+    prompt: request.action === 'run' ? request.task : request.message,
+    title: request.action === 'message' ? request.agent : null,
     model: request.model ?? null,
     status,
     result:
-      status === "running"
+      status === 'running'
         ? null
         : (outcome?.result ??
           failure?.details?.error ??
@@ -175,19 +175,19 @@ function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUp
 }
 
 export interface FxAdapterV2Options {
-  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
+  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]['instanceId'];
   readonly settings: FxSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly selfInvocation: SelfInvocation;
   /** The backend and model "Default" runs in a folder, which `fx status` reports there. */
   readonly defaultChoice?: (cwd: string) => Effect.Effect<FxModelChoice | undefined>;
-  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
-  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]["testHooks"];
+  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]['nativeLogging'];
+  readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]['testHooks'];
   /** Replaces the `fx acp` launch (replay tests). fx's session setup still applies. */
   readonly makeRuntime?: (
     input: AcpAdapterV2RuntimeInput,
   ) => Effect.Effect<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    AcpSessionRuntime.AcpSessionRuntime['Service'],
     EffectAcpErrors.AcpError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   >;
@@ -204,10 +204,10 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
         environment: { ...options.environment, ...processEnvironment },
       }));
   // A runtime serves one folder; "Default" resolves there.
-  const runtimeCwds = new WeakMap<AcpSessionRuntime.AcpSessionRuntime["Service"], string>();
+  const runtimeCwds = new WeakMap<AcpSessionRuntime.AcpSessionRuntime['Service'], string>();
   return {
     driver: FX_DRIVER_KIND,
-    runtimeHarness: "fx",
+    runtimeHarness: 'fx',
     capabilities: FxProviderCapabilitiesV2,
     makeRuntime: (input) =>
       makeRuntime({ ...input, sessionMeta: () => FX_SESSION_META }).pipe(
@@ -232,7 +232,7 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
   };
 }
 
-export const makeFxAdapterV2 = Effect.fn("makeFxAdapterV2")(function* (
+export const makeFxAdapterV2 = Effect.fn('makeFxAdapterV2')(function* (
   options: FxAdapterV2Options,
 ) {
   return yield* makeAcpAdapterV2({
@@ -260,7 +260,7 @@ export const makeFxAdapterV2Driver = (
   driverKind: FX_DRIVER_KIND,
   configSchema: FxSettings,
   defaultConfig: (): FxSettings => DEFAULT_FX_SETTINGS,
-  create: Effect.fn("FxAdapterV2Driver.create")(
+  create: Effect.fn('FxAdapterV2Driver.create')(
     function* (input: ProviderAdapterDriverCreateInput<FxSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;
       const selfInvocation = yield* resolveSelfInvocation();
@@ -287,7 +287,7 @@ export const makeFxAdapterV2Driver = (
             new ProviderAdapterDriverCreateError({
               driver: FX_DRIVER_KIND,
               instanceId: input.instanceId,
-              detail: "Failed to create the fx ACP adapter.",
+              detail: 'Failed to create the fx ACP adapter.',
               cause,
             }),
         ),

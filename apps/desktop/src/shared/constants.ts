@@ -29,7 +29,7 @@ export const IPC_CHANNELS = {
   // Harness queries (renderer -> main)
   HARNESS_PROBE: 'harness:probe', // Binary, version and signed-in account
   HARNESS_SESSION_MODEL: 'harness:session-model',
-  HARNESS_CAPABILITIES: 'harness:capabilities', // Slash commands, agents and models it offers
+  HARNESS_CAPABILITIES: 'harness:capabilities', // The models it offers, and its account
 
   // Workspace state (renderer -> main; main owns the records)
   WORKSPACE_GET_SNAPSHOT: 'workspace:get-snapshot', // Current list + whether an import is due
@@ -87,6 +87,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_CHANGED: 'preferences:changed', // main -> renderer: the full preferences, to every window
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
   PREFERENCES_SET_TERMINAL_LINKS: 'preferences:set-terminal-links',
+  PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first
@@ -163,6 +164,11 @@ export const IPC_CHANNELS = {
   // "Open in" a session's folder (renderer -> main; main finds the apps and opens)
   OPEN_IN_LIST: 'open-in:list', // The apps on this computer a folder can be opened in, the file manager last
   OPEN_IN_OPEN: 'open-in:open', // Open a folder in one of them; main checks the app and the folder first
+  // A session's conversation on the machine host: main relays a port to its socket.
+  CONVERSATION_OPEN_PORT: 'conversation:open-port', // Ask for a port to a session's conversation; main builds the open from its records
+  CONVERSATION_PORT: 'conversation:port', // Main → preload: the port, under its ask's request id
+  CONVERSATION_ANSWER_FOLDER: 'conversation:answer-folder', // The person's answer to the folder question main last put for a session
+  CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',
@@ -286,10 +292,10 @@ export const HARNESS_DRIVERS: ReadonlyArray<{
   /** Example launch arguments shown as the extra-args placeholder. */
   launchArgsPlaceholder: string;
   /**
-   * Whether this CLI can describe its own commands, agents and models.
+   * Whether this CLI can describe its own models.
    *
-   * Declared here so a driver that cannot answer is not waited on: the
-   * composer must not sit on a probe that will never succeed. Must match
+   * Declared here so a driver that cannot answer is not waited on: a picker
+   * must not sit on a probe that will never succeed. Must match
    * whether the driver implements `probeCapabilities`.
    */
   supportsCapabilities: boolean;
@@ -344,7 +350,7 @@ export function getDriverDescriptor(id: HarnessDriverId | undefined) {
   return HARNESS_DRIVERS.find((driver) => driver.id === id) ?? HARNESS_DRIVERS[0];
 }
 
-/** Whether a driver can describe its own commands, agents and models. */
+/** Whether a driver can describe its own models. */
 export function driverSupportsCapabilities(id: HarnessDriverId | undefined): boolean {
   if (!id) return true; // Built-in harness runs the Claude driver.
   return HARNESS_DRIVERS.find((driver) => driver.id === id)?.supportsCapabilities ?? false;

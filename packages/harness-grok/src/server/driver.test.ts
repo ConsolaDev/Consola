@@ -1,25 +1,25 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as HttpClient from "effect/http/HttpClient";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { expect, it } from '@effect/vitest';
+import { ProviderInstanceId } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Sink from 'effect/Sink';
+import * as Stream from 'effect/Stream';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderEventLoggers from "@consola/harness-core/server/ProviderEventLoggers";
-import * as TestProviderHost from "@consola/harness-testing/TestProviderHost";
-import { GrokDriver } from "./driver.ts";
-import { resolveLatestProviderVersion } from "@consola/harness-core/server/maintenanceResolver";
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
+import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import { GrokDriver } from './driver.ts';
+import { resolveLatestProviderVersion } from '@consola/harness-core/server/maintenanceResolver';
 
-import * as IdAllocator from "@consola/harness-core/server/IdAllocator";
-import * as McpProviderSessions from "@consola/harness-core/server/McpProviderSessions";
+import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
+import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
 
 const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -35,21 +35,21 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(
     Layer.succeed(
       HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Disabled Grok must not make an HTTP request")),
+      HttpClient.make(() => Effect.die('Disabled Grok must not make an HTTP request')),
     ),
   ),
 );
 
 const noSpawner = ChildProcessSpawner.make(() =>
-  Effect.die("Disabled Grok must not spawn a process"),
+  Effect.die('Disabled Grok must not spawn a process'),
 );
 
 /** Answers every spawn with `onSpawn(command, args)` on stdout, like a stub `brew`. */
-function stdoutSpawner(onSpawn: (command: string, args: ReadonlyArray<string>) => string) {
+function stdoutSpawner(onSpawn: (command: string, args: readonly string[]) => string) {
   return ChildProcessSpawner.make((command) => {
     const { command: executable, args } = command as unknown as {
       readonly command: string;
-      readonly args: ReadonlyArray<string>;
+      readonly args: readonly string[];
     };
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
@@ -70,79 +70,81 @@ function stdoutSpawner(onSpawn: (command: string, args: ReadonlyArray<string>) =
 }
 
 // The `#!/bin/sh` stub below cannot be resolved as an executable on Windows.
-const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+const windowsHost = HostProcess.Platform.defaultValue() === 'win32';
 
-it.layer(layerTest)("GrokDriver", (it) => {
+it.layer(layerTest)('GrokDriver', (it) => {
   // Each case puts a stub `brew` at `<prefix>/bin/brew` beside the Grok binary.
   const homebrewCases = [
     {
-      name: "upgrades a Homebrew grok-build cask through brew",
-      binary: ["Caskroom", "grok-build", "1.2.3,456", "grok"],
-      reportedPrefix: "own",
-      brewArgs: [["--prefix"]],
-      latestVersion: "1.2.4",
+      name: 'upgrades a Homebrew grok-build cask through brew',
+      binary: ['Caskroom', 'grok-build', '1.2.3,456', 'grok'],
+      reportedPrefix: 'own',
+      brewArgs: [['--prefix']],
+      latestVersion: '1.2.4',
       update: (brewPath: string, _binaryPath: string) => ({
-        command: "brew upgrade --cask grok-build",
+        command: 'brew upgrade --cask grok-build',
         executable: brewPath,
-        args: ["upgrade", "--cask", "grok-build"],
-        lockKey: "homebrew",
+        args: ['upgrade', '--cask', 'grok-build'],
+        lockKey: 'homebrew',
       }),
     },
     {
       // `grok update` would install a second copy beside the cask.
-      name: "stays manual-only for a cask another brew prefix owns",
-      binary: ["Caskroom", "grok-build", "1.2.3", "grok"],
-      reportedPrefix: "/opt/homebrew",
-      brewArgs: [["--prefix"]],
+      name: 'stays manual-only for a cask another brew prefix owns',
+      binary: ['Caskroom', 'grok-build', '1.2.3', 'grok'],
+      reportedPrefix: '/opt/homebrew',
+      brewArgs: [['--prefix']],
       latestVersion: undefined,
       update: () => null,
     },
     {
       // A formula keg such as `node` holding an npm global is not Grok's owner.
-      name: "keeps grok update for an npm global inside a Homebrew node keg",
+      name: 'keeps grok update for an npm global inside a Homebrew node keg',
       binary: [
-        "Cellar",
-        "node",
-        "22",
-        "lib",
-        "node_modules",
-        "@xai-official",
-        "grok",
-        "bin",
-        "grok",
+        'Cellar',
+        'node',
+        '22',
+        'lib',
+        'node_modules',
+        '@xai-official',
+        'grok',
+        'bin',
+        'grok',
       ],
-      reportedPrefix: "own",
+      reportedPrefix: 'own',
       brewArgs: [],
       latestVersion: undefined,
       update: (_brewPath: string, binaryPath: string) => ({
         executable: binaryPath,
-        args: ["update"],
-        lockKey: "grok",
+        args: ['update'],
+        lockKey: 'grok',
         // npm 12 otherwise skips the postinstall that installs the new binary.
-        env: expect.objectContaining({ npm_config_allow_scripts: "@xai-official/grok" }),
+        env: expect.objectContaining({ npm_config_allow_scripts: '@xai-official/grok' }),
       }),
     },
   ] as const;
 
   for (const testCase of homebrewCases) {
     it.effect.skipIf(windowsHost)(testCase.name, () => {
-      const brewArgs: Array<ReadonlyArray<string>> = [];
-      let prefix = "";
+      const brewArgs: Array<readonly string[]> = [];
+      let prefix = '';
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        prefix = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-grok-brew-" }));
-        const brewPath = path.join(prefix, "bin", "brew");
+        prefix = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: 'consola-grok-brew-' }),
+        );
+        const brewPath = path.join(prefix, 'bin', 'brew');
         const binaryPath = path.join(prefix, ...testCase.binary);
         for (const executable of [brewPath, binaryPath]) {
           yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
-          yield* fs.writeFileString(executable, "#!/bin/sh\n");
+          yield* fs.writeFileString(executable, '#!/bin/sh\n');
           yield* fs.chmod(executable, 0o755);
         }
 
         const instance = yield* GrokDriver.create({
-          instanceId: ProviderInstanceId.make("grok-homebrew"),
-          displayName: "Grok test",
+          instanceId: ProviderInstanceId.make('grok-homebrew'),
+          displayName: 'Grok test',
           enabled: false,
           environment: [],
           config: { ...GrokDriver.defaultConfig(), binaryPath },
@@ -154,7 +156,7 @@ it.layer(layerTest)("GrokDriver", (it) => {
         expect(capabilities.update).toEqual(update && expect.objectContaining(update));
         if (testCase.latestVersion !== undefined) {
           expect(yield* resolveLatestProviderVersion(capabilities)).toBe(testCase.latestVersion);
-          expect(brewArgs).toEqual([...testCase.brewArgs, ["info", "--json=v2", "grok-build"]]);
+          expect(brewArgs).toEqual([...testCase.brewArgs, ['info', '--json=v2', 'grok-build']]);
         }
       }).pipe(
         Effect.provideService(
@@ -162,10 +164,10 @@ it.layer(layerTest)("GrokDriver", (it) => {
           stdoutSpawner((command, args) => {
             expect(command).toBe(`${prefix}/bin/brew`);
             brewArgs.push(args);
-            if (args[0] === "--prefix") {
-              return `${testCase.reportedPrefix === "own" ? prefix : testCase.reportedPrefix}\n`;
+            if (args[0] === '--prefix') {
+              return `${testCase.reportedPrefix === 'own' ? prefix : testCase.reportedPrefix}\n`;
             }
-            return JSON.stringify({ casks: [{ version: "1.2.4,789" }] });
+            return JSON.stringify({ casks: [{ version: '1.2.4,789' }] });
           }),
         ),
       );
@@ -176,39 +178,39 @@ it.layer(layerTest)("GrokDriver", (it) => {
   // binaryPath would update a different copy and leave the verified binary outdated.
   // `target` is where `bin/grok` links; null is a copied binary, as the Windows installer leaves.
   const scriptInstallCases = [
-    { target: "grok-1.0.77", downloads: false, owner: ".grok" },
-    { target: "../downloads/grok-linux-x86_64", downloads: true, owner: ".grok" },
-    { target: "../downloads/grok-1.0.88-linux-x86_64", downloads: true, owner: ".grok" },
-    { target: null, downloads: true, owner: ".grok" },
-    { target: null, downloads: false, owner: ".grok-hub" },
+    { target: 'grok-1.0.77', downloads: false, owner: '.grok' },
+    { target: '../downloads/grok-linux-x86_64', downloads: true, owner: '.grok' },
+    { target: '../downloads/grok-1.0.88-linux-x86_64', downloads: true, owner: '.grok' },
+    { target: null, downloads: true, owner: '.grok' },
+    { target: null, downloads: false, owner: '.grok-hub' },
   ] as const;
   for (const { target, downloads, owner } of scriptInstallCases) {
     it.effect.skipIf(windowsHost)(
-      `runs grok update with GROK_HOME=${owner} for bin/grok -> ${target ?? "copy"}${downloads ? " beside downloads" : ""}`,
+      `runs grok update with GROK_HOME=${owner} for bin/grok -> ${target ?? 'copy'}${downloads ? ' beside downloads' : ''}`,
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const home = yield* fs.realPath(
-            yield* fs.makeTempDirectoryScoped({ prefix: "t3-grok-home-" }),
+            yield* fs.makeTempDirectoryScoped({ prefix: 'consola-grok-home-' }),
           );
-          const scriptHome = path.join(home, ".grok");
-          const binaryPath = path.join(scriptHome, "bin", "grok");
-          const targetPath = path.resolve(path.dirname(binaryPath), target ?? "grok");
+          const scriptHome = path.join(home, '.grok');
+          const binaryPath = path.join(scriptHome, 'bin', 'grok');
+          const targetPath = path.resolve(path.dirname(binaryPath), target ?? 'grok');
           yield* fs.makeDirectory(path.dirname(binaryPath), { recursive: true });
           if (downloads) {
-            yield* fs.makeDirectory(path.join(scriptHome, "downloads"), { recursive: true });
+            yield* fs.makeDirectory(path.join(scriptHome, 'downloads'), { recursive: true });
           }
-          yield* fs.writeFileString(targetPath, "#!/bin/sh\n");
+          yield* fs.writeFileString(targetPath, '#!/bin/sh\n');
           yield* fs.chmod(targetPath, 0o755);
           if (target) yield* fs.symlink(target, binaryPath);
 
           const instance = yield* GrokDriver.create({
-            instanceId: ProviderInstanceId.make("grok-separate-home"),
-            displayName: "Grok test",
+            instanceId: ProviderInstanceId.make('grok-separate-home'),
+            displayName: 'Grok test',
             enabled: false,
             environment: [
-              { name: "GROK_HOME", value: path.join(home, ".grok-hub"), sensitive: false },
+              { name: 'GROK_HOME', value: path.join(home, '.grok-hub'), sensitive: false },
             ],
             config: { ...GrokDriver.defaultConfig(), binaryPath },
           });
@@ -217,7 +219,7 @@ it.layer(layerTest)("GrokDriver", (it) => {
           expect(update).toEqual(
             expect.objectContaining({
               executable: binaryPath,
-              args: ["update"],
+              args: ['update'],
               env: expect.objectContaining({ GROK_HOME: path.join(home, owner) }),
             }),
           );
@@ -226,27 +228,29 @@ it.layer(layerTest)("GrokDriver", (it) => {
   }
 
   // An `npx t3` server inherits npm_config_user_agent, which Grok ranks above `[cli] installer`.
-  it.effect.skipIf(windowsHost)("keeps a script install off the npm updater under npx", () =>
+  it.effect.skipIf(windowsHost)('keeps a script install off the npm updater under npx', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-grok-" }));
-      const downloaded = path.join(home, ".grok", "downloads", "grok-linux-x86_64");
-      const binaryPath = path.join(home, ".grok", "bin", "grok");
+      const home = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: 'consola-grok-' }),
+      );
+      const downloaded = path.join(home, '.grok', 'downloads', 'grok-linux-x86_64');
+      const binaryPath = path.join(home, '.grok', 'bin', 'grok');
       yield* fs.makeDirectory(path.dirname(downloaded), { recursive: true });
       yield* fs.makeDirectory(path.dirname(binaryPath), { recursive: true });
-      yield* fs.writeFileString(downloaded, "#!/bin/sh\n");
+      yield* fs.writeFileString(downloaded, '#!/bin/sh\n');
       yield* fs.chmod(downloaded, 0o755);
       yield* fs.symlink(downloaded, binaryPath);
 
       const instance = yield* GrokDriver.create({
-        instanceId: ProviderInstanceId.make("grok-script"),
-        displayName: "Grok test",
+        instanceId: ProviderInstanceId.make('grok-script'),
+        displayName: 'Grok test',
         enabled: false,
         environment: [
           {
-            name: "npm_config_user_agent",
-            value: "npm/11.6.2 node/v24.11.0 linux x64 workspaces/false",
+            name: 'npm_config_user_agent',
+            value: 'npm/11.6.2 node/v24.11.0 linux x64 workspaces/false',
             sensitive: false,
           },
         ],
@@ -255,26 +259,26 @@ it.layer(layerTest)("GrokDriver", (it) => {
       const updateEnv = (yield* instance.snapshot.resolveMaintenance()).update?.env ?? {};
       // The maintenance runner spawns with extendEnv, layering this over the server's process.env.
       const env: NodeJS.ProcessEnv = {
-        npm_config_user_agent: "npm/11.6.2 node/v24.11.0",
+        npm_config_user_agent: 'npm/11.6.2 node/v24.11.0',
         ...updateEnv,
       };
-      expect(env.GROK_INSTALLER === "internal" || env.npm_config_user_agent === undefined).toBe(
+      expect(env.GROK_INSTALLER === 'internal' || env.npm_config_user_agent === undefined).toBe(
         true,
       );
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawner)),
   );
 
-  it.effect("stays manual-only when the configured executable does not exist", () =>
+  it.effect('stays manual-only when the configured executable does not exist', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-grok-missing-" });
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-grok-missing-' });
       const instance = yield* GrokDriver.create({
-        instanceId: ProviderInstanceId.make("grok-missing"),
-        displayName: "Grok test",
+        instanceId: ProviderInstanceId.make('grok-missing'),
+        displayName: 'Grok test',
         enabled: false,
         environment: [],
-        config: { ...GrokDriver.defaultConfig(), binaryPath: path.join(tempDir, "grok") },
+        config: { ...GrokDriver.defaultConfig(), binaryPath: path.join(tempDir, 'grok') },
       });
       expect((yield* instance.snapshot.resolveMaintenance()).update).toBeNull();
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawner)),

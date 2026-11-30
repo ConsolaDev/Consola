@@ -1,18 +1,15 @@
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
-import { SourceControlProviderKind } from "@consola/conversation";
+import { SourceControlProviderKind } from '@consola/conversation';
 
-import {
-  PersistenceDecodeError,
-  PersistenceSqlError,
-  type PullRequestFilesViewedRepositoryError,
-} from "./Errors.ts";
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { PullRequestFilesViewedRepositoryError } from './Errors.ts';
 
 export const PullRequestFilesViewedScope = Schema.Struct({
   provider: SourceControlProviderKind,
@@ -38,7 +35,7 @@ export interface SetPullRequestFilesViewedInput extends PullRequestFilesViewedSc
 export const MAX_FILES_VIEWED_ROWS = 500;
 
 export interface PullRequestFilesViewedPage {
-  readonly files: ReadonlyArray<PullRequestFileViewedMark>;
+  readonly files: readonly PullRequestFileViewedMark[];
   readonly truncated: boolean;
 }
 
@@ -52,7 +49,7 @@ export class PullRequestFilesViewedRepository extends Context.Service<
       input: SetPullRequestFilesViewedInput,
     ) => Effect.Effect<void, PullRequestFilesViewedRepositoryError>;
   }
->()("@consola/orchestration/persistence/PullRequestFilesViewed/PullRequestFilesViewedRepository") {}
+>()('@consola/orchestration/persistence/PullRequestFilesViewed/PullRequestFilesViewedRepository') {}
 
 function toSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
   return (cause: unknown): PullRequestFilesViewedRepositoryError =>
@@ -84,18 +81,18 @@ const make = Effect.gen(function* () {
   });
 
   return PullRequestFilesViewedRepository.of({
-    list: Effect.fn("PullRequestFilesViewedRepository.list")(function (input) {
+    list: Effect.fn('PullRequestFilesViewedRepository.list')((input) => {
       return listRows(input).pipe(
         NodeSqliteClient.readOnly,
         Effect.map((rows) => ({
           files: rows.slice(0, MAX_FILES_VIEWED_ROWS),
           truncated: rows.length > MAX_FILES_VIEWED_ROWS,
         })),
-        Effect.mapError(toSqlOrDecodeError("listPullRequestFilesViewed", "PullRequestFileViewed")),
+        Effect.mapError(toSqlOrDecodeError('listPullRequestFilesViewed', 'PullRequestFileViewed')),
       );
     }),
 
-    set: Effect.fn("PullRequestFilesViewedRepository.set")(function (input) {
+    set: Effect.fn('PullRequestFilesViewedRepository.set')((input) => {
       return sql
         .withTransaction(
           Effect.forEach(
@@ -140,7 +137,7 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.mapError(
-            (cause) => new PersistenceSqlError({ operation: "setPullRequestFilesViewed", cause }),
+            (cause) => new PersistenceSqlError({ operation: 'setPullRequestFilesViewed', cause }),
           ),
         );
     }),

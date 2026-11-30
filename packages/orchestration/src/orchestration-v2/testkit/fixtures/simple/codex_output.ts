@@ -1,6 +1,6 @@
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertAssistantTextIncludes,
   assertBaseProjection,
@@ -13,21 +13,21 @@ import {
   assertVisibleTurnItemsMirrorLocalTurnItems,
   projectionFor,
   SIMPLE_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertSimpleOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,
 ) {
-  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ['completed'] });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertVisibleTurnItemsMirrorLocalTurnItems(projection);
   assertRunOrdinals(projection, [1]);
-  assertExecutionNodeKinds(projection, ["root_turn", "assistant_message"]);
-  assertConversationMessageRoles(projection, ["user", "assistant"]);
-  assertTurnItemTypes(projection, ["user_message", "assistant_message"]);
+  assertExecutionNodeKinds(projection, ['root_turn', 'assistant_message']);
+  assertConversationMessageRoles(projection, ['user', 'assistant']);
+  assertTurnItemTypes(projection, ['user_message', 'assistant_message']);
   assertUserMessagesInclude(projection, [SIMPLE_PROMPT]);
-  assertAssistantTextIncludes(projection, "fixture simple ok");
+  assertAssistantTextIncludes(projection, 'fixture simple ok');
 }

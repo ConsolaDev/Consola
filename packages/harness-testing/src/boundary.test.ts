@@ -13,10 +13,10 @@ import { describe, expect, it } from 'vite-plus/test';
  * what every harness already builds on, `@consola/harness-core` and `@consola/conversation` (the
  * wire, which names the replay transcript's shapes and which harness-core imports itself), with
  * `effect`, `@effect/platform-node` and Node's builtins by their `node:` names: no other workspace
- * package (`@consola/*`, `@t3tools/*`), nothing from `vendor/t3code`, no SDK, so a harness's tests
- * that run on it reach nothing their own package does not. Every Effect key it declares starts
- * with the package's name. Tests (and `testing/`, their setup) may also import the package's
- * `devDependencies`; no file, tests included, leaves `src/`, and no source file imports test code.
+ * package (`@consola/*`, `@t3tools/*`), no SDK, so a harness's tests that run on it reach nothing
+ * their own package does not. Every Effect key it declares starts with the package's name. Tests
+ * (and `testing/`, their setup) may also import the package's `devDependencies`; no file, tests
+ * included, leaves `src/`, and no source file imports test code.
  *
  * That it stays in tests is checked across the workspace, not here:
  * `.github/scripts/check-test-only-packages.mjs` fails when a package lists it outside
@@ -100,7 +100,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -270,7 +271,7 @@ describe('the package is what harness tests run against, over harness-core and t
     ['fakeCli.ts', 'node:fs', true],
     ['fakeCli.ts', 'fs', false],
     ['replayWorkspace.ts', './gitRepositoryEnv.ts', true],
-    // Never another workspace package, a path inside an allowed one, t3's copy or an SDK.
+    // Never another workspace package, a path inside an allowed one, t3's packages or an SDK.
     ['TestProviderHost.ts', '@t3tools/contracts', false],
     ['replayWorkspace.ts', '@t3tools/shared/testing/gitRepositoryEnv', false],
     ['replayGate.ts', '@consola/host', false],
@@ -309,7 +310,10 @@ describe('the package is what harness tests run against, over harness-core and t
       ),
     ).toEqual([`${file} declares the key @t3tools/provider-testing/TestProviderHost/S`]);
     expect(
-      violationsOf(file, `class S extends Context.Service<S, 1>()("${PACKAGE}/TestProviderHost/S") {}`),
+      violationsOf(
+        file,
+        `class S extends Context.Service<S, 1>()("${PACKAGE}/TestProviderHost/S") {}`,
+      ),
     ).toEqual([]);
     expect(violationsOf(file, 'class S extends Context.Service<S, 1>()(key) {}')).toEqual([
       `${file} declares the key ${NON_LITERAL}`,

@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertExecutionNodeKinds,
@@ -12,7 +12,7 @@ import {
   assertUserMessagesInclude,
   projectionFor,
   SUBAGENT_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertSubagentOutput(
   result: OrchestratorV2ScenarioResult,
@@ -22,59 +22,59 @@ export function assertSubagentOutput(
     result,
     transcript,
     runCount: 1,
-    runStatuses: ["completed"],
+    runStatuses: ['completed'],
   });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
-  assertTurnItemTypes(projection, ["user_message", "subagent", "assistant_message"]);
-  assertExecutionNodeKinds(projection, ["root_turn", "subagent"]);
+  assertTurnItemTypes(projection, ['user_message', 'subagent', 'assistant_message']);
+  assertExecutionNodeKinds(projection, ['root_turn', 'subagent']);
   assertRunProviderTurnCardinality({ projection, rootRunCount: 1 });
   assertNoExtraAppRunsForProviderChildren({ projection, expectedAppRuns: 1 });
   assertUserMessagesInclude(projection, [SUBAGENT_PROMPT]);
-  assert.equal(projection.runs.length, 1, "subagent provider turns must not become app runs");
+  assert.equal(projection.runs.length, 1, 'subagent provider turns must not become app runs');
   assert.lengthOf(
-    projection.turnItems.filter((item) => item.type === "command_execution"),
+    projection.turnItems.filter((item) => item.type === 'command_execution'),
     0,
-    "subagent commands must not be projected into the parent thread",
+    'subagent commands must not be projected into the parent thread',
   );
 
   assert.lengthOf(projection.subagents, 2);
   assert.lengthOf(result.shellSnapshot.threads, 3);
   assert.deepEqual(
     projection.subagents.map((subagent) => subagent.status),
-    ["completed", "completed"],
+    ['completed', 'completed'],
   );
   assert.isTrue(
     projection.subagents.some(
       (subagent) =>
-        subagent.prompt.includes("package.json") &&
-        !subagent.prompt.includes("tsconfig.json") &&
-        subagent.result?.includes("effect-codex-app-server"),
+        subagent.prompt.includes('package.json') &&
+        !subagent.prompt.includes('tsconfig.json') &&
+        subagent.result?.includes('effect-codex-app-server'),
     ),
   );
   assert.isTrue(
     projection.subagents.some(
       (subagent) =>
-        subagent.prompt.includes("tsconfig.json") &&
-        !subagent.prompt.includes("package.json") &&
-        subagent.result?.includes("../../tsconfig.base.json"),
+        subagent.prompt.includes('tsconfig.json') &&
+        !subagent.prompt.includes('package.json') &&
+        subagent.result?.includes('../../tsconfig.base.json'),
     ),
   );
 
   for (const subagent of projection.subagents) {
-    assert.equal(subagent.origin, "provider_native");
-    assert.equal(subagent.createdBy, "agent");
-    assert.equal(subagent.driver, "codex");
+    assert.equal(subagent.origin, 'provider_native');
+    assert.equal(subagent.createdBy, 'agent');
+    assert.equal(subagent.driver, 'codex');
     assert.isNotNull(subagent.childThreadId);
     assert.isNotNull(subagent.providerThreadId);
     assert.isNotNull(subagent.nativeTaskRef);
     assert.isNotNull(subagent.completedAt);
     const parentItem = projection.turnItems.find(
-      (item) => item.type === "subagent" && item.subagentId === subagent.id,
+      (item) => item.type === 'subagent' && item.subagentId === subagent.id,
     );
     assert.isDefined(parentItem);
-    if (parentItem?.type !== "subagent") {
+    if (parentItem?.type !== 'subagent') {
       throw new Error(`Missing parent lifecycle item for subagent ${subagent.id}`);
     }
     assert.equal(parentItem.result, subagent.result);
@@ -92,21 +92,21 @@ export function assertSubagentOutput(
     const childProjection = result.projections.get(subagent.childThreadId);
     assert.isDefined(childProjection);
     assert.equal(childProjection.thread.lineage.parentThreadId, projection.thread.id);
-    assert.equal(childProjection.thread.lineage.relationshipToParent, "subagent");
+    assert.equal(childProjection.thread.lineage.relationshipToParent, 'subagent');
     assert.equal(childProjection.thread.activeProviderThreadId, providerThread.id);
     assert.lengthOf(childProjection.runs, 0);
     assert.lengthOf(childProjection.providerThreads, 1);
     assert.lengthOf(childProjection.providerTurns, 1);
     assertTurnItemTypes(childProjection, [
-      "user_message",
-      "command_execution",
-      "assistant_message",
+      'user_message',
+      'command_execution',
+      'assistant_message',
     ]);
     assertUserMessagesInclude(childProjection, [subagent.prompt]);
     assert.isTrue(
       childProjection.turnItems.some(
         (item) =>
-          item.type === "assistant_message" &&
+          item.type === 'assistant_message' &&
           subagent.result !== null &&
           item.text.includes(subagent.result.slice(0, 40)),
       ),

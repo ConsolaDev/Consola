@@ -2,32 +2,32 @@ import {
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-} from "@t3tools/contracts";
-import { type AgentFeedbackMode } from "@consola/harness-core";
-import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-  type ThreadId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import type * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import type { McpToolExposureMode } from "@consola/harness-core/server/mcpSession";
-import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+} from '../contracts/index.ts';
+import type { AgentFeedbackMode } from '@consola/harness-core';
+import type {
+  AuthMcpClientAccess,
+  EnvironmentId,
+  ProviderInstanceId,
+  ProviderInteractionMode,
+  OrchestrationV2LinkedSender,
+  RuntimeMode,
+  ThreadId,
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import type * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import type { McpToolExposureMode } from '@consola/harness-core/server/mcpSession';
+import { formatThreadLink, hostedThreadLink } from '../shared/threadLinks.ts';
 
 const ALL_MCP_CAPABILITIES = [
-  "preview",
-  "orchestration",
-  "worktree",
-  "device",
-  "pull-requests",
-  "issues",
-  "background-wait",
+  'preview',
+  'orchestration',
+  'worktree',
+  'device',
+  'pull-requests',
+  'issues',
+  'background-wait',
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -44,7 +44,7 @@ export interface McpClientCaller {
   readonly label: string;
   readonly access: AuthMcpClientAccess;
   /**
-   * Another T3 Code environment's peer link. What it starts here carries its
+   * Another Consola environment's peer link. What it starts here carries its
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
@@ -67,20 +67,20 @@ export interface McpClientCaller {
  * the limits of the agent it calls for. It can only narrow (see
  * `clientModeCeiling`), so a client gains nothing by sending a broad one.
  */
-export const MODE_LIMIT_HEADER = "t3-mode-limit";
+export const MODE_LIMIT_HEADER = 't3-mode-limit';
 
 /**
  * `T3-Link-Expires-At: <ISO time>` answers a peer link's request with when its
  * session now ends. Using a link renews it, so the linking side keeps this.
  */
-export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
+export const LINK_EXPIRES_AT_HEADER = 't3-link-expires-at';
 
 /**
  * `T3-Sender-Thread: <environmentId>/<threadId>/<title>`, each URI-encoded: the
  * thread another environment makes a request for, so what it sends here can name
  * it. Read only from a linked client.
  */
-export const SENDER_THREAD_HEADER = "t3-sender-thread";
+export const SENDER_THREAD_HEADER = 't3-sender-thread';
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
@@ -88,10 +88,10 @@ export interface ClientModes {
 }
 
 const runtimeModeRank: Record<RuntimeMode, number> = {
-  "approval-required": 0,
-  "auto-accept-edits": 1,
+  'approval-required': 0,
+  'auto-accept-edits': 1,
   auto: 2,
-  "full-access": 3,
+  'full-access': 3,
 };
 const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
 
@@ -104,8 +104,8 @@ const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, 
 export const clientModeCeiling = (client: McpClientCaller | undefined): ClientModes => {
   const approved: ClientModes = {
     runtimeMode:
-      client === undefined || client.access === "read-only" ? "approval-required" : client.access,
-    interactionMode: "default",
+      client === undefined || client.access === 'read-only' ? 'approval-required' : client.access,
+    interactionMode: 'default',
   };
   const asked = client?.narrowedTo;
   if (asked === undefined) return approved;
@@ -142,7 +142,7 @@ export const withRuntimeModeCeiling = (
           asked !== undefined && runtimeModeRank[asked.runtimeMode] < runtimeModeRank[ceiling]
             ? asked.runtimeMode
             : ceiling,
-        interactionMode: asked?.interactionMode ?? "default",
+        interactionMode: asked?.interactionMode ?? 'default',
       },
     },
   };
@@ -169,19 +169,19 @@ export interface McpInvocationScope {
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
    */
   readonly origin?: string | undefined;
-  /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
+  /** False when the calling thread's project is on no forge Consola reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
+  /** Set from `consola-tool-exposure` when an ACP client defers optional Consola MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
 /**
- * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
+ * Consola renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
  * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
  * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
-  scope: Pick<McpInvocationScope, "environmentId" | "client">,
+  scope: Pick<McpInvocationScope, 'environmentId' | 'client'>,
   threadId: ThreadId,
   title?: string,
 ): string => {
@@ -195,11 +195,11 @@ export const threadLinkFor = (
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
->()("@consola/orchestration/mcp/McpInvocationContext") {}
+>()('@consola/orchestration/mcp/McpInvocationContext') {}
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.
- * EnabledWhen only receives the MCP client profile, so read the T3 caller from the request fiber.
+ * EnabledWhen only receives the MCP client profile, so read the Consola caller from the request fiber.
  */
 export const hiddenFromSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
@@ -223,7 +223,7 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return (
-    scope === undefined || (scope.thread !== undefined && scope.capabilities.has("background-wait"))
+    scope === undefined || (scope.thread !== undefined && scope.capabilities.has('background-wait'))
   );
 };
 
@@ -245,7 +245,7 @@ export const hiddenWhileLinksOff = (): boolean => {
 export const hiddenWhileFeedbackOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.agentFeedback !== undefined && scope.agentFeedback !== "off";
+  return scope?.agentFeedback !== undefined && scope.agentFeedback !== 'off';
 };
 
 /** `McpSchema.EnabledWhen` for workflow event types: outside clients only, while Workflows is on. */
@@ -262,7 +262,7 @@ export const hiddenWithoutForge = (): boolean => {
   return scope?.forge !== false;
 };
 
-export type McpCapabilityError<C extends McpCapability> = C extends "preview"
+export type McpCapabilityError<C extends McpCapability> = C extends 'preview'
   ? PreviewAutomationUnavailableError
   : McpCapabilityUnavailableError;
 
@@ -280,7 +280,7 @@ const missingCapability = (
           providerInstanceId: invocation.thread.providerInstanceId,
         }),
   };
-  return capability === "preview"
+  return capability === 'preview'
     ? new PreviewAutomationUnavailableError({ capability, ...fields })
     : new McpCapabilityUnavailableError({ capability, ...fields });
 };
@@ -293,10 +293,10 @@ export const requireMcpCapability = <const C extends McpCapability>(
       (invocation) => invocation.capabilities.has(capability),
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
-    Effect.withSpan("mcp.requireCapability"),
+    Effect.withSpan('mcp.requireCapability'),
   );
 
-export const requireThreadMcpCapability = <const C extends "preview" | "device">(
+export const requireThreadMcpCapability = <const C extends 'preview' | 'device'>(
   capability: C,
 ): Effect.Effect<McpThreadInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
@@ -305,13 +305,13 @@ export const requireThreadMcpCapability = <const C extends "preview" | "device">
         invocation.capabilities.has(capability) && invocation.thread !== undefined,
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
-    Effect.withSpan("mcp.requireCapability"),
+    Effect.withSpan('mcp.requireCapability'),
   );
 
 const threadCallerRequired = (operation: string) =>
   new OrchestratorMcpFailure({
-    code: "thread_credential_required",
-    message: `${operation} acts as the calling T3 thread, so it needs an agent running inside T3 Code. This MCP client signed in from outside a thread.`,
+    code: 'thread_credential_required',
+    message: `${operation} acts as the calling Consola thread, so it needs an agent running inside Consola. This MCP client signed in from outside a thread.`,
   });
 
 export type McpThreadInvocationScope = McpInvocationScope & { readonly thread: McpThreadCaller };

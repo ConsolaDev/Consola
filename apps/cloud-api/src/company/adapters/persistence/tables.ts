@@ -11,6 +11,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   doublePrecision,
   foreignKey,
   index,
@@ -25,6 +26,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
+import { SANDBOX_LINK_SCOPES } from '../../domain/sandboxLink.js';
+import type { SandboxLinkScope } from '../../domain/sandboxLink.js';
 import type { Sealed } from '../../domain/slack.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import type { RecordSealer } from '../../domain/sessionRecord.js';
@@ -357,6 +360,45 @@ export const cloudSessions = pgTable(
 );
 
 /**
+ * A person's cloud session's sandbox links (42.49, CON-217; `domain/sandboxLink.ts`), one row per
+ * port its runner exposed, made from the runner's report and gone with the session. `url` is the
+ * sandbox's address for the port and `host_headers` the credential a request there needs, sealed
+ * under `SESSION_SECRETS_KEY` as `cloud_session.host_headers` is; neither ever reaches a browser.
+ * `scope` is who may open it, which only the session's person changes (`scope_changed_by`, their id
+ * alone, with no foreign key: rule 2). `ends_by` is when the sandbox ends at the latest, its
+ * runner's cap; a link ends with its session, sooner when the session does.
+ */
+export const cloudSessionLinks = pgTable(
+  'cloud_session_link',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    port: integer('port').notNull(),
+    url: text('url').notNull(),
+    hostHeaders: text('host_headers').$type<Sealed>(),
+    endsBy: bigint('ends_by', { mode: 'number' }).notNull(),
+    scope: text('scope').$type<SandboxLinkScope>().notNull().default('person'),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    scopeChangedAt: bigint('scope_changed_at', { mode: 'number' }),
+    scopeChangedBy: text('scope_changed_by'),
+  },
+  (table) => [
+    primaryKey({ name: 'cloud_session_link_pk', columns: [table.sessionId, table.port] }),
+    foreignKey({
+      name: 'cloud_session_link_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [cloudSessions.id],
+    }).onDelete('cascade'),
+    check('cloud_session_link_port_check', sql`${table.port} between 1 and 65535`),
+    check('cloud_session_link_scope_check', oneOf(table.scope, SANDBOX_LINK_SCOPES)),
+    check(
+      'cloud_session_link_scope_change_check',
+      sql`(${table.scopeChangedAt} is null) = (${table.scopeChangedBy} is null)`,
+    ),
+  ],
+);
+
+/**
  * What the app holds of each cloud session's record as its runner copies it out
  * (`domain/sessionRecord.ts`; `packages/runner-protocol/AGENTS.md`, "Copying a record out"), one
  * row per session, made with its first batch and gone with the session. `held`, `bytes` and
@@ -399,6 +441,79 @@ export const conversationRecords = pgTable(
       'conversation_record_outcome_check',
       sql`(${table.sealed} or (${table.record} is null and ${table.unreadable} is null)) and (not ${table.sealed} or ((${table.record} is null) <> (${table.unreadable} is null))) and ((${table.record} is null) = (${table.droppedAppDocuments} is null))`,
     ),
+  ],
+);
+
+/** Bytes as Postgres keeps them, which a `text` column cannot: an MCP app's document may hold NUL. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => 'bytea',
+});
+
+/**
+ * The bytes of the MCP app documents a sealed record keeps beside it (42.46, CON-214), one row per
+ * distinct document (`sha256`) of the record, however many of its entries name it: t3 saves a
+ * fresh document under a new id on every call of an app's tool, so an app called often has many
+ * entries of the same bytes. `content` is the document's bytes and `bytes` their length, kept only
+ * once they were checked against the entries that name them. Written with the seal, at most
+ * `CONVERSATION_RECORD_APP_DOCUMENT_CONTENTS_KEPT_MAX` a record, and gone with the record and its
+ * session.
+ */
+export const conversationRecordAppDocumentContents = pgTable(
+  'conversation_record_app_document_content',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    sha256: text('sha256').notNull(),
+    bytes: integer('bytes').notNull(),
+    content: bytea('content').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sha256] }),
+    unique('conversation_record_app_document_content_workspace_unique').on(
+      table.workspaceId,
+      table.sessionId,
+      table.sha256,
+    ),
+    foreignKey({
+      name: 'conversation_record_app_document_content_record_fk',
+      columns: [table.workspaceId, table.sessionId],
+      foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
+    }).onDelete('cascade'),
+    check(
+      'conversation_record_app_document_content_bytes_check',
+      sql`${table.bytes} = octet_length(${table.content}) and ${table.sha256} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);
+
+/**
+ * The MCP app documents a sealed record keeps beside it (42.46, CON-214), one row per entry its
+ * `appDocuments` names (`attachment_id`, the policy the tool declared, `csp`, as JSON text, null for
+ * none), each referring to its bytes by their hash (`conversation_record_app_document_content`).
+ * Written with the seal, at most `CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX` a record, gone with
+ * its bytes, the record and its session, and served to the session gateway alone
+ * (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`).
+ */
+export const conversationRecordAppDocuments = pgTable(
+  'conversation_record_app_document',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    attachmentId: text('attachment_id').notNull(),
+    sha256: text('sha256').notNull(),
+    csp: text('csp'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.attachmentId] }),
+    foreignKey({
+      name: 'conversation_record_app_document_content_fk',
+      columns: [table.workspaceId, table.sessionId, table.sha256],
+      foreignColumns: [
+        conversationRecordAppDocumentContents.workspaceId,
+        conversationRecordAppDocumentContents.sessionId,
+        conversationRecordAppDocumentContents.sha256,
+      ],
+    }).onDelete('cascade'),
   ],
 );
 

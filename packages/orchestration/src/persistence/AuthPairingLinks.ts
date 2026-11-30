@@ -1,26 +1,22 @@
-import * as Context from "effect/Context";
-import * as NodeSqliteClient from "@consola/harness-core/server/nodeSqliteClient";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import * as Context from 'effect/Context';
+import * as NodeSqliteClient from '@consola/harness-core/server/nodeSqliteClient';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlSchema from 'effect/sql/SqlSchema';
 
-import { AuthClientMetadata, AuthEnvironmentScopes } from "@t3tools/contracts";
+import { AuthClientMetadata, AuthEnvironmentScopes } from '../contracts/index.ts';
 
-import {
-  type AuthPairingLinkRepositoryError,
-  PersistenceDecodeError,
-  type PersistenceErrorCorrelation,
-  PersistenceSqlError,
-} from "./Errors.ts";
+import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';
+import type { AuthPairingLinkRepositoryError, PersistenceErrorCorrelation } from './Errors.ts';
 
 /**
  * These subjects are reserved for one kind and level of MCP authorization.
  * Keep peer-link subjects under the same prefix so older servers refuse them too.
  */
-export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
+export const MCP_APPROVAL_SUBJECT_PREFIX = 'mcp-approval:';
 export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
 
 const SqliteFlag = Schema.Literals([0, 1]);
@@ -28,7 +24,7 @@ const SqliteFlag = Schema.Literals([0, 1]);
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
   credential: Schema.String,
-  method: Schema.Literals(["desktop-bootstrap", "one-time-token"]),
+  method: Schema.Literals(['desktop-bootstrap', 'one-time-token']),
   scopes: Schema.fromJsonString(AuthEnvironmentScopes),
   subject: Schema.String,
   label: Schema.NullOr(Schema.String),
@@ -47,7 +43,7 @@ export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 export const CreateAuthPairingLinkInput = Schema.Struct({
   id: Schema.String,
   credential: Schema.String,
-  method: Schema.Literals(["desktop-bootstrap", "one-time-token"]),
+  method: Schema.Literals(['desktop-bootstrap', 'one-time-token']),
   scopes: AuthEnvironmentScopes,
   subject: Schema.String,
   label: Schema.NullOr(Schema.String),
@@ -146,7 +142,7 @@ export class AuthPairingLinkRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
     readonly listActive: (
       input: ListActiveAuthPairingLinksInput,
-    ) => Effect.Effect<ReadonlyArray<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    ) => Effect.Effect<readonly AuthPairingLinkRecord[], AuthPairingLinkRepositoryError>;
     readonly revoke: (
       input: RevokeAuthPairingLinkInput,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
@@ -166,9 +162,9 @@ export class AuthPairingLinkRepository extends Context.Service<
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly revokeUnspentByProofKey: (
       input: RevokeUnspentByProofKeyInput,
-    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    ) => Effect.Effect<readonly string[], AuthPairingLinkRepositoryError>;
   }
->()("@consola/orchestration/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
+>()('@consola/orchestration/persistence/AuthPairingLinks/AuthPairingLinkRepository') {}
 
 function toPersistenceSqlOrDecodeError(
   sqlOperation: string,
@@ -450,38 +446,38 @@ export const make = Effect.gen(function* () {
           ),
       });
 
-  const getActiveById: AuthPairingLinkRepository["Service"]["getActiveById"] = (input) =>
+  const getActiveById: AuthPairingLinkRepository['Service']['getActiveById'] = (input) =>
     getActivePairingLinkRowById(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.getActiveById:query",
-          "AuthPairingLinkRepository.getActiveById:decodeRow",
+          'AuthPairingLinkRepository.getActiveById:query',
+          'AuthPairingLinkRepository.getActiveById:decodeRow',
           { pairingLinkId: input.id },
         ),
       ),
-      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.getActiveById:decodeRow")),
+      Effect.flatMap(decodeOptionalRow('AuthPairingLinkRepository.getActiveById:decodeRow')),
     );
 
-  const findPendingConnect: AuthPairingLinkRepository["Service"]["findPendingConnect"] = (input) =>
+  const findPendingConnect: AuthPairingLinkRepository['Service']['findPendingConnect'] = (input) =>
     findPendingConnectPairingLinkRow(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.findPendingConnect:query",
-          "AuthPairingLinkRepository.findPendingConnect:decodeRow",
+          'AuthPairingLinkRepository.findPendingConnect:query',
+          'AuthPairingLinkRepository.findPendingConnect:decodeRow',
         ),
       ),
-      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.findPendingConnect:decodeRow")),
+      Effect.flatMap(decodeOptionalRow('AuthPairingLinkRepository.findPendingConnect:decodeRow')),
     );
 
-  const recordConnectRequestClient: AuthPairingLinkRepository["Service"]["recordConnectRequestClient"] =
+  const recordConnectRequestClient: AuthPairingLinkRepository['Service']['recordConnectRequestClient'] =
     (input) =>
       recordConnectRequestClientRow(input).pipe(
         Effect.mapError(
           toPersistenceSqlOrDecodeError(
-            "AuthPairingLinkRepository.recordConnectRequestClient:query",
-            "AuthPairingLinkRepository.recordConnectRequestClient:encodeRequest",
+            'AuthPairingLinkRepository.recordConnectRequestClient:query',
+            'AuthPairingLinkRepository.recordConnectRequestClient:encodeRequest',
             { pairingLinkId: input.id },
           ),
         ),
@@ -510,36 +506,36 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const revokeUnspentByProofKey: AuthPairingLinkRepository["Service"]["revokeUnspentByProofKey"] = (
+  const revokeUnspentByProofKey: AuthPairingLinkRepository['Service']['revokeUnspentByProofKey'] = (
     input,
   ) =>
     revokeUnspentByProofKeyRows(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.revokeUnspentByProofKey:query",
-          "AuthPairingLinkRepository.revokeUnspentByProofKey:decodeRows",
+          'AuthPairingLinkRepository.revokeUnspentByProofKey:query',
+          'AuthPairingLinkRepository.revokeUnspentByProofKey:decodeRows',
         ),
       ),
       Effect.map((rows) => rows.map((row) => row.id)),
     );
 
-  const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
+  const create: AuthPairingLinkRepository['Service']['create'] = (input) =>
     createPairingLinkRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.create:query",
-          "AuthPairingLinkRepository.create:encodeRequest",
+          'AuthPairingLinkRepository.create:query',
+          'AuthPairingLinkRepository.create:encodeRequest',
           { pairingLinkId: input.id },
         ),
       ),
     );
 
-  const consumeAvailable: AuthPairingLinkRepository["Service"]["consumeAvailable"] = (input) =>
+  const consumeAvailable: AuthPairingLinkRepository['Service']['consumeAvailable'] = (input) =>
     consumeAvailablePairingLinkRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.consumeAvailable:query",
-          "AuthPairingLinkRepository.consumeAvailable:decodeRow",
+          'AuthPairingLinkRepository.consumeAvailable:query',
+          'AuthPairingLinkRepository.consumeAvailable:decodeRow',
         ),
       ),
       Effect.flatMap((rowOption) =>
@@ -549,7 +545,7 @@ export const make = Effect.gen(function* () {
             decodeAuthPairingLinkDbRow(row).pipe(
               Effect.mapError((cause) =>
                 PersistenceDecodeError.fromSchemaError(
-                  "AuthPairingLinkRepository.consumeAvailable:decodeRow",
+                  'AuthPairingLinkRepository.consumeAvailable:decodeRow',
                   cause,
                   { pairingLinkId: row.id },
                 ),
@@ -560,13 +556,13 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const listActive: AuthPairingLinkRepository["Service"]["listActive"] = (input) =>
+  const listActive: AuthPairingLinkRepository['Service']['listActive'] = (input) =>
     listActivePairingLinkRows(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.listActive:query",
-          "AuthPairingLinkRepository.listActive:decodeRows",
+          'AuthPairingLinkRepository.listActive:query',
+          'AuthPairingLinkRepository.listActive:decodeRows',
         ),
       ),
       Effect.flatMap((rows) =>
@@ -574,7 +570,7 @@ export const make = Effect.gen(function* () {
           decodeAuthPairingLinkDbRow(row).pipe(
             Effect.mapError((cause) =>
               PersistenceDecodeError.fromSchemaError(
-                "AuthPairingLinkRepository.listActive:decodeRows",
+                'AuthPairingLinkRepository.listActive:decodeRows',
                 cause,
                 { pairingLinkId: row.id },
               ),
@@ -584,25 +580,25 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const revoke: AuthPairingLinkRepository["Service"]["revoke"] = (input) =>
+  const revoke: AuthPairingLinkRepository['Service']['revoke'] = (input) =>
     revokePairingLinkRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.revoke:query",
-          "AuthPairingLinkRepository.revoke:decodeRows",
+          'AuthPairingLinkRepository.revoke:query',
+          'AuthPairingLinkRepository.revoke:decodeRows',
           { pairingLinkId: input.id },
         ),
       ),
       Effect.map((rows) => rows.length > 0),
     );
 
-  const getByCredential: AuthPairingLinkRepository["Service"]["getByCredential"] = (input) =>
+  const getByCredential: AuthPairingLinkRepository['Service']['getByCredential'] = (input) =>
     getPairingLinkRowByCredential(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.getByCredential:query",
-          "AuthPairingLinkRepository.getByCredential:decodeRow",
+          'AuthPairingLinkRepository.getByCredential:query',
+          'AuthPairingLinkRepository.getByCredential:decodeRow',
         ),
       ),
       Effect.flatMap((rowOption) =>
@@ -612,7 +608,7 @@ export const make = Effect.gen(function* () {
             decodeAuthPairingLinkDbRow(row).pipe(
               Effect.mapError((cause) =>
                 PersistenceDecodeError.fromSchemaError(
-                  "AuthPairingLinkRepository.getByCredential:decodeRow",
+                  'AuthPairingLinkRepository.getByCredential:decodeRow',
                   cause,
                   { pairingLinkId: row.id },
                 ),
@@ -633,7 +629,7 @@ export const make = Effect.gen(function* () {
     findPendingConnect,
     recordConnectRequestClient,
     revokeUnspentByProofKey,
-  } satisfies AuthPairingLinkRepository["Service"];
+  } satisfies AuthPairingLinkRepository['Service'];
 });
 
 export const layer = Layer.effect(AuthPairingLinkRepository, make);

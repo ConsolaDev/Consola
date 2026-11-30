@@ -1,13 +1,13 @@
-import { assistantCitationsToPlainText } from "@consola/harness-core/shared/assistantCitations";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@consola/harness-core/shared/composerContextReferences";
-import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import { assistantCitationsToPlainText } from '@consola/harness-core/shared/assistantCitations';
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from '@consola/harness-core/shared/composerContextReferences';
+import * as Effect from 'effect/Effect';
+import type * as SqlClient from 'effect/sql/SqlClient';
 
 // SQLite's ltrim needs the characters matched by isAttachmentOnlyBootstrapPrompt's \s explicitly.
 const BOOTSTRAP_PREFIX_WHITESPACE =
-  "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 
-export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
+export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = 'messages') =>
   sql.literal(`
   CASE
     WHEN NOT json_valid(${row}.payload_json) THEN NULL
@@ -22,7 +22,7 @@ export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = "
  * rewrite their finished answer while it streams.
  * Migration triggers, backfill, rebuild and scans share this predicate; `row` may be `new`.
  */
-export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
+export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = 'messages') =>
   sql`
   ${sql.literal(`
   ${row}.streaming = 0
@@ -61,12 +61,12 @@ const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
  * the stored text, so most messages store nothing extra.
  */
 export const readableSearchText = (text: string) => {
-  const readable = assistantCitationsToPlainText(text).replace(
+  const readable = assistantCitationsToPlainText(text).replaceAll(
     LINK_LABEL,
     (link, _open: string, label: string) => {
-      const decoded = label.replace(
+      const decoded = label.replaceAll(
         /\\([\\*_~&])|&#9(1|3);/g,
-        (_match, escaped?: string, code?: string) => escaped ?? (code === "1" ? "[" : "]"),
+        (_match, escaped?: string, code?: string) => escaped ?? (code === '1' ? '[' : ']'),
       );
       return decoded === label ? link : decoded;
     },
@@ -76,10 +76,10 @@ export const readableSearchText = (text: string) => {
 
 /** A message's text as it reads, for thread search. */
 export const messageSearchText = (sql: SqlClient.SqlClient) =>
-  sql.literal(readableText("messages"));
+  sql.literal(readableText('messages'));
 
 /** What the index stores for a message, so a scan matches the folded query as the index does. */
-export const foldedMessageSearchText = (sql: SqlClient.SqlClient, row = "messages") =>
+export const foldedMessageSearchText = (sql: SqlClient.SqlClient, row = 'messages') =>
   sql.literal(foldApostrophes(readableText(row)));
 
 /**
@@ -94,7 +94,7 @@ export const indexedMessageText = (sql: SqlClient.SqlClient, payload: string) =>
 // Migrations 69 and 74 create the triggers before migration 81 adds
 // search_text, and `t3 doctor` can rebuild a database that has not migrated,
 // so those fall back to the stored text.
-const indexedText = Effect.fn("MessageSearchIndex.indexedText")(function* (
+const indexedText = Effect.fn('MessageSearchIndex.indexedText')(function* (
   sql: SqlClient.SqlClient,
 ) {
   const column = yield* sql`
@@ -106,16 +106,16 @@ const indexedText = Effect.fn("MessageSearchIndex.indexedText")(function* (
     : (row: string) => indexedMessageText(sql, `${row}.payload_json`);
 });
 
-export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createTriggers")(
+export const createMessageSearchTriggers = Effect.fn('MessageSearchIndex.createTriggers')(
   function* (sql: SqlClient.SqlClient) {
     const text = yield* indexedText(sql);
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_insert
       AFTER INSERT ON orchestration_v2_projection_messages
-      WHEN ${indexedMessageCondition(sql, "new")}
+      WHEN ${indexedMessageCondition(sql, 'new')}
       BEGIN
         INSERT INTO orchestration_v2_message_search (rowid, text)
-        SELECT new.rowid, ${text("new")}
+        SELECT new.rowid, ${text('new')}
         WHERE json_extract(new.payload_json, '$.text') IS NOT NULL;
       END
     `;
@@ -131,15 +131,15 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
           old.streaming IS NOT new.streaming
           OR old.role IS NOT new.role
           OR NOT (json_valid(old.payload_json) AND json_valid(new.payload_json))
-          OR ${text("old")} IS NOT ${text("new")}
+          OR ${text('old')} IS NOT ${text('new')}
           OR json_extract(old.payload_json, '$.createdBy')
             IS NOT json_extract(new.payload_json, '$.createdBy')
         )
       BEGIN
         DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid AND old.streaming = 0;
         INSERT INTO orchestration_v2_message_search (rowid, text)
-        SELECT new.rowid, ${text("new")}
-        WHERE ${indexedMessageCondition(sql, "new")}
+        SELECT new.rowid, ${text('new')}
+        WHERE ${indexedMessageCondition(sql, 'new')}
           AND json_extract(new.payload_json, '$.text') IS NOT NULL;
       END
     `;
@@ -155,7 +155,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
 );
 
 /** Replaces the search triggers with their current definition, where the index exists. */
-export const recreateMessageSearchTriggers = Effect.fn("MessageSearchIndex.recreateTriggers")(
+export const recreateMessageSearchTriggers = Effect.fn('MessageSearchIndex.recreateTriggers')(
   function* (sql: SqlClient.SqlClient) {
     const index = yield* sql`
       SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
@@ -174,7 +174,7 @@ export const recreateMessageSearchTriggers = Effect.fn("MessageSearchIndex.recre
  * database copy) rebuilds it instead of trusting it. Databases from before
  * migration 69, or on an SQLite without FTS5 trigrams, have no index.
  */
-export const rebuildMessageSearch = Effect.fn("MessageSearchIndex.rebuild")(function* (
+export const rebuildMessageSearch = Effect.fn('MessageSearchIndex.rebuild')(function* (
   sql: SqlClient.SqlClient,
 ) {
   const index = yield* sql`
@@ -192,7 +192,7 @@ export const rebuildMessageSearch = Effect.fn("MessageSearchIndex.rebuild")(func
       `;
       yield* sql`
         INSERT INTO orchestration_v2_message_search (rowid, text)
-        SELECT messages.rowid, ${text("messages")}
+        SELECT messages.rowid, ${text('messages')}
         FROM orchestration_v2_projection_messages AS messages
         WHERE ${indexedMessageCondition(sql)}
           AND json_extract(messages.payload_json, '$.text') IS NOT NULL

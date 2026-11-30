@@ -1,4 +1,4 @@
-import type { ProviderApprovalOption } from "@consola/conversation";
+import type { ProviderApprovalOption } from '@consola/conversation';
 import {
   isMcpElicitationPersistenceField,
   mcpElicitationFieldOptions,
@@ -6,10 +6,10 @@ import {
   mcpElicitationPersistenceDecision,
   NullableMcpElicitationString,
   toMcpElicitationResponse,
-  type McpElicitationPersistenceDecision,
-} from "@consola/harness-core/shared/mcpElicitation";
-import * as Schema from "effect/Schema";
-import type * as EffectCodexSchema from "@consola/codex-protocol/schema";
+} from '@consola/harness-core/shared/mcpElicitation';
+import type { McpElicitationPersistenceDecision } from '@consola/harness-core/shared/mcpElicitation';
+import * as Schema from 'effect/Schema';
+import type * as EffectCodexSchema from '@consola/codex-protocol/schema';
 
 // The answer is every harness's (harness-core); Codex's card reads its options from it.
 export { toMcpElicitationResponse };
@@ -45,7 +45,7 @@ const isMcpElicitationMetadata = Schema.is(McpElicitationMetadata);
 
 export function describeMcpElicitation(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
-): { readonly appName: string; readonly options: ReadonlyArray<ProviderApprovalOption> } {
+): { readonly appName: string; readonly options: readonly ProviderApprovalOption[] } {
   const metadata = isMcpElicitationMetadata(payload._meta) ? payload._meta : undefined;
   const appName =
     metadata?.app_name ??
@@ -61,49 +61,49 @@ export function describeMcpElicitation(
     payload.serverName;
   const persistenceOptions = new Map<McpElicitationPersistenceDecision, string>();
   const persist = metadata?.persist;
-  for (const value of typeof persist === "string" ? [persist] : (persist ?? [])) {
+  for (const value of typeof persist === 'string' ? [persist] : (persist ?? [])) {
     const decision = mcpElicitationPersistenceDecision(value);
-    if (decision) persistenceOptions.set(decision, "");
+    if (decision) persistenceOptions.set(decision, '');
   }
   if (metadata?.allowPersistentApproval) {
-    persistenceOptions.set("acceptAlways", "");
+    persistenceOptions.set('acceptAlways', '');
   }
 
   const form = mcpElicitationFormFields(payload);
   for (const [key, field] of Object.entries(form?.properties ?? {})) {
     for (const option of mcpElicitationFieldOptions(field)) {
       const decision = mcpElicitationPersistenceDecision(option.value);
-      if (decision) persistenceOptions.set(decision, option.label ?? "");
+      if (decision) persistenceOptions.set(decision, option.label ?? '');
     }
-    if (field.type === "boolean" && isMcpElicitationPersistenceField(key, field)) {
-      persistenceOptions.set("acceptAlways", field.title ?? "");
+    if (field.type === 'boolean' && isMcpElicitationPersistenceField(key, field)) {
+      persistenceOptions.set('acceptAlways', field.title ?? '');
     }
   }
 
   return {
     appName,
     options: [
-      { decision: "cancel", label: "Cancel" },
-      { decision: "decline", label: "Decline" },
-      ...(persistenceOptions.has("acceptForSession") &&
-      toMcpElicitationResponse(payload, "acceptForSession").action === "accept"
+      { decision: 'cancel', label: 'Cancel' },
+      { decision: 'decline', label: 'Decline' },
+      ...(persistenceOptions.has('acceptForSession') &&
+      toMcpElicitationResponse(payload, 'acceptForSession').action === 'accept'
         ? [
             {
-              decision: "acceptForSession" as const,
-              label: persistenceOptions.get("acceptForSession") || "Always allow this session",
+              decision: 'acceptForSession' as const,
+              label: persistenceOptions.get('acceptForSession') || 'Always allow this session',
             },
           ]
         : []),
-      ...(persistenceOptions.has("acceptAlways") &&
-      toMcpElicitationResponse(payload, "acceptAlways").action === "accept"
+      ...(persistenceOptions.has('acceptAlways') &&
+      toMcpElicitationResponse(payload, 'acceptAlways').action === 'accept'
         ? [
             {
-              decision: "acceptAlways" as const,
-              label: persistenceOptions.get("acceptAlways") || "Always allow",
+              decision: 'acceptAlways' as const,
+              label: persistenceOptions.get('acceptAlways') || 'Always allow',
             },
           ]
         : []),
-      { decision: "accept", label: "Approve" },
+      { decision: 'accept', label: 'Approve' },
     ],
   };
 }

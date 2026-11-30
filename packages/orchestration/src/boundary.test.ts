@@ -15,8 +15,8 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - A source file imports, among packages, only what the orchestration builds on
  *   (`@consola/harness-core`, `@consola/conversation`, `effect` and its Node platform), the
- *   libraries its files use (`LIBRARIES`), Node's builtins by their `node:` names, and the parts
- *   of t3's copy it still needs (`LEFT_BEHIND`, which 42.54, CON-222, cuts). Never a harness
+ *   libraries its files use (`LIBRARIES`) and Node's builtins by their `node:` names. It holds
+ *   what it uses of t3's `contracts` and `shared` since 42.54 (CON-222). Never a harness
  *   (`@consola/harness-*` but harness-core), the Claude Agent SDK or the Cursor SDK, and never
  *   test code.
  * - Test code (the tests, `testkit/`, `*.testkit.ts`, `src/testing/` and the `testing` entry) may
@@ -41,34 +41,51 @@ const BUILDS_ON = [
 ];
 /**
  * Libraries its files use: git's file finder (`@ff-labs/fff-node`), HTML entities for the
- * markdown it reads (`character-entities`, `-legacy`) and Windows' process table (`ffi-rs`).
+ * markdown it reads (`character-entities`, `-legacy`), Windows' process table (`ffi-rs`), and,
+ * with what it holds of t3's `shared` (`src/shared/`), the markdown pipeline it reads a thread's
+ * text with (`unified`, `remark-*`, `rehype-*`, `mdast-util-directive`, `micromark-*`,
+ * `hast-util-sanitize`, `property-information`, and the syntax trees' types, `hast`, `mdast`
+ * and `micromark-util-types`), a terminal's character widths (`get-east-asian-width`) and DPoP's
+ * signatures (`@noble/curves`, `@noble/hashes`).
  */
-const LIBRARIES = ['@ff-labs/fff-node', 'character-entities', 'character-entities-legacy', 'ffi-rs'];
-/**
- * The parts of t3's copy (`vendor/t3code`) it still imports, which 42.54 (CON-222) cuts: the wire
- * and helpers not yet split by side (`contracts`, `shared`), the forges behind its pull request
- * views and the git it runs (`source-control-*`), the secret providers its settings resolve
- * (`secret-provider-*`), and the device links its config names (`ssh`, `tailscale`).
- */
-const LEFT_BEHIND = [
-  '@t3tools/contracts',
-  '@t3tools/shared',
-  '@t3tools/source-control-*',
-  '@t3tools/secret-provider-*',
-  '@t3tools/ssh',
-  '@t3tools/tailscale',
+const LIBRARIES = [
+  '@ff-labs/fff-node',
+  'character-entities',
+  'character-entities-legacy',
+  'ffi-rs',
+  '@noble/curves',
+  '@noble/hashes',
+  'get-east-asian-width',
+  'hast',
+  'hast-util-sanitize',
+  'mdast',
+  'mdast-util-directive',
+  'micromark-extension-directive',
+  'micromark-util-character',
+  'micromark-util-decode-string',
+  'micromark-util-types',
+  'property-information',
+  'rehype-raw',
+  'rehype-sanitize',
+  'remark-breaks',
+  'remark-cjk-friendly',
+  'remark-cjk-friendly-gfm-strikethrough',
+  'remark-gfm',
+  'remark-parse',
+  'remark-rehype',
+  'unified',
 ];
 /** What only test code may import besides: the test runners and the test-only workspace kits. */
 const TEST_ONLY = [
   '@consola/harness-testing',
+  'hast-util-to-html',
   '@consola/codex-protocol',
-  '@t3tools/client-runtime',
   '@effect/vitest',
   'vite-plus',
   'typescript',
 ];
 /** Closed-source agent SDKs: never reached from the orchestration. */
-const SDKS = ['@anthropic-ai/claude-agent-sdk', '@cursor/sdk'];
+const SDKS = new Set(['@anthropic-ai/claude-agent-sdk', '@cursor/sdk']);
 
 const NON_LITERAL = '<non-literal specifier>';
 
@@ -122,7 +139,8 @@ function importsOf(source: string, fileName = 'x.ts'): string[] {
  * middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -150,19 +168,21 @@ function packageName(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
-const listed = (patterns: ReadonlyArray<string>, name: string): boolean =>
+const listed = (patterns: readonly string[], name: string): boolean =>
   patterns.some((pattern) =>
     pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name,
   );
 
 /** A harness other than harness-core: what the orchestration never names in its source. */
 const isHarness = (name: string): boolean =>
-  name.startsWith('@consola/harness-') && name !== '@consola/harness-core' && name !== '@consola/harness-testing';
+  name.startsWith('@consola/harness-') &&
+  name !== '@consola/harness-core' &&
+  name !== '@consola/harness-testing';
 
 /** Whether `specifier` is one the orchestration's chains must never reach. */
 const isRefusedEverywhere = (specifier: string): boolean => {
   const name = packageName(specifier);
-  return SDKS.includes(name) || isHarness(name);
+  return SDKS.has(name) || isHarness(name);
 };
 
 /** Test code: the tests, the test kits, the setup files and the `testing` entry. */
@@ -191,12 +211,12 @@ function violationsOf(file: string, source: string): string[] {
     }
     if (isBuiltin(specifier)) return !specifier.startsWith('node:');
     const name = packageName(specifier);
-    if (SDKS.includes(name)) return true;
+    if (SDKS.has(name)) return true;
     if (isHarness(name)) {
       // A harness's replay kit, in test code alone; never its Node or client side.
       return !(test && specifier === `${name}/testing`);
     }
-    if (listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name)) return false;
+    if (listed([...BUILDS_ON, ...LIBRARIES], name)) return false;
     return !(test && listed(TEST_ONLY, name));
   };
   return importsOf(source, file)
@@ -217,7 +237,7 @@ function sourceFiles(dir: string, base = dir): string[] {
 
 /** Each workspace package's folder, by its name. */
 const WORKSPACE = new Map<string, string>(
-  ['packages', 'vendor/t3code/packages', 'apps'].flatMap((root) =>
+  ['packages', 'apps'].flatMap((root) =>
     readdirSync(join(REPO, root), { withFileTypes: true }).flatMap((entry) => {
       const manifest = join(REPO, root, entry.name, 'package.json');
       if (!entry.isDirectory() || !existsSync(manifest)) return [];
@@ -261,7 +281,7 @@ function resolveWorkspace(specifier: string): string | undefined {
       const target = targetOf(value);
       if (target === undefined) return undefined;
       const middle = subpath.slice(before.length, subpath.length - after.length);
-      return join(folder, target.replace('*', middle));
+      return join(folder, target.replaceAll('*', middle));
     }
   }
   return subpath === '.' && manifest.main !== undefined ? join(folder, manifest.main) : undefined;
@@ -280,7 +300,7 @@ function resolveRelative(from: string, specifier: string): string | undefined {
  * `a → b → … imports <specifier>`: through its own files and every workspace package it imports,
  * each file once.
  */
-function refusedChainsFrom(starts: ReadonlyArray<string>): string[] {
+function refusedChainsFrom(starts: readonly string[]): string[] {
   const parent = new Map<string, string | null>();
   const queue: string[] = [];
   for (const start of starts) {
@@ -347,7 +367,7 @@ describe('the orchestration names no harness', () => {
   it.each([
     ['provider/x.ts', '@consola/harness-core/server/driver', true],
     ['provider/x.ts', '@consola/conversation', true],
-    ['provider/x.ts', '@t3tools/source-control-github/server/driver', true],
+    ['provider/x.ts', '@t3tools/source-control-github/server/driver', false],
     ['provider/x.ts', 'node:path', true],
     ['provider/x.ts', 'path', false],
     ['provider/x.ts', '@consola/harness-claude/server', false],
@@ -358,7 +378,7 @@ describe('the orchestration names no harness', () => {
     ['provider/x.ts', '@cursor/sdk', false],
     ['provider/x.ts', '@consola/harness-testing/replayGate', false],
     ['provider/x.ts', '@consola/acp-protocol/errors', false],
-    ['provider/x.ts', '@t3tools/client-runtime/state/orchestration-v2-projection', false],
+    ['provider/x.ts', '@consola/conversation-client/state/thread-stream', false],
     ['provider/x.ts', '@consola/host', false],
     ['provider/x.ts', './y.testkit.ts', false],
     ['provider/x.ts', '../orchestration-v2/testkit/ProviderReplayHarness.ts', false],
@@ -368,7 +388,8 @@ describe('the orchestration names no harness', () => {
     ['orchestration-v2/testkit/x.ts', '@consola/harness-codex/server', false],
     ['orchestration-v2/testkit/x.ts', '@consola/harness-testing/replayGate', true],
     ['orchestration-v2/testkit/x.ts', '@cursor/sdk', false],
-    ['orchestration-v2/x.test.ts', '@t3tools/client-runtime/state/orchestration-v2-projection', true],
+    ['orchestration-v2/x.test.ts', '@consola/conversation/orchestrationV2Projection', true],
+    ['orchestration-v2/x.test.ts', '@consola/conversation-client/state/thread-stream', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],
@@ -399,24 +420,20 @@ describe('the package', () => {
     devDependencies: Record<string, string>;
   };
 
-  it('is private, MIT, with t3 LICENSE', () => {
+  it("is private, MIT, with t3's notice in its LICENSE", () => {
     expect(manifest.name).toBe('@consola/orchestration');
     expect(manifest.private).toBe(true);
     expect(manifest.license).toBe('MIT');
-    expect(readFileSync(join(PACKAGE, 'LICENSE'), 'utf8')).toBe(
-      readFileSync(join(REPO, 'vendor/t3code/LICENSE'), 'utf8'),
+    expect(readFileSync(join(PACKAGE, 'LICENSE'), 'utf8')).toMatch(
+      /^MIT License\n\nCopyright \(c\) 2026 T3 Tools Inc\.\n/,
     );
   });
 
   it('depends on no harness but harness-core and on no agent SDK; replay kits only for tests', () => {
     const runtime = Object.keys(manifest.dependencies);
-    expect(runtime.filter((name) => isHarness(name) || SDKS.includes(name))).toEqual([]);
-    expect(runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES, ...LEFT_BEHIND], name))).toEqual(
-      [],
-    );
-    expect(
-      Object.keys(manifest.devDependencies).filter((name) => SDKS.includes(name)),
-    ).toEqual([]);
+    expect(runtime.filter((name) => isHarness(name) || SDKS.has(name))).toEqual([]);
+    expect(runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES], name))).toEqual([]);
+    expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.has(name))).toEqual([]);
   });
 
   it('declares every Effect key under its own name', () => {

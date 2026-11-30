@@ -1,28 +1,25 @@
-import {
-  ProviderSetupError,
-  type ChatGptReconnectProfile,
-  type ChatGptTransferredProfile,
-  type ProviderAuthRespondInput,
-  type ProviderAuthStartInput,
-  type ProviderAuthState,
-} from "@consola/harness-core";
-import {
-  type ProviderInstanceId,
-  type ProviderSessionId,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Function from "effect/Function";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
-import * as Semaphore from "effect/Semaphore";
+import { ProviderSetupError } from '@consola/harness-core';
+import type {
+  ChatGptReconnectProfile,
+  ChatGptTransferredProfile,
+  ProviderAuthRespondInput,
+  ProviderAuthStartInput,
+  ProviderAuthState,
+} from '@consola/harness-core';
+import type { ProviderInstanceId, ProviderSessionId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Function from 'effect/Function';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
+import * as Semaphore from 'effect/Semaphore';
 
-import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
-import type { ProviderAuthController } from "@consola/harness-core/server/auth";
+import * as ProviderSessionManager from '../orchestration-v2/ProviderSessionManager.ts';
+import * as ProjectionStore from '../orchestration-v2/ProjectionStore.ts';
+import * as ProviderInstanceRegistry from './ProviderInstanceRegistry.ts';
+import type { ProviderAuthController } from '@consola/harness-core/server/auth';
 
-export type { ProviderAuthController } from "@consola/harness-core/server/auth";
+export type { ProviderAuthController } from '@consola/harness-core/server/auth';
 
 interface ProviderAuthTarget {
   readonly instanceId: ProviderInstanceId;
@@ -72,7 +69,7 @@ export class ProviderAuthService extends Context.Service<
       },
     ) => Effect.Effect<boolean, ProviderSetupError>;
   }
->()("@consola/orchestration/provider/ProviderAuthService") {}
+>()('@consola/orchestration/provider/ProviderAuthService') {}
 
 export const makeProviderAuthService = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -80,7 +77,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const credentialChanges = yield* Semaphore.make(1);
 
-  const getController = Effect.fn("ProviderAuthService.getController")(function* (
+  const getController = Effect.fn('ProviderAuthService.getController')(function* (
     instanceId: ProviderInstanceId,
     operation: string,
   ) {
@@ -90,20 +87,20 @@ export const makeProviderAuthService = Effect.gen(function* () {
         instanceId,
         operation,
         detail: instance
-          ? "This provider does not support sign-in in T3 Code."
-          : "This provider instance is no longer available.",
+          ? 'This provider does not support sign-in in Consola.'
+          : 'This provider instance is no longer available.',
       });
     }
     return instance.auth;
   });
 
   // Invalidate credentials using session bindings; model selection may already point to another provider.
-  const stopSessions = Effect.fn("ProviderAuthService.stopSessions")(function* (
+  const stopSessions = Effect.fn('ProviderAuthService.stopSessions')(function* (
     instanceId: ProviderInstanceId,
-    binding: ProviderAuthController["credentialBinding"],
+    binding: ProviderAuthController['credentialBinding'],
   ) {
     const failure = (detail: string) =>
-      new ProviderSetupError({ instanceId, operation: "stopSessions", detail });
+      new ProviderSetupError({ instanceId, operation: 'stopSessions', detail });
     const affectedIds = new Set([
       instanceId,
       ...(binding === undefined
@@ -117,7 +114,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
             .map((instance) => instance.instanceId)),
     ]);
     const threadIds = yield* projections
-      .getRecoveryThreadIds("runtime")
+      .getRecoveryThreadIds('runtime')
       .pipe(
         Effect.mapError(() => failure("Could not read the provider's active sessions. Try again.")),
       );
@@ -125,14 +122,14 @@ export const makeProviderAuthService = Effect.gen(function* () {
     yield* Effect.forEach(
       threadIds,
       (threadId) =>
-        projections.getThreadRecords(threadId, ["providerSessions"]).pipe(
+        projections.getThreadRecords(threadId, ['providerSessions']).pipe(
           Effect.flatMap((projection) =>
             Effect.forEach(
               projection.providerSessions.filter(
                 (session) =>
                   affectedIds.has(session.providerInstanceId) &&
-                  session.status !== "stopped" &&
-                  session.status !== "error" &&
+                  session.status !== 'stopped' &&
+                  session.status !== 'error' &&
                   !released.has(session.id),
               ),
               (session) =>
@@ -143,14 +140,15 @@ export const makeProviderAuthService = Effect.gen(function* () {
                       !binding ||
                       current?.auth?.credentialBinding?.key !== binding.key ||
                       current.auth.credentialBinding.owner !== binding.owner
-                    )
+                    ) {
                       return;
+                    }
                   }
                   yield* providerSessions
                     .release({
                       providerSessionId: session.id,
-                      reason: "manual_shutdown",
-                      detail: "Provider sign-in changed.",
+                      reason: 'manual_shutdown',
+                      detail: 'Provider sign-in changed.',
                     })
                     .pipe(Effect.tap(() => Effect.sync(() => released.add(session.id))));
                 }),
@@ -158,7 +156,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
             ),
           ),
           Effect.mapError(() =>
-            failure("Could not stop all sessions for this provider. Try again."),
+            failure('Could not stop all sessions for this provider. Try again.'),
           ),
         ),
       { discard: true },
@@ -180,7 +178,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
 
   const checkSharedBinding = Effect.fnUntraced(function* (
     instanceId: ProviderInstanceId,
-    operation: "start" | "logout" | "removeMethod",
+    operation: 'start' | 'logout' | 'removeMethod',
     auth: ProviderAuthController,
   ) {
     const binding = auth.credentialBinding;
@@ -198,7 +196,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
           instanceId,
           operation,
           detail:
-            "Another provider instance is changing this shared sign-in. Finish or cancel it first.",
+            'Another provider instance is changing this shared sign-in. Finish or cancel it first.',
         });
       }
     }
@@ -206,26 +204,28 @@ export const makeProviderAuthService = Effect.gen(function* () {
 
   return ProviderAuthService.of({
     reconnectProfile: Effect.fnUntraced(function* (input) {
-      const auth = yield* getController(input.instanceId, "export");
-      if (!auth.reconnectProfile)
+      const auth = yield* getController(input.instanceId, 'export');
+      if (!auth.reconnectProfile) {
         return yield* new ProviderSetupError({
           instanceId: input.instanceId,
-          operation: "export",
-          detail: "This provider does not support ChatGPT profile transfer.",
+          operation: 'export',
+          detail: 'This provider does not support ChatGPT profile transfer.',
         });
+      }
       return yield* auth.reconnectProfile(input.methodId);
     }),
-    importProfile: Effect.fn("ProviderAuthService.importProfile")(function (input) {
+    importProfile: Effect.fn('ProviderAuthService.importProfile')((input) => {
       return credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "import");
-          yield* checkSharedBinding(input.instanceId, "start", auth);
-          if (!auth.importProfile)
+          const auth = yield* getController(input.instanceId, 'import');
+          yield* checkSharedBinding(input.instanceId, 'start', auth);
+          if (!auth.importProfile) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
-              operation: "import",
-              detail: "This provider does not support ChatGPT profile transfer.",
+              operation: 'import',
+              detail: 'This provider does not support ChatGPT profile transfer.',
             });
+          }
           return yield* auth.importProfile(
             input.profile,
             stopSessions(input.instanceId, auth.credentialBinding),
@@ -233,11 +233,11 @@ export const makeProviderAuthService = Effect.gen(function* () {
         }),
       );
     }),
-    start: Effect.fn("ProviderAuthService.start")(function* (input, ownerSessionId) {
+    start: Effect.fn('ProviderAuthService.start')(function* (input, ownerSessionId) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "start");
-          yield* checkSharedBinding(input.instanceId, "start", auth);
+          const auth = yield* getController(input.instanceId, 'start');
+          yield* checkSharedBinding(input.instanceId, 'start', auth);
           return yield* auth.start(
             ownerSessionId,
             stopSessions(input.instanceId, auth.credentialBinding),
@@ -248,57 +248,58 @@ export const makeProviderAuthService = Effect.gen(function* () {
         }),
       );
     }),
-    respond: Effect.fn("ProviderAuthService.respond")(function* (input, ownerSessionId) {
-      const auth = yield* getController(input.instanceId, "respond");
+    respond: Effect.fn('ProviderAuthService.respond')(function* (input, ownerSessionId) {
+      const auth = yield* getController(input.instanceId, 'respond');
       if (!auth.respond) {
         return yield* new ProviderSetupError({
           instanceId: input.instanceId,
-          operation: "respond",
-          detail: "This provider does not accept this sign-in interaction.",
+          operation: 'respond',
+          detail: 'This provider does not accept this sign-in interaction.',
         });
       }
       return yield* auth.respond(ownerSessionId, input);
     }),
-    complete: Effect.fn("ProviderAuthService.complete")(function* (input, ownerSessionId) {
-      const auth = yield* getController(input.instanceId, "complete");
+    complete: Effect.fn('ProviderAuthService.complete')(function* (input, ownerSessionId) {
+      const auth = yield* getController(input.instanceId, 'complete');
       return yield* auth.complete(ownerSessionId, input);
     }),
-    cancel: Effect.fn("ProviderAuthService.cancel")(function* (input, ownerSessionId) {
-      const auth = yield* getController(input.instanceId, "cancel");
+    cancel: Effect.fn('ProviderAuthService.cancel')(function* (input, ownerSessionId) {
+      const auth = yield* getController(input.instanceId, 'cancel');
       return yield* auth.cancel(ownerSessionId, input.flowId);
     }),
-    removeMethod: Effect.fn("ProviderAuthService.removeMethod")(function (input) {
+    removeMethod: Effect.fn('ProviderAuthService.removeMethod')((input) => {
       return credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "removeMethod");
-          yield* checkSharedBinding(input.instanceId, "removeMethod", auth);
-          if (!auth.removeMethod)
+          const auth = yield* getController(input.instanceId, 'removeMethod');
+          yield* checkSharedBinding(input.instanceId, 'removeMethod', auth);
+          if (!auth.removeMethod) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
-              operation: "removeMethod",
-              detail: "This provider does not support removing saved sign-in methods.",
+              operation: 'removeMethod',
+              detail: 'This provider does not support removing saved sign-in methods.',
             });
+          }
           return yield* auth.removeMethod(input.methodId);
         }),
       );
     }),
-    logout: Effect.fn("ProviderAuthService.logout")(function* (input) {
+    logout: Effect.fn('ProviderAuthService.logout')(function* (input) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "logout");
-          yield* checkSharedBinding(input.instanceId, "logout", auth);
+          const auth = yield* getController(input.instanceId, 'logout');
+          yield* checkSharedBinding(input.instanceId, 'logout', auth);
           return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
         }),
       );
     }),
     subscribe: Function.flow(
-      Effect.fn("ProviderAuthService.subscribe")(function* (input, ownerSessionId) {
+      Effect.fn('ProviderAuthService.subscribe')(function* (input, ownerSessionId) {
         const changes = yield* registry.subscribeChanges;
-        const initial = yield* getController(input.instanceId, "subscribe");
+        const initial = yield* getController(input.instanceId, 'subscribe');
         return Stream.concat(
           Stream.succeed(initial),
           Stream.fromSubscription(changes).pipe(
-            Stream.mapEffect(() => getController(input.instanceId, "subscribe")),
+            Stream.mapEffect(() => getController(input.instanceId, 'subscribe')),
           ),
         ).pipe(
           Stream.changesWith((previous, next) => previous === next),
@@ -307,7 +308,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
       }),
       Stream.unwrap,
     ),
-    tryHandlePromptCommand: Effect.fn("ProviderAuthService.tryHandlePromptCommand")(
+    tryHandlePromptCommand: Effect.fn('ProviderAuthService.tryHandlePromptCommand')(
       function* (input) {
         const instance = yield* registry.getInstance(input.instanceId);
         if (!instance?.auth?.isLogoutPrompt?.(input.text, input.hasAttachments)) {
@@ -316,15 +317,15 @@ export const makeProviderAuthService = Effect.gen(function* () {
         if (!input.sentByPerson) {
           return yield* new ProviderSetupError({
             instanceId: input.instanceId,
-            operation: "logout",
-            detail: "Only a person can sign out of a provider from chat. Sign out in Settings.",
+            operation: 'logout',
+            detail: 'Only a person can sign out of a provider from chat. Sign out in Settings.',
           });
         }
         return yield* credentialChanges.withPermit(
           Effect.gen(function* () {
-            const auth = yield* getController(input.instanceId, "logout");
+            const auth = yield* getController(input.instanceId, 'logout');
             if (!auth.isLogoutPrompt?.(input.text, input.hasAttachments)) return false;
-            yield* checkSharedBinding(input.instanceId, "logout", auth);
+            yield* checkSharedBinding(input.instanceId, 'logout', auth);
             yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
             return true;
           }),

@@ -98,3 +98,47 @@ export const ADDRESS_LOOKUP_BURST = 20;
 
 /** The most sockets one check asks the API about, as the API takes them. */
 export const SOCKET_CHECK_BATCH = 500;
+
+/**
+ * App documents asked for per person (a grant's `sub`), across sessions: this many a second, in
+ * bursts of `DOCUMENT_REQUEST_BURST`; past them, 429. A conversation drawn from its record asks for
+ * one per app it shows, at once, and a grant opens one document.
+ */
+export const DOCUMENT_REQUESTS_PER_SECOND = 2;
+export const DOCUMENT_REQUEST_BURST = 16;
+
+/**
+ * The most app documents the gateway reads from the API at once, across everyone: each can be a
+ * few megabytes held while it is checked; past it, 503, and the frame is opened again.
+ */
+export const DOCUMENT_READS_MAX = 16;
+
+/**
+ * How many requests each person may make through sandbox links (42.49, CON-217), across them all,
+ * a second, in bursts of `LINK_REQUEST_BURST`; past them, 429. A dev server's page loads its
+ * scripts, styles and images at once, so the bounds are a page's, not a chat's.
+ */
+export const LINK_REQUESTS_PER_SECOND = 50;
+export const LINK_REQUEST_BURST = 200;
+
+/** The most a request through a link may send, in bytes: a form's upload to a dev server. */
+export const LINK_BODY_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * How long the API's word on a link for a person is kept: an open link's route for 10 seconds, so
+ * a page's many requests ask the API once, and a person removed (or a link narrowed, or a session
+ * ended) is shut out within that; a refusal for 5, so a page that retries asks nothing more.
+ */
+export const LINK_ROUTE_FRESH_MS = 10_000;
+export const LINK_REFUSED_FOR_MS = 5000;
+
+/** The most of those answers held at once, the oldest dropped first. */
+export const LINK_ROUTES_MAX = 10_000;
+
+/**
+ * The most first-visit grants the gateway remembers as used at once: a grant opens its link once,
+ * and is remembered until it would have expired anyway (a minute at most). Past this many live
+ * ones, a new visit is refused (429) rather than a used grant forgotten early, which would let it
+ * be replayed.
+ */
+export const LINK_USED_GRANTS_MAX = 4096;

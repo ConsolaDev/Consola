@@ -1,10 +1,13 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type {
+  AppDocumentAddressPorts,
   CloudSessionPorts,
   ConversationRecordStore,
   FactoryStore,
   MembershipReader,
   RunStore,
+  SandboxLinkPorts,
+  SandboxLinkStore,
   TeamStore,
 } from '../../application/ports.js';
 import { requireCaller } from './caller.js';
@@ -14,6 +17,7 @@ import {
   deleteTeam,
   deleteTeamMember,
   getCloudSession,
+  getCloudSessionLinks,
   getCloudSessionOptions,
   getCloudSessionRecord,
   getFactory,
@@ -27,12 +31,15 @@ import {
   patchFactory,
   patchTeam,
   postCloudSession,
+  postCloudSessionAppDocumentAddress,
+  postCloudSessionLinkAddress,
   postCloudSessionPass,
   postCloudSessionStop,
   postFactory,
   postFactoryVersion,
   postRunApproval,
   postTeam,
+  putCloudSessionLinkScope,
   putTeamMember,
 } from './contract.js';
 import { factoryRoutes } from './factories.js';
@@ -64,6 +71,10 @@ export const COMPANY_ROUTES = [
   getCloudSessionRecord,
   postCloudSessionStop,
   postCloudSessionPass,
+  postCloudSessionAppDocumentAddress,
+  getCloudSessionLinks,
+  putCloudSessionLinkScope,
+  postCloudSessionLinkAddress,
 ];
 
 /** What company's routes need: who is asking, their membership, and the use cases' ports. */
@@ -78,6 +89,18 @@ export type CompanyRouteDeps = {
   cloudSessions: CloudSessionPorts;
   /** Each cloud session's record, as its runner copied it out. */
   records: ConversationRecordStore;
+  /**
+   * Where the session gateway serves saved app documents and what signs their grants, or null
+   * when the deployment serves none (42.45, CON-213).
+   */
+  appDocuments: AppDocumentAddressPorts['appDocuments'];
+  /** Each session's sandbox links (42.49, CON-217). */
+  links: SandboxLinkStore;
+  /**
+   * Where the session gateway serves sandbox links and what signs their grants, or null when the
+   * deployment serves none (no `SANDBOX_LINKS_URL`).
+   */
+  sandboxLinks: SandboxLinkPorts['sandboxLinks'];
 };
 
 /**
@@ -97,11 +120,20 @@ export type CompanyRouteDeps = {
  * shape after the caller, and before the route's use case.
  */
 export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps): void {
-  const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records } = deps;
+  const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records, appDocuments } =
+    deps;
+  const { links, sandboxLinks } = deps;
   const caller = requireCaller({ whoIsAsking, membership });
 
   teamRoutes(app, { caller, teams, membership });
   factoryRoutes(app, { caller, teams, factories });
   runRoutes(app, { caller, teams, factories, runs });
-  cloudSessionRoutes(app, { caller, ports: cloudSessions, records });
+  cloudSessionRoutes(app, {
+    caller,
+    ports: cloudSessions,
+    records,
+    appDocuments,
+    links,
+    sandboxLinks,
+  });
 }

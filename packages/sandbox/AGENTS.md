@@ -65,6 +65,13 @@ an in-memory fake provider for other packages' tests, and the E2B provider
   `x-forwarded-*`…), or a value with a control character, outside visible
   ASCII or over 1024 characters, and its refusal names the header, never the
   value.
+- Some ports are the provider's own: its services listen on them inside every
+  sandbox (E2B's daemon, envd, which runs commands and reads files for the
+  SDK, on 49983). `Sandboxes.reservedPorts` names them, and `exposePort`
+  refuses one as `invalid` without asking the provider: a link to one would
+  hand its service, and so the whole sandbox, to whoever opens it. Code that
+  offers ports to someone else (a runner's sandbox links) refuses them first,
+  in its own words.
 - A runner that restarted reaches what it left by id: `attach(id)` for a
   handle (`not-found` once it stopped), `stop(id)` to end it (stopping one
   that is gone does nothing). Keep the ids somewhere that survives the
@@ -191,6 +198,10 @@ its top (`LAYERS`), so a new folder is added there first.
      its `headers` name its credential, the same for every port and every
      handle on the sandbox, an attached one included. Never put a header's
      value in a message;
+   - `reservedPorts` names every port the provider's own services listen on
+     inside a sandbox, which `sandboxesFrom` then never lets anyone expose.
+     Take the numbers from the SDK where it names them (E2B's
+     `ConnectionConfig.envdPort`), so a change there moves them too;
    - a lifetime is a hard maximum: the provider stops the sandbox once it
      runs out, and `attach` never lengthens it (an SDK whose "connect"
      extends a timeout, as E2B's does, needs telling not to);

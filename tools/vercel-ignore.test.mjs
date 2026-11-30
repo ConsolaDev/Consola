@@ -45,12 +45,25 @@ test('the real .vercelignore names the website, the renderer it bundles and this
     'apps/website/demo',
     'apps/desktop/src/renderer',
     'apps/desktop/src/shared',
+    // The workspace packages the renderer bundles (the demo's conversation pane), each whole.
+    'packages/conversation',
+    'packages/conversation-client',
+    'packages/conversation-ui',
+    'packages/harness-core',
+    'packages/runner-protocol',
+    'packages/harness-claude',
+    'packages/harness-codex',
+    // The compiler options their tsconfig.json extends.
+    'tsconfig.base.json',
     'tools/vercel-ignore.mjs',
+    // The guard the site's Vite config runs (apps/website/vite.config.mjs).
+    'tools/closed-source-sdks.mjs',
   ]) {
     assert.ok(inputs.includes(input), `${input} is an input`);
   }
   assert.ok(!inputs.includes('apps'));
   assert.ok(!inputs.includes('apps/desktop/src'));
+  assert.ok(!inputs.includes('packages'));
 });
 
 test("a preview's inputs are the website's uploaded files and the deployment's configuration", () => {

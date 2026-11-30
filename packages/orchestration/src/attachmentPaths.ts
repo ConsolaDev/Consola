@@ -1,12 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodePath from "node:path";
+import * as NodePath from 'node:path';
 
 export function normalizeAttachmentRelativePath(rawRelativePath: string): string | null {
-  const normalized = NodePath.normalize(rawRelativePath).replace(/^[/\\]+/, "");
-  if (normalized.length === 0 || normalized.startsWith("..") || normalized.includes("\0")) {
+  const normalized = NodePath.normalize(rawRelativePath).replace(/^[/\\]+/, '');
+  if (normalized.length === 0 || normalized.startsWith('..') || normalized.includes('\0')) {
     return null;
   }
-  return normalized.replace(/\\/g, "/");
+  return normalized.replaceAll('\\', '/');
 }
 
 export function resolveAttachmentRelativePath(input: {

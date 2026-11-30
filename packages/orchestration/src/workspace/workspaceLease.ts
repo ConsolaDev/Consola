@@ -1,8 +1,8 @@
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import type * as Path from "effect/Path";
-import * as Semaphore from "effect/Semaphore";
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import type * as FileSystem from 'effect/FileSystem';
+import type * as Path from 'effect/Path';
+import * as Semaphore from 'effect/Semaphore';
 
 const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
 
@@ -30,7 +30,7 @@ export const withWorkspaceLease = <A, E, R>(
 // restores call Git work that leases the project root.
 interface Reservation {
   readonly cwd: string;
-  readonly kind: "restore" | "turn-start";
+  readonly kind: 'restore' | 'turn-start';
 }
 
 const reservations = new Set<Reservation>();
@@ -41,13 +41,13 @@ let reservationReleased = Deferred.makeUnsafe<void>();
 const contains = (path: Path.Path, parent: string, child: string) => {
   const relative = path.relative(parent, child);
   return (
-    relative === "" ||
-    (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
+    relative === '' ||
+    (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`))
   );
 };
 
 const conflicts = (path: Path.Path, a: Reservation, b: Reservation) =>
-  (a.kind === "restore" || b.kind === "restore") &&
+  (a.kind === 'restore' || b.kind === 'restore') &&
   (contains(path, a.cwd, b.cwd) || contains(path, b.cwd, a.cwd));
 
 const reserve = (path: Path.Path, reservation: Reservation): Effect.Effect<void> =>
@@ -78,7 +78,7 @@ const canonicalize = (
   target: string,
 ): Effect.Effect<string> =>
   fileSystem.realPath(target).pipe(
-    Effect.catchReason("PlatformError", "NotFound", () => {
+    Effect.catchReason('PlatformError', 'NotFound', () => {
       const parent = path.dirname(target);
       return parent === target
         ? Effect.succeed(target)
@@ -90,7 +90,7 @@ const canonicalize = (
   );
 
 const withReservation =
-  (kind: Reservation["kind"]) =>
+  (kind: Reservation['kind']) =>
   <A, E, R>(
     fileSystem: FileSystem.FileSystem,
     path: Path.Path,
@@ -108,7 +108,7 @@ const withReservation =
     );
 
 /** Exclusive over every overlapping workspace while checkpoint files are restored. */
-export const withCheckpointRestoreReservation = withReservation("restore");
+export const withCheckpointRestoreReservation = withReservation('restore');
 
 /** Waits out overlapping restores; turn startups never wait on each other. */
-export const withTurnStartReservation = withReservation("turn-start");
+export const withTurnStartReservation = withReservation('turn-start');

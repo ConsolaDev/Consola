@@ -1,13 +1,14 @@
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
 
-import { VcsDriverKind, type VcsDriverKind as VcsDriverKindType } from "@t3tools/contracts";
-import { fromLenientJson } from "@consola/harness-core/shared/schemaJson";
+import { VcsDriverKind } from '../contracts/index.ts';
+import type { VcsDriverKind as VcsDriverKindType } from '../contracts/index.ts';
+import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';
 
 const ProjectVcsConfig = Schema.Struct({
   vcs: Schema.optional(
@@ -24,13 +25,13 @@ type ProjectVcsConfigFile = typeof ProjectVcsConfig.Type;
 
 export interface VcsProjectConfigResolveInput {
   readonly cwd: string;
-  readonly requestedKind?: VcsDriverKindType | "auto";
+  readonly requestedKind?: VcsDriverKindType | 'auto';
 }
 
 export class VcsProjectConfigError extends Schema.TaggedError<VcsProjectConfigError>()(
-  "VcsProjectConfigError",
+  'VcsProjectConfigError',
   {
-    operation: Schema.Literals(["inspect", "read", "decode"]),
+    operation: Schema.Literals(['inspect', 'read', 'decode']),
     cwd: Schema.String,
     configPath: Schema.String,
     cause: Schema.Defect(),
@@ -46,12 +47,12 @@ export class VcsProjectConfig extends Context.Service<
   {
     readonly resolveKind: (
       input: VcsProjectConfigResolveInput,
-    ) => Effect.Effect<VcsDriverKindType | "auto">;
+    ) => Effect.Effect<VcsDriverKindType | 'auto'>;
   }
->()("@consola/orchestration/vcs/VcsProjectConfig") {}
+>()('@consola/orchestration/vcs/VcsProjectConfig') {}
 
-function configuredKind(config: ProjectVcsConfigFile): VcsDriverKindType | "auto" {
-  return config.vcs?.kind ?? config.vcsKind ?? "auto";
+function configuredKind(config: ProjectVcsConfigFile): VcsDriverKindType | 'auto' {
+  return config.vcs?.kind ?? config.vcsKind ?? 'auto';
 }
 
 const logVcsProjectConfigError = (error: VcsProjectConfigError) =>
@@ -69,15 +70,15 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const findConfigPath = Effect.fn("VcsProjectConfig.findConfigPath")(function* (cwd: string) {
+  const findConfigPath = Effect.fn('VcsProjectConfig.findConfigPath')(function* (cwd: string) {
     let current = cwd;
     while (true) {
-      const candidate = path.join(current, ".t3code", "vcs.json");
+      const candidate = path.join(current, '.t3code', 'vcs.json');
       const exists = yield* fileSystem.exists(candidate).pipe(
         Effect.mapError(
           (cause) =>
             new VcsProjectConfigError({
-              operation: "inspect",
+              operation: 'inspect',
               cwd,
               configPath: candidate,
               cause,
@@ -99,7 +100,7 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const readConfiguredKind = Effect.fn("VcsProjectConfig.readConfiguredKind")(function* (
+  const readConfiguredKind = Effect.fn('VcsProjectConfig.readConfiguredKind')(function* (
     cwd: string,
     configPath: string,
   ) {
@@ -107,7 +108,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new VcsProjectConfigError({
-            operation: "read",
+            operation: 'read',
             cwd,
             configPath,
             cause,
@@ -118,7 +119,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) =>
           new VcsProjectConfigError({
-            operation: "decode",
+            operation: 'decode',
             cwd,
             configPath,
             cause,
@@ -128,23 +129,23 @@ export const make = Effect.gen(function* () {
     return configuredKind(parsed);
   });
 
-  const resolveKind: VcsProjectConfig["Service"]["resolveKind"] = Effect.fn(
-    "VcsProjectConfig.resolveKind",
+  const resolveKind: VcsProjectConfig['Service']['resolveKind'] = Effect.fn(
+    'VcsProjectConfig.resolveKind',
   )(function* (input) {
-    if (input.requestedKind !== undefined && input.requestedKind !== "auto") {
+    if (input.requestedKind !== undefined && input.requestedKind !== 'auto') {
       return input.requestedKind;
     }
 
     return yield* findConfigPath(input.cwd).pipe(
       Effect.flatMap(
         Option.match({
-          onNone: () => Effect.succeed("auto" as const),
+          onNone: () => Effect.succeed('auto' as const),
           onSome: (configPath) => readConfiguredKind(input.cwd, configPath),
         }),
       ),
       Effect.catchTags({
         VcsProjectConfigError: (error) =>
-          logVcsProjectConfigError(error).pipe(Effect.as("auto" as const)),
+          logVcsProjectConfigError(error).pipe(Effect.as('auto' as const)),
       }),
     );
   });

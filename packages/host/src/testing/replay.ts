@@ -9,7 +9,10 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
-import { ClaudeReplayHarness } from '@consola/harness-claude/testing';
+import {
+  ClaudeReplayHarness,
+  makeClaudeRestartReplayHarness,
+} from '@consola/harness-claude/testing';
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
@@ -32,6 +35,14 @@ export const REPLAY_TIMEOUT_MS = 60_000;
 
 /** The title the replay's text generation gives every thread. */
 export const REPLAY_TITLE = 'Sprocket replay title';
+
+/**
+ * The title an instance of `replayClaudeDriverPerInstance` gives the `asked`th thread title it is
+ * asked for (from 1): a thread's title says which instance titled it, and how many titles that
+ * instance had been asked for by then.
+ */
+export const replayTitleOn = (instanceId: string, asked: number) =>
+  `${REPLAY_TITLE} on ${instanceId}, ${asked}`;
 
 /** t3's settings for a test: no update checks, so nothing asks npm or GitHub. */
 const TEST_SETTINGS = { enableProviderUpdateChecks: false };
@@ -80,15 +91,28 @@ const hostClaudeDriver = hostDriverFor('claude');
  * `claude` on the PATH is the machine's fake, so its snapshot is made to read as installed.
  *
  * Each title t3 asks this instance for is pushed to `titleRequests` (its model selection): a
- * title t3 asked of any other provider never reaches it.
+ * title t3 asked of any other provider never reaches it. A replay `cutShort` may be stopped before
+ * its recording is played to its end (a host stopped mid-turn), so its close does not fail on the
+ * frames left unplayed.
  */
 export const replayClaudeDriver = (
   transcript: ReplayTranscript,
   titleRequests: ModelSelection[] = [],
   mcp?: ClaudeReplayMcp,
+  cutShort = false,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
-  create: (input) => replayInstance(hostClaudeDriver.create(input), transcript, titleRequests, mcp),
+  create: (input) =>
+    replayInstance(
+      hostClaudeDriver.create(input),
+      transcript,
+      (request) => {
+        titleRequests.push(request.modelSelection);
+        return REPLAY_TITLE;
+      },
+      mcp,
+      { cutShort },
+    ),
 });
 
 /**
@@ -96,11 +120,17 @@ export const replayClaudeDriver = (
  * replays its own copy of the recording, every UUID in it moved by the instance's place in the
  * order the instances were made (the first plays it as recorded). t3 keys a provider's turn items
  * by the native ids the CLI gave them, so one recording played in two threads of one record would
- * write both answers under one id, which no real CLI does.
+ * write both answers under one id, which no real CLI does. Each instance titles a thread
+ * `replayTitleOn(its id, how many it has been asked for)`, counted for the driver's lifetime.
  */
 export const replayClaudeDriverPerInstance = (
   transcript: ReplayTranscript,
+  /** Sees every frame each instance's adapter sends the SDK (the replay's `onOutbound`). */
+  onOutbound?: (frame: unknown) => void,
+  /** The MCP server every instance's CLI answers for (`mcpAppReplay.ts`), when there is one. */
+  mcp?: ClaudeReplayMcp,
 ): AnyProviderDriver<HostDriversEnv> => {
+  const asked = new Map<string, number>();
   const order: string[] = [];
   const shifted = (instanceId: string): ReplayTranscript => {
     if (!order.includes(instanceId)) order.push(instanceId);
@@ -116,22 +146,44 @@ export const replayClaudeDriverPerInstance = (
   return {
     ...hostClaudeDriver,
     create: (input) =>
-      replayInstance(hostClaudeDriver.create(input), shifted(input.instanceId), [], undefined),
+      replayInstance(
+        hostClaudeDriver.create(input),
+        shifted(input.instanceId),
+        () => {
+          const count = (asked.get(input.instanceId) ?? 0) + 1;
+          asked.set(input.instanceId, count);
+          return replayTitleOn(input.instanceId, count);
+        },
+        mcp,
+        onOutbound === undefined ? {} : { onOutbound },
+      ),
   };
 };
 
 const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   created: Effect.Effect<ProviderInstance, E, R>,
   transcript: ReplayTranscript,
-  titleRequests: ModelSelection[],
+  titled: (request: ThreadTitleGenerationInput) => string,
   mcp: ClaudeReplayMcp | undefined,
+  options: {
+    /** Plays on a cursor its close does not check (the restart harness's). */
+    readonly cutShort?: boolean;
+    /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
+    readonly onOutbound?: (frame: unknown) => void;
+  } = {},
 ) {
+  const { cutShort = false, onOutbound } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
-  // the app's calls find it running.
-  const adapter = yield* ClaudeReplayHarness.makeAdapter(
-    transcript,
-    mcp === undefined ? undefined : { mcp, holdOpen: true },
+  // the app's calls find it running. One cut short plays on a cursor its close does not check
+  // (the restart harness's, whose completeness only its caller asks).
+  const adapter = yield* (
+    cutShort && mcp === undefined
+      ? makeClaudeRestartReplayHarness(transcript).harness.makeAdapter(transcript)
+      : ClaudeReplayHarness.makeAdapter(transcript, {
+          ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
+          ...(onOutbound === undefined ? {} : { onOutbound }),
+        })
   ).pipe(Effect.orDie);
   return {
     ...instance,
@@ -145,13 +197,24 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
     textGeneration: {
       ...instance.textGeneration,
       generateThreadTitle: (request: ThreadTitleGenerationInput) =>
-        Effect.sync(() => {
-          titleRequests.push(request.modelSelection);
-          return { title: REPLAY_TITLE };
-        }),
+        Effect.sync(() => ({ title: titled(request) })),
     },
   };
 });
+
+/**
+ * `transcript` with every recorded frame waiting `paceMs` before it is emitted (`afterMs`), so a
+ * turn streams for a while: a test's program reads it from `CONSOLA_TEST_REPLAY_PACE_MS`.
+ */
+export const pacedTranscript = (transcript: ReplayTranscript, paceMs: number): ReplayTranscript =>
+  paceMs > 0
+    ? {
+        ...transcript,
+        entries: transcript.entries.map((entry) =>
+          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
+        ),
+      }
+    : transcript;
 
 /**
  * One CLI process's share of a recording that ran the CLI more than once (`multi_turn_restart`:

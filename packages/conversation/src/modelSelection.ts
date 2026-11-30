@@ -1,10 +1,10 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderOptionSelections } from "./model.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
+import { TrimmedNonEmptyString } from './baseSchemas.ts';
+import { ProviderOptionSelections } from './model.ts';
+import { ProviderInstanceId } from './providerInstance.ts';
 
 const ModelSelectionWire = Schema.Struct({
   instanceId: ProviderInstanceId,
@@ -28,7 +28,7 @@ export const ModelSelection = ModelSelectionSource.pipe(
         const instanceIdSource =
           raw.instanceId !== undefined
             ? raw.instanceId
-            : typeof raw.provider === "string"
+            : typeof raw.provider === 'string'
               ? raw.provider
               : undefined;
         const base: Record<string, unknown> = {

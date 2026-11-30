@@ -1,12 +1,13 @@
-import { OrchestrationV2TurnItem, RunId, ThreadId, TurnItemId } from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import type { OrchestrationV2TurnItem, RunId } from '@consola/conversation';
+import { ThreadId, TurnItemId } from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 export class TurnItemPositionStoreError extends Schema.TaggedError<TurnItemPositionStoreError>()(
-  "TurnItemPositionStoreError",
+  'TurnItemPositionStoreError',
   {
     threadId: ThreadId,
     turnItemId: TurnItemId,
@@ -23,7 +24,7 @@ export interface TurnItemPositionStoreV2Shape {
     readonly runId: RunId | null;
     readonly runOrdinal?: number;
     // `run_start` takes the run's unused first slot, ahead of its items, and appends once it is taken.
-    readonly placement?: "append" | "run_start";
+    readonly placement?: 'append' | 'run_start';
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
   }) => Effect.Effect<number, TurnItemPositionStoreError>;
@@ -36,14 +37,14 @@ export interface TurnItemPositionStoreV2Shape {
 export class TurnItemPositionStoreV2 extends Context.Service<
   TurnItemPositionStoreV2,
   TurnItemPositionStoreV2Shape
->()("@consola/orchestration/orchestration-v2/TurnItemPositionStore/TurnItemPositionStoreV2") {}
+>()('@consola/orchestration/orchestration-v2/TurnItemPositionStore/TurnItemPositionStoreV2') {}
 
 export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlClient> = Layer.effect(
   TurnItemPositionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const allocate: TurnItemPositionStoreV2Shape["allocate"] =
+    const allocate: TurnItemPositionStoreV2Shape['allocate'] =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(
         function* ({
@@ -51,7 +52,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           turnItemId,
           runId,
           runOrdinal: suppliedRunOrdinal,
-          placement = "append",
+          placement = 'append',
           keepExisting = false,
         }) {
           const existing = yield* sql<{ readonly ordinal: number }>`
@@ -100,7 +101,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
               ${threadId},
               ${turnItemId},
               ${
-                placement === "run_start"
+                placement === 'run_start'
                   ? sql`CASE WHEN COALESCE(MIN(ordinal), ${upperBound}) > ${lowerBound} THEN ${lowerBound} ELSE MAX(ordinal) + 1 END`
                   : sql`COALESCE(MAX(ordinal), ${lowerBound}) + 1`
               }
@@ -122,7 +123,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
             return yield* new TurnItemPositionStoreError({
               threadId,
               turnItemId,
-              cause: "Position allocation returned no row.",
+              cause: 'Position allocation returned no row.',
             });
           }
           return ordinal;
@@ -146,7 +147,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           turnItemId: item.id,
           runId: item.runId,
           // Queued steers keep their submission order until their run starts (see Orchestrator).
-          keepExisting: item.status === "pending",
+          keepExisting: item.status === 'pending',
           ...(runOrdinal === undefined ? {} : { runOrdinal }),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),

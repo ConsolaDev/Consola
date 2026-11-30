@@ -1,21 +1,21 @@
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as PlatformError from 'effect/PlatformError';
+import * as Schema from 'effect/Schema';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
-import * as ServerConfig from "../config.ts";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import { hashTelemetryId } from '../shared/telemetryId.ts';
+import * as ServerSecretStore from '../auth/ServerSecretStore.ts';
+import { CLOUD_LINKED_USER_ID } from '../cloud/config.ts';
+import * as ServerConfig from '../config.ts';
 
 /**
  * Who an install belongs to, from strongest to weakest. `connect` is the T3
  * Connect account. `device` is a client device that connected.
  */
-export const TelemetryOwnerSource = Schema.Literals(["connect", "device"]);
+export const TelemetryOwnerSource = Schema.Literals(['connect', 'device']);
 export type TelemetryOwnerSource = typeof TelemetryOwnerSource.Type;
 
 export interface TelemetryOwner {
@@ -25,7 +25,7 @@ export interface TelemetryOwner {
 }
 
 class TelemetryIdentityReadError extends Schema.TaggedError<TelemetryIdentityReadError>()(
-  "TelemetryIdentityReadError",
+  'TelemetryIdentityReadError',
   {
     filePath: Schema.String,
     cause: Schema.Defect(),
@@ -37,7 +37,7 @@ class TelemetryIdentityReadError extends Schema.TaggedError<TelemetryIdentityRea
 }
 
 export class TelemetryAnonymousIdGenerationError extends Schema.TaggedError<TelemetryAnonymousIdGenerationError>()(
-  "TelemetryAnonymousIdGenerationError",
+  'TelemetryAnonymousIdGenerationError',
   {
     filePath: Schema.String,
     cause: Schema.Defect(),
@@ -49,7 +49,7 @@ export class TelemetryAnonymousIdGenerationError extends Schema.TaggedError<Tele
 }
 
 export class TelemetryAnonymousIdPersistenceError extends Schema.TaggedError<TelemetryAnonymousIdPersistenceError>()(
-  "TelemetryAnonymousIdPersistenceError",
+  'TelemetryAnonymousIdPersistenceError',
   {
     filePath: Schema.String,
     cause: Schema.Defect(),
@@ -66,17 +66,17 @@ type TelemetryIdentityError =
   | TelemetryAnonymousIdPersistenceError;
 
 function isNotFoundError(error: PlatformError.PlatformError): boolean {
-  return error.reason._tag === "NotFound";
+  return error.reason._tag === 'NotFound';
 }
 
 const getTelemetryIdentityCauseAnnotations = (cause: unknown) => {
   if (cause instanceof PlatformError.PlatformError) {
     return {
-      causeKind: "platform",
+      causeKind: 'platform',
       platformReason: cause.reason._tag,
     };
   }
-  return { causeKind: "other" };
+  return { causeKind: 'other' };
 };
 
 const logTelemetryIdentityError = (error: TelemetryIdentityError) =>
@@ -139,9 +139,10 @@ const upsertAnonymousId = Effect.gen(function* () {
  */
 export const getTelemetryIdentity = upsertAnonymousId.pipe(
   Effect.map(hashTelemetryId),
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- Effect.catch, not a promise's catch
   Effect.catch((error) => logTelemetryIdentityError(error).pipe(Effect.as(null))),
   Effect.map((installId) => ({ distinctId: installId, installId })),
-  Effect.withSpan("getTelemetryIdentity"),
+  Effect.withSpan('getTelemetryIdentity'),
 );
 
 /**
@@ -153,12 +154,12 @@ export const getServerOwners = Effect.gen(function* () {
   const connectUser = yield* secrets.get(CLOUD_LINKED_USER_ID).pipe(
     Effect.map(Option.map((bytes) => new TextDecoder().decode(bytes))),
     Effect.catch((cause) =>
-      Effect.logWarning("Failed to read the linked T3 Connect account for telemetry", {
+      Effect.logWarning('Failed to read the linked T3 Connect account for telemetry', {
         errorTag: cause._tag,
       }).pipe(Effect.as(Option.none<string>())),
     ),
   );
-  return Option.isSome(connectUser) && connectUser.value.trim() !== ""
-    ? [{ source: "connect", ownerId: hashTelemetryId(connectUser.value) } satisfies TelemetryOwner]
+  return Option.isSome(connectUser) && connectUser.value.trim() !== ''
+    ? [{ source: 'connect', ownerId: hashTelemetryId(connectUser.value) } satisfies TelemetryOwner]
     : [];
-}).pipe(Effect.withSpan("getServerOwners"));
+}).pipe(Effect.withSpan('getServerOwners'));

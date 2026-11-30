@@ -9,8 +9,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the package one harness, Antigravity's, built on the shared ACP adapter, in two sides.
  *
  * - **The client side**: `client.ts` and `settings.ts`, the `client` and `settings` entry points
- *   (Antigravity's label and settings form), which a browser reads (`conversation-client`, 42.24,
- *   and today t3's `client-runtime`, in `@consola/agent-ui`'s bundle). A file there imports only
+ *   (Antigravity's label and settings form), which a browser reads (`conversation-client`, 42.24). A file there imports only
  *   `@consola/conversation`, harness-core's contract side (its root, `client`, `modelShortName`
  *   and `shared/` entry points, never `server/`), the modules of `effect` it lists
  *   (`CLIENT_EFFECT_MODULES`) and the other client-side file: no `node:` builtin, no other
@@ -22,13 +21,12 @@ import { describe, expect, it } from 'vite-plus/test';
  *   `effect`, Node's builtins by their `node:` names and the three libraries it lists
  *   (`SERVER_LIBRARIES`). Antigravity has no SDK: it speaks ACP to the `agy` CLI.
  *
- * No file, tests included, imports another workspace package than those four, each by its name
- * or an entry point, never a path inside it: no `@t3tools/*` package (t3's contracts or shared),
- * no file of the lifted server (`t3`, or a path into `vendor/t3code`), no other harness. Tests
- * and their kits (`*.test.ts`, `*.testkit.ts`, `testing/`) may also import
- * `@consola/harness-testing`, the package's `devDependencies` and Node's builtins by any name;
- * no file leaves `src/`, and no source file imports test code. Every Effect key it declares
- * starts with the package's name.
+ * No file, tests included, imports another workspace package than those four, each by its name or
+ * an entry point, never a path inside it: no `@t3tools/*` package (t3's contracts or shared), no
+ * file of the lifted server (`t3`), no other harness. Tests and their kits (`*.test.ts`,
+ * `*.testkit.ts`, `testing/`) may also import `@consola/harness-testing`, the package's
+ * `devDependencies` and Node's builtins by any name; no file leaves `src/`, and no source file
+ * imports test code. Every Effect key it declares starts with the package's name.
  */
 
 const SRC = import.meta.dirname;
@@ -43,7 +41,7 @@ const EFFECT = 'effect';
 /** The workspace packages any file may import, by their names or their entry points. */
 const WORKSPACE_ALLOWED = [HARNESS_CORE, CONVERSATION, HARNESS_ACP, ACP_PROTOCOL];
 /** The workspace packages only the server side (and tests) may import. */
-const SERVER_ONLY_WORKSPACE = [HARNESS_ACP, ACP_PROTOCOL];
+const SERVER_ONLY_WORKSPACE = new Set([HARNESS_ACP, ACP_PROTOCOL]);
 /**
  * The libraries the server side imports: `diff` (an edit's location in its file), `proper-lockfile`
  * (the managed runtime's install lock) and `yaml` (a skill's front matter).
@@ -65,7 +63,7 @@ const CLIENT_EFFECT_MODULES = ['effect/Effect', 'effect/Schema'];
  * Globals that reach the machine or the network without an import, as harness-core's boundary
  * test lists them for its contract side.
  */
-const MACHINE_GLOBALS = [
+const MACHINE_GLOBALS = new Set([
   'process',
   'require',
   'module',
@@ -106,7 +104,7 @@ const MACHINE_GLOBALS = [
   'global',
   'window',
   'self',
-];
+]);
 
 /** The two services the package declares, under its own name. */
 const KEYS = {
@@ -234,7 +232,8 @@ function referencesOf(source: string, fileName = 'x.ts'): string[] {
  * the middlewares of RPC and HTTP APIs. Spelled `X.Service<A>()("key", …)` (a class) or
  * `X.Reference<A>("key", …)`.
  */
-const KEYED = /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
+const KEYED =
+  /^(Context|ServiceMap|Effect|RpcMiddleware|HttpApiMiddleware)\.(Service|Reference|Tag|Key)$/;
 
 /** Every Effect key a source file declares, as written. */
 function effectKeysOf(source: string, fileName = 'x.ts'): string[] {
@@ -301,7 +300,7 @@ function violationsOf(file: string, source: string): string[] {
       if (name === HARNESS_TESTING) return !test;
       if (!WORKSPACE_ALLOWED.includes(name)) return true;
       if (!client) return false;
-      if (SERVER_ONLY_WORKSPACE.includes(name)) return true;
+      if (SERVER_ONLY_WORKSPACE.has(name)) return true;
       return name === HARNESS_CORE && !isHarnessCoreContract(specifier);
     }
     if (name === EFFECT) return client && !CLIENT_EFFECT_MODULES.includes(specifier);
@@ -315,7 +314,7 @@ function violationsOf(file: string, source: string): string[] {
     .filter(broken)
     .map((specifier) => `${file} imports ${specifier}`);
   const globals = client
-    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.includes(name)))]
+    ? [...new Set(referencesOf(source, file).filter((name) => MACHINE_GLOBALS.has(name)))]
     : [];
   const keys = effectKeysOf(source, file)
     .filter((key) => !key.startsWith(`${PACKAGE}/`))
@@ -390,7 +389,10 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
   it('the client entry points load only the client side, effect, the wire and harness-core’s contract side', () => {
     for (const entry of CLIENT_FILES) {
       const { files, packages } = reachedFrom(entry);
-      expect([...files].filter((file) => !isClientFile(file)), entry).toEqual([]);
+      expect(
+        [...files].filter((file) => !isClientFile(file)),
+        entry,
+      ).toEqual([]);
       expect(
         [...packages].filter(
           (specifier) =>
@@ -479,17 +481,17 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     ['server/AntigravityTurnOutcome.ts', 'sqlite', false],
     ['server/AntigravityDriver.ts', '../settings.ts', true],
     ['server.ts', './server/AntigravityDriver.ts', true],
-    // Never t3's copy, the lifted server, another harness or workspace package, a path inside
+    // Never t3's packages, the lifted server, another harness or workspace package, a path inside
     // an allowed one, or an SDK.
     ['server/AntigravityAcpSupport.ts', '@t3tools/contracts', false],
     ['server/AntigravityDriver.ts', '@t3tools/shared/HostProcess', false],
-    ['server/AntigravityInstallation.ts', '@consola/orchestration/provider/ModelManifest.ts', false],
-    ['server/AntigravityInstallation.ts', '@consola/orchestration/config.ts', false],
     [
-      'server/AntigravityAcpSupport.ts',
-      '../../../../vendor/t3code/apps/server/src/mcp/McpToolExposure.ts',
+      'server/AntigravityInstallation.ts',
+      '@consola/orchestration/provider/ModelManifest.ts',
       false,
     ],
+    ['server/AntigravityInstallation.ts', '@consola/orchestration/config.ts', false],
+    ['server/AntigravityAcpSupport.ts', '../../../../packages/orchestration/src/config.ts', false],
     ['server/AntigravityDriver.ts', '@t3tools/provider-acp-registry/server', false],
     ['server/AntigravityDriver.ts', '@consola/harness-grok/server', false],
     ['server/AntigravityDriver.ts', '@consola/codex-protocol/client', false],
@@ -531,7 +533,11 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
     ['testing/acp-mock-agent.ts', '@consola/acp-protocol/agent', true],
     ['testing/acp-mock-agent.ts', '@effect/platform-node/NodeRuntime', true],
     ['testing/gitEnv.ts', '@consola/harness-testing/gitRepositoryEnv', true],
-    ['server/AntigravityDriver.test.ts', '@consola/orchestration/provider/ProviderHostLive.ts', false],
+    [
+      'server/AntigravityDriver.test.ts',
+      '@consola/orchestration/provider/ProviderHostLive.ts',
+      false,
+    ],
     ['server/AntigravityProvider.test.ts', '@t3tools/contracts', false],
     ['server/AntigravityDriver.test.ts', '@consola/harness-testing/src/TestProviderHost.ts', false],
     ['server/AntigravityDriver.test.ts', 'jose', false],
@@ -547,7 +553,9 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
       'client.ts uses globalThis',
       'client.ts uses fetch',
     ]);
-    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual(['settings.ts uses Date']);
+    expect(violationsOf('settings.ts', 'const at = Date.now();')).toEqual([
+      'settings.ts uses Date',
+    ]);
     expect(violationsOf('server/AntigravityDriver.ts', 'const at = Date.now();')).toEqual([]);
   });
 
@@ -568,11 +576,14 @@ describe("the package is Antigravity's harness, over the shared ACP adapter", ()
   });
 
   it('the checker refuses an import it cannot read', () => {
-    expect(violationsOf('server/AntigravityDriver.ts', 'const loaded = await import(name);')).toEqual([
-      `server/AntigravityDriver.ts imports ${NON_LITERAL}`,
-    ]);
     expect(
-      violationsOf('server/AntigravityDriver.ts', "const load = createRequire('/');\nload('jose');"),
+      violationsOf('server/AntigravityDriver.ts', 'const loaded = await import(name);'),
+    ).toEqual([`server/AntigravityDriver.ts imports ${NON_LITERAL}`]);
+    expect(
+      violationsOf(
+        'server/AntigravityDriver.ts',
+        "const load = createRequire('/');\nload('jose');",
+      ),
     ).toContain(`server/AntigravityDriver.ts imports ${CREATE_REQUIRE}`);
   });
 });

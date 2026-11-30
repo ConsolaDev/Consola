@@ -1,18 +1,18 @@
-import type * as CodexSchema from "@consola/codex-protocol/schema";
-import type * as CodexClient from "@consola/codex-protocol/client";
-import * as CodexErrors from "@consola/codex-protocol/errors";
-import * as Effect from "effect/Effect";
+import type * as CodexSchema from '@consola/codex-protocol/schema';
+import type * as CodexClient from '@consola/codex-protocol/client';
+import * as CodexErrors from '@consola/codex-protocol/errors';
+import * as Effect from 'effect/Effect';
 
-type CodexRevertClient = Pick<CodexClient.CodexAppServerClient["Service"], "request">;
+type CodexRevertClient = Pick<CodexClient.CodexAppServerClient['Service'], 'request'>;
 
 const repeatedCursorError = () =>
   CodexErrors.CodexAppServerRequestError.internalError(
-    "Thread history pagination repeated a cursor.",
+    'Thread history pagination repeated a cursor.',
     undefined,
-    { method: "thread/turns/list", operation: "decode-payload" },
+    { method: 'thread/turns/list', operation: 'decode-payload' },
   );
 
-export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
+export const revertCodexThread = Effect.fn('revertCodexThread')(function* (
   client: CodexRevertClient,
   threadId: string,
   numTurns: number,
@@ -26,12 +26,12 @@ export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
       return yield* repeatedCursorError();
     }
     visited.add(cursor);
-    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request("thread/turns/list", {
+    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request('thread/turns/list', {
       threadId,
       cursor,
       limit: Math.min(remaining, 100),
-      sortDirection: "desc",
-      itemsView: "summary",
+      sortDirection: 'desc',
+      itemsView: 'summary',
     });
     for (const turn of page.data) {
       beforeTurnId = turn.id;
@@ -42,15 +42,15 @@ export const revertCodexThread = Effect.fn("revertCodexThread")(function* (
   }
 
   return beforeTurnId === undefined
-    ? yield* client.request("thread/read", { threadId, includeTurns: false })
-    : yield* client.request("thread/revert", { threadId, beforeTurnId });
+    ? yield* client.request('thread/read', { threadId, includeTurns: false })
+    : yield* client.request('thread/revert', { threadId, beforeTurnId });
 });
 
 /**
  * Reverts every turn newer than `keptTurnId` in the live thread. Unlike a turn count, this is
  * safe to retry: once the kept turn is the newest, nothing more is reverted.
  */
-export const revertCodexThreadAfterTurn = Effect.fn("revertCodexThreadAfterTurn")(function* (
+export const revertCodexThreadAfterTurn = Effect.fn('revertCodexThreadAfterTurn')(function* (
   client: CodexRevertClient,
   threadId: string,
   keptTurnId: string,
@@ -64,18 +64,18 @@ export const revertCodexThreadAfterTurn = Effect.fn("revertCodexThreadAfterTurn"
       return yield* repeatedCursorError();
     }
     visited.add(cursor);
-    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request("thread/turns/list", {
+    const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request('thread/turns/list', {
       threadId,
       cursor,
       limit: Math.min(expectedRevertedTurns + 1, 100),
-      sortDirection: "desc",
-      itemsView: "summary",
+      sortDirection: 'desc',
+      itemsView: 'summary',
     });
     for (const turn of page.data) {
       if (turn.id === keptTurnId) {
         return oldestRevertedTurnId === undefined
-          ? yield* client.request("thread/read", { threadId, includeTurns: false })
-          : yield* client.request("thread/revert", {
+          ? yield* client.request('thread/read', { threadId, includeTurns: false })
+          : yield* client.request('thread/revert', {
               threadId,
               beforeTurnId: oldestRevertedTurnId,
             });
@@ -87,15 +87,15 @@ export const revertCodexThreadAfterTurn = Effect.fn("revertCodexThreadAfterTurn"
       return yield* CodexErrors.CodexAppServerRequestError.internalError(
         `Turn ${keptTurnId} is not in Codex thread ${threadId}.`,
         undefined,
-        { method: "thread/turns/list", operation: "decode-payload" },
+        { method: 'thread/turns/list', operation: 'decode-payload' },
       );
     }
   }
 });
 
-/** Rewind from the oldest recorded T3 turn still present in Codex's history. */
-export const revertCodexThreadFromKnownTurns = Effect.fn("revertCodexThreadFromKnownTurns")(
-  function* (client: CodexRevertClient, threadId: string, nativeTurnIds: ReadonlyArray<string>) {
+/** Rewind from the oldest recorded Consola turn still present in Codex's history. */
+export const revertCodexThreadFromKnownTurns = Effect.fn('revertCodexThreadFromKnownTurns')(
+  function* (client: CodexRevertClient, threadId: string, nativeTurnIds: readonly string[]) {
     const remaining = new Set(nativeTurnIds);
     let beforeTurnId: string | undefined;
     let cursor: string | null = null;
@@ -104,13 +104,13 @@ export const revertCodexThreadFromKnownTurns = Effect.fn("revertCodexThreadFromK
       if (visited.has(cursor)) return yield* repeatedCursorError();
       visited.add(cursor);
       const page: CodexSchema.V2ThreadTurnsListResponse = yield* client.request(
-        "thread/turns/list",
+        'thread/turns/list',
         {
           threadId,
           cursor,
           limit: 100,
-          sortDirection: "desc",
-          itemsView: "summary",
+          sortDirection: 'desc',
+          itemsView: 'summary',
         },
       );
       for (const turn of page.data) {
@@ -121,7 +121,7 @@ export const revertCodexThreadFromKnownTurns = Effect.fn("revertCodexThreadFromK
     }
 
     return beforeTurnId === undefined
-      ? yield* client.request("thread/read", { threadId, includeTurns: false })
-      : yield* client.request("thread/revert", { threadId, beforeTurnId });
+      ? yield* client.request('thread/read', { threadId, includeTurns: false })
+      : yield* client.request('thread/revert', { threadId, beforeTurnId });
   },
 );

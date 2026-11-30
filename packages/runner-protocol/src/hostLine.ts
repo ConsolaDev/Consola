@@ -2,14 +2,17 @@ import { readAgentRunReport } from './agentRun.js';
 import type { AgentRunReport } from './agentRun.js';
 import {
   readConversationRecordAppDocument,
+  readConversationRecordAppDocumentChunk,
   readConversationRecordHead,
 } from './conversationRecord.js';
 import type {
   ConversationRecordAppDocument,
+  ConversationRecordAppDocumentChunk,
   ConversationRecordHead,
 } from './conversationRecord.js';
 import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
+import { isLinkPort } from './sandboxLink.js';
 
 /**
  * What a session is doing, as its host says it in a `status` line: `waiting` while a runtime
@@ -53,10 +56,16 @@ export type HostRecordDone = {
  * - `exit`: the host is stopping by itself (`idle`). The process exits 0 once it has stopped.
  * - `agent-run`: for a session started as an agent run, the run's report as it changes
  *   (`AgentRunReport`, its fields beside `type`).
+ * - `sandbox-link`: the agent asked, through Consola's `consola_sandbox_link` tool, for a link to
+ *   a server on `port` in the sandbox (`sandboxLink.ts`). The runner exposes the port and reports
+ *   the link; who may open it is the cloud app's to say, never the line's.
  * - The session's record, which the runner copies out to the cell (`RecordBatch`), in this order:
  *   `record-head` once (`conversationRecordHead`), then `record-event` for each event the session's
  *   own thread stores, what is stored when it starts and each new one after, in order, with none
- *   left out, and `record-app-document` for each MCP app document the session saves; then
+ *   left out, and `record-app-document` for each MCP app document the session saves, followed
+ *   by `record-app-document-chunk` for each piece of its bytes, unless an entry before it named
+ *   the same bytes or they would not fit (the cell then leaves the document out, and names it);
+ *   then
  *   `record-done` once (`HostRecordDone`), saying whether the copy is whole and how many event
  *   and document lines it printed, when the session stops or when the copy stops early, with
  *   nothing of the record after it. So a record's events are always the first of its thread's:
@@ -74,10 +83,14 @@ export type HostLine =
   | { type: 'status'; status: HostSessionStatus }
   | { type: 'exit'; reason: 'idle' }
   | ({ type: 'agent-run' } & AgentRunReport)
+  /** The agent asked for a link to `port` (42.49, CON-217). */
+  | { type: 'sandbox-link'; port: number }
   | { type: 'record-head'; head: ConversationRecordHead }
   /** One stored event, a JSON value the line never opens. */
   | { type: 'record-event'; event: unknown }
   | { type: 'record-app-document'; document: ConversationRecordAppDocument }
+  /** A piece of a document's bytes, which go beside the record, never in it. */
+  | { type: 'record-app-document-chunk'; chunk: ConversationRecordAppDocumentChunk }
   | ({ type: 'record-done' } & HostRecordDone);
 
 /** Every `type` a `HostLine` has. A reader refuses any other. */
@@ -88,17 +101,18 @@ export const HOST_LINE_TYPES: ReadonlyArray<HostLine['type']> = [
   'status',
   'exit',
   'agent-run',
+  'sandbox-link',
   'record-head',
   'record-event',
   'record-app-document',
+  'record-app-document-chunk',
   'record-done',
 ];
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
 
-const isPort = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
+const isPort = isLinkPort;
 
 type Line = Record<string, unknown>;
 
@@ -108,6 +122,14 @@ function readReady(line: Line): ReadResult<HostLine> {
   const { port } = line;
   if (!isPort(port)) return refused('`port` is not a port from 1 to 65535');
   return read({ type: 'ready', port });
+}
+
+function readSandboxLink(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'port'], 'the `sandbox-link` line');
+  if (fields !== null) return refused(fields);
+  const { port } = line;
+  if (!isLinkPort(port)) return refused('`port` is not a port from 1 to 65535');
+  return read({ type: 'sandbox-link', port });
 }
 
 function readDevPass(line: Line): ReadResult<HostLine> {
@@ -181,6 +203,14 @@ function readRecordAppDocument(line: Line): ReadResult<HostLine> {
   return read({ type: 'record-app-document', document: document.value });
 }
 
+function readRecordAppDocumentChunk(line: Line): ReadResult<HostLine> {
+  const fields = fieldProblem(line, ['type', 'chunk'], 'the `record-app-document-chunk` line');
+  if (fields !== null) return refused(fields);
+  const chunk = readConversationRecordAppDocumentChunk(line.chunk);
+  if (!chunk.ok) return refused(`\`chunk\` is not a chunk of a document's bytes: ${chunk.reason}`);
+  return read({ type: 'record-app-document-chunk', chunk: chunk.value });
+}
+
 const isCount = (value: unknown): value is number => isWholeNumber(value) && value >= 0;
 
 function readRecordDone(line: Line): ReadResult<HostLine> {
@@ -222,12 +252,16 @@ export function readHostLine(json: unknown): ReadResult<HostLine> {
       return readExit(json);
     case 'agent-run':
       return readAgentRunLine(json);
+    case 'sandbox-link':
+      return readSandboxLink(json);
     case 'record-head':
       return readRecordHead(json);
     case 'record-event':
       return readRecordEvent(json);
     case 'record-app-document':
       return readRecordAppDocument(json);
+    case 'record-app-document-chunk':
+      return readRecordAppDocumentChunk(json);
     case 'record-done':
       return readRecordDone(json);
     default:

@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertRunOrdinals,
@@ -13,7 +13,7 @@ import {
   THREAD_ROLLBACK_FIRST_PROMPT,
   THREAD_ROLLBACK_SECOND_PROMPT,
   TURN_INTERRUPT_MID_TOOL_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertThreadRollbackToStoppedTurnOutput(
   result: OrchestratorV2ScenarioResult,
@@ -23,7 +23,7 @@ export function assertThreadRollbackToStoppedTurnOutput(
     result,
     transcript,
     runCount: 4,
-    runStatuses: ["completed", "interrupted", "rolled_back", "completed"],
+    runStatuses: ['completed', 'interrupted', 'rolled_back', 'completed'],
   });
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
@@ -33,18 +33,18 @@ export function assertThreadRollbackToStoppedTurnOutput(
   const stoppedCheckpoint = projection.checkpoints.find(
     (checkpoint) => checkpoint.appRunOrdinal === 2,
   );
-  assert.equal(stoppedCheckpoint?.status, "ready");
+  assert.equal(stoppedCheckpoint?.status, 'ready');
   assert.equal(stoppedCheckpoint?.runId, stoppedRun?.id);
   assert.equal(stoppedRun?.checkpointId, stoppedCheckpoint?.id);
 
   const revert = transcript.entries.find(
     (entry) =>
-      entry.type === "expect_outbound" &&
-      typeof entry.frame === "object" &&
+      entry.type === 'expect_outbound' &&
+      typeof entry.frame === 'object' &&
       entry.frame !== null &&
-      Reflect.get(entry.frame, "method") === "thread/revert",
+      Reflect.get(entry.frame, 'method') === 'thread/revert',
   );
-  assert.isDefined(revert, "rollback must revert the Codex thread");
+  assert.isDefined(revert, 'rollback must revert the Codex thread');
 
   assertVisibleUserMessagesInclude(projection, [
     THREAD_ROLLBACK_FIRST_PROMPT,
@@ -53,9 +53,9 @@ export function assertThreadRollbackToStoppedTurnOutput(
   ]);
   assertVisibleUserMessagesExclude(projection, [THREAD_ROLLBACK_SECOND_PROMPT]);
 
-  const recall = projection.turnItems.findLast((item) => item.type === "assistant_message");
-  const recallText = recall?.type === "assistant_message" ? recall.text : "";
-  assert.include(recallText, "rollback fixture first turn complete");
-  assert.include(recallText, "interrupt fixture tool started");
-  assert.notInclude(recallText, "rollback fixture second turn complete");
+  const recall = projection.turnItems.findLast((item) => item.type === 'assistant_message');
+  const recallText = recall?.type === 'assistant_message' ? recall.text : '';
+  assert.include(recallText, 'rollback fixture first turn complete');
+  assert.include(recallText, 'interrupt fixture tool started');
+  assert.notInclude(recallText, 'rollback fixture second turn complete');
 }

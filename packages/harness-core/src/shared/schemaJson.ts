@@ -1,9 +1,9 @@
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as SchemaGetter from "effect/SchemaGetter";
-import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
@@ -11,7 +11,7 @@ export function extractJsonObject(raw: string): string {
     return trimmed;
   }
 
-  const start = trimmed.indexOf("{");
+  const start = trimmed.indexOf('{');
   if (start < 0) {
     return trimmed;
   }
@@ -24,7 +24,7 @@ export function extractJsonObject(raw: string): string {
     if (inString) {
       if (escaping) {
         escaping = false;
-      } else if (char === "\\") {
+      } else if (char === '\\') {
         escaping = true;
       } else if (char === '"') {
         inString = false;
@@ -37,12 +37,12 @@ export function extractJsonObject(raw: string): string {
       continue;
     }
 
-    if (char === "{") {
+    if (char === '{') {
       depth += 1;
       continue;
     }
 
-    if (char === "}") {
+    if (char === '}') {
       depth -= 1;
       if (depth === 0) {
         return trimmed.slice(start, index + 1);
@@ -69,15 +69,15 @@ const decodeJsonString = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknow
 
 const parseLenientJsonGetter = SchemaGetter.transformEffect((input: string) => {
   // Match comments together so URLs stay inside blocks; whitespace keeps adjacent tokens apart.
-  let stripped = input.replace(
+  let stripped = input.replaceAll(
     /("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-    (match, stringLiteral: string | undefined) => (stringLiteral ? match : " "),
+    (match, stringLiteral: string | undefined) => (stringLiteral ? match : ' '),
   );
 
-  stripped = stripped.replace(
+  stripped = stripped.replaceAll(
     /("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g,
     (match, stringLiteral: string | undefined, bracket: string | undefined) =>
-      stringLiteral ? match : (bracket ?? ""),
+      stringLiteral ? match : (bracket ?? ''),
   );
 
   return decodeJsonString(stripped).pipe(Effect.mapError((error) => error.issue));

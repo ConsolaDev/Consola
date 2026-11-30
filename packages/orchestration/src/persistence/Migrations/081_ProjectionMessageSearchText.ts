@@ -1,10 +1,10 @@
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Effect from 'effect/Effect';
+import * as SqlClient from 'effect/sql/SqlClient';
 
 import {
   readableSearchText,
   recreateMessageSearchTriggers,
-} from "../../orchestration-v2/messageSearchIndex.ts";
+} from '../../orchestration-v2/messageSearchIndex.ts';
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -18,7 +18,7 @@ export default Effect.gen(function* () {
   // Only messages holding a citation link read differently. The raw check
   // first skips parsing the JSON of every other message.
   const pageSize = 500;
-  let afterMessageId = "";
+  let afterMessageId = '';
   while (true) {
     const rows = yield* sql<{ readonly message_id: string; readonly text: string }>`
       SELECT message_id, json_extract(payload_json, '$.text') AS text

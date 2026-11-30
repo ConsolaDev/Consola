@@ -9,10 +9,12 @@ import {
   toolCallLines,
   turnItemOutputText,
 } from '@consola/conversation-client/work-log/item-detail';
+import { sandboxLinkPortOf } from '@consola/conversation/sandboxLink';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import type { ReactNode } from 'react';
 import { McpAppView } from '../apps/McpAppFrame.tsx';
 import { useConversationView } from '../context.ts';
+import { SandboxLinkCard } from '../links/SandboxLinkCard.tsx';
 
 import { webAddress } from '../markdown/imagePolicy.ts';
 import { linkHostHint } from '../markdown/linkHost.ts';
@@ -216,7 +218,13 @@ export function WebSearchView({ item }: { readonly item: ItemOf<'web_search'> })
 }
 
 export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'> }) {
-  const { appHost } = useConversationView();
+  const { appHost, sandboxLinks } = useConversationView();
+  // Consola's sandbox link tool: its card, from what the app read of the session's links, in the
+  // row's place. A failed call made no link, so its row says why.
+  const linkPort = sandboxLinkPortOf(item);
+  if (linkPort !== null && sandboxLinks !== undefined && item.status !== 'failed') {
+    return <SandboxLinkCard item={item} port={linkPort} links={sandboxLinks} />;
+  }
   const app = mcpAppFromToolItem(item);
   // An MCP app's own interface, drawn in a sandboxed frame (`apps/McpAppFrame.tsx`), when the
   // embedding app serves its document; else, or when it cannot be drawn, the plain row.

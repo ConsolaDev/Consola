@@ -1,8 +1,8 @@
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { AcpRegistryUrlAuthAction } from "./acpRegistry.ts";
-import { ModelCapabilities, ProviderOptionDescriptor } from "./model.ts";
-import { ServerProviderUsageLimits } from "./providerUsageLimits.ts";
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import { AcpRegistryUrlAuthAction } from './acpRegistry.ts';
+import { ModelCapabilities, ProviderOptionDescriptor } from './model.ts';
+import { ServerProviderUsageLimits } from './providerUsageLimits.ts';
 import {
   ForwardCompatibleArray,
   IsoDateTime,
@@ -10,15 +10,15 @@ import {
   ProviderInstanceId,
   RuntimeMode,
   TrimmedNonEmptyString,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-export const ServerProviderState = Schema.Literals(["ready", "warning", "error", "disabled"]);
+export const ServerProviderState = Schema.Literals(['ready', 'warning', 'error', 'disabled']);
 export type ServerProviderState = typeof ServerProviderState.Type;
 
 export const ServerProviderAuthStatus = Schema.Literals([
-  "authenticated",
-  "unauthenticated",
-  "unknown",
+  'authenticated',
+  'unauthenticated',
+  'unknown',
 ]);
 export type ServerProviderAuthStatus = typeof ServerProviderAuthStatus.Type;
 
@@ -43,7 +43,7 @@ export const ServerProviderModel = Schema.Struct({
   shortName: Schema.optional(TrimmedNonEmptyString),
   subProvider: Schema.optional(TrimmedNonEmptyString),
   aliases: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  badge: Schema.optional(Schema.Literal("new")),
+  badge: Schema.optional(Schema.Literal('new')),
   isCustom: Schema.Boolean,
   isDefault: Schema.optional(Schema.Boolean),
   isLegacy: Schema.optional(Schema.Boolean),
@@ -65,7 +65,7 @@ export type ServerProviderSubProvider = typeof ServerProviderSubProvider.Type;
 export const ServerProviderUpdateRequiredModel = Schema.Struct({
   slug: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  badge: Schema.optional(Schema.Literal("new")),
+  badge: Schema.optional(Schema.Literal('new')),
   minVersion: TrimmedNonEmptyString,
 });
 export type ServerProviderUpdateRequiredModel = typeof ServerProviderUpdateRequiredModel.Type;
@@ -112,10 +112,10 @@ export type ServerProviderWorkspaceSnapshot = typeof ServerProviderWorkspaceSnap
 
 /** Whose settings keep a provider from running a mode; "settings" when the source is not known. */
 export const ProviderRuntimeModeLimitReason = Schema.Literals([
-  "managed-settings",
-  "user-settings",
-  "project-settings",
-  "settings",
+  'managed-settings',
+  'user-settings',
+  'project-settings',
+  'settings',
 ]);
 export type ProviderRuntimeModeLimitReason = typeof ProviderRuntimeModeLimitReason.Type;
 
@@ -130,7 +130,7 @@ export const ProviderRuntimeModeLimit = Schema.Struct({
 export type ProviderRuntimeModeLimit = typeof ProviderRuntimeModeLimit.Type;
 
 /** Unavailable snapshots must set installed and enabled false. */
-export const ServerProviderAvailability = Schema.Literals(["available", "unavailable"]);
+export const ServerProviderAvailability = Schema.Literals(['available', 'unavailable']);
 export type ServerProviderAvailability = typeof ServerProviderAvailability.Type;
 
 export const ServerProviderContinuation = Schema.Struct({
@@ -139,11 +139,11 @@ export const ServerProviderContinuation = Schema.Struct({
 export type ServerProviderContinuation = typeof ServerProviderContinuation.Type;
 
 export const ServerProviderCompatibilityStatus = Schema.Literals([
-  "unknown",
-  "supported",
-  "graceful",
-  "unsupported",
-  "broken",
+  'unknown',
+  'supported',
+  'graceful',
+  'unsupported',
+  'broken',
 ]);
 export const ServerProviderCompatibilityAdvisory = Schema.Struct({
   status: ServerProviderCompatibilityStatus,
@@ -155,9 +155,9 @@ export const ServerProviderCompatibilityAdvisory = Schema.Struct({
 export type ServerProviderCompatibilityAdvisory = typeof ServerProviderCompatibilityAdvisory.Type;
 
 export const ServerProviderVersionAdvisoryStatus = Schema.Literals([
-  "unknown",
-  "current",
-  "behind_latest",
+  'unknown',
+  'current',
+  'behind_latest',
 ]);
 export type ServerProviderVersionAdvisoryStatus = typeof ServerProviderVersionAdvisoryStatus.Type;
 
@@ -174,12 +174,12 @@ export const ServerProviderVersionAdvisory = Schema.Struct({
 export type ServerProviderVersionAdvisory = typeof ServerProviderVersionAdvisory.Type;
 
 export const ServerProviderUpdateStatus = Schema.Literals([
-  "idle",
-  "queued",
-  "running",
-  "succeeded",
-  "failed",
-  "unchanged",
+  'idle',
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'unchanged',
 ]);
 export type ServerProviderUpdateStatus = typeof ServerProviderUpdateStatus.Type;
 
@@ -199,7 +199,7 @@ export const ServerProvider = Schema.Struct({
   displayName: Schema.optional(TrimmedNonEmptyString),
   accentColor: Schema.optional(TrimmedNonEmptyString),
   // Validate driver-supplied remote icons against the driver's trusted origin.
-  iconUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
+  iconUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
   badgeLabel: Schema.optional(TrimmedNonEmptyString),
   continuation: Schema.optional(ServerProviderContinuation),
   showInteractionModeToggle: Schema.optional(Schema.Boolean),
@@ -211,7 +211,7 @@ export const ServerProvider = Schema.Struct({
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
       canInstall: Schema.Boolean,
-      documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
+      documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
     }),
   ),
   nativeSessions: Schema.optional(

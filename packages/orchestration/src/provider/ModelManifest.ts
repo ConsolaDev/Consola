@@ -1,35 +1,34 @@
-import type { ProviderDriverKind } from "@consola/conversation";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import type { ProviderDriverKind } from '@consola/conversation';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import { HttpClient, HttpClientResponse } from 'effect/http';
 
-import { writeFileStringAtomically } from "@consola/harness-core/server/atomicWrite";
-import { ServerConfig } from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
+import { ServerConfig } from '../config.ts';
+import * as ServerSettings from '../serverSettings.ts';
 import {
   BUNDLED_MODEL_MANIFEST_JSON,
   ManifestProviderCatalog,
   resolveProviderCatalog,
-} from "@consola/harness-core/server/modelManifest";
+} from '@consola/harness-core/server/modelManifest';
 import {
   ProviderCompatibilityPolicy,
   resolveProviderCompatibility,
-} from "./providerCompatibility.ts";
-import * as ModelCatalog from "@consola/harness-core/server/ModelCatalog";
+} from './providerCompatibility.ts';
+import * as ModelCatalog from '@consola/harness-core/server/ModelCatalog';
 
 // The catalogs' schemas, the bundled manifest and the resolver are every harness's
 // (`@consola/harness-core/server/modelManifest`); this module keeps the whole manifest.
 export { resolveProviderCatalog };
 
 const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
+  'https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json';
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 
@@ -68,7 +67,7 @@ const hasValidProviderCatalogReferences = (
 const ModelManifestSchema = ModelManifestEnvelopeSchema.pipe(
   Schema.check(
     Schema.makeFilter(hasValidProviderCatalogReferences, {
-      expected: "unique model slugs and existing model and profile references",
+      expected: 'unique model slugs and existing model and profile references',
     }),
   ),
 );
@@ -76,8 +75,9 @@ export type ModelManifestData = typeof ModelManifestSchema.Type;
 
 const decodeManifest = Schema.decodeUnknownEffect(ModelManifestSchema);
 
-export const BUNDLED_MODEL_MANIFEST: ModelManifestData =
-  Schema.decodeUnknownSync(ModelManifestSchema)(BUNDLED_MODEL_MANIFEST_JSON);
+export const BUNDLED_MODEL_MANIFEST: ModelManifestData = Schema.decodeUnknownSync(
+  ModelManifestSchema,
+)(BUNDLED_MODEL_MANIFEST_JSON);
 
 /** A manifest with no policy for this driver and release falls back to the bundled one. */
 export const providerCompatibility = (
@@ -121,8 +121,8 @@ export interface ModelManifestCheck {
   readonly check: (manifest: ModelManifestData) => boolean;
 }
 
-export class ModelManifestChecks extends Context.Reference<ReadonlyArray<ModelManifestCheck>>(
-  "@consola/orchestration/provider/ModelManifest/ModelManifestChecks",
+export class ModelManifestChecks extends Context.Reference<readonly ModelManifestCheck[]>(
+  '@consola/orchestration/provider/ModelManifest/ModelManifestChecks',
   { defaultValue: () => [] },
 ) {}
 
@@ -138,9 +138,9 @@ export class ModelManifest extends Context.Service<
     /** Process-shared fetches must survive the triggering instance's teardown. */
     readonly refreshInBackground: Effect.Effect<void>;
   }
->()("@consola/orchestration/provider/ModelManifest") {}
+>()('@consola/orchestration/provider/ModelManifest') {}
 
-const BundledOnlyModelManifest: ModelManifest["Service"] = {
+const BundledOnlyModelManifest: ModelManifest['Service'] = {
   current: Effect.succeed(BUNDLED_MODEL_MANIFEST),
   refresh: Effect.succeed(BUNDLED_MODEL_MANIFEST),
   forceRefresh: Effect.succeed(BUNDLED_MODEL_MANIFEST),
@@ -161,7 +161,7 @@ export const make = Effect.gen(function* () {
   const passesChecks = (candidate: ModelManifestData) =>
     checks.every((rule) => rule.check(candidate));
 
-  const cachePath = path.join(config.stateDir, "model-manifest.json");
+  const cachePath = path.join(config.stateDir, 'model-manifest.json');
   let manifest = BUNDLED_MODEL_MANIFEST;
   let fetchedAtMs: number | null = null;
   let lastAttemptMs: number | null = null;
@@ -183,7 +183,7 @@ export const make = Effect.gen(function* () {
     }),
   );
 
-  const refresh = Effect.fn("ModelManifest.refresh")(function* (
+  const refresh = Effect.fn('ModelManifest.refresh')(function* (
     force = false,
     ttlMs = MANIFEST_TTL_MS,
   ) {
@@ -250,7 +250,7 @@ export const layerModelCatalog = Layer.effect(
   Effect.gen(function* () {
     const manifest = yield* ModelManifest;
     return ModelCatalog.ModelCatalog.of({
-      current: Effect.fn("ModelCatalog.current")(function* (driverKind: ProviderDriverKind) {
+      current: Effect.fn('ModelCatalog.current')(function* (driverKind: ProviderDriverKind) {
         const data = yield* manifest.current;
         const nowMs = yield* Clock.currentTimeMillis;
         return resolveProviderCatalog(data, driverKind, nowMs) ?? undefined;

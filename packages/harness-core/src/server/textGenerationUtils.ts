@@ -1,6 +1,7 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { TextGenerationError } from "../git.ts";
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { TextGenerationError } from '../git.ts';
+import { trimEndMatching } from '../shared/textScan.ts';
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 const decodeJsonThreadTitle = Schema.decodeOption(
@@ -9,7 +10,7 @@ const decodeJsonThreadTitle = Schema.decodeOption(
 
 export function toJsonSchemaObject(schema: Schema.Top): unknown {
   const document = Schema.toJsonSchemaDocument(Schema.toType(schema), {
-    onExcessProperty: "error",
+    onExcessProperty: 'error',
   });
   if (document.definitions && Object.keys(document.definitions).length > 0) {
     return { ...document.schema, $defs: document.definitions };
@@ -21,37 +22,37 @@ export function limitSection(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
   // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = value.charCodeAt(maxChars - 1);
-  const truncated = value.slice(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars);
+  const truncated = value.slice(0, last >= 0xd8_00 && last <= 0xdb_ff ? maxChars - 1 : maxChars);
   return `${truncated}\n\n[truncated]`;
 }
 
 export function sanitizeCommitSubject(raw: string): string {
-  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
-  const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
+  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
+  const withoutTrailingPeriod = trimEndMatching(singleLine, /\./).trim();
   if (withoutTrailingPeriod.length === 0) {
-    return "Update project files";
+    return 'Update project files';
   }
 
   if (withoutTrailingPeriod.length <= 72) {
     return withoutTrailingPeriod;
   }
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+  const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
     withoutTrailingPeriod,
   );
-  let subject = "";
+  let subject = '';
   for (const { segment } of segments) {
     if (subject.length + segment.length > 72) break;
     subject += segment;
   }
-  return subject.trimEnd() || "Update project files";
+  return subject.trimEnd() || 'Update project files';
 }
 
 export function sanitizePrTitle(raw: string): string {
-  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
+  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? '';
   if (singleLine.length > 0) {
     return singleLine;
   }
-  return "Update project changes";
+  return 'Update project changes';
 }
 
 const MAX_THREAD_TITLE_CHARS = 120;
@@ -64,12 +65,12 @@ export function sanitizeThreadTitle(raw: string): string {
     .trim()
     .split(/\r?\n/g)[0]
     ?.trim()
-    .replace(/^(['"`])((?:(?!\1).)*)\1$/, "$2")
+    .replace(/^(['"`])((?:(?!\1).)*)\1$/, '$2')
     .trim()
-    .replace(/\s+/g, " ");
+    .replaceAll(/\s+/g, ' ');
 
   if (!normalized || normalized.trim().length === 0) {
-    return "New thread";
+    return 'New thread';
   }
 
   if (normalized.length <= MAX_THREAD_TITLE_CHARS) {
@@ -79,7 +80,7 @@ export function sanitizeThreadTitle(raw: string): string {
   let end = MAX_THREAD_TITLE_CHARS - 3;
   const previous = normalized.charCodeAt(end - 1);
   const next = normalized.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+  if (previous >= 0xd8_00 && previous <= 0xdb_ff && next >= 0xdc_00 && next <= 0xdf_ff) {
     end -= 1;
   }
   return `${normalized.slice(0, end).trimEnd()}...`;
@@ -105,7 +106,7 @@ export function normalizeCliError(
     if (
       error.message.includes(`Command not found: ${cliName}`) ||
       lower.includes(`spawn ${cliName}`) ||
-      lower.includes("enoent")
+      lower.includes('enoent')
     ) {
       return new TextGenerationError({
         operation,

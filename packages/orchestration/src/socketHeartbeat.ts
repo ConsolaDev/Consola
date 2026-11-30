@@ -1,6 +1,6 @@
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Socket from "effect/socket/Socket";
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Socket from 'effect/socket/Socket';
 
 // Reverse proxies close a socket after 60 seconds without upstream bytes
 // (nginx proxy_read_timeout, AWS ALB), and a suspended client stops pinging.

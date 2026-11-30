@@ -1,15 +1,24 @@
 /**
  * Where the person writes, below the timeline: it sends a message, queues one while a turn runs,
- * stops a running turn, and answers what a turn waits on (an approval, an agent's questions), each
- * as one of `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
+ * stops a running turn, lets the queue a stop held run now or removes a queued message, and
+ * answers what a turn waits on (an approval, an agent's questions), each as one of
+ * `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
  * opens no connection, and the host checks every command again: one it does not offer is refused,
  * and the composer shows the host's words.
  *
+ * - **The box.** One card: the files attached, the text, and a row under it with Attach on the
+ *   left and, on the right, the app's own controls, then the round Send (Queue while a turn runs,
+ *   Send again for a message the host did not confirm) and Stop. While a turn runs, Stop shows
+ *   alone until something is typed or attached, then Queue joins it. Each button is an icon whose
+ *   name is text a screen reader reads, and a tooltip.
  * - **Keys.** Enter sends, Shift+Enter breaks the line, and Enter while an input method composes
- *   a character is the method's, as the desktop's prompt composer reads them.
+ *   a character is the method's, as the desktop's prompt composer reads them. The box's
+ *   description says so (`KEYS_HINT`), for a screen reader; nothing draws it.
  * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
- *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, a request
- *   once it is answered), the keyboard moves to the message box rather than to the page. A button
+ *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, Queue once
+ *   there is nothing to queue, a request once it is answered, Run now once the queue runs, a queued
+ *   message once it is removed or its turn starts), the keyboard moves to the message box rather
+ *   than to the page. A button
  *   whose command is on its way, or that has nothing to send, is `aria-disabled`, never
  *   `disabled`, which would drop the keyboard to the page.
  * - **Text.** The person's message is sent as the text they typed, in a `<textarea>`: it is never
@@ -21,10 +30,16 @@
  *   (`draft.ts`), so both survive the view unmounting.
  * - **Ended.** A conversation whose session has ended, or one read from its stored record, shows
  *   no composer, only a line saying so.
- * - **Not offered here:** attachments (the host stores none, and a message's images inside one
- *   socket frame would pass the frame's limit: they need an upload path of their own), `@`
- *   mentions of models or threads (a session's host serves its one thread, and a model picker is
- *   the app's), and steering a running turn.
+ * - **Attachments**, where the app offers them (`allowAttachments`): a file picked, pasted or
+ *   dropped joins the message, checked as it is attached (`attachments.tsx`), and goes up to the
+ *   host before the message that names it (`conversation-client`'s upload), never inside the
+ *   message's frame. An image shows as a thumbnail from a `blob:` URL of its own file, which opens
+ *   the lightbox. A drop counts anywhere in the `ConversationDropArea` around the composer
+ *   (`dropArea.tsx`), else on its card; while files are dragged over, the card says it takes them.
+ * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
+ *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
+ *   running turn, and editing a queued message or making it a steer (the host offers neither:
+ *   remove it and write it again).
  */
 import type {
   ModelSelection,
@@ -35,14 +50,36 @@ import type { StartThreadTurnInput } from '@consola/conversation-client/operatio
 import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
-import { Button } from '@radix-ui/themes';
+import { Button, IconButton, Tooltip } from '@radix-ui/themes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type {
+  ClipboardEvent,
+  ComponentProps,
+  FormEvent,
+  KeyboardEvent,
+  ReactNode,
+  RefObject,
+} from 'react';
 
-import { EMPTY_DRAFT, confirmed, refused, sent, tooLong, typed } from './draft.ts';
+import { attachFiles, ComposerAttachments } from './attachments.tsx';
+import {
+  attached,
+  carriesAttachments,
+  confirmed,
+  detached,
+  EMPTY_DRAFT,
+  refused,
+  sent,
+  toUpload,
+  tooLong,
+  typed,
+} from './draft.ts';
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
+import { DROP_FILES_WORDS, useDropArea, useFileDrag } from './dropArea.tsx';
+import type { DropReceiver } from './dropArea.tsx';
 import { composerFacts } from './facts.ts';
-import type { PendingRequest } from './facts.ts';
+import type { PendingRequest, QueuedMessage } from './facts.ts';
+import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
@@ -52,6 +89,9 @@ import { unavailable } from './unavailable.ts';
 /** What the line says where a conversation that has ended would have its composer. */
 export const ENDED_LINE =
   'This conversation has ended: it can be read, but it takes no more messages.';
+
+/** Which keys send: the message box's description, read by a screen reader and never drawn. */
+export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
 
 export interface ConversationComposerProps {
   /** The thread the session's host serves (`ConversationState.threadId`). */
@@ -81,6 +121,17 @@ export interface ConversationComposerProps {
   readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
   /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
   readonly autoFocus?: boolean | undefined;
+  /**
+   * Lets the person attach files to a message (pick, paste or drop): only where the host stores
+   * uploads (`@consola/host` does). Off by default.
+   */
+  readonly allowAttachments?: boolean | undefined;
+  /**
+   * The app's own controls for the next message (its model picker, or a line saying which model
+   * runs), drawn in the box's bottom row just before Stop and Send. The composer reads nothing of
+   * them: what they choose reaches it as `modelSelection`.
+   */
+  readonly controls?: ReactNode | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -117,6 +168,29 @@ function Removable({
   );
 }
 
+/**
+ * One of the box's round buttons: an icon, its name for a screen reader (text, so the name is the
+ * button's own content), and the same name as a tooltip for the pointer.
+ */
+function ActionButton({
+  label,
+  children,
+  type = 'button',
+  ...props
+}: Omit<ComponentProps<typeof IconButton>, 'children' | 'size'> & {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip content={label}>
+      <IconButton {...props} size="2" type={type}>
+        {children}
+        <span className="cui-visually-hidden">{label}</span>
+      </IconButton>
+    </Tooltip>
+  );
+}
+
 function RequestCard({
   request,
   threadId,
@@ -137,10 +211,78 @@ function RequestCard({
 function queueHeading(count: number, held: boolean): string {
   if (held) {
     return count === 1
-      ? 'Held since the turn was stopped: it runs with the next message you send'
-      : `${count} held since the turn was stopped: they run with the next message you send`;
+      ? 'Held since the turn was stopped: run it now, or it runs with the next message you send'
+      : `${count} held since the turn was stopped: run them now, or they run with the next message you send`;
   }
   return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
+}
+
+/** What a queued message the host sent itself says in place of Remove. */
+export const NOT_REMOVABLE_NOTE = 'Sent by the agent run';
+
+/**
+ * A message waiting in the queue, with Remove (`queued-run.cancel`, by the queued run that carries
+ * it) when it is the person's own; one the host sent itself (an agent run's report or follow-up)
+ * says so instead, since the host refuses to remove it. Once the host took its Remove, the row
+ * sends nothing more; once the host removed it, or its turn started, it goes, and the keyboard on
+ * its Remove goes to the message box.
+ */
+function QueuedRow({
+  queued,
+  threadId,
+  runCommand,
+  onRemovedWithFocus,
+}: {
+  readonly queued: QueuedMessage;
+  readonly threadId: ThreadId;
+  readonly runCommand: ComposerCommandRunner;
+  readonly onRemovedWithFocus: () => void;
+}) {
+  const node = useRef<HTMLLIElement>(null);
+  useReturnsFocus(node, onRemovedWithFocus);
+  const remove = useCommand(runCommand);
+  // Taken: the row goes with the projection's next update, and a press meanwhile sends nothing.
+  const [removed, setRemoved] = useState(false);
+  const textId = useId();
+  const onRemove = async () => {
+    if (removed) return;
+    const outcome = await remove.send({
+      type: 'remove-queued-message',
+      input: { threadId, runId: queued.runId, commandId: newCommandId() },
+    });
+    if (outcome.sent) setRemoved(true);
+  };
+  return (
+    <li className="cui-composer-queued-message" ref={node}>
+      <div className="cui-composer-queued-row">
+        <span className="cui-composer-queued-text" id={textId}>
+          {queued.text}
+        </span>
+        {queued.own ? (
+          <Button
+            {...unavailable(remove.busy || removed)}
+            aria-describedby={textId}
+            color="gray"
+            onClick={() => {
+              void onRemove();
+            }}
+            size="1"
+            type="button"
+            variant="ghost"
+          >
+            Remove
+          </Button>
+        ) : (
+          <span className="cui-composer-hint">{NOT_REMOVABLE_NOTE}</span>
+        )}
+      </div>
+      {remove.error === null ? null : (
+        <div className="cui-composer-error" role="alert">
+          {remove.error}
+        </div>
+      )}
+    </li>
+  );
 }
 
 export function ConversationComposer({
@@ -153,6 +295,8 @@ export function ConversationComposer({
   draft: heldDraft,
   onDraftChange,
   autoFocus = false,
+  allowAttachments = false,
+  controls,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -168,8 +312,12 @@ export function ConversationComposer({
   );
   // Said once a send is refused for its length, until the person types again.
   const [lengthRefused, setLengthRefused] = useState(false);
+  // What refused the last files attached, until the person attaches or removes one again.
+  const [attachRefusal, setAttachRefusal] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
+  const resume = useCommand(runCommand);
   const box = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
   const focusBox = useCallback(() => box.current?.focus(), []);
@@ -181,6 +329,30 @@ export function ConversationComposer({
     if (focusOnMount.current) box.current?.focus();
   }, []);
 
+  const { attachments } = draft;
+  const attach = (files: readonly File[]) => {
+    if (!allowAttachments || message.busy || files.length === 0) return;
+    const { added, refusal: problem } = attachFiles(attachments, files);
+    setAttachRefusal(problem);
+    if (added.length > 0) changeDraft(attached(added));
+  };
+  // What a drop hands over, while the composer takes files at all.
+  const receiver: DropReceiver | null =
+    allowAttachments && phase === 'live' ? { busy: message.busy, receive: attach } : null;
+  // Inside a drop area, the area takes a drop anywhere on the conversation and hands it here;
+  // without one, the composer's own card takes it.
+  const area = useDropArea();
+  useLayoutEffect(() => {
+    if (area === null || receiver === null) return undefined;
+    return area.register(receiver);
+  });
+  const {
+    dragging: ownDragging,
+    handlers: ownDropHandlers,
+    node: form,
+  } = useFileDrag<HTMLFormElement>(() => (area === null ? receiver : null));
+  const filesOver = area === null ? ownDragging : area.dragging;
+
   if (phase !== 'live') {
     return (
       <div className="consola-conversation cui-composer" data-composer="ended">
@@ -191,25 +363,51 @@ export function ConversationComposer({
 
   const text = draft.text.trim();
   const ready = projection !== null && status !== 'failed';
-  const canSend = ready && text.length > 0 && !message.busy;
-  const resending = draft.unconfirmed !== null && draft.unconfirmed.text === text;
+  const canSend = ready && (text.length > 0 || attachments.length > 0) && !message.busy;
+  const resending =
+    draft.unconfirmed !== null &&
+    draft.unconfirmed.text === text &&
+    carriesAttachments(draft.unconfirmed, attachments);
   const lengthProblem = lengthRefused ? tooLong(text) : null;
+  const hasContent = text.length > 0 || attachments.length > 0;
+  const submitName = resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send';
 
   /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
   const messageFor = (body: string): UnconfirmedMessage => {
     let command: StartThreadTurnInput = {
       threadId,
       commandId: newCommandId(),
-      message: { messageId: newMessageId(), role: 'user', text: body, attachments: [] },
+      message: {
+        messageId: newMessageId(),
+        role: 'user',
+        text: body,
+        attachments: attachments.map(toUpload),
+      },
       dispatchMode: resolveComposerDispatchMode({
         running: facts.running,
         alternateModifier: false,
         activeTurnDefault: 'queue',
       }),
     };
-    if (facts.firstMessage) command = { ...command, titleSeed: body };
+    // A message of attachments alone seeds the title with the first one's name: a seed is never
+    // empty.
+    const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
+    if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
-    return { text: body, command, reason: null };
+    return {
+      text: body,
+      attachmentIds: attachments.map((attachment) => attachment.uploadId),
+      command,
+      reason: null,
+    };
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.files);
+    if (!allowAttachments || files.length === 0) return;
+    // A pasted file joins the message; text pasted with it goes into the box as usual.
+    if (event.clipboardData.getData('text/plain') === '') event.preventDefault();
+    attach(files);
   };
 
   const submit = async () => {
@@ -218,11 +416,9 @@ export function ConversationComposer({
       setLengthRefused(true);
       return;
     }
-    // The same text again, unconfirmed, is the same message: the very command, its ids included.
-    const sending =
-      draft.unconfirmed !== null && draft.unconfirmed.text === text
-        ? draft.unconfirmed
-        : messageFor(text);
+    // The same text and attachments again, unconfirmed, are the same message: the very command,
+    // its ids included.
+    const sending = resending && draft.unconfirmed !== null ? draft.unconfirmed : messageFor(text);
     // This view's own `changeDraft`: the draft the message was sent from, even once unmounted.
     const settle = changeDraft;
     settle(sent(sending));
@@ -254,6 +450,11 @@ export function ConversationComposer({
     });
   };
 
+  /** Lets the queue a stop held go now (`queue.resume`): its messages run in order. */
+  const runQueueNow = () => {
+    void resume.send({ type: 'resume-queue', input: { threadId, commandId: newCommandId() } });
+  };
+
   const refusal = draft.unconfirmed?.reason ?? null;
 
   return (
@@ -269,65 +470,163 @@ export function ConversationComposer({
       ))}
       {facts.queued.length === 0 ? null : (
         <section aria-label="Queued messages" className="cui-composer-queue">
-          <div className="cui-item-detail">
-            {queueHeading(facts.queued.length, facts.queueHeld)}
+          <div className="cui-composer-queue-head">
+            <div className="cui-item-detail">
+              {queueHeading(facts.queued.length, facts.queueHeld)}
+            </div>
+            {facts.queueHeld ? (
+              <Removable className="cui-composer-run-now" onRemovedWithFocus={focusBox}>
+                <Button
+                  {...unavailable(resume.busy)}
+                  onClick={runQueueNow}
+                  size="1"
+                  type="button"
+                  variant="soft"
+                >
+                  Run now
+                </Button>
+              </Removable>
+            ) : null}
           </div>
+          {resume.error === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {resume.error}
+            </div>
+          )}
           <ol className="cui-composer-queued">
-            {facts.queued.map((item) => (
-              <li className="cui-composer-queued-message" key={item.id}>
-                {item.text}
-              </li>
+            {facts.queued.map((queued) => (
+              <QueuedRow
+                key={queued.runId}
+                onRemovedWithFocus={focusBox}
+                queued={queued}
+                runCommand={runCommand}
+                threadId={threadId}
+              />
             ))}
           </ol>
         </section>
       )}
-      <form aria-busy={message.busy} className="cui-composer-form" onSubmit={onSubmit}>
-        <textarea
-          aria-describedby={hintId}
-          aria-label={ariaLabel}
-          className="cui-composer-input"
-          onChange={(event) => {
-            changeDraft(typed(event.currentTarget.value));
-            setLengthRefused(false);
-          }}
-          onKeyDown={onKeyDown}
-          placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
-          readOnly={message.busy}
-          ref={box}
-          rows={2}
-          value={draft.text}
-        />
-        {refusal === null && lengthProblem === null ? null : (
-          <div className="cui-composer-error" role="alert">
-            {lengthProblem ?? refusal}
-          </div>
-        )}
-        {stop.error === null ? null : (
-          <div className="cui-composer-error" role="alert">
-            {stop.error}
-          </div>
-        )}
-        <div className="cui-composer-actions">
-          <span className="cui-composer-hint" id={hintId}>
-            Enter sends, Shift+Enter starts a new line.
-          </span>
-          {facts.running ? (
-            <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
-              <Button
-                {...unavailable(stop.busy)}
-                color="gray"
-                onClick={interrupt}
-                size="2"
-                type="button"
-                variant="soft"
-              >
-                Stop
-              </Button>
-            </Removable>
+      <form
+        {...(area === null ? ownDropHandlers : {})}
+        aria-busy={message.busy}
+        className="cui-composer-form"
+        onSubmit={onSubmit}
+        ref={form}
+      >
+        <div className="cui-composer-card" data-dragging-files={filesOver ? '' : undefined}>
+          {filesOver ? (
+            <div aria-hidden="true" className="cui-composer-drop">
+              <span className="cui-composer-drop-pill">
+                <PaperclipIcon />
+                {DROP_FILES_WORDS}
+              </span>
+            </div>
           ) : null}
-          <Button {...unavailable(!canSend)} size="2" type="submit">
-            {resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send'}
-          </Button>
+          {allowAttachments ? (
+            <ComposerAttachments
+              attachments={attachments}
+              busy={message.busy}
+              onRemove={(attachment) => {
+                changeDraft(detached(attachment.uploadId));
+                setAttachRefusal(null);
+                focusBox();
+              }}
+            />
+          ) : null}
+          <textarea
+            aria-describedby={hintId}
+            aria-label={ariaLabel}
+            className="cui-composer-input"
+            onChange={(event) => {
+              changeDraft(typed(event.currentTarget.value));
+              setLengthRefused(false);
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
+            readOnly={message.busy}
+            ref={box}
+            rows={2}
+            value={draft.text}
+          />
+          <span className="cui-visually-hidden" id={hintId}>
+            {KEYS_HINT}
+          </span>
+          {refusal === null && lengthProblem === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {lengthProblem ?? refusal}
+            </div>
+          )}
+          {attachRefusal === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {attachRefusal}
+            </div>
+          )}
+          {stop.error === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {stop.error}
+            </div>
+          )}
+          <div className="cui-composer-actions">
+            {allowAttachments ? (
+              <>
+                <input
+                  className="cui-composer-picker"
+                  hidden
+                  multiple
+                  onChange={(event) => {
+                    attach(Array.from(event.currentTarget.files ?? []));
+                    // The same file picked again is a change too.
+                    event.currentTarget.value = '';
+                  }}
+                  ref={picker}
+                  tabIndex={-1}
+                  type="file"
+                />
+                <ActionButton
+                  {...unavailable(message.busy)}
+                  className="cui-composer-attach"
+                  color="gray"
+                  label="Attach"
+                  onClick={() => {
+                    if (!message.busy) picker.current?.click();
+                  }}
+                  variant="ghost"
+                >
+                  <PaperclipIcon />
+                </ActionButton>
+              </>
+            ) : null}
+            {controls === undefined ? null : (
+              <div className="cui-composer-controls">{controls}</div>
+            )}
+            {/* While a turn runs, the box's Queue shows only once there is something to queue. */}
+            {facts.running && !hasContent ? null : (
+              <Removable className="cui-composer-submit" onRemovedWithFocus={focusBox}>
+                <ActionButton
+                  {...unavailable(!canSend)}
+                  className="cui-composer-action"
+                  label={submitName}
+                  type="submit"
+                >
+                  {submitName === 'Queue' ? <QueueIcon /> : <ArrowUpIcon />}
+                </ActionButton>
+              </Removable>
+            )}
+            {facts.running ? (
+              <Removable className="cui-composer-stop" onRemovedWithFocus={focusBox}>
+                <ActionButton
+                  {...unavailable(stop.busy)}
+                  className="cui-composer-action"
+                  color="red"
+                  label="Stop"
+                  onClick={interrupt}
+                >
+                  <StopIcon />
+                </ActionButton>
+              </Removable>
+            ) : null}
+          </div>
         </div>
       </form>
     </div>

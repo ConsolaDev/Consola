@@ -3,6 +3,7 @@ import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panel
 import { checkoutPathForSession, scopeForSession } from '../../../shared/workspace';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { useHarnessStore } from '../../stores/harnessStore';
+import { useAttentionStore } from '../../stores/attentionStore';
 import { useGitStatusAutoRefresh } from '../../stores/gitStatusStore';
 import { useCheckout } from '../../stores/checkoutStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
@@ -27,6 +28,7 @@ import { policyLine } from '../../infoPanel/environment';
 import { useAutomationsStore } from '../../stores/automationsStore';
 import { continuationBlock } from '../Terminal/continuation';
 import { TerminalPanel } from '../Terminal';
+import { SessionConversationPane } from '../Conversation';
 import { InfoPanel } from '../InfoPanel/InfoPanel';
 import { SidePanel } from '../SidePanel/SidePanel';
 import { SessionHeader } from './SessionHeader';
@@ -112,6 +114,9 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
 
   const hasStarted = session?.hasStarted;
   const harnessId = session?.harnessId;
+  // A conversation on the machine host: no terminal, and never marked started (42.39).
+  const onMachineHost = session?.onMachineHost === true;
+  const found = session !== undefined;
 
   // Launch settings are resolved from the registry on every render rather than
   // copied onto the session, so editing a harness in Settings reaches its
@@ -127,15 +132,21 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
   // Git status follows the checkout the session runs in. A worktree has its
   // own branch, index and changes, so its scope's path would report a
   // different checkout than the one the agent is editing.
-  useGitStatusAutoRefresh(scope?.isGitRepo || session?.cwd || session?.agentCwd ? cwd : null);
+  // A turn that ends may have changed it, so it is read again as the session stops working,
+  // a terminal's or a conversation's (main's derived attention).
+  const working = useAttentionStore((state) => state.attention[sessionId] === 'working');
+  useGitStatusAutoRefresh(
+    scope?.isGitRepo || session?.cwd || session?.agentCwd ? cwd : null,
+    working,
+  );
 
   // Record that this tab has launched, so reopening it resumes the
   // conversation instead of trying to create a session ID Claude already has.
   useEffect(() => {
-    if (!hasStarted && sessionId) {
+    if (!hasStarted && sessionId && found && !onMachineHost) {
       void updateSession(workspaceId, sessionId, { hasStarted: true });
     }
-  }, [hasStarted, sessionId, workspaceId, updateSession]);
+  }, [hasStarted, sessionId, workspaceId, updateSession, found, onMachineHost]);
 
   if (!workspace || !session) {
     return (
@@ -167,27 +178,32 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
               closing or resizing the side panel, only resizes it: a remount
               would reattach the terminal at a captured size and could lose
               the prompt's frame (AGENTS.md, "Terminals Outlive Their
-              Views"). */}
+              Views"). A conversation on the machine host is drawn here in
+              the terminal's place, by the same rule. */}
           <Panel id="agent" minSize={conversationMinSize}>
-            <TerminalPanel
-              instanceId={instanceId}
-              workspaceId={workspaceId}
-              sessionId={session.id}
-              policy={
-                policyNote !== null
-                  ? { line: policyNote, readOnly: session.toolPolicy === 'read-only' }
-                  : undefined
-              }
-              continueBlock={continuationBlock(session, runs) ?? undefined}
-              cwd={terminalCwd}
-              claudeSessionId={session.claudeSessionId}
-              resume={session.hasStarted}
-              harness={launchFields}
-              // Read from the session record rather than re-resolved: unlike
-              // the harness's launch fields, this was chosen once for this
-              // conversation and must not drift.
-              model={session.model}
-            />
+            {onMachineHost ? (
+              <SessionConversationPane session={session} />
+            ) : (
+              <TerminalPanel
+                instanceId={instanceId}
+                workspaceId={workspaceId}
+                sessionId={session.id}
+                policy={
+                  policyNote !== null
+                    ? { line: policyNote, readOnly: session.toolPolicy === 'read-only' }
+                    : undefined
+                }
+                continueBlock={continuationBlock(session, runs) ?? undefined}
+                cwd={terminalCwd}
+                claudeSessionId={session.claudeSessionId}
+                resume={session.hasStarted}
+                harness={launchFields}
+                // Read from the session record rather than re-resolved: unlike
+                // the harness's launch fields, this was chosen once for this
+                // conversation and must not drift.
+                model={session.model}
+              />
+            )}
           </Panel>
           {/* The info panel, always the first thing after the conversation.
               Its default width, the side panel's minimum and the

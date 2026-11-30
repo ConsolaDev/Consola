@@ -305,8 +305,8 @@ const SHARED_PACKAGES = new Set([RUNNER_PROTOCOL, FACTORY_SPEC]);
 
 /**
  * What every file, tests included, may never import: another app or a workspace package but the
- * shared ones (`consola` is the desktop app's name), the copied t3code packages among them
- * (`@t3tools/*`, and `t3`, its server).
+ * shared ones (`consola` is the desktop app's name), and t3's own packages (`@t3tools/*`, and
+ * `t3`, its server).
  */
 const NEVER = ['@consola/*', 'consola', '@t3tools/*', 't3'];
 
@@ -1033,13 +1033,13 @@ describe('the dependency rule', () => {
 /**
  * The packages that read or drive a conversation's items: the conversation's own
  * (`@consola/conversation`, `@consola/conversation-client`, `@consola/conversation-ui`…), t3's
- * orchestration, every harness (`@consola/harness-*`), the agent CLIs' own protocols and the chat
- * a page mounts, and the copied t3code packages they come from (`@t3tools/*`, `vendor/t3code/`, until
- * CON-224 removes the folder). The app keeps an ended session's record as opaque JSON and reads only its frame,
- * with `@consola/runner-protocol` (`company/domain/sessionRecord.ts`), so a new kind of item needs
- * no deploy of the app. None may be imported from any file, tests included, by any spelling, nor
- * be a dependency of the app or of a workspace package it depends on. A name ending in `-*` names
- * every package whose name starts so.
+ * orchestration, every harness (`@consola/harness-*`), the agent CLIs' own protocols and the chat a
+ * page mounts, and t3's own packages they came from (`@t3tools/*`, `t3`). The app keeps an ended
+ * session's record as opaque JSON and reads only its frame, with `@consola/runner-protocol`
+ * (`company/domain/sessionRecord.ts`), so a new kind of item needs no deploy of the app. None may
+ * be imported from any file, tests included, by any spelling, nor be a dependency of the app or of
+ * a workspace package it depends on. A name ending in `-*` names every package whose name starts
+ * so.
  */
 const CONVERSATION_PACKAGES = [
   '@consola/conversation',
@@ -1049,16 +1049,19 @@ const CONVERSATION_PACKAGES = [
   '@consola/harness-*',
   '@consola/acp-protocol',
   '@consola/codex-protocol',
-  '@consola/agent-ui',
   '@t3tools/*',
-  '@consola/t3code-vendor',
   't3',
+  // The closed-source agent SDKs the harnesses drive, and their platform packages: the app loads
+  // no agent code (tools/closed-source-sdks.mjs).
+  '@anthropic-ai/claude-agent-sdk',
+  '@anthropic-ai/claude-agent-sdk-*',
+  '@cursor/sdk',
+  '@cursor/sdk-*',
 ];
 
 /** Their folders in the workspace, so a path into one is refused as the package is. */
 const CONVERSATION_FOLDERS = [
-  /(?:^|\/)packages\/(?:conversation(?:-[^/]+)?|orchestration(?:-[^/]+)?|harness-[^/]+|acp-protocol|codex-protocol|agent-ui)(?:\/|$)/,
-  /(?:^|\/)vendor\/t3code(?:\/|$)/,
+  /(?:^|\/)packages\/(?:conversation(?:-[^/]+)?|orchestration(?:-[^/]+)?|harness-[^/]+|acp-protocol|codex-protocol)(?:\/|$)/,
 ];
 
 /** Whether `specifier` names one of `CONVERSATION_PACKAGES`, or a path into one's folder. */
@@ -1075,8 +1078,7 @@ function readsConversations(specifier: string): boolean {
 type Manifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
 
 /**
- * Every workspace package's manifest, by its name: each folder in `apps/` and `packages/`, and the
- * copied t3code packages (`vendor/t3code/` itself, its `apps/` and its `packages/`).
+ * Every workspace package's manifest, by its name: each folder in `apps/` and `packages/`.
  */
 function workspaceManifests(): Map<string, Manifest> {
   const root = join(SRC, '..', '..', '..');
@@ -1086,8 +1088,7 @@ function workspaceManifests(): Map<string, Manifest> {
     const manifest = JSON.parse(readFileSync(path, 'utf8')) as Manifest & { name: string };
     manifests.set(manifest.name, manifest);
   };
-  add(join(root, 'vendor', 't3code', 'package.json'));
-  for (const group of ['apps', 'packages', 'vendor/t3code/apps', 'vendor/t3code/packages']) {
+  for (const group of ['apps', 'packages']) {
     if (!existsSync(join(root, group))) continue;
     for (const entry of readdirSync(join(root, group), { withFileTypes: true })) {
       add(join(root, group, entry.name, 'package.json'));
@@ -1141,13 +1142,10 @@ describe('no conversation package', () => {
     const packages = [...workspaceManifests().keys()].filter(readsConversations);
     expect(packages).toEqual(
       expect.arrayContaining([
-        '@consola/agent-ui',
         '@consola/conversation',
         '@consola/harness-core',
         '@consola/harness-testing',
-        '@t3tools/contracts',
-        '@t3tools/shared',
-        '@consola/t3code-vendor',
+        '@consola/orchestration',
       ]),
     );
     expect(packages).not.toContain('@consola/runner-protocol');
@@ -1168,8 +1166,6 @@ describe('no conversation package', () => {
     '@t3tools/contracts',
     '@t3tools/shared/serverSettings',
     't3',
-    '../../../../vendor/t3code/packages/contracts/src/index.ts',
-    '../../../vendor/t3code/apps/server/src/main.ts',
   ])('escapes the check, nor the dependency rule anywhere, as %s', (specifier) => {
     expect(readsConversations(specifier)).toBe(true);
     for (const file of ['compose.ts', 'company/domain/x.ts', 'company/adapters/http/x.test.ts']) {
@@ -1177,6 +1173,18 @@ describe('no conversation package', () => {
         `${file} imports ${specifier}`,
       ]);
     }
+  });
+
+  // An npm package, which the layer rules leave to each layer: the first test refuses it in every
+  // file, tests included.
+  it.each([
+    '@anthropic-ai/claude-agent-sdk',
+    '@anthropic-ai/claude-agent-sdk/browser',
+    '@anthropic-ai/claude-agent-sdk-darwin-arm64',
+    '@cursor/sdk',
+    '@cursor/sdk-darwin-arm64',
+  ])('is %s, a closed-source agent SDK', (specifier) => {
+    expect(readsConversations(specifier)).toBe(true);
   });
 
   it.each([
@@ -1187,6 +1195,7 @@ describe('no conversation package', () => {
     '../persistence/conversationRecords.js',
     '@t3tools-like/contracts',
     't3code',
+    '@anthropic-ai/sdk',
   ])('is %s', (specifier) => {
     expect(readsConversations(specifier)).toBe(false);
   });

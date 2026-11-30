@@ -21,6 +21,7 @@ import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
 import { answeredRecord } from '../persistence/conversationRecords.test-helpers.js';
+import { createSandboxLinkStore } from '../persistence/sandboxLinks.js';
 import { createPassSigner } from '../token/passSigner.js';
 import type { PassKey } from '../token/passSigner.js';
 import {
@@ -90,6 +91,7 @@ function build(
       clock: { nowSeconds: () => 2000 },
     },
     records,
+    links: createSandboxLinkStore(db),
     report: (line) => {
       reportHook?.(line);
       lines.push(line);

@@ -123,6 +123,23 @@ describe('a long conversation', () => {
       await settledAtEnd(scroller);
     }
   });
+
+  it('keeps following through a scroll event read after the view got shorter, before it kept the end', async () => {
+    const items = conversation(200);
+    const view = await render(<ConversationTimeline projection={projectionOf(items)} />);
+    const scroller = scrollerOf(view.container);
+    await settledAtEnd(scroller);
+    const box = view.container.querySelector<HTMLElement>('.radix-themes > div');
+    // A frame dispatches its scroll events before its resize observations: one queued before the
+    // view got shorter (the end kept as a row was measured) reads the new size, short of the end,
+    // with nothing moved. It is not the person leaving.
+    await act(async () => {
+      if (box !== null) box.style.height = '300px';
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    await settledAtEnd(scroller);
+    expect(view.container.querySelector('.cui-to-end')).toBeNull();
+  });
 });
 
 describe('for a screen reader', () => {

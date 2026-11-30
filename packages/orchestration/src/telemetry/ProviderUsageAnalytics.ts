@@ -14,19 +14,19 @@ import type {
   RunId,
   RuntimeMode,
   TurnTokenUsage,
-} from "@consola/conversation";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+} from '@consola/conversation';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
-} from "@consola/harness-core/shared/model";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as AnalyticsService from "./AnalyticsService.ts";
-import { modelLabel } from "./ProviderDimensions.ts";
+} from '@consola/harness-core/shared/model';
+import * as ProviderRegistry from '../provider/ProviderRegistry.ts';
+import * as AnalyticsService from './AnalyticsService.ts';
+import { modelLabel } from './ProviderDimensions.ts';
 
 // Bump when a field changes meaning, so reports can split old and new rows.
 const REPORT_VERSION = 2;
@@ -45,9 +45,9 @@ export interface ProviderTurnOrigin {
 
 /** What started this provider turn inside its run. */
 export type ProviderTurnSegment =
-  | OrchestrationV2RunAttempt["reason"]
-  | "continuation"
-  | "native_child";
+  | OrchestrationV2RunAttempt['reason']
+  | 'continuation'
+  | 'native_child';
 
 export interface ProviderTurnAnalyticsContext {
   readonly runId?: RunId;
@@ -67,7 +67,7 @@ export interface ProviderTurnReport {
 
 export interface RunSettledReport {
   readonly runId: RunId;
-  readonly status: OrchestrationV2ProviderTurn["status"];
+  readonly status: OrchestrationV2ProviderTurn['status'];
   readonly completedAt: DateTime.Utc;
   // Run-owned children were still open when the run settled; their later turns are not added.
   readonly childrenRunning: boolean;
@@ -77,24 +77,24 @@ type Properties = Readonly<Record<string, unknown>>;
 /** Maps a driver's native model id to the name analytics reports. */
 export type ModelLabeler = (driver: string, model: string) => string;
 
-const TERMINAL_STATUSES: ReadonlySet<OrchestrationV2ProviderTurn["status"]> = new Set([
-  "completed",
-  "failed",
-  "interrupted",
-  "cancelled",
+const TERMINAL_STATUSES: ReadonlySet<OrchestrationV2ProviderTurn['status']> = new Set([
+  'completed',
+  'failed',
+  'interrupted',
+  'cancelled',
 ]);
 
 const REPORTED_EFFORTS: ReadonlySet<string> = new Set([
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "ultrathink",
-  "ultracode",
-  "brutal",
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultrathink',
+  'ultracode',
+  'brutal',
 ]);
 
 const defined = (entries: Properties): Properties =>
@@ -103,26 +103,26 @@ const defined = (entries: Properties): Properties =>
 // OpenCode names its effort option `variant`, and variants can be user-defined.
 function selectedEffort(selection: ModelSelection): string | undefined {
   const effort =
-    getModelSelectionStringOptionValue(selection, "reasoningEffort") ??
-    getModelSelectionStringOptionValue(selection, "effort") ??
-    getModelSelectionStringOptionValue(selection, "variant");
+    getModelSelectionStringOptionValue(selection, 'reasoningEffort') ??
+    getModelSelectionStringOptionValue(selection, 'effort') ??
+    getModelSelectionStringOptionValue(selection, 'variant');
   return effort !== undefined && REPORTED_EFFORTS.has(effort) ? effort : undefined;
 }
 
 // Codex sends a tier id (its "fast" config shows up as "priority"); Claude has a fastMode toggle.
 const REPORTED_SERVICE_TIERS: ReadonlyMap<string, string> = new Map([
-  ["default", "standard"],
-  ["flex", "flex"],
-  ["fast", "fast"],
-  ["priority", "fast"],
-  ["ultrafast", "ultrafast"],
+  ['default', 'standard'],
+  ['flex', 'flex'],
+  ['fast', 'fast'],
+  ['priority', 'fast'],
+  ['ultrafast', 'ultrafast'],
 ]);
 
 function selectedServiceTier(selection: ModelSelection): string | undefined {
-  const tier = getModelSelectionStringOptionValue(selection, "serviceTier");
+  const tier = getModelSelectionStringOptionValue(selection, 'serviceTier');
   if (tier !== undefined) return REPORTED_SERVICE_TIERS.get(tier);
-  const fastMode = getModelSelectionBooleanOptionValue(selection, "fastMode");
-  return fastMode === undefined ? undefined : fastMode ? "fast" : "standard";
+  const fastMode = getModelSelectionBooleanOptionValue(selection, 'fastMode');
+  return fastMode === undefined ? undefined : fastMode ? 'fast' : 'standard';
 }
 
 /**
@@ -130,7 +130,7 @@ function selectedServiceTier(selection: ModelSelection): string | undefined {
  * reported model, unless two distinct models were already seen.
  */
 function modelObservation(
-  models: ReadonlyArray<ReadonlyArray<string> | undefined>,
+  models: ReadonlyArray<readonly string[] | undefined>,
   label: (model: string) => string,
 ): Properties {
   const distinct = new Set(models.flatMap((entry) => entry ?? []));
@@ -157,8 +157,8 @@ function selectionProperties(
 }
 
 function childKind(context: ProviderTurnAnalyticsContext | undefined) {
-  if (context?.segment === "native_child") return "native";
-  return context?.origin?.subagent === true ? "t3" : undefined;
+  if (context?.segment === 'native_child') return 'native';
+  return context?.origin?.subagent === true ? 't3' : undefined;
 }
 
 function counters(usage: TurnTokenUsage | undefined): Properties {
@@ -182,8 +182,8 @@ export function providerTurnProperties(
     reportVersion: REPORT_VERSION,
     provider: report.driver,
     terminalStatus: providerTurn.status,
-    usageStatus: usage?.usageStatus ?? "unavailable",
-    usageScope: usage?.usageScope ?? "main_agent",
+    usageStatus: usage?.usageStatus ?? 'unavailable',
+    usageScope: usage?.usageScope ?? 'main_agent',
     usageReported: usage !== undefined,
     hasSubagents: usage?.hasSubagents,
     ...counters(usage),
@@ -207,22 +207,22 @@ export function providerTurnProperties(
 
 /** How the request reached the provider; only `user` counts as a person asking. */
 function requestKind(origin: ProviderTurnOrigin | undefined) {
-  if (origin === undefined) return "unknown";
-  if (origin.scheduled) return "scheduled";
-  if (origin.subagent) return "t3_child";
-  if (origin.createdBy === "user") return "user";
-  if (origin.creationSource === "provider") return "provider_continuation";
+  if (origin === undefined) return 'unknown';
+  if (origin.scheduled) return 'scheduled';
+  if (origin.subagent) return 't3_child';
+  if (origin.createdBy === 'user') return 'user';
+  if (origin.creationSource === 'provider') return 'provider_continuation';
   return origin.createdBy;
 }
 
 function sumOf(
-  usages: ReadonlyArray<TurnTokenUsage>,
+  usages: readonly TurnTokenUsage[],
   field:
-    | "inputTokens"
-    | "cachedInputTokens"
-    | "cacheCreationTokens"
-    | "outputTokens"
-    | "reasoningTokens",
+    | 'inputTokens'
+    | 'cachedInputTokens'
+    | 'cacheCreationTokens'
+    | 'outputTokens'
+    | 'reasoningTokens',
   requireAll: boolean,
 ): number | undefined {
   const values = usages.map((usage) => usage[field]);
@@ -233,14 +233,14 @@ function sumOf(
 
 /** complete only when every turn is complete; partial when any turn has counts. */
 function combinedStatus(usages: ReadonlyArray<TurnTokenUsage | undefined>) {
-  if (usages.length > 0 && usages.every((usage) => usage?.usageStatus === "complete")) {
-    return "complete";
+  if (usages.length > 0 && usages.every((usage) => usage?.usageStatus === 'complete')) {
+    return 'complete';
   }
   return usages.some(
     (usage) => usage?.inputTokens !== undefined || usage?.outputTokens !== undefined,
   )
-    ? "partial"
-    : "unavailable";
+    ? 'partial'
+    : 'unavailable';
 }
 
 interface RequestTurn {
@@ -285,7 +285,7 @@ export class RequestUsageLedger {
       this.open.set(runId, entry);
       evictOldest(this.open);
     }
-    const child = report.context?.segment === "native_child";
+    const child = report.context?.segment === 'native_child';
     if (!child) {
       entry.driver ??= report.driver;
       entry.context ??= report.context;
@@ -304,7 +304,7 @@ export class RequestUsageLedger {
     const entry = this.open.get(report.runId);
     this.open.delete(report.runId);
     if (entry === undefined) return undefined;
-    const provider = entry.driver ?? "unknown";
+    const provider = entry.driver ?? 'unknown';
     const label = (model: string) => labeler(provider, model);
 
     const turns = [...entry.turns.values()];
@@ -315,18 +315,18 @@ export class RequestUsageLedger {
     const { lifecycleObserved } = entry;
     const measuredRoot = rootUsage.filter((usage) => usage !== undefined);
     const status = combinedStatus(rootUsage);
-    const rootComplete = status === "complete";
+    const rootComplete = status === 'complete';
     const otherUsage = measuredRoot.map((usage) => usage.otherUsage);
     const allOtherKnown = otherUsage.length > 0 && otherUsage.every((usage) => usage !== undefined);
     const anyRootSubagents = measuredRoot.some((usage) => usage.hasSubagents);
     const measuredChildren = childUsage.filter((usage) => usage !== undefined);
     const childStatus =
       children.length === 0 && !anyRootSubagents && !report.childrenRunning
-        ? "none"
+        ? 'none'
         : children.length === 0
-          ? "unavailable"
-          : report.childrenRunning && combinedStatus(childUsage) === "complete"
-            ? "partial"
+          ? 'unavailable'
+          : report.childrenRunning && combinedStatus(childUsage) === 'complete'
+            ? 'partial'
             : combinedStatus(childUsage);
     const startedAt = turns
       .map((turn) => turn.providerTurn.startedAt)
@@ -342,14 +342,14 @@ export class RequestUsageLedger {
       lifecycleObserved,
       ...selectionProperties(entry.context, label),
       providerTurns: root.length,
-      continuations: root.filter((turn) => turn.segment === "continuation").length,
-      steeringRestarts: root.filter((turn) => turn.segment === "steering_restart").length,
-      usageStatus: lifecycleObserved || status === "unavailable" ? status : "partial",
-      inputTokens: sumOf(measuredRoot, "inputTokens", rootComplete),
-      cachedInputTokens: sumOf(measuredRoot, "cachedInputTokens", true),
-      cacheCreationTokens: sumOf(measuredRoot, "cacheCreationTokens", true),
-      outputTokens: sumOf(measuredRoot, "outputTokens", rootComplete),
-      reasoningTokens: sumOf(measuredRoot, "reasoningTokens", true),
+      continuations: root.filter((turn) => turn.segment === 'continuation').length,
+      steeringRestarts: root.filter((turn) => turn.segment === 'steering_restart').length,
+      usageStatus: lifecycleObserved || status === 'unavailable' ? status : 'partial',
+      inputTokens: sumOf(measuredRoot, 'inputTokens', rootComplete),
+      cachedInputTokens: sumOf(measuredRoot, 'cachedInputTokens', true),
+      cacheCreationTokens: sumOf(measuredRoot, 'cacheCreationTokens', true),
+      outputTokens: sumOf(measuredRoot, 'outputTokens', rootComplete),
+      reasoningTokens: sumOf(measuredRoot, 'reasoningTokens', true),
       localCommand: measuredRoot.some((usage) => usage.localCommand === true) ? true : undefined,
       otherInputTokens: allOtherKnown
         ? otherUsage.reduce((sum, usage) => sum + (usage?.inputTokens ?? 0), 0)
@@ -359,8 +359,8 @@ export class RequestUsageLedger {
         : undefined,
       nativeChildTurns: children.length,
       childUsageStatus: childStatus,
-      childInputTokens: sumOf(measuredChildren, "inputTokens", false),
-      childOutputTokens: sumOf(measuredChildren, "outputTokens", false),
+      childInputTokens: sumOf(measuredChildren, 'inputTokens', false),
+      childOutputTokens: sumOf(measuredChildren, 'outputTokens', false),
       childrenRunning: report.childrenRunning ? true : undefined,
       ...modelObservation(
         [...rootUsage, ...childUsage].map((usage) => usage?.models),
@@ -388,7 +388,7 @@ export class ProviderTurnAnalytics extends Context.Reference<{
   }) => Effect.Effect<void>;
   readonly turnCompleted: (report: ProviderTurnReport) => Effect.Effect<void>;
   readonly runSettled: (report: RunSettledReport) => Effect.Effect<void>;
-}>("@consola/orchestration/telemetry/ProviderTurnAnalytics", {
+}>('@consola/orchestration/telemetry/ProviderTurnAnalytics', {
   defaultValue: () => ({
     runStarted: () => Effect.void,
     turnCompleted: () => Effect.void,
@@ -409,20 +409,20 @@ export const layer = Layer.effect(
           modelLabel(providers, driver, model),
     );
     return {
-      runStarted: Effect.fn("ProviderTurnAnalytics.runStarted")((input) =>
+      runStarted: Effect.fn('ProviderTurnAnalytics.runStarted')((input) =>
         Effect.sync(() => ledger.start(input.runId, input.driver, input.context)),
       ),
-      turnCompleted: Effect.fn("ProviderTurnAnalytics.turnCompleted")(function* (report) {
+      turnCompleted: Effect.fn('ProviderTurnAnalytics.turnCompleted')(function* (report) {
         ledger.add(report);
         yield* analytics.record(
-          "provider.turn.completed",
+          'provider.turn.completed',
           providerTurnProperties(report, yield* labeler),
         );
       }),
-      runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
+      runSettled: Effect.fn('ProviderTurnAnalytics.runSettled')(function* (report) {
         const properties = ledger.settle(report, yield* labeler);
         if (properties !== undefined) {
-          yield* analytics.record("provider.request.completed", properties);
+          yield* analytics.record('provider.request.completed', properties);
         }
       }),
     };

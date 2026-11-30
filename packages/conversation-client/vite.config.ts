@@ -9,8 +9,7 @@ import { defineConfig } from 'vite-plus';
  */
 const HOST_SETUP = createRequire(import.meta.url).resolve('@consola/host/src/testing/setup.ts');
 
-// The package's tests are plain files under src/, run in Node. The vendored root config is t3's,
-// with its task cache and package list, so the package keeps its own.
+// The package's tests are plain files under src/, run in Node.
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],

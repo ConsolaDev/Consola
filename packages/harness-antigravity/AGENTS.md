@@ -11,7 +11,7 @@ Antigravity's harness: Google's `agy` CLI, driven over the Agent Client Protocol
 (`agy acp`) on the shared ACP adapter, `@consola/harness-acp`. In t3, Antigravity
 lived inside its server; Track 0 lifted its files with the Claude and Codex lifts,
 and 42.13 (Linear CON-181) of project 42 ("The t3 fork") moved them here, out of
-the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder").
+the last copy of t3 (at t3's `c1bc3845`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -33,9 +33,9 @@ which 42.13 left out).
 - **The client side**: `src/client.ts` (`./client`, `antigravityClient`: its
   label, model family and settings form for t3's provider registry) and
   `src/settings.ts` (`./settings`: `AntigravitySettings`, `AntigravityAuthMethod`,
-  `ANTIGRAVITY_AUTH_METHODS`). A browser reads them (`client-runtime`'s registry
-  today, in `@consola/agent-ui`'s bundle; `conversation-client` from 42.24), so
-  they import only the wire, harness-core's contract side and `effect/Effect` and
+  `ANTIGRAVITY_AUTH_METHODS`). A browser reads them (`conversation-client`'s
+  registry, its `providerClients.ts`; `client-runtime`'s, in `@consola/agent-ui`'s
+  bundle, until 42.55 removed both), so they import only the wire, harness-core's contract side and `effect/Effect` and
   `effect/Schema`, and do no I/O.
 - **The server side**: `src/server.ts` (`./server`) and `src/server/`, Node code.
   `./server` exports what a host registers Antigravity with: `AntigravityDriver`
@@ -75,8 +75,8 @@ any package it requires that it does not name).
 ## Where each file came from
 
 The twenty files moved whole (`git mv`, their history follows) from the lifted
-server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
-`provider/`, `provider/Drivers/`, `provider/acp/` and `textGeneration/`), into
+server, t3's `apps/server/src` (`orchestration-v2/Adapters/`, `provider/`,
+`provider/Drivers/`, `provider/acp/` and `textGeneration/`), into
 `src/server/`, with these changes:
 
 - **No server file.** What they reached in t3's server is now harness-core's,
@@ -85,7 +85,7 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
     input text and a list of the wire's `ChatAttachment`, as harness-acp's
     `buildAttachmentPrompt` hands them.
   - The server's `package.json` version, sent as the ACP client's version: a
-    constant, `T3_CODE_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
+    constant, `CONSOLA_CLIENT_VERSION` (`0.1.13`, t3's at the last copy), with
     t3's client name.
   - `mcp/McpToolExposure.ts`'s two tool names: `TOOL_SEARCH` and `TOOL_CALL`,
     now `@consola/harness-core/server/mcpSession`'s.
@@ -104,14 +104,23 @@ server, `vendor/t3code/apps/server/src` (`orchestration-v2/Adapters/`,
   `policy/managedProviders.ts` and `settingsSecrets.ts` read them from
   `./settings`.
 - **Client.** `src/client.ts` is new: t3 kept Antigravity's entry inline in
-  `client-runtime`'s `providerClients.ts`, which now lists `antigravityClient`
-  (no icon: t3's views draw Antigravity's from their own set).
+  `client-runtime`'s `providerClients.ts`, which listed `antigravityClient`
+  instead, as `@consola/conversation-client`'s `providerClients.ts` does now
+  (no icon: t3's views drew Antigravity's from their own set).
 - **Keys.** The two Effect keys are `@consola/harness-antigravity/server/AntigravityInstallation`
   and `@consola/harness-antigravity/server/AntigravityUsage` (t3's
   `t3/provider/AntigravityInstallation` and `t3/provider/Drivers/AntigravityUsage`).
 
-Names, tags, error classes, log labels and the client name sent to `agy`
-(`t3-code`) are t3's until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers, log labels,
+messages, temporary folders' prefixes and the client name sent to `agy`
+(`consola`, "Consola"; its version, `CONSOLA_CLIENT_VERSION`, stays t3's
+`0.1.13`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
+"The packages forked out of t3code"): above all the MCP server t3's adapters
+give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are
+taught and records hold. So does `.t3-rule-copies.json`, the list of rules it
+copied into a profile folder, which an instance's earlier copies are found by,
+and `t3-runtime-modes.json` beside it, the runtime modes `agy` last offered,
+which the next start reads.
 
 ### The tests
 
@@ -148,8 +157,8 @@ harness-acp's does.
 - among workspace packages, no file imports anything but
   `@consola/harness-acp`, `@consola/acp-protocol`, `@consola/harness-core` and
   `@consola/conversation`, each by its name or an entry point, never a path
-  inside it: no `@t3tools/*`, no file of the lifted server (`t3/…`, or a path
-  into `vendor/t3code`), no other harness; nothing outside `src/`; no SDK;
+  inside it: no `@t3tools/*`, no file of the lifted server (`t3/…`), no other
+  harness; nothing outside `src/`; no SDK;
 - the client side (`client.ts`, `settings.ts`, and what they load) imports only
   the wire, harness-core's contract side (its root, `client`, `modelShortName`
   and `shared/`), `effect/Effect`, `effect/Schema` and each other, and refers to
@@ -173,32 +182,33 @@ that lists it anywhere else).
 ## Toolchain and checks
 
 The fork keeps t3's toolchain: Effect 4 (`effect` from the workspace catalog),
-Vite+ for tests and `effect-tsgo` for types, over the vendored
-`tsconfig.base.json`, as harness-acp does: `vite.config.ts` keeps t3's test
-settings and setup files, and `tsconfig.json` (with t3's server `lib`) extends a
-copy of t3's Effect language service rules, `tsconfig.effect.json`.
+Vite+ for tests and `effect-tsgo` (a root devDependency) for types, as
+harness-acp does: `vite.config.ts` keeps t3's test settings and setup files, and
+`tsconfig.json` (with t3's server `lib`) extends the root's
+`tsconfig.base.json`, t3's compiler options and Effect language service rules,
+whose overrides reach this package's tests and test kits.
 
 ```bash
 pnpm --filter @consola/harness-antigravity test        # vp test run
 pnpm --filter @consola/harness-antigravity typecheck   # effect-tsgo tsrs --noEmit
 ```
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`, on Linux), and `pnpm test` runs it; a change to
-it affects the lifted server and `client-runtime`, which depend on it, so CI's
-`vendor` job runs too.
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`, on
+Linux), and `pnpm test` runs it; a change to it checks the orchestration too,
+whose registry tests run it on its `testing` kit.
 
-`AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs
-4 KiB pages…" found a fault in t3's code beneath this package, fixed here: the
-mock runtime aborts before it reads `initialize`, so the write of `initialize`
-failed, and `acp-protocol` ended the connection with that failed write rather
-than the process's exit; then the end closed the session runtime's scope, and
-the pending `initialize` could be resumed as interrupted before the error
-reached it, which the install reads as cancelled, with no stderr to find the
-page size in. A person on such a kernel saw "Installation cancelled" for a
-crashing `agy`. `acp-protocol` now names a failed write by the agent's exit
-when it comes within the stream end's grace, and `harness-acp` fails a call the
-end interrupted with the end it recorded (each package's guide says how, with
-the tests that reproduce it). Biome, Oxlint and CodeQL skip the package, as they skip
-`vendor/`, until 42.52 (CON-220) brings the forks under them (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`).
+`AntigravityInstallation.test.ts`'s "explains that the linux-arm64 runtime needs 4
+KiB pages…" found a fault in t3's code beneath this package, fixed here: the mock
+runtime aborts before it reads `initialize`, so the write of `initialize` failed, and
+`acp-protocol` ended the connection with that failed write rather than the process's
+exit; then the end closed the session runtime's scope, and the pending `initialize`
+could be resumed as interrupted before the error reached it, which the install reads
+as cancelled, with no stderr to find the page size in. A person on such a kernel saw
+"Installation cancelled" for a crashing `agy`. `acp-protocol` now names a failed
+write by the agent's exit when it comes within the stream end's grace, and
+`harness-acp` fails a call the end interrupted with the end it recorded (each
+package's guide says how, with the tests that reproduce it). Since 42.52 (CON-220),
+Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
+`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
+backlog of warn in the forks alone, each with its Linear issue beside it
+(`oxlint.config.mts`, `FORKS`).

@@ -1,15 +1,22 @@
 /**
  * The composer in a real page, over a runner that records each command (the host's own path is
  * `host.browser.test.tsx`'s): Enter sends the text as typed and Shift+Enter breaks the line; a
- * message queues while a turn runs, the queue is shown, and Stop interrupts; a refusal shows the
+ * message queues while a turn runs, the queue is shown, and Stop interrupts; a queue a stop held
+ * runs now on Run now, and Remove takes a queued message out by its run; a refusal shows the
  * host's words, and sending again unchanged sends the same ids; approvals and questions are
  * answered in place, those the provider no longer waits on included; a message over the length
  * limit is refused before it is sent; a draft the app holds outlives the view, a send that settles
  * meanwhile included; an ended conversation shows only a line; the keyboard is never taken on
- * mount unless asked, and comes back to the message box when what held it goes away.
+ * mount unless asked, and comes back to the message box when what held it goes away. While a turn
+ * runs, Stop shows alone until there is something to queue, then Queue beside it; the app's
+ * controls sit in the box's bottom row; the keys are the box's description, never drawn. Files are
+ * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
+ * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
+ * read a chunk at a time.
  */
 import {
   CommandId,
+  MessageId,
   OrchestrationV2DispatchCommandError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   RunId,
@@ -33,7 +40,12 @@ import {
 import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
-import { ConversationComposer, ENDED_LINE } from './ConversationComposer.tsx';
+import {
+  ConversationComposer,
+  ENDED_LINE,
+  KEYS_HINT,
+  NOT_REMOVABLE_NOTE,
+} from './ConversationComposer.tsx';
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import { EMPTY_DRAFT } from './draft.ts';
 import type { ComposerDraft } from './draft.ts';
@@ -47,8 +59,15 @@ const composer = (
 const boxIn = (container: HTMLElement) =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
+/** A button by its name: its text, which for the box's round buttons only a screen reader reads. */
 const buttonNamed = (container: HTMLElement, name: string) =>
   [...container.querySelectorAll('button')].find((button) => button.textContent === name);
+
+/** The names of the buttons in the box's bottom row, in their order. */
+const rowButtons = (container: HTMLElement) =>
+  [...container.querySelectorAll('.cui-composer-card .cui-composer-actions button')].map(
+    (button) => button.textContent,
+  );
 
 const refusal = (message: string) =>
   new OrchestrationV2DispatchCommandError({
@@ -195,23 +214,203 @@ describe('sending a message', () => {
   });
 });
 
-describe('while a turn runs', () => {
-  const running = threadWith(
-    [
-      userMessage('first', 1, 'Fix the flaky search test'),
-      queuedMessage('queued', 2, 'Then open a pull request'),
-    ],
-    { runs: [runOf('running')] },
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+const pngFile = (name: string, size = 64) => {
+  const bytes = new Uint8Array(size);
+  bytes.set(PNG_SIGNATURE);
+  return new File([bytes], name, { type: 'image/png' });
+};
+
+const textFile = (name: string, text: string) => new File([text], name, { type: 'text/plain' });
+
+const pickerIn = (container: HTMLElement) =>
+  container.querySelector<HTMLInputElement>('input[type="file"]');
+
+/** The files attached, in order: a thumbnail draws no name, so its button's is read. */
+const attachedNames = (container: HTMLElement) =>
+  [...container.querySelectorAll('.cui-composer-attachments .cui-attachment')].map(
+    (item) =>
+      item.querySelector('.cui-attachment-name')?.textContent ??
+      item
+        .querySelector('.cui-attachment-thumbnail')
+        ?.getAttribute('aria-label')
+        ?.slice('Preview '.length),
   );
+
+/** Files as a page hands them over in a paste or a drop. */
+const transferOf = (...files: File[]) => {
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  return transfer;
+};
+
+describe('attachments', () => {
+  it('attaches picked files, previews an image from a blob: URL, and sends them to upload', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [
+      pngFile('catalog-portal.png'),
+      textFile('notes.txt', 'Sprocket'),
+    ]);
+
+    await expect.poll(() => attachedNames(container)).toEqual(['catalog-portal.png', 'notes.txt']);
+    const previews = [...container.querySelectorAll<HTMLImageElement>('.cui-composer img')];
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.src.startsWith('blob:')).toBe(true);
+    // The image is a thumbnail with no text of its own; the file a tile with its name and size.
+    expect(container.textContent).not.toContain('catalog-portal.png');
+    expect(container.textContent).toContain('notes.txt8 bytes');
+
+    await userEvent.fill(boxIn(container), 'What do these say?');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const [image, notes] = sent(runner.commands[0]).message.attachments;
+    expect(image).toMatchObject({
+      type: 'image',
+      name: 'catalog-portal.png',
+      mimeType: 'image/png',
+      sizeBytes: 64,
+    });
+    expect(notes).toMatchObject({ type: 'file', name: 'notes.txt', mimeType: 'text/plain' });
+    if (image === undefined || !('read' in image) || notes === undefined || !('read' in notes)) {
+      throw new Error('Not attachments to upload');
+    }
+    expect(image.uploadId).toMatch(UUID);
+    expect(Array.from(await image.read(0, 8))).toEqual(PNG_SIGNATURE);
+    expect(new TextDecoder().decode(await notes.read(2, 4))).toBe('rock');
+    // Confirmed, the message's attachments go with its text.
+    await expect.poll(() => attachedNames(container)).toEqual([]);
+  });
+
+  it('refuses a file too large as it is attached, says so, and sends nothing', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('scan.png', 11 * 1024 * 1024)]);
+
+    await expect
+      .poll(() => container.querySelector('[role="alert"]')?.textContent)
+      .toBe('"scan.png" is too large to attach: it is 11 MiB, and an image can be at most 10 MiB.');
+    expect(attachedNames(container)).toEqual([]);
+    expect(buttonNamed(container, 'Send')?.getAttribute('aria-disabled')).toBe('true');
+    expect(runner.commands).toEqual([]);
+  });
+
+  it('takes a pasted image and a dropped file, and sends a message of attachments alone', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
+    const box = boxIn(container);
+    box.dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData: transferOf(pngFile('')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const form = container.querySelector('form');
+    form?.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer: transferOf(textFile('build.log', 'ok')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.poll(() => attachedNames(container)).toEqual(['pasted image.png', 'build.log']);
+    expect(box.value).toBe('');
+
+    await userEvent.click(buttonNamed(container, 'Send') as HTMLButtonElement);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const input = sent(runner.commands[0]);
+    expect(input.message.text).toBe('');
+    // A title is never seeded with nothing: the first attachment's name stands in.
+    expect(input.titleSeed).toBe('pasted image.png');
+    expect(input.message.attachments.map((attachment) => attachment.name)).toEqual([
+      'pasted image.png',
+      'build.log',
+    ]);
+  });
+
+  it('sends the same uploads again with an unchanged message; a removed one makes a new message', async () => {
+    let refuse = true;
+    const runner = recordingRunner(async () => {
+      if (refuse) throw refusal("Sprocket's host did not confirm the message within 60 seconds.");
+      return { sequence: 3 };
+    });
+    const { container } = await render(
+      composer({ runCommand: runner.run, allowAttachments: true }),
+    );
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('a.png'), pngFile('b.png')]);
+    await expect.poll(() => attachedNames(container)).toEqual(['a.png', 'b.png']);
+    await userEvent.fill(boxIn(container), 'Compare these');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [first, again] = runner.commands.map(sent);
+    expect(again?.commandId).toBe(first?.commandId);
+    const ids = (input: typeof first) =>
+      input?.message.attachments.map((attachment) =>
+        'uploadId' in attachment ? attachment.uploadId : attachment.id,
+      );
+    expect(ids(again)).toEqual(ids(first));
+
+    // Removing one keeps the keyboard in the composer, and the message is a new one.
+    await userEvent.click(container.querySelector('[aria-label="Remove a.png"]') as HTMLElement);
+    await expect.poll(() => attachedNames(container)).toEqual(['b.png']);
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+    refuse = false;
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(3);
+    const third = sent(runner.commands[2]);
+    expect(third.commandId).not.toBe(first?.commandId);
+    expect(ids(third)).toEqual([ids(first)?.[1]]);
+  });
+
+  it('offers nothing to attach unless the app says the host stores uploads', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run }));
+    expect(pickerIn(container)).toBeNull();
+    expect(buttonNamed(container, 'Attach')).toBeUndefined();
+    boxIn(container).dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData: transferOf(pngFile('catalog-portal.png')),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await frames();
+    expect(container.querySelector('.cui-composer-attachments')).toBeNull();
+  });
+});
+
+describe('while a turn runs', () => {
+  const running = threadWith([userMessage('first', 1, 'Fix the flaky search test')], {
+    runs: [runOf('running')],
+    queued: [queuedMessage('run-sprocket-2', 2, 'Then open a pull request')],
+  });
 
   it('queues a message, shows the queue, and stops the turn', async () => {
     const runner = recordingRunner();
     const { container } = await render(composer({ projection: running, runCommand: runner.run }));
     const queue = container.querySelector('[aria-label="Queued messages"]');
     expect(queue?.textContent).toContain('Then open a pull request');
-    expect(buttonNamed(container, 'Queue')).toBeDefined();
+    // Nothing is held while the turn runs: its queue runs after it by itself.
+    expect(buttonNamed(container, 'Run now')).toBeUndefined();
 
     await userEvent.fill(boxIn(container), 'And run the whole suite');
+    expect(buttonNamed(container, 'Queue')).toBeDefined();
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => runner.commands.length).toBe(1);
     expect(sent(runner.commands[0]).dispatchMode).toBe('queue');
@@ -229,19 +428,57 @@ describe('while a turn runs', () => {
     expect(interrupt.input.commandId).toMatch(UUID);
   });
 
-  it('says held messages run with the next message, once a stop held the queue', async () => {
+  it('says held messages run now or with the next message, once a stop held the queue', async () => {
     const runner = recordingRunner();
-    const held = threadWith([queuedMessage('queued', 2, 'Then open a pull request')], {
-      runs: [
-        runOf('interrupted'),
-        { ...runOf('queued', RunId.make('run-sprocket-2')), queueHeld: true },
-      ],
+    const held = threadWith([], {
+      runs: [runOf('interrupted')],
+      queued: [queuedMessage('run-sprocket-2', 2, 'Then open a pull request', true)],
     });
     const { container } = await render(composer({ projection: held, runCommand: runner.run }));
     expect(container.querySelector('[aria-label="Queued messages"]')?.textContent).toContain(
-      'Held since the turn was stopped: it runs with the next message you send',
+      'Held since the turn was stopped: run it now, or it runs with the next message you send',
     );
     expect(buttonNamed(container, 'Send')).toBeDefined();
+    expect(buttonNamed(container, 'Run now')).toBeDefined();
+  });
+
+  it('shows Stop alone while the box is empty, and Queue beside it once there is something to queue', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ projection: running, runCommand: runner.run, allowAttachments: true }),
+    );
+    expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    expect(boxIn(container).placeholder).toBe('Queue a message for after this turn');
+
+    await userEvent.fill(boxIn(container), 'And run the whole suite');
+    expect(rowButtons(container)).toEqual(['Attach', 'Queue', 'Stop']);
+    expect(buttonNamed(container, 'Queue')?.getAttribute('aria-disabled')).toBe('false');
+
+    // Spaces are nothing to queue; a file attached alone is.
+    await userEvent.fill(boxIn(container), '   ');
+    expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    const picker = pickerIn(container);
+    if (picker === null) throw new Error('No file picker');
+    await userEvent.upload(picker, [pngFile('catalog-portal.png')]);
+    await expect.poll(() => rowButtons(container)).toEqual(['Attach', 'Queue', 'Stop']);
+  });
+
+  it('gives the keyboard to the message box when Queue goes away under it', async () => {
+    const runner = recordingRunner();
+    const holding = (text: string) =>
+      composer({
+        projection: running,
+        runCommand: runner.run,
+        draft: { ...EMPTY_DRAFT, text },
+        onDraftChange: () => {},
+      });
+    const { container, rerender } = await render(holding('And run the whole suite'));
+    buttonNamed(container, 'Queue')?.focus();
+    expect(container.ownerDocument.activeElement?.textContent).toBe('Queue');
+    // The app empties the draft it holds: nothing is left to queue, and Queue goes.
+    await rerender(holding(''));
+    expect(buttonNamed(container, 'Queue')).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
   });
 
   it('gives the keyboard to the message box when Stop goes away under it', async () => {
@@ -259,6 +496,227 @@ describe('while a turn runs', () => {
     );
     expect(buttonNamed(container, 'Stop')).toBeUndefined();
     expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+});
+
+describe('the queue behind a turn', () => {
+  const THIRD = RunId.make('run-sprocket-3');
+  const first = userMessage('first', 1, 'Fix the flaky search test');
+  const second = queuedMessage('run-sprocket-2', 2, 'Then open a pull request');
+  const third = queuedMessage(THIRD, 3, 'And tag the release');
+  const heldBy = (queued: typeof second) => ({
+    ...queued,
+    run: { ...queued.run, queueHeld: true },
+  });
+  /** The first turn, stopped, and two messages a stop held behind it. */
+  const held = threadWith([first], {
+    runs: [runOf('interrupted')],
+    queued: [heldBy(second), heldBy(third)],
+  });
+  /** The same two, waiting for the running first turn. */
+  const waiting = threadWith([first], { runs: [runOf('running')], queued: [second, third] });
+
+  const queuedRows = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLElement>('.cui-composer-queued-message'),
+  ];
+  const removeIn = (row: HTMLElement | undefined) => {
+    const button = [...(row?.querySelectorAll('button') ?? [])].find(
+      (candidate) => candidate.textContent === 'Remove',
+    );
+    if (button === undefined) throw new Error('No Remove button');
+    return button;
+  };
+
+  it('runs a held queue now, and gives the keyboard to the message box once it runs', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: held, runCommand: runner.run }),
+    );
+    expect(container.querySelector('[aria-label="Queued messages"]')?.textContent).toContain(
+      '2 held since the turn was stopped: run them now, or they run with the next message you send',
+    );
+    const runNow = buttonNamed(container, 'Run now');
+    if (runNow === undefined) throw new Error('No Run now button');
+    await userEvent.click(runNow);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    expect(command?.type).toBe('resume-queue');
+    if (command?.type !== 'resume-queue') return;
+    // The whole queue, in order: no run named.
+    expect(command.input).toEqual({ threadId: FIXTURE_THREAD, commandId: command.input.commandId });
+    expect(command.input.commandId).toMatch(UUID);
+
+    // The host let the queue go: its first message's turn started, the other waits for it.
+    runNow.focus();
+    expect(container.ownerDocument.activeElement).toBe(runNow);
+    await rerender(
+      composer({
+        projection: threadWith([first, userMessage('queued-2', 2, 'Then open a pull request')], {
+          runs: [runOf('interrupted'), { ...second.run, status: 'running' }],
+          queued: [third],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(buttonNamed(container, 'Run now')).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+
+  it("shows the host's words when it will not run the queue, and keeps Run now", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('This thread stopped on a usage limit, so its queue cannot run yet.');
+    });
+    const { container } = await render(composer({ projection: held, runCommand: runner.run }));
+    const runNow = buttonNamed(container, 'Run now');
+    if (runNow === undefined) throw new Error('No Run now button');
+    await userEvent.click(runNow);
+    await expect
+      .poll(
+        () => container.querySelector('[aria-label="Queued messages"] [role="alert"]')?.textContent,
+      )
+      .toBe('This thread stopped on a usage limit, so its queue cannot run yet.');
+    expect(buttonNamed(container, 'Run now')).toBeDefined();
+    // A press again is a new command, as a stop is.
+    await userEvent.click(runNow);
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [once, again] = runner.commands;
+    if (once?.type !== 'resume-queue' || again?.type !== 'resume-queue') {
+      throw new Error('Not a resume');
+    }
+    expect(again.input.commandId).not.toBe(once.input.commandId);
+  });
+
+  it.each([
+    ['while the turn runs', waiting],
+    ['once a stop held it', held],
+  ])('removes a queued message by its run, %s', async (_, projection) => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection, runCommand: runner.run }));
+    const rows = queuedRows(container);
+    expect(rows.map((row) => row.querySelector('.cui-composer-queued-text')?.textContent)).toEqual([
+      'Then open a pull request',
+      'And tag the release',
+    ]);
+    const remove = removeIn(rows[1]);
+    // Each Remove says which message it takes out.
+    const describedBy = remove.getAttribute('aria-describedby') ?? '';
+    expect(container.ownerDocument.getElementById(describedBy)?.textContent).toBe(
+      'And tag the release',
+    );
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    expect(command?.type).toBe('remove-queued-message');
+    if (command?.type !== 'remove-queued-message') return;
+    expect(command.input.threadId).toBe(FIXTURE_THREAD);
+    expect(command.input.runId).toBe(THIRD);
+    expect(command.input.commandId).toMatch(UUID);
+  });
+
+  it('gives the keyboard to the message box once the host removed the message', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: waiting, runCommand: runner.run }),
+    );
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    remove.focus();
+    expect(container.ownerDocument.activeElement).toBe(remove);
+
+    await rerender(
+      composer({
+        projection: threadWith([first], {
+          runs: [runOf('running'), { ...third.run, status: 'cancelled' }],
+          queued: [second],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(queuedRows(container)).toHaveLength(1);
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+
+    // The last one too: the queue goes with it, and the keyboard still lands in the box.
+    removeIn(queuedRows(container)[0]).focus();
+    await rerender(
+      composer({
+        projection: threadWith([first], { runs: [runOf('running')] }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(container.querySelector('[aria-label="Queued messages"]')).toBeNull();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+  });
+
+  it("shows the host's words under a message it will not remove, and keeps the message", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('That message is no longer queued.');
+    });
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    await userEvent.click(removeIn(queuedRows(container)[1]));
+    await expect
+      .poll(() => queuedRows(container)[1]?.querySelector('[role="alert"]')?.textContent)
+      .toBe('That message is no longer queued.');
+    expect(queuedRows(container)[0]?.querySelector('[role="alert"]')).toBeNull();
+    expect(queuedRows(container)).toHaveLength(2);
+  });
+
+  it('sends nothing more from a message whose Remove the host took, until the message goes', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    // The projection has not caught up yet: the row is still there, and says it is done.
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('true');
+    remove.click();
+    await frames();
+    expect(runner.commands).toHaveLength(1);
+    expect(queuedRows(container)[1]?.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('offers no Remove on a message the host queued itself, and says who sent it', async () => {
+    const runner = recordingRunner();
+    const report = queuedMessage('run-sprocket-4', 4, 'Report from agent `reviewer`: looks good.');
+    const reportId = MessageId.make('consola-host:message:thread-sprocket:report:run-1');
+    const { container } = await render(
+      composer({
+        projection: threadWith([first], {
+          runs: [runOf('running')],
+          queued: [
+            second,
+            {
+              run: { ...report.run, userMessageId: reportId },
+              message: { ...report.message, id: reportId },
+            },
+          ],
+        }),
+        runCommand: runner.run,
+      }),
+    );
+    const [mine, theHosts] = queuedRows(container);
+    expect(removeIn(mine)).toBeDefined();
+    expect(theHosts?.querySelector('button')).toBeNull();
+    expect(theHosts?.textContent).toContain(NOT_REMOVABLE_NOTE);
+  });
+
+  it('sends one Remove at a time, and says so while it is on its way', async () => {
+    const runner = heldRunner();
+    const { container } = await render(composer({ projection: waiting, runCommand: runner.run }));
+    const remove = removeIn(queuedRows(container)[1]);
+    await userEvent.click(remove);
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('true');
+    expect(container.ownerDocument.activeElement).toBe(remove);
+    // Pressed again while it is on its way, it sends nothing (a page's press, as Playwright waits
+    // for a button that says it is unavailable).
+    remove.click();
+    await frames();
+    expect(runner.commands).toHaveLength(1);
+    // The other message's Remove is its own.
+    expect(removeIn(queuedRows(container)[0]).getAttribute('aria-disabled')).toBe('false');
+    // Refused, it can be pressed again.
+    runner.settle(0, refusal('That message is no longer queued.'));
+    await expect.poll(() => remove.getAttribute('aria-disabled')).toBe('false');
   });
 });
 
@@ -582,13 +1040,47 @@ describe('the keyboard and the end', () => {
     expect(asked.container.ownerDocument.activeElement).toBe(boxIn(asked.container));
   });
 
-  it('is a labelled box that says which keys send', async () => {
+  it('is a labelled box that says which keys send to a screen reader, and draws nothing of it', async () => {
     const runner = recordingRunner();
     const { container } = await render(composer({ runCommand: runner.run }));
     const box = boxIn(container);
     expect(box.getAttribute('aria-label')).toBe('Message');
-    const hint = container.querySelector(`[id="${box.getAttribute('aria-describedby')}"]`);
-    expect(hint?.textContent).toBe('Enter sends, Shift+Enter starts a new line.');
+    const hint = container.querySelector<HTMLElement>(
+      `[id="${box.getAttribute('aria-describedby')}"]`,
+    );
+    expect(hint?.textContent).toBe(KEYS_HINT);
+    expect(KEYS_HINT).toBe('Enter sends, Shift+Enter starts a new line.');
+    // Read, never drawn: clipped to nothing.
+    const drawn = hint?.getBoundingClientRect();
+    expect((drawn?.width ?? 0) <= 1 && (drawn?.height ?? 0) <= 1).toBe(true);
+    expect(getComputedStyle(hint as HTMLElement).clipPath).toBe('inset(50%)');
+    // The box promises nothing it does not offer.
+    expect(box.placeholder).toBe('Write a message');
+  });
+
+  it("draws the app's own controls in the box's bottom row, before Send and Stop", async () => {
+    const runner = recordingRunner();
+    const picker = (
+      <button className="sprocket-model" type="button">
+        Sonnet 4.6
+      </button>
+    );
+    const idle = await render(
+      composer({ runCommand: runner.run, controls: picker, allowAttachments: true }),
+    );
+    expect(rowButtons(idle.container)).toEqual(['Attach', 'Sonnet 4.6', 'Send']);
+    const slot = idle.container.querySelector('.cui-composer-card .cui-composer-controls');
+    expect(slot?.contains(idle.container.querySelector('.sprocket-model'))).toBe(true);
+
+    const running = threadWith([userMessage('first', 1, 'Fix it')], { runs: [runOf('running')] });
+    const busy = await render(
+      composer({ projection: running, runCommand: runner.run, controls: picker }),
+    );
+    expect(rowButtons(busy.container)).toEqual(['Sonnet 4.6', 'Stop']);
+    // Without controls, the row holds none of their place.
+    const plain = await render(composer({ runCommand: runner.run }));
+    expect(plain.container.querySelector('.cui-composer-controls')).toBeNull();
+    expect(rowButtons(plain.container)).toEqual(['Send']);
   });
 
   it('shows no composer for a conversation that has ended, or one read from its record', async () => {
@@ -623,7 +1115,7 @@ async function drawnIn(appearance: Appearance) {
   const box = boxIn(container);
   return {
     text: getComputedStyle(box).color,
-    background: getComputedStyle(container.querySelector('.cui-composer') as HTMLElement)
+    background: getComputedStyle(container.querySelector('.cui-composer-card') as HTMLElement)
       .backgroundColor,
   };
 }

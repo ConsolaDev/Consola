@@ -1,42 +1,41 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
-import * as NodeTls from "node:tls";
+import * as NodeFS from 'node:fs';
+import * as NodeNet from 'node:net';
+import * as NodeTls from 'node:tls';
 
-import * as NodeStream from "@effect/platform-node/NodeStream";
-import {
-  DesktopHostTelemetryMessage,
-  type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
-  type DesktopHostTelemetrySnapshot,
-  type DesktopShellEnvironmentSnapshot,
-  DesktopTelemetryControlMessage,
-  type DesktopUpdateChannel,
-  type DesktopUpdateStatusReport,
-  type ResourceTelemetrySourceStatus,
-} from "@t3tools/contracts";
-import { resolveServerBackgroundActivitySettings } from "@consola/harness-core/shared/backgroundActivitySettings";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import { applyShellEnvironment } from "@consola/harness-core/server/shell";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as Ndjson from "effect/encoding/Ndjson";
+import * as NodeStream from '@effect/platform-node/NodeStream';
+import { DesktopHostTelemetryMessage, DesktopTelemetryControlMessage } from '../contracts/index.ts';
+import type {
+  DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
+  DesktopHostTelemetrySnapshot,
+  DesktopShellEnvironmentSnapshot,
+  DesktopUpdateChannel,
+  DesktopUpdateStatusReport,
+  ResourceTelemetrySourceStatus,
+} from '../contracts/index.ts';
+import { resolveServerBackgroundActivitySettings } from '@consola/harness-core/shared/backgroundActivitySettings';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { applyShellEnvironment } from '@consola/harness-core/server/shell';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
+import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
+import * as Ndjson from 'effect/encoding/Ndjson';
 
-import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
-import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
+import { eventVersion as messageVersion } from './NativeTelemetryClient.ts';
+import * as ServerConfig from '../config.ts';
+import * as ServerSettings from '../serverSettings.ts';
+import { subscribeBeforeSnapshotWithoutMutex } from '../utils/subscribeBeforeSnapshot.ts';
 
 const INITIAL_SAMPLE_DEADLINE_MS = 90_000;
 const MIN_SNAPSHOT_STALE_AFTER_MS = 90_000;
@@ -46,7 +45,7 @@ const DEFAULT_HOST_POWER_IDLE_INTERVAL_MS = 120_000;
 const STALE_CHECK_INTERVAL = Duration.seconds(30);
 
 export class DesktopTelemetryDescriptorUnavailable extends Schema.TaggedError<DesktopTelemetryDescriptorUnavailable>()(
-  "DesktopTelemetryDescriptorUnavailable",
+  'DesktopTelemetryDescriptorUnavailable',
   {
     mode: Schema.String,
   },
@@ -57,7 +56,7 @@ export class DesktopTelemetryDescriptorUnavailable extends Schema.TaggedError<De
 }
 
 export class DesktopTelemetryProtocolMismatch extends Schema.TaggedError<DesktopTelemetryProtocolMismatch>()(
-  "DesktopTelemetryProtocolMismatch",
+  'DesktopTelemetryProtocolMismatch',
   {
     expectedVersion: Schema.Number,
     receivedVersion: Schema.Number,
@@ -69,18 +68,18 @@ export class DesktopTelemetryProtocolMismatch extends Schema.TaggedError<Desktop
 }
 
 export class DesktopTelemetryDecodeFailed extends Schema.TaggedError<DesktopTelemetryDecodeFailed>()(
-  "DesktopTelemetryDecodeFailed",
+  'DesktopTelemetryDecodeFailed',
   {
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Failed to decode desktop telemetry.";
+    return 'Failed to decode desktop telemetry.';
   }
 }
 
 export class DesktopTelemetryStreamFailed extends Schema.TaggedError<DesktopTelemetryStreamFailed>()(
-  "DesktopTelemetryStreamFailed",
+  'DesktopTelemetryStreamFailed',
   {
     fd: Schema.Number,
     cause: Schema.Defect(),
@@ -92,7 +91,7 @@ export class DesktopTelemetryStreamFailed extends Schema.TaggedError<DesktopTele
 }
 
 export class DesktopTelemetryStreamClosed extends Schema.TaggedError<DesktopTelemetryStreamClosed>()(
-  "DesktopTelemetryStreamClosed",
+  'DesktopTelemetryStreamClosed',
   {
     fd: Schema.Number,
   },
@@ -103,7 +102,7 @@ export class DesktopTelemetryStreamClosed extends Schema.TaggedError<DesktopTele
 }
 
 export class DesktopTelemetryStale extends Schema.TaggedError<DesktopTelemetryStale>()(
-  "DesktopTelemetryStale",
+  'DesktopTelemetryStale',
   {
     fd: Schema.Number,
     staleAfterMs: Schema.Number,
@@ -122,7 +121,7 @@ export type DesktopTelemetryReceiverError =
   | DesktopTelemetryStreamClosed;
 
 export class DesktopTelemetryControlFailed extends Schema.TaggedError<DesktopTelemetryControlFailed>()(
-  "DesktopTelemetryControlFailed",
+  'DesktopTelemetryControlFailed',
   {
     fd: Schema.Number,
     operation: Schema.String,
@@ -135,7 +134,7 @@ export class DesktopTelemetryControlFailed extends Schema.TaggedError<DesktopTel
 }
 
 export class DesktopTelemetryControlStalled extends Schema.TaggedError<DesktopTelemetryControlStalled>()(
-  "DesktopTelemetryControlStalled",
+  'DesktopTelemetryControlStalled',
   {
     fd: Schema.Number,
     remainingBytes: Schema.Number,
@@ -210,14 +209,14 @@ export class DesktopTelemetryReceiver extends Context.Service<
       Scope.Scope
     >;
   }
->()("@consola/orchestration/resourceTelemetry/DesktopTelemetryReceiver") {}
+>()('@consola/orchestration/resourceTelemetry/DesktopTelemetryReceiver') {}
 
 class DesktopShellCertificatesUpdateFailed extends Schema.TaggedError<DesktopShellCertificatesUpdateFailed>()(
-  "DesktopShellCertificatesUpdateFailed",
+  'DesktopShellCertificatesUpdateFailed',
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Failed to update desktop shell TLS certificates.";
+    return 'Failed to update desktop shell TLS certificates.';
   }
 }
 
@@ -225,16 +224,16 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
   environment: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
 ) {
-  let baseCertificates: Array<string> | undefined;
-  return Effect.fn("resourceTelemetry.desktopTelemetryReceiver.applyShellEnvironment")(function* (
+  let baseCertificates: string[] | undefined;
+  return Effect.fn('resourceTelemetry.desktopTelemetryReceiver.applyShellEnvironment')(function* (
     message: DesktopShellEnvironmentSnapshot,
   ) {
     if (message.platform !== platform) return;
     // Node's first default-CA enumeration consults process.env, so capture it before the patch.
     if (message.environment.NODE_EXTRA_CA_CERTS !== undefined && baseCertificates === undefined) {
       // Remove only the startup extras, preserving duplicates from bundled or system trust.
-      const extras = [...NodeTls.getCACertificates("extra")];
-      baseCertificates = NodeTls.getCACertificates("default").filter((certificate) => {
+      const extras = [...NodeTls.getCACertificates('extra')];
+      baseCertificates = NodeTls.getCACertificates('default').filter((certificate) => {
         const index = extras.indexOf(certificate);
         if (index === -1) return true;
         extras.splice(index, 1);
@@ -248,7 +247,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
         // --use-openssl-ca roots are not enumerable; replacing the list would discard them.
         if (certificates === undefined || certificates.length === 0) {
           yield* Effect.logWarning(
-            "Preserving non-enumerable TLS trust. Restart to apply updated desktop shell certificates.",
+            'Preserving non-enumerable TLS trust. Restart to apply updated desktop shell certificates.',
           );
           return;
         }
@@ -260,7 +259,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
             const extras =
               bundle?.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
             if (bundle?.trim() && extras.length === 0) {
-              throw new Error("No PEM certificates found.");
+              throw new Error('No PEM certificates found.');
             }
             NodeTls.setDefaultCACertificates([...certificates, ...extras]);
           },
@@ -268,7 +267,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
         });
       }).pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Failed to update desktop shell TLS certificates.", Cause.fail(cause)),
+          Effect.logWarning('Failed to update desktop shell TLS certificates.', Cause.fail(cause)),
         ),
       );
     }
@@ -313,14 +312,14 @@ function initialDesktopTelemetryContactAt(
 }
 
 const recordDesktopTelemetrySampleHealth = Effect.fn(
-  "resourceTelemetry.desktopTelemetryReceiver.recordSampleHealth",
+  'resourceTelemetry.desktopTelemetryReceiver.recordSampleHealth',
 )(function* (
   health: Ref.Ref<DesktopTelemetryReceiverHealth>,
   healthChanges: PubSub.PubSub<DesktopTelemetryReceiverHealth>,
   sampledAt: DateTime.Utc,
 ) {
   const next: DesktopTelemetryReceiverHealth = {
-    status: "healthy",
+    status: 'healthy',
     lastSampleAt: Option.some(sampledAt),
     lastError: Option.none(),
   };
@@ -341,7 +340,7 @@ function normalizeReceiverError(error: unknown): DesktopTelemetryReceiverError {
 }
 
 export const writeAllToFileDescriptor = Effect.fn(
-  "resourceTelemetry.desktopTelemetryReceiver.writeAllToFileDescriptor",
+  'resourceTelemetry.desktopTelemetryReceiver.writeAllToFileDescriptor',
 )(function* (fd: number, payload: Buffer) {
   let offset = 0;
   while (offset < payload.byteLength) {
@@ -361,7 +360,7 @@ export const writeAllToFileDescriptor = Effect.fn(
                   Effect.fail(
                     new DesktopTelemetryControlFailed({
                       fd,
-                      operation: "write",
+                      operation: 'write',
                       cause: error,
                     }),
                   ),
@@ -376,7 +375,7 @@ export const writeAllToFileDescriptor = Effect.fn(
             Effect.fail(
               new DesktopTelemetryControlFailed({
                 fd,
-                operation: "write",
+                operation: 'write',
                 cause,
               }),
             ),
@@ -400,7 +399,7 @@ export function requireDesktopTelemetryWriteProgress(
 }
 
 export const makeDesktopShellEnvironmentUpdates = Effect.fn(
-  "DesktopTelemetryReceiver.makeDesktopShellEnvironmentUpdates",
+  'DesktopTelemetryReceiver.makeDesktopShellEnvironmentUpdates',
 )(function* (environment: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
   const applyShellEnvironment = makeApplyDesktopShellEnvironmentSnapshot(environment, platform);
   // Replayed, because the provider watcher may subscribe after the snapshot arrived.
@@ -419,7 +418,7 @@ export const makeDesktopShellEnvironmentUpdates = Effect.fn(
 });
 
 /** @public */
-export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")(function* () {
+export const make = Effect.fn('resourceTelemetry.desktopTelemetryReceiver.make')(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
@@ -446,7 +445,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const controlMutex = yield* Semaphore.make(1);
   const snapshotMutex = yield* Semaphore.make(1);
   const health = yield* Ref.make<DesktopTelemetryReceiverHealth>({
-    status: config.desktopTelemetryFd === undefined ? "unavailable" : "starting",
+    status: config.desktopTelemetryFd === undefined ? 'unavailable' : 'starting',
     lastSampleAt: Option.none(),
     lastError:
       config.desktopTelemetryFd === undefined
@@ -480,7 +479,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
             (cause) =>
               new DesktopTelemetryControlFailed({
                 fd,
-                operation: "encode",
+                operation: 'encode',
                 cause,
               }),
           ),
@@ -489,19 +488,19 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           Effect.tapError((error) =>
             updateHealth((current) => ({
               ...current,
-              status: "degraded",
+              status: 'degraded',
               lastError: Option.some(error.message),
             })),
           ),
         );
       }),
     );
-  const setDiagnosticsDemand: DesktopTelemetryReceiver["Service"]["setDiagnosticsDemand"] = (
+  const setDiagnosticsDemand: DesktopTelemetryReceiver['Service']['setDiagnosticsDemand'] = (
     enabled,
   ) =>
     sendControlMessage({
       version: 1,
-      type: "setDiagnosticsDemand",
+      type: 'setDiagnosticsDemand',
       enabled,
     });
 
@@ -519,7 +518,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     );
     return sendControlMessage({
       version: 1,
-      type: "setHostPowerIntervals",
+      type: 'setHostPowerIntervals',
       activeIntervalMs,
       idleIntervalMs,
     }).pipe(
@@ -536,7 +535,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     const settings = yield* serverSettings.getSettings;
     yield* sendHostPowerIntervals(settings).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("Failed to configure desktop host-power intervals", {
+        Effect.logWarning('Failed to configure desktop host-power intervals', {
           cause: String(cause),
         }),
       ),
@@ -545,7 +544,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
       Stream.runForEach((settings) =>
         sendHostPowerIntervals(settings).pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("Failed to update desktop host-power intervals", {
+            Effect.logWarning('Failed to update desktop host-power intervals', {
               cause: String(cause),
             }),
           ),
@@ -607,23 +606,25 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
             Ref.set(lastContactAtMs, Option.some(DateTime.toEpochMillis(now))),
           ),
         );
-        if (message.type === "desktopTelemetryHello") {
+        if (message.type === 'desktopTelemetryHello') {
           return recordContact.pipe(
             Effect.andThen(
-              updateHealth((current): DesktopTelemetryReceiverHealth => ({
-                ...current,
-                status: "healthy",
-                lastError: Option.none(),
-              })),
+              updateHealth(
+                (current): DesktopTelemetryReceiverHealth => ({
+                  ...current,
+                  status: 'healthy',
+                  lastError: Option.none(),
+                }),
+              ),
             ),
           );
         }
 
-        if (message.type === "shellEnvironment") {
+        if (message.type === 'shellEnvironment') {
           return recordContact.pipe(Effect.andThen(shellEnvironment.apply(message)));
         }
 
-        if (message.type === "desktopUpdateStatus") {
+        if (message.type === 'desktopUpdateStatus') {
           return recordContact.pipe(
             Effect.andThen(Ref.set(latestUpdateReport, Option.some(message))),
             Effect.andThen(PubSub.publish(updateReportChanges, message)),
@@ -642,18 +643,22 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         );
       }),
       Effect.andThen(
-        updateHealth((current): DesktopTelemetryReceiverHealth => ({
-          ...current,
-          status: "stopped",
-          lastError: Option.some(new DesktopTelemetryStreamClosed({ fd }).message),
-        })),
+        updateHealth(
+          (current): DesktopTelemetryReceiverHealth => ({
+            ...current,
+            status: 'stopped',
+            lastError: Option.some(new DesktopTelemetryStreamClosed({ fd }).message),
+          }),
+        ),
       ),
       Effect.catch((error) =>
-        updateHealth((current): DesktopTelemetryReceiverHealth => ({
-          ...current,
-          status: "degraded",
-          lastError: Option.some(error.message),
-        })),
+        updateHealth(
+          (current): DesktopTelemetryReceiverHealth => ({
+            ...current,
+            status: 'degraded',
+            lastError: Option.some(error.message),
+          }),
+        ),
       ),
       Effect.forkScoped,
     );
@@ -689,16 +694,16 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
                 }).message;
                 const changed = yield* Ref.modify(health, (current) => {
                   if (
-                    current.status === "stopped" ||
+                    current.status === 'stopped' ||
                     Option.isSome(current.lastSampleAt) ||
-                    (current.status === "degraded" &&
+                    (current.status === 'degraded' &&
                       Option.contains(current.lastError, staleMessage))
                   ) {
                     return [Option.none<DesktopTelemetryReceiverHealth>(), current] as const;
                   }
                   const next: DesktopTelemetryReceiverHealth = {
                     ...current,
-                    status: "degraded",
+                    status: 'degraded',
                     lastError: Option.some(staleMessage),
                   };
                   return [Option.some(next), next] as const;
@@ -710,9 +715,9 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
               }
               yield* updateHealth((currentHealth) => ({
                 ...currentHealth,
-                status: currentHealth.status === "stopped" ? "stopped" : "degraded",
+                status: currentHealth.status === 'stopped' ? 'stopped' : 'degraded',
                 lastError:
-                  currentHealth.status === "stopped"
+                  currentHealth.status === 'stopped'
                     ? currentHealth.lastError
                     : Option.some(new DesktopTelemetryStale({ fd, staleAfterMs }).message),
               }));
@@ -741,29 +746,25 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     health: Ref.get(health),
     subscribeHealth: subscribeBeforeSnapshotWithoutMutex(healthChanges, Ref.get(health)),
     setDiagnosticsDemand,
-    announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
-      Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
+    announceServerReady: sendControlMessage({ version: 1, type: 'serverReady' }).pipe(
+      Effect.withSpan('DesktopTelemetryReceiver.announceServerReady'),
     ),
-    requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(
-      function (requestId, trackSwitch) {
+    requestDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.requestDesktopUpdate')(
+      (requestId, trackSwitch) => {
         return sendControlMessage({
           version: 1,
-          type: "requestDesktopUpdate",
+          type: 'requestDesktopUpdate',
           requestId,
           ...trackSwitch,
         });
       },
     ),
-    commitDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.commitDesktopUpdate")(
-      function (requestId) {
-        return sendControlMessage({ version: 1, type: "commitDesktopUpdate", requestId });
-      },
-    ),
-    cancelDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.cancelDesktopUpdate")(
-      function (requestId) {
-        return sendControlMessage({ version: 1, type: "cancelDesktopUpdate", requestId });
-      },
-    ),
+    commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')((requestId) => {
+      return sendControlMessage({ version: 1, type: 'commitDesktopUpdate', requestId });
+    }),
+    cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')((requestId) => {
+      return sendControlMessage({ version: 1, type: 'cancelDesktopUpdate', requestId });
+    }),
     desktopUpdates: Effect.gen(function* () {
       const subscription = yield* PubSub.subscribe(updateReportChanges);
       const initial = yield* Ref.get(latestUpdateReport);
@@ -778,16 +779,16 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
 export const layer = Layer.effect(DesktopTelemetryReceiver, make());
 
 export const layerTest = (
-  overrides: Partial<DesktopTelemetryReceiver["Service"]> = {},
+  overrides: Partial<DesktopTelemetryReceiver['Service']> = {},
 ): Layer.Layer<DesktopTelemetryReceiver> => {
   const latest = overrides.latest ?? Effect.succeedNone;
   const changes = overrides.changes ?? Stream.empty;
   const health =
     overrides.health ??
     Effect.succeed({
-      status: "unavailable" as const,
+      status: 'unavailable' as const,
       lastSampleAt: Option.none<DateTime.Utc>(),
-      lastError: Option.some("Desktop telemetry test implementation is unavailable."),
+      lastError: Option.some('Desktop telemetry test implementation is unavailable.'),
     });
   return Layer.succeed(
     DesktopTelemetryReceiver,
@@ -812,17 +813,17 @@ export const layerTest = (
             changes: Stream.empty,
           })),
         ),
-      setDiagnosticsDemand: Effect.fn("DesktopTelemetryReceiver.setDiagnosticsDemand")(function () {
+      setDiagnosticsDemand: Effect.fn('DesktopTelemetryReceiver.setDiagnosticsDemand')(() => {
         return Effect.void;
       }),
       announceServerReady: Effect.void,
-      requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {
+      requestDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.requestDesktopUpdate')(() => {
         return Effect.void;
       }),
-      commitDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.commitDesktopUpdate")(function () {
+      commitDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.commitDesktopUpdate')(() => {
         return Effect.void;
       }),
-      cancelDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.cancelDesktopUpdate")(function () {
+      cancelDesktopUpdate: Effect.fn('DesktopTelemetryReceiver.cancelDesktopUpdate')(() => {
         return Effect.void;
       }),
       desktopUpdates:

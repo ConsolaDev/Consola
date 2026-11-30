@@ -53,6 +53,24 @@ export type GatewayConfig = {
    * `http://{session}.sessions.localhost:3200`.
    */
   addressTemplate: string;
+  /**
+   * `APP_DOCUMENTS_URL` (42.45, CON-213): the origin the gateway serves a session's saved MCP app
+   * documents at, with `{session}` as the first label of its host, under a host name of its own,
+   * such as `https://{session}.apps.consola.dev` or `http://{session}.apps.localhost:3200`. Null
+   * when unset: then no page is given an app document's address.
+   */
+  appDocumentsTemplate: string | null;
+  /**
+   * `SANDBOX_LINKS_URL` (42.49, CON-217): the origin the gateway serves each sandbox link at, with
+   * `{link}` as the first label of its host (`<session id>-<port>`, the protocol's
+   * `sandboxLinkLabel`), under a host name of its own: in production a registrable domain of its
+   * own (or a Public Suffix List entry), never one site with the web app or the API, such as
+   * `https://{link}.sprocket-links.dev` beside `https://app.sprocket.dev`, since a link's page can
+   * set cookies for its parent domain (`apps/session-gateway/AGENTS.md`, "How a sandbox link
+   * goes"); `http://{link}.links.localhost:3200` in development. Null when unset: then no page is
+   * given a link.
+   */
+  sandboxLinksTemplate: string | null;
 };
 
 /**
@@ -217,6 +235,9 @@ type GitHubSignInSetting = (typeof GITHUB_SIGN_IN_SETTINGS)[number];
 /** What stands for a session's id in `SESSION_GATEWAY_URL`. */
 export const SESSION_PLACEHOLDER = '{session}';
 
+/** What stands for a sandbox link's label in `SANDBOX_LINKS_URL` (the protocol's placeholder). */
+export const LINK_PLACEHOLDER = '{link}';
+
 /** As long as `BETTER_AUTH_SECRET` must be: the secret is all that admits a runner. */
 const MIN_RUNNER_SECRET_LENGTH = 32;
 const MAKE_A_SECRET = '`openssl rand -base64 32` makes one';
@@ -264,6 +285,67 @@ function gatewaySettingProblems(values: Record<GatewaySetting, string | undefine
   return togetherProblems(GATEWAY_SETTINGS, values, 'a gateway needs both, or neither');
 }
 
+/**
+ * What is wrong with `APP_DOCUMENTS_URL` beside the gateway's settings: the session gateway serves
+ * app documents, so it needs both of them, and on a host name of their own, never the one sessions
+ * are reached under (`SESSION_GATEWAY_URL`), so an app's document never shares an origin with a
+ * session's host. A template that is no template is the parser's to name, not this.
+ */
+function appDocumentsProblems(input: Record<string, string | undefined>): string[] {
+  if (input.APP_DOCUMENTS_URL === undefined) return [];
+  if (input.GATEWAY_SECRET === undefined || input.SESSION_GATEWAY_URL === undefined) {
+    return [
+      'APP_DOCUMENTS_URL: needs GATEWAY_SECRET and SESSION_GATEWAY_URL: the session gateway serves app documents',
+    ];
+  }
+  const appDocuments = gatewayTemplateOf(input.APP_DOCUMENTS_URL.trim());
+  const sessions = gatewayTemplateOf(input.SESSION_GATEWAY_URL.trim());
+  if (appDocuments === null || sessions === null) return [];
+  // The host after `{session}`, without its port: one host name is one set of addresses.
+  const hostAfter = (template: string) =>
+    new URL(template.replace(SESSION_PLACEHOLDER, 'session')).hostname;
+  if (hostAfter(appDocuments) === hostAfter(sessions)) {
+    return [
+      'APP_DOCUMENTS_URL: must name another host than SESSION_GATEWAY_URL (such as {session}.apps.… beside {session}.sessions.…): app documents need an origin of their own',
+    ];
+  }
+  return [];
+}
+
+/**
+ * What is wrong with `SANDBOX_LINKS_URL` beside the gateway's settings (42.49, CON-217): the session
+ * gateway serves sandbox links, so it needs both of them, and on a host name of their own, never
+ * the one sessions are reached under nor app documents' (`APP_DOCUMENTS_URL`), so a server in a
+ * sandbox never shares an origin with a session's host or an app's document. A template that is no
+ * template is the parser's to name, not this.
+ */
+function sandboxLinksProblems(input: Record<string, string | undefined>): string[] {
+  if (input.SANDBOX_LINKS_URL === undefined) return [];
+  if (input.GATEWAY_SECRET === undefined || input.SESSION_GATEWAY_URL === undefined) {
+    return [
+      'SANDBOX_LINKS_URL: needs GATEWAY_SECRET and SESSION_GATEWAY_URL: the session gateway serves sandbox links',
+    ];
+  }
+  const links = gatewayTemplateOf(input.SANDBOX_LINKS_URL.trim(), LINK_PLACEHOLDER);
+  const sessions = gatewayTemplateOf(input.SESSION_GATEWAY_URL.trim());
+  if (links === null || sessions === null) return [];
+  const hostAfter = (template: string, placeholder: string) =>
+    new URL(template.replace(placeholder, 'label')).hostname;
+  const linksHost = hostAfter(links, LINK_PLACEHOLDER);
+  const others = [hostAfter(sessions, SESSION_PLACEHOLDER)];
+  const appDocuments =
+    input.APP_DOCUMENTS_URL === undefined
+      ? null
+      : gatewayTemplateOf(input.APP_DOCUMENTS_URL.trim());
+  if (appDocuments !== null) others.push(hostAfter(appDocuments, SESSION_PLACEHOLDER));
+  if (others.includes(linksHost)) {
+    return [
+      'SANDBOX_LINKS_URL: must name another host than SESSION_GATEWAY_URL and APP_DOCUMENTS_URL (such as {link}.links.… beside {session}.sessions.…): sandbox links need origins of their own',
+    ];
+  }
+  return [];
+}
+
 /** One problem for each relay setting missing beside one that is set; none when all or none are. */
 function relaySettingProblems(values: Record<RelaySetting, string | undefined>): string[] {
   return togetherProblems(RELAY_SETTINGS, values, 'a relay needs all three, or none');
@@ -300,11 +382,11 @@ function gitHubSignInSettingProblems(
 
 /**
  * `SESSION_GATEWAY_URL` as a template, or null when it is not one: an http or https origin, with
- * no path, query or fragment, whose host starts with `{session}.` and names it once. So every
- * session's address is the same origin but for its first label.
+ * no path, query or fragment, whose host starts with `{session}.` (or `placeholder`) and names it
+ * once. So every session's address is the same origin but for its first label.
  */
-function gatewayTemplateOf(value: string): string | null {
-  const parts = value.split(SESSION_PLACEHOLDER);
+function gatewayTemplateOf(value: string, placeholder = SESSION_PLACEHOLDER): string | null {
+  const parts = value.split(placeholder);
   if (parts.length !== 2) return null;
   const [scheme = '', rest = ''] = parts;
   if ((scheme !== 'https://' && scheme !== 'http://') || !rest.startsWith('.')) return null;
@@ -312,7 +394,7 @@ function gatewayTemplateOf(value: string): string | null {
   const sample = `${scheme}s${rest}`;
   const origin = originOf(sample);
   if (origin === null || origin !== sample.replace(/\/$/, '')) return null;
-  return `${scheme}${SESSION_PLACEHOLDER}${rest.replace(/\/$/, '')}`;
+  return `${scheme}${placeholder}${rest.replace(/\/$/, '')}`;
 }
 
 const rawEnv = z.object({
@@ -426,6 +508,30 @@ const rawEnv = z.object({
       return z.NEVER;
     })
     .optional(),
+  APP_DOCUMENTS_URL: z
+    .string()
+    .transform((value, context) => {
+      const template = gatewayTemplateOf(value.trim());
+      if (template) return template;
+      context.addIssue({
+        code: 'custom',
+        message: `must be an http or https origin whose host starts with ${SESSION_PLACEHOLDER}., such as https://${SESSION_PLACEHOLDER}.apps.example.com, with no path, query or fragment`,
+      });
+      return z.NEVER;
+    })
+    .optional(),
+  SANDBOX_LINKS_URL: z
+    .string()
+    .transform((value, context) => {
+      const template = gatewayTemplateOf(value.trim(), LINK_PLACEHOLDER);
+      if (template) return template;
+      context.addIssue({
+        code: 'custom',
+        message: `must be an http or https origin whose host starts with ${LINK_PLACEHOLDER}., such as https://${LINK_PLACEHOLDER}.links.example.com, with no path, query or fragment`,
+      });
+      return z.NEVER;
+    })
+    .optional(),
   // No message quotes the value: it is a key.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
@@ -449,6 +555,8 @@ const OPTIONAL = [
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
   'RELAY_ALLOW_LOOPBACK',
+  'APP_DOCUMENTS_URL',
+  'SANDBOX_LINKS_URL',
 ] as const;
 
 /** The GitHub App's settings: all of them or none, so a half-made app never starts. */
@@ -580,6 +688,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
   const relayShared = relaySecretProblems(input);
+  const appDocumentsWrong = appDocumentsProblems(input);
+  const sandboxLinksWrong = sandboxLinksProblems(input);
   const emailMissing = emailSettingProblems({
     RESEND_API_KEY: input.RESEND_API_KEY,
     EMAIL_FROM: input.EMAIL_FROM,
@@ -597,6 +707,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
+    appDocumentsWrong.length > 0 ||
+    sandboxLinksWrong.length > 0 ||
     emailMissing.length > 0 ||
     gitHubSignInMissing.length > 0 ||
     !github.ok ||
@@ -610,6 +722,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...gatewayMissing,
       ...relayMissing,
       ...relayShared,
+      ...appDocumentsWrong,
+      ...sandboxLinksWrong,
       ...emailMissing,
       ...gitHubSignInMissing,
       ...(github.ok ? [] : github.problems),
@@ -625,6 +739,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     SESSION_SECRETS_KEY: sessionSecretsKey,
     GATEWAY_SECRET: gatewaySecret,
     SESSION_GATEWAY_URL: addressTemplate,
+    APP_DOCUMENTS_URL: appDocumentsTemplate,
+    SANDBOX_LINKS_URL: sandboxLinksTemplate,
     RELAY_SECRET: relaySecret,
     RELAY_URL: relayUrl,
     RELAY_INTERNAL_URL: relayInternalUrl,
@@ -655,7 +771,12 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         : null,
     gateway:
       gatewaySecret !== undefined && addressTemplate !== undefined
-        ? { secret: gatewaySecret, addressTemplate }
+        ? {
+            secret: gatewaySecret,
+            addressTemplate,
+            appDocumentsTemplate: appDocumentsTemplate ?? null,
+            sandboxLinksTemplate: sandboxLinksTemplate ?? null,
+          }
         : null,
     relay:
       relaySecret !== undefined && relayUrl !== undefined && relayInternalUrl !== undefined

@@ -1,35 +1,35 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import type { NotificationHandler } from "@muse-code/sdk";
-import { type ServerProviderModel } from "@consola/harness-core";
-import { ProviderInstanceId } from "@consola/conversation";
-import { MuseSettings } from "../settings.ts";
-import { createModelSelection } from "@consola/harness-core/shared/model";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Schema from "effect/Schema";
-import { vi } from "vite-plus/test";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { expect, it } from '@effect/vitest';
+import type { NotificationHandler } from '@muse-code/sdk';
+import type { ServerProviderModel } from '@consola/harness-core';
+import { ProviderInstanceId } from '@consola/conversation';
+import { MuseSettings } from '../settings.ts';
+import { createModelSelection } from '@consola/harness-core/shared/model';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Schema from 'effect/Schema';
+import { vi } from 'vite-plus/test';
 
-import type { MuseSdkHost } from "./sdk.ts";
-import { museModelCapabilities } from "./modelCatalog.ts";
-import { makeMuseTextGeneration } from "./textGeneration.ts";
+import type { MuseSdkHost } from './sdk.ts';
+import { museModelCapabilities } from './modelCatalog.ts';
+import { makeMuseTextGeneration } from './textGeneration.ts';
 
 const settings = Schema.decodeSync(MuseSettings)({ enabled: true });
 const modelSelection = createModelSelection(
-  ProviderInstanceId.make("muse"),
-  "muse-spark-1.3-contributor",
-  [{ id: "reasoningEffort", value: "high" }],
+  ProviderInstanceId.make('muse'),
+  'muse-spark-1.3-contributor',
+  [{ id: 'reasoningEffort', value: 'high' }],
 );
 const titleInput = {
-  cwd: "/project/should-not-be-used",
-  message: "Fix the login form",
+  cwd: '/project/should-not-be-used',
+  message: 'Fix the login form',
   modelSelection,
 };
 
 function fixture(
   onTurn?: (emit: (method: string, params: Record<string, unknown>) => void) => void,
   acknowledgeTurn = true,
-  modelCatalog?: Effect.Effect<ReadonlyArray<ServerProviderModel>>,
+  modelCatalog?: Effect.Effect<readonly ServerProviderModel[]>,
 ) {
   let handler: NotificationHandler = () => {};
   let commandSequence = 0;
@@ -39,10 +39,10 @@ function fixture(
   const closed = Promise.withResolvers<void>();
   const emit = (method: string, params: Record<string, unknown>) =>
     handler({
-      jsonrpc: "2.0",
+      jsonrpc: '2.0',
       method,
       params: {
-        sessionId: "session-1",
+        sessionId: 'session-1',
         turnId: activeTurnId,
         ...params,
         ...(params.item
@@ -62,8 +62,8 @@ function fixture(
       command: vi.fn(async (method, _params, options) => {
         // Connection.command overwrites params.commandId unless supplied in options.
         const commandId = options?.commandId ?? mintCommandId();
-        if (method === "session/start") return { session: { sessionId: "session-1" } };
-        if (method === "turn/start") {
+        if (method === 'session/start') return { session: { sessionId: 'session-1' } };
+        if (method === 'turn/start') {
           activeTurnId = commandId;
           started.resolve();
           onTurn?.(emit);
@@ -103,20 +103,20 @@ function fixture(
 
 const finish =
   (text: string) => (emit: (method: string, params: Record<string, unknown>) => void) => {
-    emit("item/updated", { item: { itemId: "answer", kind: "agentMessage", text: "partial" } });
-    emit("item/completed", {
-      item: { itemId: "answer", kind: "agentMessage", revision: 2, text },
+    emit('item/updated', { item: { itemId: 'answer', kind: 'agentMessage', text: 'partial' } });
+    emit('item/completed', {
+      item: { itemId: 'answer', kind: 'agentMessage', revision: 2, text },
     });
-    emit("turn/completed", { terminal: "completed" });
+    emit('turn/completed', { terminal: 'completed' });
   };
 
-it.layer(NodeServices.layer)("Muse text generation", (it) => {
-  it.effect("validates the final item once and closes an isolated restrictive host", () =>
+it.layer(NodeServices.layer)('Muse text generation', (it) => {
+  it.effect('validates the final item once and closes an isolated restrictive host', () =>
     Effect.gen(function* () {
       const test = fixture(finish('{"title":"Fix login form"}'));
       const service = yield* test.make;
       expect(yield* service.generateThreadTitle(titleInput)).toEqual({
-        title: "Fix login form",
+        title: 'Fix login form',
       });
       expect(test.createHost).toHaveBeenCalledWith(
         expect.objectContaining({ readOnly: true, sessionLogging: true }),
@@ -125,32 +125,32 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
         expect.objectContaining({ cwd: titleInput.cwd }),
       );
       expect(test.host.connection.command).toHaveBeenCalledWith(
-        "session/start",
+        'session/start',
         expect.objectContaining({
-          providerId: "meta",
+          providerId: 'meta',
           modelId: modelSelection.model,
-          approvalMode: "denyUnmatched",
+          approvalMode: 'denyUnmatched',
         }),
       );
       expect(test.host.connection.command).toHaveBeenCalledWith(
-        "turn/start",
+        'turn/start',
         expect.objectContaining({
-          reasoningEffort: "high",
+          reasoningEffort: 'high',
         }),
-        { commandId: "turn-1" },
+        { commandId: 'turn-1' },
       );
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
   );
 
-  it.effect("uses low effort by default and normalizes stale efforts against the model", () =>
+  it.effect('uses low effort by default and normalizes stale efforts against the model', () =>
     Effect.gen(function* () {
       for (const { saved, variants, expected } of [
-        { saved: undefined, variants: undefined, expected: "low" },
-        { saved: undefined, variants: ["medium", "xhigh"], expected: "medium" },
-        { saved: "max", variants: ["minimal", "max"], expected: "max" },
-        { saved: "ultra", variants: ["medium", "xhigh"], expected: "medium" },
-        { saved: "high", variants: [], expected: undefined },
+        { saved: undefined, variants: undefined, expected: 'low' },
+        { saved: undefined, variants: ['medium', 'xhigh'], expected: 'medium' },
+        { saved: 'max', variants: ['minimal', 'max'], expected: 'max' },
+        { saved: 'ultra', variants: ['medium', 'xhigh'], expected: 'medium' },
+        { saved: 'high', variants: [], expected: undefined },
       ]) {
         const test = fixture(
           finish('{"title":"Fix login form"}'),
@@ -168,60 +168,60 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
         yield* service.generateThreadTitle({
           ...titleInput,
           modelSelection: createModelSelection(
-            ProviderInstanceId.make("muse"),
+            ProviderInstanceId.make('muse'),
             modelSelection.model,
-            saved !== undefined ? [{ id: "reasoningEffort", value: saved }] : undefined,
+            saved !== undefined ? [{ id: 'reasoningEffort', value: saved }] : undefined,
           ),
         });
         const turn = vi
           .mocked(test.host.connection.command)
-          .mock.calls.find(([method]) => method === "turn/start");
+          .mock.calls.find(([method]) => method === 'turn/start');
         expect(turn?.[1].reasoningEffort).toBe(expected);
-        expect(Object.hasOwn(turn?.[1] ?? {}, "reasoningEffort")).toBe(expected !== undefined);
+        expect(Object.hasOwn(turn?.[1] ?? {}, 'reasoningEffort')).toBe(expected !== undefined);
       }
     }),
   );
 
-  it.effect("ignores output and terminal notifications for another turn", () =>
+  it.effect('ignores output and terminal notifications for another turn', () =>
     Effect.gen(function* () {
       const test = fixture((emit) => {
-        emit("item/completed", {
+        emit('item/completed', {
           item: {
-            itemId: "other-answer",
-            kind: "agentMessage",
-            turnId: "another-turn",
+            itemId: 'other-answer',
+            kind: 'agentMessage',
+            turnId: 'another-turn',
             text: '{"title":"Wrong title"}',
           },
         });
-        emit("turn/completed", { turnId: "another-turn", terminal: "completed" });
+        emit('turn/completed', { turnId: 'another-turn', terminal: 'completed' });
         finish('{"title":"Fix login form"}')(emit);
       });
       const service = yield* test.make;
-      expect(yield* service.generateThreadTitle(titleInput)).toEqual({ title: "Fix login form" });
+      expect(yield* service.generateThreadTitle(titleInput)).toEqual({ title: 'Fix login form' });
       expect(test.host.connection.command).toHaveBeenCalledWith(
-        "turn/start",
-        expect.objectContaining({ sessionId: "session-1" }),
-        { commandId: "turn-1" },
+        'turn/start',
+        expect.objectContaining({ sessionId: 'session-1' }),
+        { commandId: 'turn-1' },
       );
     }),
   );
 
-  it.effect("rejects a truncated response even when its prefix contains valid JSON", () =>
+  it.effect('rejects a truncated response even when its prefix contains valid JSON', () =>
     Effect.gen(function* () {
       const test = fixture((emit) => {
-        emit("item/completed", {
+        emit('item/completed', {
           item: {
-            itemId: "answer",
-            kind: "agentMessage",
+            itemId: 'answer',
+            kind: 'agentMessage',
             text: '{"title":"Incomplete answer"}',
             truncated: true,
           },
         });
-        emit("turn/completed", { terminal: "completed" });
+        emit('turn/completed', { terminal: 'completed' });
       });
       const service = yield* test.make;
       expect(yield* service.generateThreadTitle(titleInput).pipe(Effect.flip)).toMatchObject({
-        _tag: "TextGenerationError",
+        _tag: 'TextGenerationError',
       });
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
@@ -229,45 +229,45 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
 
   it.effect("explains a failed turn by Muse's error category", () =>
     Effect.gen(function* () {
-      const message = "API error 429: raw provider text";
+      const message = 'API error 429: raw provider text';
       const cases = [
         {
-          error: { kind: "modelError", quota: { limitKind: "tierLimit", resetsAtMs: 1 } },
-          detail: "Muse Code usage limit reached. Try again after it resets.",
+          error: { kind: 'modelError', quota: { limitKind: 'tierLimit', resetsAtMs: 1 } },
+          detail: 'Muse Code usage limit reached. Try again after it resets.',
         },
         {
           // Credential proxies can refuse with a 429 quota message and no quota object.
-          error: { kind: "modelError", message: "upstream 429: quota exceeded for this key" },
-          detail: "Muse Code usage limit reached. Try again after it resets.",
+          error: { kind: 'modelError', message: 'upstream 429: quota exceeded for this key' },
+          detail: 'Muse Code usage limit reached. Try again after it resets.',
         },
         {
-          error: { kind: "authRequired" },
-          detail: "Muse Code is not signed in. Run `muse login` on this T3 server host.",
+          error: { kind: 'authRequired' },
+          detail: 'Muse Code is not signed in. Run `muse login` on this Consola server host.',
         },
         {
-          error: { kind: "modelError" },
+          error: { kind: 'modelError' },
           detail: "Muse Code's model request failed. Try again or choose another Muse model.",
         },
         {
-          error: { kind: "stepLimit" },
+          error: { kind: 'stepLimit' },
           detail:
-            "Muse Code text generation failed. Check Muse login and availability on this T3 server host.",
+            'Muse Code text generation failed. Check Muse login and availability on this Consola server host.',
         },
         {
-          reason: "upstream 429: quota exceeded for this key",
-          detail: "Muse Code usage limit reached. Try again after it resets.",
+          reason: 'upstream 429: quota exceeded for this key',
+          detail: 'Muse Code usage limit reached. Try again after it resets.',
         },
         {
-          reason: "raw provider refusal",
+          reason: 'raw provider refusal',
           detail:
-            "Muse Code text generation failed. Check Muse login and availability on this T3 server host.",
+            'Muse Code text generation failed. Check Muse login and availability on this Consola server host.',
         },
       ];
       for (const { error, reason, detail } of cases) {
-        const raw = error === undefined ? reason : "message" in error ? error.message : message;
+        const raw = error === undefined ? reason : 'message' in error ? error.message : message;
         const test = fixture((emit) =>
-          emit("turn/completed", {
-            terminal: "failed",
+          emit('turn/completed', {
+            terminal: 'failed',
             ...(error === undefined
               ? { reason }
               : { error: { message, ...error, retryable: false } }),
@@ -275,7 +275,7 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
         );
         const service = yield* test.make;
         const failure = yield* service.generateThreadTitle(titleInput).pipe(Effect.flip);
-        expect(failure).toMatchObject({ _tag: "TextGenerationError", detail });
+        expect(failure).toMatchObject({ _tag: 'TextGenerationError', detail });
         expect(failure.detail).not.toContain(raw);
         expect(failure.cause).toMatchObject({ cause: { message: raw } });
         expect(test.host.close).toHaveBeenCalledOnce();
@@ -283,16 +283,16 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
     }),
   );
 
-  it.effect("settles a completed turn even when its start acknowledgement never arrives", () =>
+  it.effect('settles a completed turn even when its start acknowledgement never arrives', () =>
     Effect.gen(function* () {
       const test = fixture(finish('{"title":"Fix login form"}'), false);
       const service = yield* test.make;
-      expect(yield* service.generateThreadTitle(titleInput)).toEqual({ title: "Fix login form" });
+      expect(yield* service.generateThreadTitle(titleInput)).toEqual({ title: 'Fix login form' });
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
   );
 
-  it.effect("settles when the transport closes before completion", () =>
+  it.effect('settles when the transport closes before completion', () =>
     Effect.gen(function* () {
       const test = fixture();
       const service = yield* test.make;
@@ -301,12 +301,12 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
         .pipe(Effect.flip, Effect.forkChild);
       yield* Effect.promise(() => test.started);
       test.closeConnection();
-      expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "TextGenerationError" });
+      expect(yield* Fiber.join(pending)).toMatchObject({ _tag: 'TextGenerationError' });
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
   );
 
-  it.effect("releases the host when interrupted after the turn starts", () =>
+  it.effect('releases the host when interrupted after the turn starts', () =>
     Effect.gen(function* () {
       const test = fixture();
       const service = yield* test.make;
@@ -317,24 +317,24 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
     }),
   );
 
-  it.effect("denies approval requests and fails the noninteractive request", () =>
+  it.effect('denies approval requests and fails the noninteractive request', () =>
     Effect.gen(function* () {
       const test = fixture((emit) =>
-        emit("approval/requested", {
-          approvalId: "approval-1",
-          currentRequirementId: "requirement-1",
-          availableChoices: [{ choiceId: "deny-1", decision: "denied" }],
+        emit('approval/requested', {
+          approvalId: 'approval-1',
+          currentRequirementId: 'requirement-1',
+          availableChoices: [{ choiceId: 'deny-1', decision: 'denied' }],
         }),
       );
       const service = yield* test.make;
       expect(yield* service.generateThreadTitle(titleInput).pipe(Effect.flip)).toMatchObject({
-        _tag: "TextGenerationError",
+        _tag: 'TextGenerationError',
       });
-      expect(test.host.connection.command).toHaveBeenCalledWith("approval/decide", {
-        sessionId: "session-1",
-        approvalId: "approval-1",
-        requirementId: "requirement-1",
-        choiceId: "deny-1",
+      expect(test.host.connection.command).toHaveBeenCalledWith('approval/decide', {
+        sessionId: 'session-1',
+        approvalId: 'approval-1',
+        requirementId: 'requirement-1',
+        choiceId: 'deny-1',
       });
       expect(test.host.close).toHaveBeenCalledOnce();
     }),

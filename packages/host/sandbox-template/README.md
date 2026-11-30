@@ -6,8 +6,10 @@ Consola's own E2B account, and runs its start script there.
 People never see E2B.
 
 The template and the host's bundle in it are Consola's alone. The bundle holds
-the Claude Agent SDK, a closed-source SDK Consola uses but never hands out, so
-neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
+the Claude Agent SDK, a closed-source SDK, inline, which only Consola's own
+deployments may do (the desktop installer carries the SDK beside the machine
+host's bundle, as a dependency, instead), so neither is ever published, shared
+or released (root `AGENTS.md`, "Licensing").
 
 ## What it holds
 
@@ -36,7 +38,8 @@ neither is ever published, shared or released (root `AGENTS.md`, "Licensing").
   (`patches/@ff-labs__fff-node@0.11.0.patch`: its async search methods, and its
   CommonJS entry pointed at them), applied with `git apply`.
 - **The start script**, `consola-session-start` (on the `PATH`), which the
-  runner runs (below).
+  runner runs (below), and **the finish script**, `consola-session-finish`
+  beside it, which the runner runs before it stops the sandbox (below).
 - **`/workspace`**, the session's folder, owned by `user`, the user E2B runs
   commands as.
 
@@ -61,7 +64,7 @@ script it is not told to allow, so the install names it
 
 It writes no t3 settings (`settings.json` in the host's state folder): a
 provider's launch arguments there would override the host's approval mode
-(`AGENTS.md`, "The host never starts a CLI in full access"). The host keeps its
+(`AGENTS.md`, "The host never moves a thread's access mode"). The host keeps its
 state in a temporary folder of its own.
 
 ### Claude Code's version
@@ -106,7 +109,9 @@ canary passes on the new version.
    environment (its documentation: "Pipe the key to `codex login` through
    stdin"); Claude Code reads `ANTHROPIC_API_KEY` from its own. A failed sign-in
    says so on stderr and exits 1.
-5. Becomes the host: `exec node /opt/consola/consola-host.mjs session
+5. Writes its pid to `/workspace/.consola/host.pid` (`exec` keeps it, so it is
+   the host's), for the finish script.
+6. Becomes the host: `exec node /opt/consola/consola-host.mjs session
    --session-id … --harness … --cwd /workspace/repo --bind 0.0.0.0 --port 7420
    --pass-public-key /workspace/.consola/pass-public-key.pem --idle-minutes
    ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, and for an agent run `--agent-run
@@ -118,6 +123,21 @@ canary passes on the new version.
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
 `src/session/bundle.test.ts`.
+
+## The finish script
+
+`consola-session-finish` is what the runner runs in the sandbox to ask the
+session's host to finish before it stops the sandbox
+(`packages/runner/AGENTS.md`, "Copying a session's record out"). E2B's stop
+destroys the sandbox at once, so a host stopped that way never prints its
+record's `record-done`, and its record seals `unfinished`. The script sends the
+pid in `/workspace/.consola/host.pid` SIGTERM, on which the host prints
+`record-done` and stops, and exits 0. With no pid file (the host is not running
+yet, or the clone failed), or a pid that is no positive whole number (`0` would
+signal its own process group) or no process, it signals nothing and exits 1, and the runner stops the sandbox at once. A template built
+before it has no such script (the runner's command exits 127), and every stop
+there seals `unfinished`, as before: rebuild the template. Its tests are in
+`src/session/bundle.test.ts` too.
 
 ## Building it
 

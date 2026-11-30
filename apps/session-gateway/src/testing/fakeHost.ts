@@ -66,7 +66,7 @@ export async function startFakeHost(): Promise<FakeHost> {
         response.end(JSON.stringify(value));
       };
       const path = (request.url ?? '').split('?')[0];
-      if (request.method === 'GET' && path === '/.well-known/t3/environment') {
+      if (request.method === 'GET' && path === '/.well-known/consola/environment') {
         json(
           200,
           { environmentId: 'session-1', label: 'Consola host' },
@@ -83,10 +83,6 @@ export async function startFakeHost(): Promise<FakeHost> {
         const ticket = randomBytes(16).toString('base64url');
         tickets.add(ticket);
         json(200, { ticket, expiresAt: new Date(Date.now() + 30_000).toISOString() });
-        return;
-      }
-      if (request.method === 'GET' && path === '/api/auth/session') {
-        json(200, { authenticated: true });
         return;
       }
       if (request.method === 'POST' && path === '/echo') {

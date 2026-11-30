@@ -1,31 +1,28 @@
 // Context tags are runtime singletons; drivers need multiple instances.
-import type {
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@consola/conversation";
-import type * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import type * as Stream from "effect/Stream";
-import type * as ProviderAdapter from "./ProviderAdapter.ts";
-import type { ProviderAuthController } from "./auth.ts";
-import type { ProviderDriverError } from "./errors.ts";
-import type { ManagedServerProvider } from "./snapshot.ts";
-import type { ProviderTextGeneration } from "./textGeneration.ts";
-import type { ProviderUsageReader } from "./usage.ts";
-import type { ProviderConsumeResetCreditOutcome } from "../providerUsageLimits.ts";
+import type { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type * as Effect from 'effect/Effect';
+import type * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
+import type * as Stream from 'effect/Stream';
+import type * as ProviderAdapter from './ProviderAdapter.ts';
+import type { ProviderAuthController } from './auth.ts';
+import type { ProviderDriverError } from './errors.ts';
+import type { ManagedServerProvider } from './snapshot.ts';
+import type { ProviderTextGeneration } from './textGeneration.ts';
+import type { ProviderUsageReader } from './usage.ts';
+import type { ProviderConsumeResetCreditOutcome } from '../providerUsageLimits.ts';
 import type {
   AcpRegistryListProvidersResult,
   AcpRegistryListSessionsResult,
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
-} from "../acpRegistry.ts";
-import type { ResolvedProviderInstanceEnvironment } from "../providerInstance.ts";
+} from '../acpRegistry.ts';
+import type { ResolvedProviderInstanceEnvironment } from '../providerInstance.ts';
 import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
-} from "../serverProvider.ts";
+} from '../serverProvider.ts';
 
 export interface ProviderDriverMetadata {
   readonly displayName: string;
@@ -37,9 +34,9 @@ export interface ProviderDriverMetadata {
 }
 
 export type ProviderWorkspaceSnapshot = ServerProvider &
-  Pick<ServerProviderWorkspaceSnapshot, "slashCommandsPending" | "optionDescriptors"> & {
+  Pick<ServerProviderWorkspaceSnapshot, 'slashCommandsPending' | 'optionDescriptors'> & {
     /** Set only when the directory's catalog differs from the machine snapshot's. */
-    readonly workspaceModels?: ServerProviderWorkspaceSnapshot["models"];
+    readonly workspaceModels?: ServerProviderWorkspaceSnapshot['models'];
     /** The directory's catalog could not be read, so keep the models found before. */
     readonly workspaceModelsPending?: boolean;
   };
@@ -61,7 +58,7 @@ export interface ProviderInstance {
    */
   readonly runtimeModeLimitsForCwd?: (
     cwd: string,
-  ) => Effect.Effect<ReadonlyArray<ProviderRuntimeModeLimit>>;
+  ) => Effect.Effect<readonly ProviderRuntimeModeLimit[]>;
   /**
    * Cwds whose workspace skills or models may have changed. The registry rescans only cwds already
    * requested. The stream must end when the instance is torn down.
@@ -74,7 +71,7 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
-  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2['Service'];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
@@ -91,7 +88,7 @@ export interface ProviderInstance {
       cwd: string,
     ) => Effect.Effect<AcpRegistryListProvidersResult, AcpRegistryOperationError>;
     readonly setProvider: (
-      input: Omit<AcpRegistrySetProviderInput, "instanceId" | "projectId"> & {
+      input: Omit<AcpRegistrySetProviderInput, 'instanceId' | 'projectId'> & {
         readonly cwd: string;
       },
     ) => Effect.Effect<void, AcpRegistryOperationError>;
@@ -124,7 +121,7 @@ export interface ProviderDriverCreateInput<Config> {
   readonly environment: ResolvedProviderInstanceEnvironment;
   readonly enabled: boolean;
   /**
-   * Whether the user lets T3 read this provider's usage files and sign-in. Absent means not
+   * Whether the user lets Consola read this provider's usage files and sign-in. Absent means not
    * allowed. Read it on each probe: it changes without recreating the instance.
    */
   readonly usageAccess?: Effect.Effect<boolean>;

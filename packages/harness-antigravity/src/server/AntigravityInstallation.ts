@@ -1,64 +1,67 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest or free-space query.
-import { expandHomePath } from "@consola/harness-core/server/pathExpansion";
-import { cliArchiveTarCommand } from "@consola/harness-core/shared/cliRelease";
-import { compareSemverVersions } from "@consola/harness-core/shared/semver";
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
+import { cliArchiveTarCommand } from '@consola/harness-core/shared/cliRelease';
+import { compareSemverVersions } from '@consola/harness-core/shared/semver';
+import type {
+  ProviderInstallState,
+  ServerProviderCompatibilityAdvisory,
+} from '@consola/harness-core';
+import { ProviderDriverKind } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import {
-  type ProviderInstallState,
-  type ServerProviderCompatibilityAdvisory,
-} from "@consola/harness-core";
-import { ProviderDriverKind } from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@consola/harness-core/server/nodeRuntime";
-import { resolveCommandPath } from "@consola/harness-core/server/shell";
-import * as Clock from "effect/Clock";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import * as Schedule from "effect/Schedule";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
-import * as EffectAcpErrors from "@consola/acp-protocol/errors";
-import { lock } from "proper-lockfile";
+  resolveNodeExecutable,
+  nodeRuntimeUnavailableMessage,
+} from '@consola/harness-core/server/nodeRuntime';
+import { resolveCommandPath } from '@consola/harness-core/server/shell';
+import * as Clock from 'effect/Clock';
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
+import type { PlatformError } from 'effect/PlatformError';
+import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
+import * as Schedule from 'effect/Schedule';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from 'effect/http';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as NodeCrypto from 'node:crypto';
+import * as NodeFSP from 'node:fs/promises';
+import * as EffectAcpErrors from '@consola/acp-protocol/errors';
+import { lock } from 'proper-lockfile';
 
 import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
   antigravityCliTarget,
   parseAntigravityCliRelease,
-  type AntigravityCliReleaseAsset,
-} from "./antigravityCliRelease.ts";
-import { makeAntigravityAcpRuntime } from "./AntigravityAcpSupport.ts";
+} from './antigravityCliRelease.ts';
+import type { AntigravityCliReleaseAsset } from './antigravityCliRelease.ts';
+import { makeAntigravityAcpRuntime } from './AntigravityAcpSupport.ts';
 import {
   buildAntigravityAcpSpawnInput,
   prepareAntigravityProfile,
-} from "./antigravityAuthSupport.ts";
+} from './antigravityAuthSupport.ts';
 
-const DRIVER = ProviderDriverKind.make("antigravity");
-const DOWNLOAD_TIMEOUT = "45 minutes";
-const VALIDATION_TIMEOUT = "90 seconds";
+const DRIVER = ProviderDriverKind.make('antigravity');
+const DOWNLOAD_TIMEOUT = '45 minutes';
+const VALIDATION_TIMEOUT = '90 seconds';
 const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const MAX_EXECUTABLE_BYTES = 512 * 1024 * 1024;
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 const FREE_SPACE_MARGIN = 256 * 1024 * 1024;
 const RECORD_MAX_BYTES = 8 * 1024;
-const RELEASE_RECORD = ".install-complete.json";
+const RELEASE_RECORD = '.install-complete.json';
 const LARGE_PAGE_KERNEL_MESSAGE =
   "Google's linux-arm64 Antigravity runtime needs a kernel with 4 KiB memory pages, and this kernel uses larger pages (as on Asahi Linux or Raspberry Pi 5). Use a remote environment or a custom Antigravity executable.";
 
@@ -75,7 +78,7 @@ const encodeInstalledRelease = Schema.encodeEffect(Schema.fromJsonString(Install
 const decodeInstalledRelease = Schema.decodeEffect(Schema.fromJsonString(InstalledRelease));
 
 export class AntigravityInstallationError extends Schema.TaggedError<AntigravityInstallationError>()(
-  "AntigravityInstallationError",
+  'AntigravityInstallationError',
   {
     operation: Schema.String,
     detail: Schema.String,
@@ -91,7 +94,7 @@ const isAcpProcessExitedError = Schema.is(EffectAcpErrors.AcpProcessExitedError)
 
 export interface AntigravityExecutable {
   readonly executablePath: string;
-  readonly source: "override" | "managed" | "path";
+  readonly source: 'override' | 'managed' | 'path';
   readonly version: string | null;
   readonly managedVersionDirectory: string | null;
 }
@@ -118,14 +121,14 @@ interface AntigravityInstallationService {
   readonly changes: Stream.Stream<ProviderInstallState>;
   readonly checkForUpdate: Effect.Effect<void>;
   readonly remove: (
-    protectedBinaryPaths?: ReadonlyArray<string>,
+    protectedBinaryPaths?: readonly string[],
   ) => Effect.Effect<void, AntigravityInstallationError>;
 }
 
 export class AntigravityInstallation extends Context.Service<
   AntigravityInstallation,
   AntigravityInstallationService
->()("@consola/harness-antigravity/server/AntigravityInstallation") {
+>()('@consola/harness-antigravity/server/AntigravityInstallation') {
   static readonly layer = Layer.effect(
     AntigravityInstallation,
     Effect.gen(function* () {
@@ -161,19 +164,19 @@ const installationError = (operation: string, detail: string, cause?: unknown) =
 const wrapFailure = (operation: string, detail: string) => (cause: unknown) =>
   isInstallationError(cause) ? cause : installationError(operation, detail, cause);
 
-function isAntigravityCli(...candidates: ReadonlyArray<string>) {
+function isAntigravityCli(...candidates: readonly string[]) {
   return candidates.some((candidate) =>
-    /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/iu.test(candidate.split(/[\\/]/u).at(-1) ?? ""),
+    /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/iu.test(candidate.split(/[\\/]/u).at(-1) ?? ''),
   );
 }
 
 function isRunning(state: ProviderInstallState) {
   return (
-    state.phase === "downloading" || state.phase === "extracting" || state.phase === "verifying"
+    state.phase === 'downloading' || state.phase === 'extracting' || state.phase === 'verifying'
   );
 }
 
-export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.make")(function* (
+export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.make')(function* (
   options: AntigravityInstallationOptions,
 ) {
   const host = yield* ProviderHost.ProviderHost;
@@ -191,25 +194,25 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     options.releaseAsset === undefined
       ? antigravityCliTarget(platform, arch) !== null
       : options.releaseAsset !== null;
-  const cliExecutableName = platform === "win32" ? "agy.exe" : "antigravity";
+  const cliExecutableName = platform === 'win32' ? 'agy.exe' : 'antigravity';
   const managedDirectory = path.join(
     options.baseDir,
-    "tools",
-    "antigravity-acp",
+    'tools',
+    'antigravity-acp',
     `${platform}-${arch}`,
   );
-  const versionsDirectory = path.join(managedDirectory, "versions");
-  const activePath = path.join(managedDirectory, "active.json");
+  const versionsDirectory = path.join(managedDirectory, 'versions');
+  const activePath = path.join(managedDirectory, 'active.json');
   // Windows briefly keeps handles on fresh runtime files after taskkill or an antivirus scan; retry for up to 10 seconds.
   const retryWhileWindowsHoldsHandles = <A, R>(effect: Effect.Effect<A, PlatformError, R>) =>
     effect.pipe(
       Effect.retry({
-        times: platform === "win32" ? 40 : 0,
-        schedule: Schedule.spaced("250 millis"),
+        times: platform === 'win32' ? 40 : 0,
+        schedule: Schedule.spaced('250 millis'),
         while: (error) =>
-          error.reason._tag === "PermissionDenied" ||
-          error.reason._tag === "Busy" ||
-          error.reason._tag === "Unknown",
+          error.reason._tag === 'PermissionDenied' ||
+          error.reason._tag === 'Busy' ||
+          error.reason._tag === 'Unknown',
       }),
     );
   const gate = yield* Semaphore.make(1);
@@ -218,7 +221,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const state = yield* SubscriptionRef.make<ProviderInstallState>({
     driver: DRIVER,
     operationId: null,
-    phase: "idle",
+    phase: 'idle',
     downloadedBytes: 0,
     totalBytes: null,
     version: releaseAsset?.version ?? null,
@@ -227,61 +230,62 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     message: null,
   });
 
-  const compatibility = Effect.fn("AntigravityInstallation.compatibility")(function* (
+  const compatibility = Effect.fn('AntigravityInstallation.compatibility')(function* (
     version: string,
   ) {
     return yield* host.compatibility(DRIVER, version);
   });
-  const isWithdrawn = Effect.fn("AntigravityInstallation.isWithdrawn")(function* (version: string) {
+  const isWithdrawn = Effect.fn('AntigravityInstallation.isWithdrawn')(function* (version: string) {
     const status = (yield* compatibility(version))?.status;
-    return status === "broken" || status === "unsupported";
+    return status === 'broken' || status === 'unsupported';
   });
-  const ensureEligible = Effect.fn("AntigravityInstallation.ensureEligible")(function* (
+  const ensureEligible = Effect.fn('AntigravityInstallation.ensureEligible')(function* (
     version: string,
   ) {
-    if (yield* isWithdrawn(version))
+    if (yield* isWithdrawn(version)) {
       return yield* installationError(
-        "verify",
-        "This Antigravity release was withdrawn. Check for updates and try again.",
+        'verify',
+        'This Antigravity release was withdrawn. Check for updates and try again.',
       );
+    }
   });
 
-  const readRecord = Effect.fn("AntigravityInstallation.readRecord")(function* <A>(
+  const readRecord = Effect.fn('AntigravityInstallation.readRecord')(function* <A>(
     filePath: string,
     schema: Schema.Codec<A>,
   ) {
     const info = yield* fs.stat(filePath);
-    if (info.type !== "File" || Number(info.size) > RECORD_MAX_BYTES) {
+    if (info.type !== 'File' || Number(info.size) > RECORD_MAX_BYTES) {
       return yield* installationError(
-        "resolve",
-        "The managed runtime record is invalid. Reinstall Antigravity.",
+        'resolve',
+        'The managed runtime record is invalid. Reinstall Antigravity.',
       );
     }
     const contents = yield* fs.readFileString(filePath);
     return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(contents);
   });
 
-  const executableFile = Effect.fn("AntigravityInstallation.executableFile")(function* (
+  const executableFile = Effect.fn('AntigravityInstallation.executableFile')(function* (
     filePath: string,
     bytes?: number,
   ) {
     const info = yield* fs.stat(filePath).pipe(Effect.option);
     return (
       Option.isSome(info) &&
-      info.value.type === "File" &&
+      info.value.type === 'File' &&
       (bytes === undefined || Number(info.value.size) === bytes) &&
-      (platform === "win32" || (info.value.mode & 0o111) !== 0)
+      (platform === 'win32' || (info.value.mode & 0o111) !== 0)
     );
   });
 
-  const isSymlink = Effect.fn("AntigravityInstallation.isSymlink")(function* (filePath: string) {
+  const isSymlink = Effect.fn('AntigravityInstallation.isSymlink')(function* (filePath: string) {
     return yield* fs.readLink(filePath).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     );
   });
 
-  const isInsideDirectory = Effect.fn("AntigravityInstallation.isInsideDirectory")(function* (
+  const isInsideDirectory = Effect.fn('AntigravityInstallation.isInsideDirectory')(function* (
     targetPath: string,
     rootDirectory: string,
   ) {
@@ -298,12 +302,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     return (yield* isSymlink(managedDirectory)) || (yield* isSymlink(versionsDirectory));
   });
 
-  const ensureRealManagedRoot = Effect.fn("AntigravityInstallation.ensureRealManagedRoot")(
-    function* (operation: "install" | "activate" | "resolve") {
+  const ensureRealManagedRoot = Effect.fn('AntigravityInstallation.ensureRealManagedRoot')(
+    function* (operation: 'install' | 'activate' | 'resolve') {
       if (yield* hasSymlinkedManagedRoot) {
         return yield* installationError(
           operation,
-          "The managed Antigravity directory is a symbolic link. Remove it and reinstall.",
+          'The managed Antigravity directory is a symbolic link. Remove it and reinstall.',
         );
       }
     },
@@ -312,16 +316,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const isLockContentionError = (cause: unknown) =>
     isInstallationError(cause) &&
     Predicate.isObject(cause.cause) &&
-    Predicate.hasProperty(cause.cause, "code") &&
-    cause.cause.code === "ELOCKED";
+    Predicate.hasProperty(cause.cause, 'code') &&
+    cause.cause.code === 'ELOCKED';
 
   // Prevent the native CLI auto-updater from staging and replacing the managed binary in place.
-  const lockReleaseDirectory = Effect.fn("AntigravityInstallation.lockReleaseDirectory")(function* (
+  const lockReleaseDirectory = Effect.fn('AntigravityInstallation.lockReleaseDirectory')(function* (
     directory: string,
     executablePath: string,
     strict: boolean,
   ) {
-    if (platform === "win32") return;
+    if (platform === 'win32') return;
     const recordPath = path.join(directory, RELEASE_RECORD);
     const apply = Effect.gen(function* () {
       if (
@@ -334,8 +338,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         !(yield* isInsideDirectory(recordPath, directory))
       ) {
         return yield* installationError(
-          "activate",
-          "The managed Antigravity runtime contains an unexpected symbolic link. Reinstall it.",
+          'activate',
+          'The managed Antigravity runtime contains an unexpected symbolic link. Reinstall it.',
         );
       }
       yield* fs.chmod(executablePath, 0o555);
@@ -349,10 +353,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     }
   });
 
-  const unlockDirectoryTree = Effect.fn("AntigravityInstallation.unlockDirectoryTree")(function* (
+  const unlockDirectoryTree = Effect.fn('AntigravityInstallation.unlockDirectoryTree')(function* (
     directory: string,
   ): Effect.fn.Return<void> {
-    if (platform === "win32") return;
+    if (platform === 'win32') return;
     if (
       (yield* hasSymlinkedManagedRoot) ||
       (yield* isSymlink(directory)) ||
@@ -361,22 +365,22 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       return;
     }
     const info = yield* fs.stat(directory).pipe(Effect.option);
-    if (Option.isNone(info) || info.value.type !== "Directory") return;
+    if (Option.isNone(info) || info.value.type !== 'Directory') return;
     yield* fs.chmod(directory, 0o700).pipe(Effect.ignore);
     const entries = yield* fs
       .readDirectory(directory)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      .pipe(Effect.orElseSucceed((): readonly string[] => []));
     for (const entry of entries) {
       const entryPath = path.join(directory, entry);
       if (yield* isSymlink(entryPath)) continue;
       const entryInfo = yield* fs.stat(entryPath).pipe(Effect.option);
-      if (Option.isSome(entryInfo) && entryInfo.value.type === "Directory") {
+      if (Option.isSome(entryInfo) && entryInfo.value.type === 'Directory') {
         yield* unlockDirectoryTree(entryPath);
       }
     }
   });
 
-  const removeReleaseDirectory = Effect.fn("AntigravityInstallation.removeReleaseDirectory")(
+  const removeReleaseDirectory = Effect.fn('AntigravityInstallation.removeReleaseDirectory')(
     function* (directory: string) {
       yield* unlockDirectoryTree(directory);
       yield* fs
@@ -388,7 +392,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   // Serialize resolve, publish, activation, pruning, and removal across server instances sharing managedDirectory.
   // Locking managedDirectory places the lock directory beside it so remove() can delete managedDirectory safely.
   const withManagedLock = <A, E, R>(
-    operation: "activate" | "remove" | "resolve",
+    operation: 'activate' | 'remove' | 'resolve',
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | AntigravityInstallationError, R> =>
     Effect.scoped(
@@ -406,10 +410,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             installationError(
               operation,
               Predicate.isObject(cause) &&
-                Predicate.hasProperty(cause, "code") &&
-                cause.code === "ELOCKED"
-                ? "Another Antigravity installation is already in progress. Try again."
-                : "Could not lock the managed Antigravity directory. Try again.",
+                Predicate.hasProperty(cause, 'code') &&
+                cause.code === 'ELOCKED'
+                ? 'Another Antigravity installation is already in progress. Try again.'
+                : 'Could not lock the managed Antigravity directory. Try again.',
               cause,
             ),
         }),
@@ -417,44 +421,44 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       ).pipe(Effect.andThen(effect)),
     );
 
-  const inspectManagedFile = Effect.fn("AntigravityInstallation.inspectManagedFile")(function* (
+  const inspectManagedFile = Effect.fn('AntigravityInstallation.inspectManagedFile')(function* (
     filePath: string,
     expectedBytes: number,
   ) {
-    if (yield* isSymlink(filePath)) return "incomplete" as const;
+    if (yield* isSymlink(filePath)) return 'incomplete' as const;
     const info = yield* fs.stat(filePath).pipe(
       Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
+        (error) => error.reason._tag === 'NotFound',
         () => Effect.succeed(null),
       ),
     );
     if (
       info === null ||
-      info.type !== "File" ||
-      (platform !== "win32" && (info.mode & 0o111) === 0)
+      info.type !== 'File' ||
+      (platform !== 'win32' && (info.mode & 0o111) === 0)
     ) {
-      return "incomplete" as const;
+      return 'incomplete' as const;
     }
-    return Number(info.size) === expectedBytes ? ("ok" as const) : ("changed" as const);
+    return Number(info.size) === expectedBytes ? ('ok' as const) : ('changed' as const);
   });
 
-  const inspectRelease = Effect.fn("AntigravityInstallation.inspectRelease")(function* (
+  const inspectRelease = Effect.fn('AntigravityInstallation.inspectRelease')(function* (
     releaseId: string,
   ) {
     const incomplete = () =>
       ({
-        _tag: "repairable",
+        _tag: 'repairable',
         error: installationError(
-          "resolve",
-          "The managed Antigravity runtime is incomplete. Reinstall it.",
+          'resolve',
+          'The managed Antigravity runtime is incomplete. Reinstall it.',
         ),
       }) as const;
     const invalidRecord = (cause?: unknown) =>
       ({
-        _tag: "repairable",
+        _tag: 'repairable',
         error: installationError(
-          "resolve",
-          "The managed runtime record is invalid. Reinstall Antigravity.",
+          'resolve',
+          'The managed runtime record is invalid. Reinstall Antigravity.',
           cause,
         ),
       }) as const;
@@ -463,45 +467,45 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     if (yield* isSymlink(directory)) return incomplete();
     const directoryInfo = yield* fs.stat(directory).pipe(
       Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
+        (error) => error.reason._tag === 'NotFound',
         () => Effect.succeed(null),
       ),
     );
-    if (directoryInfo === null || directoryInfo.type !== "Directory") return incomplete();
+    if (directoryInfo === null || directoryInfo.type !== 'Directory') return incomplete();
     const recordPath = path.join(directory, RELEASE_RECORD);
     if (yield* isSymlink(recordPath)) return incomplete();
     const recordInfo = yield* fs.stat(recordPath).pipe(
       Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
+        (error) => error.reason._tag === 'NotFound',
         () => Effect.succeed(null),
       ),
     );
     if (recordInfo === null) return incomplete();
-    if (recordInfo.type !== "File" || Number(recordInfo.size) > RECORD_MAX_BYTES) {
+    if (recordInfo.type !== 'File' || Number(recordInfo.size) > RECORD_MAX_BYTES) {
       return invalidRecord();
     }
     const readResult = yield* fs.readFileString(recordPath).pipe(
-      Effect.map((contents) => ({ _tag: "ok" as const, contents })),
+      Effect.map((contents) => ({ _tag: 'ok' as const, contents })),
       Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.succeed({ _tag: "missing" as const }),
+        (error) => error.reason._tag === 'NotFound',
+        () => Effect.succeed({ _tag: 'missing' as const }),
       ),
       Effect.catchIf(
-        (error) => error.reason._tag === "PermissionDenied",
-        (error) => Effect.succeed({ _tag: "unreadable" as const, error }),
+        (error) => error.reason._tag === 'PermissionDenied',
+        (error) => Effect.succeed({ _tag: 'unreadable' as const, error }),
       ),
     );
-    if (readResult._tag === "missing") return incomplete();
-    if (readResult._tag === "unreadable") return invalidRecord(readResult.error);
+    if (readResult._tag === 'missing') return incomplete();
+    if (readResult._tag === 'unreadable') return invalidRecord(readResult.error);
     const decoded = yield* decodeInstalledRelease(readResult.contents).pipe(Effect.option);
     if (Option.isNone(decoded)) return invalidRecord();
     const record = decoded.value;
     if (record.releaseId === releaseId && record.executable.name !== cliExecutableName) {
       return {
-        _tag: "repairable" as const,
+        _tag: 'repairable' as const,
         error: installationError(
-          "resolve",
-          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          'resolve',
+          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this Consola release. Update it in Antigravity setup.`,
         ),
       };
     }
@@ -515,36 +519,36 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     }
     const executablePath = path.join(directory, record.executable.name);
     const executableStatus = yield* inspectManagedFile(executablePath, record.executable.bytes);
-    if (executableStatus === "incomplete") return incomplete();
-    if (executableStatus === "changed") {
+    if (executableStatus === 'incomplete') return incomplete();
+    if (executableStatus === 'changed') {
       return {
-        _tag: "repairable" as const,
+        _tag: 'repairable' as const,
         error: installationError(
-          "resolve",
-          "The managed Antigravity runtime changed on disk. Reinstall it in Antigravity setup.",
+          'resolve',
+          'The managed Antigravity runtime changed on disk. Reinstall it in Antigravity setup.',
         ),
       };
     }
     return {
-      _tag: "valid" as const,
+      _tag: 'valid' as const,
       executable: {
         executablePath,
-        source: "managed" as const,
+        source: 'managed' as const,
         version: record.version,
         managedVersionDirectory: directory,
       } satisfies AntigravityExecutable,
     };
   });
 
-  const completedRelease = Effect.fn("AntigravityInstallation.completedRelease")(function* (
+  const completedRelease = Effect.fn('AntigravityInstallation.completedRelease')(function* (
     releaseId: string,
   ) {
     const inspected = yield* inspectRelease(releaseId);
-    if (inspected._tag === "repairable") return yield* inspected.error;
+    if (inspected._tag === 'repairable') return yield* inspected.error;
     return inspected.executable;
   });
 
-  const isManagedVersionCandidate = Effect.fn("AntigravityInstallation.isManagedVersionCandidate")(
+  const isManagedVersionCandidate = Effect.fn('AntigravityInstallation.isManagedVersionCandidate')(
     function* (executablePath: string) {
       const realVersions = yield* fs.realPath(versionsDirectory).pipe(Effect.option);
       const directory = path.dirname(executablePath);
@@ -556,9 +560,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     },
   );
 
-  const fromExternal = Effect.fn("AntigravityInstallation.fromExternal")(function* (
+  const fromExternal = Effect.fn('AntigravityInstallation.fromExternal')(function* (
     candidate: string,
-    source: "override" | "path",
+    source: 'override' | 'path',
   ) {
     if (!(yield* executableFile(candidate))) return null;
     const executablePath = yield* fs.realPath(candidate);
@@ -579,9 +583,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
 
   // Resolve a verified external CLI outside versions/ without taking the managed lock, so a
   // read-only managed parent or active repair does not block unrelated external executables.
-  const findVerifiedExternal = Effect.fn("AntigravityInstallation.findVerifiedExternal")(function* (
-    candidates: ReadonlyArray<string>,
-    source: "override" | "path",
+  const findVerifiedExternal = Effect.fn('AntigravityInstallation.findVerifiedExternal')(function* (
+    candidates: readonly string[],
+    source: 'override' | 'path',
   ) {
     for (const candidate of candidates) {
       if (!(yield* executableFile(candidate))) continue;
@@ -610,20 +614,20 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     );
 
   // Resolve per PATH entry so a candidate that is not the CLI falls through to later entries.
-  const commandCandidates = Effect.fn("AntigravityInstallation.commandCandidates")(function* (
+  const commandCandidates = Effect.fn('AntigravityInstallation.commandCandidates')(function* (
     command: string,
     processEnvironment = environment,
   ) {
-    if (command.includes("/") || command.includes("\\")) {
+    if (command.includes('/') || command.includes('\\')) {
       const resolved = yield* commandPath(command, processEnvironment);
       return resolved === null ? [] : [resolved];
     }
     const pathValue =
-      platform === "win32"
-        ? Object.entries(processEnvironment).findLast(([key]) => key.toUpperCase() === "PATH")?.[1]
+      platform === 'win32'
+        ? Object.entries(processEnvironment).findLast(([key]) => key.toUpperCase() === 'PATH')?.[1]
         : processEnvironment.PATH;
     const candidates: string[] = [];
-    for (const entry of (pathValue ?? "").split(platform === "win32" ? ";" : ":")) {
+    for (const entry of (pathValue ?? '').split(platform === 'win32' ? ';' : ':')) {
       if (entry.length === 0) continue;
       const resolved = yield* commandPath(command, { ...processEnvironment, PATH: entry });
       if (resolved !== null) candidates.push(resolved);
@@ -631,65 +635,66 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     return candidates;
   });
 
-  const resolveUnlocked = Effect.fn("AntigravityInstallation.resolveUnlocked")(function* (
+  const resolveUnlocked = Effect.fn('AntigravityInstallation.resolveUnlocked')(function* (
     binaryPath?: string,
     processEnvironment?: NodeJS.ProcessEnv,
   ) {
-    const override = expandHomePath(binaryPath?.trim() ?? "", yield* HostProcess.HomeDirectory);
+    const override = expandHomePath(binaryPath?.trim() ?? '', yield* HostProcess.HomeDirectory);
     if (override) {
       for (const candidate of yield* commandCandidates(override, processEnvironment)) {
-        const selected = yield* fromExternal(candidate, "override");
+        const selected = yield* fromExternal(candidate, 'override');
         if (selected) return selected;
       }
       return yield* installationError(
-        "resolve",
-        "The custom Antigravity executable is missing or not executable, or it is not the agy CLI.",
+        'resolve',
+        'The custom Antigravity executable is missing or not executable, or it is not the agy CLI.',
       );
     }
     if (yield* fs.exists(activePath)) {
-      yield* ensureRealManagedRoot("resolve");
+      yield* ensureRealManagedRoot('resolve');
       const active = yield* readRecord(activePath, ActiveRelease);
       const installed = yield* completedRelease(active.releaseId);
-      if (yield* isWithdrawn(installed.version))
+      if (yield* isWithdrawn(installed.version)) {
         return yield* installationError(
-          "resolve",
-          `Antigravity ${installed.version} no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          'resolve',
+          `Antigravity ${installed.version} no longer works with this Consola release. Update it in Antigravity setup.`,
         );
+      }
       return installed;
     }
-    for (const candidate of yield* commandCandidates("agy", processEnvironment)) {
-      const selected = yield* fromExternal(candidate, "path");
+    for (const candidate of yield* commandCandidates('agy', processEnvironment)) {
+      const selected = yield* fromExternal(candidate, 'path');
       if (selected) return selected;
     }
     return yield* installationError(
-      "resolve",
+      'resolve',
       supported
         ? "Antigravity ACP runtime is not installed. Install it in this environment's provider settings or set a custom ACP executable path. The Antigravity app, IDE, and CLI are separate installations."
         : `Google does not publish an Antigravity runtime for ${platform}-${arch}. Use a supported environment or a custom executable.`,
     );
   });
 
-  const resolve: AntigravityInstallationService["resolve"] = Effect.fn(
-    "AntigravityInstallation.resolve",
+  const resolve: AntigravityInstallationService['resolve'] = Effect.fn(
+    'AntigravityInstallation.resolve',
   )(
     function* (binaryPath?: string, processEnvironment?: NodeJS.ProcessEnv) {
-      const override = expandHomePath(binaryPath?.trim() ?? "", yield* HostProcess.HomeDirectory);
+      const override = expandHomePath(binaryPath?.trim() ?? '', yield* HostProcess.HomeDirectory);
       if (override) {
         const external = yield* findVerifiedExternal(
           yield* commandCandidates(override, processEnvironment),
-          "override",
+          'override',
         );
         if (external !== null) return external;
       }
       const lookup = resolveUnlocked(binaryPath, processEnvironment);
       if (!(yield* fs.exists(managedDirectory))) return yield* lookup;
-      return yield* withManagedLock("resolve", lookup).pipe(
+      return yield* withManagedLock('resolve', lookup).pipe(
         Effect.catch((cause) =>
           Effect.gen(function* () {
             if (!override && !(yield* fs.exists(activePath))) {
               const external = yield* findVerifiedExternal(
-                yield* commandCandidates("agy", processEnvironment),
-                "path",
+                yield* commandCandidates('agy', processEnvironment),
+                'path',
               );
               if (external !== null) return external;
             }
@@ -700,8 +705,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     },
     Effect.mapError(
       wrapFailure(
-        "resolve",
-        "Could not read the Antigravity installation. Reinstall it or set a custom executable path.",
+        'resolve',
+        'Could not read the Antigravity installation. Reinstall it or set a custom executable path.',
       ),
     ),
   );
@@ -733,18 +738,18 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     orElse: () =>
       Effect.fail(
         installationError(
-          "verify",
+          'verify',
           "Antigravity runtime verification timed out after 90 seconds. Check this environment's server logs for startup errors, then retry installation.",
         ),
       ),
   });
   const validate =
     options.validate ??
-    Effect.fn("AntigravityInstallation.validate")(
+    Effect.fn('AntigravityInstallation.validate')(
       function* (executable: AntigravityExecutable, expectedVersion: string) {
         const validationScope = yield* Effect.scope;
         const profileDirectory = yield* Effect.acquireRelease(
-          fs.makeTempDirectory({ prefix: "t3-antigravity-validate-" }),
+          fs.makeTempDirectory({ prefix: 'consola-antigravity-validate-' }),
           (directory) =>
             fs
               .remove(directory, { recursive: true, force: true })
@@ -766,14 +771,14 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           }),
           cwd: profileDirectory,
           childProcessSpawner:
-            platform === "win32"
+            platform === 'win32'
               ? ChildProcessSpawner.make(
                   Effect.fnUntraced(function* (command) {
                     const child = yield* spawner.spawn(command);
                     // Stop PyInstaller's tree before ACP closes pipes; after launcher exit, taskkill cannot reach children holding DLLs open.
                     yield* Scope.addFinalizer(
                       validationScope,
-                      child.kill({ forceKillAfter: "1 second" }).pipe(Effect.orDie),
+                      child.kill({ forceKillAfter: '1 second' }).pipe(Effect.orDie),
                     );
                     return child;
                   }),
@@ -782,17 +787,17 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         });
         const initialized = yield* runtime.initialize();
         if (
-          initialized.agentInfo?.name !== "Antigravity ACP Server" ||
+          initialized.agentInfo?.name !== 'Antigravity ACP Server' ||
           initialized.agentInfo?.version !== expectedVersion ||
           (initialized.protocolVersion !== 1 && initialized.protocolVersion !== 2) ||
           initialized.agentCapabilities?.loadSession !== true ||
           !initialized.agentCapabilities.sessionCapabilities?.resume ||
           !initialized.agentCapabilities.auth?.logout ||
-          !initialized.authMethods?.some((method) => method.id === "oauth-personal")
+          !initialized.authMethods?.some((method) => method.id === 'oauth-personal')
         ) {
           return yield* installationError(
-            "verify",
-            "The downloaded runtime did not identify as the expected Google Antigravity release.",
+            'verify',
+            'The downloaded runtime did not identify as the expected Google Antigravity release.',
           );
         }
       },
@@ -802,13 +807,13 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       Effect.provideService(SecureRandom.SecureRandom, random),
       Effect.mapError((cause) => {
         if (isInstallationError(cause)) return cause;
-        const stderr = isAcpProcessExitedError(cause) ? (cause.stderr ?? "") : "";
+        const stderr = isAcpProcessExitedError(cause) ? (cause.stderr ?? '') : '';
         const detail = /\b(?:AF_INET6|enforce_kernel_ipv6_support)\b/.test(stderr)
-          ? "Antigravity requires IPv6 socket support. Enable IPv6 in this environment. On WSL, remove ipv6.disable=1 from .wslconfig and run wsl --shutdown."
+          ? 'Antigravity requires IPv6 socket support. Enable IPv6 in this environment. On WSL, remove ipv6.disable=1 from .wslconfig and run wsl --shutdown.'
           : /page-size\.cc|Compile-time page size does not match/.test(stderr)
             ? LARGE_PAGE_KERNEL_MESSAGE
-            : "The downloaded Antigravity runtime could not start in this environment.";
-        return installationError("verify", detail, cause);
+            : 'The downloaded Antigravity runtime could not start in this environment.';
+        return installationError('verify', detail, cause);
       }),
     );
 
@@ -827,49 +832,49 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
 
   const pruneInactiveReleases = Effect.gen(function* () {
     if (!(yield* fs.exists(activePath))) return;
-    yield* withManagedLock("activate", pruneInactiveReleasesBody);
+    yield* withManagedLock('activate', pruneInactiveReleasesBody);
   }).pipe(
     gate.withPermitsIfAvailable(1),
     Effect.ignore,
-    Effect.withSpan("AntigravityInstallation.pruneInactiveReleases"),
+    Effect.withSpan('AntigravityInstallation.pruneInactiveReleases'),
   );
 
-  const install = Effect.fn("AntigravityInstallation.install")(
+  const install = Effect.fn('AntigravityInstallation.install')(
     function* (asset: AntigravityCliReleaseAsset) {
       yield* ensureEligible(asset.version);
       // Release IDs are 64 hex characters, so a release is named by its SHA-512's prefix.
       const releaseId = asset.sha512.slice(0, 64);
-      yield* resolveNodeExecutable("Antigravity", environment).pipe(
+      yield* resolveNodeExecutable('Antigravity', environment).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
         Effect.provideService(HostProcess.Platform, platform),
         Effect.mapError((cause) =>
-          installationError("verify", nodeRuntimeUnavailableMessage("Antigravity"), cause),
+          installationError('verify', nodeRuntimeUnavailableMessage('Antigravity'), cause),
         ),
       );
-      const report = (phase: ProviderInstallState["phase"], message: string | null) =>
+      const report = (phase: ProviderInstallState['phase'], message: string | null) =>
         SubscriptionRef.update(state, (current) => ({ ...current, phase, message }));
-      yield* ensureRealManagedRoot("install");
+      yield* ensureRealManagedRoot('install');
       yield* fs.makeDirectory(versionsDirectory, { recursive: true });
-      yield* ensureRealManagedRoot("install");
+      yield* ensureRealManagedRoot('install');
       yield* SubscriptionRef.update(state, (current) => ({ ...current, canRemove: true }));
       const destination = path.join(versionsDirectory, releaseId);
-      const writeAndActivate = Effect.fn("AntigravityInstallation.writeAndActivate")(function* (
+      const writeAndActivate = Effect.fn('AntigravityInstallation.writeAndActivate')(function* (
         pointerDirectory: string,
       ) {
-        yield* ensureRealManagedRoot("activate");
+        yield* ensureRealManagedRoot('activate');
         yield* ensureEligible(asset.version);
         const inspected = yield* inspectRelease(releaseId);
-        if (inspected._tag !== "valid" || inspected.executable.version !== asset.version) {
+        if (inspected._tag !== 'valid' || inspected.executable.version !== asset.version) {
           return yield* installationError(
-            "activate",
-            "Could not activate Antigravity. The previous runtime is unchanged. Check for locked files and try again.",
+            'activate',
+            'Could not activate Antigravity. The previous runtime is unchanged. Check for locked files and try again.',
           );
         }
         yield* lockReleaseDirectory(destination, inspected.executable.executablePath, true);
-        const pointerPath = path.join(pointerDirectory, "contents.tmp");
+        const pointerPath = path.join(pointerDirectory, 'contents.tmp');
         yield* fs.writeFileString(pointerPath, yield* encodeActiveRelease({ releaseId }), {
-          flag: "wx",
+          flag: 'wx',
           mode: 0o600,
         });
         yield* fs.rename(pointerPath, activePath);
@@ -879,21 +884,21 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           (current) =>
             ({
               ...current,
-              phase: "succeeded",
+              phase: 'succeeded',
               installedVersion: asset.version,
               message: null,
             }) satisfies ProviderInstallState,
         );
       });
-      const activate = Effect.fn("AntigravityInstallation.activate")(
+      const activate = Effect.fn('AntigravityInstallation.activate')(
         function* () {
           const pointerDirectory = yield* fs.makeTempDirectoryScoped({
             directory: managedDirectory,
-            prefix: "active.json.",
+            prefix: 'active.json.',
           });
           yield* gate.withPermit(
             withManagedLock(
-              "activate",
+              'activate',
               writeAndActivate(pointerDirectory).pipe(Effect.uninterruptible),
             ),
           );
@@ -901,22 +906,22 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         Effect.scoped,
         Effect.mapError(
           wrapFailure(
-            "activate",
-            "Could not activate Antigravity. The previous runtime is unchanged. Check for locked files and try again.",
+            'activate',
+            'Could not activate Antigravity. The previous runtime is unchanged. Check for locked files and try again.',
           ),
         ),
       );
 
       if ((yield* fs.exists(destination)) || (yield* isSymlink(destination))) {
         const existing = yield* inspectRelease(releaseId);
-        if (existing._tag === "valid") {
+        if (existing._tag === 'valid') {
           if (existing.executable.version !== asset.version) {
             return yield* installationError(
-              "verify",
-              "The existing managed release has the wrong version. Remove it before reinstalling.",
+              'verify',
+              'The existing managed release has the wrong version. Remove it before reinstalling.',
             );
           }
-          yield* report("verifying", "Checking the installed runtime.");
+          yield* report('verifying', 'Checking the installed runtime.');
           yield* validate(existing.executable, asset.version).pipe(
             Effect.scoped,
             withValidationTimeout,
@@ -928,7 +933,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
 
       const available = yield* Effect.tryPromise({
         try: () => NodeFSP.statfs(versionsDirectory, { bigint: true }),
-        catch: (cause) => installationError("download", "Could not check free disk space.", cause),
+        catch: (cause) => installationError('download', 'Could not check free disk space.', cause),
       }).pipe(Effect.option);
       const required = MAX_DOWNLOAD_BYTES + MAX_EXECUTABLE_BYTES + FREE_SPACE_MARGIN;
       if (
@@ -936,19 +941,19 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         available.value.bavail * available.value.bsize < BigInt(required)
       ) {
         return yield* installationError(
-          "download",
+          'download',
           `Antigravity needs at least ${Math.ceil(required / 1024 / 1024)} MiB of free space to install.`,
         );
       }
       const staging = yield* fs.makeTempDirectoryScoped({
         directory: versionsDirectory,
-        prefix: ".install-",
+        prefix: '.install-',
       });
       yield* Effect.addFinalizer(() => unlockDirectoryTree(staging).pipe(Effect.ignore));
-      const archivePath = path.join(staging, "download");
-      const pairDirectory = path.join(staging, "runtime");
+      const archivePath = path.join(staging, 'download');
+      const pairDirectory = path.join(staging, 'runtime');
       yield* fs.makeDirectory(pairDirectory);
-      const hash = NodeCrypto.createHash("sha512");
+      const hash = NodeCrypto.createHash('sha512');
       let downloadedBytes = 0;
       let lastProgressAt = yield* Clock.currentTimeMillis;
       yield* Effect.gen(function* () {
@@ -961,8 +966,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
               downloadedBytes += chunk.byteLength;
               if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
                 return yield* installationError(
-                  "download",
-                  "The Antigravity download exceeded its allowed size.",
+                  'download',
+                  'The Antigravity download exceeded its allowed size.',
                 );
               }
               hash.update(chunk);
@@ -976,50 +981,50 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
               }
             }),
           ),
-          Stream.run(fs.sink(archivePath, { flag: "wx", mode: 0o600 })),
+          Stream.run(fs.sink(archivePath, { flag: 'wx', mode: 0o600 })),
         );
       }).pipe(
         Effect.timeout(DOWNLOAD_TIMEOUT),
         Effect.mapError((cause) =>
           HttpClientError.isHttpClientError(cause) || Cause.isTimeoutError(cause)
             ? installationError(
-                "download",
-                "Could not download Antigravity from Google. Check the network connection and any proxy settings, then try again.",
+                'download',
+                'Could not download Antigravity from Google. Check the network connection and any proxy settings, then try again.',
                 cause,
               )
             : cause,
         ),
       );
-      if (hash.digest("hex") !== asset.sha512) {
+      if (hash.digest('hex') !== asset.sha512) {
         return yield* installationError(
-          "download",
-          "The Antigravity download failed its size or checksum check. Nothing was installed.",
+          'download',
+          'The Antigravity download failed its size or checksum check. Nothing was installed.',
         );
       }
 
-      yield* report("extracting", "Extracting the verified runtime.");
+      yield* report('extracting', 'Extracting the verified runtime.');
       const executablePath = path.join(pairDirectory, asset.executable.name);
-      if (asset.format === "executable") {
+      if (asset.format === 'executable') {
         yield* fs.copyFile(archivePath, executablePath);
       } else {
         const tar = cliArchiveTarCommand(platform, environment);
-        const list = yield* spawner.string(ChildProcess.make(tar, ["-tzf", archivePath]));
-        const types = yield* spawner.string(ChildProcess.make(tar, ["-tvzf", archivePath]));
+        const list = yield* spawner.string(ChildProcess.make(tar, ['-tzf', archivePath]));
+        const types = yield* spawner.string(ChildProcess.make(tar, ['-tvzf', archivePath]));
         if (
           list.trim() !== asset.executable.name ||
           types.trim().split(/\r?\n/u).length !== 1 ||
-          !types.startsWith("-")
+          !types.startsWith('-')
         ) {
           return yield* installationError(
-            "extract",
-            "The Antigravity archive must contain one regular executable.",
+            'extract',
+            'The Antigravity archive must contain one regular executable.',
           );
         }
         yield* Effect.gen(function* () {
           const child = yield* spawner.spawn(
-            ChildProcess.make(tar, ["-xOzf", archivePath, asset.executable.name], {
-              stdout: "pipe",
-              stderr: "pipe",
+            ChildProcess.make(tar, ['-xOzf', archivePath, asset.executable.name], {
+              stdout: 'pipe',
+              stderr: 'pipe',
             }),
           );
           let extractedBytes = 0;
@@ -1027,29 +1032,31 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             Stream.tap((chunk) =>
               Effect.gen(function* () {
                 extractedBytes += chunk.byteLength;
-                if (extractedBytes > MAX_EXECUTABLE_BYTES)
+                if (extractedBytes > MAX_EXECUTABLE_BYTES) {
                   return yield* installationError(
-                    "extract",
-                    "The Antigravity executable exceeded its size limit.",
+                    'extract',
+                    'The Antigravity executable exceeded its size limit.',
                   );
+                }
               }),
             ),
-            Stream.run(fs.sink(executablePath, { flag: "wx", mode: 0o700 })),
+            Stream.run(fs.sink(executablePath, { flag: 'wx', mode: 0o700 })),
           );
-          if ((yield* child.exitCode) !== 0 || extractedBytes === 0)
+          if ((yield* child.exitCode) !== 0 || extractedBytes === 0) {
             return yield* installationError(
-              "extract",
-              "Could not extract the Antigravity executable.",
+              'extract',
+              'Could not extract the Antigravity executable.',
             );
+          }
         }).pipe(Effect.scoped);
       }
       yield* fs.remove(archivePath);
-      if (platform !== "win32") yield* fs.chmod(executablePath, 0o755);
-      yield* report("verifying", "Checking the downloaded runtime.");
+      if (platform !== 'win32') yield* fs.chmod(executablePath, 0o755);
+      yield* report('verifying', 'Checking the downloaded runtime.');
       yield* validate(
         {
           executablePath,
-          source: "managed",
+          source: 'managed',
           version: asset.version,
           managedVersionDirectory: pairDirectory,
         },
@@ -1066,11 +1073,11 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       yield* fs.writeFileString(
         path.join(pairDirectory, RELEASE_RECORD),
         yield* encodeInstalledRelease(record),
-        { flag: "wx", mode: 0o600 },
+        { flag: 'wx', mode: 0o600 },
       );
       // Lock files read-only before publishing; the directory itself is locked after cross-parent rename
       // because macOS requires write permission on a moved directory to update its `..` entry.
-      if (platform !== "win32") {
+      if (platform !== 'win32') {
         yield* fs.chmod(executablePath, 0o555);
         yield* fs.chmod(path.join(pairDirectory, RELEASE_RECORD), 0o400);
       }
@@ -1078,13 +1085,13 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         Effect.gen(function* () {
           const pointerDirectory = yield* fs.makeTempDirectoryScoped({
             directory: managedDirectory,
-            prefix: "active.json.",
+            prefix: 'active.json.',
           });
           return yield* gate.withPermit(
             withManagedLock(
-              "activate",
+              'activate',
               Effect.gen(function* () {
-                yield* ensureRealManagedRoot("activate");
+                yield* ensureRealManagedRoot('activate');
                 const destinationExisted =
                   (yield* fs.exists(destination)) || (yield* isSymlink(destination));
                 if (!destinationExisted) {
@@ -1102,42 +1109,42 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                       yield* removeReleaseDirectory(destination).pipe(Effect.ignore);
                       return yield* activateError;
                     }
-                    return { _tag: "published" as const };
+                    return { _tag: 'published' as const };
                   }
                   if (!(yield* fs.exists(destination)) && !(yield* isSymlink(destination))) {
                     return yield* installationError(
-                      "activate",
-                      "Could not publish the Antigravity runtime. The previous release is unchanged. Try again.",
+                      'activate',
+                      'Could not publish the Antigravity runtime. The previous release is unchanged. Try again.',
                       renameError,
                     );
                   }
                 }
                 const inspected = yield* inspectRelease(releaseId);
-                if (inspected._tag === "valid") {
+                if (inspected._tag === 'valid') {
                   if (inspected.executable.version !== asset.version) {
                     return yield* installationError(
-                      "activate",
-                      "Another installation published a different Antigravity release.",
+                      'activate',
+                      'Another installation published a different Antigravity release.',
                     );
                   }
-                  return { _tag: "existing" as const, executable: inspected.executable };
+                  return { _tag: 'existing' as const, executable: inspected.executable };
                 }
                 // acquire() cannot lease a broken release, but an already-running session may hold one.
                 if (leases.has(destination)) {
                   return yield* installationError(
-                    "activate",
-                    "Stop Antigravity sessions and sign-in flows before reinstalling its managed runtime.",
+                    'activate',
+                    'Stop Antigravity sessions and sign-in flows before reinstalling its managed runtime.',
                   );
                 }
                 // Move the damaged release aside into staging so failure can restore it.
-                const displaced = path.join(staging, "displaced");
+                const displaced = path.join(staging, 'displaced');
                 yield* unlockDirectoryTree(destination);
                 yield* fs.rename(destination, displaced).pipe(
                   retryWhileWindowsHoldsHandles,
                   Effect.mapError((cause) =>
                     installationError(
-                      "activate",
-                      "Could not replace the damaged Antigravity runtime. Check for open processes and try again.",
+                      'activate',
+                      'Could not replace the damaged Antigravity runtime. Check for open processes and try again.',
                       cause,
                     ),
                   ),
@@ -1154,10 +1161,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                     Effect.orElseSucceed(() => false),
                   );
                   return yield* installationError(
-                    "activate",
+                    'activate',
                     restored
-                      ? "Could not replace the damaged Antigravity runtime. The previous files were restored. Try again."
-                      : "Could not replace the damaged Antigravity runtime, and the damaged files could not be restored. Reinstall Antigravity.",
+                      ? 'Could not replace the damaged Antigravity runtime. The previous files were restored. Try again.'
+                      : 'Could not replace the damaged Antigravity runtime, and the damaged files could not be restored. Reinstall Antigravity.',
                     publishError,
                   );
                 }
@@ -1174,21 +1181,21 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                     Effect.orElseSucceed(() => false),
                   );
                   return yield* installationError(
-                    "activate",
+                    'activate',
                     rolledBack
-                      ? "Could not activate the repaired Antigravity runtime. The previous files were restored. Try again."
-                      : "Could not activate the repaired Antigravity runtime, and the damaged files could not be restored. Reinstall Antigravity.",
+                      ? 'Could not activate the repaired Antigravity runtime. The previous files were restored. Try again.'
+                      : 'Could not activate the repaired Antigravity runtime, and the damaged files could not be restored. Reinstall Antigravity.',
                     activateError,
                   );
                 }
-                return { _tag: "published" as const };
+                return { _tag: 'published' as const };
               }).pipe(
                 Effect.mapError((error) =>
                   isInstallationError(error)
                     ? error
                     : installationError(
-                        "activate",
-                        "Could not publish the Antigravity runtime. The previous release is unchanged. Try again.",
+                        'activate',
+                        'Could not publish the Antigravity runtime. The previous release is unchanged. Try again.',
                         error,
                       ),
                 ),
@@ -1198,7 +1205,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           );
         }),
       );
-      if (published._tag === "existing") {
+      if (published._tag === 'existing') {
         yield* validate(published.executable, asset.version).pipe(
           Effect.scoped,
           withValidationTimeout,
@@ -1209,33 +1216,38 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     Effect.scoped,
     Effect.mapError(
       wrapFailure(
-        "install",
-        "Could not install Antigravity. Check free disk space and directory access, then try again.",
+        'install',
+        'Could not install Antigravity. Check free disk space and directory access, then try again.',
       ),
     ),
   );
 
   let lastUpdateCheck: number | undefined;
-  const refreshRelease = Effect.fn("AntigravityInstallation.refreshRelease")(function* (
+  const refreshRelease = Effect.fn('AntigravityInstallation.refreshRelease')(function* (
     explicit = false,
   ) {
     if (options.releaseAsset !== undefined || !supported) return;
     if (!explicit && !(yield* options.updateChecksEnabled ?? Effect.succeed(true))) return;
     const now = yield* Clock.currentTimeMillis;
-    if (!explicit && lastUpdateCheck !== undefined && now - lastUpdateCheck < UPDATE_CHECK_INTERVAL)
+    if (
+      !explicit &&
+      lastUpdateCheck !== undefined &&
+      now - lastUpdateCheck < UPDATE_CHECK_INTERVAL
+    ) {
       return;
+    }
     lastUpdateCheck = now;
     const musl =
-      platform === "linux" &&
+      platform === 'linux' &&
       (yield* fs.exists(
-        arch === "arm64" ? "/lib/libc.musl-aarch64.so.1" : "/lib/libc.musl-x86_64.so.1",
+        arch === 'arm64' ? '/lib/libc.musl-aarch64.so.1' : '/lib/libc.musl-x86_64.so.1',
       ));
     const target = antigravityCliTarget(platform, arch, musl);
     const latest = yield* http.get(`${ANTIGRAVITY_CLI_MANIFEST_BASE}/${target}.json`).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap((response) => response.json),
       Effect.map((json) => parseAntigravityCliRelease(json, platform, arch, musl)),
-      Effect.timeout("10 seconds"),
+      Effect.timeout('10 seconds'),
       Effect.orElseSucceed(() => null),
     );
     if (latest === null) return;
@@ -1271,7 +1283,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         if (isRunning(current)) return current;
         if (!supported) {
           return yield* installationError(
-            "start",
+            'start',
             `Google does not publish an Antigravity runtime for ${platform}-${arch}. Use a supported remote environment or a custom executable.`,
           );
         }
@@ -1282,20 +1294,21 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         const installed = yield* resolve().pipe(Effect.option);
         const reuse =
           Option.isSome(installed) &&
-          installed.value.source === "managed" &&
+          installed.value.source === 'managed' &&
           (asset === null || compareSemverVersions(installed.value.version!, asset.version) > 0)
             ? installed.value
             : undefined;
-        if (asset === null && reuse === undefined)
+        if (asset === null && reuse === undefined) {
           return yield* installationError(
-            "start",
-            "Could not find a native Antigravity CLI release. Check the network connection and try again.",
+            'start',
+            'Could not find a native Antigravity CLI release. Check the network connection and try again.',
           );
+        }
         const operationId = yield* random.uuidV4();
         const next: ProviderInstallState = {
           driver: DRIVER,
           operationId,
-          phase: reuse === undefined ? "downloading" : "verifying",
+          phase: reuse === undefined ? 'downloading' : 'verifying',
           downloadedBytes: 0,
           totalBytes: null,
           version: reuse?.version ?? asset?.version ?? null,
@@ -1304,7 +1317,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           message:
             reuse === undefined
               ? "Downloading Google's official Antigravity runtime."
-              : "Checking the installed runtime.",
+              : 'Checking the installed runtime.',
         };
         yield* SubscriptionRef.set(state, next);
         const work = (
@@ -1317,7 +1330,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                 Effect.andThen(
                   SubscriptionRef.update(state, (value) => ({
                     ...value,
-                    phase: "succeeded" as const,
+                    phase: 'succeeded' as const,
                     installedVersion: reuse.version,
                     message: null,
                   })),
@@ -1325,23 +1338,24 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
               )
         ).pipe(
           Effect.mapError(
-            wrapFailure("verify", "Could not verify the installed Antigravity runtime."),
+            wrapFailure('verify', 'Could not verify the installed Antigravity runtime.'),
           ),
           Effect.onExit((exit) =>
             Exit.isFailure(exit)
               ? SubscriptionRef.update(state, (value) => {
-                  if (value.operationId !== operationId || value.phase === "succeeded")
+                  if (value.operationId !== operationId || value.phase === 'succeeded') {
                     return value;
+                  }
                   const error = Cause.findErrorOption(exit.cause);
                   const cancelled = Cause.hasInterruptsOnly(exit.cause);
                   return {
                     ...value,
-                    phase: cancelled ? "cancelled" : "failed",
+                    phase: cancelled ? 'cancelled' : 'failed',
                     message: cancelled
-                      ? "Installation cancelled. The previous runtime is unchanged."
+                      ? 'Installation cancelled. The previous runtime is unchanged.'
                       : Option.isSome(error)
                         ? error.value.detail
-                        : "Could not finish the Antigravity installation. Check disk space and directory access.",
+                        : 'Could not finish the Antigravity installation. Check disk space and directory access.',
                   } satisfies ProviderInstallState;
                 })
               : Effect.void,
@@ -1358,16 +1372,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         return next;
       }).pipe(Effect.uninterruptible),
     );
-  }).pipe(Effect.mapError(wrapFailure("start", "Could not start the Antigravity installation.")));
+  }).pipe(Effect.mapError(wrapFailure('start', 'Could not start the Antigravity installation.')));
 
-  const cancel = Effect.fn("AntigravityInstallation.cancel")(function* (operationId: string) {
+  const cancel = Effect.fn('AntigravityInstallation.cancel')(function* (operationId: string) {
     return yield* gate.withPermit(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
         if (current.operationId !== operationId) {
           return yield* installationError(
-            "cancel",
-            "This installation is no longer current. Refresh its status before cancelling.",
+            'cancel',
+            'This installation is no longer current. Refresh its status before cancelling.',
           );
         }
         if (running?.operationId === operationId && isRunning(current)) {
@@ -1378,20 +1392,20 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     );
   });
 
-  const remove = Effect.fn("AntigravityInstallation.remove")(
-    function* (protectedBinaryPaths: ReadonlyArray<string> = []) {
+  const remove = Effect.fn('AntigravityInstallation.remove')(
+    function* (protectedBinaryPaths: readonly string[] = []) {
       yield* gate.withPermit(
         Effect.gen(function* () {
           if (isRunning(yield* SubscriptionRef.get(state)) || leases.size > 0) {
             return yield* installationError(
-              "remove",
-              "Stop Antigravity sessions and sign-in flows before removing its managed runtime.",
+              'remove',
+              'Stop Antigravity sessions and sign-in flows before removing its managed runtime.',
             );
           }
           if ((yield* fs.exists(managedDirectory)) || (yield* isSymlink(managedDirectory))) {
             const homeDirectory = yield* HostProcess.HomeDirectory;
             yield* withManagedLock(
-              "remove",
+              'remove',
               Effect.gen(function* () {
                 const managedIsSymlink = yield* isSymlink(managedDirectory);
                 if (!managedIsSymlink) {
@@ -1403,8 +1417,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                       const selected = yield* resolveUnlocked(trimmed).pipe(Effect.option);
                       if (Option.isSome(selected) && selected.value.managedVersionDirectory) {
                         return yield* installationError(
-                          "remove",
-                          "A provider instance has a custom path inside this managed runtime. Clear that path before removing it.",
+                          'remove',
+                          'A provider instance has a custom path inside this managed runtime. Clear that path before removing it.',
                         );
                       }
                       const expanded = expandHomePath(trimmed, homeDirectory);
@@ -1412,8 +1426,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                       const candidate = Option.getOrElse(resolved, () => path.resolve(expanded));
                       if (candidate.startsWith(`${realManaged.value}${path.sep}`)) {
                         return yield* installationError(
-                          "remove",
-                          "A provider instance has a custom path inside this managed runtime. Clear that path before removing it.",
+                          'remove',
+                          'A provider instance has a custom path inside this managed runtime. Clear that path before removing it.',
                         );
                       }
                     }
@@ -1434,7 +1448,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
               ({
                 ...current,
                 operationId: null,
-                phase: "idle",
+                phase: 'idle',
                 downloadedBytes: 0,
                 installedVersion: null,
                 canRemove: false,
@@ -1446,8 +1460,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     },
     Effect.mapError(
       wrapFailure(
-        "remove",
-        "Could not remove the managed Antigravity runtime. Check for open processes and try again.",
+        'remove',
+        'Could not remove the managed Antigravity runtime. Check for open processes and try again.',
       ),
     ),
   );
@@ -1458,7 +1472,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     if (!(yield* fs.exists(activePath))) return;
     yield* gate.withPermit(
       withManagedLock(
-        "activate",
+        'activate',
         Effect.gen(function* () {
           if (!(yield* fs.exists(activePath))) {
             const exists =
@@ -1469,7 +1483,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             }));
             return;
           }
-          yield* ensureRealManagedRoot("activate");
+          yield* ensureRealManagedRoot('activate');
           const active = yield* readRecord(activePath, ActiveRelease);
           const installed = yield* completedRelease(active.releaseId);
           if (installed.managedVersionDirectory !== null) {
@@ -1495,10 +1509,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             (current) =>
               ({
                 ...current,
-                phase: "failed",
+                phase: 'failed',
                 message: isInstallationError(cause)
                   ? cause.detail
-                  : "The managed Antigravity runtime is incomplete. Remove it and reinstall.",
+                  : 'The managed Antigravity runtime is incomplete. Remove it and reinstall.',
               }) satisfies ProviderInstallState,
           ),
     ),

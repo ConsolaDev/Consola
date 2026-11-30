@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import * as References from "effect/References";
+import * as Effect from 'effect/Effect';
+import * as References from 'effect/References';
 
 const snapshotStack = (
   frame: References.StackFrame | undefined,

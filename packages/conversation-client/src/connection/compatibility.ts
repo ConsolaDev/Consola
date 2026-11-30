@@ -1,12 +1,12 @@
-import { msg } from "../i18n.ts";
-import { translatableDetail } from "../errors/translatable.ts";
+import { msg } from '../i18n.ts';
+import { translatableDetail } from '../errors/translatable.ts';
 import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-} from "@consola/conversation";
+} from '@consola/conversation';
 
-import { ConnectionBlockedError } from "./model.ts";
-import type { HostEnvironmentDescriptor } from "../rpc/hostWire.ts";
+import { ConnectionBlockedError } from './model.ts';
+import type { HostEnvironmentDescriptor } from '../rpc/hostWire.ts';
 
 /**
  * Why the host's orchestration protocol keeps this client from connecting, or null when it does
@@ -24,18 +24,17 @@ export function orchestrationProtocolCompatibilityError(
   }
   return serverProtocolVersion > ORCHESTRATION_PROTOCOL_VERSION
     ? new ConnectionBlockedError({
-        reason: "unsupported",
+        reason: 'unsupported',
         ...translatableDetail(
-          msg(
-            "This client is not supported by this host. Update the app to connect to {host}.",
-            { host },
-          ),
+          msg('This client is not supported by this host. Update the app to connect to {host}.', {
+            host,
+          }),
         ),
       })
     : new ConnectionBlockedError({
-        reason: "unsupported",
+        reason: 'unsupported',
         ...translatableDetail(
-          msg("This client requires a newer host. Update {host} to connect.", { host }),
+          msg('This client requires a newer host. Update {host} to connect.', { host }),
         ),
       });
 }

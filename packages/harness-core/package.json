@@ -390,9 +390,13 @@
       "types": "./src/shared/Struct.ts",
       "import": "./src/shared/Struct.ts"
     },
-    "./shared/t3McpToolPresentation": {
-      "types": "./src/shared/t3McpToolPresentation.ts",
-      "import": "./src/shared/t3McpToolPresentation.ts"
+    "./shared/consolaMcpToolPresentation": {
+      "types": "./src/shared/consolaMcpToolPresentation.ts",
+      "import": "./src/shared/consolaMcpToolPresentation.ts"
+    },
+    "./shared/textScan": {
+      "types": "./src/shared/textScan.ts",
+      "import": "./src/shared/textScan.ts"
     },
     "./shared/toolActivity": {
       "types": "./src/shared/toolActivity.ts",

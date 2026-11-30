@@ -10,11 +10,11 @@ Paths below are relative to `packages/harness-claude`.
 Claude as a harness: t3code's Claude adapter (`ClaudeAdapterV2`), its driver
 (`ClaudeDriver`) and the Claude files around them, over the Claude Agent SDK. In
 t3, Claude lives inside its server; Track 0 lifted the server files it needed
-into `vendor/t3code/apps/server`. 42.11 (Linear CON-179) of project 42 ("The t3
-fork") forked them out of the last copy of t3 (`vendor/t3code/UPSTREAM.md`,
-"Forked out of this folder"), so Claude is a package of its own for the first
-time. The host registers its driver (`packages/host/src/runtime/drivers.ts`);
-the orchestration (42.14, CON-182, `@consola/orchestration`) never names it.
+into the copy of t3 (its `apps/server`). 42.11 (Linear CON-179) of project 42
+("The t3 fork") forked them out of the last copy of t3 (at t3's `c1bc3845`), so
+Claude is a package of its own for the first time. The host registers its
+driver (`packages/host/src/runtime/drivers.ts`); the orchestration (42.14,
+CON-182, `@consola/orchestration`) never names it.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -31,18 +31,57 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   prompt t3's turn start named itself, which the host hands the orchestration),
   `hasValidClaudeManifestAdapters` (the model manifest's check of Claude's
   adapter metadata), `claudeUsageResponseToLimits` and `windowLimitsModel`
-  (the usage limit sources'). Node code, and the SDK with it.
+  (the usage limit sources'), and what the machine host's folder-trust rule
+  reads of Claude (`server/ClaudeFolderTrust.ts`, CON-234):
+  `readClaudeFolderTrust` (whether Claude Code's own record, the config
+  folder's `.claude.json`, trusts a folder, walked as Claude Code walks it and
+  "untrusted" wherever it is not sure) and `readClaudeFolderFiles` (what
+  Claude Code would load as a folder's own, relative to it: `CLAUDE_FOLDER_FILES`
+  in the folder, a worktree's main checkout's `.claude/settings.local.json`,
+  the project memory of the folders above it up to `/`, `CLAUDE_MEMORY_FILES`,
+  and their skills up to the repository's root, never the home folder's own
+  `.claude`, which is the user's), and `claudeLaunchArgPathsInFolder`
+  (`server/ClaudeLaunchArgPaths.ts`: the values of an instance's launch
+  arguments that could make Claude Code read or write inside the working
+  folder, parsed as the adapter parses them, `parseCliArgs` with
+  `claudeLaunchArgParseOptions` and the `--add-dir` and `--plugin-dir` readers,
+  for the flags Claude Code 2.1.332's `--help` lists that read or write a file:
+  `--settings`, `--agents`, `--mcp-config`, `--system-prompt-file`,
+  `--append-system-prompt-file`, `--debug-file`, `--add-dir`, `--plugin-dir`.
+  It fails closed: it keeps only an absolute path, a `~/` one where the adapter
+  reads the file itself, and, for the three flags that take one, a JSON object
+  that opens with `{` and that `JSON.parse` reads whole, as every reader of
+  them does; an array, JSON that does not parse, a relative path and a bare or
+  empty value are named). Node code,
+  and the SDK with it.
 - `./settings` (`src/settings.ts`): `ClaudeSettings`, which harness-core
-  defines with the other built-in harnesses' settings.
+  defines with the other built-in harnesses' settings. Its hidden
+  `settingSources` names the Claude Code setting sources an instance loads
+  (absent, all three): the adapter hands them to the SDK for every turn
+  (`makeClaudeQueryOptions`, where a `--setting-sources` launch argument then
+  never reaches the CLI), title generation passes `--setting-sources`, the
+  capability probe hands them to the SDK too (`probeClaudeCapabilities`, the
+  machine's and a folder's: a folder's settings run commands as Claude Code
+  reads them, its `apiKeyHelper` and with Bedrock `awsAuthRefresh` and
+  `awsCredentialExport`, with hooks disabled, as CON-234's review saw with
+  Claude Code 2.1.332; `ClaudeCapabilitiesProbe.test.ts` checks it with a
+  stand-in CLI), and the adapter's and driver's own reads of settings
+  (`claudeResolvedSettingSources`: mode availability, the subagent cache TTL,
+  model routes; the settings files a turn's env overrides are read from,
+  `settingsFilesByPrecedence`; and the skills the composer lists,
+  `discoverClaudeSkills`, none of the folder's on an instance that loads
+  neither `project` nor `local`) read those alone. The machine host sets `["user"]` on an
+  instance for folders the person said no to, which then loads nothing from
+  the folder (`packages/host/AGENTS.md`, "Folder trust").
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no
   Node module, no SDK, nothing of `server/` or `testing`): `claudeClient`, its
   label, model families and settings form (`defineProviderClient`; t3's entry
   in `client-runtime`'s `providerClients` had no icon, and this has none), and
   the words of Claude's resume compaction question (`claudeCompaction.ts`, from
   t3's `shared`), which the adapter asks and a view recognises.
-  `client-runtime` (`providerClients.ts`, `state/contextWindow.ts`) and
-  `agent-ui`'s copy of t3's chat (`MessagesTimeline.logic.ts`) read it, and
-  `conversation-client` (42.24, CON-192) will.
+  `conversation-client` (42.24, CON-192) reads it (`providerClients.ts`), and
+  so does the host (`runtime/drivers.ts`). `client-runtime` and `agent-ui`'s
+  copy of t3's chat read it too, until 42.55 (CON-223) removed both.
 - `./testing` (`src/testing.ts`): the replay kit, for tests only
   (`src/server/ClaudeAdapterV2.testkit.ts`). `ClaudeReplayHarness` decodes a
   recorded Agent SDK transcript and makes the adapter that plays it
@@ -93,7 +132,10 @@ it:
 
 The capture stays here (`captureClaudeMcpApp` in `ClaudeAdapterV2.ts`): an MCP
 tool whose `_meta.ui.resourceUri` names a `ui://` document is read through the
-CLI's own MCP connection (the SDK's `readMcpResource`), and the host saves it
+CLI's own MCP connection (the SDK's `readMcpResource`), Consola's own server's
+(`t3-code`) included, since 42.47 (CON-215: t3 skipped that server's tools, and
+Consola's own app tools are served on it, `packages/host/AGENTS.md`, "Consola's
+MCP server and its apps"), and the host saves it
 (`ProviderHost.snapshotMcpApp`, the orchestration's, with the tool's content
 security policy), its reference going into the tool's output. A host without
 `snapshotMcpApp` draws no app: the tool stays a plain tool row, and the adapter
@@ -104,22 +146,50 @@ harness-core's optional MCP app methods, which the orchestration's
 them for its session's thread, and `@consola/conversation-ui` draws the app).
 Recorded CLIs predate MCP Apps, so a replay answers the CLI's MCP connection
 itself when a test hands `makeAdapter` a stand-in (`ClaudeReplayMcp`: its
-status, resource reads, tool calls and permission rules), and `holdOpen`
+status, resource reads, tool calls and permission rules, and `connect`, which
+hears the servers the adapter hands the CLI as a query opens, so a stand-in can
+forward to a real server at that address with that credential), and `holdOpen`
 keeps the CLI's session open after the recording's last frame, as a live CLI
 waits, so an app's calls find it running (`@consola/host`'s
-`testing/mcpAppReplay.ts`).
+`testing/mcpAppReplay.ts`). `onOutbound` sees every frame the adapter sends
+the SDK before it is checked against the recording, so a test reads a prompt
+that is not the recording's (`@consola/host`'s machine-host test finds an
+uploaded image's block in it).
+
+A thread's MCP session that names its capabilities and leaves `orchestration`
+out (the Consola host's interactive sessions, whose server serves Consola's
+app tools alone) gets no orchestration instructions in its system prompt
+(`makeClaudeQueryOptions`' `orchestrationToolsAvailable`): t3's instructions
+teach `delegate_task` and the rest, which that server does not have. A session
+with none named (t3's own server) or with `orchestration` (an agent run) gets
+them as before.
 
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency
-of this package, never copied into anything Consola hands out (root
-`AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The session host's bundle holds
-its JavaScript (`packages/host/scripts/bundle.ts`), which is allowed: the
-template is Consola's own. Its native Claude Code executables never ship: the
-workspace never installs them (`pnpm-workspace.yaml`'s overrides), the driver
-always passes `pathToClaudeCodeExecutable` (the person's or the template's own
-`claude`), and the host's `bundle.test.ts` finds none of them among the
-bundle's inputs. No browser bundle holds it: a browser reads `./client` alone.
+of this package (root `AGENTS.md`, "Licensing"; `LICENSE-EXCEPTION`). The
+desktop installer carries its JavaScript beside the machine host's bundle, as
+an ordinary production dependency (`packages/host/scripts/stage-machine.ts`,
+42.34), and the session host's bundle holds it inline
+(`packages/host/scripts/bundle.ts`), which only Consola's own template may do.
+Its native Claude Code executables never ship: the workspace never installs
+them (`pnpm-workspace.yaml`'s overrides), the adapter always hands the SDK
+`pathToClaudeCodeExecutable` (`makeClaudeQueryOptions`: the instance's
+`binaryPath`, else `CLAUDE_DEFAULT_BINARY`, the person's or the template's own
+`claude` on the `PATH`; left unset, the SDK would look for its own), the host's
+`bundle.test.ts` finds none of them among the bundle's inputs, and the desktop
+build fails on one in the app. A turn whose CLI failed to start because its
+executable is not there (`claudeExecutableIsMissing`, asked only then) fails
+with `ClaudeCodeNotFoundError`, which says Claude Code is not installed on the
+`PATH`, or at the binary path, and what to do (harness-core's `failure.ts`
+shows its message). A script entry (`isClaudeScriptEntry`: `.js`, `.mjs` and
+the others the SDK runs through node, such as npm's `cli.js`) is there when it
+is a file, read from the session's folder, since it is neither executable nor
+on `PATHEXT`. No browser bundle holds it: a browser reads `./client`
+alone, and every browser build Consola makes fails on an import of the SDK, or
+of this package's `server` or `testing` (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`). The SDK is a `dependencies` entry of this
+package and of no other (`.github/scripts/check-closed-source-sdks.mjs`).
 
 The adapter reads a conversation it resumes in a worker of its own
 (`src/server/claude-history-worker.ts`, beside the adapter, as
@@ -131,7 +201,7 @@ beside its `consola-host.mjs`.
 ## Where each file came from
 
 Every file moved whole (`git mv`, its history follows) into `src/server/`,
-flat, from t3's lifted server (`vendor/t3code/apps/server/src`):
+flat, from t3's lifted server (its `apps/server/src`):
 `orchestration-v2/Adapters/` (`ClaudeAdapterV2.ts` with its test and test kit,
 `ClaudeAgentSdkQueryRunner.test.ts`, `ClaudeTaskOutputTail.ts`,
 `claudeWorkflowProgress.ts`, with their tests), `orchestration-v2/`
@@ -169,8 +239,13 @@ Claude spawns through it). `src/claudeCompaction.ts` came from t3's `shared`.
   the port scanner's test layer, and `DEFAULT_PROVIDER_HOST_SETTINGS` where
   they took `contracts`' `DEFAULT_SERVER_SETTINGS`.
 
-t3's names (`T3_CODE_…`, `t3-claude-` temporary folders, `T3CODE_THREAD_ID`)
-stay until 42.51 (CON-219).
+42.51 (CON-219) gave t3's names in it Consola's: identifiers (`CONSOLA_…`
+constants), messages, the variable an agent's commands are given
+(`CONSOLA_THREAD_ID`) and temporary folders' prefixes (`consola-claude-`). What
+keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages forked
+out of t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold.
 
 ### What stayed with the orchestration
 
@@ -199,8 +274,8 @@ never imports.
   never a path inside one), the Claude Agent SDK, `effect`, the Node platform
   (`@effect/platform-node`, `@effect/platform-node-shared`), `diff`, `yaml`,
   Node's builtins by their `node:` names and its own files: never `@t3tools/*`,
-  `t3/…` or anything under `vendor/t3code`, another harness, the
-  orchestration, `codex-protocol` or the host;
+  `t3/…` (the lifted server), another harness, the orchestration,
+  `codex-protocol` or the host;
 - the browser side (`client.ts`, `settings.ts`, `claudeCompaction.ts`)
   imports harness-core's contract side, the wire, `effect/Schema` and its
   other browser-side files only, and what `client.ts` reaches is exactly
@@ -216,10 +291,11 @@ never imports.
 
 ## Toolchain and checks
 
-The fork keeps t3's toolchain, as harness-core does: Effect 4, Vite+ for tests
-and `effect-tsgo` for types, over the vendored `tsconfig.base.json`, with t3's
-server `lib`; `vite.config.ts` keeps t3's test settings and setup files, and
-`tsconfig.effect.json` is a copy of t3's Effect rules.
+The fork keeps t3's toolchain, as harness-core does: Effect 4 (`effect` from
+the workspace catalog), Vite+ for tests and `effect-tsgo` (a root
+devDependency) for types, over the root's `tsconfig.base.json` (t3's compiler
+options and Effect rules), with t3's server `lib`; `vite.config.ts` keeps t3's
+test settings and setup files.
 
 ```bash
 pnpm --filter @consola/harness-claude test        # vp test run
@@ -227,14 +303,15 @@ pnpm --filter @consola/harness-claude typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 The tests need no `claude` on the PATH and no Claude login (fake CLIs, mocked
-SDK calls and replays). On macOS two `ClaudeSkills.test.ts` cases fail, as they
-did in the lifted server: one compares paths under `/var`, which macOS resolves
-to `/private/var`, and one makes `pstack` and `PSTACK` folders, which a
-case-insensitive volume refuses; CI runs on Linux.
+SDK calls and replays). They pass on macOS too (since 42.52, CON-220): the
+`ClaudeSkills.test.ts` case that compares paths works in the temporary folder's
+real path (macOS reaches it through the `/var` → `/private/var` link), and the
+one that makes `pstack` and `PSTACK` folders, which a case-insensitive volume
+takes for one, runs on Linux only.
 
-It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; the lifted server
-depends on it, so a change to it runs CI's `vendor` job too. Biome, Oxlint and
-CodeQL skip the package, as they skip `vendor/`, until 42.52 (CON-220) brings
-the forks under them (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`).
+CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
+`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
+like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
+the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`FORKS`).

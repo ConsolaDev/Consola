@@ -2,15 +2,15 @@
 // `server/`. Its label, model families and settings form (t3's entry in `client-runtime`'s
 // `providerClients`, which has no icon there), and the words of Claude's resume compaction
 // question, which the adapter asks and a view recognises.
-import { ClaudeSettings } from "@consola/harness-core";
-import { defineProviderClient } from "@consola/harness-core/client";
-import { ProviderDriverKind } from "@consola/conversation";
+import { ClaudeSettings } from '@consola/harness-core';
+import { defineProviderClient } from '@consola/harness-core/client';
+import { ProviderDriverKind } from '@consola/conversation';
 
 export const claudeClient = defineProviderClient({
-  driverKind: ProviderDriverKind.make("claudeAgent"),
-  label: "Claude",
-  modelFamilies: ["Claude "],
-  acpRegistryAgentIds: ["claude-acp"],
+  driverKind: ProviderDriverKind.make('claudeAgent'),
+  label: 'Claude',
+  modelFamilies: ['Claude '],
+  acpRegistryAgentIds: ['claude-acp'],
   settingsSchema: ClaudeSettings,
 });
 
@@ -21,4 +21,4 @@ export {
   COMPACTION_SUGGESTION_MIN_TOKENS,
   formatClaudeResumeCompactionQuestion,
   isClaudeResumeCompactionQuestion,
-} from "./claudeCompaction.ts";
+} from './claudeCompaction.ts';

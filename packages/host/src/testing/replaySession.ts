@@ -20,9 +20,12 @@
  * `conversationRecord.ts`' `keptRecord` keeps them), for a client's test to read back once the
  * host has stopped; with `CONSOLA_TEST_MCP_APP=<file>`, the replay's CLI answers its MCP
  * connection with the stand-in server that JSON file holds, and says it can draw MCP apps
- * (`mcpAppReplay.ts`), so a tool of that server that names a `ui://` document is drawn as an app;
+ * (`mcpAppReplay.ts`), so a tool of that server that names a `ui://` document is drawn as an app
+ * (the MCP app fixture, `MCP_APP_REPLAY_FIXTURE`, with no file replays `replayScrapeApp()`);
  * with `CONSOLA_TEST_STATE_DIR=<dir>`, that folder is the session's state folder (where the
- * orchestration saves an app's document, under `userdata/attachments`), the caller's to remove.
+ * orchestration saves an app's document, under `userdata/attachments`), the caller's to remove;
+ * with `CONSOLA_TEST_REPLAY_CUT_SHORT=1`, the replay may stop before its recording's end (a host
+ * stopped mid-turn) without its close failing on the frames left unplayed.
  */
 import { writeFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -33,30 +36,35 @@ import { runHostProcess, sessionCommand } from '../session/bin.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { keptRecord } from './conversationRecord.ts';
-import { loadReplay, replayClaudeDriver, withState } from './replay.ts';
-import { readReplayMcpApp, replayMcpAnswers, withMcpAppCapabilities } from './mcpAppReplay.ts';
+import { loadReplay, pacedTranscript, replayClaudeDriver, withState } from './replay.ts';
+import {
+  MCP_APP_REPLAY_FIXTURE,
+  readReplayMcpApp,
+  replayMcpAnswers,
+  replayScrapeApp,
+  withMcpAppCapabilities,
+} from './mcpAppReplay.ts';
 
-const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const stopHangsForTests = process.env.CONSOLA_TEST_SESSION_STOP === 'hangs';
 const eventStreamEnds = process.env.CONSOLA_TEST_EVENT_STREAM === 'ends';
 const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
+const cutShort = process.env.CONSOLA_TEST_REPLAY_CUT_SHORT === '1';
 
 /** `transcript` with every recorded frame waiting `paceMs` before it is emitted. */
-const paced = (
-  transcript: Parameters<typeof replayClaudeDriver>[0],
-): Parameters<typeof replayClaudeDriver>[0] =>
-  paceMs > 0
-    ? {
-        ...transcript,
-        entries: transcript.entries.map((entry) =>
-          entry.type === 'emit_inbound' ? { ...entry, afterMs: paceMs } : entry,
-        ),
-      }
-    : transcript;
+const paced = (transcript: Parameters<typeof replayClaudeDriver>[0]) =>
+  pacedTranscript(transcript, paceMs);
 
+const [fixture = '', mode = 'default', ...argv] = process.argv.slice(2);
 const recordFile = process.env.CONSOLA_TEST_RECORD_FILE;
 const mcpAppFile = process.env.CONSOLA_TEST_MCP_APP;
-const mcpApp = mcpAppFile === undefined ? undefined : readReplayMcpApp(mcpAppFile);
+// The MCP app fixture with no file replays the stand-in scrape app: a local sandbox's host gets
+// none of the test's variables (`@consola/cloud-session-e2e` runs it so).
+const mcpApp =
+  mcpAppFile !== undefined
+    ? readReplayMcpApp(mcpAppFile)
+    : fixture === MCP_APP_REPLAY_FIXTURE
+      ? replayScrapeApp()
+      : undefined;
 const givenStateDir = process.env.CONSOLA_TEST_STATE_DIR;
 
 /** The caller's state folder when it names one, else one of the session's own. */
@@ -84,7 +92,7 @@ const afterEachOpen = (
           return handle;
         }),
         openWith: Effect.fn('ThreadRuntime.openWithForTests')(function* <
-          A extends ThreadRuntime.ChildThreads,
+          A extends ThreadRuntime.ChildThreads | null,
         >(spec: SessionSpec, addition: ThreadRuntime.SessionAddition<A>) {
           const session = yield* opened.openWith(spec, addition);
           yield* after(session.handle, spec);
@@ -96,7 +104,8 @@ const afterEachOpen = (
 
 /**
  * `runtime`, each thread it opens kept as a record in `file` as the thread closes: its finalizer
- * runs before the thread's own, so every event the thread stored is there.
+ * runs before the thread's own, once the thread is stopped (`ThreadHandle.stop`, which the
+ * session's own record ran already), so every event the thread stored is there, to its end.
  */
 const withRecordKept = (
   runtime: Layer.Layer<ThreadRuntime.ThreadRuntime>,
@@ -104,7 +113,8 @@ const withRecordKept = (
 ): Layer.Layer<ThreadRuntime.ThreadRuntime> =>
   afterEachOpen(runtime, (handle, spec) =>
     Effect.addFinalizer(() =>
-      keptRecord(handle, spec.sessionId, handle.snapshotSequence()).pipe(
+      handle.stop.pipe(
+        Effect.flatMap((through) => keptRecord(handle, spec.sessionId, through)),
         Effect.flatMap((text) => Effect.sync(() => writeFileSync(file, text))),
         Effect.catchCause((cause) => Effect.logError('The record was not kept.', cause)),
       ),
@@ -122,21 +132,26 @@ runHostProcess(
     const { transcript, cwd } = yield* loadReplay(fixture);
     const replayed = mcpApp === undefined ? transcript : withMcpAppCapabilities(transcript);
     return yield* withStateDir((stateDir) =>
-      sessionCommand([...argv, '--cwd', cwd, '--state-dir', stateDir], (options) => {
-        const runtime = ThreadRuntime.layerForTests(options, {
-          drivers: [
-            replayClaudeDriver(
-              paced(replayed),
-              [],
-              mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
-            ),
-          ],
-          ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
-          ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
-        });
-        const kept = recordFile === undefined ? runtime : withRecordKept(runtime, recordFile);
-        return stopHangsForTests ? withHangingStop(kept) : kept;
-      }),
+      sessionCommand(
+        [...argv, '--cwd', cwd, '--state-dir', stateDir],
+        (options) => {
+          const runtime = ThreadRuntime.layerForTests(options, {
+            drivers: [
+              replayClaudeDriver(
+                paced(replayed),
+                [],
+                mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                cutShort,
+              ),
+            ],
+            ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }),
+            ...(eventStreamEnds ? { endEventsAfter: 0 } : {}),
+          });
+          const kept = recordFile === undefined ? runtime : withRecordKept(runtime, recordFile);
+          return stopHangsForTests ? withHangingStop(kept) : kept;
+        },
+        { consolaApps: false },
+      ),
     );
   }).pipe(Effect.scoped),
 );

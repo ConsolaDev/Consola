@@ -1,91 +1,88 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import { DEFAULT_PROVIDER_HOST_SETTINGS } from "@consola/harness-core";
-import { type ServerProvider } from "@consola/harness-core";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@consola/conversation";
-import * as HostProcess from "@consola/harness-core/server/HostProcess";
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { expect, it } from '@effect/vitest';
+import { DEFAULT_PROVIDER_HOST_SETTINGS } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   invalidateLatestProviderVersion,
-} from "@consola/harness-core/server/maintenanceResolver";
-import * as ProviderLatestVersions from "@consola/harness-core/server/ProviderLatestVersions";
-import * as ProviderHost from "@consola/harness-core/server/ProviderHost";
-import { makeManagedServerProvider } from "@consola/harness-core/server/managedProvider";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as Sink from "effect/Sink";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+} from '@consola/harness-core/server/maintenanceResolver';
+import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
+import { makeManagedServerProvider } from '@consola/harness-core/server/managedProvider';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Sink from 'effect/Sink';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import { makeClaudeMaintenanceResolution } from './ClaudeMaintenance.ts';
 
 const snapshot: ServerProvider = {
-  instanceId: ProviderInstanceId.make("claude"),
-  driver: ProviderDriverKind.make("claudeAgent"),
+  instanceId: ProviderInstanceId.make('claude'),
+  driver: ProviderDriverKind.make('claudeAgent'),
   enabled: true,
   installed: true,
-  version: "2.1.314",
-  status: "ready",
-  auth: { status: "authenticated" },
-  checkedAt: "2026-10-31T00:00:00.000Z",
+  version: '2.1.314',
+  status: 'ready',
+  auth: { status: 'authenticated' },
+  checkedAt: '2026-10-31T00:00:00.000Z',
   models: [],
   slashCommands: [],
   skills: [],
 };
 
-const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
-  install: "native" | "xdgNative" | "npm" | "wrapper" = "native",
-  platform: NodeJS.Platform = "linux",
+const fixture = Effect.fn('ClaudeMaintenance.test.fixture')(function* (
+  install: 'native' | 'xdgNative' | 'npm' | 'wrapper' = 'native',
+  platform: NodeJS.Platform = 'linux',
   programFiles?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fs.makeTempDirectoryScoped();
   const binaryPath =
-    install === "npm"
-      ? path.join(directory, "lib/node_modules/@anthropic-ai/claude-code/cli.js")
-      : path.join(directory, ".local/bin", platform === "win32" ? "claude.exe" : "claude");
+    install === 'npm'
+      ? path.join(directory, 'lib/node_modules/@anthropic-ai/claude-code/cli.js')
+      : path.join(directory, '.local/bin', platform === 'win32' ? 'claude.exe' : 'claude');
   // Unix native installs link the launcher to a versioned binary; Windows places a real .exe.
   const realBinaryPath =
-    install === "native" && platform !== "win32"
-      ? path.join(directory, ".local/share/claude/versions/2.1.314")
-      : install === "xdgNative"
-        ? path.join(directory, "xdg/data/claude/versions/2.1.314")
+    install === 'native' && platform !== 'win32'
+      ? path.join(directory, '.local/share/claude/versions/2.1.314')
+      : install === 'xdgNative'
+        ? path.join(directory, 'xdg/data/claude/versions/2.1.314')
         : binaryPath;
   yield* fs.makeDirectory(path.dirname(realBinaryPath), { recursive: true });
-  yield* fs.writeFileString(realBinaryPath, "#!/bin/sh\n");
+  yield* fs.writeFileString(realBinaryPath, '#!/bin/sh\n');
   yield* fs.chmod(realBinaryPath, 0o755);
   if (realBinaryPath !== binaryPath) {
     yield* fs.makeDirectory(path.dirname(binaryPath), { recursive: true });
     yield* fs.symlink(realBinaryPath, binaryPath);
   }
-  const configDirectory = path.join(directory, "config");
+  const configDirectory = path.join(directory, 'config');
   yield* fs.makeDirectory(configDirectory);
-  const settingsPath = path.join(configDirectory, "settings.json");
+  const settingsPath = path.join(configDirectory, 'settings.json');
   const managed = new Map<string, string>();
   const managedDirectory =
-    platform === "win32"
-      ? `${programFiles ?? "C:/Program Files"}/ClaudeCode`
-      : platform === "darwin"
-        ? "/Library/Application Support/ClaudeCode"
-        : "/etc/claude-code";
-  const npmPath = path.join(directory, "bin/npm");
-  if (install === "npm") {
+    platform === 'win32'
+      ? `${programFiles ?? 'C:/Program Files'}/ClaudeCode`
+      : platform === 'darwin'
+        ? '/Library/Application Support/ClaudeCode'
+        : '/etc/claude-code';
+  const npmPath = path.join(directory, 'bin/npm');
+  if (install === 'npm') {
     yield* fs.makeDirectory(path.dirname(npmPath), { recursive: true });
-    yield* fs.writeFileString(npmPath, "#!/bin/sh\n");
+    yield* fs.writeFileString(npmPath, '#!/bin/sh\n');
     yield* fs.chmod(npmPath, 0o755);
   }
-  const npmProbes: Array<ReadonlyArray<string>> = [];
+  const npmProbes: Array<readonly string[]> = [];
   let installationReads = 0;
   const testFs = FileSystem.makeNoop({
     ...fs,
@@ -94,16 +91,16 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
       return fs.realPath(file);
     },
     readFileString: (file, ...args) =>
-      file.replaceAll("\\", "/").startsWith(`${managedDirectory}/`)
-        ? managed.has(file.replaceAll("\\", "/"))
-          ? Effect.succeed(managed.get(file.replaceAll("\\", "/"))!)
-          : fs.readFileString(path.join(directory, "missing"))
+      file.replaceAll('\\', '/').startsWith(`${managedDirectory}/`)
+        ? managed.has(file.replaceAll('\\', '/'))
+          ? Effect.succeed(managed.get(file.replaceAll('\\', '/'))!)
+          : fs.readFileString(path.join(directory, 'missing'))
         : fs.readFileString(file, ...args),
     readDirectory: (file) =>
-      file.replaceAll("\\", "/") === `${managedDirectory}/managed-settings.d`
+      file.replaceAll('\\', '/') === `${managedDirectory}/managed-settings.d`
         ? Effect.succeed(
             [...managed.keys()]
-              .filter((key) => key.includes("/managed-settings.d/"))
+              .filter((key) => key.includes('/managed-settings.d/'))
               .map((key) => path.basename(key)),
           )
         : fs.readDirectory(file),
@@ -118,13 +115,13 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
     installationReads: () => installationReads,
     makeResolution: makeClaudeMaintenanceResolution({
       binaryPath,
-      env: { PATH: install === "npm" ? path.dirname(npmPath) : "" },
+      env: { PATH: install === 'npm' ? path.dirname(npmPath) : '' },
     }).pipe(
       Effect.provideService(
         ChildProcessSpawner.ChildProcessSpawner,
         ChildProcessSpawner.make((command) => {
           if (!ChildProcess.isStandardCommand(command) || command.command !== npmPath) {
-            return Effect.die("version checks may only ask npm");
+            return Effect.die('version checks may only ask npm');
           }
           npmProbes.push(command.args.map(String));
           return Effect.succeed(
@@ -136,7 +133,7 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
               unref: Effect.succeed(Effect.void),
               stdin: Sink.drain,
               stdout: Stream.encodeText(
-                Stream.make(JSON.stringify({ "@anthropic-ai/claude-code": { latest: "2.1.316" } })),
+                Stream.make(JSON.stringify({ '@anthropic-ai/claude-code': { latest: '2.1.316' } })),
               ),
               stderr: Stream.empty,
               all: Stream.empty,
@@ -149,7 +146,7 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
       Effect.provideService(FileSystem.FileSystem, testFs),
       Effect.provideService(HostProcess.Platform, platform),
       Effect.provideService(HostProcess.Environment, {
-        PATH: "",
+        PATH: '',
         CLAUDE_CONFIG_DIR: configDirectory,
         ...(programFiles ? { PROGRAMFILES: programFiles } : {}),
       }),
@@ -157,91 +154,91 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
   };
 });
 
-it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
+it.layer(NodeServices.layer)('ClaudeMaintenance', (it) => {
   it.effect.each([
     {
-      name: "default native channel",
+      name: 'default native channel',
       settings: undefined,
-      channel: "latest",
-      body: "2.1.314\n",
+      channel: 'latest',
+      body: '2.1.314\n',
       status: 200,
-      expected: "2.1.314",
-      advisory: "current",
+      expected: '2.1.314',
+      advisory: 'current',
       npm: false,
     },
     {
-      name: "explicit latest channel",
+      name: 'explicit latest channel',
       settings: '{"autoUpdatesChannel":"latest"}',
-      channel: "latest",
-      body: "2.1.314",
+      channel: 'latest',
+      body: '2.1.314',
       status: 200,
-      expected: "2.1.314",
-      advisory: "current",
+      expected: '2.1.314',
+      advisory: 'current',
       npm: false,
     },
     {
-      name: "stable channel",
+      name: 'stable channel',
       settings: '{"autoUpdatesChannel":"stable"}',
-      channel: "stable",
-      body: "2.1.308",
+      channel: 'stable',
+      body: '2.1.308',
       status: 200,
-      expected: "2.1.308",
-      advisory: "current",
+      expected: '2.1.308',
+      advisory: 'current',
       npm: false,
     },
     {
-      name: "new native release",
+      name: 'new native release',
       settings: undefined,
-      channel: "latest",
-      body: "2.1.315",
+      channel: 'latest',
+      body: '2.1.315',
       status: 200,
-      expected: "2.1.315",
-      advisory: "behind_latest",
+      expected: '2.1.315',
+      advisory: 'behind_latest',
       npm: false,
     },
     {
-      name: "unavailable feed",
+      name: 'unavailable feed',
       settings: undefined,
-      channel: "latest",
-      body: "Unavailable",
+      channel: 'latest',
+      body: 'Unavailable',
       status: 503,
       expected: null,
-      advisory: "unknown",
+      advisory: 'unknown',
       npm: false,
     },
     {
-      name: "malformed feed",
+      name: 'malformed feed',
       settings: undefined,
-      channel: "latest",
-      body: "<html>error</html>",
+      channel: 'latest',
+      body: '<html>error</html>',
       status: 200,
       expected: null,
-      advisory: "unknown",
+      advisory: 'unknown',
       npm: false,
     },
     {
-      name: "empty feed",
+      name: 'empty feed',
       settings: undefined,
-      channel: "latest",
-      body: "  ",
+      channel: 'latest',
+      body: '  ',
       status: 200,
       expected: null,
-      advisory: "unknown",
+      advisory: 'unknown',
       npm: false,
     },
     {
-      name: "npm install",
+      name: 'npm install',
       settings: '{"autoUpdatesChannel":"stable"}',
-      channel: "latest",
-      body: "",
+      channel: 'latest',
+      body: '',
       status: 200,
-      expected: "2.1.316",
-      advisory: "behind_latest",
+      expected: '2.1.316',
+      advisory: 'behind_latest',
       npm: true,
     },
-  ])("advertises the installable version for $name", (row) =>
+  ])('advertises the installable version for $name', (row) =>
     Effect.gen(function* () {
-      const f = yield* fixture(row.npm ? "npm" : "native");
+      const f = yield* fixture(row.npm ? 'npm' : 'native');
       if (row.settings) yield* f.fs.writeFileString(f.settingsPath, row.settings);
       const requests: string[] = [];
       const client = HttpClient.make((request) => {
@@ -249,9 +246,9 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
         return Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
-            request.url.includes("claude-code-releases/")
+            request.url.includes('claude-code-releases/')
               ? new Response(row.body, { status: row.status })
-              : Response.json({ version: "2.1.316" }),
+              : Response.json({ version: '2.1.316' }),
           ),
         );
       });
@@ -273,7 +270,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
       expect(lookups).toHaveLength(1);
       if (row.npm) {
         expect(requests).toEqual([]);
-        expect(f.npmProbes[0]?.[0]).toBe("outdated");
+        expect(f.npmProbes[0]?.[0]).toBe('outdated');
       } else {
         expect(requests[0]).toMatch(new RegExp(`claude-code-releases/${row.channel}$`));
       }
@@ -283,22 +280,22 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
   );
 
   it.effect.each([
-    { name: "Linux", platform: "linux", programFiles: undefined },
-    { name: "macOS", platform: "darwin", programFiles: undefined },
-    { name: "Windows default path", platform: "win32", programFiles: undefined },
-    { name: "Windows custom path", platform: "win32", programFiles: "D:/Programs" },
+    { name: 'Linux', platform: 'linux', programFiles: undefined },
+    { name: 'macOS', platform: 'darwin', programFiles: undefined },
+    { name: 'Windows default path', platform: 'win32', programFiles: undefined },
+    { name: 'Windows custom path', platform: 'win32', programFiles: 'D:/Programs' },
   ] as const)(
-    "separates channel caches and honors $name managed overrides and feed invalidation",
+    'separates channel caches and honors $name managed overrides and feed invalidation',
     (row) =>
       Effect.gen(function* () {
-        const f = yield* fixture("native", row.platform, row.programFiles);
+        const f = yield* fixture('native', row.platform, row.programFiles);
         const requests: string[] = [];
         const client = HttpClient.make((request) => {
           requests.push(request.url);
           return Effect.succeed(
             HttpClientResponse.fromWeb(
               request,
-              new Response(request.url.endsWith("/stable") ? "2.1.308" : "2.1.314"),
+              new Response(request.url.endsWith('/stable') ? '2.1.308' : '2.1.314'),
             ),
           );
         });
@@ -313,14 +310,14 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
           Effect.provideService(HttpClient.HttpClient, client),
           Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, versions),
         );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.314");
+        expect((yield* check).versionAdvisory?.latestVersion).toBe('2.1.314');
         yield* f.fs.writeFileString(f.settingsPath, '{"autoUpdatesChannel":"stable"}');
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.308");
+        expect((yield* check).versionAdvisory?.latestVersion).toBe('2.1.308');
         f.managed.set(
           `${f.managedDirectory}/managed-settings.json`,
           '{"autoUpdatesChannel":"latest"}',
         );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.314");
+        expect((yield* check).versionAdvisory?.latestVersion).toBe('2.1.314');
         f.managed.set(
           `${f.managedDirectory}/managed-settings.d/20-channel.json`,
           '{"autoUpdatesChannel":"stable"}',
@@ -329,7 +326,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
           `${f.managedDirectory}/managed-settings.d/10-channel.json`,
           '{"autoUpdatesChannel":"latest"}',
         );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.308");
+        expect((yield* check).versionAdvisory?.latestVersion).toBe('2.1.308');
         expect(requests).toHaveLength(2);
         const capabilities = yield* resolve();
         yield* invalidateLatestProviderVersion(capabilities).pipe(
@@ -341,26 +338,26 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
   );
 
   it.effect.each([
-    { name: "a wrapper script", install: "wrapper", lockKey: undefined },
+    { name: 'a wrapper script', install: 'wrapper', lockKey: undefined },
     {
-      name: "a native install under XDG_DATA_HOME",
-      install: "xdgNative",
-      lockKey: "claudeAgent-native",
+      name: 'a native install under XDG_DATA_HOME',
+      install: 'xdgNative',
+      lockKey: 'claudeAgent-native',
     },
-  ] as const)("resolves the native launcher path for $name", (row) =>
+  ] as const)('resolves the native launcher path for $name', (row) =>
     Effect.gen(function* () {
       const f = yield* fixture(row.install);
       const resolve = yield* f.makeResolution.pipe(
         Effect.provideService(
           HttpClient.HttpClient,
-          HttpClient.make(() => Effect.die("resolution must not look up a version")),
+          HttpClient.make(() => Effect.die('resolution must not look up a version')),
         ),
       );
       expect((yield* resolve()).update?.lockKey).toBe(row.lockKey);
     }),
   );
 
-  it.effect("automatic refresh rereads the native channel while preserving both caches", () =>
+  it.effect('automatic refresh rereads the native channel while preserving both caches', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       const requests: string[] = [];
@@ -369,7 +366,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
         return Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
-            new Response(request.url.endsWith("/stable") ? "2.1.308" : "2.1.315"),
+            new Response(request.url.endsWith('/stable') ? '2.1.308' : '2.1.315'),
           ),
         );
       });
@@ -385,7 +382,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
         haveSettingsChanged: () => false,
         initialSnapshot: () => Effect.succeed(snapshot),
         checkProvider: Effect.succeed(snapshot),
-        refreshInterval: "1 minute",
+        refreshInterval: '1 minute',
         enrichSnapshot: ({ snapshot, publishSnapshot }) =>
           resolveMaintenance().pipe(
             Effect.flatMap((maintenance) =>
@@ -423,31 +420,31 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
         ),
       );
       expect((yield* Queue.take(publications)).versionAdvisory).toMatchObject({
-        latestVersion: "2.1.315",
-        status: "behind_latest",
+        latestVersion: '2.1.315',
+        status: 'behind_latest',
       });
       expect(requests).toHaveLength(1);
 
-      for (const channel of ["stable", "stable", "latest"] as const) {
+      for (const channel of ['stable', 'stable', 'latest'] as const) {
         yield* f.fs.writeFileString(
           f.settingsPath,
           JSON.stringify({ autoUpdatesChannel: channel }),
         );
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust('1 minute');
         expect((yield* Queue.take(publications)).versionAdvisory).toMatchObject({
-          latestVersion: channel === "stable" ? "2.1.308" : "2.1.315",
-          status: channel === "stable" ? "current" : "behind_latest",
+          latestVersion: channel === 'stable' ? '2.1.308' : '2.1.315',
+          status: channel === 'stable' ? 'current' : 'behind_latest',
         });
         expect(requests).toEqual([
-          "https://downloads.claude.ai/claude-code-releases/latest",
-          "https://downloads.claude.ai/claude-code-releases/stable",
+          'https://downloads.claude.ai/claude-code-releases/latest',
+          'https://downloads.claude.ai/claude-code-releases/stable',
         ]);
         expect(f.installationReads()).toBe(1);
       }
     }),
   );
 
-  it.effect("bounds stalled feed bodies and skips disabled update checks", () =>
+  it.effect('bounds stalled feed bodies and skips disabled update checks', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       let requests = 0;
@@ -468,11 +465,11 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
           Effect.provide(ProviderLatestVersions.layer),
           Effect.provideService(HttpClient.HttpClient, client),
         );
-      expect((yield* enrich(false)).versionAdvisory?.status).toBe("unknown");
+      expect((yield* enrich(false)).versionAdvisory?.status).toBe('unknown');
       expect(requests).toBe(0);
       const pending = yield* enrich(true).pipe(Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("4 seconds");
-      expect((yield* Fiber.join(pending)).versionAdvisory?.status).toBe("unknown");
+      yield* TestClock.adjust('4 seconds');
+      expect((yield* Fiber.join(pending)).versionAdvisory?.status).toBe('unknown');
       expect(requests).toBe(1);
     }),
   );

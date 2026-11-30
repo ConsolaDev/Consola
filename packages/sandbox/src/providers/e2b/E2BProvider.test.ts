@@ -154,6 +154,10 @@ describe('E2BProvider', () => {
     }
   });
 
+  it("names E2B's in-sandbox daemon's port as its own, so no one exposes it", () => {
+    expect(stubbed().provider.reservedPorts).toEqual([49_983]);
+  });
+
   it("creates a sandbox with its variables, its lifetime as E2B's timeout, killed when it runs out, and its ports locked unless asked", async () => {
     const { api, provider } = stubbed();
     const handle = await provider.create({

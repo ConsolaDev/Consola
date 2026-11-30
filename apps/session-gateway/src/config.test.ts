@@ -29,6 +29,8 @@ describe('loadConfig', () => {
       addressTemplate: 'http://{session}.sessions.localhost:3200',
       hostSuffix: '.sessions.localhost',
       passPublicKey: PUBLIC_JWK,
+      appDocuments: null,
+      links: null,
       port: 3200,
       host: '127.0.0.1',
     });
@@ -55,6 +57,99 @@ describe('loadConfig', () => {
     ]);
     expect(problems.join('\n')).not.toContain('short secret');
     expect(problems.join('\n')).not.toContain('d-of-the-key');
+  });
+
+  it("reads the app documents' origin and the web app's, both or neither", () => {
+    expect(
+      loadConfig({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200/',
+        WEB_URL: 'http://localhost:5175/',
+      }).appDocuments,
+    ).toEqual({
+      template: 'http://{session}.apps.localhost:3200',
+      hostSuffix: '.apps.localhost',
+      webOrigin: 'http://localhost:5175',
+    });
+    expect(
+      problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200' }),
+    ).toEqual([expect.stringMatching(/^WEB_URL: /)]);
+    expect(problemsOf({ ...valid, WEB_URL: 'http://localhost:5175' })).toEqual([
+      expect.stringMatching(/^APP_DOCUMENTS_URL: is required when WEB_URL is set/),
+    ]);
+    expect(
+      problemsOf({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.sessions.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toEqual([expect.stringMatching(/^APP_DOCUMENTS_URL: must name another host/)]);
+    expect(
+      problemsOf({ ...valid, APP_DOCUMENTS_URL: 'http://apps.localhost', WEB_URL: 'ftp://web' }),
+    ).toEqual([
+      expect.stringMatching(/^APP_DOCUMENTS_URL: must be/),
+      expect.stringMatching(/^WEB_URL: /),
+    ]);
+  });
+
+  it("reads the sandbox links' origin with the web app's, on a host of their own", () => {
+    expect(
+      loadConfig({
+        ...valid,
+        SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200/',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toMatchObject({
+      appDocuments: null,
+      links: {
+        template: 'http://{link}.links.localhost:3200',
+        hostSuffix: '.links.localhost',
+        webOrigin: 'http://localhost:5175',
+      },
+    });
+    // Beside app documents, the one web app's origin serves both.
+    expect(
+      loadConfig({
+        ...valid,
+        APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+        SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }).links?.hostSuffix,
+    ).toBe('.links.localhost');
+    expect(
+      problemsOf({ ...valid, SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200' }),
+    ).toEqual([expect.stringMatching(/^WEB_URL: /)]);
+    expect(
+      problemsOf({
+        ...valid,
+        SANDBOX_LINKS_URL: 'http://{session}.links.localhost:3200',
+        WEB_URL: 'http://localhost:5175',
+      }),
+    ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must be/)]);
+    for (const taken of [
+      'http://{link}.sessions.localhost:3200',
+      'http://{link}.apps.localhost:3200',
+      // Under or above a suffix of theirs: a host would be read as one or the other.
+      'http://{link}.localhost:3200',
+      'http://{link}.x.sessions.localhost:3200',
+    ]) {
+      expect(
+        problemsOf({
+          ...valid,
+          APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+          SANDBOX_LINKS_URL: taken,
+          WEB_URL: 'http://localhost:5175',
+        }),
+      ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must name another host/)]);
+    }
+    // The web app's host is never a link's.
+    expect(
+      problemsOf({
+        ...valid,
+        SANDBOX_LINKS_URL: 'https://{link}.links.sprocket.test',
+        WEB_URL: 'https://app.links.sprocket.test',
+      }),
+    ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must not hold the web app/)]);
   });
 
   it('needs the secret, and a key with no private part', () => {

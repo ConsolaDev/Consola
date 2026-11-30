@@ -114,6 +114,16 @@ function gatewayEnv() {
     API_URL: `http://127.0.0.1:${port}`,
     PASS_PUBLIC_KEY: publicKey,
     PORT: gatewayPort,
+    // Saved MCP app documents, each session's on an origin of its own, framed by the web app
+    // alone: both or neither, as the API sets APP_DOCUMENTS_URL.
+    ...(apiEnv.APP_DOCUMENTS_URL
+      ? { APP_DOCUMENTS_URL: apiEnv.APP_DOCUMENTS_URL, WEB_URL: apiEnv.PUBLIC_URL ?? '' }
+      : {}),
+    // Sandbox links (42.49, CON-217), each on an origin of its own, a visit with no cookie sent
+    // to the web app to be granted one: as the API sets SANDBOX_LINKS_URL.
+    ...(apiEnv.SANDBOX_LINKS_URL
+      ? { SANDBOX_LINKS_URL: apiEnv.SANDBOX_LINKS_URL, WEB_URL: apiEnv.PUBLIC_URL ?? '' }
+      : {}),
   };
 }
 

@@ -1,4 +1,4 @@
-const APPIMAGE_RUNTIME_ENV_KEYS = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] as const;
+const APPIMAGE_RUNTIME_ENV_KEYS = ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD'] as const;
 // ld.so also splits LD_LIBRARY_PATH on semicolons.
 const APPIMAGE_PATH_LIKE_ENV_SEPARATORS = {
   PATH: /:/,
@@ -14,8 +14,8 @@ interface NormalizedPosixPath {
 
 function normalizePosixPath(value: string): NormalizedPosixPath {
   return {
-    absolute: value.startsWith("/"),
-    parts: value.split("/").filter((part) => part !== "" && part !== "."),
+    absolute: value.startsWith('/'),
+    parts: value.split('/').filter((part) => part !== '' && part !== '.'),
   };
 }
 
@@ -25,7 +25,7 @@ function isPathSegmentUnderAppDir(segment: string, appDir: NormalizedPosixPath):
   if (
     normalized.absolute !== appDir.absolute ||
     normalized.parts.length < appDir.parts.length ||
-    normalized.parts.includes("..")
+    normalized.parts.includes('..')
   ) {
     return false;
   }
@@ -53,7 +53,7 @@ export function stripAppImageRuntimeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessE
         delete scrubbed[key];
       } else {
         // Empty entries mean the current directory; a lone one must stay ":" since "" means none.
-        scrubbed[key] = kept.length === 1 && kept[0] === "" ? ":" : kept.join(":");
+        scrubbed[key] = kept.length === 1 && kept[0] === '' ? ':' : kept.join(':');
       }
     }
   }

@@ -1,7 +1,7 @@
-import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@consola/conversation";
+import { assert } from '@effect/vitest';
+import type { ProviderReplayTranscript } from '@consola/conversation';
 
-import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
+import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import {
   assertBaseProjection,
   assertExecutionNodeKinds,
@@ -12,7 +12,7 @@ import {
   assertUserMessagesInclude,
   projectionFor,
   SUBAGENT_V2_PROMPT,
-} from "../shared.ts";
+} from '../shared.ts';
 
 export function assertSubagentV2Output(
   result: OrchestratorV2ScenarioResult,
@@ -22,13 +22,13 @@ export function assertSubagentV2Output(
     result,
     transcript,
     runCount: 1,
-    runStatuses: ["completed"],
+    runStatuses: ['completed'],
   });
 
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
-  assertTurnItemTypes(projection, ["user_message", "subagent", "assistant_message"]);
-  assertExecutionNodeKinds(projection, ["root_turn", "subagent"]);
+  assertTurnItemTypes(projection, ['user_message', 'subagent', 'assistant_message']);
+  assertExecutionNodeKinds(projection, ['root_turn', 'subagent']);
   assertRunProviderTurnCardinality({ projection, rootRunCount: 1 });
   assertNoExtraAppRunsForProviderChildren({ projection, expectedAppRuns: 1 });
   assertUserMessagesInclude(projection, [SUBAGENT_V2_PROMPT]);
@@ -36,23 +36,23 @@ export function assertSubagentV2Output(
   assert.lengthOf(result.shellSnapshot.threads, 2);
 
   const subagent = projection.subagents[0]!;
-  assert.equal(subagent.origin, "provider_native");
-  assert.equal(subagent.createdBy, "agent");
-  assert.equal(subagent.driver, "codex");
+  assert.equal(subagent.origin, 'provider_native');
+  assert.equal(subagent.createdBy, 'agent');
+  assert.equal(subagent.driver, 'codex');
   // Codex names v2 agents by path from the root; the model picks the leaf name.
-  assert.match(subagent.title ?? "", /^\/root\/[^/]+$/u);
-  assert.equal(subagent.prompt, "");
-  assert.equal(subagent.status, "completed");
-  assert.equal(subagent.result, "Hello.");
+  assert.match(subagent.title ?? '', /^\/root\/[^/]+$/u);
+  assert.equal(subagent.prompt, '');
+  assert.equal(subagent.status, 'completed');
+  assert.equal(subagent.result, 'Hello.');
   assert.isNotNull(subagent.childThreadId);
   assert.isNotNull(subagent.providerThreadId);
   assert.isNotNull(subagent.nativeTaskRef);
   assert.isNotNull(subagent.completedAt);
   const parentItem = projection.turnItems.find(
-    (item) => item.type === "subagent" && item.subagentId === subagent.id,
+    (item) => item.type === 'subagent' && item.subagentId === subagent.id,
   );
   assert.isDefined(parentItem);
-  if (parentItem?.type !== "subagent") {
+  if (parentItem?.type !== 'subagent') {
     throw new Error(`Missing parent lifecycle item for subagent ${subagent.id}`);
   }
   assert.equal(parentItem.result, subagent.result);
@@ -70,27 +70,27 @@ export function assertSubagentV2Output(
   const childProjection = result.projections.get(subagent.childThreadId);
   assert.isDefined(childProjection);
   assert.equal(childProjection.thread.lineage.parentThreadId, projection.thread.id);
-  assert.equal(childProjection.thread.lineage.relationshipToParent, "subagent");
+  assert.equal(childProjection.thread.lineage.relationshipToParent, 'subagent');
   assert.equal(childProjection.thread.activeProviderThreadId, providerThread.id);
   assert.lengthOf(childProjection.runs, 0);
   assert.lengthOf(childProjection.providerThreads, 1);
   assert.lengthOf(childProjection.providerTurns, 1);
-  assertTurnItemTypes(childProjection, ["assistant_message"]);
+  assertTurnItemTypes(childProjection, ['assistant_message']);
   assert.isTrue(
     childProjection.turnItems.some(
-      (item) => item.type === "assistant_message" && item.text.includes("Hello."),
+      (item) => item.type === 'assistant_message' && item.text.includes('Hello.'),
     ),
-    "child thread must contain the post-root subagent response",
+    'child thread must contain the post-root subagent response',
   );
-  assert.equal(childProjection.providerTurns[0]?.status, "completed");
+  assert.equal(childProjection.providerTurns[0]?.status, 'completed');
 
   // Codex reports each agent's counts on its own turn. Only the root's model was reported.
   assert.deepInclude(projection.providerTurns[0]?.turnTokenUsage, {
-    usageStatus: "complete",
+    usageStatus: 'complete',
     outputTokens: 69,
-    models: ["gpt-6-luna"],
+    models: ['gpt-6-luna'],
   });
   const childUsage = childProjection.providerTurns[0]?.turnTokenUsage;
-  assert.deepInclude(childUsage, { usageStatus: "complete", outputTokens: 6 });
-  assert.notProperty(childUsage, "models");
+  assert.deepInclude(childUsage, { usageStatus: 'complete', outputTokens: 6 });
+  assert.notProperty(childUsage, 'models');
 }

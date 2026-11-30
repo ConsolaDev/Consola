@@ -1,4 +1,4 @@
-import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
+import type { ServerSelfUpdateOutcome } from '../contracts/index.ts';
 
 // Protocol 4 launchers coordinate selection writes and reconcile the unit. A remote update
 // replaces only the child, so an installed protocol-3 launcher stays until a local update or
@@ -11,66 +11,66 @@ export const isSupportedLauncherProtocol = (
   protocol: unknown,
 ): protocol is SupportedLauncherProtocol =>
   protocol === 3 || protocol === SERVICE_LAUNCHER_PROTOCOL;
-export const SERVICE_LAUNCHER_CONTEXT_ENV = "T3_SERVICE_LAUNCHER_CONTEXT";
-export const SERVICE_ENV_FILE = "service.env";
-export const SERVICE_STATE_FILE = "service-state.json";
+export const SERVICE_LAUNCHER_CONTEXT_ENV = 'T3_SERVICE_LAUNCHER_CONTEXT';
+export const SERVICE_ENV_FILE = 'service.env';
+export const SERVICE_STATE_FILE = 'service-state.json';
 /** Set by the unit or launch agent to its own file name, so the launcher can
     find the definition that started it. */
-export const SERVICE_UNIT_ENV = "T3_BOOT_SERVICE_UNIT";
+export const SERVICE_UNIT_ENV = 'T3_BOOT_SERVICE_UNIT';
 /** Written before explicit stop to distinguish shutdown from update handoff. */
-export const SERVICE_STOP_MARKER_FILE = ".service-stopping";
+export const SERVICE_STOP_MARKER_FILE = '.service-stopping';
 /** Marks a repointed unit whose service still runs the old version; launcher startup clears it. */
-export const SERVICE_RESTART_PENDING_FILE = ".restart-pending";
+export const SERVICE_RESTART_PENDING_FILE = '.restart-pending';
 /** Held by a Windows launcher while it runs: Task Scheduler tracks only the task's console host. */
-export const SERVICE_LAUNCHER_LOCK_FILE = "service-launcher.lock";
+export const SERVICE_LAUNCHER_LOCK_FILE = 'service-launcher.lock';
 /** Held by a launcher while it has, or is about to start, a server: an SSH launch waits for that
     server instead of starting its own. Released while the launcher idles. */
-export const SERVICE_SERVING_LOCK_FILE = "service-serving.lock";
+export const SERVICE_SERVING_LOCK_FILE = 'service-serving.lock';
 
 const unquoteSystemdValue = (raw: string) =>
   (raw.startsWith('"') && raw.endsWith('"')
-    ? raw.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\")
+    ? raw.slice(1, -1).replaceAll(String.raw`\"`, '"').replaceAll(String.raw`\\`, '\\')
     : raw
-  ).replaceAll("%%", "%");
+  ).replaceAll('%%', '%');
 
 const unescapeXmlText = (value: string) =>
-  value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
 const unquoteWindowsArgument = (raw: string) =>
   unescapeXmlText(raw).replace(/(\\+)$/, (slashes) => slashes.slice(slashes.length / 2));
 
 /** Whether Task Scheduler's copy of a task is disabled as a whole, not one of its triggers. */
 export const serviceTaskIsDisabled = (taskXml: string): boolean =>
-  /<Settings>[\s\S]*?<\/Settings>/.exec(taskXml)?.[0].includes("<Enabled>false</Enabled>") === true;
+  /<Settings>[\s\S]*?<\/Settings>/.exec(taskXml)?.[0].includes('<Enabled>false</Enabled>') === true;
 
 /** schtasks reads undeclared XML in the ANSI code page, but UTF-16LE with a BOM as written. */
 export const encodeServiceTask = (taskXml: string): Uint8Array =>
-  Buffer.from(`\uFEFF${taskXml}`, "utf16le");
+  Buffer.from(`\uFEFF${taskXml}`, 'utf16le');
 
 /** A unit file's text: UTF-16LE task files have a BOM, other units (and older tasks) are UTF-8. */
 export const decodeServiceUnit = (bytes: Uint8Array): string =>
   bytes[0] === 0xff && bytes[1] === 0xfe
-    ? Buffer.from(bytes.buffer, bytes.byteOffset + 2, bytes.byteLength - 2).toString("utf16le")
-    : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
+    ? Buffer.from(bytes.buffer, bytes.byteOffset + 2, bytes.byteLength - 2).toString('utf16le')
+    : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8');
 
 /** A task as Task Scheduler should hold it while its service must stay stopped. */
 export const disabledServiceTask = (taskXml: string): string =>
   serviceTaskIsDisabled(taskXml)
     ? taskXml
-    : taskXml.replace("  </Settings>", "    <Enabled>false</Enabled>\n  </Settings>");
+    : taskXml.replace('  </Settings>', '    <Enabled>false</Enabled>\n  </Settings>');
 
 export function serviceUnitEnvironmentValueOf(
   contents: string,
-  name: "T3CODE_HOME" | "T3CODE_INSTALL_BIN_DIR",
+  name: 'T3CODE_HOME' | 'T3CODE_INSTALL_BIN_DIR',
 ): string | undefined {
-  const systemd = new RegExp(`^Environment=${name}=(.*)$`, "m").exec(contents)?.[1];
+  const systemd = new RegExp(`^Environment=${name}=(.*)$`, 'm').exec(contents)?.[1];
   if (systemd !== undefined) return unquoteSystemdValue(systemd.trim());
   const plist = new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(contents)?.[1];
   return plist === undefined ? undefined : unescapeXmlText(plist);
 }
 
 export function serviceUnitBaseDirOf(contents: string): string | undefined {
-  const unix = serviceUnitEnvironmentValueOf(contents, "T3CODE_HOME");
+  const unix = serviceUnitEnvironmentValueOf(contents, 'T3CODE_HOME');
   if (unix !== undefined) return unix;
   const task = /<Arguments>[^<]* "--base-dir" "([^"]*)"/.exec(contents)?.[1];
   return task === undefined ? undefined : unquoteWindowsArgument(task);
@@ -80,14 +80,14 @@ export function serviceUnitBaseDirOf(contents: string): string | undefined {
  * The user unit directory a systemd manager reads, from its UnitPath property. The persistent
  * control directory identifies the manager's config root despite UnitPath overrides.
  */
-export function systemdUnitDirectoryOf(unitPath: ReadonlyArray<string>): string | undefined {
+export function systemdUnitDirectoryOf(unitPath: readonly string[]): string | undefined {
   const controlDirectory = unitPath.find(
     (directory) =>
-      directory.startsWith("/") &&
-      directory.endsWith("/systemd/user.control") &&
-      unitPath.includes(directory.slice(0, -".control".length)),
+      directory.startsWith('/') &&
+      directory.endsWith('/systemd/user.control') &&
+      unitPath.includes(directory.slice(0, -'.control'.length)),
   );
-  return controlDirectory?.slice(0, -".control".length);
+  return controlDirectory?.slice(0, -'.control'.length);
 }
 
 /** The file systemd or launchd appends the service's output to. */
@@ -115,7 +115,7 @@ export interface PendingServiceUpdate {
   readonly fromVersion: string;
   readonly targetVersion: string;
   readonly dbPath: string;
-  readonly status: "pending";
+  readonly status: 'pending';
 }
 
 export type ServiceUpdateRecord = PendingServiceUpdate | ServerSelfUpdateOutcome;
@@ -134,34 +134,34 @@ export interface ServiceLauncherContext {
 
 export type ServiceLauncherChildMessage =
   | {
-      readonly type: "request-update";
+      readonly type: 'request-update';
       readonly targetVersion: string;
       readonly dbPath: string;
     }
   | {
-      readonly type: "prepared";
+      readonly type: 'prepared';
       readonly updateId: string;
     };
 
 export type ServiceLauncherParentMessage =
   | {
-      readonly type: "update-accepted";
+      readonly type: 'update-accepted';
       readonly updateId: string;
     }
   | {
-      readonly type: "update-rejected";
+      readonly type: 'update-rejected';
       readonly reason: string;
     }
   | {
-      readonly type: "committed";
+      readonly type: 'committed';
       readonly updateId: string;
     }
   | {
       /** Shut down as on SIGTERM, which Windows cannot deliver. */
-      readonly type: "stop";
+      readonly type: 'stop';
     };
 
-const SEMVER_NUMBER = "(?:0|[1-9]\\d*)";
+const SEMVER_NUMBER = String.raw`(?:0|[1-9]\d*)`;
 const SEMVER_PRERELEASE = `(?:${SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
 const EXACT_SERVICE_VERSION = new RegExp(
   `^${SEMVER_NUMBER}\\.${SEMVER_NUMBER}\\.${SEMVER_NUMBER}(?:-${SEMVER_PRERELEASE}(?:\\.${SEMVER_PRERELEASE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
@@ -171,36 +171,36 @@ export const isExactServiceVersion = (version: string): boolean =>
   EXACT_SERVICE_VERSION.test(version);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
   if (!isRecord(value)) return undefined;
   const { id, fromVersion, targetVersion, status } = value;
   if (
-    typeof id !== "string" ||
-    id.trim() === "" ||
-    typeof fromVersion !== "string" ||
+    typeof id !== 'string' ||
+    id.trim() === '' ||
+    typeof fromVersion !== 'string' ||
     !isExactServiceVersion(fromVersion) ||
-    typeof targetVersion !== "string" ||
+    typeof targetVersion !== 'string' ||
     !isExactServiceVersion(targetVersion)
   ) {
     return undefined;
   }
-  if (status === "pending") {
-    return typeof value.dbPath === "string" && value.dbPath.trim() !== ""
+  if (status === 'pending') {
+    return typeof value.dbPath === 'string' && value.dbPath.trim() !== ''
       ? { id, fromVersion, targetVersion, dbPath: value.dbPath, status }
       : undefined;
   }
   if (
-    (status === "committed" || status === "rolled-back" || status === "failed") &&
-    (value.reason === undefined || (typeof value.reason === "string" && value.reason.trim() !== ""))
+    (status === 'committed' || status === 'rolled-back' || status === 'failed') &&
+    (value.reason === undefined || (typeof value.reason === 'string' && value.reason.trim() !== ''))
   ) {
     return {
       id,
       fromVersion,
       targetVersion,
       status,
-      ...(typeof value.reason === "string" ? { reason: value.reason } : {}),
+      ...(typeof value.reason === 'string' ? { reason: value.reason } : {}),
     };
   }
   return undefined;
@@ -208,14 +208,14 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
 
 export function compareExactServiceVersions(left: string, right: string): number {
   const parse = (version: string) => {
-    const withoutBuild = version.split("+", 1)[0] ?? version;
-    const separator = withoutBuild.indexOf("-");
+    const withoutBuild = version.split('+', 1)[0] ?? version;
+    const separator = withoutBuild.indexOf('-');
     const core = separator === -1 ? withoutBuild : withoutBuild.slice(0, separator);
     const prerelease = separator === -1 ? undefined : withoutBuild.slice(separator + 1);
-    const [major = "0", minor = "0", patch = "0"] = core.split(".");
+    const [major = '0', minor = '0', patch = '0'] = core.split('.');
     return {
       core: [BigInt(major), BigInt(minor), BigInt(patch)] as const,
-      prerelease: prerelease?.split(".") ?? [],
+      prerelease: prerelease?.split('.') ?? [],
     };
   };
   const a = parse(left);
@@ -249,14 +249,14 @@ export function decodeServiceState(value: unknown): ServiceState | undefined {
   if (
     // A protocol-3 installer can select a protocol-4 runtime.
     !isSupportedLauncherProtocol(value.protocol) ||
-    typeof value.activeVersion !== "string" ||
+    typeof value.activeVersion !== 'string' ||
     !isExactServiceVersion(value.activeVersion) ||
     (value.update !== undefined && update === undefined) ||
     (update !== undefined &&
       compareExactServiceVersions(update.targetVersion, update.fromVersion) <= 0) ||
-    (update?.status === "pending" && update.fromVersion !== value.activeVersion) ||
-    (update?.status === "committed" && update.targetVersion !== value.activeVersion) ||
-    ((update?.status === "rolled-back" || update?.status === "failed") &&
+    (update?.status === 'pending' && update.fromVersion !== value.activeVersion) ||
+    (update?.status === 'committed' && update.targetVersion !== value.activeVersion) ||
+    ((update?.status === 'rolled-back' || update?.status === 'failed') &&
       update.fromVersion !== value.activeVersion)
   ) {
     return undefined;
@@ -283,7 +283,7 @@ export function parseLegacyServiceState(value: string) {
       !isRecord(parsed) ||
       Object.keys(parsed).length !== 2 ||
       parsed.protocol !== 2 ||
-      typeof parsed.activeVersion !== "string" ||
+      typeof parsed.activeVersion !== 'string' ||
       !isExactServiceVersion(parsed.activeVersion)
     ) {
       return undefined;
@@ -297,7 +297,7 @@ export function parseLegacyServiceState(value: string) {
 export function serviceStateHasPendingUpdate(value: string): boolean {
   try {
     const parsed: unknown = JSON.parse(value);
-    return isRecord(parsed) && isRecord(parsed.update) && parsed.update.status === "pending";
+    return isRecord(parsed) && isRecord(parsed.update) && parsed.update.status === 'pending';
   } catch {
     return false;
   }
@@ -307,7 +307,7 @@ export function serviceStateActiveVersion(value: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(value);
     return isRecord(parsed) &&
-      typeof parsed.activeVersion === "string" &&
+      typeof parsed.activeVersion === 'string' &&
       isExactServiceVersion(parsed.activeVersion)
       ? parsed.activeVersion
       : undefined;
@@ -326,7 +326,7 @@ export function decodeServiceLauncherContext(value: string): ServiceLauncherCont
   if (
     !isRecord(parsed) ||
     !isSupportedLauncherProtocol(parsed.protocol) ||
-    typeof parsed.childVersion !== "string" ||
+    typeof parsed.childVersion !== 'string' ||
     !isExactServiceVersion(parsed.childVersion)
   ) {
     return undefined;
@@ -334,7 +334,7 @@ export function decodeServiceLauncherContext(value: string): ServiceLauncherCont
   const update = parsed.update === undefined ? undefined : decodeServiceUpdate(parsed.update);
   if (parsed.update !== undefined && update === undefined) return undefined;
   const selectedVersion =
-    update?.status === "pending" || update?.status === "committed"
+    update?.status === 'pending' || update?.status === 'committed'
       ? update.targetVersion
       : update === undefined
         ? parsed.childVersion
@@ -354,13 +354,13 @@ export function decodeServiceLauncherChildMessage(
 ): ServiceLauncherChildMessage | undefined {
   if (!isRecord(value)) return undefined;
   if (
-    value.type === "request-update" &&
-    typeof value.targetVersion === "string" &&
-    typeof value.dbPath === "string"
+    value.type === 'request-update' &&
+    typeof value.targetVersion === 'string' &&
+    typeof value.dbPath === 'string'
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
-  return value.type === "prepared" && typeof value.updateId === "string"
+  return value.type === 'prepared' && typeof value.updateId === 'string'
     ? { type: value.type, updateId: value.updateId }
     : undefined;
 }
@@ -369,14 +369,14 @@ export function decodeServiceLauncherParentMessage(
   value: unknown,
 ): ServiceLauncherParentMessage | undefined {
   if (!isRecord(value)) return undefined;
-  if (value.type === "update-rejected" && typeof value.reason === "string") {
+  if (value.type === 'update-rejected' && typeof value.reason === 'string') {
     return { type: value.type, reason: value.reason };
   }
-  if (value.type === "update-accepted" && typeof value.updateId === "string") {
+  if (value.type === 'update-accepted' && typeof value.updateId === 'string') {
     return { type: value.type, updateId: value.updateId };
   }
-  if (value.type === "stop") return { type: value.type };
-  return value.type === "committed" && typeof value.updateId === "string"
+  if (value.type === 'stop') return { type: value.type };
+  return value.type === 'committed' && typeof value.updateId === 'string'
     ? { type: value.type, updateId: value.updateId }
     : undefined;
 }

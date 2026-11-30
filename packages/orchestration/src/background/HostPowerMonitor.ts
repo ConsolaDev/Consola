@@ -1,14 +1,14 @@
-import type { HostPowerSnapshot } from "@t3tools/contracts";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
+import type { HostPowerSnapshot } from '../contracts/index.ts';
+import * as Context from 'effect/Context';
+import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
+import * as Ref from 'effect/Ref';
+import * as Stream from 'effect/Stream';
 
-import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as DesktopTelemetryReceiver from '../resourceTelemetry/DesktopTelemetryReceiver.ts';
 
 export class HostPowerMonitor extends Context.Service<
   HostPowerMonitor,
@@ -17,20 +17,20 @@ export class HostPowerMonitor extends Context.Service<
     readonly report: (snapshot: HostPowerSnapshot) => Effect.Effect<void>;
     readonly streamChanges: Stream.Stream<HostPowerSnapshot>;
   }
->()("@consola/orchestration/background/HostPowerMonitor") {}
+>()('@consola/orchestration/background/HostPowerMonitor') {}
 
 const makeUnknownSnapshot = (
-  source: HostPowerSnapshot["source"],
-  updatedAt: HostPowerSnapshot["updatedAt"],
+  source: HostPowerSnapshot['source'],
+  updatedAt: HostPowerSnapshot['updatedAt'],
 ): HostPowerSnapshot => ({
   source,
-  idle: "unknown",
+  idle: 'unknown',
   idleSeconds: null,
-  locked: "unknown",
+  locked: 'unknown',
   suspended: false,
-  onBattery: "unknown",
-  lowPowerMode: "unknown",
-  thermalState: "unknown",
+  onBattery: 'unknown',
+  lowPowerMode: 'unknown',
+  thermalState: 'unknown',
   stale: true,
   updatedAt,
 });
@@ -48,14 +48,14 @@ function samePowerState(left: HostPowerSnapshot, right: HostPowerSnapshot): bool
   );
 }
 
-export const make = Effect.fn("background.hostPower.make")(function* (
+export const make = Effect.fn('background.hostPower.make')(function* (
   initialSnapshot?: HostPowerSnapshot,
 ) {
-  const initial = initialSnapshot ?? makeUnknownSnapshot("unknown", yield* DateTime.now);
+  const initial = initialSnapshot ?? makeUnknownSnapshot('unknown', yield* DateTime.now);
   const latestRef = yield* Ref.make(initial);
   const changes = yield* PubSub.sliding<HostPowerSnapshot>(1);
 
-  const report: HostPowerMonitor["Service"]["report"] = (snapshot) =>
+  const report: HostPowerMonitor['Service']['report'] = (snapshot) =>
     Ref.modify(latestRef, (current) => {
       if (DateTime.isLessThan(snapshot.updatedAt, current.updatedAt)) {
         return [Option.none<HostPowerSnapshot>(), current] as const;
