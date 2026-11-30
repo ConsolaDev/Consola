@@ -11,9 +11,9 @@
  * `CONSOLA_RUNNER_SECRET`), starts the runner (`consola-runner`) against it with this environment,
  * and once the runner says `hello` sends one `session.start` carrying the agent run read from the
  * file (`readAgentRun`), with a fresh session id and a fresh Ed25519 key, whose private half signs the
- * passes it prints. Each `session.update` is one line on stdout; once the session runs, a URL for
- * `@consola/agent-ui`'s dev page (`pnpm --filter @consola/agent-ui dev`, port 5176) to watch the
- * chat, again every four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or
+ * passes it prints. Each `session.update` is one line on stdout; once the session runs, the host's socket
+ * address, the session's id and a fresh pass, for a client to watch the chat with, again every
+ * four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or
  * `failed`, the session's end, the timeout or Ctrl-C it sends `session.stop`, waits for the
  * session's end, stops the runner (SIGTERM) and exits: 0 for `done`, 1 otherwise. What it prints
  * is scrubbed of the runner's secrets (`RUNNER_SECRET_VARIABLES`); a pass is printed on purpose.
@@ -49,7 +49,6 @@ import { scrubSecrets, secretValuesOf } from '../src/core/runnerDecisions.ts';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const RUNNER_ID = 'agent-run-smoke';
-const DEV_PAGE = 'http://localhost:5176/';
 /** A fresh pass this often: a pass lives `PASS_MAX_LIFETIME_SECONDS` (five minutes). */
 const PASS_EVERY_MS = 4 * 60 * 1000;
 /** How long the session's end may take after `session.stop`, and the runner's after SIGTERM. */
@@ -134,18 +133,16 @@ const signPass = async (): Promise<string> => {
     .sign(keys.privateKey);
 };
 
-/** The session's host as the dev page dials it: its address, over ws: or wss:. */
+/** The session's host as a client dials it: its address, over ws: or wss:. */
 const socketAddressOf = (hostUrl: string): string => hostUrl.replace(/^http/, 'ws');
 
 let hostUrl: string | null = null;
 const printWatchUrl = async () => {
   if (hostUrl === null) return;
-  const query = new URLSearchParams({
-    host: socketAddressOf(hostUrl),
-    pass: await signPass(),
-    session: sessionId,
-  });
-  say(`[${time()}] watch (pass for 5 minutes): ${DEV_PAGE}?${query}`);
+  const pass = await signPass();
+  say(
+    `[${time()}] watch (pass for 5 minutes): host ${socketAddressOf(hostUrl)} session ${sessionId} pass ${pass}`,
+  );
 };
 
 const describeReport = (report: AgentRunReport): string => {

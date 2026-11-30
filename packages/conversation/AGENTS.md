@@ -31,7 +31,12 @@ folder") by 42.2 (Linear CON-170) of project 42 ("The t3 fork"):
 - the envelope of an ended session's record (`conversationRecord.ts`, 42.4,
   CON-172): what is kept of a conversation once its host has gone, its events
   around `@consola/runner-protocol`'s frame ("An ended session's record",
-  below).
+  below);
+- the reducer a client applies to what the wire sends
+  (`orchestrationV2Projection.ts`: `applyOrchestrationV2ProjectionEvent`) and
+  the stream's fold over it (`applyThreadStreamItem`,
+  `initialThreadStreamState`, `ThreadStreamState`), so every reader of a
+  thread's stream folds it the same way (42.55, CON-223).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and it
 is a contract other people build against (root `AGENTS.md`, "Licensing"). The
@@ -77,6 +82,16 @@ envelope), as a client of t3's reads them.
 - **Their tests** came with them. `mcpApp.test.ts`'s cases for `shared`'s
   `toolOutput.ts` (`mcpAppFromToolItem`) stayed in `shared`, as
   `toolOutput.mcpApp.test.ts`.
+- **From `conversation-client`, moved** (42.55, CON-223):
+  `orchestrationV2Projection.ts` with its test, and `threadPullRequestLink.ts`
+  beside it, `@consola/conversation-client`'s fork of `client-runtime`'s
+  `state/orchestrationV2Projection.ts` and `state/threadPullRequestLink.ts`,
+  and the fold of its `state/threadStream.ts`. The orchestration's
+  `ThreadLiveEventCoalescer.test.ts` and the host's record tests fold with
+  the client's own reducer, and neither may depend on `conversation-client`
+  (it devDepends on the host, which depends on the orchestration: a cycle).
+  `conversation-client`'s `state/thread-stream` re-exports the fold, so it
+  exports the same names as before.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
   has no counterpart of; `attachmentUpload.ts` and its test (CON-232, "An
   attachment's upload", below); and the frame cap in `socketFrameParts.ts`
@@ -115,11 +130,15 @@ port is 42.54's (CON-222).
   point of its own, so the barrel stays what `contracts` exported.
 - `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
   point of its own for the same reason.
+- `@consola/conversation/orchestrationV2Projection`: the reducer and the
+  stream's fold, an entry point of its own for the same reason.
+  `conversation-client` folds with it (its `state/thread-stream` re-exports
+  the fold), and so do the orchestration's `ThreadLiveEventCoalescer.test.ts`
+  and the host's `testing/conversationRecord.ts`.
 
 Everything that speaks the wire imports it: `@consola/host`, the copied t3
 packages and lifted server under `vendor/t3code` (the orchestration and the
-providers), `@consola/agent-ui`'s copy of t3's chat,
-`@consola/cloud-session-e2e`'s test, `@consola/harness-core`,
+providers), `@consola/cloud-session-e2e`'s test, `@consola/harness-core`,
 `@consola/harness-testing` (the replay transcript's shapes, which its reader
 decodes), `@consola/harness-acp` (the shared ACP adapter), the ACP harnesses
 on it (`@consola/harness-grok`, `harness-kiro`, `harness-fx`,

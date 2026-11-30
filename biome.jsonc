@@ -22,9 +22,6 @@
       "!apps/website/src/styles.css",
       // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
       "!vendor",
-      // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
-      "!packages/agent-ui/src/t3",
-      "!packages/agent-ui/src/gt.config.json",
       // Generated from each protocol's release and formatted by its generator (`vp fmt`), then
       // compared byte for byte by `generate:check`.
       "!packages/acp-protocol/src/_generated",

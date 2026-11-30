@@ -20,7 +20,8 @@ the shared ACP adapter (`@consola/harness-acp`) in the same change:
 `@consola/harness-kiro`, `@consola/harness-fx` and
 `@consola/harness-acp-registry`. `@consola/host` does not register it (the host
 offers Claude, Codex, OpenCode, Pi and the ACP registry); the lifted server does
-(`provider/builtInDrivers.ts`), and `client-runtime` reads its client side.
+(`provider/builtInDrivers.ts`), and `@consola/conversation-client` reads its
+client side (its `providerClients.ts`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -112,8 +113,8 @@ or `testFixtures/` folder) and `src/testing/` may also import
 `@consola/harness-testing` and the package's `devDependencies`.
 `@consola/harness-testing` is for tests only, so it is a devDependency
 (`.github/scripts/check-test-only-packages.mjs`, in CI's `lint` job). A browser
-bundle never takes the server side: `client-runtime` reads only the `client`
-entry point, and every browser build Consola makes refuses every entry of a
+bundle never takes the server side: `@consola/conversation-client` reads only
+the `client` entry point (its `providerClients.ts`), and every browser build Consola makes refuses every entry of a
 harness package but `client` and `settings`, and any file under its
 `src/server…` or `src/testing…` however it was reached, naming the file
 (`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
@@ -143,11 +144,10 @@ Its tests need no `grok`: they drive a fake agent over ACP
 contract) and fake CLIs from `@consola/harness-testing`.
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it (the lifted server,
-`client-runtime`), so CI's `vendor` job runs too. Since 42.52 (CON-220), Biome,
-Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
-backlog of warn in the forks alone, each with its Linear issue beside it
-(`oxlint.config.mts`, `FORKS`). CodeQL's ReDoS alerts in `provider-grok` (Linear
-CON-97) come back then.
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
+imports it any more (`client-runtime` did, until 42.55, CON-223). Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone, each with its Linear issue
+beside it (`oxlint.config.mts`, `FORKS`). CodeQL's ReDoS alerts in
+`provider-grok` (Linear CON-97) come back then.

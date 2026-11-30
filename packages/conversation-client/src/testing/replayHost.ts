@@ -2,7 +2,7 @@
 /**
  * A session's host for the tests: `@consola/host`'s own test entry (`src/testing/replaySession.ts`),
  * `consola-host session --dev` replaying t3's recorded Claude `simple` fixture instead of running
- * a CLI, as the host's `bin.test.ts` and `@consola/agent-ui`'s browser tests start it. It listens
+ * a CLI, as the host's `bin.test.ts` starts it. It listens
  * on loopback and prints its port and its own pass (`dev-pass`), which the client signs in with.
  *
  * The host runs on a machine of its own (`@consola/host`'s `AGENTS.md`, "Tests"): a temporary

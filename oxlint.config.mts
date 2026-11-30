@@ -33,7 +33,6 @@ export default defineConfig({
     'apps/desktop/tests/fixtures/stub-gh/**',
     // Copied from t3code; kept byte for byte (vendor/t3code/UPSTREAM.md).
     'vendor/**',
-    'packages/agent-ui/src/t3/**',
     // Generated from each protocol's release and formatted by its generator, then compared byte
     // for byte by `generate:check`.
     'packages/acp-protocol/src/_generated/**',

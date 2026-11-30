@@ -96,34 +96,36 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
 
 /**
  * The methods of t3's `WsRpcGroup` this host serves; it answers every other with
- * `NotOfferedByHost`. The list is what t3's chat view and composer reach through
- * `@t3tools/client-runtime`:
+ * `NotOfferedByHost`. The list is what `@consola/conversation-client` calls (the client
+ * `@consola/conversation-ui` draws over, in the cloud web app and the desktop), and three
+ * methods t3's client called that no client calls since 42.55 (CON-223) removed it:
  *
- * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`,
- *   `orchestration.subscribeCommandOutput`: the thread, its commands (`decideCommand` offers
- *   four) and its command rows' live output (client-runtime `state/threads.ts`,
- *   `state/orchestration.ts`).
- * - `orchestration.subscribeShell`: the thread list's shell, which client-runtime follows for
- *   every environment it connects (`state/shell.ts`) and the chat reads the thread's title and
- *   status from: the session's project and thread alone (`hostShell.ts`).
- * - `subscribeServerConfig`: client-runtime's session (`rpc/session.ts`) subscribes as it
- *   connects and is ready only once its first snapshot arrives; it carries the provider list the
- *   composer's model picker reads.
+ * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`: the thread and its
+ *   commands (`decideCommand` offers four) (conversation-client `state/thread.ts`,
+ *   `operations/commands.ts`).
+ * - `subscribeServerConfig`: the client's session (`rpc/session.ts`) subscribes as it connects
+ *   and is ready only once its first snapshot arrives; it carries the host's provider list.
  * - `server.probe`: the session's liveness check (`rpc/session.ts`).
- * - `server.refreshProviders`: the composer's model picker and its workspace snapshot (slash
- *   commands and skills of the session's folder) (`apps/web` `chat/ProviderModelPicker.tsx`,
- *   `chat/useProviderWorkspaceSnapshotRefresh.ts`).
  * - `mcpApps.callTool`, `mcpApps.toolInfo`, `mcpApps.readResource`,
  *   `mcpApps.updateModelContext`: what an MCP app's frame asks of its server
- *   (`@consola/conversation-client`'s `state/mcpApps.ts`, which `@consola/conversation-ui`'s
- *   frame runs through the app that holds the connection), for an app drawn in the session's own
- *   thread, answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
- * - `orchestration.getTurnItem`: one of the session's thread's items as t3's client reads it on
- *   demand (`ThreadHandle.turnItem`): the result an MCP app's tool returned, which the thread's
- *   projection leaves out, for the app's frame to hand the app.
+ *   (conversation-client `state/mcpApps.ts`, which `@consola/conversation-ui`'s frame runs
+ *   through the app that holds the connection), for an app drawn in the session's own thread,
+ *   answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
+ * - `orchestration.getTurnItem`: one of the session's thread's items read whole on demand
+ *   (`ThreadHandle.turnItem`, conversation-client `state/mcpApps.ts`): the result an MCP app's
+ *   tool returned, which the thread's projection leaves out, for the app's frame to hand the app.
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
- *   CON-232): an attachment's chunks, which `@consola/conversation-client` sends before the
- *   message that names it, stored for the thread (`ThreadHandle.attachments`).
+ *   CON-232): an attachment's chunks, which conversation-client sends before the message that
+ *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
+ *
+ * With no caller left, still served until a follow-up drops them:
+ *
+ * - `orchestration.subscribeCommandOutput`: a command row's live output. conversation-client
+ *   keeps the fold of its frames (`state/commandOutput.ts`) but subscribes to none.
+ * - `orchestration.subscribeShell`: the thread list's shell, the session's project and thread
+ *   alone (`hostShell.ts`), which t3's client followed for every environment it connected.
+ * - `server.refreshProviders`: the provider list again, with the session folder's workspace
+ *   snapshot (slash commands and skills), which t3's composer asked for.
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -466,10 +468,11 @@ const layerHandlers = (
           },
           settings,
           threadResumeCompletionMarker: true,
-          // t3's client opens a thread cold over the socket alone, the first time, from a server
-          // that says it pages snapshots (client-runtime `state/threads.ts`, `socketOnly`); a
-          // later cold open asks the HTTP route for a bounded one (`hostHttp.ts`). Either way the
-          // host's snapshot is the whole thread: a window with no older history to page.
+          // t3's field, kept as t3's server sets it. conversation-client does not read it: it
+          // opens a thread over the socket alone, every time (a snapshot first, then, after a
+          // reconnect, a resume from the last sequence it holds: `state/thread.ts`), so no client
+          // asks `hostHttp.ts`'s bounded route since t3's client left (42.55). The host's
+          // snapshot is the whole thread anyway: a window with no older history to page.
           threadSnapshotPagination: true,
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };

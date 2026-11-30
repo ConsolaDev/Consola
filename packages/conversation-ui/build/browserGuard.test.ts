@@ -144,7 +144,6 @@ describe('refusedImport and refusedFile', () => {
       '@cursor/sdk-darwin-arm64',
       '@consola/orchestration',
       '@consola/runner/bin',
-      '@consola/agent-ui',
       '@t3tools/shared/markdownHast',
       'child_process',
     ]) {

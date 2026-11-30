@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vite-plus/test';
  *
  * - **The client side**: `client.ts`, `settings.ts` and `usageWindows.ts` (`./client`,
  *   `./settings`), the label, icon, settings form and usage windows a browser reads
- *   (`conversation-client`, 42.24, and t3's chat through `client-runtime` and `shared` today). A
+ *   (`conversation-client`, 42.24, and t3's `shared` today). A
  *   file there imports only harness-core's contract side (its root, `client`, `modelShortName` and
  *   `shared/` entry points), the wire, the modules of `effect` it lists (`CLIENT_EFFECT_MODULES`)
  *   and other client-side files: never harness-core's `server/`, never the SDK, never a `node:`

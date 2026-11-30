@@ -26,7 +26,6 @@ export const CHECKS_EVERYTHING = [
 
 const DESKTOP = 'consola';
 const WEBSITE = '@consola/website';
-const AGENT_UI = '@consola/agent-ui';
 const CLOUD_API = '@consola/cloud-api';
 const CLOUD_WEB = '@consola/cloud-web';
 const SESSION_GATEWAY = '@consola/session-gateway';
@@ -56,24 +55,6 @@ const VENDORED = 'vendor/';
 const WEBSITE_DEPLOY = new Set(['vercel.json', '.vercelignore', 'tools/vercel-upload.mjs']);
 
 /**
- * Files of other apps the chat view's page tests read at test time
- * (packages/agent-ui/src/testing/embeddingPages.ts): the desktop's tokens and
- * global.css, and cloud-web's own CSS (its session page's included) and the
- * Radix Themes stylesheet in its node_modules, which its package.json (or the
- * lockfile, within its range) decides. ci-scope.test.mjs checks every file that
- * module reads is here.
- */
-const AGENT_UI_READS = new Set([
-  'apps/desktop/src/renderer/styles/global.css',
-  'apps/desktop/src/renderer/styles/themes/tokens.css',
-  'apps/desktop/src/renderer/styles/themes/light.css',
-  'apps/cloud-web/src/ui/styles.css',
-  'apps/cloud-web/src/ui/Sessions.css',
-  'apps/cloud-web/package.json',
-]);
-const LOCKFILE = 'pnpm-lock.yaml';
-
-/**
  * The copied `ssh` package's launcher test
  * (vendor/t3code/packages/ssh/src/launcherTestHarness.ts) runs the
  * orchestration's `src/cli/sshHelper.ts` by path, and through it
@@ -92,10 +73,9 @@ const matches = (file, pattern) =>
  * @param {{ event: string, changedFiles: string[], affected: string[], all: string[], vendored?: string[] }} change
  *   `affected` is what `turbo ls --affected` reported, `all` every package,
  *   `vendored` the packages under `vendor/`.
- * @returns {{ reason: string, desktop: boolean, website: boolean, agentUi: boolean, vendor: boolean, packages: string[] }}
+ * @returns {{ reason: string, desktop: boolean, website: boolean, vendor: boolean, packages: string[] }}
  *   `packages` holds every package to check other than the desktop, the
- *   website, the chat view and the vendored packages, which have jobs of their
- *   own.
+ *   website and the vendored packages, which have jobs of their own.
  */
 export function scope({ event, changedFiles, affected, all, vendored = [] }) {
   if (event !== 'pull_request') {
@@ -123,15 +103,6 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
   }
   if (packages.has(ORCHESTRATION) && all.includes(SSH)) packages.add(SSH);
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
-  // The chat view's page tests read the desktop's and cloud-web's CSS as
-  // files, and cloud-web's Radix Themes from its node_modules: a change to
-  // one, or a lockfile change to what cloud-web installs, can break them.
-  if (
-    changedFiles.some((file) => AGENT_UI_READS.has(file)) ||
-    (changedFiles.includes(LOCKFILE) && packages.has(CLOUD_WEB))
-  ) {
-    packages.add(AGENT_UI);
-  }
   return plan(
     [...packages],
     vendored,
@@ -144,12 +115,11 @@ export function scope({ event, changedFiles, affected, all, vendored = [] }) {
 function plan(packages, vendored, reason) {
   const set = new Set(packages);
   const isVendored = new Set(vendored);
-  const ownJob = new Set([DESKTOP, WEBSITE, AGENT_UI]);
+  const ownJob = new Set([DESKTOP, WEBSITE]);
   return {
     reason,
     desktop: set.has(DESKTOP),
     website: set.has(WEBSITE),
-    agentUi: set.has(AGENT_UI),
     vendor: [...set].some((name) => isVendored.has(name)),
     packages: [...set].filter((name) => !ownJob.has(name) && !isVendored.has(name)).sort(),
   };
@@ -189,7 +159,6 @@ function main() {
   const lines = [
     `desktop=${result.desktop}`,
     `website=${result.website}`,
-    `agent-ui=${result.agentUi}`,
     `vendor=${result.vendor}`,
     `packages=${JSON.stringify(result.packages)}`,
   ];
@@ -210,7 +179,6 @@ function main() {
         '| --- | --- |',
         `| Desktop and Desktop E2E | ${yesNo(result.desktop)} |`,
         `| Website | ${yesNo(result.website)} |`,
-        `| Agent UI | ${yesNo(result.agentUi)} |`,
         `| Vendored t3code | ${yesNo(result.vendor)} |`,
         `| Packages | ${list} |`,
         '',

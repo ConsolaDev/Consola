@@ -719,7 +719,6 @@ describe('the package is a client a browser loads: the wire, harness client side
     ['@consola/harness-testing/client', false],
     ['@consola/host', false],
     ['@consola/runner-protocol', false],
-    ['@consola/agent-ui', false],
     ['@t3tools/client-runtime/rpc', false],
     ['@t3tools/shared/mcpApp', false],
     ['effect', false],
@@ -789,8 +788,8 @@ describe('the package is a client a browser loads: the wire, harness client side
     expect(
       violationsOf('testing/replayHost.ts', "import { x } from '@t3tools/contracts';"),
     ).toEqual(['testing/replayHost.ts imports @t3tools/contracts']);
-    expect(violationsOf('conversation.test.ts', "import { x } from '@consola/agent-ui';")).toEqual([
-      'conversation.test.ts imports @consola/agent-ui',
+    expect(violationsOf('conversation.test.ts', "import { x } from '@consola/runner';")).toEqual([
+      'conversation.test.ts imports @consola/runner',
     ]);
   });
 

@@ -19,7 +19,7 @@
     "typecheck": "turbo run typecheck --filter='!./vendor/**'",
     "typecheck:vendor": "pnpm --filter './vendor/t3code/packages/*' typecheck",
     "lint": "biome check . && pnpm run lint:oxlint",
-    "lint:oxlint": "turbo run build --filter='./packages/*' --filter='!@consola/agent-ui' --output-logs=errors-only && oxlint",
+    "lint:oxlint": "turbo run build --filter='./packages/*' --output-logs=errors-only && oxlint",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "test:e2e": "turbo run test:e2e --filter=consola",

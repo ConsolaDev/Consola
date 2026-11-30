@@ -79,9 +79,9 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   in `client-runtime`'s `providerClients` had no icon, and this has none), and
   the words of Claude's resume compaction question (`claudeCompaction.ts`, from
   t3's `shared`), which the adapter asks and a view recognises.
-  `client-runtime` (`providerClients.ts`, `state/contextWindow.ts`) and
-  `agent-ui`'s copy of t3's chat (`MessagesTimeline.logic.ts`) read it, and
-  `conversation-client` (42.24, CON-192) will.
+  `conversation-client` (42.24, CON-192) reads it (`providerClients.ts`), and
+  so does the host (`runtime/drivers.ts`). `client-runtime` and `agent-ui`'s
+  copy of t3's chat read it too, until 42.55 (CON-223) removed both.
 - `./testing` (`src/testing.ts`): the replay kit, for tests only
   (`src/server/ClaudeAdapterV2.testkit.ts`). `ClaudeReplayHarness` decodes a
   recorded Agent SDK transcript and makes the adapter that plays it

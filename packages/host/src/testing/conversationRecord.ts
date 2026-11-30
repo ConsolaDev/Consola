@@ -30,7 +30,7 @@ import type {
 import {
   applyThreadStreamItem,
   initialThreadStreamState,
-} from '@t3tools/client-runtime/state/thread-stream';
+} from '@consola/conversation/orchestrationV2Projection';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -38,7 +38,10 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 
-/** Folds thread stream items as t3's client folds the live stream (`applyThreadStreamItem`). */
+/**
+ * Folds thread stream items as a client folds the live stream (`applyThreadStreamItem`, the fold
+ * `@consola/conversation-client` runs).
+ */
 export const foldThreadStream = (
   items: Iterable<OrchestrationV2ThreadStreamItem>,
 ): OrchestrationV2ThreadProjection | null => {

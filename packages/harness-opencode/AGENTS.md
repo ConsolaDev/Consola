@@ -13,8 +13,8 @@ the last copy of t3 (`vendor/t3code/UPSTREAM.md`, "Forked out of this folder")
 by 42.9 (Linear CON-177) of project 42 ("The t3 fork"), with Pi's
 (`@consola/harness-pi`) in the same change. `@consola/host` registers it
 (`src/runtime/drivers.ts`, behind the CLI-credentials guard), and so does the
-lifted server (`provider/builtInDrivers.ts`); `client-runtime` reads its client
-side.
+lifted server (`provider/builtInDrivers.ts`); `@consola/conversation-client`
+reads its client side (its `providerClients.ts`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing"). OpenCode's SDKs are open source:
@@ -150,10 +150,9 @@ Its tests need no `opencode`: they run fake servers and CLIs, and a fixture of
 an isolated OpenCode data folder (`server/usage.fixture.ts`).
 
 It is not under `vendor/`, so CI checks it in the per-package matrix
-(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it; a change to it
-affects the vendored packages that import it (the lifted server,
-`client-runtime`), so CI's `vendor` job runs too. Since 42.52 (CON-220),
-Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
-`oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code
-has a backlog of warn in the forks alone, each with its Linear issue
+(`.github/scripts/ci-scope.mjs`), and `pnpm test` runs it. No vendored package
+imports it any more (`client-runtime` did, until 42.55, CON-223). Since 42.52
+(CON-220), Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone, each with its Linear issue
 beside it (`oxlint.config.mts`, `FORKS`).

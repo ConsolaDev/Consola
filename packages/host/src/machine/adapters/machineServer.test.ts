@@ -41,8 +41,8 @@ import {
   connectMachineSession,
   connectMachineUploads,
   machineSocketUrl,
-} from '../../testing/t3Client.ts';
-import type { T3Client } from '../../testing/t3Client.ts';
+} from '../../testing/hostClient.ts';
+import type { HostClient } from '../../testing/hostClient.ts';
 import { MCP_APP_REPLAY_FIXTURE } from '../../testing/mcpAppReplay.ts';
 import { ARTIFACT_APP_HTML, CHANGES_APP_HTML } from '../../core/consolaAppDocuments.ts';
 import { APP_DOCUMENTS_SEGMENT, MACHINE_SESSIONS_PATH } from '../core/requests.ts';
@@ -192,7 +192,7 @@ const postChunked = (socketPath: string, path: string, chunks: number) =>
   });
 
 /** The thread's projection, as the first item of a fresh subscription carries it. */
-const projectionOf = (client: T3Client, sessionId: string) =>
+const projectionOf = (client: HostClient, sessionId: string) =>
   client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
     threadId: ThreadId.make(sessionId),
   }).pipe(
@@ -215,7 +215,7 @@ const conversationOf = (projection: OrchestrationV2ThreadProjection) =>
 const withSession = <A, E>(
   socketPath: string,
   sessionId: string,
-  use: (client: T3Client) => Effect.Effect<A, E>,
+  use: (client: HostClient) => Effect.Effect<A, E>,
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -798,7 +798,7 @@ describe('the machine host', () => {
         true,
       );
 
-      const dispatchError = (client: T3Client, command: OrchestrationV2Command) =>
+      const dispatchError = (client: HostClient, command: OrchestrationV2Command) =>
         client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](command).pipe(
           Effect.flip,
           Effect.map((error) => String((error as { message?: unknown }).message)),

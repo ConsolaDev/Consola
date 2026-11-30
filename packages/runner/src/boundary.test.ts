@@ -85,7 +85,6 @@ const AGENT_PACKAGES = new Set([
   'effect-codex-app-server',
   '@consola/acp-protocol',
   '@consola/codex-protocol',
-  '@consola/agent-ui',
   '@consola/orchestration',
 ]);
 const AGENT_PREFIXES = ['@t3tools/', '@consola/harness-', '@consola/conversation'];
@@ -506,7 +505,6 @@ describe('the dependency rule', () => {
         '@consola/harness-claude',
         '@consola/conversation',
         '@consola/conversation-client',
-        '@consola/agent-ui',
         '@consola/cloud-api',
         '../../../vendor/t3code/packages/contracts/src/index.ts',
       ].map((specifier): [string, string, boolean] => [file, specifier, false]),

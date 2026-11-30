@@ -22,8 +22,9 @@ packages") on, the port forks each package out of this folder into Consola's
 own, and edits copied files as it forks them. Those edits are no longer
 recorded here file by file: the fork's own commits and its packages say what
 changed. Until then, and until 42.56 (CON-224) removes them for good, the
-rules below still hold for what is still in this folder and in
-`packages/agent-ui/src/t3`.
+rules below still hold for what is still in this folder. They held for
+`packages/agent-ui/src/t3` too, until 42.55 (CON-223) removed it with its
+package.
 
 t3 stays readable MIT code. A fix there can still be copied by hand, with
 attribution, when it is worth it; that is a change like any other, not a
@@ -33,13 +34,15 @@ re-sync.
 
 What the port has moved out of the copy, and where it went. The counts and
 lists below ("Copied packages", "Lifted by Consola", "The chat view") are the
-copy's at `c1bc3845`; this section is what has left it since.
+copy's at `c1bc3845`; this section is what has left it since. Where a
+subsection names `client-runtime` or `agent-ui`'s copy of t3's chat, both
+went in 42.55 (CON-223, the last subsection).
 
 ### The wire: `@consola/conversation` (42.2, CON-170)
 
 `packages/conversation` (`packages/conversation/AGENTS.md`) holds the thread's
 wire, out of `contracts` and `shared`. Every importer in this folder and in
-`packages/agent-ui/src/t3` imports those names from `@consola/conversation`
+`packages/agent-ui/src/t3` (until 42.55) imports those names from `@consola/conversation`
 (the package) or `@consola/conversation/<helper>` (an entry point), and every
 package here that does depends on it (`"@consola/conversation":
 "workspace:*"`).
@@ -71,7 +74,7 @@ package here that does depends on it (`"@consola/conversation":
 
 `delimitedPreview.ts` and `orchestrationV2PendingBackgroundWork.ts` stayed in
 `shared`: the first is a view's (a CSV attachment's preview, read only by
-`agent-ui`'s copy of t3's chat), and the second reads t3's MCP tool
+`agent-ui`'s copy of t3's chat, and by nothing since 42.55), and the second reads t3's MCP tool
 presentation (`t3McpToolPresentation.ts`) to name background work. The harness
 parts of `contracts` went to `@consola/harness-core` (below), and what is left of
 `contracts` and `shared` is 42.54's (CON-222).
@@ -81,7 +84,7 @@ parts of `contracts` went to `@consola/harness-core` (below), and what is left o
 `packages/harness-core` (`packages/harness-core/AGENTS.md`) holds
 `provider-core`, the harness parts of `contracts` and the helpers of `shared` a
 harness imports. Every importer in this folder and in
-`packages/agent-ui/src/t3` imports those names from `@consola/harness-core` (the
+`packages/agent-ui/src/t3` (until 42.55) imports those names from `@consola/harness-core` (the
 contract side) or `@consola/harness-core/<entry>` (`client`, `modelShortName`,
 `server/<file>`), and every package here that does depends on it
 (`"@consola/harness-core": "workspace:*"`, in place of
@@ -407,9 +410,9 @@ re-exported it, `packages/provider-claude` (its six files), is gone. Every Claud
   (`git ls-files`), 787 lifted ones and six new (Codex's four and these two). One entry package
   remains, `server-orchestration`. The 18 copied packages of the 31 still here hold 1,073 files.
   `t3`'s test run is 21 files (15 of Claude's 16 test files left, one joined).
-- `client-runtime`'s `providerClients.ts` takes Claude's entry from `@consola/harness-claude/client`
+- `client-runtime`'s `providerClients.ts` took Claude's entry from `@consola/harness-claude/client`
   (`claudeClient`), and its `state/contextWindow.ts`, like `agent-ui`'s
-  `MessagesTimeline.logic.ts`, takes the compaction words from there.
+  `MessagesTimeline.logic.ts`, took the compaction words from there (both gone in 42.55).
 ### Antigravity's harness: `@consola/harness-antigravity` (42.13, CON-181)
 
 The lifted server's twenty Antigravity files left `apps/server/src` whole
@@ -576,8 +579,8 @@ entry files) are gone, and `pnpm-workspace.yaml` no longer lists `vendor/t3code/
   helper stays in the orchestration only for that test (42.54 takes both).
 
 So no lifted file is left in this folder: the package holds 726 files under `src/` (24 of them
-tests) where the tree held 793. Of the 31 copied packages, the 18 still here hold 1,073 files,
-as before; the three the lifted files pulled in (`ssh`, `tailscale`, `issue-tracker-jira`) stay,
+tests) where the tree held 793. Of the 31 copied packages, the 18 then still here held 1,073 files,
+as before (17 and 595 since 42.55, below); the three the lifted files pulled in (`ssh`, `tailscale`, `issue-tracker-jira`) stay,
 though nothing imports the Jira tracker any more (42.54, CON-222).
 
 ### The headless client: `@consola/conversation-client` (42.24, CON-192)
@@ -588,12 +591,12 @@ though nothing imports the Jira tracker any more (42.54, CON-222).
 the last sequence, resend by `commandId`, the presentation helpers
 (`work-log/`, the tool summaries, turn item presentation, pending user input)
 and the MCP app host (`mcpApps/host.ts`). Unlike the forks above, its files
-were copied, not moved: `client-runtime` stays here whole and unchanged,
-because `@consola/agent-ui`'s copy of t3's web chat still uses the parts the
+were copied, not moved: `client-runtime` stayed here whole and unchanged,
+because `@consola/agent-ui`'s copy of t3's web chat still used the parts the
 fork drops (device, voice input, relay, preview, workflows, zip, T3 Connect's
-MCP approval, the sidebar's state), and it goes with `agent-ui` (42.55,
-CON-223, then 42.54, CON-222). So no count in this file changes:
-`client-runtime`'s 474 files under `src/` are all still here.
+MCP approval, the sidebar's state). So no count in this file changed then:
+`client-runtime`'s 474 files under `src/` stayed here until both went in
+42.55 (CON-223, below).
 
 - The fork imports no `@t3tools` package: what its files read of `contracts`
   comes from `@consola/conversation` and `@consola/harness-core`, or is
@@ -607,9 +610,56 @@ CON-223, then 42.54, CON-222). So no count in this file changes:
   `@consola/harness-core/shared/toolOutputText` now, which the fork's
   `itemDetail.ts` and `@consola/harness-pi`'s adapter test read, so Pi's copy
   beside its test (`turnItemOutputText.testkit.ts`, 42.9, above) is gone.
-  `client-runtime`'s own `itemDetail.ts` keeps its copy until it goes.
+  `client-runtime`'s own `itemDetail.ts` kept its copy until it went (42.55).
 - Its Effect keys start with `@consola/conversation-client/` (t3's with
   `@t3tools/client-runtime/`).
+
+### Removed: `@consola/agent-ui` and `client-runtime` (42.55, CON-223)
+
+Nothing mounted `@consola/agent-ui` any more (`cloud-web` and the desktop draw
+a conversation with `@consola/conversation-ui`), so it was removed, and with it
+`client-runtime`, whose last users were its chat and a few tests. Neither was
+forked: their files left the repository.
+
+- `packages/agent-ui` is gone, with every file it had copied from t3: the
+  1,102 under `src/t3/` (t3's web chat, "The chat view", below), and
+  `src/gt.config.json`, `src/t3-root/` (t3's app icon), `LICENSE` and `deps/`
+  (`@pierre/words`' tarball and its README).
+- `packages/client-runtime` (`@t3tools/client-runtime`) is gone from this
+  folder, all 478 of its files (474 under `src/`). The host's and the
+  orchestration's tests, which had it as a devDependency, no longer use it:
+  the host's tests speak t3's RPC through a client of `WsRpcGroup` of their
+  own (`packages/host/src/testing/hostClient.ts`, which was `t3Client.ts`) and
+  call its HTTP routes through t3's `EnvironmentHttpApi`, which the
+  orchestration's `serverWire.ts` now also re-exports from
+  `@t3tools/contracts`. The host no longer answers t3's
+  `/.well-known/t3/environment`, which only t3's client read.
+- The client's reducer, which `@consola/conversation-client` had forked from
+  `client-runtime` (42.24, above), moved from it into `@consola/conversation`,
+  as the entry point `@consola/conversation/orchestrationV2Projection`:
+  `state/orchestrationV2Projection.ts` with its test,
+  `state/threadPullRequestLink.ts`, and the stream's fold,
+  `applyThreadStreamItem`, from `state/threadStream.ts`.
+  The orchestration's `ThreadLiveEventCoalescer.test.ts` imports it from
+  there, where it imported
+  `@t3tools/client-runtime/state/orchestration-v2-projection`.
+- The four copied packages `client-runtime` alone first reached stay, until
+  42.54 (CON-222) cuts them: the orchestration reaches
+  `secret-provider-definitions`, `source-control-core` and
+  `source-control-definitions` itself, and nothing reaches
+  `issue-tracker-linear` any more.
+- Three patches left `patches/` and `pnpm-workspace.yaml`, as no installed
+  package used them: `@legendapp__list@3.9.0.patch` (the chat's),
+  `@pierre__diffs@1.7.0-beta.4.patch` (the chat's and `client-runtime`'s) and
+  `@zip.js__zip.js@2.25.0.patch` (`client-runtime`'s); and with them the
+  `@pierre/diffs` catalog entry and the chat's two Tiptap overrides
+  ("Consola's side", below).
+- `vite.config.ts`, t3's root config copied byte for byte, is unchanged: its
+  `TEST_CONFIG_PACKAGES` already named folders the copy does not have
+  (`apps/web`, …), and `packages/client-runtime` is one more.
+
+So 17 of the 31 copied packages are still here, holding 595 files (1,073
+before), and 20 of the 34 in all.
 
 ## Copied packages
 
@@ -626,7 +676,7 @@ Asked for:
 | `@t3tools/contracts` | `packages/contracts` |
 | `@t3tools/shared` | `packages/shared` |
 | `@t3tools/provider-core` | `packages/provider-core` (forked out, above) |
-| `@t3tools/client-runtime` | `packages/client-runtime` |
+| `@t3tools/client-runtime` | `packages/client-runtime` (removed, 42.55, above) |
 | `effect-acp` | `packages/effect-acp` (forked out, above) |
 | `effect-codex-app-server` | `packages/effect-codex-app-server` (forked out, above) |
 | `@t3tools/provider-acp` | `packages/provider-acp` (forked out, above) |
@@ -644,12 +694,12 @@ Pulled in by those (`workspace:` dependencies, transitively):
 
 | Package | Path | First reached from |
 |---|---|---|
-| `@t3tools/issue-tracker-linear` | `packages/issue-tracker-linear` | `client-runtime` |
-| `@t3tools/secret-provider-definitions` | `packages/secret-provider-definitions` | `client-runtime` |
+| `@t3tools/issue-tracker-linear` | `packages/issue-tracker-linear` | `client-runtime` (gone; nothing reaches it now) |
+| `@t3tools/secret-provider-definitions` | `packages/secret-provider-definitions` | `client-runtime` (gone; the orchestration reaches it now) |
 | `@t3tools/secret-provider-core` | `packages/secret-provider-core` | `secret-provider-definitions` |
 | `@t3tools/secret-provider-onepassword` | `packages/secret-provider-onepassword` | `secret-provider-definitions` |
-| `@t3tools/source-control-core` | `packages/source-control-core` | `client-runtime` |
-| `@t3tools/source-control-definitions` | `packages/source-control-definitions` | `client-runtime` |
+| `@t3tools/source-control-core` | `packages/source-control-core` | `client-runtime` (gone; the orchestration reaches it now) |
+| `@t3tools/source-control-definitions` | `packages/source-control-definitions` | `client-runtime` (gone; the orchestration reaches it now) |
 | `@t3tools/source-control-azure-devops` | `packages/source-control-azure-devops` | `source-control-definitions` |
 | `@t3tools/source-control-bitbucket` | `packages/source-control-bitbucket` | `source-control-definitions` |
 | `@t3tools/source-control-cursor-origin` | `packages/source-control-cursor-origin` | `source-control-definitions` |
@@ -663,9 +713,9 @@ Pulled in by those (`workspace:` dependencies, transitively):
 31 packages, 1549 files. No source file in them imports a t3 file outside this
 set by a relative path. Since the forks left (above: the protocol clients, `provider-core`,
 `provider-testing`, `provider-acp`, the four ACP providers, `provider-opencode`, `provider-pi`,
-`provider-muse` and `provider-cursor`), 18 of them are still here, holding 1,073 files now that
-the wire's and the harnesses' have left `contracts` and `shared` too (Claude's
-`claudeCompaction.ts` the last, with `harness-claude`).
+`provider-muse` and `provider-cursor`) and `client-runtime` was removed (42.55, above), 17 of
+them are still here, holding 595 files now that the wire's and the harnesses' have left
+`contracts` and `shared` too (Claude's `claudeCompaction.ts` the last, with `harness-claude`).
 
 Pulled in by the lifted server files (`apps/server`, below), which import
 them and which none of the 31 needs:
@@ -677,7 +727,7 @@ them and which none of the 31 needs:
 | `@t3tools/issue-tracker-jira` | `packages/issue-tracker-jira` | `src/issue/IssueTrackerRegistry.ts` (new at `c1bc3845`) |
 
 Their own `workspace:` dependencies (`contracts`, `shared`, `source-control-core`)
-are already here. 34 copied packages in all, 21 of them still here.
+are already here. 34 copied packages in all, 20 of them still here.
 
 ## Copied root files
 
@@ -2175,9 +2225,12 @@ pressure is new, and the host composes none) and the `/ws` route
 
 ### The host's HTTP calls (Task 9)
 
-For `@consola/agent-ui`, `packages/host/src/adapters/hostHttp.ts` answers the
-three HTTP calls t3's client-runtime makes before it opens a bearer backend's
-socket, and its session read. One more file is lifted for it, byte for byte
+For `@consola/agent-ui` (gone since 42.55, with t3's client-runtime),
+`packages/host/src/adapters/hostHttp.ts` answers the three HTTP calls t3's
+client-runtime made before it opened a bearer backend's socket, and its session
+read. `@consola/conversation-client` makes two of them: it reads the descriptor
+and asks for a socket ticket (its `authorization/remote.ts`); nothing reads the
+session, or the two orchestration reads below, any more. One more file is lifted for it, byte for byte
 (`cmp` after copying), so the tree is now 844 files by the count above:
 
 - `httpCors.ts`: t3's browser API CORS lists
@@ -2278,1207 +2331,52 @@ same walk gives the 844 files that copy had, exactly.
 
 ## The chat view: `@consola/agent-ui` (`packages/agent-ui`)
 
+Gone: 42.55 (CON-223) removed `packages/agent-ui`, and its copy of t3's web chat
+with it ("Forked out of this folder", above). Nothing of the copy was forked. What
+follows is what it was at `c1bc3845`; the list of its 1,102 files is in this file's
+history, before 42.55.
+
 t3's chat lives in its web app (`apps/web`), not in a package. `packages/agent-ui`
-copies the part of it that `apps/web/src/components/ChatView.tsx` needs, byte for
+copied the part of it that `apps/web/src/components/ChatView.tsx` needs, byte for
 byte, into `packages/agent-ui/src/t3/` at the same `apps/web/src/`-relative paths,
-and puts it behind one Consola component (`packages/agent-ui/AGENTS.md`).
+and put it behind one Consola component, `AgentChat`.
 
-**How the set was computed** (in the clone at `c1bc3845`, the last copy): start from
-`components/ChatView.tsx` and the modules `AgentChat.tsx` imports from `~/`
-(`hooks/useTheme.ts`, `connection/runtime.ts`, `i18n/I18nProvider.tsx`,
-`i18n/runtime.ts`, `rpc/atomRegistry.ts`); follow every import, re-export, dynamic
-`import()`, type-only import and `new URL("…", import.meta.url)` (TypeScript's
-`preProcessFile`, any `?…` suffix such as `?url` or `?raw` dropped), resolving `~/` to
-`apps/web/src/`; in CSS, follow `@import` and `url()`; stop at bare package names.
-Every file reached under `apps/web/src` is copied, except Apple's device models
-(below). Run on `d51d8c47`, the same walk gives that copy's files exactly. The closure
-is 1,092 files: 640 `.ts`, 443 `.tsx`, one `.css` (`components/files/pdfViewer.css`),
-five `.glb`, two `.wasm` and one `.woff2`; 258,736 lines of TypeScript and CSS in
-`src/t3/` (with `index.css`). The largest parts: `components/chat` (294 files, 70,094
-lines), `components/pullRequest` (82, 23,305), `components/files` (106, 22,981),
-`components/settings` (28, 9,851), `components/ui` (50, 7,150), `lib`, `hooks`,
-`state`, `terminal`, `browser` and `speech`. The closure reaches no `electron` and no
-`node:` module.
-
-**Copied besides the closure**, because the copied files need them to build or to look
-like t3:
-
-| Path in `packages/agent-ui` | From t3 | Why |
-|---|---|---|
-| `src/t3/index.css` | `apps/web/src/index.css` | t3's Tailwind entry and theme. `main.tsx` imports it, not `ChatView.tsx`; Consola's `src/styles.css` imports it. |
-| `src/t3/vite-env.d.ts` | `apps/web/src/vite-env.d.ts` | The `import.meta.env` and `window.desktopBridge` types the copied files are checked against. |
-| `src/t3/markdown/wordsWasm.d.ts` | same path | The type of `@pierre/words/wasm`, which `markdown/wordsHast.ts` imports; no import names the declaration itself. New at `c1bc3845`. |
-| `src/t3/i18n/translations/*.json` (11) | same paths | The catalogs `initializeI18n.ts` loads with a template `import()` (one chunk per language, English never loaded), so the chat speaks the person's language as t3's does. `pl.json` is new at `c1bc3845`. |
-| `src/t3/terminal/ghostty/fonts/LICENSE` | same path | The font's MIT notice, which travels with `SymbolsNerdFontMono-Regular.woff2`. |
-| `src/gt.config.json` | `apps/web/gt.config.json` | `i18n/locales.ts` imports `../../gt.config.json`, which resolves here. |
-| `src/t3-root/assets/prod/t3-black-web-apple-touch-180.png` | `assets/prod/t3-black-web-apple-touch-180.png` | `components/T3AppIcon.tsx` imports it as `../../../../assets/prod/…`, t3's repository root, which has no place in this package; `vite.config.ts` resolves that one specifier here. |
-| `LICENSE` | `LICENSE` | t3's MIT notice, verbatim. |
-| `deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz`, `deps/README.md` | `apps/web/deps/` | `@pierre/words`, t3's fork of Pierre's markdown renderer (Apache-2.0, with its `LICENSE.md` and `NOTICE.md`), which t3's chat renders markdown with since the last copy. t3 installs it from this tarball (`file:deps/…`), not from npm, and so does `package.json` here; the README says where it is built from. New at `c1bc3845`. |
-
-The i18n files `AgentChat.tsx` mounts and starts (`i18n/I18nProvider.tsx`,
-`i18n/runtime.ts`, and `i18n/initializeI18n.ts` through it), as t3's `AppRoot.tsx` and
-`appInit.tsx` do, are seeds of the closure above: without them t3's `gt-react` hooks
-throw.
-
-**Not copied: Apple's device models.** `components/device/deviceModels.ts` imports five
-3D models (`components/device/models/{iphone-duo,iphone-18-pro,iphone-18-pro-max,ipad-pro-13-m5,ipad-pro-13-m5-magic-keyboard}.glb`,
-12 MB). t3's own `components/device/models/sources.json` names their author as Apple
-Inc. and says "No open-source or redistribution license has been established." So
-Consola does not redistribute them: they are left out of the copy, and
-`packages/agent-ui/vite.config.ts` resolves those five imports to an empty URL (the
-phone preview they draw is part of t3's in-app browser, which `AgentChat` does not
-mount). The other 1,087 closure files are copied. `sources.json` still names Apple and
-no licence at `c1bc3845`, so the five stay out.
-
-So `src/t3/` holds 1,102 files: the 1,087 and the fifteen t3 files of the table that
-live under it. No copied file differs from `c1bc3845`; none is listed under "Local
-changes".
-
-<details>
-<summary>Every file under <code>packages/agent-ui/src/t3/</code> (1,102, from <code>apps/web/src/</code>)</summary>
-
-```
-appearanceFonts.ts
-assets/assetUrls.ts
-assets/longLivedAssetUrls.ts
-assets/projectFaviconCache.ts
-branding.logic.ts
-branding.ts
-browser/BrowserDeviceToolbar.tsx
-browser/BrowserSurfaceSlot.tsx
-browser/ScreenRotationIcon.tsx
-browser/ServerBrowserSurface.tsx
-browser/annotationTheme.ts
-browser/browserDefaults.ts
-browser/browserDeviceToolbarState.ts
-browser/browserLinkTarget.ts
-browser/browserPointerStore.ts
-browser/browserRecording.ts
-browser/browserSurfaceStore.ts
-browser/browserTargetResolver.ts
-browser/browserViewportActions.ts
-browser/browserViewportLayout.ts
-browser/openFileInPreview.ts
-browser/previewRuntime.ts
-browser/previewRuntimeTabId.ts
-browser/recordingCompositor.ts
-browser/serverPictureInPicture.ts
-browser/useBrowserLayoutZoomFactor.ts
-browser/useOpenInSystemBrowser.ts
-browser/useOpenLink.ts
-browser/webUrl.ts
-browserFaviconLogic.ts
-browserFaviconStore.ts
-browserHistoryStore.ts
-clientPersistenceStorage.ts
-closedViewStore.ts
-cloud/cloudLinkState.ts
-cloud/dpop.ts
-cloud/linkEnvironment.ts
-cloud/managedRelayLayer.ts
-cloud/publicConfig.ts
-cloud/relayClientInstallDialog.ts
-commandPaletteBus.ts
-commandPaletteStore.ts
-components/AddProjectToMachineDialog.tsx
-components/AnimatedHeight.tsx
-components/AnimatedWidth.tsx
-components/BranchPicker.tsx
-components/BranchToolbar.logic.ts
-components/BranchToolbar.tsx
-components/BranchToolbarBranchSelector.tsx
-components/BranchToolbarEnvModeSelector.tsx
-components/BranchToolbarEnvironmentSelector.tsx
-components/ChatMarkdown.tsx
-components/ChatView.logic.ts
-components/ChatView.tsx
-components/CommandBlock.tsx
-components/CommandPalette.logic.ts
-components/CommandPaletteLookups.ts
-components/ComposerContextLabel.tsx
-components/ComposerContextPermissions.tsx
-components/ComposerPromptEditorTiptap.tsx
-components/ConnectionStatusDot.tsx
-components/ContextChip.tsx
-components/CustomSnoozeDialog.tsx
-components/DiffFilePathCopyButton.tsx
-components/DiffPanel.tsx
-components/DiffPanelShell.tsx
-components/DiffWorkerPoolProvider.tsx
-components/EnvironmentContextChip.tsx
-components/EnvironmentMachineIcon.tsx
-components/GitActionsControl.logic.ts
-components/GitActionsControl.tsx
-components/GitHubStarPrompt.tsx
-components/Icons.tsx
-components/JetBrainsIcons.tsx
-components/ManagedPolicy.tsx
-components/NoActiveThreadState.tsx
-components/PersistentThreadTerminals.tsx
-components/PreviousWorktreeItemContent.tsx
-components/ProjectEnvironmentBadge.tsx
-components/ProjectFavicon.tsx
-components/ProjectMonogram.tsx
-components/ProjectPinButton.tsx
-components/ProjectScriptsControl.tsx
-components/PullRequestContextDetails.tsx
-components/PullRequestThreadDialog.tsx
-components/RelativeTime.tsx
-components/RenderErrorBoundary.tsx
-components/RightPanelSheet.tsx
-components/RightPanelTabs.tsx
-components/ServerUpdateAction.tsx
-components/Sidebar.logic.ts
-components/Sidebar.snooze.ts
-components/SidebarStageBackdrop.tsx
-components/SourceControlAppAccessNotice.tsx
-components/SourceControlIconArtwork.tsx
-components/StartTruncatedPath.tsx
-components/T3AppIcon.tsx
-components/T3Wordmark.tsx
-components/ThreadChipHoverCard.tsx
-components/ThreadContextChip.tsx
-components/ThreadHoverCard.tsx
-components/ThreadLinkPicker.logic.ts
-components/ThreadLinkPicker.tsx
-components/ThreadRouteView.tsx
-components/ThreadStatusIndicators.tsx
-components/ThreadTerminalDrawer.tsx
-components/WorkspaceBreadcrumb.tsx
-components/WorkspacePageContainer.tsx
-components/WorkspacePageHeader.tsx
-components/WorktreeBaseBranchPicker.tsx
-components/WorktreeRepositoriesControl.tsx
-components/auth/ConnectAgentSurface.logic.ts
-components/auth/ConnectAgentSurface.tsx
-components/chat/AgentElapsed.tsx
-components/chat/ApprovalText.tsx
-components/chat/AssistantCitationChip.tsx
-components/chat/AssistantCitationCommentEditor.tsx
-components/chat/AssistantCitationSource.tsx
-components/chat/AssistantSelectionToolbar.tsx
-components/chat/BackgroundWorkDetails.tsx
-components/chat/ChatBannerLane.tsx
-components/chat/ChatCanvas.tsx
-components/chat/ChatCanvasContext.ts
-components/chat/ChatComposer.tsx
-components/chat/ChatGptSharingControl.tsx
-components/chat/ChatHeader.tsx
-components/chat/ChatMarkdownMedia.tsx
-components/chat/ChatOverlayHosts.tsx
-components/chat/ChatRightPanel.tsx
-components/chat/ChatTerminalDrawers.tsx
-components/chat/ChildThreadApprovals.tsx
-components/chat/CollapsedComposerPromptPreview.tsx
-components/chat/CommandOutputPanel.tsx
-components/chat/CompactComposerControlsMenu.tsx
-components/chat/ComposerAttachmentStrip.tsx
-components/chat/ComposerBanner.tsx
-components/chat/ComposerBannerStack.tsx
-components/chat/ComposerCodeBlockLanguagePicker.tsx
-components/chat/ComposerCodeBlockNodeView.tsx
-components/chat/ComposerCommandMenu.tsx
-components/chat/ComposerCommandMenuLayer.tsx
-components/chat/ComposerControl.tsx
-components/chat/ComposerControlsBar.tsx
-components/chat/ComposerFeedback.tsx
-components/chat/ComposerFooterControls.tsx
-components/chat/ComposerFreshSession.tsx
-components/chat/ComposerHeldSendBanner.tsx
-components/chat/ComposerImageThumbnail.tsx
-components/chat/ComposerModelEffort.tsx
-components/chat/ComposerPendingApprovalActions.tsx
-components/chat/ComposerPendingTerminalContexts.tsx
-components/chat/ComposerPendingUserInputPanel.tsx
-components/chat/ComposerPrimaryActions.tsx
-components/chat/ComposerPromptLengthValidation.tsx
-components/chat/ComposerServerUpdateStatus.tsx
-components/chat/ComposerSpeechButton.tsx
-components/chat/ComposerStashBadge.tsx
-components/chat/ComposerStashMenu.tsx
-components/chat/ComposerSurface.tsx
-components/chat/ComposerUsageLimits.tsx
-components/chat/DiffStatLabel.tsx
-components/chat/DraftHeroHeadline.tsx
-components/chat/DraftHeroProjectHeading.tsx
-components/chat/DraftProjectName.tsx
-components/chat/EffortGlyph.tsx
-components/chat/ExpandedImageDialog.tsx
-components/chat/ExpandedImagePreview.tsx
-components/chat/FeedbackRequestCard.tsx
-components/chat/FileSearchResults.tsx
-components/chat/FileTagChip.tsx
-components/chat/GuestMessageAttachments.tsx
-components/chat/GuestShareControls.tsx
-components/chat/HighlightedCodeLines.tsx
-components/chat/HighlightedTokens.tsx
-components/chat/HtmlRenderDialog.tsx
-components/chat/HtmlRenderFrame.tsx
-components/chat/ImageAnnotationOverlay.tsx
-components/chat/LinkRequestCard.tsx
-components/chat/LinkedThreadPane.tsx
-components/chat/MarkdownCodeBlock.logic.ts
-components/chat/MarkdownCodeBlock.tsx
-components/chat/MarkdownDetails.tsx
-components/chat/MarkdownExternalLink.tsx
-components/chat/MarkdownFileLink.logic.ts
-components/chat/MarkdownFileLink.tsx
-components/chat/MarkdownMermaidCodeBlock.tsx
-components/chat/MarkdownTable.tsx
-components/chat/MarkdownThreadLink.tsx
-components/chat/McpAppFrame.tsx
-components/chat/McpSignInAction.tsx
-components/chat/MermaidDiagram.tsx
-components/chat/MessageCopyButton.tsx
-components/chat/MessagesTimeline.logic.ts
-components/chat/MessagesTimeline.tsx
-components/chat/ModelListRow.tsx
-components/chat/ModelMentionChip.tsx
-components/chat/ModelPickerContent.tsx
-components/chat/ModelPickerSidebar.tsx
-components/chat/NativeChildWorkDialog.tsx
-components/chat/OpenInPicker.logic.ts
-components/chat/OpenInPicker.tsx
-components/chat/OpenInPickerShortcut.ts
-components/chat/PanelLayoutControls.tsx
-components/chat/PierreEntryIcon.tsx
-components/chat/ProposedPlanCard.tsx
-components/chat/ProviderInstanceIcon.tsx
-components/chat/ProviderModelPicker.logic.ts
-components/chat/ProviderModelPicker.tsx
-components/chat/ProviderPackageIcon.tsx
-components/chat/ProviderStartingIcon.tsx
-components/chat/ProviderStatusBanner.tsx
-components/chat/ProviderSubagentBar.tsx
-components/chat/PushHooksApprovalDetails.tsx
-components/chat/QueuedRunsControl.tsx
-components/chat/ReadOnlyComposerBar.tsx
-components/chat/ReadOnlyThreadTimeline.tsx
-components/chat/RightPanelSurfaceContent.tsx
-components/chat/SecretRequestCard.tsx
-components/chat/ShellCommandBlock.tsx
-components/chat/SideThreadPane.tsx
-components/chat/SkillInlineText.tsx
-components/chat/SnapShotAttachmentDetails.tsx
-components/chat/SubagentTooltipContent.tsx
-components/chat/TerminalContextInlineChip.tsx
-components/chat/ThreadActivityAnnouncer.tsx
-components/chat/ThreadActivityBanners.tsx
-components/chat/ThreadAutomationsPanel.tsx
-components/chat/ThreadDetailsCard.tsx
-components/chat/ThreadDetailsControl.tsx
-components/chat/ThreadDetailsIssueRows.tsx
-components/chat/ThreadDetailsItemsMenu.tsx
-components/chat/ThreadDetailsMachineLoad.tsx
-components/chat/ThreadDetailsPanel.tsx
-components/chat/ThreadDetailsPrRow.tsx
-components/chat/ThreadDetailsPrRows.tsx
-components/chat/ThreadDetailsSection.tsx
-components/chat/ThreadDetailsTasks.tsx
-components/chat/ThreadDetailsUsage.logic.ts
-components/chat/ThreadDetailsUsage.tsx
-components/chat/ThreadErrorBanner.tsx
-components/chat/ThreadFindBar.tsx
-components/chat/ThreadFindProvider.tsx
-components/chat/ThreadLineageWorkflowRow.tsx
-components/chat/ThreadNow.tsx
-components/chat/ThreadRelationshipIcon.tsx
-components/chat/ThreadRelationshipsControl.tsx
-components/chat/ThreadRepositorySections.tsx
-components/chat/ThreadServersPanel.tsx
-components/chat/ThreadStatusLine.tsx
-components/chat/ThreadTimeline.tsx
-components/chat/ThreadVisitWatermark.tsx
-components/chat/TimelineAssistantRows.tsx
-components/chat/TimelineMinimap.tsx
-components/chat/TimelineOverlays.tsx
-components/chat/TimelinePendingApprovalRow.tsx
-components/chat/TimelineRowParts.tsx
-components/chat/TimelineSystemDivider.tsx
-components/chat/TimelineToolActivityIcon.tsx
-components/chat/TimelineUserMessageRow.logic.ts
-components/chat/TimelineUserMessageRow.tsx
-components/chat/TimelineV2EventRow.logic.ts
-components/chat/TimelineV2EventRow.tsx
-components/chat/TimelineWorkEntryRow.logic.ts
-components/chat/TimelineWorkEntryRow.tsx
-components/chat/TimelineWorkGroupRows.logic.ts
-components/chat/TimelineWorkGroupRows.tsx
-components/chat/TraitsPicker.tsx
-components/chat/TraitsSpeed.tsx
-components/chat/TriageDraftHero.tsx
-components/chat/UsageLimitRecoveryBanner.tsx
-components/chat/UserMessageContextChips.tsx
-components/chat/V2ItemInspector.logic.ts
-components/chat/V2ItemInspector.tsx
-components/chat/V2LifecycleRow.logic.ts
-components/chat/V2LifecycleRow.tsx
-components/chat/VoiceInputErrorPill.tsx
-components/chat/VoiceInputPill.tsx
-components/chat/VoiceInputSetup.tsx
-components/chat/WorkLog.tsx
-components/chat/WorkflowOpeningBlock.tsx
-components/chat/WorkspaceEntryIcon.tsx
-components/chat/WorktreeSetupCard.tsx
-components/chat/ZoomableImage.tsx
-components/chat/assistantCitationCommentDismissal.ts
-components/chat/backgroundThread.ts
-components/chat/canvasStore.ts
-components/chat/chatCanvasLayout.ts
-components/chat/chatViewSend.ts
-components/chat/citationProcedure.ts
-components/chat/compaction.logic.ts
-components/chat/composerAttachmentFiles.ts
-components/chat/composerAttachmentReferences.ts
-components/chat/composerCommandKey.ts
-components/chat/composerContextUndo.ts
-components/chat/composerControlsOwnership.ts
-components/chat/composerEventScope.ts
-components/chat/composerFocusRedirect.ts
-components/chat/composerImagePersistence.ts
-components/chat/composerMentionDrag.ts
-components/chat/composerMenuHighlight.ts
-components/chat/composerModelMentions.ts
-components/chat/composerPromptHistory.ts
-components/chat/composerProviderState.tsx
-components/chat/composerSend.logic.ts
-components/chat/composerShortcuts.ts
-components/chat/composerSlashCommandSearch.ts
-components/chat/composerSubmission.ts
-components/chat/composerThreadImport.ts
-components/chat/composerTypingGuard.ts
-components/chat/copySnapshot.ts
-components/chat/draftHeroTransition.ts
-components/chat/externalLinkContextMenu.ts
-components/chat/folderDrop.ts
-components/chat/freshSessionArms.ts
-components/chat/guestMessageStyle.tsx
-components/chat/guestShareAvailability.ts
-components/chat/guestShareDialogState.ts
-components/chat/hostImageUrl.ts
-components/chat/markdownActionFailure.ts
-components/chat/markdownChipPunctuation.ts
-components/chat/markdownFindContext.ts
-components/chat/markdownFragments.ts
-components/chat/markdownHast.logic.ts
-components/chat/markdownImageGallery.ts
-components/chat/markdownIslands.ts
-components/chat/markdownRenderer.ts
-components/chat/markdownStreamBlocks.ts
-components/chat/markdownTextDirection.ts
-components/chat/mcpAppDocumentLink.ts
-components/chat/modelPickerKeys.ts
-components/chat/optimisticUserMessages.ts
-components/chat/pageScrollController.ts
-components/chat/pendingDraftWork.ts
-components/chat/preparingComposerImages.ts
-components/chat/providerIconUtils.ts
-components/chat/queuedMessageEdit.ts
-components/chat/restingComposerControlsMeasurement.ts
-components/chat/runtimeModeConfig.ts
-components/chat/tablePng.ts
-components/chat/threadContextDrag.ts
-components/chat/threadContextDrop.logic.ts
-components/chat/threadDetailsCardLayout.ts
-components/chat/threadDetailsItems.ts
-components/chat/threadDetailsPanelStyles.ts
-components/chat/threadFind.ts
-components/chat/threadFindHighlights.ts
-components/chat/threadFindPosition.ts
-components/chat/threadFindStore.ts
-components/chat/threadOverlayRetention.ts
-components/chat/timelineMinimapItems.ts
-components/chat/timelineMinimapWheel.ts
-components/chat/timelineRowContext.ts
-components/chat/timelineScrollAnchoring.ts
-components/chat/timelineScrollTarget.ts
-components/chat/timelineViewport.ts
-components/chat/turnDetailAnnouncement.ts
-components/chat/useApplyThreadModelPick.ts
-components/chat/useAssistantCitationTarget.ts
-components/chat/useAttachmentPreviewHandoff.ts
-components/chat/useAutoBalanceUpdateBanner.tsx
-components/chat/useChatShortcuts.ts
-components/chat/useChatTerminalActions.ts
-components/chat/useComposerAttachmentIntake.ts
-components/chat/useComposerContextImport.ts
-components/chat/useComposerFocus.ts
-components/chat/useComposerImageGroups.ts
-components/chat/useComposerMenuItems.ts
-components/chat/useComposerMenuState.ts
-components/chat/useComposerMultilinePrompt.ts
-components/chat/useComposerProviderModel.ts
-components/chat/useComposerRestingTransition.ts
-components/chat/useComposerResume.ts
-components/chat/useComposerSelection.ts
-components/chat/useComposerSend.ts
-components/chat/useComposerStash.ts
-components/chat/useComposerTriggerState.ts
-components/chat/useComposerTypingGuard.ts
-components/chat/useDraftEnvironmentRouting.ts
-components/chat/useDraftHeroLayoutTransition.ts
-components/chat/useFocusComposerOnThreadOpen.ts
-components/chat/useForceStopThread.ts
-components/chat/useLocalDispatchState.ts
-components/chat/useMultipleModelSend.ts
-components/chat/usePasteToFocusComposer.ts
-components/chat/usePendingThreadRequests.ts
-components/chat/useProjectCloneBanner.tsx
-components/chat/useProjectScriptEditing.ts
-components/chat/usePromptSuggestion.ts
-components/chat/useProviderWorkspaceSnapshotRefresh.ts
-components/chat/usePullRequestDraftThread.ts
-components/chat/useQueuedRunEdit.ts
-components/chat/useRestingComposerControlsLayout.ts
-components/chat/useRightPanelActions.ts
-components/chat/useSideChat.ts
-components/chat/useSystemComposerBanners.tsx
-components/chat/useTallEnoughToFold.ts
-components/chat/useThreadFind.ts
-components/chat/useThreadFindNavigation.ts
-components/chat/useThreadFindPositionReader.ts
-components/chat/useThreadLifecycle.tsx
-components/chat/useTimelineFollow.ts
-components/chat/useTimelinePositionRestore.ts
-components/chat/useTimelineRewind.ts
-components/chat/useTimelineRows.ts
-components/chat/useUsageLimitsPanel.ts
-components/chat/useWorktreeSetup.ts
-components/chat/workspaceFileDrop.ts
-components/composerAttachmentInsertion.ts
-components/composerCodeBlockHighlight.ts
-components/composerContextActions.ts
-components/composerContextPresentation.tsx
-components/composerFooterLayout.ts
-components/composerInlineChip.ts
-components/composerInlineTokenPaste.ts
-components/composerSelection.ts
-components/contextChipParts.tsx
-components/contextPresentationRegistry.ts
-components/device/DeviceAndroidFoldControls.tsx
-components/device/DeviceControlsRail.tsx
-components/device/DeviceDuoControls.tsx
-components/device/DeviceDuoGlyph.tsx
-components/device/DeviceDuoViewport.tsx
-components/device/DeviceHostUpdates.tsx
-components/device/DeviceLoadingView.tsx
-components/device/DevicePanel.tsx
-components/device/DevicePhoneViewport.tsx
-components/device/DeviceSetup.tsx
-components/device/DeviceStreamView.tsx
-components/device/DeviceToolsPanel.tsx
-components/device/DeviceWorkspace.tsx
-components/device/deviceFold.ts
-components/device/deviceFrameLayout.ts
-components/device/deviceHubApi.ts
-components/device/deviceHubAtoms.ts
-components/device/deviceModels.ts
-components/device/deviceStreamSession.ts
-components/device/mountDeviceViewer.ts
-components/device/phoneTrackpad.ts
-components/device/useDeviceControls.ts
-components/diffs/AnnotatableCodeView.tsx
-components/diffs/DiffCommentAnnotation.tsx
-components/diffs/DiffFileLoadingBoundary.tsx
-components/diffs/DiffFileStatus.tsx
-components/diffs/DiffFileTree.tsx
-components/diffs/StyledDiffCodeView.tsx
-components/diffs/commentSubmitShortcut.ts
-components/diffs/diffFileTree.logic.ts
-components/diffs/diffHeaderClick.ts
-components/diffs/useCodeViewFileReveal.ts
-components/diffs/useCodeViewScrollRestore.ts
-components/diffs/useHideTestFiles.ts
-components/diffs/useReviewFilePatches.ts
-components/editorIcons.ts
-components/files/AttachmentFilePreview.tsx
-components/files/AudioPreview.tsx
-components/files/BinaryFilePreview.tsx
-components/files/BinaryViewer.tsx
-components/files/BrowserDocumentFrame.tsx
-components/files/ChunkedMarkdown.tsx
-components/files/DelimitedTablePreview.tsx
-components/files/DocumentPages.tsx
-components/files/EpubMediaDialog.tsx
-components/files/EpubNarration.tsx
-components/files/EpubViewer.tsx
-components/files/FileBreadcrumbs.tsx
-components/files/FileBrowserPanel.tsx
-components/files/FileExplorerPane.tsx
-components/files/FileMarkdownPreview.tsx
-components/files/FilePasswordPrompt.tsx
-components/files/FilePreviewPanel.tsx
-components/files/FontFilePreview.tsx
-components/files/FontViewer.tsx
-components/files/InlineAudioPreview.tsx
-components/files/LargeFilePreview.tsx
-components/files/LargeTextViewer.tsx
-components/files/MermaidFilePreview.tsx
-components/files/MermaidViewer.tsx
-components/files/NotebookPreview.tsx
-components/files/OfficeFilePreview.tsx
-components/files/OfficeViewer.tsx
-components/files/OpenXmlOfficeViewer.tsx
-components/files/PdfViewer.tsx
-components/files/PreviewImage.tsx
-components/files/PreviewImageContent.tsx
-components/files/ReadOnlySourcePreview.tsx
-components/files/VirtualTablePreview.tsx
-components/files/archiveImageUrl.ts
-components/files/binaryPreview.worker.ts
-components/files/binaryPreviewProtocol.ts
-components/files/decodeImagePreview.ts
-components/files/documentPreviewXml.ts
-components/files/epubMedia.ts
-components/files/epubPreview.ts
-components/files/epubSource.ts
-components/files/extendedDocumentPreview.ts
-components/files/fileCommentAnnotations.ts
-components/files/fileContentRevision.ts
-components/files/fileEditorDismissal.ts
-components/files/fileLineReveal.ts
-components/files/filePath.ts
-components/files/filePreviewMode.ts
-components/files/fileSaveCoordinator.ts
-components/files/fileSaveSessions.ts
-components/files/fileSurfaceChrome.tsx
-components/files/fileTreeDragMention.ts
-components/files/fileTreeExpansion.ts
-components/files/fileTreePathReconciliation.ts
-components/files/fullFileText.ts
-components/files/imageDecode.worker.ts
-components/files/largeText.worker.ts
-components/files/largeTextProtocol.ts
-components/files/loadFileAncestors.ts
-components/files/office/OfficePages.tsx
-components/files/office/Presentation.tsx
-components/files/office/Spreadsheet.tsx
-components/files/office/WordDocument.tsx
-components/files/office/document.worker.ts
-components/files/office/fonts.ts
-components/files/office/image-bitmap.ts
-components/files/office/links.ts
-components/files/office/presentation.worker.ts
-components/files/office/sheet-cells.ts
-components/files/office/sheet-fonts.ts
-components/files/office/sheet-frame.ts
-components/files/office/sheet-paint.ts
-components/files/office/sheet-protocol.ts
-components/files/office/sheet-sizing.ts
-components/files/office/sheet-viewport.ts
-components/files/office/slide-fonts.ts
-components/files/office/slide-protocol.ts
-components/files/office/slide-text.ts
-components/files/office/spreadsheet.worker.ts
-components/files/office/vector-pictures.ts
-components/files/office/word-document.ts
-components/files/office/word-glyphs.ts
-components/files/office/word-images.ts
-components/files/office/word-protocol.ts
-components/files/office/word-text.ts
-components/files/office/worker-rpc.ts
-components/files/officeArchive.ts
-components/files/officeEncryptedStreams.ts
-components/files/officeEncryption.ts
-components/files/officePreview.worker.ts
-components/files/officePreviewProtocol.ts
-components/files/openDocumentEncryption.ts
-components/files/pdfDocument.ts
-components/files/pdfLayout.ts
-components/files/pdfViewer.css
-components/files/previewFailure.ts
-components/files/previewFailureMessages.ts
-components/files/previewPosition.ts
-components/files/previewUnlock.ts
-components/files/projectFilesQueryState.ts
-components/files/readBinaryPreview.ts
-components/files/readBoundedDocument.ts
-components/files/sourceSelection.ts
-components/files/useDirectoryEntries.ts
-components/files/useEditableAfterHighlight.ts
-components/files/useFileDownload.ts
-components/issue/IssueCommentComposer.tsx
-components/issue/IssueDetailGhost.tsx
-components/issue/IssueDetailPanel.tsx
-components/issue/IssueLinkPreview.tsx
-components/issue/IssueThreadLinks.tsx
-components/issue/issueListPreferences.ts
-components/issue/issuePresentation.tsx
-components/media/AttachmentImage.tsx
-components/media/MediaActions.tsx
-components/media/MediaVideoPlayer.tsx
-components/media/OpenMediaLink.tsx
-components/media/mediaContent.ts
-components/preview/AgentBrowserCursor.tsx
-components/preview/BrowserMockup.tsx
-components/preview/PreviewAnnotationSpeech.tsx
-components/preview/PreviewChromeRow.tsx
-components/preview/PreviewEmptyState.tsx
-components/preview/PreviewFaviconIcon.tsx
-components/preview/PreviewFindBar.tsx
-components/preview/PreviewLocalServerCard.tsx
-components/preview/PreviewMoreMenu.tsx
-components/preview/PreviewPanel.tsx
-components/preview/PreviewPanelShell.tsx
-components/preview/PreviewRecentUrlCard.tsx
-components/preview/PreviewUnreachable.tsx
-components/preview/PreviewView.tsx
-components/preview/RightPanelResizeHandle.tsx
-components/preview/ThreadPreviewMiniPlayer.tsx
-components/preview/ZoomIndicator.tsx
-components/preview/addBrowserSurface.ts
-components/preview/agentBrowserCursorLogic.ts
-components/preview/agentOpenedPreviews.ts
-components/preview/closePreviewSession.ts
-components/preview/errorCodeMessages.ts
-components/preview/fileExplorerLabel.ts
-components/preview/openDiscoveredPort.ts
-components/preview/openPreviewSession.ts
-components/preview/openTerminalLinkInPreview.ts
-components/preview/previewActionBus.ts
-components/preview/previewBridge.ts
-components/preview/previewConstants.ts
-components/preview/previewEmptyStateLogic.ts
-components/preview/previewMiniPlayerGesture.ts
-components/preview/previewMiniPlayerLayout.ts
-components/preview/showPreviewPopup.ts
-components/preview/thumbButtons.ts
-components/preview/useDiscoveredLocalServers.ts
-components/preview/usePreviewSession.ts
-components/projectScriptEditor.tsx
-components/promptLinks/copyPromptLink.ts
-components/pullRequest/ChangeBreakdownGrid.tsx
-components/pullRequest/LinkPullRequestDialog.tsx
-components/pullRequest/PullRequestActionsMenu.tsx
-components/pullRequest/PullRequestActivityUnavailableState.tsx
-components/pullRequest/PullRequestBaseBranch.tsx
-components/pullRequest/PullRequestCandidatePicker.tsx
-components/pullRequest/PullRequestChangeBreakdownStat.tsx
-components/pullRequest/PullRequestChecksPopover.tsx
-components/pullRequest/PullRequestCodeTab.tsx
-components/pullRequest/PullRequestCommentBody.tsx
-components/pullRequest/PullRequestCommentForm.tsx
-components/pullRequest/PullRequestComposer.tsx
-components/pullRequest/PullRequestCopyableCode.tsx
-components/pullRequest/PullRequestDetailActions.tsx
-components/pullRequest/PullRequestDetailCrumbs.tsx
-components/pullRequest/PullRequestDetailLayout.tsx
-components/pullRequest/PullRequestDetailPanel.tsx
-components/pullRequest/PullRequestDiffUnavailableState.tsx
-components/pullRequest/PullRequestEditButton.tsx
-components/pullRequest/PullRequestGhosts.tsx
-components/pullRequest/PullRequestGuideTab.tsx
-components/pullRequest/PullRequestLabelPicker.tsx
-components/pullRequest/PullRequestLinkPreview.tsx
-components/pullRequest/PullRequestListFilters.tsx
-components/pullRequest/PullRequestListRow.tsx
-components/pullRequest/PullRequestMarkdown.tsx
-components/pullRequest/PullRequestMarkdownEditor.tsx
-components/pullRequest/PullRequestMarkdownTextarea.tsx
-components/pullRequest/PullRequestMoreReplies.tsx
-components/pullRequest/PullRequestReactions.tsx
-components/pullRequest/PullRequestResolveThreadButton.tsx
-components/pullRequest/PullRequestReviewAnnotation.tsx
-components/pullRequest/PullRequestReviewForm.tsx
-components/pullRequest/PullRequestReviewerPicker.tsx
-components/pullRequest/PullRequestSpeedActions.tsx
-components/pullRequest/PullRequestStackHeader.tsx
-components/pullRequest/PullRequestStackLayerContent.tsx
-components/pullRequest/PullRequestStackLayers.tsx
-components/pullRequest/PullRequestStackMenu.tsx
-components/pullRequest/PullRequestSummaryTab.tsx
-components/pullRequest/PullRequestThreadLinks.tsx
-components/pullRequest/PullRequestTimelineTab.tsx
-components/pullRequest/PullRequestTitleEditor.tsx
-components/pullRequest/PullRequestsUnavailableState.tsx
-components/pullRequest/ThreadPullRequestsPanel.tsx
-components/pullRequest/changeRequestTerm.ts
-components/pullRequest/cutLineNotes.ts
-components/pullRequest/filesViewedStore.ts
-components/pullRequest/guide/GuideExcerpt.logic.ts
-components/pullRequest/guide/GuideExcerpt.tsx
-components/pullRequest/guide/GuideFileDiff.tsx
-components/pullRequest/guide/GuideNotes.tsx
-components/pullRequest/guide/GuideProse.tsx
-components/pullRequest/guide/GuideRail.tsx
-components/pullRequest/guide/GuideStop.tsx
-components/pullRequest/guide/GuideTour.tsx
-components/pullRequest/guide/guideRunStore.ts
-components/pullRequest/guide/useGuideDiffFiles.ts
-components/pullRequest/guide/useReviewGuideWriter.ts
-components/pullRequest/holdLinkedNodeInView.ts
-components/pullRequest/pullRequestCheckoutToast.ts
-components/pullRequest/pullRequestDetail.logic.ts
-components/pullRequest/pullRequestDiff.logic.ts
-components/pullRequest/pullRequestDiffError.ts
-components/pullRequest/pullRequestFilesViewed.logic.ts
-components/pullRequest/pullRequestIcons.tsx
-components/pullRequest/pullRequestLinkContextMenu.ts
-components/pullRequest/pullRequestList.logic.ts
-components/pullRequest/pullRequestListOptions.ts
-components/pullRequest/pullRequestListPreferences.ts
-components/pullRequest/pullRequestMarkdown.logic.ts
-components/pullRequest/pullRequestPresentation.tsx
-components/pullRequest/pullRequestProjectAssignment.logic.ts
-components/pullRequest/pullRequestReviewStore.ts
-components/pullRequest/pullRequestStackSnapshot.ts
-components/pullRequest/pullRequestSummaryScroll.logic.ts
-components/pullRequest/useInlineActionConfirm.ts
-components/pullRequest/usePullRequestActions.ts
-components/pullRequest/usePullRequestDetail.ts
-components/pullRequest/usePullRequestFilesViewed.ts
-components/pullRequest/usePullRequestIntentPrefetch.ts
-components/pullRequest/useThreadLinkedPullRequest.ts
-components/settings/AcpRegistryIcon.tsx
-components/settings/ChatGptUsageButton.tsx
-components/settings/ConnectionDiagnosisDetails.tsx
-components/settings/EnvironmentRow.tsx
-components/settings/ExpandableText.tsx
-components/settings/KeybindingsSettings.logic.ts
-components/settings/LinkAccessPicker.tsx
-components/settings/LinkMachineSelect.tsx
-components/settings/RedactedSensitiveText.tsx
-components/settings/ScheduledTasksSettings.tsx
-components/settings/SecretInput.tsx
-components/settings/SecretProviderDialog.logic.ts
-components/settings/SecretSourceInput.tsx
-components/settings/SettingInheritance.tsx
-components/settings/SettingsGroup.tsx
-components/settings/SettingsScopeContext.tsx
-components/settings/SettingsScopeSentence.tsx
-components/settings/SpeechLanguageSelect.tsx
-components/settings/providerDriverMeta.ts
-components/settings/scheduledTasksSettings.logic.ts
-components/settings/scopedSettings.ts
-components/settings/settingsLayout.tsx
-components/settings/settingsScope.ts
-components/settings/settingsScopeAxis.ts
-components/settings/settingsSearch.ts
-components/settings/useRenderedSettingsPathname.ts
-components/settings/useScopedSettings.ts
-components/settings/useSettingsProjectGroups.ts
-components/sourceControlAppAccessToast.ts
-components/terminal/closingTerminals.ts
-components/terminal/terminalInputWriter.ts
-components/terminal/useThreadTerminalActions.ts
-components/threadActionMenu.logic.ts
-components/threadTitleRegenerationToast.ts
-components/ui/alert-dialog.tsx
-components/ui/alert.tsx
-components/ui/anchoredCopyToast.ts
-components/ui/autocomplete.tsx
-components/ui/badge.tsx
-components/ui/button.tsx
-components/ui/calendar.tsx
-components/ui/checkbox.tsx
-components/ui/closing-positioner.tsx
-components/ui/collapsible-section-header.tsx
-components/ui/collapsible.tsx
-components/ui/combobox.tsx
-components/ui/command.tsx
-components/ui/dialog-styles.ts
-components/ui/dialog.tsx
-components/ui/discovery-list.tsx
-components/ui/draft-input.tsx
-components/ui/empty.tsx
-components/ui/group.tsx
-components/ui/input-group.tsx
-components/ui/input.tsx
-components/ui/kbd.tsx
-components/ui/label.tsx
-components/ui/menu.tsx
-components/ui/middle-truncate.tsx
-components/ui/number-field.tsx
-components/ui/panel-tab-close-button.tsx
-components/ui/popover.tsx
-components/ui/preview-card.tsx
-components/ui/radio-group.tsx
-components/ui/refresh-icon.tsx
-components/ui/scroll-area.tsx
-components/ui/select.tsx
-components/ui/separator.tsx
-components/ui/shared-tooltip.tsx
-components/ui/sheet.tsx
-components/ui/sidebar.tsx
-components/ui/sidebarState.ts
-components/ui/skeleton.tsx
-components/ui/spinner.tsx
-components/ui/standalone-page.tsx
-components/ui/switch.tsx
-components/ui/textarea.tsx
-components/ui/toast.logic.ts
-components/ui/toast.tsx
-components/ui/toastHelpers.ts
-components/ui/toggle-group.tsx
-components/ui/toggle.tsx
-components/ui/tooltip.tsx
-components/ui/wizard.tsx
-components/usage/UsageAccessDialog.tsx
-components/usage/UsageLimits.tsx
-components/usage/UsageLimitsPooled.tsx
-components/usage/UsageProviderChart.tsx
-components/usage/usageProviders.ts
-components/usage/usageShortcuts.ts
-components/workflows/WorkflowReferences.tsx
-components/workflows/WorkflowRunFeed.tsx
-components/workflows/WorkflowRunsAbout.tsx
-components/workflows/useWorkflowEnvironmentIds.ts
-components/workflows/useWorkflowThreadOpen.ts
-components/workflows/workflowPane.logic.ts
-composer-code-block.ts
-composer-code-languages.ts
-composer-editor-mentions.ts
-composer-list-continuation.ts
-composer-logic.ts
-composer-markdown-source.ts
-composer-rich-text-doc.ts
-composer-rich-text.ts
-composer-text-direction.ts
-composer-undo-grouping.ts
-composerDraftStore.ts
-composerHandleContext.ts
-composerPlaceholder.ts
-confirmDialog.ts
-connection/catalog.ts
-connection/clientMetadata.ts
-connection/desktopLocal.ts
-connection/onboarding.ts
-connection/platform.ts
-connection/runtime.ts
-connection/storage.ts
-connection/threadTriageOutboxStore.ts
-contextMenuFallback.ts
-contextMenuSource.ts
-diffFileActions.ts
-diffPanelStore.ts
-editorLabels.ts
-editorMenuIcons.tsx
-editorPreferences.ts
-env.ts
-environments/primary/desktopAuth.ts
-environments/primary/httpClient.ts
-environments/primary/httpLayer.ts
-environments/primary/target.ts
-fileContextMenu.ts
-filePathDisplay.ts
-guestPage.ts
-hooks/FileMetadataThreadProvider.tsx
-hooks/showThreadUndoNotice.ts
-hooks/useActiveThreadRef.ts
-hooks/useAddProjectTargets.ts
-hooks/useAttachmentUploadProgress.ts
-hooks/useCommitOnBlur.ts
-hooks/useCopyToClipboard.ts
-hooks/useDeadline.ts
-hooks/useDelayedStatus.ts
-hooks/useEnvironmentDisconnectDelay.ts
-hooks/useFileMetadata.ts
-hooks/useHandleNewThread.ts
-hooks/useHtmlRenderTheme.ts
-hooks/useIncrementalTimelineEntries.ts
-hooks/useLegendListRef.ts
-hooks/useLiveRefresh.ts
-hooks/useLiveRegion.ts
-hooks/useLoadBalancedEnvironment.ts
-hooks/useLocalStorage.ts
-hooks/useLogicalProjectEnvironments.ts
-hooks/useMediaQuery.ts
-hooks/useNowMinute.ts
-hooks/useNowSecond.ts
-hooks/useOpenPanelPullRequestUrl.ts
-hooks/useOpenSurfaceInMainView.ts
-hooks/useOrderWhileOpen.ts
-hooks/usePreviewPanelInlineSize.ts
-hooks/useProactivePanels.ts
-hooks/useProjectGroupUpdate.ts
-hooks/usePullRequestChecksRefresh.ts
-hooks/usePullRequestLinking.ts
-hooks/useRelativeTimeState.ts
-hooks/useRemoveClonedProject.ts
-hooks/useResizableWidth.ts
-hooks/useResizeDrag.ts
-hooks/useRightPanelSurfaceClose.ts
-hooks/useScratchProject.ts
-hooks/useSettings.ts
-hooks/useSideThreadTrigger.ts
-hooks/useSoftwareKeyboardOpen.ts
-hooks/useStableCallback.ts
-hooks/useStartTriage.ts
-hooks/useSupportsMultiplePullRequests.ts
-hooks/useT3ProjectFileScripts.ts
-hooks/useTheme.ts
-hooks/useThreadActionMenu.ts
-hooks/useThreadActions.ts
-hooks/useThreadRouteTarget.ts
-hooks/useWorkspaceMutationRefresh.ts
-hooks/useWorkspaceRevision.ts
-hooks/useWorktreeRepositoryChoices.ts
-hostedPairing.ts
-i18n/I18nProvider.tsx
-i18n/initializeI18n.ts
-i18n/locales.ts
-i18n/messages.ts
-i18n/runtime.ts
-i18n/translations/de.json
-i18n/translations/en.json
-i18n/translations/es.json
-i18n/translations/fr.json
-i18n/translations/ja.json
-i18n/translations/ko.json
-i18n/translations/pl.json
-i18n/translations/pt-BR.json
-i18n/translations/ru.json
-i18n/translations/sv.json
-i18n/translations/zh.json
-index.css
-keybindings.ts
-keyboardLayout.ts
-lib/accessibilityAnnouncements.ts
-lib/addProjectToMachine.ts
-lib/annotationStroke.ts
-lib/announce.ts
-lib/archivedThreadsState.ts
-lib/assistantCitationNavigation.ts
-lib/assistantTextSelection.ts
-lib/attachmentUploadQueue.ts
-lib/attachmentUploadState.ts
-lib/backgroundActivityReporter.ts
-lib/baseRefChoices.ts
-lib/chatThreadActions.ts
-lib/composerContextRecords.ts
-lib/composerContextReferences.ts
-lib/composerDraftUploads.ts
-lib/contextChipAccents.ts
-lib/contextWindow.ts
-lib/copiedComposerAttachments.ts
-lib/copyThreadReference.ts
-lib/cycleThreadTerminal.ts
-lib/desktopPasteAsText.ts
-lib/desktopSnapShot.ts
-lib/diffCollapse.ts
-lib/diffFileContents.ts
-lib/diffRendering.ts
-lib/documentActivity.ts
-lib/draftWorkspaceDefaults.ts
-lib/editableFocus.ts
-lib/elementContext.ts
-lib/formatBytes.ts
-lib/imageCanvas.ts
-lib/imageCompression.ts
-lib/imageCompression.worker.ts
-lib/incrementalHighlighting.ts
-lib/lruCache.ts
-lib/lucideIconByName.ts
-lib/moveDraftToProject.ts
-lib/observeIntersection.ts
-lib/observeResize.ts
-lib/openIssueLink.ts
-lib/openPullRequestLink.ts
-lib/preserveReadingPosition.ts
-lib/previewAnnotation.ts
-lib/previewFocus.ts
-lib/projectScriptKeybindings.ts
-lib/projectScriptTerminal.ts
-lib/readableSyntaxTheme.ts
-lib/retargetDraftWorkspace.ts
-lib/revealThreadTerminal.ts
-lib/runtime.ts
-lib/seedDraftModelSelection.ts
-lib/selectionActions.ts
-lib/sideChatPane.ts
-lib/snapShotAnimation.ts
-lib/snapShotSource.ts
-lib/softwareKeyboard.ts
-lib/storage.ts
-lib/surfaceShortcutKey.ts
-lib/syntaxHighlighting.ts
-lib/t3ProjectFileDefaults.ts
-lib/terminalCloseConfirm.ts
-lib/terminalCloseShortcut.ts
-lib/terminalContext.ts
-lib/terminalFocus.ts
-lib/threadContextAttachment.ts
-lib/tickTextContent.ts
-lib/toolCallDiff.ts
-lib/utils.ts
-lib/videoFirstFrame.ts
-lib/visibleAnimation.ts
-lib/windowControlsOverlay.ts
-lib/workspaceFocus.ts
-linkedThreadSurface.ts
-localApi.ts
-localEnvironment.ts
-markdown-clipboard.ts
-markdown-links.ts
-markdown/markdownText.ts
-markdown/wordsHast.ts
-markdown/wordsWasm.d.ts
-markdownFileHostPath.ts
-modelOrdering.ts
-modelPickerVisibility.ts
-modelSelection.ts
-observability/clientTracer.ts
-panelAnimations.ts
-pendingUserInput.ts
-pierre-icons.ts
-pierre-tree-theme.ts
-portDiscoveryState.ts
-previewMiniPlayerStore.ts
-previewStateStore.ts
-projectIconColors.ts
-projectIdentity.ts
-projectScripts.ts
-promptStashStore.ts
-proposedPlan.ts
-providerInstances.ts
-providerModels.ts
-providerSkillSearch.ts
-questionAttachments.ts
-remoteOpen.ts
-reviewCommentContext.ts
-rightPanelLayout.ts
-rightPanelStore.ts
-rpc/atomRegistry.ts
-rpc/requestLatencyState.ts
-session-logic.ts
-settleAndAdvance.ts
-shortcutModifierState.ts
-shortcuts/dispatcher.ts
-sidebarPendingFileDropStore.ts
-sidebarProjectGrouping.ts
-sourceControlPresentation.tsx
-speech/appleSpeech.ts
-speech/browserMicrophones.ts
-speech/browserPcmCapture.ts
-speech/browserVoiceInput.ts
-speech/microphoneOrder.ts
-speech/pcmResampler.ts
-speech/pcmWorklet.ts
-speech/preferredSpeechLanguages.ts
-speech/requestMicrophone.ts
-speech/runEnvironmentSpeech.ts
-speech/useDictationShortcut.ts
-speech/useDictationSubmissionShortcut.ts
-speech/useEnvironmentSpeechInput.ts
-speech/useTextFieldSpeech.tsx
-speech/voiceConsent.ts
-speech/voiceInputSession.ts
-state/assets.ts
-state/attachments.ts
-state/clientHostEnvironment.ts
-state/device.ts
-state/entities.ts
-state/environmentAtomList.ts
-state/environments.ts
-state/filesystem.ts
-state/git.ts
-state/issueTrackers.ts
-state/issues.ts
-state/linkedThreadView.ts
-state/managedPolicy.ts
-state/mcpApps.ts
-state/olderSettledShelf.ts
-state/orchestration.ts
-state/paginatedBranches.ts
-state/peerLinks.ts
-state/peerPairingCode.ts
-state/portForwards.ts
-state/presentation.ts
-state/preview.ts
-state/previewStream.ts
-state/primaryEnvironment.ts
-state/projectClones.ts
-state/projects.ts
-state/pullRequests.ts
-state/queries.ts
-state/query.ts
-state/relay.ts
-state/review.ts
-state/revisionedQuery.ts
-state/runtimeModeLimits.ts
-state/server.ts
-state/serverProviders.logic.ts
-state/session.ts
-state/shell.ts
-state/sourceControl.ts
-state/sourceControlActions.ts
-state/terminal.ts
-state/terminalSessions.ts
-state/threads.ts
-state/use-atom-command.ts
-state/use-atom-query-runner.ts
-state/use-orchestration-command.ts
-state/usePullRequestStack.ts
-state/v2ItemSupport.ts
-state/vcs.ts
-state/waitForAtomValue.ts
-terminal-links.ts
-terminal/ghostty/core.ts
-terminal/ghostty/fonts/LICENSE
-terminal/ghostty/fonts/SymbolsNerdFontMono-Regular.woff2
-terminal/ghostty/keyCodes.ts
-terminal/ghostty/renderer.ts
-terminal/ghostty/runtime.ts
-terminal/ghostty/surface.ts
-terminal/ghostty/vendor/ghostty-vt.wasm
-terminal/ghostty/vendor/ghostty-write-pty.wasm
-terminalUiStateStore.ts
-textDirection.ts
-themeBackground.ts
-themeCss.ts
-themePalette.ts
-threadRepositoryPinsStore.ts
-threadRoutes.ts
-threadSync.ts
-timestampFormat.ts
-types.ts
-uiStateStore.ts
-useNativeFileDrag.ts
-versionSkew.ts
-vite-env.d.ts
-workspaceTitlebar.ts
-worktreeCleanup.ts
-worktreeLayoutApproval.ts
-worktreeRepositoryChoiceStore.ts
-```
-
-</details>
-
-**Dependencies at Consola's versions, not t3's.** `packages/agent-ui/package.json` names
-the chat's external dependencies at the versions t3's lockfile resolves for
-`apps/web` at `c1bc3845` (with `catalog:` where Consola's catalog has the entry), except
-four, which stay at the versions Consola's own packages use:
-
-| Dependency | agent-ui | t3 | Why |
-|---|---|---|---|
-| `react`, `react-dom` | 19.2.4 (peer `^19.2.4`) | 19.3.0 | Consola's apps are on `^19.2.4` (`apps/desktop`, `apps/website`, `apps/cloud-web`). With 19.3.0 in the workspace, pnpm moved the React peer that `better-auth` resolves for `cloud-api` and `cloud-web`, and that `@pierre/diffs` resolves for `client-runtime`, so packages that never import the chat would run on another React. The chat typechecks and runs on 19.2.4; React is a peer and external in the build, so a page renders it with its own. |
-| `@types/react`, `@types/react-dom` | 19.2.10, 19.2.3 | `~19.3.0` | Follow `react`: the 19.2 types for the 19.2 runtime. |
-| `playwright` | 1.62.1 | 1.64.1 | Consola's E2E suites use `@playwright/test` `^1.62.1` (`apps/desktop`, `apps/website`). 1.64.1 moved the `playwright` peer of `vite-plus` in 33 importers. The chat's browser tests run on 1.62.1's Chromium. |
-
-The last copy kept these four where Consola's packages are, not where t3 is: moving
-them moves Consola's apps. When Consola's own React or Playwright moves, move them
-with it.
-
-The last copy also left the chat's markdown dependencies (`react-markdown`, `remark-*`,
-`unified`, `vfile`, `mdast-util-from-markdown`, `micromark-util-combine-extensions`
-and their types), which the chat no longer imports since t3 renders markdown with
-`@pierre/words`; and it took `@noble/ciphers`, `@tiptap/extension-paragraph`, `parse5`
-and `property-information`, which it now does.
-
-**The last copy of the chat:** the closure was computed again as above in the clone at
-`c1bc3845`, copied over `src/t3/` (which was emptied first, so the files that left it
-went), with `components/device/models/sources.json` checked for a licence before any
-model, and `apps/web/package.json` and t3's lockfile compared with
-`packages/agent-ui/package.json`, the four dependencies above left at Consola's
-versions. 61 files are new (59 of the closure, `pl.json` and `wordsWasm.d.ts`) and 7
-left. Nothing re-syncs it again.
-
+- **The set** was the closure of `components/ChatView.tsx` and the modules
+  `AgentChat.tsx` imported from `~/` (`hooks/useTheme.ts`, `connection/runtime.ts`,
+  `i18n/I18nProvider.tsx`, `i18n/runtime.ts`, `rpc/atomRegistry.ts`): every import,
+  re-export, dynamic `import()`, type-only import and `new URL("…", import.meta.url)`
+  followed, and in CSS every `@import` and `url()`, stopping at bare package names.
+  It was 1,092 files (640 `.ts`, 443 `.tsx`, one `.css`, five `.glb`, two `.wasm`
+  and one `.woff2`) and reached no `electron` and no `node:` module.
+- **Copied besides the closure**, because the copied files needed them to build or to
+  look like t3: under `src/t3/`, t3's `index.css`, `vite-env.d.ts`,
+  `markdown/wordsWasm.d.ts`, the eleven `i18n/translations/*.json` and the Nerd
+  Font's `LICENSE`; beside it, `src/gt.config.json`,
+  `src/t3-root/assets/prod/t3-black-web-apple-touch-180.png`, t3's `LICENSE`, and
+  `deps/` (`@pierre/words`, t3's fork of Pierre's markdown renderer, Apache-2.0, as
+  the tarball t3 installs it from, with its README).
+- **Not copied: Apple's device models.** The closure's five `.glb` models
+  (`components/device/models/`, 12 MB) name Apple Inc. as their author in t3's
+  `sources.json`, which says "No open-source or redistribution license has been
+  established", so Consola never redistributed them: `vite.config.ts` resolved their
+  imports to an empty URL (the phone preview they draw is part of t3's in-app
+  browser, which `AgentChat` did not mount).
+- So `src/t3/` held 1,102 files: the other 1,087 of the closure and the fifteen t3
+  files above that live under it. No copied file differed from `c1bc3845`.
+- **Dependencies at Consola's versions, not t3's.** `packages/agent-ui/package.json`
+  named the chat's dependencies at the versions t3's lockfile resolves for `apps/web`,
+  except four kept where Consola's own packages are: `react` and `react-dom` 19.2.4
+  (t3: 19.3.0), because 19.3.0 in the workspace moved the React peer of packages that
+  never import the chat (`better-auth`'s, for `cloud-api` and `cloud-web`, and
+  `@pierre/diffs`', for `client-runtime`); their types, 19.2.10 and 19.2.3 (t3:
+  `~19.3.0`); and `playwright` 1.62.1 (t3: 1.64.1), the version of Consola's E2E
+  suites, because 1.64.1 moved the `playwright` peer of `vite-plus` in 33 importers.
 
 ## Local changes to copied files
 
 | File | Change | Why |
 |---|---|---|
-| `packages/*/package.json` (all 34) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
+| `packages/*/package.json` (all 34 at the copy, the 20 still here now) | Adds the line `"license": "MIT",` after `"private": true,` | t3 leaves `license` unset. Consola's rule is that every `package.json` names its licence, and a copied package keeps t3's MIT. Nothing else in the files changes. |
 
 At the copy no other copied file differed from `c1bc3845`, the lifted files in
 `apps/server/` included (its `tsconfig.json` too). `apps/server/package.json` is
@@ -3522,23 +2420,28 @@ Files Consola writes for this folder (not copied):
 In the repository root:
 
 - `patches/`: t3's patch files, byte for byte, for each patched package the
-  copied packages and the chat install: `@cursor__sdk@1.5.2.patch`,
+  copied packages and their forks install: `@cursor__sdk@1.5.2.patch`,
   `effect@4.1.6.patch` (t3's MCP Events extension on `effect/ai`, until Effect
   ships it), `@effect__platform-node-shared@4.1.6.patch`,
   `@effect__vitest@4.1.6.patch`,
   `@ff-labs__fff-node@0.11.0.patch` (for the lifted server files: it adds the
   `*Async` search methods `apps/server/src/workspace/WorkspaceSearchIndex.ts`
   calls),
-  `@generaltranslation__format@0.1.9.patch` and `gt-i18n@1.0.40.patch` (the
-  chat's translations), `@legendapp__list@3.9.0.patch` (the chat's lists),
-  `@muse-code__sdk@1.4.6.patch`, `@pierre__diffs@1.7.0-beta.4.patch`,
-  `@vitest__browser@5.1.1.patch` (Vite+'s browser tests, which the chat's run
-  on), `@zip.js__zip.js@2.25.0.patch` (`client-runtime`),
+  `@generaltranslation__format@0.1.9.patch` and `gt-i18n@1.0.40.patch`
+  (`gt-i18n`, which `shared` installs, and its formatter),
+  `@muse-code__sdk@1.4.6.patch`,
+  `@vitest__browser@5.1.1.patch` (Vite+'s browser tests, which
+  `@consola/conversation-ui`'s run on),
   `mdast-util-math@3.0.0.patch`, `mdast-util-to-hast@13.2.1.patch`,
   `micromark-extension-gfm-table@2.1.1.patch`,
-  `micromark-extension-llm-math@3.1.0.patch`, `micromark@4.0.2.patch`. The
+  `micromark-extension-llm-math@3.1.0.patch`, `micromark@4.0.2.patch` (`shared`'s
+  markdown). The
   last copy replaced the Cursor SDK's and Effect's older patches, and left out
   t3's new `@exodus__bytes@1.15.1.patch`, for a package nothing here installs.
+  42.55 (CON-223) removed three that only the chat and `client-runtime`
+  installed: `@legendapp__list@3.9.0.patch` (the chat's lists),
+  `@pierre__diffs@1.7.0-beta.4.patch` (both) and `@zip.js__zip.js@2.25.0.patch`
+  (`client-runtime`).
   They live here, not in `vendor/`, because Vercel uploads `patches/` and not
   `vendor/`, and pnpm opens every patch `pnpm-workspace.yaml` names before it
   installs anything.
@@ -3560,8 +2463,9 @@ In the repository root:
     `catalog:`, at t3's version (at the last copy: Effect and `@effect/*`
     4.1.6, Vite+ 1.8.0, and the new `remark-cjk-friendly` and
     `remark-cjk-friendly-gfm-strikethrough`). (The lifted server, `t3`, names
-    exact versions.)
-  - `patchedDependencies`: the seventeen patches above.
+    exact versions.) 42.55 (CON-223) dropped `@pierre/diffs`, which only
+    `client-runtime` and the chat named.
+  - `patchedDependencies`: the fourteen patches above (seventeen until 42.55).
   - `overrides`, each scoped to the edge t3 needs:
     `'@effect/vitest>vitest': '-'` (t3's patch makes `@effect/vitest` import
     `vite-plus/test`); `@opencode/client`, `@opencode/protocol` and
@@ -3577,9 +2481,9 @@ In the repository root:
     peer at the version t3's lockfile has. Left to itself pnpm installs the
     newest (1.12.0), which depends on `@opentelemetry/api`, and that moves the
     optional-peer resolutions of Consola's own packages (`better-auth`,
-    `drizzle-orm`, `vitest`) in the lockfile. For the chat,
+    `drizzle-orm`, `vitest`) in the lockfile. The chat's two,
     `'@tiptap/react>@tiptap/extension-bubble-menu'` and `-floating-menu` at
-    3.31.3, the version t3's lockfile has. The last copy dropped
+    3.31.3, the version t3's lockfile has, went with it (42.55). The last copy dropped
     `'@pierre/trees>@pierre/theming'`: `@pierre/trees` 1.0.0 no longer
     depends on it, and t3 dropped the override too.
   - `packageExtensions`: `@effect/vitest` depends on `vite-plus` 1.8.0, as in
@@ -3588,9 +2492,11 @@ In the repository root:
     `vitest@5`, `@vitest/mocker@5` and `@vitejs/plugin-react@6`. Vite+ runs
     its Vitest on its own Vite build, `@voidzero-dev/vite-plus-core`, whose
     version (8.3.8001 for Vite+ 1.8.0) is outside their ranges. t3 allows any
-    `vite` for every package. pnpm 12 still needs them: without them `pnpm
-    peers check` reports an unmet `vite` in `t3`, `client-runtime` and
-    `@consola/agent-ui`. And `@vitest/browser-playwright`,
+    `vite` for every package. pnpm 12 still needed them at the copy: without
+    them `pnpm peers check` reported an unmet `vite` in `t3`, `client-runtime`
+    and `@consola/agent-ui`, all three gone since (`t3` in 42.14, the others in
+    42.55); `@consola/conversation-ui` now tests with `@vitejs/plugin-react` 6
+    on the same Vite+ build. And `@vitest/browser-playwright`,
     `@vitest/browser-preview` and `@vitest/ui` are allowed for `vitest@4`:
     Vite+ 1.8 installs Vitest 5's, and pnpm links them as optional peers of
     the Vitest 4 Consola's own packages test with, which loads them only in
@@ -3606,9 +2512,9 @@ In the repository root:
 - `.github/scripts/ci-scope.mjs`: the packages under `vendor/` never get a
   job of their own in CI's per-package matrix; when any of them is affected
   (or the change checks everything) the script's `vendor` output runs the
-  job below. `@consola/agent-ui` has a job of its own (`Agent UI`), for its
-  browser tests and the checks of its built library, and `@consola/host` is
-  checked by the per-package matrix. So is each package forked out of this
+  job below. `@consola/host` is checked by the per-package matrix
+  (`@consola/agent-ui` had a job of its own, `Agent UI`, until 42.55 removed
+  the package and the job). So is each package forked out of this
   folder (`@consola/conversation`), with its own tests, since it is not under
   `vendor/`; a change to it is a change to every copied package that imports
   it, so the `vendor` job runs too.
@@ -3619,7 +2525,8 @@ In the repository root:
   listed in `NOT_SHIPPED`, each with what installs it and what keeps it out of
   anything Consola ships (since 42.34, CON-202, `CLOSED_SOURCE_SDKS`, each with
   where it goes: the desktop installer carries the Claude Agent SDK's
-  JavaScript). `@pierre/*` declare `apache-2.0` in lower case,
+  JavaScript). `@pierre/*` (the chat's and `client-runtime`'s, none installed
+  since 42.55) declare `apache-2.0` in lower case,
   which the check now reads as SPDX does, without regard to case.
 - `.github/workflows/ci.yml`, job `vendor`: installs, then runs the own
   `typecheck` of every package under `vendor/t3code/packages/*` and
@@ -3664,12 +2571,13 @@ that landed on another version than t3's lockfile has, at the last copy:
 
 - `@opencode-ai/sdk` 1.19.6 (t3: 1.15.13), `provider-opencode` (now
   `@consola/harness-opencode`, forked out), range `^1.3.15`
-- `unbash` 5.1.0 (t3: 5.0.0), `client-runtime`, range `^5.0.0`
+- `unbash` 5.1.0 (t3: 5.0.0), `client-runtime` (removed since, 42.55), range `^5.0.0`
 - `hast-util-to-html` 9.0.7 (t3: 9.0.5), `shared`, range `^9.0.5`
 - `yaml` 2.9.1 (t3: 2.9.0), catalog range `^2.9.0` (`provider-cursor`, `shared`,
   `source-control-github`)
-- in `@consola/agent-ui`, only the four dependencies kept at Consola's versions
-  (above), and `@pierre/words`, from the same tarball at this package's own path
+- in `@consola/agent-ui` (removed since, 42.55), only the four dependencies kept
+  at Consola's versions (above), and `@pierre/words`, from the same tarball at that
+  package's own path
 
 The lifted server (`t3`) names every dependency at the version t3's lockfile resolves
 for its `apps/server` importer, `yaml` 2.9.0 included, and the Claude Agent

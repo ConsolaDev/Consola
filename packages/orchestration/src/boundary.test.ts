@@ -67,7 +67,6 @@ const LEFT_BEHIND = [
 const TEST_ONLY = [
   '@consola/harness-testing',
   '@consola/codex-protocol',
-  '@t3tools/client-runtime',
   '@effect/vitest',
   'vite-plus',
   'typescript',
@@ -366,7 +365,7 @@ describe('the orchestration names no harness', () => {
     ['provider/x.ts', '@cursor/sdk', false],
     ['provider/x.ts', '@consola/harness-testing/replayGate', false],
     ['provider/x.ts', '@consola/acp-protocol/errors', false],
-    ['provider/x.ts', '@t3tools/client-runtime/state/orchestration-v2-projection', false],
+    ['provider/x.ts', '@consola/conversation-client/state/thread-stream', false],
     ['provider/x.ts', '@consola/host', false],
     ['provider/x.ts', './y.testkit.ts', false],
     ['provider/x.ts', '../orchestration-v2/testkit/ProviderReplayHarness.ts', false],
@@ -376,11 +375,8 @@ describe('the orchestration names no harness', () => {
     ['orchestration-v2/testkit/x.ts', '@consola/harness-codex/server', false],
     ['orchestration-v2/testkit/x.ts', '@consola/harness-testing/replayGate', true],
     ['orchestration-v2/testkit/x.ts', '@cursor/sdk', false],
-    [
-      'orchestration-v2/x.test.ts',
-      '@t3tools/client-runtime/state/orchestration-v2-projection',
-      true,
-    ],
+    ['orchestration-v2/x.test.ts', '@consola/conversation/orchestrationV2Projection', true],
+    ['orchestration-v2/x.test.ts', '@consola/conversation-client/state/thread-stream', false],
   ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
     expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
       allowed ? [] : [`${file} imports ${specifier}`],

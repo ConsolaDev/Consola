@@ -25,7 +25,6 @@ describe('forkFolders', () => {
     assert.ok(folders.includes('packages/orchestration'));
     assert.ok(folders.includes('packages/harness-core'));
     assert.ok(!folders.includes('packages/host'));
-    assert.ok(!folders.includes('packages/agent-ui'));
   });
 });
 
