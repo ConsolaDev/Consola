@@ -2,15 +2,15 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   PreviewStopLocalServerError,
-} from '@t3tools/contracts';
-import type { DiscoveredLocalServer, PreviewStopLocalServerInput } from '@t3tools/contracts';
+} from '../contracts/index.ts';
+import type { DiscoveredLocalServer, PreviewStopLocalServerInput } from '../contracts/index.ts';
 import { ThreadId } from '@consola/conversation';
 import { signalProcessGroup } from '@consola/harness-core/server/processGroup';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { AGENT_THREAD_ENV } from '@consola/harness-core/server/ProviderHost';
 import type { AgentCommandStopWatcher } from '@consola/harness-core/server/ProviderHost';
 import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
-import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from '@t3tools/shared/preview';
+import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from '../shared/preview.ts';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';

@@ -1,4 +1,4 @@
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import {
   CommandId,
   isProviderNativeSubagentThread,

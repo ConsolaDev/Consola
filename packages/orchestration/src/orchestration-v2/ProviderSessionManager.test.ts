@@ -3,7 +3,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, it } from '@effect/vitest';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
-import type { Project } from '@t3tools/contracts';
+import type { Project } from '../contracts/index.ts';
 import {
   EnvironmentId,
   MessageId,

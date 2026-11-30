@@ -1,4 +1,4 @@
-import type { ServerAuthDescriptor, ServerAuthPolicy } from '@t3tools/contracts';
+import type { ServerAuthDescriptor, ServerAuthPolicy } from '../contracts/index.ts';
 import { AuthEnvironmentMaintainScope } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

@@ -179,30 +179,3 @@ test('a change to a vendored package runs the vendor job, never one job per copi
   });
   assert.deepEqual(jobs(result), { vendor: true, packages: ['@consola/host'] });
 });
-
-test('a change to the orchestration runs the vendor job, whose ssh launcher test runs its ssh helper by path', () => {
-  const withSsh = [...withOwnJobs, '@consola/orchestration', '@t3tools/ssh'];
-  const result = scope({
-    event: 'pull_request',
-    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
-    affected: ['@consola/host', '@consola/orchestration'],
-    all: withSsh,
-    vendored: [...vendored, '@t3tools/ssh'],
-  });
-  assert.deepEqual(jobs(result), {
-    vendor: true,
-    packages: ['@consola/host', '@consola/orchestration'],
-  });
-  // Once `ssh` has left the copy (42.54), the rule names nothing.
-  const withoutSsh = scope({
-    event: 'pull_request',
-    changedFiles: ['packages/orchestration/src/cloud/serviceProtocol.ts'],
-    affected: ['@consola/host', '@consola/orchestration'],
-    all: [...withOwnJobs, '@consola/orchestration'],
-    vendored,
-  });
-  assert.deepEqual(jobs(withoutSsh), {
-    vendor: false,
-    packages: ['@consola/host', '@consola/orchestration'],
-  });
-});

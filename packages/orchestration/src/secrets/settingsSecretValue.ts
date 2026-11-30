@@ -3,9 +3,9 @@ import {
   secretReferencesInSettings,
   SettingsSecretUnresolvedError,
   withSettingsSecrets,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { SettingsSecretValue } from '@consola/harness-core';
-import type * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import type * as SecretResolver from './core/SecretResolver.ts';
 import * as Effect from 'effect/Effect';
 import type * as Schema from 'effect/Schema';
 

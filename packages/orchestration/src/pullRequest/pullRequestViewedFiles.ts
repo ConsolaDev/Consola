@@ -3,18 +3,18 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Semaphore from 'effect/Semaphore';
-import { PullRequestOperationError } from '@t3tools/contracts';
+import { PullRequestOperationError } from '../contracts/index.ts';
 import type {
   PullRequestFilesViewedResult,
   PullRequestRef,
   PullRequestSetFilesViewedInput,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 
 import type * as PullRequestFilesViewed from '../persistence/PullRequestFilesViewed.ts';
 import type {
   ProviderFileRevisions,
   PullRequestProviderError,
-} from '@t3tools/source-control-core/server/PullRequestProvider';
+} from '../sourceControl/core/PullRequestProvider.ts';
 import type { PullRequestError, SupportedProject } from './PullRequestService.ts';
 
 const FILE_REVISIONS_CACHE_TTL = Duration.seconds(60);

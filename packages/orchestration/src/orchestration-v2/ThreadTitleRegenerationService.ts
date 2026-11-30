@@ -1,4 +1,4 @@
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';
 import { TextGenerationError } from '@consola/harness-core';
 import type { ServerSettingsError } from '@consola/harness-core';

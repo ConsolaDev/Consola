@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as FileSystem from 'effect/FileSystem';
 
-import { GitManagerError, GitCommandError } from '@t3tools/contracts';
+import { GitManagerError, GitCommandError } from '../contracts/index.ts';
 import type {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
@@ -26,7 +26,7 @@ import type {
   VcsStatusLocalResult,
   VcsStatusRemoteResult,
   VcsStatusResult,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 
 import { trimAsciiWhitespace } from '@consola/conversation';
 import * as GitManager from './GitManager.ts';

@@ -4,7 +4,7 @@ import {
   AuthStandardClientScopes,
   authScopeResponse,
   mcpClientScopes,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   AuthAccessTokenResult,
   AuthBrowserSessionResult,
@@ -19,7 +19,7 @@ import type {
   ServerAuthSessionMethod,
   AuthWebSocketTicketResult,
   AuthWebSocketTicketUse,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
@@ -32,7 +32,7 @@ import type {
   DpopFailureReason as DpopFailureReasonType,
 } from '@consola/conversation';
 import { isLocalLoopbackHost } from '@consola/harness-core/shared/hostClassification';
-import { encodeOAuthScope } from '@t3tools/shared/oauthScope';
+import { encodeOAuthScope } from '../shared/oauthScope.ts';
 import * as Context from 'effect/Context';
 import * as Digest from 'effect/crypto/Digest';
 import * as DateTime from 'effect/DateTime';

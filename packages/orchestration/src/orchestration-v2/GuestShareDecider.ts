@@ -2,7 +2,7 @@ import {
   GUEST_PENDING_ATTACHMENT_BYTES_LIMIT,
   GUEST_PENDING_MESSAGE_LIMIT,
   GUEST_RESOLVED_MESSAGE_LIMIT,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   GuestMessageAttribution,
   GuestMessageId,

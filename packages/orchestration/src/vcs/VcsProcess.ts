@@ -15,14 +15,14 @@ import {
   VcsProcessSpawnError,
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   VcsError,
   VcsProcessErrorContext,
   VcsProcessExitFailureKind,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import type { SourceControlProcessInput } from '@t3tools/source-control-core/server/SourceControlHost';
+import type { SourceControlProcessInput } from '../sourceControl/core/SourceControlHost.ts';
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from '../observability/Metrics.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';

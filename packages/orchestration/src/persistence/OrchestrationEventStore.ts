@@ -1,5 +1,5 @@
-import { ApplicationEventMetadata, ApplicationProjectEvent } from '@t3tools/contracts';
-import type { ApplicationStoredEvent } from '@t3tools/contracts';
+import { ApplicationEventMetadata, ApplicationProjectEvent } from '../contracts/index.ts';
+import type { ApplicationStoredEvent } from '../contracts/index.ts';
 import type { ThreadId, OrchestrationV2DomainEvent } from '@consola/conversation';
 import {
   CommandId,

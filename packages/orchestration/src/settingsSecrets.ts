@@ -5,8 +5,8 @@ import {
   TextGeneratorConfig,
   UsageLimitSourceConfig,
   isSecretReference,
-} from '@t3tools/contracts';
-import type { ServerSettings } from '@t3tools/contracts';
+} from './contracts/index.ts';
+import type { ServerSettings } from './contracts/index.ts';
 import { secretSettingsFields } from '@consola/harness-core';
 import type {
   ProviderInstanceConfig,

@@ -29,7 +29,7 @@ import type {
   ProjectionRecords,
   ShellSnapshotOptions,
 } from './ProjectionStore.ts';
-import { resolveProjectProviderInstanceEnabled } from '@t3tools/contracts';
+import { resolveProjectProviderInstanceEnabled } from '../contracts/index.ts';
 import {
   CommandId,
   isDelegatedAppThread,
@@ -45,8 +45,8 @@ import {
   ThreadId,
 } from '@consola/conversation';
 import { delegatedTaskProgress } from '@consola/harness-core/server/subagentProjection';
-import { derivePendingBackgroundWork } from '@t3tools/shared/orchestrationV2PendingBackgroundWork';
-import { threadTranscriptHeader } from '@t3tools/shared/threadTranscript';
+import { derivePendingBackgroundWork } from '../shared/orchestrationV2PendingBackgroundWork.ts';
+import { threadTranscriptHeader } from '../shared/threadTranscript.ts';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';

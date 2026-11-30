@@ -6,7 +6,7 @@ import * as PlatformError from 'effect/PlatformError';
 import * as Schema from 'effect/Schema';
 
 import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
-import { hashTelemetryId } from '@t3tools/shared/telemetryId';
+import { hashTelemetryId } from '../shared/telemetryId.ts';
 import * as ServerSecretStore from '../auth/ServerSecretStore.ts';
 import { CLOUD_LINKED_USER_ID } from '../cloud/config.ts';
 import * as ServerConfig from '../config.ts';

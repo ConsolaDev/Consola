@@ -11,7 +11,7 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   ServerAuthSessionMethod,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { AuthSessionId } from '@consola/conversation';
 
 import { PersistenceDecodeError, PersistenceSqlError } from './Errors.ts';

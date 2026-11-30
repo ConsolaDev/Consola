@@ -3,12 +3,12 @@ import {
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
   AuthWebSocketTicketUse,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   AuthClientMetadata,
   AuthClientSession,
   ServerAuthSessionMethod,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { AuthSessionId, RuntimeMode } from '@consola/conversation';
 import type { AuthEnvironmentScope } from '@consola/conversation';
 import * as Context from 'effect/Context';

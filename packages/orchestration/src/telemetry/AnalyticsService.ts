@@ -1,6 +1,6 @@
 // T3 ingest retains events and deduplicates retries by UUID.
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import { isCiEnvironment, isDoNotTrackSet } from '@t3tools/shared/otelEnvironment';
+import { isCiEnvironment, isDoNotTrackSet } from '../shared/otelEnvironment.ts';
 import type { ClientOs } from '@consola/conversation';
 import * as Clock from 'effect/Clock';
 import * as Config from 'effect/Config';

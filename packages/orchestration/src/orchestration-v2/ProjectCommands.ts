@@ -1,4 +1,4 @@
-import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from '@t3tools/contracts';
+import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from '../contracts/index.ts';
 import { ProjectId } from '@consola/conversation';
 import type {
   CommandId,

@@ -4,7 +4,7 @@ import * as Layer from 'effect/Layer';
 import type { SourceControlProviderKind } from '@consola/conversation';
 
 import * as BuiltInDrivers from '../sourceControl/builtInDrivers.ts';
-import type { PullRequestProviderApi } from '@t3tools/source-control-core/server/PullRequestProvider';
+import type { PullRequestProviderApi } from '../sourceControl/core/PullRequestProvider.ts';
 
 export class PullRequestProviderRegistry extends Context.Service<
   PullRequestProviderRegistry,

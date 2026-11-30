@@ -31,11 +31,11 @@ import type {
   ProjectSearchContentsInput,
   ProjectSearchContentsResult,
   ProjectSearchEntriesResult,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
-import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from '@t3tools/shared/projectFavicon';
-import { scoreSubsequenceMatch } from '@t3tools/shared/searchRanking';
+import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from '../shared/projectFavicon.ts';
+import { scoreSubsequenceMatch } from '../shared/searchRanking.ts';
 
 import * as VcsProcess from '../vcs/VcsProcess.ts';
 import { parseIgnoreFile } from './IgnorePatterns.ts';

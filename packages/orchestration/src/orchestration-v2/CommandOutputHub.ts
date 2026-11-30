@@ -13,9 +13,9 @@ import {
   normalizeTerminalOutput,
   TERMINAL_OUTPUT_TAIL_CHARS,
   terminalOutputResumeText,
-} from '@t3tools/shared/terminalOutput';
-import type { TerminalOutputState } from '@t3tools/shared/terminalOutput';
-import { commandItemOutput } from '@t3tools/shared/commandOutput';
+} from '../shared/terminalOutput.ts';
+import type { TerminalOutputState } from '../shared/terminalOutput.ts';
+import { commandItemOutput } from '../shared/commandOutput.ts';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';

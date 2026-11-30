@@ -3,7 +3,7 @@ import type {
   ClientActivityLease,
   ClientActivityReportInput,
   HostPowerSnapshot,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { BackgroundScope } from '@consola/harness-core';
 import type { AuthSessionId, RpcClientId } from '@consola/conversation';
 import {

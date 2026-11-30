@@ -1,8 +1,8 @@
-import { isSecretReference, secretReferencesInSettings } from '@t3tools/contracts';
-import type { ServerSettings } from '@t3tools/contracts';
+import { isSecretReference, secretReferencesInSettings } from '../contracts/index.ts';
+import type { ServerSettings } from '../contracts/index.ts';
 import { secretSettingsFields } from '@consola/harness-core';
 import type { SecretReference } from '@consola/harness-core';
-import type * as SecretResolver from '@t3tools/secret-provider-core/server/SecretResolver';
+import type * as SecretResolver from '../secrets/core/SecretResolver.ts';
 import * as Effect from 'effect/Effect';
 
 import { resolveSettingsSecrets } from '../secrets/settingsSecretValue.ts';

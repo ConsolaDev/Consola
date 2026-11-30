@@ -6,18 +6,18 @@ import {
   PAIRING_CODE_LENGTH,
   parseMcpApprovalCode,
   connectDeviceVerificationCode,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type {
   AuthClientMetadata,
   AuthConnectDevice,
   AuthPairingLink,
   ServerAuthBootstrapMethod,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import type { AuthEnvironmentScope, AuthMcpClientAccess } from '@consola/conversation';
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   isValidDesktopBootstrapToken,
-} from '@t3tools/shared/desktopBootstrapToken';
+} from '../shared/desktopBootstrapToken.ts';
 import * as Context from 'effect/Context';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as DateTime from 'effect/DateTime';

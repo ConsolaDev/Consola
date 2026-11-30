@@ -1,4 +1,4 @@
-import { projectComposerContextForProvider } from '@t3tools/shared/composerContextReferences';
+import { projectComposerContextForProvider } from '../shared/composerContextReferences.ts';
 import type {
   MessageId,
   ProviderSessionId,

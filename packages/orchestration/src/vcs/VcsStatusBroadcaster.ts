@@ -27,11 +27,11 @@ import type {
   VcsStatusResult,
   VcsStatusStreamEvent,
   VcsStatusSubscriptionInput,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from '@consola/harness-core';
-import { mergeGitStatusParts } from '@t3tools/shared/git';
+import { mergeGitStatusParts } from '../shared/git.ts';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 
 import * as BackgroundPolicy from '../background/BackgroundPolicy.ts';
 import * as GitWorkflowService from '../git/GitWorkflowService.ts';

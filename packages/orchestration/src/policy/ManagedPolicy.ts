@@ -8,8 +8,8 @@
 import * as ProviderSettingsCatalog from '../provider/ProviderSettingsCatalog.ts';
 import * as NodeModule from 'node:module';
 
-import { ManagedPolicyDocument } from '@t3tools/contracts';
-import type { ManagedPolicySummary } from '@t3tools/contracts';
+import { ManagedPolicyDocument } from '../contracts/index.ts';
+import type { ManagedPolicySummary } from '../contracts/index.ts';
 import * as Config from 'effect/Config';
 import * as Context from 'effect/Context';
 import * as Digest from 'effect/crypto/Digest';
@@ -26,7 +26,7 @@ import {
   layerWindowsRegistry,
   readManagedPolicy,
   readManagedPolicyFile,
-} from '@t3tools/shared/managedPolicyFile';
+} from '../shared/managedPolicyFile.ts';
 
 import { telemetryChannel } from '../config.ts';
 import * as ManagedLimits from './managedLimits.ts';

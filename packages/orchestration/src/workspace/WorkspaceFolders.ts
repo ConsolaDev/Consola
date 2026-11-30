@@ -1,4 +1,4 @@
-import { WorkspaceFoldersError } from '@t3tools/contracts';
+import { WorkspaceFoldersError } from '../contracts/index.ts';
 import type {
   TaskFolder,
   WorkspaceFolder,
@@ -6,15 +6,15 @@ import type {
   WorkspaceListFoldersResult,
   WorkspaceScanFoldersInput,
   WorkspaceScanFoldersResult,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { PROJECT_TRACKED_FOLDERS_MAX } from '@consola/conversation';
 import type { ProjectId, ProjectTrackedFolder } from '@consola/conversation';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';
-import { T3_PROJECT_FILE_NAME } from '@t3tools/contracts';
-import { parseT3ProjectFile } from '@t3tools/shared/t3ProjectFile';
+import { T3_PROJECT_FILE_NAME } from '../contracts/index.ts';
+import { parseT3ProjectFile } from '../shared/t3ProjectFile.ts';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

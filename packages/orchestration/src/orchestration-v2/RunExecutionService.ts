@@ -1,5 +1,5 @@
 import { makeAssistantStreamingFilter } from './assistantStreaming.ts';
-import { resolveProjectSettings } from '@t3tools/shared/projectSettings';
+import { resolveProjectSettings } from '../shared/projectSettings.ts';
 import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,

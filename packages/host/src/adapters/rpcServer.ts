@@ -9,7 +9,6 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from '@consola/orchestration/serverWire.ts';
-import { ProviderSetupError } from '@consola/harness-core';
 import {
   EnvironmentId,
   MCP_APPS_WS_METHODS,
@@ -17,7 +16,6 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2CommandOutputError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetThreadProjectionError,
   RpcScopeAuthorization,
@@ -91,14 +89,12 @@ import { readableThread } from '../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
-import { subscribeHostShell } from './hostShell.ts';
 import { prepareSocketPath, sealSocket } from './socketPath.ts';
 
 /**
  * The methods of t3's `WsRpcGroup` this host serves; it answers every other with
  * `NotOfferedByHost`. The list is what `@consola/conversation-client` calls (the client
- * `@consola/conversation-ui` draws over, in the cloud web app and the desktop), and three
- * methods t3's client called that no client calls since 42.55 (CON-223) removed it:
+ * `@consola/conversation-ui` draws over, in the cloud web app and the desktop):
  *
  * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`: the thread and its
  *   commands (`decideCommand` offers four) (conversation-client `state/thread.ts`,
@@ -118,23 +114,18 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
  *
- * With no caller left, still served until a follow-up drops them:
- *
- * - `orchestration.subscribeCommandOutput`: a command row's live output. conversation-client
- *   keeps the fold of its frames (`state/commandOutput.ts`) but subscribes to none.
- * - `orchestration.subscribeShell`: the thread list's shell, the session's project and thread
- *   alone (`hostShell.ts`), which t3's client followed for every environment it connected.
- * - `server.refreshProviders`: the provider list again, with the session folder's workspace
- *   snapshot (slash commands and skills), which t3's composer asked for.
+ * t3's client called three more, which the host served until no client called them (42.55,
+ * CON-223, removed it) and refuses like any other since (CON-222):
+ * `orchestration.subscribeCommandOutput` (a command row's live output; conversation-client keeps
+ * the fold of its frames, `state/commandOutput.ts`, but subscribes to none),
+ * `orchestration.subscribeShell` (the thread list's shell) and `server.refreshProviders` (the
+ * provider list again, with the session folder's slash commands and skills).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
   ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-  ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
-  ORCHESTRATION_V2_WS_METHODS.subscribeShell,
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
-  WS_METHODS.serverRefreshProviders,
   ORCHESTRATION_V2_WS_METHODS.getTurnItem,
   MCP_APPS_WS_METHODS.mcpAppsCallTool,
   MCP_APPS_WS_METHODS.mcpAppsToolInfo,
@@ -207,7 +198,7 @@ export type SocketAdmission =
  * and keeps no credential of its own.
  */
 export interface HostAccess {
-  /** t3's auth descriptor, which its client reads in the config and the session route. */
+  /** t3's auth descriptor, which a client reads in the config. */
   readonly auth: ServerAuthDescriptor;
   /** Verifies the bearer credential of t3's calls before the socket (`hostHttp.ts`). */
   readonly verify: HostHttp['verify'];
@@ -258,8 +249,8 @@ export interface HostServerOptions {
   readonly access: HostAccess;
   /**
    * The session t3's calls before the socket serve (`hostHttp.ts`: the descriptor, which anyone
-   * who reaches the host reads, a ticket, and the session's reads), or `null` for a host that
-   * serves none of them: each is then the `404` of an unknown path.
+   * who reaches the host reads, and a ticket), or `null` for a host that serves none of them:
+   * each is then the `404` of an unknown path.
    */
   readonly httpSession: ServedSession | null;
   /**
@@ -390,8 +381,10 @@ export const hostEnvironment = (options: {
 };
 
 /**
- * Providers without their workspace snapshots, for a client that fetches each folder's snapshot
- * itself (t3's `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches).
+ * Providers without their workspace snapshots, for a client that asks for them on demand (t3's
+ * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches). t3's client
+ * asked with `server.refreshProviders`, which the host no longer serves (CON-222), so such a client
+ * gets none.
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
@@ -470,9 +463,10 @@ const layerHandlers = (
           threadResumeCompletionMarker: true,
           // t3's field, kept as t3's server sets it. conversation-client does not read it: it
           // opens a thread over the socket alone, every time (a snapshot first, then, after a
-          // reconnect, a resume from the last sequence it holds: `state/thread.ts`), so no client
-          // asks `hostHttp.ts`'s bounded route since t3's client left (42.55). The host's
-          // snapshot is the whole thread anyway: a window with no older history to page.
+          // reconnect, a resume from the last sequence it holds: `state/thread.ts`), and t3's
+          // client, which read a cold thread's bounded snapshot over HTTP on a later open, left in
+          // 42.55, so the host serves that route no more (CON-222). The host's snapshot is the
+          // whole thread anyway: a window with no older history to page.
           threadSnapshotPagination: true,
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
@@ -689,17 +683,6 @@ const layerHandlers = (
                   message: `This host runs one thread, not ${chunk.threadId}.`,
                 }),
               ),
-        // The session's command rows, or a dispatched agent's (read-only).
-        [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
-          readableThread(runtime, sessionId, input.threadId)?.commandOutput(input.itemId) ??
-          Stream.fail(
-            new OrchestrationV2CommandOutputError({
-              threadId: input.threadId,
-              message: `This host serves one thread, not ${input.threadId}.`,
-            }),
-          ),
-        // t3's `ws.ts` `subscribeOrchestrationV2Shell`, for the session's thread alone.
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) => subscribeHostShell(runtime, input),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
@@ -760,71 +743,6 @@ const layerHandlers = (
               );
             }),
           ),
-        // t3's `ws.ts` handler over t3's provider registry, less usage-limit sources, a model
-        // refresh per instance and on-demand machine catalogs. It names no instance but the
-        // thread's own, and a folder snapshot is only ever the session's own folder's: a folder's
-        // probe loads the instance's setting sources, so another instance's (on the machine host,
-        // `harness-<id>` beside a no's `nofolder-<id>`) would load the folder's settings, and run
-        // the commands they name.
-        [WS_METHODS.serverRefreshProviders]: (input) =>
-          Effect.gen(function* () {
-            const registry = server.providers;
-            if (input.instanceId !== undefined && input.instanceId !== server.instanceId) {
-              return yield* new ProviderSetupError({
-                instanceId: input.instanceId,
-                operation: 'refresh',
-                detail: `This session runs on ${server.instanceId}; it refreshes no other instance.`,
-              });
-            }
-            if (input.modelCatalogOnly === true) {
-              yield* registry.refreshModelCatalog;
-              return { providers: [] };
-            }
-            // Usage limits alone, as t3 refreshes them (the host composes no usage-limit sources).
-            if (input.limitsOnly === true) {
-              yield* registry.refreshUsageLimits(input.instanceId);
-              return { providers: [] };
-            }
-            const { instanceId, cwd } = input;
-            if (cwd !== undefined && cwd !== server.cwd) {
-              return yield* new ProviderSetupError({
-                instanceId: instanceId ?? server.instanceId,
-                operation: 'refresh',
-                detail: 'This host scans only its session’s folder.',
-              });
-            }
-            if (input.refreshModels === true) {
-              yield* registry.invalidateModelCaches({ instanceId, cwd, fresh: input.fresh });
-            }
-            const providers = yield* instanceId !== undefined && cwd !== undefined
-              ? registry.refreshWorkspaceSnapshot({ instanceId, cwd, fresh: input.fresh === true })
-              : input.reloadSecrets === true
-                ? registry.reloadSecretsAndRefresh(instanceId)
-                : instanceId !== undefined
-                  ? registry.refreshInstance(instanceId)
-                  : registry.refresh();
-            if (input.omitProviders === true && (instanceId === undefined || cwd === undefined)) {
-              return { providers: [] };
-            }
-            if (input.workspaceSnapshotsOnDemand !== true) return { providers };
-            if (instanceId === undefined || cwd === undefined) {
-              return { providers: withoutWorkspaceSnapshots(providers) };
-            }
-            // Callers read only the folder's snapshot; the config stream carries the rest.
-            return {
-              providers: providers
-                .filter((provider) => provider.instanceId === instanceId)
-                .map((provider) => ({
-                  ...provider,
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                  workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
-                    (snapshot) => snapshot.cwd === cwd,
-                  ),
-                })),
-            };
-          }),
       });
       const refusals = Object.fromEntries(
         otherRpcs.map((rpc) => [rpc._tag, notOffered(rpc)]),
@@ -944,9 +862,8 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
 /**
  * Every request: the program's own routes first (`HostAccess.route`), then `GET /ws`, which
  * becomes an RPC connection once `HostAccess.admitSocket` lets it in, before anything else is
- * answered. The calls t3's client makes before the socket (the descriptor, a ticket for its
- * credential, the session) and its orchestration reads are `hostHttp.ts`'s, where the credential
- * is verified; neither is ever logged.
+ * answered. The calls a client makes before the socket (the descriptor, and a ticket for its
+ * credential) are `hostHttp.ts`'s, where the credential is verified; neither is ever logged.
  */
 const app = Effect.fn('host.app')(function* (
   options: HostServerOptions,
@@ -966,10 +883,8 @@ const app = Effect.fn('host.app')(function* (
     return yield* serveHostHttp(
       {
         environment: served.environment,
-        auth: access.auth,
         verify: access.verify,
         issueTicket: access.issueTicket,
-        runtime: served.runtime,
       },
       url,
     );

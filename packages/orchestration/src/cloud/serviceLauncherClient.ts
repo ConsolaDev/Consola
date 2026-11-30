@@ -1,4 +1,4 @@
-import type { ServerSelfUpdateOutcome } from '@t3tools/contracts';
+import type { ServerSelfUpdateOutcome } from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Context from 'effect/Context';
 import * as Cause from 'effect/Cause';

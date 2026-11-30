@@ -120,7 +120,6 @@ const open = (
           defaultModel: thread.modelSelection,
           orchestrator: thread.orchestrator,
           providers: thread.providers,
-          commandOutput: thread.commandOutput,
         }),
     });
     const session: SessionHandle = {

@@ -46,7 +46,7 @@ import * as Schema from 'effect/Schema';
 import * as Tracer from 'effect/Tracer';
 import * as SqlClient from 'effect/sql/SqlClient';
 import * as Statement from 'effect/sql/Statement';
-import { projectThreadAwarenessV2 } from '@t3tools/shared/agentAwareness';
+import { projectThreadAwarenessV2 } from '../shared/agentAwareness.ts';
 import { MCP_APP_OUTPUT_KEY } from '@consola/conversation/mcpApp';
 
 import * as SqlitePersistence from '../persistence/Sqlite.ts';

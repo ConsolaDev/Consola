@@ -1,4 +1,4 @@
-import type { PullRequestSummary } from '@t3tools/contracts';
+import type { PullRequestSummary } from '../contracts/index.ts';
 import { CommandId, isOrchestrationV2WorkActive } from '@consola/conversation';
 import type {
   OrchestrationV2TurnItem,
@@ -8,7 +8,7 @@ import type {
   ThreadPullRequestSnapshot,
   ThreadPullRequestStack,
 } from '@consola/conversation';
-import { makeDrainableWorker } from '@t3tools/shared/DrainableWorker';
+import { makeDrainableWorker } from '../shared/DrainableWorker.ts';
 import * as KeyedLock from '@consola/harness-core/shared/KeyedLock';
 import {
   threadPullRequestKeyOf,
@@ -34,7 +34,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import * as GitManager from '../git/GitManager.ts';
-import { PullRequestProviderError } from '@t3tools/source-control-core/server/PullRequestProvider';
+import { PullRequestProviderError } from '../sourceControl/core/PullRequestProvider.ts';
 import * as PullRequestService from '../pullRequest/PullRequestService.ts';
 import { forkParked } from '../serverActivation.ts';
 import * as VcsProcess from '../vcs/VcsProcess.ts';

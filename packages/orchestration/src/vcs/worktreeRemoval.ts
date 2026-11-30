@@ -1,4 +1,4 @@
-import { GitCommandError } from '@t3tools/contracts';
+import { GitCommandError } from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

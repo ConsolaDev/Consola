@@ -36,15 +36,15 @@ import type {
   VcsStatusInput,
   VcsStatusResult,
   WorktreeSubmodules,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import {
   VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
-} from '@t3tools/contracts';
-import { isMissingExecutable } from '@t3tools/source-control-core/server/discovery';
+} from '../contracts/index.ts';
+import { isMissingExecutable } from '../sourceControl/core/discovery.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import { quoteGitPatchPath } from '@t3tools/shared/gitPatchPath';
+import { quoteGitPatchPath } from '../shared/gitPatchPath.ts';
 import {
   makeGitVcsDriverCore,
   PATCH_RENDER_PREFIX_ARGS,

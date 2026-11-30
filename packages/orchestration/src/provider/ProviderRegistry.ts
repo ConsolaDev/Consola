@@ -1,7 +1,7 @@
 import {
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { defaultInstanceIdForDriver } from '@consola/harness-core';
 import type {
   ProviderRuntimeModeLimit,

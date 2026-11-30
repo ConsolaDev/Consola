@@ -1,8 +1,8 @@
-import * as OtelEnvironment from '@t3tools/shared/otelEnvironment';
-import { DEFAULT_SIGNAL_EXPORT } from '@t3tools/shared/observability';
+import * as OtelEnvironment from '../../shared/otelEnvironment.ts';
+import { DEFAULT_SIGNAL_EXPORT } from '../../shared/observability.ts';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import type { ManagedPolicyDocument } from '@t3tools/contracts';
+import type { ManagedPolicyDocument } from '../../contracts/index.ts';
 import type { ProviderDriverKind, ProviderReplayTranscript } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

@@ -7,12 +7,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
-  OrchestrationV2CommandOutputError,
-  OrchestrationV2CommandOutputFrame,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
-  ProviderInstanceId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -34,11 +29,9 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
 import { CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES } from '@consola/runner-protocol';
 import * as ServerConfig from '@consola/orchestration/config.ts';
-import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
 import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
@@ -141,13 +134,6 @@ export type ThreadHandle = {
    */
   readonly attachments: AttachmentUploads;
   /**
-   * The live output of one of the thread's command rows, from t3's `CommandOutputHub` (the one
-   * its provider sessions write to), as t3's `subscribeCommandOutput` serves it.
-   */
-  commandOutput(
-    itemId: TurnItemId,
-  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
-  /**
    * What the thread's MCP apps ask of their servers (the orchestration's `McpAppRequests`): a
    * tool call, a tool's definition, a resource read and the app's context for the model, each
    * through the provider session that ran the app's tool, refused for a tool hidden from the app
@@ -169,10 +155,8 @@ export type ThreadHandle = {
    * past). The session's record carries it (`session/adapters/stdoutRecord.ts`).
    */
   appDocument(attachmentId: string): Effect.Effect<Uint8Array | null>;
-  /** What t3's server-config and provider RPCs read: `ThreadServerView`. */
+  /** What t3's server-config RPC reads: `ThreadServerView`. */
   readonly server: ThreadServerView;
-  /** The thread list's rows for the session, as t3's shell routes read them: `ThreadShellView`. */
-  readonly shell: ThreadShellView;
   /** When the thread last did anything: a stored event or a dispatch, in epoch milliseconds. */
   lastActivityMs(): number;
   /**
@@ -201,9 +185,9 @@ export type ThreadHandle = {
    */
   readonly stop: Effect.Effect<number, ThreadRuntimeError>;
   /**
-   * The threads the session's own thread started, which its clients may read and its shell lists
-   * after it: what a program added to the session as it opened (`SessionAddition`), such as the
-   * session host's agent run and its dispatched agents. Null for a session nothing was added to.
+   * The threads the session's own thread started, which its clients may read: what a program
+   * added to the session as it opened (`SessionAddition`), such as the session host's agent run
+   * and its dispatched agents. Null for a session nothing was added to.
    */
   readonly children: ChildThreads | null;
 };
@@ -219,20 +203,10 @@ export type ChildThread = {
   events(
     afterSequence?: number,
   ): Stream.Stream<OrchestrationV2StoredEvent, Orchestrator.OrchestratorV2Error>;
-  commandOutput(
-    itemId: TurnItemId,
-  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
-  /** Its row of the shell, `null` when t3 has none. */
-  readonly shellRow: Effect.Effect<
-    OrchestrationV2ThreadShell | null,
-    Orchestrator.OrchestratorV2Error
-  >;
 };
 
 /** The threads a session's own thread started (`ThreadHandle.children`). */
 export type ChildThreads = {
-  /** Every one, in the order they were started. */
-  children(): readonly ChildThread[];
   /** One of them, or undefined for any other id. */
   child(threadId: string): ChildThread | undefined;
 };
@@ -249,7 +223,6 @@ export type OpenedThread = {
   readonly modelSelection: ModelSelection;
   readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
-  readonly commandOutput: CommandOutputHub.CommandOutputHub['Service'];
 };
 
 /**
@@ -282,10 +255,7 @@ export type OpenedSession<A extends ChildThreads | null> = {
 export const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
 
 /** What a client may read of a thread: the session's own, or one of its children. */
-export type ReadableThread = Pick<
-  ThreadHandle,
-  'snapshot' | 'snapshotSequence' | 'events' | 'commandOutput'
->;
+export type ReadableThread = Pick<ThreadHandle, 'snapshot' | 'snapshotSequence' | 'events'>;
 
 /**
  * The thread a client may read by `threadId`: the session's own (`sessionId`), or one of its
@@ -293,7 +263,7 @@ export type ReadableThread = Pick<
  * for any other id.
  */
 export function readableThread(
-  handle: Pick<ThreadHandle, 'snapshot' | 'snapshotSequence' | 'events' | 'commandOutput'> & {
+  handle: ReadableThread & {
     readonly children?: ChildThreads | null;
   },
   sessionId: string,
@@ -313,7 +283,6 @@ export function readableThread(
             (cause) => new ThreadRuntimeError({ sessionId, operation: 'events', cause }),
           ),
         ),
-    commandOutput: child.commandOutput,
   };
 }
 
@@ -324,8 +293,7 @@ export function readableThread(
 export type ThreadServerView = {
   /**
    * t3's `ProviderRegistry`: one snapshot per provider instance in the `ProviderInstanceRegistry`
-   * the composition hydrated from the session's one driver (`hostDriverFor`), its changes, and
-   * its refreshes.
+   * the composition hydrated from the session's one driver (`hostDriverFor`), and its changes.
    */
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
   /** t3's settings, as its settings service reads them, and their changes. */
@@ -333,50 +301,16 @@ export type ThreadServerView = {
   readonly settingsChanges: ServerSettings.ServerSettingsService['Service']['subscribeChanges'];
   /** The session's folder: the thread's project, where its turns run. */
   readonly cwd: string;
-  /**
-   * The thread's own provider instance, the one it opened on: no command moves the thread off it
-   * (`InstanceRefused`), and the provider RPCs refresh no other.
-   */
-  readonly instanceId: ProviderInstanceId;
   /** t3's config paths a server config names: keybindings (not served) and logs. */
   readonly keybindingsConfigPath: string;
   readonly logsDir: string;
-};
-
-/**
- * The session's rows of t3's shell (the thread list t3's client keeps beside a thread), read from
- * the store the thread's projection is read from, so a row says what the thread does. The shell
- * holds the session's project and its thread, and no other: no subagent's, no archived one.
- */
-export type ThreadShellView = {
-  /**
-   * The shell now, at `snapshotSequence()` read before its rows, so each row holds at least every
-   * event through that sequence (t3's `loadSubscriberShellSnapshot`, for one thread).
-   */
-  readonly snapshot: Effect.Effect<OrchestrationV2ShellSnapshot, ThreadRuntimeError>;
-  /** The thread's row now (t3's `getThreadShell`), `null` when t3 has none. */
-  readonly thread: Effect.Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>;
-  /**
-   * The stored events of every thread the shell lists, after `afterSequence`: the session's
-   * (`ThreadHandle.events`), and its children's too (`ThreadHandle.children`).
-   */
-  events(afterSequence: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
-  /** A listed thread's row now, `null` for a thread the shell does not list. */
-  row(threadId: string): Effect.Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>;
 };
 
 export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()(
   'ThreadRuntimeError',
   {
     sessionId: Schema.String,
-    operation: Schema.Literals([
-      'open',
-      'dispatch',
-      'events',
-      'read its shell',
-      'read an item',
-      'stop',
-    ]),
+    operation: Schema.Literals(['open', 'dispatch', 'events', 'read an item', 'stop']),
     cause: Schema.Defect(),
   },
 ) {
@@ -586,7 +520,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     new ThreadRuntimeError({ sessionId, operation, cause });
   const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
   const projects = Context.get(context, ProjectService.ProjectService);
-  const commandOutput = Context.get(context, CommandOutputHub.CommandOutputHub);
   const settings = Context.get(context, ServerSettings.ServerSettingsService);
   const config = Context.get(context, ServerConfig.ServerConfig);
   // The session's uploads, in its own scope: closing the session drops its partial files. On the
@@ -709,7 +642,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       modelSelection,
       orchestrator,
       providers: Context.get(context, ProviderRegistry.ProviderRegistry),
-      commandOutput,
     })
     .pipe(Effect.mapError(failed('open')), toStderr);
   const children: ChildThreads | null = added;
@@ -721,51 +653,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
         ...(afterSequence === undefined ? {} : { afterSequence }),
       })
       .pipe(Stream.mapError(failed('events')));
-  const threadShell = orchestrator
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError(failed('read its shell')));
-  const shell: ThreadShellView = {
-    snapshot: Effect.gen(function* () {
-      const snapshotSequence = current.snapshotSequence;
-      const thread = yield* threadShell;
-      const project = yield* projects
-        .getShell(projectId)
-        .pipe(Effect.mapError(failed('read its shell')));
-      // The session's children follow its thread, read-only (`rpcServer.ts`).
-      const childRows: OrchestrationV2ThreadShell[] = [];
-      for (const child of children?.children() ?? []) {
-        const row = yield* child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-        if (row !== null && row.archivedAt === null) childRows.push(row);
-      }
-      const snapshot: OrchestrationV2ShellSnapshot = {
-        schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-        snapshotSequence,
-        projects: Option.toArray(project),
-        threads: [...(thread === null || thread.archivedAt !== null ? [] : [thread]), ...childRows],
-        archivedThreads: [],
-      };
-      return snapshot;
-    }),
-    thread: threadShell,
-    events: (afterSequence) =>
-      children === null
-        ? threadEvents(afterSequence)
-        : orchestrator.streamStoredEventsFrom({ afterSequence }).pipe(
-            Stream.filter(
-              (stored) =>
-                stored.event.threadId === threadId ||
-                children.child(stored.event.threadId) !== undefined,
-            ),
-            Stream.mapError(failed('events')),
-          ),
-    row: (id) => {
-      if (id === threadId) return threadShell;
-      const child = children?.child(id);
-      return child === undefined
-        ? Effect.succeed(null)
-        : child.shellRow.pipe(Effect.mapError(failed('read its shell')));
-    },
-  };
 
   // Closing the session refuses every command from then on, and waits for one under way, before
   // anything else the session opened stops (this finalizer, added last, runs first). `stop` does
@@ -854,7 +741,6 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
         }),
       );
     }),
-    commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
     attachments,
     mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
     turnItem: (itemId) =>
@@ -878,11 +764,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       settings: settings.getSettings,
       settingsChanges: settings.subscribeChanges,
       cwd: spec.cwd,
-      instanceId: modelSelection.instanceId,
       keybindingsConfigPath: config.keybindingsConfigPath,
       logsDir: config.logsDir,
     },
-    shell,
     lastActivityMs: () => lastActivity,
     ended: Deferred.await(streamEnded),
     closed: Deferred.await(closed),

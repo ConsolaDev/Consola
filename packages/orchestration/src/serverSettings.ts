@@ -9,8 +9,8 @@ import {
   ServerSettings,
   isSecretReference,
   withIdleCompaction,
-} from '@t3tools/contracts';
-import type { ServerSettingsPatch, ManagedPolicySummary } from '@t3tools/contracts';
+} from './contracts/index.ts';
+import type { ServerSettingsPatch, ManagedPolicySummary } from './contracts/index.ts';
 import {
   defaultInstanceIdForDriver,
   isProviderDriverKind,
@@ -61,7 +61,7 @@ import {
   deriveLegacyProjectOverrides,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
-} from '@t3tools/shared/serverSettings';
+} from './shared/serverSettings.ts';
 import * as ServerSecretStore from './auth/ServerSecretStore.ts';
 import * as ManagedPolicy from './policy/ManagedPolicy.ts';
 import { secretProviderDefinitions } from './secrets/secretProviderDefinitions.ts';
@@ -83,7 +83,7 @@ import type { SettingsSecret } from './settingsSecrets.ts';
 export {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
-} from '@t3tools/shared/serverSettings';
+} from './shared/serverSettings.ts';
 
 const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));

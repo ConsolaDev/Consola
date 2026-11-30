@@ -56,8 +56,9 @@ with these changes:
 - `src/server/formatDuration.ts` is `shared`'s `orchestrationTiming.ts`
   `formatDuration`, with its test, which only Muse's adapter read (a retry's
   delay). `shared` keeps `deriveSubagentElapsedMs` in `orchestrationTiming.ts`,
-  which t3's views read, until 42.54 (CON-222); the views' own `formatDuration`
-  is `shared`'s translated `orchestrationTimingCopy.ts`, unchanged.
+  which t3's views read, and with it the views' own `formatDuration`
+  (`shared`'s translated `orchestrationTimingCopy.ts`); neither reached
+  Consola, and both stayed with t3 in 42.54 (CON-222).
 - `driver.test.ts` hands the test host harness-core's
   `DEFAULT_PROVIDER_HOST_SETTINGS`, where it handed `contracts`'
   `DEFAULT_SERVER_SETTINGS`, so the package imports no `contracts`.

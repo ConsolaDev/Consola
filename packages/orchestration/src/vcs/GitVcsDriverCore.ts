@@ -1,3 +1,4 @@
+import { trimMatching } from '@consola/harness-core/shared/textScan';
 import * as Cache from 'effect/Cache';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -25,7 +26,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import { GitCommandError, T3_PROJECT_FILE_NAME } from '@t3tools/contracts';
+import { GitCommandError, T3_PROJECT_FILE_NAME } from '../contracts/index.ts';
 import type {
   GitCommandFailureReason,
   ReviewBranchCommitsInput,
@@ -35,16 +36,16 @@ import type {
   ReviewDiffFileStat,
   ReviewDiffPreviewSource,
   VcsRef,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { trimAsciiWhitespace } from '@consola/conversation';
 import { splitsSurrogatePair } from '@consola/harness-core/shared/assistantCitations';
-import { dedupeRemoteBranchesWithLocalMatches } from '@t3tools/shared/git';
+import { dedupeRemoteBranchesWithLocalMatches } from '../shared/git.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
-import { compactTraceAttributes } from '@t3tools/shared/observability';
+import { compactTraceAttributes } from '../shared/observability.ts';
 import { decodeJsonResult } from '@consola/harness-core/shared/schemaJson';
 import { resolveSpawnCommand, runsGitWithoutConsole } from '@consola/harness-core/server/shell';
-import { parseT3ProjectFile } from '@t3tools/shared/t3ProjectFile';
-import { resolveProjectFileBackedSetting } from '@t3tools/shared/projectSettings';
+import { parseT3ProjectFile } from '../shared/t3ProjectFile.ts';
+import { resolveProjectFileBackedSetting } from '../shared/projectSettings.ts';
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from '../observability/Metrics.ts';
 import * as GitVcsDriver from './GitVcsDriver.ts';
 import { removeEmptyDirectory } from './removeEmptyDirectory.ts';
@@ -412,10 +413,7 @@ const refuseOptionLikeRefName = (operation: string, cwd: string, refName: string
     : Effect.void;
 
 function sanitizeRemoteName(value: string): string {
-  const sanitized = value
-    .trim()
-    .replaceAll(/[^A-Za-z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const sanitized = trimMatching(value.trim().replaceAll(/[^A-Za-z0-9._-]+/g, '-'), /-/);
   return sanitized.length > 0 ? sanitized : 'fork';
 }
 

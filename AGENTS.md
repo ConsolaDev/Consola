@@ -18,8 +18,8 @@ pnpm run build            # Production build (all processes)
 pnpm start                # Run production build
 pnpm run test:e2e         # Run Playwright E2E tests
 pnpm test                 # Every Consola package's tests via Turborepo (the website's Playwright suite included; not vendor/)
-pnpm run test:vendor      # The copied t3code packages' own tests, as CI's vendor job runs them (Linux)
-pnpm run typecheck:vendor # The copied t3code packages' own typecheck, as CI's vendor job runs it
+pnpm run test:vendor      # The copied t3code packages' own tests, as CI's vendor job runs them (none left since 42.54)
+pnpm run typecheck:vendor # The copied t3code packages' own typecheck, as CI's vendor job runs it (none left)
 pnpm --filter @consola/automation-engine test   # Just the engine's tests
 pnpm run lint             # Biome, then Oxlint (lint:oxlint), as CI's lint job runs them
 ```
@@ -150,7 +150,8 @@ every package that depends on them), and each job runs for those alone, so
 a change to one cloud app never starts the desktop's macOS jobs. A new
 workspace package gets its own job without the workflow naming it, except
 under `vendor/`: the copied t3code packages are checked together, with their
-own scripts, in the `vendor` job. A package's job runs its typecheck, tests
+own scripts, in the `vendor` job (none is left since 42.54, CON-222, so its
+scripts match nothing; 42.56, CON-224, removes the job). A package's job runs its typecheck, tests
 and build, and its `generate:check` when it has one (the protocol clients,
 whose code is checked against the release it is generated from, over the
 network, with the run's token), and first installs Chromium when its package
@@ -158,15 +159,10 @@ has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
 and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
 desktop's and the website's jobs run theirs too).
-The script also holds five rules the package graph cannot see:
+The script also holds four rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
   imports the desktop's renderer by path, not as a dependency.
-- A change to `@consola/orchestration` runs the `vendor` job, because the
-  copied `ssh` package's launcher test runs its `cli/sshHelper.ts` by path
-  (and so the orchestration files that helper imports), while the
-  orchestration depends on `ssh`, never the other way; until 42.54 (CON-222)
-  takes both out.
 - A change to where the closed-source agent SDKs may go
   (`tools/closed-source-sdks.mjs`, in no package) checks every package that
   reads it: cloud-web, the desktop, the website and
@@ -530,9 +526,13 @@ trusted.
 
 ### Vendored t3code
 
-`vendor/t3code/` is what is left of t3code's packages, copied byte for byte (MIT, its own
+`vendor/t3code/` is what is left of t3code's copy, copied byte for byte (MIT, its own
 `LICENSE`); the server files Track 0 lifted there left it for `@consola/orchestration` and the
-harnesses (42.14, below). The copy at t3's `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3
+harnesses (42.14, below), and since 42.54 (CON-222) it holds no package: what the forks use of
+the last ones (`contracts`, `shared`, `source-control-core`, `secret-provider-core`) is the
+orchestration's, and the rest stayed with t3. Left are t3's root files, which the forks'
+`tsconfig.json` extend (`tsconfig.base.json`, `tsconfig.effect.json`), its `LICENSE`, its test
+config and `UPSTREAM.md`, until 42.56 (CON-224) removes the folder. The copy at t3's `c1bc3845` (2026-11-28) is the last one: nothing re-syncs with t3
 again. From the next issue of project 42 ("The t3 fork: Consola's own agent packages") on, the
 port forks each package out of `vendor/t3code/` into Consola's own and edits copied files as it
 forks them, and a change is no longer recorded file by file in `vendor/t3code/UPSTREAM.md`.
@@ -542,7 +542,7 @@ that cannot be avoided, and every file copied, in `vendor/t3code/UPSTREAM.md`, i
 commit. The forks so far (`UPSTREAM.md`, "Forked out of this folder"):
 `packages/conversation` (`@consola/conversation`, MIT, t3's `LICENSE`), the thread's wire out
 of `contracts` and `shared` (42.2): its ids, items, commands, stream items, the thread's RPC
-methods (`WsThreadRpcGroup`, which `contracts`' `WsRpcGroup` merges) and MCP apps' shapes and
+methods (`WsThreadRpcGroup`, which t3's `WsRpcGroup`, the orchestration's now, merges) and MCP apps' shapes and
 checks, importing only the modules of `effect` it lists and `@consola/runner-protocol`, and
 doing no I/O (its `boundary.test.ts`), and, Consola's own, the envelope of an ended session's
 record (42.4, `@consola/conversation/conversationRecord`): the record's events, around a frame
@@ -550,7 +550,7 @@ that is `runner-protocol`'s, so the runner and cloud-api keep a record without o
 It also holds the reducer clients apply to what the wire sends, and the stream's fold over it
 (`@consola/conversation/orchestrationV2Projection`), moved out of `conversation-client` in 42.55
 (CON-223) so the orchestration's and the host's tests fold as the client does.
-Everything that speaks the wire imports it, the copied packages included.
+Everything that speaks the wire imports it.
 And `packages/harness-core` (`@consola/harness-core`, MIT, t3's
 `LICENSE`), what every harness builds on (42.3): t3's `provider-core` (the adapter and driver
 contracts, the host's port, snapshots, maintenance, text generation), the harness parts of
@@ -630,8 +630,11 @@ record. It names no harness: the host registers the harnesses and hands in their
 what the orchestration asks of them (ports with defaults that know none), and its
 `boundary.test.ts` walks every chain from its source through the workspace packages it imports,
 refusing any `harness-*` but `harness-core` and both agent SDKs (a harness's `testing` kit is
-allowed in its tests). It still imports `contracts`, `shared`, `source-control-*`,
-`secret-provider-*`, `ssh` and `tailscale` from the copy, which 42.54 (CON-222) cuts
+allowed in its tests). Since 42.54 (CON-222) it imports nothing of the copy: it holds what it
+uses of t3's `contracts` and `shared` (`src/contracts/`, `src/shared/`), of
+`source-control-core` (the git it runs, `src/sourceControl/core/`, with t3's GitHub definition)
+and of `secret-provider-core` (`src/secrets/core/`, with no secret provider), and t3's forges,
+1Password, devices (`ssh`, `tailscale`) and issue trackers stayed with t3
 (`packages/orchestration/AGENTS.md`). And
 `packages/conversation-client` (`@consola/conversation-client`, MIT, t3's `LICENSE`), the
 headless client (42.24): a fork of `client-runtime`'s thread path (sign-in with a pass,
@@ -688,10 +691,11 @@ true. It still leans on the copy's tooling, as the host does: its `tsconfig.json
 `vendor/t3code/tsconfig.base.json` (Effect's language-service rules), and its `effect`,
 `@effect/platform-node`, `@types/node` and `vite-plus` versions are t3's `catalog:` entries in
 `pnpm-workspace.yaml`, so both move out of `vendor/` before it goes (CON-224). Read each one's
-`AGENTS.md` before changing it. The copied packages' own checks are not part of
-`pnpm test` or `pnpm typecheck`: run
-`pnpm run test:vendor` and `pnpm run typecheck:vendor` (CI's `vendor` job, on Linux, where a
-few of t3's tests assume Linux and fail on macOS).
+`AGENTS.md` before changing it. The copied packages' own checks were not part of
+`pnpm test` or `pnpm typecheck`, but `pnpm run test:vendor` and `pnpm run typecheck:vendor`
+(CI's `vendor` job, on Linux); since 42.54 no package is left for them to check, and the tests
+the orchestration took from `shared` run with its own, a case that assumes Linux saying so
+(`it.runIf`).
 
 A fork leaves `vendor/t3code/` for `packages/<name>` under `@consola/<name>`, stays MIT with
 t3's `LICENSE`, keeps t3's toolchain (Effect 4, `effect-tsgo`, Vite+) and renames its Effect
@@ -736,7 +740,7 @@ for t3's own client until 42.55). A t3 name a fork keeps, keeps it for one of th
 - **It names t3, not Consola.** t3's `LICENSE` and copyright, `UPSTREAM.md`, attribution in
   comments ("t3's `ws.ts`"), the boundary tests' rules about the copy (`T3_COPY`,
   `@t3tools/*`), the copy's own
-  imports (`@t3tools/*`, cut by 42.54, CON-222), and recordings made on t3's machines
+  imports (`@t3tools/*`, which 42.54, CON-222, cut), and recordings made on t3's machines
   (`/home/replay-user/t3code/…`).
 
 A fork is an ordinary workspace package, so `pnpm test`, `pnpm typecheck` and CI's `package`
@@ -745,7 +749,7 @@ code: Biome formats it, Oxlint lints it with the repository's rules, and the rul
 a backlog of (`!` assertions, `Reflect.get`, `any`, empty blocks) warn in the forks alone, each
 with its Linear issue beside it in `oxlint.config.mts` (`FORKS`). Only the generated code stays
 out: the protocol clients' `src/_generated` (formatted by their generator, compared byte for byte
-by `generate:check`) and the orchestration's two Expo GraphQL modules. A branch cut before the
+by `generate:check`). A branch cut before the
 forks were formatted merges by taking its side in each conflicting hunk of a fork file, then
 running `tools/format-forks/format-forks.mjs` (Biome's formatting and Oxlint's fixes for the
 rules CON-220 fixed by machine, reading the forks from `FORKS`) and `pnpm run lint`; its

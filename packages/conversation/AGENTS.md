@@ -116,8 +116,9 @@ envelope), as a client of t3's reads them.
 The harness parts of `contracts` (each harness's settings, the provider and
 instance shapes, usage limits) went to `@consola/harness-core` in 42.3
 (CON-171, `packages/harness-core/AGENTS.md`), which imports this package; this
-package never imports it. What is left of `contracts` and `shared` after the
-port is 42.54's (CON-222).
+package never imports it. What the orchestration used of the rest of
+`contracts` and `shared` moved into it in 42.54 (CON-222), and the copy holds
+neither any more.
 
 ## How it is imported
 
@@ -184,10 +185,9 @@ version, format, cut-off reasons and document descriptor.
 the thread's creation (`thread.created`), and a sequence only grows: the
 host's store numbers every thread's events together, so they need not be
 consecutive. Only the session's own thread: `ThreadHandle.events` is that
-thread's, while the host's shell view (`ThreadShellView.events`) also yields
-an agent run's dispatched agents' threads, which a writer reading it must
-leave out (the reader refuses an event of another thread). Project 41 makes
-each agent a run of its own, with its own record.
+thread's, and an agent run's dispatched agents' threads, which the host's
+store holds beside it, stay out (the reader refuses an event of another
+thread). Project 41 makes each agent a run of its own, with its own record.
 
 **What the record keeps is the wire's projection.** The events are projected
 for the wire as the host's socket sends them: command output and large diffs

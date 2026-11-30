@@ -1,4 +1,4 @@
-import type { ResponseStreamingMode } from '@t3tools/contracts';
+import type { ResponseStreamingMode } from '../contracts/index.ts';
 import type * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.

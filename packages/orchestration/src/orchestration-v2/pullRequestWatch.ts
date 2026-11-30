@@ -1,4 +1,8 @@
-import type { PullRequestCheck, PullRequestComment, PullRequestDetail } from '@t3tools/contracts';
+import type {
+  PullRequestCheck,
+  PullRequestComment,
+  PullRequestDetail,
+} from '../contracts/index.ts';
 import type { OrchestrationV2Notification, ThreadPullRequestWatch } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 

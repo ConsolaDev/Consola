@@ -1,4 +1,4 @@
-import type { TaskFolder } from '@t3tools/contracts';
+import type { TaskFolder } from '../contracts/index.ts';
 import { isLiveSubagentShell, isProviderNativeSubagentThread } from '@consola/conversation';
 import type {
   OrchestrationV2AppThread,

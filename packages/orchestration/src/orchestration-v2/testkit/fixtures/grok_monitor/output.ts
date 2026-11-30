@@ -1,6 +1,6 @@
 import { assert } from '@effect/vitest';
 import type { ProviderReplayTranscript } from '@consola/conversation';
-import { derivePendingBackgroundWork } from '@t3tools/shared/orchestrationV2PendingBackgroundWork';
+import { derivePendingBackgroundWork } from '../../../../shared/orchestrationV2PendingBackgroundWork.ts';
 
 import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
 import { cancelledTurnItemWork } from '../../../RestartBackgroundNote.ts';

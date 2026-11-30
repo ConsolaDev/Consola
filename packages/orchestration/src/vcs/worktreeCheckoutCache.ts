@@ -2,7 +2,7 @@
 import * as NodeCrypto from 'node:crypto';
 import * as NodeFSP from 'node:fs/promises';
 
-import { GitCommandError } from '@t3tools/contracts';
+import { GitCommandError } from '../contracts/index.ts';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';

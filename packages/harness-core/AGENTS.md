@@ -267,8 +267,9 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `McpToolExposureMode`. `AntigravitySettings`, with its auth methods, left
   `settings.ts` for `harness-antigravity`'s `settings`.
 
-What is left of `contracts` and `shared` after the port is 42.54's (CON-222);
-`shared`'s other Node helpers go to `orchestration` (42.14, CON-182).
+What the orchestration used of the rest of `contracts` and `shared` moved into
+it in 42.54 (CON-222, its `src/contracts/` and `src/shared/`), and the copy
+holds neither any more.
 
 ## How it is imported
 

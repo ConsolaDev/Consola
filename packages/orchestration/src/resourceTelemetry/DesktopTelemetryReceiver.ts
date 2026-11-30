@@ -4,7 +4,7 @@ import * as NodeNet from 'node:net';
 import * as NodeTls from 'node:tls';
 
 import * as NodeStream from '@effect/platform-node/NodeStream';
-import { DesktopHostTelemetryMessage, DesktopTelemetryControlMessage } from '@t3tools/contracts';
+import { DesktopHostTelemetryMessage, DesktopTelemetryControlMessage } from '../contracts/index.ts';
 import type {
   DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   DesktopHostTelemetrySnapshot,
@@ -12,7 +12,7 @@ import type {
   DesktopUpdateChannel,
   DesktopUpdateStatusReport,
   ResourceTelemetrySourceStatus,
-} from '@t3tools/contracts';
+} from '../contracts/index.ts';
 import { resolveServerBackgroundActivitySettings } from '@consola/harness-core/shared/backgroundActivitySettings';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { applyShellEnvironment } from '@consola/harness-core/server/shell';

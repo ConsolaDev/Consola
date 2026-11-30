@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * over a shared core. The core is three rings: `core` holds the pure decisions and the types they
  * speak of, `runtime` the Effect services over Consola's packages (the thread runtime, its
  * composition, the harnesses it registers), `adapters` what touches the outside (the RPC server,
- * t3's HTTP calls, the shell). Each program is a folder of its own with the same three rings over
+ * t3's HTTP calls before the socket, a Unix socket's path). Each program is a folder of its own with the same three rings over
  * the core's (`session/`, the session host: the pass, the stdout lines, the idle exit, agent runs;
  * `machine/`, the machine host, to come), and the core reaches neither. A program's entry
  * (`session/main.ts`, the session host's bin and its bundle's entry) and its wiring
@@ -201,7 +201,7 @@ const LAYERS: Layer[] = [
     consola: RUNTIME_CONSOLA,
   },
   {
-    // The RPC server, t3's HTTP calls before the socket and the shell, behind a program's access.
+    // The RPC server and t3's HTTP calls before the socket, behind a program's access.
     at: 'adapters',
     reaches: ['core', 'runtime', 'adapters'],
     refuses: [TEST_KITS],
@@ -311,8 +311,8 @@ const NEVER = ['@consola/*'];
 
 /**
  * t3's copy (`vendor/t3code`: its packages and its lifted server, `t3`), which no file imports,
- * tests included: what the host runs is Consola's packages, and what they still take from the
- * copy is theirs to cut (42.54).
+ * tests included: what the host runs is Consola's packages, which since 42.54 (CON-222) take
+ * nothing from the copy either.
  */
 const T3_COPY = ['@t3tools/*', 't3'];
 

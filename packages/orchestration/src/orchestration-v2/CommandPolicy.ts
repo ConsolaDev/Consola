@@ -8,7 +8,7 @@ import type {
   OrchestrationV2Run,
 } from '@consola/conversation';
 import { CommandId, ProviderInstanceId, ThreadId } from '@consola/conversation';
-import { isSlashCommand } from '@t3tools/shared/composerTrigger';
+import { isSlashCommand } from '../shared/composerTrigger.ts';
 import { latestExecutedRun } from '@consola/conversation/orchestrationV2ThreadError';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

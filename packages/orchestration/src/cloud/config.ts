@@ -1,7 +1,7 @@
 import {
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
-} from '@t3tools/contracts/relay';
+} from '../contracts/relay.ts';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
