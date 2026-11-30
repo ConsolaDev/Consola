@@ -895,8 +895,10 @@ socket is running any binary as the person, so:
   model it was opened on. Text Consola hands a session for the person to
   finish (a Fix, a code selection's reference, a page's screenshot) goes into
   a conversation's composer draft, never sent (`pasteIntoSession`,
-  `pasteIntoComposerDraft`), where a terminal session's CLI gets it typed.
-  These read `onMachineHost`, never a driver id.
+  `pasteIntoComposerDraft`), where a terminal session's CLI gets it typed;
+  while a message from the box is on its way it waits apart, and joins the
+  box once the host has answered (`messageOnItsWay`). These read
+  `onMachineHost`, never a driver id.
 
 - **The renderer names a session, nothing else.** `conversation:open-port`
   takes a session id and a request id. Main finds the session in its own
@@ -1066,7 +1068,8 @@ socket is running any binary as the person, so:
   closes: `ConversationFollowers` gives each session `ConversationService`
   has open (`openSessions`, `onOpenedChange`) a headless
   `@consola/conversation-client` on ports of main's own, relayed to the
-  session's socket as a window's are; it sends nothing. Main's CommonJS
+  session's socket as a window's are; it sends nothing of its own (a
+  conductor's prompt is the one command it carries, below). Main's CommonJS
   cannot load the client's TypeScript source, so the follower
   (`machineHost/follower/conversationFollower.ts`) is one CommonJS bundle of
   its own (`scripts/bundle-follower.mjs`, run by `build:main`, beside main's
@@ -1078,7 +1081,7 @@ socket is running any binary as the person, so:
   question the composer would show is `needs-attention`, otherwise `ready`;
   a turn that failed on a usage limit, or on anything else; the first
   message; the title the host generated (the one that sets `titleRenamed`
-  false); and how often the person acted (a message sent from a composer, a
+  false); and when the person last acted (a message sent from a composer, a
   request answered). `attention/ConversationAttention` hands them on: a
   status change to the receivers a terminal's steady status has
   (`TurnActivity`, `SessionSource`, `UsageLimitService`), unheld, since a
@@ -1112,8 +1115,8 @@ socket is running any binary as the person, so:
   ends nothing, starts no terminal and opens no second port (main counts
   the ports it hands out in a test run), main reading the session working
   while the turn runs and finished after it, the session named from its
-  thread, and a settle that shelves the conversation rather than delete it
-  as empty;
+  thread, its row's menu with no Switch harness or Regenerate title, and a
+  settle that shelves the conversation rather than delete it as empty;
   then a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
   `mcp-app.spec.ts` runs the same host over its MCP app replay
@@ -1565,8 +1568,8 @@ by that id (`ClaudeSessionIndex`, `readFirstPrompt`, `readCliNameSince`,
 `readConversation`) reads a conversation, and each reader refuses one rather
 than take "not found" for "empty": the empty-session reaper keeps it
 (`mayBeEmpty`), so a settled conversation is shelved, never deleted;
-Regenerate title and a harness switch refuse it in words. Main follows its
-thread instead (42.38): its first message and the title the host generated
+Regenerate title and a harness switch are not offered for it, and refuse it
+in words if a window asks anyway. Main follows its thread instead (42.38): its first message and the title the host generated
 name it ("Session Names"), and its turns give it attention ("Conversations
 Run on the Machine Host").
 
