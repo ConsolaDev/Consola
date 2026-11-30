@@ -28,7 +28,7 @@ import type { ModelFavourite } from './models.ts';
 /** What the picker told the app, in order. */
 interface Told {
   readonly selections: ModelSelection[];
-  readonly favourites: (readonly ModelFavourite[])[];
+  readonly favourites: Array<readonly ModelFavourite[]>;
   readonly modes: RuntimeMode[];
 }
 

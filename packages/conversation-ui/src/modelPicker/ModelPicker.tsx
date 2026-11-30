@@ -94,6 +94,14 @@ type Tab = 'favourites' | ModelPickerProvider['instanceId'];
 const providerName = (provider: ModelPickerProvider): string =>
   provider.displayName ?? String(provider.driver);
 
+/** Moves the keyboard to a levels column's checked level, else to its first. */
+const focusLevelsIn = (column: HTMLElement | null): void => {
+  const radio =
+    column?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+    column?.querySelector<HTMLElement>('[role="radio"]');
+  radio?.focus();
+};
+
 /** A level the chip names: none for a choice that sends no level (`default`: the CLI picks). */
 const shownLevel = (levels: ThinkingLevels | null): ThinkingLevel | undefined => {
   const level = levels === null ? undefined : currentLevel(levels);
@@ -174,7 +182,8 @@ function ModelPickerPanel({
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const levelsColumn = useRef<HTMLDivElement>(null);
-  const levelsWanted = useRef(false);
+  // The model just picked whose levels take the keyboard once they are drawn (its `rowKey`).
+  const levelsWantedFor = useRef<string | null>(null);
   const starred = favourites ?? [];
   const current = rowOf(providers, selection);
   const [tab, setTab] = useState<Tab>(
@@ -213,21 +222,15 @@ function ModelPickerPanel({
       ?.scrollIntoView({ block: 'nearest' });
   }, [highlight]);
 
-  const focusLevels = (): boolean => {
-    const column = levelsColumn.current;
-    const radio =
-      column?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-      column?.querySelector<HTMLElement>('[role="radio"]');
-    radio?.focus();
-    return radio !== null && radio !== undefined;
-  };
-
-  // A model just picked that has levels hands the keyboard to them, once they are drawn.
+  // A model just picked that has levels hands the keyboard to them once they are drawn: in the
+  // render where the app hands that model back as the selection, and not before, so a render in
+  // between (the pointer moving the highlight) never sends it to the levels of the model the
+  // panel showed before the pick.
   useEffect(() => {
-    if (!levelsWanted.current) return;
-    levelsWanted.current = false;
-    focusLevels();
-  });
+    if (currentKey === null || levelsWantedFor.current !== currentKey) return;
+    levelsWantedFor.current = null;
+    focusLevelsIn(levelsColumn.current);
+  }, [currentKey]);
 
   const pick = (row: ModelRow) => {
     const next = withModel(row.provider, selection, row.model.slug);
@@ -237,10 +240,10 @@ function ModelPickerPanel({
       return;
     }
     if (next === selection) {
-      focusLevels();
+      focusLevelsIn(levelsColumn.current);
       return;
     }
-    levelsWanted.current = true;
+    levelsWantedFor.current = rowKey(row);
     onSelectionChange(next);
   };
 
