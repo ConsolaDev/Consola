@@ -24,17 +24,17 @@ it.effect('isolates cooldowns for verified credentials on the same host', () =>
 );
 
 it('parses Retry-After seconds and HTTP dates', () => {
-  assert.equal(SourceControlRateLimit.retryAtFromHeader('120', 1_000), 121_000);
+  assert.equal(SourceControlRateLimit.retryAtFromHeader('120', 1000), 121_000);
   assert.equal(
-    SourceControlRateLimit.retryAtFromHeader('Thu, 01 Jan 1970 00:02:01 GMT', 1_000),
+    SourceControlRateLimit.retryAtFromHeader('Thu, 01 Jan 1970 00:02:01 GMT', 1000),
     121_000,
   );
-  assert.isUndefined(SourceControlRateLimit.retryAtFromHeader('later', 1_000));
+  assert.isUndefined(SourceControlRateLimit.retryAtFromHeader('later', 1000));
 });
 
 it.effect('lets an interactive request through without clearing an active pause', () =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(1_000);
+    yield* TestClock.setTime(1000);
     const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
     const lease = yield* limits.check(github);
     yield* limits.recordRateLimit({ ...github, lease, retryAt: 121_000 });

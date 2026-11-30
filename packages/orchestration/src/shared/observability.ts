@@ -15,7 +15,8 @@ import * as Schema from 'effect/Schema';
 import * as SchemaIssue from 'effect/SchemaIssue';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 import * as Tracer from 'effect/Tracer';
-import { OtlpResource, OtlpTracer, OtlpSerialization } from 'effect/observability';
+import type { OtlpResource, OtlpTracer } from 'effect/observability';
+import { OtlpSerialization } from 'effect/observability';
 import { makeAsyncRotatingFileSink } from './logging.ts';
 
 export const OtlpProtocol = Schema.Literals(['http/json', 'http/protobuf']);
@@ -89,8 +90,8 @@ interface BaseTraceRecord {
   readonly endTimeUnixNano: string;
   readonly durationMs: number;
   readonly attributes: Readonly<Record<string, unknown>>;
-  readonly events: ReadonlyArray<TraceRecordEvent>;
-  readonly links: ReadonlyArray<TraceRecordLink>;
+  readonly events: readonly TraceRecordEvent[];
+  readonly links: readonly TraceRecordLink[];
 }
 
 export interface EffectTraceRecord extends BaseTraceRecord {
@@ -171,7 +172,7 @@ interface SerializableSpan {
   readonly sampled: boolean;
   readonly kind: Tracer.SpanKind;
   readonly attributes: ReadonlyMap<string, unknown>;
-  readonly links: ReadonlyArray<Tracer.SpanLink>;
+  readonly links: readonly Tracer.SpanLink[];
   readonly events: ReadonlyArray<
     readonly [name: string, startTime: bigint, attributes: Record<string, unknown>]
   >;
@@ -307,7 +308,7 @@ const ALWAYS_TRUNCATED_TRACE_ATTRIBUTES: ReadonlySet<string> = new Set(['db.quer
 
 function truncateTraceString(value: string, length: number): string {
   const last = value.charCodeAt(length - 1);
-  const end = length - (last >= 0xd800 && last <= 0xdbff ? 1 : 0);
+  const end = length - (last >= 0xd8_00 && last <= 0xdb_ff ? 1 : 0);
   return `${value.slice(0, end)}${TRACE_ATTRIBUTE_TRUNCATION_SUFFIX}`;
 }
 
@@ -388,7 +389,7 @@ function spanToTraceRecord(span: SerializableSpan): EffectTraceRecord {
 const URL_CREDENTIAL_PARAMS = /(^|[?&"\s])(wsTicket|dpop)=[^&#"\\\s]*/g;
 
 const redactUrlCredentials = (text: string) =>
-  text.replace(URL_CREDENTIAL_PARAMS, '$1$2=<redacted>');
+  text.replaceAll(URL_CREDENTIAL_PARAMS, '$1$2=<redacted>');
 
 export const makeTraceSink = Effect.fn('makeTraceSink')(function* (options: TraceSinkOptions) {
   const sink = yield* makeAsyncRotatingFileSink({
@@ -573,7 +574,7 @@ class LocalFileSpan implements Tracer.Span {
   readonly traceId: string;
   readonly parent: Option.Option<Tracer.AnySpan>;
   readonly annotations: Tracer.Span['annotations'];
-  readonly links: Array<Tracer.SpanLink>;
+  readonly links: Tracer.SpanLink[];
   readonly sampled: boolean;
   readonly kind: Tracer.SpanKind;
 
@@ -656,7 +657,7 @@ class LocalFileSpan implements Tracer.Span {
     this.delegate.event(name, startTime, nextAttributes);
   }
 
-  addLinks(links: ReadonlyArray<Tracer.SpanLink>): void {
+  addLinks(links: readonly Tracer.SpanLink[]): void {
     this.links.push(...links);
     this.delegate.addLinks(links);
   }
@@ -702,10 +703,8 @@ const SPAN_KIND_MAP: Record<number, OtlpTraceRecord['kind']> = {
   5: 'consumer',
 };
 
-export function decodeOtlpTraceRecords(
-  payload: OtlpTracer.TraceData,
-): ReadonlyArray<OtlpTraceRecord> {
-  const records: Array<OtlpTraceRecord> = [];
+export function decodeOtlpTraceRecords(payload: OtlpTracer.TraceData): readonly OtlpTraceRecord[] {
+  const records: OtlpTraceRecord[] = [];
 
   // OTLP/JSON follows protobuf JSON, which omits unset and empty fields, so a
   // valid batch can leave out any field read here.
@@ -776,9 +775,7 @@ function decodeStatus(input: OtlpSpanStatus | undefined): OtlpTraceRecord['statu
   };
 }
 
-function decodeEvents(
-  input: ReadonlyArray<OtlpSpanEvent> | undefined,
-): ReadonlyArray<TraceRecordEvent> {
+function decodeEvents(input: readonly OtlpSpanEvent[] | undefined): readonly TraceRecordEvent[] {
   return (input ?? []).map((current) => ({
     name: current.name,
     timeUnixNano: current.timeUnixNano,
@@ -786,9 +783,7 @@ function decodeEvents(
   }));
 }
 
-function decodeLinks(
-  input: ReadonlyArray<OtlpSpanLink> | undefined,
-): ReadonlyArray<TraceRecordLink> {
+function decodeLinks(input: readonly OtlpSpanLink[] | undefined): readonly TraceRecordLink[] {
   return (input ?? []).flatMap((current) => {
     const traceId = current.traceId;
     const spanId = current.spanId;
@@ -801,7 +796,7 @@ function decodeLinks(
 }
 
 function decodeAttributes(
-  input: ReadonlyArray<OtlpResource.KeyValue> | undefined,
+  input: readonly OtlpResource.KeyValue[] | undefined,
 ): Readonly<Record<string, unknown>> {
   const entries: Record<string, unknown> = {};
 

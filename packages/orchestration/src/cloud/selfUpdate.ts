@@ -1,4 +1,7 @@
-import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE, ServerSelfUpdateError } from '../contracts/index.ts';
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  ServerSelfUpdateError,
+} from '../contracts/index.ts';
 import type {
   ServerSelfUpdateCapability,
   ServerSelfUpdateInput,

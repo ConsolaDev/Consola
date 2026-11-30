@@ -52,7 +52,7 @@ function headerPaths(rest: string): readonly [string | null, string | null] {
     return [headerSide(rest.slice(0, opens - 1), 'a/'), headerSide(rest.slice(opens), 'b/')];
   }
   if (!rest.startsWith('a/')) return [null, null];
-  const splits: Array<number> = [];
+  const splits: number[] = [];
   for (let at = rest.indexOf(' b/'); at !== -1; at = rest.indexOf(' b/', at + 1)) splits.push(at);
   const chosen =
     splits.find((at) => rest.slice(2, at) === rest.slice(at + 3)) ??
@@ -161,7 +161,7 @@ export function truncateLongDiffLines(patch: string, maxLength: number): string 
       const contentEnd = line.endsWith('\r') ? line.length - 1 : line.length;
       if (!inBody || contentEnd <= maxLength + 1) return line;
       let end = maxLength + 1;
-      if ((line.codePointAt(end - 1) ?? 0) > 0xffff) end -= 1;
+      if ((line.codePointAt(end - 1) ?? 0) > 0xff_ff) end -= 1;
       return `${line.slice(0, end)}${cutLineNote(contentEnd - end)}${line.slice(contentEnd)}`;
     })
     .join('\n');

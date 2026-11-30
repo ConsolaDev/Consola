@@ -7,7 +7,7 @@ import {
   TrimmedNonEmptyString,
 } from '@consola/conversation';
 
-export const PREVIEW_URL_MAX_LENGTH = 2_048;
+export const PREVIEW_URL_MAX_LENGTH = 2048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
 
 const Url = TrimmedNonEmptyString.check(Schema.isMaxLength(PREVIEW_URL_MAX_LENGTH));
@@ -307,7 +307,7 @@ export const PreviewEvent = Schema.Union([
 ]);
 export type PreviewEvent = typeof PreviewEvent.Type;
 
-const LocalServerPort = Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThan(65536));
+const LocalServerPort = Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThan(65_536));
 
 export const DiscoveredLocalServer = Schema.Struct({
   host: TrimmedNonEmptyString,
@@ -339,6 +339,7 @@ export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopL
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message() {
     switch (this.reason) {
       case 'not-found':

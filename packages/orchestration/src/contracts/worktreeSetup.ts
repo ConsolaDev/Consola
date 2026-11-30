@@ -84,7 +84,7 @@ export const WorktreeSetupCancelResult = Schema.Struct({
 });
 export type WorktreeSetupCancelResult = typeof WorktreeSetupCancelResult.Type;
 
-export const WORKTREE_SETUP_STAGE_ORDER: ReadonlyArray<WorktreeSetupStageId> = [
+export const WORKTREE_SETUP_STAGE_ORDER: readonly WorktreeSetupStageId[] = [
   'fetch',
   'checkout',
   'submodules',

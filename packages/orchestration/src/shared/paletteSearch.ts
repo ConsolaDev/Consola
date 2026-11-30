@@ -39,7 +39,7 @@ function foldCharacter(character: string): string {
   // A typed straight apostrophe finds a curly one: iOS keyboards type "’".
   return character
     .normalize('NFKD')
-    .replace(COMBINING_MARKS, '')
+    .replaceAll(COMBINING_MARKS, '')
     .toLowerCase()
     .replace('ς', 'σ')
     .replace(/[‘’]/, "'");
@@ -52,7 +52,7 @@ function foldCharacter(character: string): string {
  */
 function foldInPlace(text: string): string {
   return text
-    .replace(/[\u0080-\uffff]/g, (character) => {
+    .replaceAll(/[\u0080-\uffff]/g, (character) => {
       const folded = foldCharacter(character);
       return folded.length === 1 ? folded : character;
     })
@@ -63,10 +63,10 @@ function foldInPlace(text: string): string {
 function isCjk(character: string): boolean {
   const code = character.codePointAt(0)!;
   return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0xf900 && code <= 0xfaff)
+    (code >= 0x30_40 && code <= 0x30_ff) ||
+    (code >= 0x34_00 && code <= 0x4d_bf) ||
+    (code >= 0x4e_00 && code <= 0x9f_ff) ||
+    (code >= 0xf9_00 && code <= 0xfa_ff)
   );
 }
 
@@ -74,7 +74,7 @@ function isCjk(character: string): boolean {
 function hasCjkWord(token: string): boolean {
   return Array.from(token).some((character) => {
     const code = character.codePointAt(0)!;
-    return isCjk(character) || (code >= 0xac00 && code <= 0xd7af);
+    return isCjk(character) || (code >= 0xac_00 && code <= 0xd7_af);
   });
 }
 
@@ -218,7 +218,7 @@ const JOINED_WORDS = 0.6;
 interface TokenMatch extends SearchRange {
   readonly score: number;
   /** Separate ranges, for words typed together. */
-  readonly letters?: ReadonlyArray<SearchRange>;
+  readonly letters?: readonly SearchRange[];
 }
 
 /**
@@ -244,6 +244,7 @@ function matchToken(
     // A token that opens with punctuation (".ts") brings its own boundary, as in messages.
     if (
       field.wordStarts[index] ||
+      // biome-ignore lint/suspicious/noAssignInExpressions: computes the boundary once, only when the first test fails
       (ownBoundary ??= !ALPHANUMERIC.test(token[0]!) && !SYMBOL.test(token[0]!))
     ) {
       // Whole when the match ends where a word ends: "t3c" is a prefix of
@@ -385,17 +386,18 @@ interface SearchFieldsMatch {
   /** Every token matched at a word start, without a typo. */
   readonly strong: boolean;
   /** Source ranges matched in the first field, for highlighting. */
-  readonly primaryRanges: ReadonlyArray<SearchRange>;
+  readonly primaryRanges: readonly SearchRange[];
 }
 
 function preparedField(weighted: WeightedSearchField): SearchField {
+  // biome-ignore lint/suspicious/noAssignInExpressions: prepares the field on first use, so a field kept across keystrokes is prepared once
   return (weighted.prepared ??= prepareSearchField(weighted.value));
 }
 
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with']);
 
 // Sorted, with overlapping ranges joined.
-function mergeRanges(ranges: ReadonlyArray<SearchRange>): SearchRange[] {
+function mergeRanges(ranges: readonly SearchRange[]): SearchRange[] {
   const merged: SearchRange[] = [];
   for (const range of [...ranges].sort((left, right) => left.start - right.start)) {
     const last = merged.at(-1);
@@ -428,7 +430,7 @@ function queryTokens(normalizedQuery: string) {
 }
 
 // Where `words` sit side by side in `field` as whole words, whatever whitespace is between them.
-function findWholePhrase(field: SearchField, words: ReadonlyArray<string>): SearchRange | null {
+function findWholePhrase(field: SearchField, words: readonly string[]): SearchRange | null {
   const { text } = field;
   const first = words[0]!;
   // A phrase that opens with punctuation ("#12 fix") brings its own boundary, as a token does.
@@ -455,7 +457,7 @@ function findWholePhrase(field: SearchField, words: ReadonlyArray<string>): Sear
  */
 function matchExactPhrase(
   phrase: string,
-  fields: ReadonlyArray<WeightedSearchField>,
+  fields: readonly WeightedSearchField[],
 ): SearchFieldsMatch | null {
   // An empty word would match everywhere, and loop forever in `findWholePhrase`.
   const words = phrase.split(' ').filter((word) => word.length > 0);
@@ -492,7 +494,7 @@ function matchExactPhrase(
  */
 function matchSearchFields(
   normalizedQuery: string,
-  fields: ReadonlyArray<WeightedSearchField>,
+  fields: readonly WeightedSearchField[],
   options?: { readonly typos?: boolean },
 ): SearchFieldsMatch | null {
   if (normalizedQuery.length === 0) return null;
@@ -558,16 +560,16 @@ const MESSAGE_TOKEN_MIN_LENGTH = 3;
  * Two CJK characters count as long.
  */
 export function messageSearchTokens(query: string): {
-  readonly long: ReadonlyArray<string>;
-  readonly short: ReadonlyArray<string>;
+  readonly long: readonly string[];
+  readonly short: readonly string[];
   /** Every token, in the order typed. */
-  readonly words: ReadonlyArray<string>;
+  readonly words: readonly string[];
   /** The query is in double quotes: only its words together, as typed, match. */
   readonly exact: boolean;
 } {
   const tokens = unwrapQuery(query)
     // The index stores apostrophes straight, as `indexedMessageText` writes them.
-    .replace(CURLY_APOSTROPHES, "'")
+    .replaceAll(CURLY_APOSTROPHES, "'")
     .normalize('NFC')
     .toLowerCase()
     .split(/\s+/)
@@ -592,12 +594,12 @@ export function messageSearchTokens(query: string): {
 export const EXACT_PHRASE_GAP = 16;
 
 // An exact pattern is global and leaves word boundaries to `findExactPhrase`.
-function wordsTogether(words: ReadonlyArray<string>, exact: boolean): RegExp | null {
+function wordsTogether(words: readonly string[], exact: boolean): RegExp | null {
   if (words.length < 2) return null;
-  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const escaped = words.map((word) => word.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`));
   return exact
     ? new RegExp(escaped.join(`\\s{1,${EXACT_PHRASE_GAP}}`), 'giu')
-    : new RegExp(`(?<![\\p{L}\\p{N}])${escaped.join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
+    : new RegExp(`(?<![\\p{L}\\p{N}])${escaped.join(String.raw`\s+`)}(?![\\p{L}\\p{N}])`, 'iu');
 }
 
 /**
@@ -655,7 +657,7 @@ function findExactPhrase(
       return { start: match.index, end };
     }
     // A whole character on: from an emoji's second half the pattern finds this match again.
-    pattern.lastIndex = match.index + (searched.codePointAt(match.index)! > 0xffff ? 2 : 1);
+    pattern.lastIndex = match.index + (searched.codePointAt(match.index)! > 0xff_ff ? 2 : 1);
   }
   return null;
 }
@@ -672,7 +674,7 @@ function findMessageToken(
   folded: string,
   token: string,
   firstOnly: boolean,
-): { readonly at: ReadonlyArray<number>; readonly quality: number } | null {
+): { readonly at: readonly number[]; readonly quality: number } | null {
   let quality = 0;
   let at: number[] = [];
   // The letters-and-digits run around the hit, kept for later hits in the
@@ -727,7 +729,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
   const tokens = [...long, ...short].map((token) => ({
     token,
     // Marks go from the folded token: lowercasing "İ" adds one.
-    folded: foldInPlace(token).replace(COMBINING_MARKS, ''),
+    folded: foldInPlace(token).replaceAll(COMBINING_MARKS, ''),
     nonAscii: NON_ASCII.test(token),
     mustStartWord: Array.from(token).length < MESSAGE_WORD_START_LENGTH,
     // Too short to search, so it only narrows: grading by it would reorder
@@ -738,7 +740,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
   // Accents typed or left out still read as written together: "cafe open"
   // in "Café open".
   const foldedPhrase = wordsTogether(
-    words.map((word) => foldInPlace(word).replace(COMBINING_MARKS, '')),
+    words.map((word) => foldInPlace(word).replaceAll(COMBINING_MARKS, '')),
     exact,
   );
   const queryNonAscii = NON_ASCII.test(query);
@@ -748,13 +750,14 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
     const plain = lower.length === text.length ? lower : foldInPlace(text);
     let folded: string | null = null;
     let quality = 1;
-    const positions: Array<ReadonlyArray<number>> = [];
+    const positions: Array<readonly number[]> = [];
     for (const { token, folded: foldedToken, nonAscii, mustStartWord, grades } of tokens) {
       let found = findMessageToken(text, plain, token, tokens.length === 1);
       // Accents typed or left out: "cafe" finds "Café", also after "cafeteria".
       if (found?.quality !== 1 && foldedToken.length > 0 && (nonAscii || NON_ASCII.test(text))) {
         found = findMessageToken(
           text,
+          // biome-ignore lint/suspicious/noAssignInExpressions: folds the text once, on the first token that needs it
           (folded ??= foldInPlace(text)),
           foldedToken,
           tokens.length === 1,
@@ -767,7 +770,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
     }
     // Written together as typed: the snippet starts there. Apostrophes are
     // straight in the query, and straightening keeps offsets.
-    const straight = (value: string) => value.replace(CURLY_APOSTROPHES, "'");
+    const straight = (value: string) => value.replaceAll(CURLY_APOSTROPHES, "'");
     const phraseAt = (pattern: RegExp | null, searched: string) =>
       pattern === null
         ? null
@@ -777,7 +780,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
     const together =
       phraseAt(phrase, straight(plain)) ??
       (queryNonAscii || NON_ASCII.test(text)
-        ? phraseAt(foldedPhrase, straight((folded ??= foldInPlace(text))))
+        ? phraseAt(foldedPhrase, straight(folded ?? foldInPlace(text)))
         : null);
     if (together !== null) return { quality: quality + MESSAGE_PHRASE_BONUS, offset: together };
     // An exact query matches only written together; a single word must be whole.
@@ -798,7 +801,7 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
 
 // The shortest stretch of text holding one place of each word, from each
 // word's places in order.
-function shortestSpan(places: ReadonlyArray<ReadonlyArray<number>>): {
+function shortestSpan(places: ReadonlyArray<readonly number[]>): {
   readonly start: number;
   readonly length: number;
 } {
@@ -836,7 +839,7 @@ export function findSearchTokenRanges(text: string, query: string): SearchRange[
   // Each word also without the dot lowercasing "İ" adds, which the text,
   // folded in place, does not have. Other marks stay: dropping a Hindi vowel
   // sign would leave a lone consonant lighting up word starts.
-  const undotted = (word: string) => word.replace(DOT_FROM_LOWERCASED_I, '');
+  const undotted = (word: string) => word.replaceAll(DOT_FROM_LOWERCASED_I, '');
   // An exact query lights up only where its words are written together.
   if (exact && words.length > 1) {
     const folded = words.map((word) => foldInPlace(word));
@@ -907,10 +910,7 @@ export interface SearchTextPart {
 }
 
 /** `text` cut into plain and highlighted parts at sorted, non-overlapping `ranges`. */
-export function splitSearchText(
-  text: string,
-  ranges: ReadonlyArray<SearchRange>,
-): SearchTextPart[] {
+export function splitSearchText(text: string, ranges: readonly SearchRange[]): SearchTextPart[] {
   const parts: SearchTextPart[] = [];
   let cursor = 0;
   for (const range of ranges) {
@@ -993,7 +993,7 @@ export interface ThreadSearchSubject {
     readonly number: number;
     readonly title?: string | null;
     /** Values such as URLs, matched only by the whole query. */
-    readonly references?: ReadonlyArray<string>;
+    readonly references?: readonly string[];
   }>;
   /** Latest user activity, in epoch ms. */
   readonly activityAt: number | null;
@@ -1079,7 +1079,7 @@ export interface ThreadSearchMatch {
   /** Every token matched at a word start; see `rankSearchGroups`. */
   readonly strong: boolean;
   /** Matched ranges in the title. */
-  readonly ranges: ReadonlyArray<SearchRange>;
+  readonly ranges: readonly SearchRange[];
   /**
    * Why the thread matched when its title shows no match, for the result row.
    * Built on demand, so only the rows shown pay for it.
@@ -1104,7 +1104,7 @@ export interface SearchMatchHint {
   readonly field: SearchMatchHintField;
   readonly label: string;
   readonly text: string;
-  readonly ranges: ReadonlyArray<SearchRange>;
+  readonly ranges: readonly SearchRange[];
 }
 
 // Most threads' branches start with the app's own worktree prefix ("t3/", and
@@ -1173,9 +1173,9 @@ function matchHint(
 }
 
 // A keystroke scores each thread's fields again, so they are listed once per subject.
-const threadFieldsCache = new WeakMap<ThreadSearchSubject, ReadonlyArray<WeightedSearchField>>();
+const threadFieldsCache = new WeakMap<ThreadSearchSubject, readonly WeightedSearchField[]>();
 
-function threadSearchFields(thread: ThreadSearchSubject): ReadonlyArray<WeightedSearchField> {
+function threadSearchFields(thread: ThreadSearchSubject): readonly WeightedSearchField[] {
   const cached = threadFieldsCache.get(thread);
   if (cached) return cached;
   const fields: WeightedSearchField[] = [{ value: thread.title, weight: 1, midWord: true }];
@@ -1205,7 +1205,7 @@ function threadFieldQuery(normalizedQuery: string): string {
       .replace(/^(?:pr|pull request|pull)\s*(?=#?\d)/, '')
       .replace(/^#\s*/, '')
       .replace(WORKTREE_BRANCH_PREFIX_PATTERN, '')
-      .replace(FLAT_BRANCH_QUERY_PREFIX_PATTERN, '$1');
+      .replaceAll(FLAT_BRANCH_QUERY_PREFIX_PATTERN, '$1');
     lastFieldQuery = {
       query: normalizedQuery,
       fieldQuery: phrase === null || stripped.length === 0 ? stripped : `"${stripped}"`,
@@ -1293,7 +1293,7 @@ export function rankMessageMatches<
     readonly messageCreatedAt?: string | null;
   },
 >(
-  matches: ReadonlyArray<T>,
+  matches: readonly T[],
   subjectOf: (match: T) => ThreadSearchSubject | undefined,
   normalizedQuery: string,
   now: number,
@@ -1366,7 +1366,7 @@ export function rankSearchGroups<
     readonly wholeWords?: boolean;
   },
 >(
-  groups: ReadonlyArray<{ readonly group: G; readonly items: ReadonlyArray<T> }>,
+  groups: ReadonlyArray<{ readonly group: G; readonly items: readonly T[] }>,
   score: (item: T, options: { readonly typos: boolean }, group: G) => M | null,
 ): Array<{ readonly group: G; readonly ranked: ReadonlyArray<RankedSearchItem<T, M>> }> {
   const rank = (typos: boolean) =>
@@ -1416,7 +1416,7 @@ export function rankSearchItems<
   T,
   M extends { readonly score: number; readonly quality: number; readonly strong: boolean },
 >(
-  items: ReadonlyArray<T>,
+  items: readonly T[],
   score: (item: T, options: { readonly typos: boolean }) => M | null,
 ): ReadonlyArray<RankedSearchItem<T, M>> {
   return rankSearchGroups([{ group: null, items }], score)[0]?.ranked ?? [];
@@ -1428,7 +1428,7 @@ export interface SearchTermsMatch {
   /** The quality its group ranks by, when lower; see `scoreSearchTerms`. */
   readonly groupQuality?: number;
   readonly strong: boolean;
-  readonly ranges: ReadonlyArray<SearchRange>;
+  readonly ranges: readonly SearchRange[];
 }
 
 const KEYWORD_QUALITY = 0.65;
@@ -1442,7 +1442,7 @@ const KEYWORD_QUERY_MIN_LENGTH = 4;
  */
 export function scoreSearchTerms(
   normalizedQuery: string,
-  terms: ReadonlyArray<string>,
+  terms: readonly string[],
   options?: { readonly typos?: boolean },
 ): SearchTermsMatch | null {
   const words = exactPhrase(normalizedQuery) ?? normalizedQuery;

@@ -201,7 +201,7 @@ export function managedRuntimeModeDenial(
 export function clampManagedRuntimeMode(
   summary: ManagedPolicySummary | undefined,
   mode: RuntimeMode,
-  modes: ReadonlyArray<RuntimeMode> = RuntimeMode.literals,
+  modes: readonly RuntimeMode[] = RuntimeMode.literals,
 ): RuntimeMode | undefined {
   const ceiling = summary?.limits?.maxRuntimeMode;
   if (!isRuntimeModeAbove(mode, ceiling)) return mode;

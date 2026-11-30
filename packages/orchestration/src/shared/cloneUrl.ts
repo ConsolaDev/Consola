@@ -17,10 +17,11 @@ function parseCloneUrl(url: string): {
   const trimmed = url.trim();
   if (isWindowsDrivePath(trimmed)) return null;
   const ssh = SSH_URL.exec(trimmed);
-  if (ssh)
+  if (ssh) {
     return { protocol: 'ssh', host: ssh[1]!, path: ssh[3]!, customPort: !!ssh[2], scp: false };
+  }
   const https = HTTPS_URL.exec(trimmed);
-  if (https)
+  if (https) {
     return {
       protocol: 'https',
       host: https[1]!,
@@ -28,6 +29,7 @@ function parseCloneUrl(url: string): {
       customPort: !!https[2],
       scp: false,
     };
+  }
   const scp = SCP_LIKE_URL.exec(trimmed);
   if (scp) return { protocol: 'ssh', host: scp[1]!, path: scp[2]!, customPort: false, scp: true };
   return null;
@@ -112,7 +114,8 @@ export function cloneUrlRepositoryPath(url: string): string | null {
   if (
     segments.length < 2 ||
     segments.some((s) => s === '' || UNSAFE_SEGMENT.test(s) || WINDOWS_DEVICE_NAME.test(s))
-  )
+  ) {
     return null;
+  }
   return segments.join('/');
 }

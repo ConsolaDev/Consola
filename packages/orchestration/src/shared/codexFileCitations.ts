@@ -29,7 +29,7 @@ function markdownDestinationPath(path: string): string {
     .replaceAll('%', '%25')
     .replaceAll('#', '%23')
     .replaceAll('?', '%3F')
-    .replace(/^\s+|\s+$/g, (whitespace) => encodeURIComponent(whitespace));
+    .replaceAll(/^\s+|\s+$/g, (whitespace) => encodeURIComponent(whitespace));
   if (/^\/\/[^/\\]+[\\/][^/\\]/.test(path)) {
     return `\\\\${destination.slice(2).replaceAll('/', '\\')}`;
   }
@@ -57,7 +57,7 @@ export function resolveCodexFileCitationLink(
 }
 
 function markdownLabel(value: string): string {
-  return value.replace(/[\\[\]*_`~<&|]/g, '\\$&');
+  return value.replaceAll(/[\\[\]*_`~<&|]/g, String.raw`\$&`);
 }
 
 function markdownDestination(value: string): string {

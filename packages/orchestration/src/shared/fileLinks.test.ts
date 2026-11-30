@@ -89,7 +89,7 @@ describe('parseFileUrlHref', () => {
     ],
     [
       'file://server/share/workspace-image.svg',
-      '\\\\server\\share\\workspace-image.svg',
+      String.raw`\\server\share\workspace-image.svg`,
       '',
       'box-node',
     ],
@@ -98,8 +98,8 @@ describe('parseFileUrlHref', () => {
     ['file://box-node/var/tmp/report.txt', '/var/tmp/report.txt', '', 'Box-Node'],
     ['file://1234/var/tmp/report.txt', '/var/tmp/report.txt', '', '1234'],
     ['file://böx/var/tmp/report.txt', '/var/tmp/report.txt', '', 'böx'],
-    ['file://server/share/report.txt', '\\\\server\\share\\report.txt', '', '09'],
-    ['file://a/share/report.txt', '\\\\a\\share\\report.txt', '', 'a#b'],
+    ['file://server/share/report.txt', String.raw`\\server\share\report.txt`, '', '09'],
+    ['file://a/share/report.txt', String.raw`\\a\share\report.txt`, '', 'a#b'],
   ])('parses %s', (href, path, hash, localHostname?: string) => {
     expect(parseFileUrlHref(href, localHostname)).toEqual({ path, hash });
   });
@@ -117,14 +117,14 @@ describe('parseFileUrlHref', () => {
 
   it('rejects one-letter schemes that Chromium on Windows reads as drive letters', () => {
     const NativeURL = URL;
-    using _url = vi.spyOn(globalThis, 'URL').mockImplementation(function (
-      input: string | { toString: () => string },
-    ) {
-      const drive = /^([a-z]):/i.exec(String(input));
-      return drive
-        ? new NativeURL(`file:///${drive[1]!.toUpperCase()}:/${String(input).slice(2)}`)
-        : new NativeURL(input);
-    });
+    using _url = vi
+      .spyOn(globalThis, 'URL')
+      .mockImplementation((input: string | { toString: () => string }) => {
+        const drive = /^([a-z]):/i.exec(String(input));
+        return drive
+          ? new NativeURL(`file:///${drive[1]!.toUpperCase()}:/${String(input).slice(2)}`)
+          : new NativeURL(input);
+      });
     expect(parseFileUrlHref('d:x')).toBeNull();
   });
 });
@@ -158,23 +158,26 @@ describe('resolvePathLinkTarget', () => {
     ],
     ['src/index.ts:12', '/home/jane/project', '/home/jane/project/src/index.ts:12'],
     ['./reports/draft.md:2', '/home/jane/project', '/home/jane/project/reports/draft.md:2'],
-    ['./note.txt', '/tmp/photos\\', '/tmp/photos\\/note.txt'],
-    ['./note.txt', '/tmp/C:\\files', '/tmp/C:\\files/note.txt'],
-    ['~\\note.txt', '/tmp/C:\\files', '/tmp/C:\\files/~\\note.txt'],
+    ['./note.txt', '/tmp/photos\\', String.raw`/tmp/photos\/note.txt`],
+    ['./note.txt', String.raw`/tmp/C:\files`, String.raw`/tmp/C:\files/note.txt`],
+    [String.raw`~\note.txt`, String.raw`/tmp/C:\files`, String.raw`/tmp/C:\files/~\note.txt`],
   ])('resolves %s using the connected environment cwd %s', (path, cwd, expected) => {
     expect(resolvePathLinkTarget(path, cwd)).toBe(expected);
   });
 
   it('keeps Windows absolute paths with forward slashes unchanged', () => {
     expect(
-      resolvePathLinkTarget('C:/Users/julius/project/src/main.ts:12', 'C:\\Users\\julius\\project'),
+      resolvePathLinkTarget(
+        'C:/Users/julius/project/src/main.ts:12',
+        String.raw`C:\Users\julius\project`,
+      ),
     ).toBe('C:/Users/julius/project/src/main.ts:12');
   });
 
   // regression: #19627 Windows home paths match case-insensitively
   it.each([
-    ['C:\\users\\alice\\project', 'C:\\users\\alice\\notes.md:3'],
-    ['C:/uSeRs/alice/project', 'C:/uSeRs/alice\\notes.md:3'],
+    [String.raw`C:\users\alice\project`, String.raw`C:\users\alice\notes.md:3`],
+    ['C:/uSeRs/alice/project', String.raw`C:/uSeRs/alice\notes.md:3`],
   ])('resolves home paths against the Windows cwd %s', (cwd, expected) => {
     expect(resolvePathLinkTarget('~/notes.md:3', cwd)).toBe(expected);
   });

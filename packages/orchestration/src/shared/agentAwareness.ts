@@ -1,11 +1,10 @@
-import { type Project } from '../contracts/index.ts';
-import {
-  isListedThreadLineage,
-  type EnvironmentId,
-  isProviderNativeSubagentThread,
-  type OrchestrationV2ThreadShell,
-  type RuntimeRequestId,
-  type ThreadId,
+import type { Project } from '../contracts/index.ts';
+import { isListedThreadLineage, isProviderNativeSubagentThread } from '@consola/conversation';
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  RuntimeRequestId,
+  ThreadId,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { monitorHoldsWakeCompletion } from './orchestrationV2PendingBackgroundWork.ts';

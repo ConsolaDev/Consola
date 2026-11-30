@@ -32,9 +32,10 @@ export function scoreSubsequenceMatch(
   let previousMatchIndex = -1;
   let gapPenalty = 0;
 
+  // oxlint-disable-next-line eslint/no-useless-assignment -- the body sets the step before the update reads it; its first value only gives it a type.
   for (let valueIndex = 0, valueStep = 1; valueIndex < value.length; valueIndex += valueStep) {
     const valueCodePoint = value.codePointAt(valueIndex)!;
-    valueStep = valueCodePoint > 0xffff ? 2 : 1;
+    valueStep = valueCodePoint > 0xff_ff ? 2 : 1;
     if (valueCodePoint !== queryCodePoint) {
       continue;
     }
@@ -154,7 +155,7 @@ function compareRankedSearchResults<T>(
 }
 
 function findInsertionIndex<T>(
-  rankedEntries: RankedSearchResult<T>[],
+  rankedEntries: Array<RankedSearchResult<T>>,
   candidate: RankedSearchResult<T>,
 ): number {
   let low = 0;
@@ -178,7 +179,7 @@ function findInsertionIndex<T>(
 }
 
 export function insertRankedSearchResult<T>(
-  rankedEntries: RankedSearchResult<T>[],
+  rankedEntries: Array<RankedSearchResult<T>>,
   candidate: RankedSearchResult<T>,
   limit: number,
 ): void {

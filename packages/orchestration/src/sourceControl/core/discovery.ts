@@ -3,11 +3,13 @@ import {
   VcsProcessExitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-  type SourceControlProviderAuth,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlProviderInfo,
 } from '../../contracts/index.ts';
-import { type SourceControlProviderKind } from '@consola/conversation';
+import type {
+  SourceControlProviderAuth,
+  SourceControlProviderDiscoveryItem,
+  SourceControlProviderInfo,
+} from '../../contracts/index.ts';
+import type { SourceControlProviderKind } from '@consola/conversation';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { SpawnExecutableResolution } from '@consola/harness-core/server/shell';
 import type * as Cause from 'effect/Cause';
@@ -41,20 +43,20 @@ interface SourceControlDiscoverySpecBase {
 export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: 'cli';
   readonly executable: string;
-  readonly versionArgs: ReadonlyArray<string>;
+  readonly versionArgs: readonly string[];
   /** Another program shares the executable's name; one that rejects `versionArgs` is not this CLI. */
   readonly rejectedVersionMeansMissing?: boolean;
-  readonly authArgs: ReadonlyArray<string>;
+  readonly authArgs: readonly string[];
   /** Asked in order while the answer is signed out; one counts only when it finds a sign-in. */
-  readonly authRetryArgs?: (environment: NodeJS.ProcessEnv) => ReadonlyArray<ReadonlyArray<string>>;
+  readonly authRetryArgs?: (environment: NodeJS.ProcessEnv) => ReadonlyArray<readonly string[]>;
   /** Environment overrides for one auth or remote probe. */
   readonly probeEnv?: (
-    args: ReadonlyArray<string>,
+    args: readonly string[],
     environment: NodeJS.ProcessEnv,
   ) => Record<string, string>;
   readonly remoteRefinementArgs?: (
     context: SourceControlProvider.SourceControlProviderContext,
-  ) => ReadonlyArray<string>;
+  ) => readonly string[];
   readonly probeTimeoutMs?: number;
   readonly parseAuth: (input: SourceControlAuthProbeInput) => SourceControlProviderAuth;
   /** `null` when the CLI holds nothing for the remote; `undefined` when its output cannot say. */
@@ -87,7 +89,7 @@ type SourceControlCliRemoteRefinementSpec = SourceControlCliDiscoverySpec & {
   readonly refineUnknownRemote: NonNullable<SourceControlCliDiscoverySpec['refineUnknownRemote']>;
 };
 
-const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 /** An API host that stalls must not hold the whole discovery answer behind it. */
 const API_PROBE_TIMEOUT = '3 seconds';
 
@@ -163,7 +165,7 @@ export function combinedAuthOutput(input: SourceControlAuthProbeInput): string {
   return parts.join('\n');
 }
 
-function sanitizedAuthLines(text: string): ReadonlyArray<string> {
+function sanitizedAuthLines(text: string): readonly string[] {
   const lines: string[] = [];
   for (const entry of text.split(/\r?\n/)) {
     const line = entry.trim();
@@ -184,7 +186,7 @@ export function parseCliHost(text: string): string | undefined {
     .find((line) => /^[a-z0-9][a-z0-9.-]*(?::\d+)?$/iu.test(line));
 }
 
-export function matchFirst(text: string, patterns: ReadonlyArray<RegExp>): string | undefined {
+export function matchFirst(text: string, patterns: readonly RegExp[]): string | undefined {
   for (const pattern of patterns) {
     const match = pattern.exec(text);
     const value = match?.[1]?.trim();
@@ -223,7 +225,7 @@ function probeCli(input: {
       args: input.spec.versionArgs,
       cwd: input.cwd,
       timeoutMs: probeTimeoutMs(input.spec),
-      maxOutputBytes: 8_000,
+      maxOutputBytes: 8000,
       appendTruncationMarker: true,
     })
     .pipe(
@@ -287,7 +289,7 @@ export function probeSourceControlProvider(input: {
   }
 
   const spec = input.spec;
-  const runAuth = (args: ReadonlyArray<string>, environment: NodeJS.ProcessEnv) =>
+  const runAuth = (args: readonly string[], environment: NodeJS.ProcessEnv) =>
     input.process
       .run({
         operation: 'source-control.discovery.auth',
@@ -297,7 +299,7 @@ export function probeSourceControlProvider(input: {
         ...(spec.probeEnv ? { env: spec.probeEnv(args, environment) } : {}),
         allowNonZeroExit: true,
         timeoutMs: probeTimeoutMs(spec),
-        maxOutputBytes: 8_000,
+        maxOutputBytes: 8000,
         appendTruncationMarker: true,
       })
       .pipe(
@@ -396,7 +398,7 @@ const unavailableInstallHint = Effect.fn('discovery.unavailableInstallHint')(fun
 
 /** An installed CLI whose version probe failed needs a repair, not install advice. */
 function probeFailureHint(
-  probe: { readonly executable: string; readonly versionArgs: ReadonlyArray<string> },
+  probe: { readonly executable: string; readonly versionArgs: readonly string[] },
   cause: unknown,
 ): string {
   const command = `\`${[probe.executable, ...probe.versionArgs].join(' ')}\``;
@@ -411,7 +413,7 @@ function probeFailureHint(
 export const failedProbeHint = Effect.fn('discovery.failedProbeHint')(function* (
   probe: {
     readonly executable: string;
-    readonly versionArgs: ReadonlyArray<string>;
+    readonly versionArgs: readonly string[];
     readonly rejectedVersionMeansMissing?: boolean;
     readonly installHint: string;
   },
@@ -458,7 +460,7 @@ function refineWithSpec(input: {
         ...(spec.probeEnv ? { env: spec.probeEnv(args, environment) } : {}),
         allowNonZeroExit: true,
         timeoutMs: probeTimeoutMs(spec),
-        maxOutputBytes: 8_000,
+        maxOutputBytes: 8000,
         appendTruncationMarker: true,
       }),
     ),
@@ -475,7 +477,7 @@ function refineWithSpec(input: {
 
 export const refineUnknownRemoteProvider = Effect.fn('refineUnknownRemoteProvider')(
   function* (input: {
-    readonly specs: ReadonlyArray<SourceControlProviderDiscoverySpec>;
+    readonly specs: readonly SourceControlProviderDiscoverySpec[];
     readonly process: SourceControlHost.SourceControlHost['Service']['process'];
     readonly cwd: string;
     readonly context: SourceControlProvider.SourceControlProviderContext;

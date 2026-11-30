@@ -1,9 +1,5 @@
-import {
-  ProviderDriverKind,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2TurnItem,
-} from '@consola/conversation';
+import { ProviderDriverKind, ThreadId, TurnItemId } from '@consola/conversation';
+import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { describe, expect, it } from 'vite-plus/test';
 

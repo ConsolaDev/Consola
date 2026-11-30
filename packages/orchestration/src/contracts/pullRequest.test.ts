@@ -7,11 +7,11 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, it } from '@effect/vitest';
 
 import {
-  type PullRequestDetail,
   PullRequestListResult,
   PullRequestOperationError,
   resolvePullRequestAuthorFilter,
 } from './pullRequest.ts';
+import type { PullRequestDetail } from './pullRequest.ts';
 import { WS_METHODS, WsRpcGroup } from './rpc.ts';
 
 // Clients decode the detail inside the RPC's Exit, as the JSON serialization does.

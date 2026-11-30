@@ -61,7 +61,7 @@ export function worstHostPressureLevel(pressure: HostPressure): HostPressureLeve
 export type HostPressureKind = 'memory' | 'disk' | 'cpu' | 'io';
 
 /** Most actionable first: memory and disk failures end turns, overload only slows them. */
-export function severeHostPressureKinds(pressure: HostPressure): ReadonlyArray<HostPressureKind> {
+export function severeHostPressureKinds(pressure: HostPressure): readonly HostPressureKind[] {
   return (['memory', 'disk', 'cpu', 'io'] as const).filter((kind) => pressure[kind] === 'severe');
 }
 

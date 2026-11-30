@@ -251,7 +251,7 @@ describe('resolveNewThreadEnvMode', () => {
     expect(
       resolveNewThreadEnvMode({
         ...newProject,
-        workspaceRoot: 'C:\\Data\\Projects\\Pinball-Stats',
+        workspaceRoot: String.raw`C:\Data\Projects\Pinball-Stats`,
         newProjectsRoot: 'c:/data/projects',
       }),
     ).toBe('local');

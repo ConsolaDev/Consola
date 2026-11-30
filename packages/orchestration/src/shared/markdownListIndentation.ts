@@ -107,7 +107,7 @@ export function expandIndentedCodeTabs(value: string, source: string, start: num
   const prefix = before.slice(Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) + 1);
   const base = columns(prefix + marker) + 5;
   const end = columns(/^[\t ]*/.exec(value)![0], base);
-  return value.replace(/^[\t ]+/gm, (indent) => {
+  return value.replaceAll(/^[\t ]+/gm, (indent) => {
     let col = base;
     let at = 0;
     while (at < indent.length && col < end) col = columns(indent[at++]!, col);
@@ -165,7 +165,7 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
     const definitionsFor = (value: string) => {
       if (identifiers.length === 0) return '';
       const text = value
-        .replace(/[\t\n\r ]+/g, ' ')
+        .replaceAll(/[\t\n\r ]+/g, ' ')
         .toLowerCase()
         .toUpperCase()
         .toLowerCase();

@@ -7,13 +7,14 @@ import {
 } from 'micromark-util-character';
 import type { Construct, Extension, Tokenizer } from 'micromark-util-types';
 import remarkParse from 'remark-parse';
-import { unified, type Processor } from 'unified';
+import { unified } from 'unified';
+import type { Processor } from 'unified';
 
 import {
   codexArtifactTemplatePresentationLabel,
   resolveCodexArtifactTemplate,
-  type CodexArtifactTemplate,
 } from './codexArtifactTemplates.ts';
+import type { CodexArtifactTemplate } from './codexArtifactTemplates.ts';
 import { codexFileCitationMarkdown, resolveCodexFileCitationLink } from './codexFileCitations.ts';
 
 const COLON = 58;
@@ -120,8 +121,9 @@ function codexDirectiveSyntax(): Extension {
   const leafDirective = Array.isArray(flowDirectives)
     ? flowDirectives.find((construct) => construct.concrete !== true)
     : flowDirectives;
-  if (!leafDirective)
+  if (!leafDirective) {
     throw new Error(`Missing ${CODEX_ARTIFACT_TEMPLATE_NAME} directive construct`);
+  }
 
   return {
     text: {
@@ -259,7 +261,9 @@ function transformCodexDirectives(node: MarkdownAstNode, source: string, insideL
 
 function attachCodexDirectives(this: Processor) {
   const data = this.data();
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates unified's extension list on first use, as its plugins do
   const micromarkExtensions = data.micromarkExtensions ?? (data.micromarkExtensions = []);
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates unified's extension list on first use, as its plugins do
   const fromMarkdownExtensions = data.fromMarkdownExtensions ?? (data.fromMarkdownExtensions = []);
   micromarkExtensions.push(CODEX_DIRECTIVE_SYNTAX);
   fromMarkdownExtensions.push(CODEX_DIRECTIVE_FROM_MARKDOWN);
@@ -356,7 +360,7 @@ export function renderCodexDirectivesForCopy(markdown: string): string {
 
 export function splitCodexArtifactTemplateMarkdown(
   markdown: string,
-): ReadonlyArray<CodexArtifactTemplateMarkdownSegment> {
+): readonly CodexArtifactTemplateMarkdownSegment[] {
   if (!markdown.includes(`::${CODEX_ARTIFACT_TEMPLATE_NAME}`)) {
     return [{ kind: 'markdown', markdown, sourceOffset: 0 }];
   }

@@ -15,7 +15,7 @@ export class OAuthScopeEncodingError extends Schema.TaggedError<OAuthScopeEncodi
   }
 }
 
-export function parseOAuthScope(value: string): ReadonlyArray<string> | null {
+export function parseOAuthScope(value: string): readonly string[] | null {
   if (value.length === 0) {
     return null;
   }
@@ -28,7 +28,7 @@ export function parseOAuthScope(value: string): ReadonlyArray<string> | null {
   return [...new Set(scopes)];
 }
 
-export function encodeOAuthScope(scopes: ReadonlyArray<string>): string {
+export function encodeOAuthScope(scopes: readonly string[]): string {
   const invalidScopes = scopes.filter((scope) => !OAUTH_SCOPE_TOKEN.test(scope));
   const seen = new Set<string>();
   const duplicateScopes = new Set<string>();
@@ -47,7 +47,7 @@ export function encodeOAuthScope(scopes: ReadonlyArray<string>): string {
   return scopes.join(' ');
 }
 
-export function oauthScopeSetEquals(value: string, expectedScopes: ReadonlyArray<string>): boolean {
+export function oauthScopeSetEquals(value: string, expectedScopes: readonly string[]): boolean {
   const scopes = parseOAuthScope(value);
   return (
     scopes !== null &&
@@ -59,7 +59,7 @@ export function oauthScopeSetEquals(value: string, expectedScopes: ReadonlyArray
 export function parseAllowedOAuthScope<Scope extends string>(input: {
   readonly value: string;
   readonly allowedScopes: ReadonlySet<Scope>;
-}): ReadonlyArray<Scope> | null {
+}): readonly Scope[] | null {
   const scopes = parseOAuthScope(input.value);
   if (
     scopes === null ||

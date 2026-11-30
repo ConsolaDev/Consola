@@ -49,7 +49,7 @@ function parseLoopbackPort(value: string): number | null {
     return null;
   }
   const port = Number(value);
-  return port >= 1 && port <= 65535 ? port : null;
+  return port >= 1 && port <= 65_535 ? port : null;
 }
 
 /** Must match the loopback redirect URI registered on the Clerk CLI OAuth app. */
@@ -61,7 +61,7 @@ export function buildConnectClerkAuthorizeUrl(input: {
   readonly authorizationEndpoint: string;
   readonly clientId: string;
   readonly redirectUri: string;
-  readonly scopes: ReadonlyArray<string>;
+  readonly scopes: readonly string[];
   readonly state: string;
   readonly challenge: string;
 }): string {

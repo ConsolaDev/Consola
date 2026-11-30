@@ -56,6 +56,7 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
   },
   { httpApiStatus: 422 },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message() {
     const name = CLOUD_SPEECH_PROVIDER_NAMES[this.provider];
     switch (this.reason) {

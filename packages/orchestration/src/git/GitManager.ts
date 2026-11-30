@@ -50,10 +50,7 @@ import type {
   ThreadPullRequestKey,
 } from '@consola/conversation';
 import { ProviderDriverKind } from '@consola/conversation';
-import {
-  hasProjectSettingsOverrides,
-  resolveProjectSettings,
-} from '../shared/projectSettings.ts';
+import { hasProjectSettingsOverrides, resolveProjectSettings } from '../shared/projectSettings.ts';
 import { mergeGitStatusParts, resolveAutoFeatureBranchName } from '../shared/git.ts';
 import {
   sanitizeBranchFragment,

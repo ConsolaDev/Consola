@@ -22,7 +22,7 @@ export interface SecretProviderDriver {
    */
   readonly read: (
     config: unknown,
-    references: ReadonlyArray<string>,
+    references: readonly string[],
   ) => Effect.Effect<ReadonlyArray<string | undefined>, never, SecretProviderDriverServices>;
 }
 
@@ -31,7 +31,7 @@ export const defineSecretProviderDriver = <Config>(driver: {
   readonly definition: SecretProviderDefinition<Config>;
   readonly read: (
     config: Config,
-    references: ReadonlyArray<string>,
+    references: readonly string[],
   ) => Effect.Effect<ReadonlyArray<string | undefined>, never, SecretProviderDriverServices>;
 }): SecretProviderDriver => {
   const isConfig = Schema.is(driver.definition.configSchema);

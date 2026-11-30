@@ -432,9 +432,7 @@ describe('the package', () => {
   it('depends on no harness but harness-core and on no agent SDK; replay kits only for tests', () => {
     const runtime = Object.keys(manifest.dependencies);
     expect(runtime.filter((name) => isHarness(name) || SDKS.has(name))).toEqual([]);
-    expect(
-      runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES], name)),
-    ).toEqual([]);
+    expect(runtime.filter((name) => !listed([...BUILDS_ON, ...LIBRARIES], name))).toEqual([]);
     expect(Object.keys(manifest.devDependencies).filter((name) => SDKS.has(name))).toEqual([]);
   });
 

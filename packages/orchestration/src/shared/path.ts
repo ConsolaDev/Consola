@@ -5,7 +5,7 @@ export function isWindowsDrivePath(value: string): boolean {
 }
 
 export function isUncPath(value: string): boolean {
-  return value.startsWith('\\\\');
+  return value.startsWith(String.raw`\\`);
 }
 
 /**
@@ -47,8 +47,8 @@ function trimTrailingPathSeparators(value: string): string {
     return value;
   }
   const trimmed = value.startsWith('/')
-    ? value.replace(/\/+$/g, '')
-    : value.replace(/[\\/]+$/g, '');
+    ? value.replaceAll(/\/+$/g, '')
+    : value.replaceAll(/[\\/]+$/g, '');
   if (trimmed.length === 0) {
     return value;
   }
@@ -73,7 +73,7 @@ const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 export function newProjectFolderName(name: string): string {
   const slug = foldLatinDiacritics(name)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replaceAll(/[^a-z0-9]+/g, '-')
     .replace(/^-+/, '')
     .slice(0, 64)
     .replace(/-+$/, '');
@@ -168,7 +168,7 @@ export function resolvePastedPath(previous: string, next: string): string {
   const match = QUOTED_PATH_AT_END.exec(next);
   // Text before the quote that wasn't in the box is a search, not a folder to paste after.
   if (match && previous.startsWith(next.slice(0, match.index).trimEnd())) {
-    const quoted = match[1]?.replaceAll("'\\''", "'") ?? match[2] ?? '';
+    const quoted = match[1]?.replaceAll(String.raw`'\''`, "'") ?? match[2] ?? '';
     if (isPastedFolderPath(quoted)) return quoted;
   }
 
@@ -177,7 +177,7 @@ export function resolvePastedPath(previous: string, next: string): string {
   const path = afterFolder ? next.slice(previous.length) : next;
   if (!isPastedFolderPath(path)) return next;
   // `\` separates folders in Windows paths, so it only escapes in `/` and `~/` paths.
-  return isWindowsAbsolutePath(path) ? path : path.replace(SHELL_ESCAPE, '$1');
+  return isWindowsAbsolutePath(path) ? path : path.replaceAll(SHELL_ESCAPE, '$1');
 }
 
 export function resolveWorkspaceFilePath(path: string, workspaceRoot: string): string {

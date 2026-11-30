@@ -77,7 +77,7 @@ export type TrackerIssueSummary = Omit<IssueSummary, 'tracker' | 'host' | 'scope
 export type TrackerIssueLink = Pick<TrackerIssueSummary, 'title' | 'url' | 'displayKey'>;
 
 export interface TrackerIssuePage {
-  readonly items: ReadonlyArray<TrackerIssueSummary>;
+  readonly items: readonly TrackerIssueSummary[];
   /** Where the next slice starts, or null once the tracker has nothing more. Opaque. */
   readonly nextCursor: string | null;
 }
@@ -87,14 +87,14 @@ export interface TrackerIssueDetail extends TrackerIssueSummary {
   readonly viewer: string | null;
   readonly viewerPermissions: IssueViewerPermissions;
   /** Every state the issue can be in, in workflow order; `setState` is asked for one by name. */
-  readonly states: ReadonlyArray<IssueState>;
-  readonly reactions?: ReadonlyArray<IssueReaction>;
-  readonly comments: ReadonlyArray<IssueComment>;
+  readonly states: readonly IssueState[];
+  readonly reactions?: readonly IssueReaction[];
+  readonly comments: readonly IssueComment[];
   readonly commentAudiences?: boolean | undefined;
   /** Where older comments carry on; null once the conversation is whole. */
   readonly commentsCursor: string | null;
-  readonly events: ReadonlyArray<IssueEvent>;
-  readonly linkedPullRequests: ReadonlyArray<IssueLinkedPullRequest>;
+  readonly events: readonly IssueEvent[];
+  readonly linkedPullRequests: readonly IssueLinkedPullRequest[];
 }
 
 /**
@@ -123,7 +123,7 @@ export interface IssueTrackerApi {
         /** Free text as the tracker understands it; ignored by a tracker without `search`. */
         readonly query?: string | undefined;
         /** Label names an issue must carry, every one of them. */
-        readonly labels?: ReadonlyArray<string> | undefined;
+        readonly labels?: readonly string[] | undefined;
         /** The `login` of an assignee, as this tracker's own issues name them. */
         readonly assignee?: string | undefined;
         readonly sort: IssueListSort;
@@ -152,8 +152,8 @@ export interface IssueTrackerApi {
     input: IssueScopeTarget & {
       readonly title: string;
       readonly body: string;
-      readonly labels: ReadonlyArray<string>;
-      readonly assignees: ReadonlyArray<string>;
+      readonly labels: readonly string[];
+      readonly assignees: readonly string[];
     },
   ) => Effect.Effect<IssueCreateResult, IssueTrackerError>;
 
@@ -173,8 +173,8 @@ export interface IssueTrackerApi {
     input: IssueTarget & {
       readonly title?: string | undefined;
       readonly body?: string | undefined;
-      readonly labels?: ReadonlyArray<string> | undefined;
-      readonly assignees?: ReadonlyArray<string> | undefined;
+      readonly labels?: readonly string[] | undefined;
+      readonly assignees?: readonly string[] | undefined;
     },
   ) => Effect.Effect<void, IssueTrackerError>;
 
@@ -234,7 +234,7 @@ export interface StandaloneIssueTrackerApi extends IssueTrackerApi {
       readonly account: string;
       /** What the tracker's issue URLs name the credential's workspace by, where they name one. */
       readonly workspace?: string | undefined;
-      readonly scopes: ReadonlyArray<IssueTrackerScope>;
+      readonly scopes: readonly IssueTrackerScope[];
     },
     IssueTrackerError
   >;

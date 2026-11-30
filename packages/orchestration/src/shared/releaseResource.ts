@@ -1,7 +1,5 @@
-import {
-  type CliReleaseChannel,
-  cliReleaseChannelOf,
-} from '@consola/harness-core/shared/cliRelease';
+import { cliReleaseChannelOf } from '@consola/harness-core/shared/cliRelease';
+import type { CliReleaseChannel } from '@consola/harness-core/shared/cliRelease';
 
 export type ReleaseChannel = 'dev' | CliReleaseChannel;
 

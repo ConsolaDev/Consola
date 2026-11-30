@@ -1,8 +1,10 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
-import { SecretProviderKind, type ServerSettings } from '../../contracts/index.ts';
-import { SecretProviderId, type SecretReference } from '@consola/harness-core';
+import { SecretProviderKind } from '../../contracts/index.ts';
+import type { ServerSettings } from '../../contracts/index.ts';
+import { SecretProviderId } from '@consola/harness-core';
+import type { SecretReference } from '@consola/harness-core';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -27,9 +29,9 @@ const ref = (reference: string, provider = personal): SecretReference => ({ prov
 
 function fakeDriver(
   answer: (account: string, reference: string) => string | undefined,
-  wait: (references: ReadonlyArray<string>) => Effect.Effect<void> = () => Effect.void,
+  wait: (references: readonly string[]) => Effect.Effect<void> = () => Effect.void,
 ) {
-  const reads: Array<{ readonly account: string; readonly references: ReadonlyArray<string> }> = [];
+  const reads: Array<{ readonly account: string; readonly references: readonly string[] }> = [];
   const driver = defineSecretProviderDriver({
     kind: FAKE_KIND,
     definition: defineSecretProvider({

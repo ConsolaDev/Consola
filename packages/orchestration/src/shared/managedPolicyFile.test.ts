@@ -13,12 +13,12 @@ import {
   MACOS_MANAGED_PREFERENCES_PATH,
   managedPolicyPath,
   readManagedPolicy,
-  type RegistryKey,
   WINDOWS_POLICY_KEY,
   layerWindowsRegistry,
   WindowsRegistry,
   WindowsRegistryError,
 } from './managedPolicyFile.ts';
+import type { RegistryKey } from './managedPolicyFile.ts';
 
 const policy = JSON.stringify({ schemaVersion: 1, organization: 'Example Corp' });
 
@@ -301,7 +301,7 @@ describe('readManagedPolicy', () => {
             ...policyKey([organization, dword('Clients', 1)], { Clients: { desktop: 1 } }),
             Clients: { values: [dword('desktop', 1)], subkeys: ['Nested'] },
           },
-          'Clients\\Nested is not a T3 Code policy key',
+          String.raw`Clients\Nested is not a T3 Code policy key`,
         ],
         [policyKey([organization, text('Settings', '{')]), 'not valid JSON'],
         [policyKey([organization, dword('Clients', 2)]), 'DWORD of 0 or 1'],
@@ -332,22 +332,22 @@ describe('readManagedPolicy', () => {
       Effect.gen(function* () {
         const registry = yield* WindowsRegistry;
         const version = yield* registry.readMachineKey(
-          'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion',
+          String.raw`SOFTWARE\Microsoft\Windows NT\CurrentVersion`,
         );
         const value = (name: string) => version?.values.find((entry) => entry.name === name);
         const product = value('ProductName');
         assert.match(product?.type === 'REG_SZ' ? product.data : '', /Windows/);
         assert.equal(value('CurrentMajorVersionNumber')?.type, 'REG_DWORD');
-        assert.isUndefined(yield* registry.readMachineKey('SOFTWARE\\T3CodeNoSuchKey'));
+        assert.isUndefined(yield* registry.readMachineKey(String.raw`SOFTWARE\T3CodeNoSuchKey`));
         const windows = yield* registry.readMachineKey(
-          'SOFTWARE\\Microsoft\\Windows\\CurrentVersion',
+          String.raw`SOFTWARE\Microsoft\Windows\CurrentVersion`,
         );
         // REG_EXPAND_SZ, which would otherwise expand the user's variables.
         assert.equal(
           windows?.values.find((entry) => entry.name === 'ProgramFilesPath')?.type,
           'other',
         );
-        const parent = yield* registry.readMachineKey('SOFTWARE\\Microsoft\\Windows NT');
+        const parent = yield* registry.readMachineKey(String.raw`SOFTWARE\Microsoft\Windows NT`);
         assert.isTrue(parent?.subkeys.includes('CurrentVersion'));
       }).pipe(Effect.provide(layerWindowsRegistry(() => import('ffi-rs')))),
   );

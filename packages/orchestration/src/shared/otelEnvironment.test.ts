@@ -242,7 +242,7 @@ describe('OtelEnvironment', () => {
     const t3Export = {
       protocol: 'http/json',
       headers: { 'x-key': 't3' },
-      exportIntervalMs: 5_000,
+      exportIntervalMs: 5000,
     } as const;
     const withLogs = (logs: OtelEnvironment.OtelSignal, disabled = false) => ({
       ...OtelEnvironment.none,
@@ -276,7 +276,7 @@ describe('OtelEnvironment', () => {
           export: {
             protocol: 'http/protobuf' as const,
             headers: { 'x-key': 'otel' },
-            exportIntervalMs: 5_000,
+            exportIntervalMs: 5000,
           },
           source: 'environment' as const,
           variable: 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',

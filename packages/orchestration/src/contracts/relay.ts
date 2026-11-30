@@ -655,7 +655,7 @@ export class RelayClientPrincipal extends Context.Service<
     readonly userId: string;
     readonly token: string;
     readonly proofKeyThumbprint?: string;
-    readonly dpopScopes?: ReadonlyArray<RelayDpopAccessTokenScope>;
+    readonly dpopScopes?: readonly RelayDpopAccessTokenScope[];
   }
 >()('@consola/orchestration/contracts/relay/RelayClientPrincipal') {}
 

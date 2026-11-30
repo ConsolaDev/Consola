@@ -7,8 +7,8 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
-  type AssistantCitation,
 } from '@consola/conversation';
+import type { AssistantCitation } from '@consola/conversation';
 import {
   assistantCitationLabel,
   collectAssistantCitations,
@@ -270,13 +270,13 @@ describe('assistant citation references', () => {
         '',
         '',
         '> Assistant quote:',
-        '> Assistant answer\\.',
-        '> Second line\\.',
+        String.raw`> Assistant answer\.`,
+        String.raw`> Second line\.`,
         '',
-        'Comment: Please change \\[x\\]\\(url\\) &amp; &lt;tag&gt;\\.',
-        '&gt; \\*Not assistant speech\\*',
+        String.raw`Comment: Please change \[x\]\(url\) &amp; &lt;tag&gt;\.`,
+        String.raw`&gt; \*Not assistant speech\*`,
         '',
-        '\\# Request',
+        String.raw`\# Request`,
         '\\`code\\` \\\\path',
         '',
         '',

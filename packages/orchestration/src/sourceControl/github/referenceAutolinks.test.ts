@@ -31,9 +31,9 @@ describe('gitHubReferenceAutolinks', () => {
   });
 
   it('leaves URLs, escapes, emails, words and plain numbers alone', () => {
-    expect(linked('https://example.com/#123 user@example.com \\#123 1234567 issue#x a#1b')).toEqual(
-      [],
-    );
+    expect(
+      linked(String.raw`https://example.com/#123 user@example.com \#123 1234567 issue#x a#1b`),
+    ).toEqual([]);
   });
 
   it('scans long runs of periods and dashes in linear time', () => {

@@ -17,7 +17,7 @@ function composerFileLinkBasename(path: string): string {
 
 // Numeric bracket entities avoid TeX `\[…\]` math delimiters; emphasis and tildes stay escaped.
 function escapeMarkdownLinkLabel(label: string): string {
-  return label.replace(/[\\[\]*_~&]/g, (char) =>
+  return label.replaceAll(/[\\[\]*_~&]/g, (char) =>
     char === '[' ? '&#91;' : char === ']' ? '&#93;' : `\\${char}`,
   );
 }
@@ -168,7 +168,7 @@ export function replaceTextRange(
 /** A message that only invokes a slash command, such as `/context all`, not a path like `/src/a.ts`. */
 export function isSlashCommand(message: {
   readonly text: string;
-  readonly attachments: ReadonlyArray<unknown>;
+  readonly attachments: readonly unknown[];
 }): boolean {
   return message.attachments.length === 0 && /^\/[\w:-]+(?:\s|$)/u.test(message.text.trim());
 }

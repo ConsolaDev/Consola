@@ -15,7 +15,7 @@ export function getTerminalLabel(terminalId: string): string {
 
 /** Append a UUID when metadata is unavailable to avoid reusing unseen host sessions. */
 export function nextTerminalId(
-  existingTerminalIds: ReadonlyArray<string>,
+  existingTerminalIds: readonly string[],
   uniqueSuffix?: string,
 ): string {
   const usedNumbers = new Set(existingTerminalIds.map(terminalNumber));

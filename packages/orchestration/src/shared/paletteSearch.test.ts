@@ -12,9 +12,8 @@ import {
   scoreSearchTerms,
   scoreThreadSearch,
   SEARCH_RECENCY_HALF_LIFE_MS,
-  type SearchTermsMatch,
-  type ThreadSearchSubject,
 } from './paletteSearch.ts';
+import type { SearchTermsMatch, ThreadSearchSubject } from './paletteSearch.ts';
 
 const NOW = Date.UTC(2026, 9, 23);
 const scoreMessageMatch = (text: string, query: string) => messageMatcher(query)(text);
@@ -24,7 +23,7 @@ function thread(title: string, overrides: Partial<ThreadSearchSubject> = {}): Th
   return { title, activityAt: NOW - 30 * DAY, ...overrides };
 }
 
-function rankTitles(query: string, threads: ReadonlyArray<ThreadSearchSubject>): string[] {
+function rankTitles(query: string, threads: readonly ThreadSearchSubject[]): string[] {
   const normalized = foldSearchQuery(query);
   return rankSearchItems(threads, (subject, options) =>
     scoreThreadSearch(normalized, subject, NOW, options),
@@ -228,7 +227,7 @@ describe('scoreThreadSearch', () => {
     const subject = thread('Trim model lists', {
       branch: 't3/trim-mcp-models',
       projectTitle: 't3code',
-      pullRequests: [{ number: 22889, title: 'Smaller MCP payloads' }],
+      pullRequests: [{ number: 22_889, title: 'Smaller MCP payloads' }],
     });
     for (const query of ['#22889', '22889', 'trim mcp', 'payloads t3code', 'models trim']) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).not.toBeNull();
@@ -243,7 +242,7 @@ describe('scoreThreadSearch', () => {
     expect(
       rankTitles('drga', [thread('Restore drag handles'), thread('Organize indicators')]),
     ).toEqual(['Restore drag handles']);
-    expect(rankTitles('22889', [thread('Stats', { pullRequests: [{ number: 22189 }] })])).toEqual(
+    expect(rankTitles('22889', [thread('Stats', { pullRequests: [{ number: 22_189 }] })])).toEqual(
       [],
     );
     // Words with digits still forgive one.
@@ -297,8 +296,8 @@ describe('scoreThreadSearch beyond Latin text and titles', () => {
   it('leaves out a row whose words only meet across unrelated fields', () => {
     const scattered = thread('eMudhra certificate update request', {
       pullRequests: [
-        { number: 22645, title: 'fix model picker' },
-        { number: 22649, title: 'CI speedups' },
+        { number: 22_645, title: 'fix model picker' },
+        { number: 22_649, title: 'CI speedups' },
       ],
     });
     expect(scoreThreadSearch('fix ci', scattered, NOW)).toBeNull();
@@ -318,7 +317,7 @@ describe('scoreThreadSearch beyond Latin text and titles', () => {
   it('says which field matched when the title does not', () => {
     const subject = thread('Trim model lists', {
       branch: 't3/cleanup-payloads',
-      pullRequests: [{ number: 22889, title: 'Smaller MCP payloads' }],
+      pullRequests: [{ number: 22_889, title: 'Smaller MCP payloads' }],
     });
     for (const query of ['#22889', 'pr 22889', 'pr22889', 'pull request #22889']) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW)?.explain?.(), query).toEqual({
@@ -415,7 +414,7 @@ describe('scoreThreadSearch beyond Latin text and titles', () => {
     expect(scoreThreadSearch('" lag"', thread('Fix sidebar lag'), NOW)).not.toBeNull();
     const subject = thread('Trim model lists', {
       branch: 't3/cleanup-payloads',
-      pullRequests: [{ number: 22889, title: 'Smaller MCP payloads' }],
+      pullRequests: [{ number: 22_889, title: 'Smaller MCP payloads' }],
     });
     expect(
       scoreThreadSearch(foldSearchQuery('"mcp payloads"'), subject, NOW)?.explain?.(),
@@ -506,7 +505,7 @@ describe('scoreThreadSearch with heavy use and loose input', () => {
       environmentLabel: 'BeeBox',
       pullRequests: [
         {
-          number: 22889,
+          number: 22_889,
           references: ['pingdotgg/t3code#22889', 'https://github.com/pingdotgg/t3code/pull/22889'],
         },
       ],

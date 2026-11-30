@@ -98,8 +98,13 @@ export function classifyChangedFile(path: string): ChangedFileKind {
   const name = segments.pop() ?? '';
   const dirs = segments.map((segment) => segment.toLowerCase());
   const inDir = (set: ReadonlySet<string>) => dirs.some((dir) => set.has(dir));
-  if (GENERATED_FILES.has(name.toLowerCase()) || GENERATED_NAME.test(name) || inDir(GENERATED_DIRS))
+  if (
+    GENERATED_FILES.has(name.toLowerCase()) ||
+    GENERATED_NAME.test(name) ||
+    inDir(GENERATED_DIRS)
+  ) {
     return 'generated';
+  }
   if (MOCK_NAME.test(name) || MOCK_PREFIX.test(name) || inDir(MOCK_DIRS)) return 'mocks';
   if (TEST_NAME.test(name) || CLASS_TEST_NAME.test(name) || inDir(TEST_DIRS)) return 'tests';
   if (DOCS_NAME.test(name) && !NOT_DOCS_NAME.test(name)) return 'docs';

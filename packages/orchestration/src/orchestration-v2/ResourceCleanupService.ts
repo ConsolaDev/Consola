@@ -1,4 +1,4 @@
-import { ThreadId } from '@consola/conversation';
+import type { ThreadId } from '@consola/conversation';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';

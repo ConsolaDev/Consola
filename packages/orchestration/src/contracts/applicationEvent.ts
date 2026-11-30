@@ -7,7 +7,6 @@ import {
   IsoDateTime,
   ModelSelection,
   NonNegativeInt,
-  type OrchestrationV2StoredEvent,
   ProjectId,
   ProjectScript,
   ProjectTrackedFolders,
@@ -17,6 +16,7 @@ import {
   ThreadEnvMode,
   TrimmedNonEmptyString,
 } from '@consola/conversation';
+import type { OrchestrationV2StoredEvent } from '@consola/conversation';
 
 export const OrchestrationClientOrigin = Schema.Struct({
   surface: Schema.optional(ClientSurface),

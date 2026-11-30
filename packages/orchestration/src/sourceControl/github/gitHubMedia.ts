@@ -29,7 +29,7 @@ function fileName(fetchUrl: string): string {
   } catch {
     decoded = segment;
   }
-  const name = decoded.replace(/[\p{Cc}\\/]/gu, '');
+  const name = decoded.replaceAll(/[\p{Cc}\\/]/gu, '');
   return name.length > 0 ? name : 'github-media';
 }
 

@@ -8,12 +8,15 @@ import * as SchemaTransformation from 'effect/SchemaTransformation';
 
 import type { OtlpEndpointSource } from '../contracts/index.ts';
 
-import { OtlpHeadersFromString, OtlpProtocol, type SignalExport } from './observability.ts';
+import { OtlpHeadersFromString, OtlpProtocol } from './observability.ts';
+import type { SignalExport } from './observability.ts';
 
 type OtlpSignalName = 'TRACES' | 'METRICS' | 'LOGS';
 
 export type OtelSignal = Data.TaggedEnum<{
+  // oxlint-disable-next-line typescript/no-empty-object-type -- Data.TaggedEnum's way to declare a case with no fields.
   Unset: {};
+  // oxlint-disable-next-line typescript/no-empty-object-type -- Data.TaggedEnum's way to declare a case with no fields.
   Off: {};
   Export: {
     readonly url: string;
@@ -26,7 +29,7 @@ export const OtelSignal = Data.taggedEnum<OtelSignal>();
 
 export interface OtelEnvironment {
   readonly disabled: boolean;
-  readonly warnings: ReadonlyArray<string>;
+  readonly warnings: readonly string[];
   readonly resourceAttributes: Readonly<Record<string, string>>;
   readonly traces: OtelSignal;
   readonly metrics: OtelSignal;
@@ -54,8 +57,8 @@ const TrimmedLowercase = Schema.String.pipe(
 
 const flag = (
   name: string,
-  truthy: ReadonlyArray<string>,
-  falsy: ReadonlyArray<string>,
+  truthy: readonly string[],
+  falsy: readonly string[],
   invalid: (value: string) => string,
 ) =>
   Config.schema(

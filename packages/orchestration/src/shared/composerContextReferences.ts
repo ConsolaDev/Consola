@@ -1,13 +1,13 @@
-import { type ScopedThreadRef } from '../contracts/index.ts';
-import {
-  COMPOSER_CONTEXT_LABEL_MAX_CHARS,
-  type ComposerContextId,
-  type ComposerContextKind,
-  type ComposerContextRecord,
-  type ElementContextDetails,
-  type EnvironmentId,
-  type KnownComposerContextRecord,
-  type ThreadContextRecord,
+import type { ScopedThreadRef } from '../contracts/index.ts';
+import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from '@consola/conversation';
+import type {
+  ComposerContextId,
+  ComposerContextKind,
+  ComposerContextRecord,
+  ElementContextDetails,
+  EnvironmentId,
+  KnownComposerContextRecord,
+  ThreadContextRecord,
 } from '@consola/conversation';
 import type { Nodes } from 'mdast';
 import remarkParse from 'remark-parse';
@@ -31,13 +31,13 @@ const CONTEXT_LINK = new RegExp(
 
 // The digest alone distinguishes producer ids sharing the truncated 48-character slug.
 function fnv1a64(value: string): string {
-  let forward = 0x811c9dc5;
-  let reverse = 0x9dc5811c;
+  let forward = 0x81_1c_9d_c5;
+  let reverse = 0x9d_c5_81_1c;
   for (let index = 0; index < value.length; index += 1) {
     forward ^= value.charCodeAt(index);
-    forward = Math.imul(forward, 0x01000193) >>> 0;
+    forward = Math.imul(forward, 0x01_00_01_93) >>> 0;
     reverse ^= value.charCodeAt(value.length - 1 - index);
-    reverse = Math.imul(reverse, 0x01000193) >>> 0;
+    reverse = Math.imul(reverse, 0x01_00_01_93) >>> 0;
   }
   return `${forward.toString(16).padStart(8, '0')}${reverse.toString(16).padStart(8, '0')}`;
 }
@@ -45,8 +45,8 @@ function fnv1a64(value: string): string {
 export function toComposerContextId(producerId: string): ComposerContextId {
   if (CONTEXT_ID_PATTERN.test(producerId)) return producerId as ComposerContextId;
   const slug = producerId
-    .replace(/[^a-z0-9_-]+/gi, '-')
-    .replace(/^-+|-+$/g, '')
+    .replaceAll(/[^a-z0-9_-]+/gi, '-')
+    .replaceAll(/^-+|-+$/g, '')
     .slice(0, 48);
   return `${slug || 'ctx'}-${fnv1a64(producerId)}` as ComposerContextId;
 }
@@ -77,13 +77,13 @@ export function parseComposerContextHref(
 
 export function sanitizeComposerContextLabel(label: string, kind: ComposerContextKind): string {
   const normalized = label
-    .replace(/[[\]\\\r\n]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replaceAll(/[[\]\\\r\n]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
   const before = normalized.charCodeAt(end - 1);
   const after = normalized.charCodeAt(end);
-  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
+  if (before >= 0xd8_00 && before <= 0xdb_ff && after >= 0xdc_00 && after <= 0xdf_ff) end--;
   const cleaned = normalized.slice(0, end);
   return cleaned.length > 0 ? cleaned : kind;
 }
@@ -109,11 +109,11 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
  */
 export function threadLinkContextReferences(
   text: string,
-  copied: ReadonlyArray<ComposerContextRecord>,
+  copied: readonly ComposerContextRecord[],
   title: (ref: ScopedThreadRef) => string | undefined,
   accept: (record: ThreadContextRecord) => ComposerContextId | undefined = (record) =>
     record.contextId,
-): { readonly text: string; readonly records: ReadonlyArray<ThreadContextRecord> } {
+): { readonly text: string; readonly records: readonly ThreadContextRecord[] } {
   const records = new Map<ComposerContextId, ThreadContextRecord>();
   const rewritten = replaceThreadLinks(text, (link, label) => {
     if (link.environmentId === null) return undefined;
@@ -271,7 +271,7 @@ const CONTEXT_ENVELOPE_TAG = 't3_context';
 const CONTEXT_ENTRY_TAG = 'context';
 
 function kindDisplayName(kind: ComposerContextKind): string {
-  const spaced = kind.replace(/-/g, ' ');
+  const spaced = kind.replaceAll('-', ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
@@ -281,15 +281,15 @@ function formatComposerContextProviderMarker(
   contextId: ComposerContextId,
 ): string {
   const cleanLabel = label
-    .replace(/[\r\n;\]]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replaceAll(/[\r\n;\]]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
     .trim();
   return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(cleanLabel)}; ref=${contextId}]`;
 }
 
 // Escape envelope tags so payload text cannot close the envelope and forge records.
 function escapeComposerContextPayloadText(text: string): string {
-  return text.replace(
+  return text.replaceAll(
     new RegExp(String.raw`<(?=/?(?:${CONTEXT_ENVELOPE_TAG}|${CONTEXT_ENTRY_TAG})\b)`, 'gi'),
     '&lt;',
   );
@@ -297,10 +297,10 @@ function escapeComposerContextPayloadText(text: string): string {
 
 function escapeAttribute(value: string): string {
   return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 }
 
 function indent(text: string): string {
@@ -407,7 +407,7 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       }
       // The opening stays: without it an agent rereads a response it already has, to be sure.
       lines.push(
-        `starts: ${citation.text.replace(/\s+/g, ' ').trim()}`,
+        `starts: ${citation.text.replaceAll(/\s+/g, ' ').trim()}`,
         `Read it in full: t3_thread_read(${JSON.stringify({ threadId: citation.threadId, itemId: record.itemId })})`,
       );
       return lines.join('\n');
@@ -437,7 +437,7 @@ function formatEnvelopeEntry(
 
 export function projectComposerContextForProvider(input: {
   text: string;
-  records: ReadonlyArray<ComposerContextRecord>;
+  records: readonly ComposerContextRecord[];
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
   if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
@@ -502,7 +502,7 @@ export function composerContextProviderTextForDisplay(text: string): string {
 // moves between machines.
 export function threadContextsOutsideEnvironment(input: {
   text: string;
-  records: ReadonlyArray<ComposerContextRecord>;
+  records: readonly ComposerContextRecord[];
   environmentId: EnvironmentId;
   linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
 }): ThreadContextRecord[] {

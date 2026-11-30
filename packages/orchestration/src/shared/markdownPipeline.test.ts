@@ -1,5 +1,6 @@
 import { expect, it } from 'vite-plus/test';
-import { type PluggableList, unified } from 'unified';
+import { unified } from 'unified';
+import type { PluggableList } from 'unified';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -79,7 +80,7 @@ it.each([
     ['[test][ref]~_\n\n[ref]: https://x.com/a~_', '[test][ref]~_'],
     ['`https://example.com/name~_`', '`https://example.com/name~_`'],
     ['```\nhttps://example.com/name~_\n```', '```https://example.com/name~_```'],
-    ['https\\://example.com/name~_', link('https://example.com/name~_')],
+    [String.raw`https\://example.com/name~_`, link('https://example.com/name~_')],
     ['https://example.com/name. _~', `${link('https://example.com/name')}. _~`],
     ['Mail person@example.com_', 'Mail person@example.com_'],
     ['Mail person@example.com ~_', 'Mail [person@example.com](mailto:person@example.com) ~_'],
@@ -90,8 +91,8 @@ it.each([
     ['`https://x.com/dimasike_`', '`https://x.com/dimasike_`'],
     ['```\nhttps://x.com/dimasike_\n```', '```https://x.com/dimasike_```'],
     ['https://x.com/a. _', `${link('https://x.com/a')}. _`],
-    ['https\\://x.com/dimasike_', link('https://x.com/dimasike_')],
-    ['https://x.com/a\\_', link('https://x.com/a\\_')],
+    [String.raw`https\://x.com/dimasike_`, link('https://x.com/dimasike_')],
+    [String.raw`https://x.com/a\_`, link(String.raw`https://x.com/a\_`)],
     ['https://x.com/a&#95;', `${link('https://x.com/a&#95')};`],
     [
       '可以看了：**http://localhost:18780**（已重启）。',
@@ -479,7 +480,7 @@ it('builds the tree rehype-raw builds for markdown without HTML', () => {
       .use(CHAT_MARKDOWN_REMARK_PLUGINS)
       .use(remarkRehype, { allowDangerousHtml: true })
       .use(rehypePlugins);
-    return comparable(processor.runSync(processor.parse(markdown)) as Node);
+    return comparable(processor.runSync(processor.parse(markdown)));
   };
   const [first, , ...rest] = CHAT_MARKDOWN_REHYPE_PLUGINS;
   const withRaw = [first!, rehypeRaw, ...rest];
@@ -629,7 +630,7 @@ it('keeps raw and percent-encoded Windows drive file links through the shared Ma
       [
         '[report.md](<C:%5CUsers%5Ctest%5Creport.md#L7>)',
         '[lower](c:%5cUsers/test%5creport.md)',
-        '[raw](C:\\Users\\test\\report.md)',
+        String.raw`[raw](C:\Users\test\report.md)`,
         '[ref][win]',
         '',
         '[win]: <D:%5Cwork%5Creport.md#L12>',
@@ -657,7 +658,7 @@ it('keeps backslashes that CommonMark would read as escapes in prose Windows pat
       : node.tagName === 'code'
         ? `<code>${(node.children ?? []).map(text).join('')}</code>`
         : (node.children ?? []).map(text).join('');
-  const render = (markdown: string) => text(processor.runSync(processor.parse(markdown)) as Node);
+  const render = (markdown: string) => text(processor.runSync(processor.parse(markdown)));
 
   expect(
     render(String.raw`Saved to C:\Users\me\.t3\_build and (C:\.scratch) and C:/work\.config.`),
@@ -684,7 +685,7 @@ it('keeps an image on its own line under a label but leaves inline images inline
       : node.tagName === 'br' || node.tagName === 'img'
         ? `<${node.tagName}>`
         : (node.children ?? []).map(shape).join('');
-  const render = (markdown: string) => shape(processor.runSync(processor.parse(markdown)) as Node);
+  const render = (markdown: string) => shape(processor.runSync(processor.parse(markdown)));
 
   expect(
     render('**Palette**\n![Palette](/tmp/palette.png)\n**Hero** (dark)\n![Hero](/tmp/hero.png)'),
@@ -765,8 +766,8 @@ function shownText(tree: ShownNode): string {
       const value = node.value ?? '';
       // Only spaces, tabs and line endings collapse; a no-break space shows.
       out += keep
-        ? value.replace(/ /g, '\u0001').replace(/\t/g, '\u0002')
-        : value.replace(/[ \t\r\n]/g, ' ');
+        ? value.replaceAll(' ', '\u0001').replaceAll('	', '\u0002')
+        : value.replaceAll(/[ \t\r\n]/g, ' ');
     }
     // An image shows as something, which its alt text stands in for.
     if (node.properties?.alt !== undefined) out += String(node.properties.alt);
@@ -779,11 +780,11 @@ function shownText(tree: ShownNode): string {
   visit(tree, false);
   return out
     .split('\n')
-    .map((line) => line.replace(/ +/g, ' ').replace(/^ | $/g, ''))
+    .map((line) => line.replaceAll(/ +/g, ' ').replaceAll(/^ | $/g, ''))
     .filter(Boolean)
     .join('\n')
-    .replace(/\u0001/g, ' ')
-    .replace(/\u0002/g, '\t');
+    .replaceAll('', ' ')
+    .replaceAll('', '\t');
 }
 
 const hastRenderer = (plugins: PluggableList) => {
@@ -819,7 +820,7 @@ const withoutRestoredWhitespace = ({
   }),
 });
 /** Each link's text and where it goes. */
-const linkTargets = (node: ShownNode): [string, unknown][] =>
+const linkTargets = (node: ShownNode): Array<[string, unknown]> =>
   node.properties?.href === undefined
     ? (node.children ?? []).flatMap(linkTargets)
     : [[shownText(node), node.properties.href]];

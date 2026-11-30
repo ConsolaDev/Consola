@@ -6,12 +6,12 @@ import {
   workspaceRelativeFilePath,
 } from './path.ts';
 import {
-  type FilePathPosition,
   formatFilePathPosition,
   parseFileUrlHref,
   resolvePathLinkTarget,
   splitFilePathPosition,
 } from './fileLinks.ts';
+import type { FilePathPosition } from './fileLinks.ts';
 
 const RELATIVE_PATH_PREFIX_PATTERN = /^(~\/|\.{1,2}\/)/;
 
@@ -50,7 +50,7 @@ function isSpacedAbsoluteFilePath(text: string): boolean {
   const foldersBeforeSpace = body.slice(0, firstSpace).split(PATH_SEPARATOR_PATTERN).slice(0, -1);
   if (foldersBeforeSpace.some((folder) => folder === 'bin' || folder === 'sbin')) return false;
   const spaceInFolder = PATH_SEPARATOR_PATTERN.test(body.slice(firstSpace));
-  if (root === '\\\\' && foldersBeforeSpace.length < (spaceInFolder ? 1 : 2)) return false;
+  if (root === String.raw`\\` && foldersBeforeSpace.length < (spaceInFolder ? 1 : 2)) return false;
   if (!spaceInFolder && root === '/' && !/^(?:Users|home)[\\/]/.test(body)) return false;
   if (PATH_SEPARATOR_PATTERN.test(body.at(-1) ?? '')) return true;
   const basename = body.split(PATH_SEPARATOR_PATTERN).at(-1) ?? '';
@@ -298,7 +298,7 @@ export type MarkdownImageSource =
 function joinWorkspacePath(workspaceRoot: string, relativePath: string): string {
   const separator = isWindowsAbsolutePath(workspaceRoot) ? '\\' : '/';
   const root = workspaceRoot.replace(/[\\/]+$/, '');
-  const path = relativePath.replace(/[\\/]/g, separator).replace(/^[\\/]+/, '');
+  const path = relativePath.replaceAll(/[\\/]/g, separator).replace(/^[\\/]+/, '');
   return `${root}${separator}${path}`;
 }
 
@@ -552,7 +552,7 @@ function visitMarkdownLines(
     let source = line.endsWith('\r') ? line.slice(0, -1) : line;
     if (source.includes('\t')) {
       let column = 0;
-      source = source.replace(/\t|[^\t]+/g, (part) => {
+      source = source.replaceAll(/\t|[^\t]+/g, (part) => {
         const expanded = part === '\t' ? ' '.repeat(4 - (column % 4)) : part;
         column += expanded.length;
         return expanded;
@@ -781,7 +781,7 @@ function blankFencedCode(text: string): string {
   let copied = 0;
   visitMarkdownLines(text, (line, start, fenced) => {
     if (!fenced) return;
-    blanked += text.slice(copied, start) + line.replace(/[^\r]/g, ' ');
+    blanked += text.slice(copied, start) + line.replaceAll(/[^\r]/g, ' ');
     copied = start + line.length;
   });
   return blanked + text.slice(copied);
@@ -921,16 +921,18 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
     if (
       !POSIX_FILE_ROOT_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
       !POSITION_SUFFIX_PATTERN.test(path)
-    )
+    ) {
       continue;
+    }
     // Prose ends a path at whitespace, so `/Users/me/Library/Application Support/...` must not link.
     const basename = path.slice(path.lastIndexOf('/') + 1);
     if (
       !POSITION_SUFFIX_PATTERN.test(path) &&
       !FILE_EXTENSION_PATTERN.test(basename) &&
       !EXTENSIONLESS_FILE_NAMES.has(basename)
-    )
+    ) {
       continue;
+    }
     if (!parseMarkdownFileLink(path)) continue;
     paths.push({ index: match.index + match[1]!.length, path });
   }

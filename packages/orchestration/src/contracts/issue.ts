@@ -6,6 +6,7 @@ import {
   PullRequestReaction,
   PullRequestReactionContent,
 } from './pullRequest.ts';
+import type { ThreadIssueKey } from '@consola/conversation';
 import {
   IsoDateTime,
   IssueTrackerKind,
@@ -15,7 +16,6 @@ import {
   PullRequestActor,
   PullRequestState,
   ThreadId,
-  ThreadIssueKey,
   TrimmedNonEmptyString,
 } from '@consola/conversation';
 
@@ -272,7 +272,7 @@ export type IssueDetailInput = typeof IssueDetailInput.Type;
 /** Older comments, one page past a cursor the detail or a previous page handed over. */
 export const IssueCommentsPageInput = Schema.Struct({
   ...IssueRef.fields,
-  cursor: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  cursor: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
 });
 export type IssueCommentsPageInput = typeof IssueCommentsPageInput.Type;
 
@@ -285,11 +285,11 @@ export type IssueCommentsPage = typeof IssueCommentsPage.Type;
 /** Where each scope a listing already reached carries on, keyed `"<host> <scope>"`. */
 export const IssueListCursors = Schema.Record(
   TrimmedNonEmptyString,
-  TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
 );
 export type IssueListCursors = typeof IssueListCursors.Type;
 
-export const ISSUE_LIST_MAX_EXCLUDED_PROJECTS = 1_000;
+export const ISSUE_LIST_MAX_EXCLUDED_PROJECTS = 1000;
 
 export const IssueListInput = Schema.Struct({
   state: IssueListState,
@@ -499,6 +499,7 @@ export class IssueUnavailableError extends Schema.TaggedError<IssueUnavailableEr
     return HttpServerResponse.schemaJson(IssueUnavailableError)(this, { status: 503 });
   }
 
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'tool-missing':
@@ -667,7 +668,7 @@ export const IssueTrackerConnectInput = Schema.Struct({
   tracker: IssueTrackerKind,
   accountId: Schema.optional(IssueTrackerAccountId),
   addAccount: Schema.optional(Schema.Boolean),
-  token: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
+  token: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
   /** A value for each of the tracker's `credential.fields`; ignored when disconnecting. */
   fields: Schema.optional(
     Schema.Record(Schema.String, TrimmedNonEmptyString.check(Schema.isMaxLength(512))),

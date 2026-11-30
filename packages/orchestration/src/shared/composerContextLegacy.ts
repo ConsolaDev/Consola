@@ -1,10 +1,9 @@
-import {
-  type ComposerContextId,
-  ComposerContextRecord,
-  type ElementContextRecord,
-  type PreviewAnnotationContextRecord,
-  ReviewCommentContextRecord,
-  type TerminalContextRecord,
+import { ComposerContextRecord, ReviewCommentContextRecord } from '@consola/conversation';
+import type {
+  ComposerContextId,
+  ElementContextRecord,
+  PreviewAnnotationContextRecord,
+  TerminalContextRecord,
 } from '@consola/conversation';
 import * as Schema from 'effect/Schema';
 
@@ -65,7 +64,7 @@ function parseEntries(block: string): ParsedEntry[] | null {
 }
 
 function inlineTerminalLabel(record: TerminalContextRecord): string {
-  const slug = record.terminalLabel.trim().toLowerCase().replace(/\s+/g, '-');
+  const slug = record.terminalLabel.trim().toLowerCase().replaceAll(/\s+/g, '-');
   const range =
     record.lineStart === record.lineEnd
       ? `${record.lineStart}`
@@ -93,7 +92,7 @@ function terminalRecord(entry: ParsedEntry, index: number): TerminalContextRecor
     contextId: legacyId('terminal', index),
     kind: 'terminal',
     label: entry.header,
-    terminalId: terminalLabel.toLowerCase().replace(/\s+/g, '-'),
+    terminalId: terminalLabel.toLowerCase().replaceAll(/\s+/g, '-'),
     terminalLabel,
     lineStart,
     lineEnd,
@@ -180,7 +179,7 @@ function previewRecord(body: string, index: number): PreviewAnnotationContextRec
   }
   const page = read('Page: ');
   const pageIsUrl = /^https?:\/\//i.test(page);
-  const elements: NonNullable<PreviewAnnotationContextRecord['elements']>[number][] = [];
+  const elements: Array<NonNullable<PreviewAnnotationContextRecord['elements']>[number]> = [];
   for (const match of body.matchAll(/<element_context>\n([\s\S]*?)\n<\/element_context>/g)) {
     const entries = parseEntries(match[1] ?? '');
     if (entries === null) return null;
@@ -214,10 +213,10 @@ function previewRecord(body: string, index: number): PreviewAnnotationContextRec
 
 function unescapeAttribute(value: string): string {
   return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&');
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
 }
 
 function reviewRecord(
@@ -352,8 +351,9 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     const element = stripTrailing(rest, TRAILING_ELEMENT);
     if (element) {
       const entries = parseEntries(element.match[1] ?? '');
-      if (!entries?.length || entries.some((entry) => elementRecord(entry, 1) === null))
+      if (!entries?.length || entries.some((entry) => elementRecord(entry, 1) === null)) {
         return { text, records: [] };
+      }
       rest = element.text;
       elementEntries.unshift(...entries);
       continue;
@@ -361,8 +361,9 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     const terminal = stripTrailing(rest, TRAILING_TERMINAL);
     if (terminal) {
       const entries = parseEntries(terminal.match[1] ?? '');
-      if (!entries?.length || entries.some((entry) => terminalRecord(entry, 1) === null))
+      if (!entries?.length || entries.some((entry) => terminalRecord(entry, 1) === null)) {
         return { text, records: [] };
+      }
       rest = terminal.text;
       terminalEntries.unshift(...entries);
       continue;
@@ -384,12 +385,12 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
   }
   const appendedReviews = trailingReviewTokens.map((index) => reviews[index]!);
 
-  let body = rest.replace(reviewTokenPattern, (_whole, index: string) =>
+  let body = rest.replaceAll(reviewTokenPattern, (_whole, index: string) =>
     formatComposerContextReference(reviews[Number(index)]!),
   );
 
   let placeholderIndex = 0;
-  body = body.replace(new RegExp(PLACEHOLDER, 'g'), () => {
+  body = body.replaceAll(new RegExp(PLACEHOLDER, 'g'), () => {
     const record = terminals[placeholderIndex];
     placeholderIndex += 1;
     return record ? formatComposerContextReference(record) : '';

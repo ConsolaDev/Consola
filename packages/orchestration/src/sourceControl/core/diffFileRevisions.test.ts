@@ -7,7 +7,7 @@ import {
   truncateLongDiffLines,
 } from './diffFileRevisions.ts';
 
-function patchOf(...lines: ReadonlyArray<string>): string {
+function patchOf(...lines: readonly string[]): string {
   return `${lines.join('\n')}\n`;
 }
 
@@ -108,10 +108,10 @@ describe('parseDiffFileRevisions', () => {
   it("keeps a leading U+FEFF in a quoted rename's revision key", () => {
     const revisions = parseDiffFileRevisions(
       patchOf(
-        'diff --git a/old.txt "b/\\357\\273\\277note.txt"',
+        String.raw`diff --git a/old.txt "b/\357\273\277note.txt"`,
         'similarity index 100%',
         'rename from old.txt',
-        'rename to "\\357\\273\\277note.txt"',
+        String.raw`rename to "\357\273\277note.txt"`,
         'index 2222222..2222222 100644',
       ),
     );
@@ -169,10 +169,10 @@ describe('parseDiffFileRevisions', () => {
   it('reads a name git had to quote, here one holding a tab', () => {
     const revisions = parseDiffFileRevisions(
       patchOf(
-        'diff --git "a/we\\tird.ts" "b/we\\tird.ts"',
+        String.raw`diff --git "a/we\tird.ts" "b/we\tird.ts"`,
         'index 4444444..5555555 100644',
-        '--- "a/we\\tird.ts"',
-        '+++ "b/we\\tird.ts"',
+        String.raw`--- "a/we\tird.ts"`,
+        String.raw`+++ "b/we\tird.ts"`,
         '@@ -1 +1 @@',
         '-a',
         '+b',
@@ -185,7 +185,7 @@ describe('parseDiffFileRevisions', () => {
   it('rejoins the octal bytes git writes for a name outside ASCII', () => {
     const revisions = parseDiffFileRevisions(
       patchOf(
-        'diff --git "a/caf\\303\\251/r\\303\\251sum\\303\\251.ts" "b/caf\\303\\251/r\\303\\251sum\\303\\251.ts"',
+        String.raw`diff --git "a/caf\303\251/r\303\251sum\303\251.ts" "b/caf\303\251/r\303\251sum\303\251.ts"`,
         'index 6666666..7777777 100644',
         '@@ -1 +1 @@',
       ),
@@ -197,13 +197,13 @@ describe('parseDiffFileRevisions', () => {
   it('splits a rename header where git quoted only the side that needed it', () => {
     const revisions = parseDiffFileRevisions(
       patchOf(
-        'diff --git a/old.ts "b/new\\tname.ts"',
+        String.raw`diff --git a/old.ts "b/new\tname.ts"`,
         'similarity index 90%',
         'rename from old.ts',
-        'rename to "new\\tname.ts"',
+        String.raw`rename to "new\tname.ts"`,
         'index 8888888..9999999 100644',
         '--- a/old.ts',
-        '+++ "b/new\\tname.ts"',
+        String.raw`+++ "b/new\tname.ts"`,
         '@@ -1 +1 @@',
         '-a',
         '+b',
@@ -275,8 +275,8 @@ describe('parseDiffFilePaths', () => {
         'deleted file mode 100644',
         '--- a/gone.md',
         '+++ /dev/null',
-        'diff --git "a/tab\\tname" b/moved.ts',
-        'rename from "tab\\tname"',
+        String.raw`diff --git "a/tab\tname" b/moved.ts`,
+        String.raw`rename from "tab\tname"`,
         'rename to moved.ts',
         '',
       ].join('\n'),

@@ -3,10 +3,10 @@ import { describe, expect, it } from '@effect/vitest';
 import { ThreadId } from '@consola/conversation';
 import {
   CALM_HOST_PRESSURE,
-  type HostPressure,
   hostPressureCulprit,
   hostPressureRanking,
 } from './resourceTelemetry.ts';
+import type { HostPressure } from './resourceTelemetry.ts';
 
 const heavy = ThreadId.make('thread-heavy');
 const light = ThreadId.make('thread-light');

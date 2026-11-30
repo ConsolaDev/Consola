@@ -270,8 +270,9 @@ export class RotatingFileSink {
         if (!entry.startsWith(`${baseName}.`)) continue;
         const suffixText = entry.slice(baseName.length + 1);
         const suffix = Number(suffixText);
-        if (!Number.isInteger(suffix) || String(suffix) !== suffixText || suffix <= this.maxFiles)
+        if (!Number.isInteger(suffix) || String(suffix) !== suffixText || suffix <= this.maxFiles) {
           continue;
+        }
         NodeFS.rmSync(NodePath.join(dir, entry), { force: true });
       }
     } catch (cause) {
@@ -306,18 +307,20 @@ export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (options.maxBytes < 1)
+  if (options.maxBytes < 1) {
     return yield* new RotatingFileSinkConfigurationError({
       option: 'maxBytes',
       received: options.maxBytes,
       minimum: 1,
     });
-  if (options.maxFiles < 1)
+  }
+  if (options.maxFiles < 1) {
     return yield* new RotatingFileSinkConfigurationError({
       option: 'maxFiles',
       received: options.maxFiles,
       minimum: 1,
     });
+  }
   const failure = (operation: RotatingFileSinkError['operation']) => (cause: unknown) =>
     new RotatingFileSinkError({ operation, filePath: options.filePath, cause });
   const directory = path.dirname(options.filePath);
@@ -346,8 +349,13 @@ export const makeAsyncRotatingFileSink = Effect.fnUntraced(function* (
       if (!entry.startsWith(`${basename}.`)) continue;
       const suffixText = entry.slice(basename.length + 1);
       const suffix = Number(suffixText);
-      if (!Number.isInteger(suffix) || String(suffix) !== suffixText || suffix <= options.maxFiles)
+      if (
+        !Number.isInteger(suffix) ||
+        String(suffix) !== suffixText ||
+        suffix <= options.maxFiles
+      ) {
         continue;
+      }
       yield* fs.remove(path.join(directory, entry), { force: true });
     }
   }).pipe(Effect.mapError(failure('prune')));

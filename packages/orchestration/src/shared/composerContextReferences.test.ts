@@ -1,10 +1,5 @@
-import {
-  ComposerContextId,
-  type ComposerContextRecord,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-} from '@consola/conversation';
+import { ComposerContextId, EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import type { ComposerContextRecord } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { serializeAssistantCitation } from './assistantCitations.ts';

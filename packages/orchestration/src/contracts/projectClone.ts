@@ -97,7 +97,7 @@ export function projectCloneDisplayName(
 ): string {
   if (snapshot.repository) return snapshot.repository.nameWithOwner;
   const segments = snapshot.destinationPath.split(/[/\\]/).filter((segment) => segment.length > 0);
-  return segments[segments.length - 1] ?? snapshot.destinationPath;
+  return segments.at(-1) ?? snapshot.destinationPath;
 }
 
 export function projectCloneProgressSummary(

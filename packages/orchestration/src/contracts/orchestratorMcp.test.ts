@@ -20,7 +20,7 @@ describe('orchestrator MCP contracts', () => {
         model: 'claude-sonnet-4-6',
       },
       mode: 'wait',
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
       clientRequestId: 'delegate-1',
       runtimeMode: 'inherit',
       interactionMode: 'inherit',

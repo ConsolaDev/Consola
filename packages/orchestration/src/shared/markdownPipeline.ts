@@ -9,7 +9,8 @@ import type {
   Text,
 } from 'mdast';
 import { remarkKeepWindowsPaths } from './markdownWindowsPaths.ts';
-import { type PluggableList, type Processor, type Transformer, unified } from 'unified';
+import { unified } from 'unified';
+import type { PluggableList, Processor, Transformer } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { find, html } from 'property-information';
@@ -38,8 +39,8 @@ import {
   chatMarkdownImageSource,
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
-  type ChatMarkdownImageProperties,
 } from './markdownHast.ts';
+import type { ChatMarkdownImageProperties } from './markdownHast.ts';
 
 export { chatMarkdownImageSource, type ChatMarkdownImageProperties };
 
@@ -265,8 +266,9 @@ function trailingImagesStart(children: readonly PhrasingContent[]): number | und
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index]!;
     if (isImageNode(child)) start = index;
-    else if (child.type !== 'break' && !(child.type === 'text' && !child.value.trim()))
+    else if (child.type !== 'break' && !(child.type === 'text' && !child.value.trim())) {
       return start;
+    }
   }
   return undefined;
 }
@@ -455,7 +457,7 @@ function reparseAtScriptPunctuation(
     text.includes('\t') ||
     /[\r\n][ ]*>/.test(text) ||
     (/[\r\n] /.test(text) && text.includes('`')) ||
-    (block.type === 'tableCell' && text.includes('\\|'))
+    (block.type === 'tableCell' && text.includes(String.raw`\|`))
   ) {
     return false;
   }
@@ -582,8 +584,9 @@ function remarkLinkAbsoluteFilePaths(): Transformer<Root> {
           offset = index + path.length;
         }
         if (offset === 0) return [child];
-        if (offset < child.value.length)
+        if (offset < child.value.length) {
           parts.push({ type: 'text', value: child.value.slice(offset) });
+        }
         return parts;
       });
     };
@@ -614,7 +617,7 @@ function remarkNormalizeLinksAndTagInlineCode() {
   return (tree: MarkdownAstNode) => {
     const visit = (node: MarkdownAstNode, insideLink: boolean) => {
       if ((node.type === 'link' || node.type === 'definition') && typeof node.url === 'string') {
-        const path = node.url.replace(/%5C/gi, '\\');
+        const path = node.url.replaceAll(/%5C/gi, '\\');
         if (/^[A-Za-z]:[\\/]/.test(path)) {
           node.url = `file:///${path.replaceAll('\\', '/')}`;
         }
@@ -640,7 +643,7 @@ export function remarkAssistantInsights(this: Processor) {
   return (tree: Root, file: { value: unknown }) => {
     const source = String(file.value);
     if (!source.includes('★ Insight')) return;
-    const protectedRanges: { start: number; end: number; code: boolean }[] = [];
+    const protectedRanges: Array<{ start: number; end: number; code: boolean }> = [];
     const inspect = (node: RootContent | PhrasingContent) => {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
@@ -649,14 +652,15 @@ export function remarkAssistantInsights(this: Processor) {
           node.type === 'code' ||
           node.type === 'html' ||
           (node.type === 'inlineCode' && node.position?.start.line !== node.position?.end.line);
-        if (code || node.type === 'list' || node.type === 'blockquote')
+        if (code || node.type === 'list' || node.type === 'blockquote') {
           protectedRanges.push({ start, end, code });
+        }
       }
       if ('children' in node) node.children.forEach(inspect);
     };
     tree.children.forEach(inspect);
     const starts = new Set<number>();
-    const offsets: { original: number; rewritten: number; prefix: number }[] = [];
+    const offsets: Array<{ original: number; rewritten: number; prefix: number }> = [];
     let indent: string | undefined;
     let original = 0;
     let rewritten = 0;
@@ -698,8 +702,9 @@ export function remarkAssistantInsights(this: Processor) {
           const offset = offsets[point.line - 1];
           if (!offset) continue;
           point.column = Math.max(1, point.column - offset.prefix);
-          if (point.offset !== undefined)
+          if (point.offset !== undefined) {
             point.offset += offset.original - offset.rewritten - offset.prefix;
+          }
         }
       }
       if ('children' in node) node.children.forEach(restorePosition);
@@ -724,14 +729,14 @@ interface ImageSourceNode {
   readonly type: string;
   readonly tagName?: string;
   readonly properties?: ChatMarkdownImageProperties;
-  readonly children?: ReadonlyArray<ImageSourceNode>;
+  readonly children?: readonly ImageSourceNode[];
 }
 
 /**
  * Collect the fallback and every theme variant so images are available to all viewers.
  */
-export function chatMarkdownImageSources(markdown: string): Array<string> {
-  const sources: Array<string> = [];
+export function chatMarkdownImageSources(markdown: string): string[] {
+  const sources: string[] = [];
   const visit = (node: ImageSourceNode) => {
     if (node.type === 'element' && node.tagName === 'img') {
       const properties = node.properties;
@@ -748,7 +753,7 @@ export function chatMarkdownImageSources(markdown: string): Array<string> {
     }
     node.children?.forEach(visit);
   };
-  visit(imageSourceProcessor.runSync(imageSourceProcessor.parse(markdown)) as ImageSourceNode);
+  visit(imageSourceProcessor.runSync(imageSourceProcessor.parse(markdown)));
   return sources;
 }
 
@@ -767,5 +772,5 @@ export function decodeMarkdownLinkEscapes(href: string): string {
     const link = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined;
     if (link?.type === 'link') return link.url;
   }
-  return isWindowsAbsolutePath(href) ? href : href.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+  return isWindowsAbsolutePath(href) ? href : href.replaceAll(/\\([!-/:-@[-`{-~])/g, '$1');
 }

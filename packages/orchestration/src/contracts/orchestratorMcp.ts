@@ -81,7 +81,7 @@ const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
     SchemaTransformation.transformEffect({
       decode: (record) =>
         Effect.succeed(Object.entries(record).map(([id, value]) => ({ id, value }))),
-      encode: (selections: ReadonlyArray<ProviderOptionSelection>) =>
+      encode: (selections: readonly ProviderOptionSelection[]) =>
         Effect.succeed(
           Object.fromEntries(selections.map((selection) => [selection.id, selection.value])),
         ),
@@ -264,7 +264,7 @@ export type OrchestratorMcpTaskStatusInput = typeof OrchestratorMcpTaskStatusInp
 
 export const OrchestratorMcpTaskCancelInput = Schema.Struct({
   taskId: NodeId,
-  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpTaskCancelInput = typeof OrchestratorMcpTaskCancelInput.Type;
@@ -619,7 +619,7 @@ export const OrchestratorMcpThreadInterruptInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
   runId: Schema.optional(RunId),
-  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
   /**
    * Stop the thread as its Stop button does instead: interrupt its running
    * turn whichever run that is, hold its queued messages, end its pull request
@@ -865,7 +865,7 @@ export const OrchestratorMcpRequestSecretInput = Schema.Struct({
   }),
   /** Default 10 minutes. */
   timeoutMs: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+    Schema.Int.check(Schema.isBetween({ minimum: 1000, maximum: 60 * 60 * 1000 })),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
     description: 'Retry key.',

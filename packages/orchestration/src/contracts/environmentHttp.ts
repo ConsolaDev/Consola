@@ -8,6 +8,7 @@ import * as HttpApiMiddleware from 'effect/http-api/HttpApiMiddleware';
 import * as HttpApiSchema from 'effect/http-api/HttpApiSchema';
 import * as HttpServerRespondable from 'effect/http/HttpServerRespondable';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
+import type { ServerAuthSessionMethod } from './auth.ts';
 import {
   AuthAccessTokenResult,
   AuthBrowserSessionRequest,
@@ -38,7 +39,6 @@ import {
   AuthSessionState,
   AuthWebSocketTicketParams,
   AuthWebSocketTicketResult,
-  ServerAuthSessionMethod,
 } from './auth.ts';
 import { ExecutionEnvironmentDescriptor } from './environment.ts';
 import {
@@ -76,9 +76,9 @@ import {
   RelayEnvironmentMintResponse,
   RelayLinkProofRequest,
 } from './relay.ts';
+import type { AuthSessionId } from '@consola/conversation';
 import {
   AuthEnvironmentScope,
-  AuthSessionId,
   DpopFailureReason,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,

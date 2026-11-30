@@ -24,7 +24,7 @@ describe('classifyChangedFile', () => {
     ['src/Button.stories.mjs', 'tests'],
     ['src/Button.stories.svelte', 'tests'],
     ['src/Button.stories.mdx', 'tests'],
-    ['src\\Button.STORIES.TSX', 'tests'],
+    [String.raw`src\Button.STORIES.TSX`, 'tests'],
     ['src/Button.stories.generated.ts', 'generated'],
     ['__mocks__/Button.stories.tsx', 'mocks'],
     ['src/stories.ts', 'code'],

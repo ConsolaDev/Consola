@@ -21,11 +21,11 @@ export class SecretResolver extends Context.Service<
      * replace a value that is already held.
      */
     readonly read: (
-      references: ReadonlyArray<SecretReference>,
+      references: readonly SecretReference[],
       options?: { readonly fresh?: boolean },
     ) => Effect.Effect<ReadonlyArray<string | undefined>>;
     /** Forgets the given references, or every reference, so the next read asks the provider again. */
-    readonly invalidate: (references?: ReadonlyArray<SecretReference>) => Effect.Effect<void>;
+    readonly invalidate: (references?: readonly SecretReference[]) => Effect.Effect<void>;
     /** The name the user gave a secret provider, or its id when it has none or is gone. */
     readonly label: (provider: SecretReference['provider']) => Effect.Effect<string>;
   }
@@ -49,7 +49,7 @@ interface ReadablePlan {
 }
 
 export const make = Effect.fn('SecretResolver.make')(function* (options: {
-  readonly drivers: ReadonlyArray<SecretProviderDriver>;
+  readonly drivers: readonly SecretProviderDriver[];
   readonly secretProviders: Effect.Effect<ServerSettings['secretProviders']>;
 }) {
   const context = yield* Effect.context<SecretProviderDriverServices>();
@@ -83,7 +83,7 @@ export const make = Effect.fn('SecretResolver.make')(function* (options: {
     cache.get(cacheKey(reference))?.config === plan.configKey;
 
   const answer = (
-    references: ReadonlyArray<SecretReference>,
+    references: readonly SecretReference[],
     plans: ReadonlyArray<ReadablePlan | undefined>,
   ) =>
     references.map((reference, index) => {
@@ -113,7 +113,7 @@ export const make = Effect.fn('SecretResolver.make')(function* (options: {
           string,
           {
             readonly plan: ReadablePlan;
-            readonly byReference: Map<string, Array<SecretReference>>;
+            readonly byReference: Map<string, SecretReference[]>;
           }
         >();
         references.forEach((reference, index) => {

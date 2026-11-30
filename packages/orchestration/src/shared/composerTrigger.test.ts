@@ -13,7 +13,7 @@ import { resolveMarkdownFileLinkTarget } from './markdownLinks.ts';
 interface MarkdownNode {
   readonly type: string;
   readonly value?: string;
-  readonly children?: ReadonlyArray<MarkdownNode>;
+  readonly children?: readonly MarkdownNode[];
 }
 
 function parsedLinkLabel(markdown: string): string | undefined {
@@ -21,7 +21,7 @@ function parsedLinkLabel(markdown: string): string | undefined {
     node.value ?? (node.children ?? []).map(textOf).join('');
   const find = (node: MarkdownNode): MarkdownNode | undefined =>
     node.type === 'link' ? node : node.children?.map(find).find(Boolean);
-  const link = find(unified().use(remarkParse).use(remarkGfm).parse(markdown) as MarkdownNode);
+  const link = find(unified().use(remarkParse).use(remarkGfm).parse(markdown));
   return link && textOf(link);
 }
 
@@ -48,8 +48,8 @@ describe('detectComposerTrigger', () => {
     ['Run /tmp/build.sh', 'Run /tmp/build.sh'.length],
     ['/etc/hosts', '/etc/hosts'.length],
     ['Use /etc/hosts now', 'Use /et'.length],
-    ['cmd /foo\\bar', 'cmd /foo\\bar'.length],
-    ['/Windows\\System32', '/Windows\\System32'.length],
+    [String.raw`cmd /foo\bar`, String.raw`cmd /foo\bar`.length],
+    [String.raw`/Windows\System32`, String.raw`/Windows\System32`.length],
   ])('keeps the path in %j out of the slash menu', (text, cursor) => {
     expect(detectComposerTrigger(text, cursor)).toBeNull();
   });
@@ -182,7 +182,7 @@ describe('serializeComposerFileLink', () => {
   });
 
   it('supports windows paths', () => {
-    expect(serializeComposerFileLink('C:\\repo\\src\\index.ts')).toBe(
+    expect(serializeComposerFileLink(String.raw`C:\repo\src\index.ts`)).toBe(
       '[index.ts](C:%5Crepo%5Csrc%5Cindex.ts)',
     );
   });

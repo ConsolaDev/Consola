@@ -12,7 +12,7 @@ const plugins = [
 it.each(plugins)('%s limits drive-path checks to the word containing each escape', (_, plugin) => {
   const processor = unified().use(remarkParse).use(plugin);
   const identifiers = Array.from({ length: 200 }, (_, index) => `metric_name_${index}`);
-  const markdown = `Supported metrics: ${identifiers.map((name) => name.replaceAll('_', '\\_')).join(', ')}.`;
+  const markdown = `Supported metrics: ${identifiers.map((name) => name.replaceAll('_', String.raw`\_`)).join(', ')}.`;
   const pattern = /(?:^|\W)[A-Za-z]:(?:[\\/]\S*)?$/.source;
   const test = RegExp.prototype.test;
   let inspectedCharacters = 0;

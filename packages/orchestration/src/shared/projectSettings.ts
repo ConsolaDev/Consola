@@ -1,17 +1,19 @@
 import {
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectFileBackedSettingKey,
-  type ProjectScopedServerSettingKey,
-  type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
-  type ResolvedServerSettings,
-  type ServerSettings,
-  type T3ProjectFile,
-  type WorktreeCleanupRules,
 } from '../contracts/index.ts';
-import { type ModelSelection, type ProjectId, type ThreadEnvMode } from '@consola/conversation';
+import type {
+  ProjectFileBackedSettingKey,
+  ProjectScopedServerSettingKey,
+  ProjectSettingsOverrides,
+  ResolvedServerSettings,
+  ServerSettings,
+  T3ProjectFile,
+  WorktreeCleanupRules,
+} from '../contracts/index.ts';
+import type { ModelSelection, ProjectId, ThreadEnvMode } from '@consola/conversation';
 import { normalizeProjectPathForComparison } from './path.ts';
 import { fallbackTextGenerationModelSelection } from './serverSettings.ts';
 import { readCustomModelEntries } from '@consola/harness-core/shared/model';
@@ -232,7 +234,7 @@ export function resolveWorktreeCleanup(
 ): WorktreeCleanupRules {
   const policy = resolveProjectSettings(settings, projectId).settings.worktreeCleanup;
   if (policy?.mode === 'custom') return policy.rules;
-  if (policy?.mode === 'off')
+  if (policy?.mode === 'off') {
     return {
       worktreeKeepWhen: settings.storageCleanup.worktreeKeepWhen,
       worktreeAfterDays: null,
@@ -241,6 +243,7 @@ export function resolveWorktreeCleanup(
       worktreeOnDelete: false,
       worktreeUnchanged: false,
     };
+  }
   const {
     worktreeKeepWhen,
     worktreeAfterDays,

@@ -146,7 +146,7 @@ export const EDITORS = [
     jetbrainsProductCode: 'WS',
   },
   { id: 'file-manager', label: 'File Manager', commands: null, launchStyle: 'direct-path' },
-] as const satisfies ReadonlyArray<EditorDefinition>;
+] as const satisfies readonly EditorDefinition[];
 
 export const EditorId = Schema.Literals(EDITORS.map((e) => e.id));
 export type EditorId = typeof EditorId.Type;
@@ -174,7 +174,7 @@ export type LaunchEditorInput = typeof LaunchEditorInput.Type;
 const remoteSchemeOf = (editor: EditorDefinition): string | undefined =>
   editor.remoteScheme ?? (editor.jetbrainsProductCode === undefined ? undefined : 'jetbrains');
 
-export const REMOTE_CAPABLE_EDITOR_IDS: ReadonlyArray<EditorId> = EDITORS.flatMap((editor) =>
+export const REMOTE_CAPABLE_EDITOR_IDS: readonly EditorId[] = EDITORS.flatMap((editor) =>
   remoteSchemeOf(editor) !== undefined ? [editor.id] : [],
 );
 
@@ -185,7 +185,7 @@ export const remoteSchemeForEditor = (id: EditorId): string | undefined => {
 
 // `goto` editors share VS Code's `file:line:col` addressing, so their remote schemes also open
 // a local file as `<scheme>://file/<absolute path>[:line[:col]]`. Zed and JetBrains differ.
-export const LOCAL_FILE_LINK_SCHEMES: ReadonlyArray<string> = EDITORS.flatMap((editor) =>
+export const LOCAL_FILE_LINK_SCHEMES: readonly string[] = EDITORS.flatMap((editor) =>
   editor.launchStyle === 'goto' && 'remoteScheme' in editor ? [editor.remoteScheme] : [],
 );
 

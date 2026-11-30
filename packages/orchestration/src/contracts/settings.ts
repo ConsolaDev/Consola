@@ -7,7 +7,7 @@ import { UsageModelFilter } from './usage.ts';
 import { containsSecretReference } from './settingsSecretValue.ts';
 import { EnvironmentMachineKind, WorktreeSubmodules } from './environment.ts';
 import { KeybindingShortcut } from './keybindings.ts';
-import { type ProjectMutation } from './project.ts';
+import type { ProjectMutation } from './project.ts';
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from './browserProfile.ts';
 import {
   BrowserRecordingFrameRate,
@@ -31,7 +31,6 @@ import {
 } from './speech.ts';
 import {
   AuthAccessWriteScope,
-  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -51,6 +50,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from '@consola/conversation';
+import type { AuthEnvironmentScope } from '@consola/conversation';
 import {
   AgentFeedbackMode,
   BackgroundActivityOverrides,
@@ -138,7 +138,7 @@ export type SnoozePresetSetting = typeof SnoozePresetSetting.Type;
 export const SnoozePresetSettings = Schema.Array(SnoozePresetSetting).check(
   Schema.isMaxLength(MAX_SNOOZE_PRESETS),
 );
-export const DEFAULT_SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
+export const DEFAULT_SNOOZE_PRESETS: readonly SnoozePresetSetting[] = [
   { kind: 'after', minutes: 60 },
   { kind: 'after', minutes: 180 },
   { kind: 'at', day: 'today', time: '18:00' },
@@ -1126,7 +1126,7 @@ export const ServerSettings = Schema.Struct({
   hiddenThreadTags: Schema.Array(Schema.Unknown).pipe(
     Schema.decodeTo(
       Schema.Array(Schema.String),
-      SchemaTransformation.transform<ReadonlyArray<string>, ReadonlyArray<unknown>>({
+      SchemaTransformation.transform<readonly string[], readonly unknown[]>({
         decode: (values) => values.filter((value) => typeof value === 'string'),
         encode: (values) => values,
       }),
@@ -1584,7 +1584,7 @@ function carriesProjectScripts(patch: ServerSettingsPatch): boolean {
 
 export function requiredScopesForServerSettingsPatch(
   patch: ServerSettingsPatch,
-): ReadonlyArray<AuthEnvironmentScope> {
+): readonly AuthEnvironmentScope[] {
   let changesProviders = false;
   let changesSettings = false;
   let changesAccess = false;
@@ -1622,7 +1622,7 @@ export function requiredScopesForServerSettingsPatch(
 /** Host-executed project scripts require settings-write authority in addition to orchestration:operate. */
 export function requiredScopesForProjectMutation(
   mutation: ProjectMutation,
-): ReadonlyArray<AuthEnvironmentScope> {
+): readonly AuthEnvironmentScope[] {
   if (mutation.type === 'project.delete' || mutation.scripts === undefined) {
     return [AuthOrchestrationOperateScope];
   }

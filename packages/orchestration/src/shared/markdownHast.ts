@@ -1,6 +1,7 @@
 import { isLocalEditorFileUrl, LOCAL_FILE_LINK_SCHEMES } from '../contracts/index.ts';
 import type { Root } from 'hast';
-import { defaultSchema, sanitize, type Schema } from 'hast-util-sanitize';
+import { defaultSchema, sanitize } from 'hast-util-sanitize';
+import type { Schema } from 'hast-util-sanitize';
 
 import { CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES } from './codexArtifactTemplates.ts';
 import {

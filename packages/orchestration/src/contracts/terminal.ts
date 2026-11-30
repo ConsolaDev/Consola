@@ -50,15 +50,15 @@ function nextTerminalSequenceState(
     }
   }
   if (mode === SEQUENCE_OSC) return mode;
-  if (unit >= 0xd800 && unit <= 0xdbff) return mode | (unit << 3);
+  if (unit >= 0xd8_00 && unit <= 0xdb_ff) return mode | (unit << 3);
   let codePoint = unit;
-  if (unit >= 0xdc00 && unit <= 0xdfff) {
+  if (unit >= 0xdc_00 && unit <= 0xdf_ff) {
     if (state < 8) return mode;
-    codePoint = 0x10000 + (((state >> 3) - 0xd800) << 10) + (unit - 0xdc00);
+    codePoint = 0x1_00_00 + (((state >> 3) - 0xd8_00) << 10) + (unit - 0xdc_00);
   }
   // Outside ground and OSC the parser reads UTF-8 bytes one at a time, so a continuation
   // byte in 0x80-0x9F acts as a C1 control: most end the sequence, five start another.
-  for (let shift = codePoint > 0xffff ? 12 : codePoint > 0x7ff ? 6 : 0; shift >= 0; shift -= 6) {
+  for (let shift = codePoint > 0xff_ff ? 12 : codePoint > 0x7_ff ? 6 : 0; shift >= 0; shift -= 6) {
     const byte = 0x80 | ((codePoint >> shift) & 0x3f);
     if (byte >= 0xa0) continue;
     if (byte === 0x9d) return SEQUENCE_OSC;
@@ -216,7 +216,7 @@ const TerminalIdSchema = TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(12
 const TerminalEnvKeySchema = Schema.String.check(
   Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/),
 ).check(Schema.isMaxLength(128));
-const TerminalEnvValueSchema = Schema.String.check(Schema.isMaxLength(8_192));
+const TerminalEnvValueSchema = Schema.String.check(Schema.isMaxLength(8192));
 const TerminalEnvSchema = Schema.Record(TerminalEnvKeySchema, TerminalEnvValueSchema).check(
   Schema.isMaxProperties(128),
 );
@@ -294,13 +294,13 @@ export const TerminalWriteInput = Schema.Struct({
 export type TerminalWriteInput = Schema.Codec.Encoded<typeof TerminalWriteInput>;
 
 /** Splits input into writes that fit `TerminalWriteInput`, never between a surrogate pair. */
-export function chunkTerminalWrite(data: string): ReadonlyArray<string> {
+export function chunkTerminalWrite(data: string): readonly string[] {
   const chunks: string[] = [];
   let start = 0;
   while (start < data.length) {
     let end = Math.min(start + TERMINAL_WRITE_MAX_LENGTH, data.length);
     const last = data.charCodeAt(end - 1);
-    if (end < data.length && last >= 0xd800 && last <= 0xdbff) {
+    if (end < data.length && last >= 0xd8_00 && last <= 0xdb_ff) {
       end -= 1;
     }
     chunks.push(data.slice(start, end));
@@ -345,7 +345,7 @@ export const TerminalSessionSnapshot = Schema.Struct({
   history: Schema.String,
   // Parser state of an unfinished prefix omitted after the replayable history.
   historySequenceState: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: (0xdbff << 3) | SEQUENCE_OSC })),
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: (0xdb_ff << 3) | SEQUENCE_OSC })),
   ),
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),

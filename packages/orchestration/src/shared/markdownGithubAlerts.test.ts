@@ -2,7 +2,8 @@ import { toHtml } from 'hast-util-to-html';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
-import { type PluggableList, unified } from 'unified';
+import { unified } from 'unified';
+import type { PluggableList } from 'unified';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { remarkGithubAlerts } from './markdownGithubAlerts.ts';

@@ -1,7 +1,8 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';
-import { SecretReference, SettingsSecretValue } from '@consola/harness-core';
+import type { SettingsSecretValue } from '@consola/harness-core';
+import { SecretReference } from '@consola/harness-core';
 
 export const isSecretReference = Schema.is(SecretReference);
 
@@ -57,7 +58,7 @@ interface SecretReferenceField {
  * Fields of a settings struct typed `SettingsSecretValue`, or a record of it such as one value
  * per host; any other schema has none.
  */
-function secretReferenceSettingsFields(schema: Schema.Top): ReadonlyArray<SecretReferenceField> {
+function secretReferenceSettingsFields(schema: Schema.Top): readonly SecretReferenceField[] {
   if (!SchemaAST.isObjects(schema.ast)) return [];
   return schema.ast.propertySignatures.flatMap<SecretReferenceField>(({ name, type }) => {
     if (typeof name !== 'string') return [];
@@ -83,14 +84,15 @@ interface SettingsSecretReference extends SettingsSecretSlot {
 export function secretReferencesInSettings(
   schema: Schema.Top,
   settings: unknown,
-): ReadonlyArray<SettingsSecretReference> {
+): readonly SettingsSecretReference[] {
   if (settings === null || typeof settings !== 'object') return [];
   const values = settings as Readonly<Record<string, unknown>>;
   return secretReferenceSettingsFields(schema).flatMap<SettingsSecretReference>(
     ({ field, keyed }) => {
       const value = values[field];
-      if (!keyed)
+      if (!keyed) {
         return isSecretReference(value) ? [{ field, key: undefined, reference: value }] : [];
+      }
       if (value === null || typeof value !== 'object') return [];
       return Object.entries(value).flatMap(([key, entry]) =>
         isSecretReference(entry) ? [{ field, key, reference: entry }] : [],

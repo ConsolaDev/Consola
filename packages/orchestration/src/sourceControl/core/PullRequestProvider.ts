@@ -1,4 +1,4 @@
-import * as Effect from 'effect/Effect';
+import type * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import type * as Stream from 'effect/Stream';
 import type {
@@ -107,8 +107,8 @@ export interface ProviderChangeRequest {
   readonly closedAt?: string | null;
   readonly mergedAt?: string | null;
   readonly updatedAt: string;
-  readonly reviewRequestLogins: ReadonlyArray<string>;
-  readonly labels: ReadonlyArray<PullRequestLabel>;
+  readonly reviewRequestLogins: readonly string[];
+  readonly labels: readonly PullRequestLabel[];
   readonly reviewDecision?: PullRequestReviewDecision | null | undefined;
   readonly checksState?: PullRequestChecksState | null | undefined;
   /** Absent where the host has no private change requests or names no visibility. */
@@ -156,11 +156,11 @@ export interface ProviderChangeRequestStack {
   readonly number: number;
   readonly url: string;
   readonly base: string;
-  readonly layers: ReadonlyArray<ProviderChangeRequestStackLayer>;
+  readonly layers: readonly ProviderChangeRequestStackLayer[];
 }
 
 export interface ProviderChangeRequestPage {
-  readonly items: ReadonlyArray<ProviderChangeRequest>;
+  readonly items: readonly ProviderChangeRequest[];
   readonly truncated: boolean;
   /** Offset-paged hosts must include malformed raw rows in their advance count. */
   readonly cursorAdvance?: number;
@@ -181,13 +181,13 @@ export interface ProviderListCursor {
    * Rows already handed over at `updatedBefore`. Timestamp-paged hosts can exclude these before
    * applying their limit so a full page of tied updates does not repeat the same prefix.
    */
-  readonly seenAt?: ReadonlyArray<number> | undefined;
+  readonly seenAt?: readonly number[] | undefined;
   readonly resumeAfter?: string | undefined;
 }
 
 /** One search spans several repositories, so the rows seen at the boundary name theirs. */
 export interface ProviderAcrossListCursor extends Omit<ProviderListCursor, 'seenAt'> {
-  readonly seenAt?: ReadonlyArray<ProviderRepositoryNumber> | undefined;
+  readonly seenAt?: readonly ProviderRepositoryNumber[] | undefined;
 }
 
 export interface ProviderRepositoryNumber {
@@ -200,13 +200,13 @@ export interface ProviderBatchedChangeRequest extends ProviderChangeRequest {
 }
 
 export interface ProviderBatchedChangeRequestPage {
-  readonly items: ReadonlyArray<ProviderBatchedChangeRequest>;
+  readonly items: readonly ProviderBatchedChangeRequest[];
   readonly truncated: boolean;
   /**
    * Repositories asked about that the page cannot vouch for: its silence about them may be an
    * omission rather than an empty answer, so the caller reads each on its own.
    */
-  readonly unresolved?: ReadonlyArray<string>;
+  readonly unresolved?: readonly string[];
 }
 
 /** A check as the change request's checks name it; the host finds its log or run from the URL. */
@@ -271,8 +271,8 @@ export interface ProviderChangeRequestDetail extends ProviderChangeRequest {
   readonly mergeCommitSha?: string | null;
   readonly mergedBy?: PullRequestActor | null;
   readonly closedAt: string | null;
-  readonly reviewers: ReadonlyArray<PullRequestActor>;
-  readonly checks: ReadonlyArray<PullRequestCheck>;
+  readonly reviewers: readonly PullRequestActor[];
+  readonly checks: readonly PullRequestCheck[];
   readonly mergeCapabilities: PullRequestMergeCapabilities;
   readonly viewerPermissions: PullRequestViewerPermissions;
   readonly baseComparison?: PullRequestBaseComparison;
@@ -285,15 +285,15 @@ export interface ProviderChangeRequestDetail extends ProviderChangeRequest {
 
 export interface ProviderChangeRequestActivity {
   readonly author?: PullRequestActor | null;
-  readonly reviewers?: ReadonlyArray<PullRequestActor>;
-  readonly comments: ReadonlyArray<PullRequestComment>;
+  readonly reviewers?: readonly PullRequestActor[];
+  readonly comments: readonly PullRequestComment[];
   readonly commentCount: number;
   readonly commentsTruncated: boolean;
   readonly reviewThreadsTruncated?: boolean;
-  readonly reviewThreads: ReadonlyArray<PullRequestReviewThread>;
-  readonly overviewThreads?: ReadonlyArray<PullRequestOverviewThread>;
-  readonly commits: ReadonlyArray<PullRequestCommit>;
-  readonly reactions?: ReadonlyArray<PullRequestReaction>;
+  readonly reviewThreads: readonly PullRequestReviewThread[];
+  readonly overviewThreads?: readonly PullRequestOverviewThread[];
+  readonly commits: readonly PullRequestCommit[];
+  readonly reactions?: readonly PullRequestReaction[];
 }
 
 export interface ProviderDiffSlice {
@@ -301,7 +301,7 @@ export interface ProviderDiffSlice {
   /** Content was omitted within this slice. */
   readonly truncated: boolean;
   readonly nextCursor: string | null;
-  readonly omittedFileStats?: ReadonlyArray<PullRequestOmittedFileStat>;
+  readonly omittedFileStats?: readonly PullRequestOmittedFileStat[];
   readonly withheldFilesReadable?: boolean;
 }
 
@@ -316,7 +316,7 @@ export interface ProviderDiffFilePaths {
 }
 
 export interface ProviderFilesViewed {
-  readonly files: ReadonlyArray<PullRequestFileViewed>;
+  readonly files: readonly PullRequestFileViewed[];
   /** More files exist; missing entries are unknown, not "unviewed". */
   readonly truncated: boolean;
 }
@@ -343,7 +343,7 @@ export interface ProviderFileRevisions {
 }
 
 export interface ProviderFilterOptionPage<A> {
-  readonly items: ReadonlyArray<A>;
+  readonly items: readonly A[];
   readonly truncated: boolean;
 }
 
@@ -419,7 +419,7 @@ export interface PullRequestProviderApi {
   readonly listChangeRequestsAcross?: (input: {
     readonly cwd: string;
     readonly host: string;
-    readonly repositories: ReadonlyArray<string>;
+    readonly repositories: readonly string[];
     readonly state: PullRequestListState;
     readonly involvement: PullRequestInvolvement;
     readonly viewer: string;
@@ -436,7 +436,7 @@ export interface PullRequestProviderApi {
       readonly repository: string;
       readonly number: number;
     }>;
-  }) => Effect.Effect<ReadonlyArray<ProviderChangeRequestStat>, PullRequestProviderError>;
+  }) => Effect.Effect<readonly ProviderChangeRequestStat[], PullRequestProviderError>;
 
   readonly getChangeRequestChecks?: (
     input: ProviderRepositoryRef & { readonly number: number },
@@ -556,7 +556,7 @@ export interface PullRequestProviderApi {
   readonly getFileRevisions?: (
     input: ProviderRepositoryRef & {
       readonly number: number;
-      readonly paths: ReadonlyArray<string>;
+      readonly paths: readonly string[];
     },
   ) => Effect.Effect<ProviderFileRevisions, PullRequestProviderError>;
 
@@ -566,7 +566,7 @@ export interface PullRequestProviderApi {
       readonly number: number;
       readonly action: PullRequestAction;
       readonly stackNumber?: number;
-      readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
+      readonly expectedStackHeads?: readonly PullRequestStackHead[];
       /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
       readonly removeAgentCreditsOnMerge?: boolean;
@@ -578,15 +578,15 @@ export interface PullRequestProviderApi {
   /** Tails of the named checks' logs. A check the host holds no log for gets a `detail`. */
   readonly getCheckLogs?: (
     input: ProviderRepositoryRef & {
-      readonly checks: ReadonlyArray<ProviderCheckReference>;
+      readonly checks: readonly ProviderCheckReference[];
       readonly tailLines: number;
     },
-  ) => Effect.Effect<ReadonlyArray<ProviderCheckLog>, PullRequestProviderError>;
+  ) => Effect.Effect<readonly ProviderCheckLog[], PullRequestProviderError>;
 
   /** Re-runs the named checks' jobs. A check the host cannot re-run gets a `detail`. */
   readonly rerunChecks?: (
-    input: ProviderRepositoryRef & { readonly checks: ReadonlyArray<ProviderCheckReference> },
-  ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestProviderError>;
+    input: ProviderRepositoryRef & { readonly checks: readonly ProviderCheckReference[] },
+  ) => Effect.Effect<readonly ProviderCheckRerun[], PullRequestProviderError>;
 
   /** Requires edit capability and at least one field. */
   readonly updateChangeRequest?: (
@@ -616,7 +616,7 @@ export interface PullRequestProviderApi {
       readonly number: number;
       readonly verdict: PullRequestReviewVerdict;
       readonly body: string;
-      readonly comments: ReadonlyArray<PullRequestReviewCommentDraft>;
+      readonly comments: readonly PullRequestReviewCommentDraft[];
       /** Hosts that can pin a review to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
     },
@@ -679,7 +679,7 @@ export interface PullRequestProviderApi {
   readonly setLabels?: (
     input: ProviderRepositoryRef & {
       readonly number: number;
-      readonly labels: ReadonlyArray<string>;
+      readonly labels: readonly string[];
       readonly applied: boolean;
     },
   ) => Effect.Effect<void, PullRequestProviderError>;

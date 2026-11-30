@@ -12,7 +12,7 @@ describe('connectAuth', () => {
       hostedAppUrl: 'https://app.t3.codes',
       state: 'q7mK9xV2pL4nR8sT6wYzAQ',
       challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
-      loopbackPort: 34338,
+      loopbackPort: 34_338,
     });
     const parsed = new URL(url);
 
@@ -22,9 +22,9 @@ describe('connectAuth', () => {
     expect(readConnectAuthorizeRequest(parsed)).toEqual({
       state: 'q7mK9xV2pL4nR8sT6wYzAQ',
       challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
-      loopbackPort: 34338,
+      loopbackPort: 34_338,
     });
-    expect(connectLoopbackRedirectUri(34338)).toBe('http://127.0.0.1:34338/callback');
+    expect(connectLoopbackRedirectUri(34_338)).toBe('http://127.0.0.1:34338/callback');
   });
 
   it('rejects authorize requests missing state, challenge, or port', () => {

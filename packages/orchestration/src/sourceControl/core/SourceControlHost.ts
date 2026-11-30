@@ -16,7 +16,7 @@ import type * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 export interface SourceControlProcessInput {
   readonly operation: string;
   readonly command: string;
-  readonly args: ReadonlyArray<string>;
+  readonly args: readonly string[];
   readonly cwd: string;
   readonly spawnCwd?: string;
   readonly stdin?: string;
@@ -89,7 +89,7 @@ export class SourceControlHost extends Context.Service<
       readonly execute: (input: {
         readonly operation: string;
         readonly cwd: string;
-        readonly args: ReadonlyArray<string>;
+        readonly args: readonly string[];
         readonly maxOutputBytes?: number;
         readonly appendTruncationMarker?: boolean;
       }) => Effect.Effect<SourceControlGitOutput, GitCommandError>;

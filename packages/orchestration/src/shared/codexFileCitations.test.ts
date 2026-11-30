@@ -65,7 +65,7 @@ describe('resolveCodexFileCitationLink', () => {
       '//localhost/team/repo/src/app.ts',
     ]) {
       const citation = resolveCodexFileCitationLink({ path, line_range_start: '7' });
-      expect(resolveMarkdownFileLink(citation?.href, '\\\\files\\team\\repo')).toBeNull();
+      expect(resolveMarkdownFileLink(citation?.href, String.raw`\\files\team\repo`)).toBeNull();
     }
     expect(resolveCodexFileCitationLink({ path: '///Users/me/repo/src/app.ts' })?.href).toBe(
       '///Users/me/repo/src/app.ts',
@@ -161,7 +161,7 @@ describe('resolveCodexFileCitationLink', () => {
     'file:/workspace/notes.txt',
     'sandbox:/mnt/data/report.pdf',
     '/workspace/notes:final.txt',
-    'C:\\Users\\test\\report.md',
+    String.raw`C:\Users\test\report.md`,
     'C:/Users/test/report.md',
   ])('preserves supported URIs, absolute paths, and Windows drive paths: %s', (path) => {
     expect(resolveCodexFileCitationLink({ path })?.href).toBe(path);

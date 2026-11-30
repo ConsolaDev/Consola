@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
 import * as Schema from 'effect/Schema';
 
-import { type CommandId, ProjectId } from '@consola/conversation';
+import { ProjectId } from '@consola/conversation';
+import type { CommandId } from '@consola/conversation';
 import {
   ProviderInstanceEnvironment,
   globalIdleCompaction,

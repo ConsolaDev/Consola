@@ -10,7 +10,7 @@ const SHORT_SHA_LENGTH = 7;
 export function gitHubReferenceAutolinks(
   text: string,
   repositoryUrl: string,
-): ReadonlyArray<ReferenceAutolink> {
+): readonly ReferenceAutolink[] {
   if (!CANDIDATE.test(text)) return [];
   let url: URL;
   try {

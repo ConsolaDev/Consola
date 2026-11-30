@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   appendCodexArtifactTemplateUsePrompt,
   resolveCodexArtifactTemplate,
-  type CodexArtifactTemplate,
 } from './codexArtifactTemplates.ts';
+import type { CodexArtifactTemplate } from './codexArtifactTemplates.ts';
 
 const HELLO_WORLD_TEMPLATE: CodexArtifactTemplate = {
   artifactKind: 'document',

@@ -13,10 +13,11 @@ function keepWindowsPathDestination(this: DestinationCompileContext, token: unkn
   const decoded = this.resume();
   const authored = this.sliceSerialize(token);
   const node = this.stack.at(-1);
-  if (node)
+  if (node) {
     node.url = isWindowsAbsolutePath(authored)
-      ? decodeString(authored.replaceAll('\\', '\\\\'))
+      ? decodeString(authored.replaceAll('\\', String.raw`\\`))
       : decoded;
+  }
 }
 
 interface EscapeCompileContext {
@@ -34,6 +35,7 @@ function keepWindowsPathEscape(this: EscapeCompileContext) {
   const text = this.stack.at(-1)?.children?.at(-1);
   if (text?.type !== 'text' || text.value === undefined) return;
   let scan = wordScans.get(text);
+  // biome-ignore lint/suspicious/noAssignInExpressions: keeps the scan made on first use
   if (!scan) wordScans.set(text, (scan = { scannedTo: 0, wordStart: 0 }));
   WHITESPACE.lastIndex = scan.scannedTo;
   while (WHITESPACE.exec(text.value)) scan.wordStart = WHITESPACE.lastIndex;
@@ -56,6 +58,7 @@ function keepWindowsProsePathEscape(this: EscapeCompileContext) {
  * from a sentence, and `C:\x and \*this\*` must still read `*this*`.
  */
 export function remarkKeepWindowsProsePaths(this: Processor) {
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates unified's extension list on first use, as its plugins do
   (this.data().fromMarkdownExtensions ??= []).push({
     exit: { characterEscape: keepWindowsProsePathEscape },
   });
@@ -67,6 +70,7 @@ export function remarkKeepWindowsProsePaths(this: Processor) {
  * Windows paths keep the text as written, and so do escapes inside drive paths.
  */
 export function remarkKeepWindowsPaths(this: Processor) {
+  // biome-ignore lint/suspicious/noAssignInExpressions: creates unified's extension list on first use, as its plugins do
   (this.data().fromMarkdownExtensions ??= []).push({
     exit: {
       resourceDestinationString: keepWindowsPathDestination,

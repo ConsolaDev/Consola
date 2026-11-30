@@ -2,8 +2,8 @@ import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from '@consola/co
 
 /** Tombstones prevent sync from re-adding hidden members. */
 export function visibleThreadPullRequests(
-  links: ReadonlyArray<ThreadPullRequestLink>,
-): ReadonlyArray<ThreadPullRequestLink> {
+  links: readonly ThreadPullRequestLink[],
+): readonly ThreadPullRequestLink[] {
   return links.filter((link) => link.source !== 'stack-dismissed');
 }
 
@@ -17,14 +17,14 @@ export interface ThreadSearchPullRequest {
   readonly number: number;
   readonly title: string | null;
   /** `owner/repo#123` and the pull request URL, matched only by a whole query. */
-  readonly references: ReadonlyArray<string>;
+  readonly references: readonly string[];
 }
 
 const SEARCHED_PULL_REQUEST_TITLES = 3;
 
 /** Pull requests thread search matches by number, title, and reference. */
 export function threadSearchPullRequests(thread: {
-  readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  readonly pullRequests?: readonly ThreadPullRequestLink[] | undefined;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null | undefined;
 }): ThreadSearchPullRequest[] {
@@ -57,7 +57,7 @@ export function threadSearchPullRequests(thread: {
 }
 
 export function threadPullRequestSearchTerms(thread: {
-  readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  readonly pullRequests?: readonly ThreadPullRequestLink[] | undefined;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null | undefined;
 }): string[] {

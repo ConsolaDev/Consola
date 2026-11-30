@@ -28,11 +28,11 @@ export type ThreadCurrentPullRequest =
   | { readonly kind: 'single'; readonly link: ThreadPullRequestLink }
   | {
       readonly kind: 'stack';
-      readonly open: ReadonlyArray<ThreadPullRequestLink>;
+      readonly open: readonly ThreadPullRequestLink[];
       readonly top: ThreadPullRequestLink;
     };
 
-function layersFromTop(chain: ThreadPullRequestChain): Array<ThreadPullRequestLink> {
+function layersFromTop(chain: ThreadPullRequestChain): ThreadPullRequestLink[] {
   // `.sort()` on a fresh array, not `.toSorted()`: this runs on Hermes, which has no ES2023
   // array methods, and a TypeError here is fatal on every mobile launch that renders a stack.
   return chain.layers
@@ -43,9 +43,9 @@ function layersFromTop(chain: ThreadPullRequestChain): Array<ThreadPullRequestLi
 
 export interface ThreadPullRequestChain {
   readonly kind: 'native' | 'derived';
-  readonly layers: ReadonlyArray<ThreadPullRequestLink>;
+  readonly layers: readonly ThreadPullRequestLink[];
   /** One per layer: 0 for the base, parent's depth + 1 above it. Siblings share a depth. */
-  readonly depths: ReadonlyArray<number>;
+  readonly depths: readonly number[];
 }
 
 export type ThreadPullRequestBadge = {
@@ -143,7 +143,7 @@ export function makeThreadPullRequests(
   }
 
   function resolveThreadCurrentPullRequest(
-    links: ReadonlyArray<ThreadPullRequestLink>,
+    links: readonly ThreadPullRequestLink[],
   ): ThreadCurrentPullRequest | null {
     const visible = visibleThreadPullRequests(links);
     if (visible.length === 0) return null;
@@ -183,7 +183,7 @@ export function makeThreadPullRequests(
   }
 
   function resolveThreadCurrentPullRequestLink(
-    links: ReadonlyArray<ThreadPullRequestLink>,
+    links: readonly ThreadPullRequestLink[],
   ): ThreadPullRequestLink | null {
     const current = resolveThreadCurrentPullRequest(links);
     if (current === null) return null;
@@ -191,13 +191,13 @@ export function makeThreadPullRequests(
   }
 
   function resolveThreadPullRequestChains(
-    links: ReadonlyArray<ThreadPullRequestLink>,
-  ): ReadonlyArray<ThreadPullRequestChain> {
+    links: readonly ThreadPullRequestLink[],
+  ): readonly ThreadPullRequestChain[] {
     const visible = visibleThreadPullRequests(links);
-    const chains: Array<ThreadPullRequestChain> = [];
+    const chains: ThreadPullRequestChain[] = [];
     const placed = new Set<string>();
 
-    const nativeStacks = new Map<string, Array<ThreadPullRequestLink>>();
+    const nativeStacks = new Map<string, ThreadPullRequestLink[]>();
     for (const link of visible) {
       if (link.stack === null) continue;
       const key = normalizedKeyOf(link);
@@ -249,7 +249,7 @@ export function makeThreadPullRequests(
       const parent = byHead.get(branchKey(link, link.snapshot.baseBranch));
       return parent == null || parent === link ? undefined : parent;
     };
-    const children = new Map<string, Array<ThreadPullRequestLink>>();
+    const children = new Map<string, ThreadPullRequestLink[]>();
     for (const link of remaining) {
       const parent = parentOf(link);
       if (parent === undefined) continue;
@@ -260,8 +260,8 @@ export function makeThreadPullRequests(
     }
     for (const base of remaining) {
       if (parentOf(base) !== undefined) continue;
-      const layers: Array<ThreadPullRequestLink> = [];
-      const depths: Array<number> = [];
+      const layers: ThreadPullRequestLink[] = [];
+      const depths: number[] = [];
       const pending: Array<{ readonly link: ThreadPullRequestLink; readonly depth: number }> = [
         { link: base, depth: 0 },
       ];
@@ -288,7 +288,7 @@ export function makeThreadPullRequests(
   }
 
   function resolveThreadPullRequestBadge(
-    pullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined,
+    pullRequests: readonly ThreadPullRequestLink[] | undefined,
   ): ThreadPullRequestBadge | null {
     const visible = visibleThreadPullRequests(pullRequests ?? []);
     if (visible.length === 0) return null;
@@ -309,9 +309,9 @@ export function makeThreadPullRequests(
 
   /** Older V2 event payloads stored one link; an explicit empty array means it was unlinked. */
   function threadPullRequestsOf(thread: {
-    readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+    readonly pullRequests?: readonly ThreadPullRequestLink[] | undefined;
     readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
-  }): ReadonlyArray<ThreadPullRequestLink> {
+  }): readonly ThreadPullRequestLink[] {
     if (thread.pullRequests !== undefined) return thread.pullRequests;
     const linked = thread.linkedPullRequest;
     return linked == null
@@ -367,8 +367,8 @@ function chainKeyOf(chain: ThreadPullRequestChain): string {
 }
 
 export function pullRequestListLines(
-  chains: ReadonlyArray<ThreadPullRequestChain>,
-): ReadonlyArray<PullRequestListLine> {
+  chains: readonly ThreadPullRequestChain[],
+): readonly PullRequestListLine[] {
   const ordered = [...chains].sort(
     (left, right) =>
       Math.max(...right.layers.map(latestUpdatedAt)) -

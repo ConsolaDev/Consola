@@ -1,10 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import {
-  type EnvironmentMachineKind,
-  ExecutionEnvironmentDescriptor,
-  ServerSelfUpdateMethod,
-} from './environment.ts';
+import { ExecutionEnvironmentDescriptor, ServerSelfUpdateMethod } from './environment.ts';
+import type { EnvironmentMachineKind } from './environment.ts';
 import { AuthClientPresentationMetadata, ServerAuthDescriptor } from './auth.ts';
 import {
   KeybindingCommand,
@@ -28,12 +25,12 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from '@consola/conversation';
+import type { ServerProviderWorkspaceSnapshot } from '@consola/harness-core';
 import {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderSkill,
   ServerProviderSlashCommand,
-  ServerProviderWorkspaceSnapshot,
   UsageLimitSourceSnapshots,
 } from '@consola/harness-core';
 
@@ -96,8 +93,8 @@ const sameJson = (left: unknown, right: unknown) =>
 
 /** Leaves each provider's models, slash commands, and skills out when `previous` has the same. */
 export function serverProviderDeltas(
-  previous: ReadonlyArray<ServerProvider>,
-  next: ReadonlyArray<ServerProvider>,
+  previous: readonly ServerProvider[],
+  next: readonly ServerProvider[],
 ): ServerProviderDelta[] {
   const held = new Map(previous.map((provider) => [provider.instanceId, provider]));
   return next.map((provider) => {
@@ -115,8 +112,8 @@ export function serverProviderDeltas(
 
 /** Rebuilds the provider list `serverProviderDeltas` was made from. */
 export function applyServerProviderDeltas(
-  previous: ReadonlyArray<ServerProvider>,
-  deltas: ReadonlyArray<ServerProviderDelta>,
+  previous: readonly ServerProvider[],
+  deltas: readonly ServerProviderDelta[],
 ): ServerProvider[] {
   const held = new Map(previous.map((provider) => [provider.instanceId, provider]));
   return deltas.flatMap((delta) => {

@@ -25,7 +25,7 @@ export const SshDeviceHostConfig = Schema.Struct({
   label: TrimmedNonEmptyString,
   target: TrimmedNonEmptyString.check(Schema.isPattern(/^[^\s-][^\s]*$/)),
   identityFile: Schema.optional(TrimmedNonEmptyString),
-  port: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
+  port: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
 });
 export type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
 
@@ -561,7 +561,7 @@ export class DeviceBootError extends Schema.TaggedError<DeviceBootError>()('Devi
   hostId: DeviceHostId,
   deviceId: DeviceId,
   reason: Schema.Literals(['disk_space', 'timeout', 'launch_failed']),
-  diagnostics: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  diagnostics: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
   cause: Schema.Defect(),
 }) {
   override get message(): string {

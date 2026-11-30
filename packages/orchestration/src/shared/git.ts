@@ -70,7 +70,7 @@ export function buildTemporaryWorktreeBranchName(
 ): string {
   const token = randomHex(4)
     .toLowerCase()
-    .replace(/[^0-9a-f]/g, '')
+    .replaceAll(/[^0-9a-f]/g, '')
     .slice(0, 8);
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
@@ -107,7 +107,7 @@ export function canonicalRepositoryPath(path: string): string {
 }
 
 function lowerCaseRemote(value: string, dropSuffix = stripGitSuffix): string {
-  return dropSuffix(value.trim().replace(/\/+$/g, '')).toLowerCase();
+  return dropSuffix(value.trim().replaceAll(/\/+$/g, '')).toLowerCase();
 }
 
 /**
@@ -240,7 +240,7 @@ function isTrueGitConfigValue(value: string): boolean {
     numeric[3] === 'k' ? 1024 : numeric[3] === 'm' ? 1024 ** 2 : numeric[3] === 'g' ? 1024 ** 3 : 1;
   const number = magnitude * scale * (numeric[1] === '-' ? -1 : 1);
   // Git's boolean parser accepts integers only within its signed 32-bit range.
-  return number !== 0 && number >= -2147483648 && number <= 2147483647;
+  return number !== 0 && number >= -2_147_483_648 && number <= 2_147_483_647;
 }
 
 export function isBareGitConfig(configText: string): boolean {
@@ -274,7 +274,7 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
     // and accepts the first setting on the section header's own line.
     const header = /^\[\s*remote(?:\s+"((?:\\.|[^"\\])+)"|\.([^\]\s]+))\s*\](.*)$/is.exec(line);
     if (header) {
-      section = header[1]?.replace(/\\(.)/g, '$1') ?? header[2]?.toLowerCase() ?? null;
+      section = header[1]?.replaceAll(/\\(.)/g, '$1') ?? header[2]?.toLowerCase() ?? null;
       line = trimGitWhitespace(header[3]!);
     } else if (line.startsWith('[')) {
       section = null;
@@ -296,12 +296,10 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
 
 // Replace only Git-rejected whitespace; nonbreaking spaces are valid ref characters.
 export function sanitizeNewRefName(rawName: string): string {
-  return rawName.trim().replace(/[ \t\n\r\f\v]+/g, '-');
+  return rawName.trim().replaceAll(/[ \t\n\r\f\v]+/g, '-');
 }
 
-export function dedupeRemoteBranchesWithLocalMatches(
-  refs: ReadonlyArray<VcsRef>,
-): ReadonlyArray<VcsRef> {
+export function dedupeRemoteBranchesWithLocalMatches(refs: readonly VcsRef[]): readonly VcsRef[] {
   const localBranchNames = new Set(
     Arr.filterMap(refs, (refName) =>
       refName.isRemote ? Result.failVoid : Result.succeed(refName.name),

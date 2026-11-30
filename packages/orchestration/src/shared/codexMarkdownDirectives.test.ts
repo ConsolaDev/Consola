@@ -97,10 +97,10 @@ describe.each([
 ])('$name file citation round trips', ({ render }) => {
   // regression: #12243 copied Codex citations keep their backslashes
   it.each([
-    ['C:\\Users\\test\\[draft]\\report.md', 'C:\\Users\\test\\[draft]\\report.md'],
-    ['\\\\server\\share\\report.md', '\\\\server\\share\\report.md'],
+    [String.raw`C:\Users\test\[draft]\report.md`, String.raw`C:\Users\test\[draft]\report.md`],
+    [String.raw`\\server\share\report.md`, String.raw`\\server\share\report.md`],
     ['/tmp/report%5C.md', '/tmp/report%5C.md'],
-    ['~\\reports\\draft.md', '~/reports/draft.md'],
+    [String.raw`~\reports\draft.md`, '~/reports/draft.md'],
     ['reports/100% #1? draft.md', './reports/100% #1? draft.md'],
     ['./reports/draft.md', './reports/draft.md'],
   ])('preserves the literal path and line: %s', (path, linkPath) => {

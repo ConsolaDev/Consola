@@ -38,7 +38,7 @@ describe('isMarkdownFileLinkLabel', () => {
 describe('inlineCodeFilePathCandidate', () => {
   // regression: #13909 model ids in inline code do not become file chips
   it.each([
-    ['src\\main.ts', 'src/main.ts'],
+    [String.raw`src\main.ts`, 'src/main.ts'],
     ['allocator.cc:217', 'allocator.cc:217'],
     ['src/http.ts:42-64', 'src/http.ts:42-64'],
     ['http.ts:42-64', 'http.ts:42-64'],
@@ -77,12 +77,12 @@ describe('inlineCodeFilePathCandidate', () => {
     ['~/bin/run tests.sh', null],
     ['/Users/me/notes with spaces.md', '/Users/me/notes with spaces.md'],
     [
-      '\\\\server\\share\\Project\\Guide Notes.md:10-20',
-      '\\\\server\\share\\Project\\Guide Notes.md:10-20',
+      String.raw`\\server\share\Project\Guide Notes.md:10-20`,
+      String.raw`\\server\share\Project\Guide Notes.md:10-20`,
     ],
-    ['\\\\server\\Shared Docs\\Guide.md', '\\\\server\\Shared Docs\\Guide.md'],
-    ['\\\\server name\\share\\Guide Notes.md', null],
-    ['\\\\server\\Guide Notes.md', null],
+    [String.raw`\\server\Shared Docs\Guide.md`, String.raw`\\server\Shared Docs\Guide.md`],
+    [String.raw`\\server name\share\Guide Notes.md`, null],
+    [String.raw`\\server\Guide Notes.md`, null],
     ['~/Videos/clips/<thread-slug>/shot.png', null],
     ['clips/<name>.mp4', null],
   ])('distinguishes file paths from code and hostnames in %s', (source, candidate) => {
@@ -92,7 +92,7 @@ describe('inlineCodeFilePathCandidate', () => {
 
 describe('parseMarkdownFileLink', () => {
   it.each([
-    ['C:%5Crepo%5Cimage.png', 'C:\\repo\\image.png'],
+    ['C:%5Crepo%5Cimage.png', String.raw`C:\repo\image.png`],
     ['</D:/Programme/t3code/ChatMarkdown.tsx:1>', 'D:/Programme/t3code/ChatMarkdown.tsx'],
     ['file://localhost/home/me/notes.md', '/home/me/notes.md'],
     ['app/routes/posts.$postId.tsx', 'app/routes/posts.$postId.tsx'],
@@ -101,7 +101,7 @@ describe('parseMarkdownFileLink', () => {
     ['pages/posts/%5Bid%5D.tsx', 'pages/posts/[id].tsx'],
     ['+page.svelte', '+page.svelte'],
     ['[id].tsx', '[id].tsx'],
-    ['/\\server\\share\\x.ts', '/\\server\\share\\x.ts'],
+    [String.raw`/\server\share\x.ts`, String.raw`/\server\share\x.ts`],
   ])('recognizes %s as a file', (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });
@@ -144,7 +144,7 @@ describe('parseMarkdownFileLink', () => {
     '/tmp/claude-1000/...',
     '/tmp/claude-1000/....:12',
     '/tmp/claude-1000/%2E%2E%2E',
-    '\\foo.ts',
+    String.raw`\foo.ts`,
     'sandbox://server/share/notes.txt',
     'sandbox:/%2Fserver/share/notes.txt',
     'sandbox:/%5Cserver/share/notes.txt',
@@ -205,7 +205,7 @@ describe('parseMarkdownFileLink', () => {
       column: 7,
     });
     expect(parseMarkdownFileLink('file://server/share/src/main.ts#L42C7')).toMatchObject({
-      path: '\\\\server\\share\\src\\main.ts',
+      path: String.raw`\\server\share\src\main.ts`,
       line: 42,
       column: 7,
     });
@@ -272,7 +272,7 @@ describe('extractMarkdownLinkHrefs', () => {
     ],
     [String.raw`[\![a](a.png)](src/index.ts) [label!](ok)`, ['a.png', 'ok']],
     ['See [the [docs] guide](docs/guide.md) and [[1]](src/a.ts)', ['docs/guide.md', 'src/a.ts']],
-    ['[a [b](x) [c \\[d](y) [e\\]](z)', ['x', 'y', 'z']],
+    [String.raw`[a [b](x) [c \[d](y) [e\]](z)`, ['x', 'y', 'z']],
     ['[a [b]\n\nc](src/a.ts) [outer [inner]()](src/b.ts)', []],
     [`See ${serializeComposerFileLink('pages/posts/[id].tsx')} now`, ['pages/posts/%5Bid%5D.tsx']],
   ])('extracts links from incomplete and nested text', (markdown, hrefs) => {
@@ -330,7 +330,7 @@ describe('extractMarkdownLinkHrefs', () => {
     [`[a](a.ts "mixed') [b](b.ts)`, ['b.ts']],
     [`[a](a.ts "it's\n\n[b](lib/a.ts)")`, ['lib/a.ts']],
     ['[a](a(b(c))d) [b](ok)', ['a(b(c))d', 'ok']],
-    ['[a](x\\)y) [b](x\\(y)', ['x\\)y', 'x\\(y']],
+    [String.raw`[a](x\)y) [b](x\(y)`, [String.raw`x\)y`, String.raw`x\(y`]],
     ['[a](unclosed(paren) [b](ok)', ['ok']],
     ['[a](' + '('.repeat(32) + 'x' + ')'.repeat(32) + ')', ['('.repeat(32) + 'x' + ')'.repeat(32)]],
     ['[a](' + '('.repeat(33) + 'x' + ')'.repeat(33) + ') [b](ok)', ['ok']],
@@ -349,16 +349,18 @@ describe('resolveMarkdownFileLinkTarget', () => {
 
   // regression: #33625 backslash-separated relative links open the workspace file
   it.each([
-    ['src/Example.cs', 'C:\\repo\\src\\Example.cs'],
-    ['src\\Example.cs', 'C:\\repo\\src\\Example.cs'],
-    ['src%5CExample.cs', 'C:\\repo\\src\\Example.cs'],
-    ['src\\Example.cs:3', 'C:\\repo\\src\\Example.cs:3'],
+    ['src/Example.cs', String.raw`C:\repo\src\Example.cs`],
+    [String.raw`src\Example.cs`, String.raw`C:\repo\src\Example.cs`],
+    ['src%5CExample.cs', String.raw`C:\repo\src\Example.cs`],
+    [String.raw`src\Example.cs:3`, String.raw`C:\repo\src\Example.cs:3`],
   ])('resolves the relative link %s against a windows cwd', (href, target) => {
-    expect(resolveMarkdownFileLinkTarget(href, 'C:\\repo')).toBe(target);
+    expect(resolveMarkdownFileLinkTarget(href, String.raw`C:\repo`)).toBe(target);
   });
 
   it('keeps a backslash in a relative link that already names a file', () => {
-    expect(resolveMarkdownFileLinkTarget('./foo%5Cbar.ts', '/repo')).toBe('/repo/foo\\bar.ts');
+    expect(resolveMarkdownFileLinkTarget('./foo%5Cbar.ts', '/repo')).toBe(
+      String.raw`/repo/foo\bar.ts`,
+    );
   });
 
   it('does not treat filename line references as external schemes', () => {
@@ -385,12 +387,12 @@ describe('resolveMarkdownFileLinkTarget', () => {
   });
 
   it("links a network path only inside the project's share", () => {
-    const cwd = '\\\\server\\share';
+    const cwd = String.raw`\\server\share`;
     expect(resolveMarkdownFileLinkTarget('file://server/share/workspace-image.svg', cwd)).toBe(
-      '\\\\server\\share\\workspace-image.svg',
+      String.raw`\\server\share\workspace-image.svg`,
     );
     // Opening these sent the Windows user's NTLM credentials to attacker.test.
-    for (const href of ['file://attacker.test/s/x.ts', '\\\\attacker.test\\s\\x.ts']) {
+    for (const href of ['file://attacker.test/s/x.ts', String.raw`\\attacker.test\s\x.ts`]) {
       expect(resolveMarkdownFileLinkTarget(href, cwd)).toBeNull();
     }
   });

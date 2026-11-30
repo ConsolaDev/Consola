@@ -11,7 +11,7 @@ import * as Scope from 'effect/Scope';
 import { makeDrainableWorker } from './DrainableWorker.ts';
 
 const captureErrorLogs = () => {
-  const loggedErrors: Array<unknown> = [];
+  const loggedErrors: unknown[] = [];
   const logger = Logger.make(({ logLevel, cause }) => {
     if (logLevel === 'Error') loggedErrors.push(Cause.squash(cause));
   });

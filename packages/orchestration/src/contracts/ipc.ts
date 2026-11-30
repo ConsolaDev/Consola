@@ -7,12 +7,14 @@ import type {
   BrowserImportSource,
   BrowserImportSourceId,
 } from './browserImport.ts';
-import { AuthAccessTokenResult, AuthSessionState } from './auth.ts';
-import { AdvertisedEndpoint } from './remoteAccess.ts';
-import { ExecutionEnvironmentDescriptor } from './environment.ts';
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from './settings.ts';
+import type { AuthAccessTokenResult, AuthSessionState } from './auth.ts';
+import type { AdvertisedEndpoint } from './remoteAccess.ts';
+import type { ExecutionEnvironmentDescriptor } from './environment.ts';
+import { SnapShotShortcut } from './settings.ts';
+import type { ClientSettings, QuitConfirmationMode } from './settings.ts';
 import type { EditorId } from './editor.ts';
-import { KeybindingShortcut, type PreviewForwardedShortcut } from './keybindings.ts';
+import { KeybindingShortcut } from './keybindings.ts';
+import type { PreviewForwardedShortcut } from './keybindings.ts';
 import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
@@ -36,7 +38,7 @@ export interface ContextMenuItem<T extends string = string> {
   iconImage?: string;
   separatorBefore?: boolean;
   checked?: boolean;
-  children?: readonly ContextMenuItem<T>[];
+  children?: ReadonlyArray<ContextMenuItem<T>>;
 }
 
 export type QuitShortcutHintEvent =
@@ -289,7 +291,7 @@ export interface DesktopUpdateState {
   runningUnderArm64Translation: boolean;
   availableVersion: string | null;
   downloadedVersion: string | null;
-  releaseNotes: ReadonlyArray<DesktopUpdateReleaseNote>;
+  releaseNotes: readonly DesktopUpdateReleaseNote[];
   omittedReleaseCount: number;
   downloadPercent: number | null;
   checkedAt: string | null;
@@ -305,7 +307,7 @@ export interface DesktopUpdateState {
 
 export interface DesktopUpdateReleaseNote {
   version: string;
-  items: ReadonlyArray<string>;
+  items: readonly string[];
   totalItems: number;
   /** ISO time from the update feed for the offered version, else `YYYY-MM-DD` from a prerelease version. */
   releasedAt?: string;
@@ -804,7 +806,7 @@ export interface PickedElementPayload {
   htmlPreview: string;
   componentName: string | null;
   source: PickedElementStackFrame | null;
-  stack: ReadonlyArray<PickedElementStackFrame>;
+  stack: readonly PickedElementStackFrame[];
   styles: string;
   pickedAt: string;
 }
@@ -874,7 +876,7 @@ export interface PreviewAnnotationStrokeTarget {
   id: string;
   color: string;
   width: number;
-  points: ReadonlyArray<PreviewAnnotationPoint>;
+  points: readonly PreviewAnnotationPoint[];
   bounds: PreviewAnnotationRect;
 }
 
@@ -924,10 +926,10 @@ export interface PreviewAnnotationPayload {
   pageUrl: string;
   pageTitle: string | null;
   comment: string;
-  elements: ReadonlyArray<PreviewAnnotationElementTarget>;
-  regions: ReadonlyArray<PreviewAnnotationRegionTarget>;
-  strokes: ReadonlyArray<PreviewAnnotationStrokeTarget>;
-  styleChanges: ReadonlyArray<PreviewAnnotationStyleChange>;
+  elements: readonly PreviewAnnotationElementTarget[];
+  regions: readonly PreviewAnnotationRegionTarget[];
+  strokes: readonly PreviewAnnotationStrokeTarget[];
+  styleChanges: readonly PreviewAnnotationStyleChange[];
   screenshot: PreviewAnnotationScreenshot | null;
   createdAt: string;
 }
@@ -1202,7 +1204,7 @@ export interface DesktopBridge {
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
   showContextMenu: <T extends string>(
-    items: readonly ContextMenuItem<T>[],
+    items: ReadonlyArray<ContextMenuItem<T>>,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
   ) => Promise<T | null>;
@@ -1334,7 +1336,7 @@ export const DesktopPreviewPickElementInputSchema = Schema.Struct({
 });
 
 export interface DesktopPreviewBridge {
-  setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) => Promise<void>;
+  setForwardedShortcuts: (shortcuts: readonly PreviewForwardedShortcut[]) => Promise<void>;
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   registerWebview: (tabId: string, webContentsId: number) => Promise<void>;
@@ -1376,11 +1378,11 @@ export interface DesktopPreviewBridge {
   /** Forwards an environment's loopback port to this machine until stopped or the app quits. */
   forwardPort: (environmentId: EnvironmentId, remotePort: number) => Promise<DesktopPortForward>;
   stopPortForward: (environmentId: EnvironmentId, remotePort: number) => Promise<void>;
-  listPortForwards: () => Promise<ReadonlyArray<DesktopPortForward>>;
+  listPortForwards: () => Promise<readonly DesktopPortForward[]>;
   /** Whether the environment runs on this machine, where its ports need no forward. */
   sharesLoopback: (environmentId: EnvironmentId) => Promise<boolean>;
-  onPortForwards: (listener: (forwards: ReadonlyArray<DesktopPortForward>) => void) => () => void;
-  listBrowserImportSources: () => Promise<ReadonlyArray<BrowserImportSource>>;
+  onPortForwards: (listener: (forwards: readonly DesktopPortForward[]) => void) => () => void;
+  listBrowserImportSources: () => Promise<readonly BrowserImportSource[]>;
   importBrowserCookies: (input: {
     readonly environmentId: EnvironmentId;
     readonly sourceId: BrowserImportSourceId;
@@ -1445,7 +1447,7 @@ export interface LocalApi {
   };
   contextMenu: {
     show: <T extends string>(
-      items: readonly ContextMenuItem<T>[],
+      items: ReadonlyArray<ContextMenuItem<T>>,
       position?: { x: number; y: number },
       source?: ContextMenuSource,
     ) => Promise<T | null>;

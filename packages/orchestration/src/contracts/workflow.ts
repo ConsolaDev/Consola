@@ -237,11 +237,11 @@ export const workflowQuestionKey = (question: { readonly runId: string; readonly
 
 /** `held` with `changed` put in place of their earlier versions and `gone` left out. */
 function merged<A>(
-  held: ReadonlyArray<A>,
-  changed: ReadonlyArray<A>,
-  gone: ReadonlyArray<string>,
+  held: readonly A[],
+  changed: readonly A[],
+  gone: readonly string[],
   key: (entry: A) => string,
-): Array<A> {
+): A[] {
   const fresh = new Map(changed.map((entry) => [key(entry), entry]));
   const left = new Set(gone);
   const kept = held.flatMap((entry) => {

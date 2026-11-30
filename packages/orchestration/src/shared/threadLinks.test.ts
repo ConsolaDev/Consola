@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { type ScopedThreadRef } from '../contracts/index.ts';
+import type { ScopedThreadRef } from '../contracts/index.ts';
 import { EnvironmentId, ThreadId } from '@consola/conversation';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -13,8 +13,8 @@ import {
   replaceThreadLinks,
   threadLinkCandidates,
   threadLinkRefs,
-  type ThreadLink,
 } from './threadLinks.ts';
+import type { ThreadLink } from './threadLinks.ts';
 
 const ref = (environmentId: string, threadId = 'chat-1') => ({
   environmentId: EnvironmentId.make(environmentId),
@@ -175,12 +175,12 @@ describe('thread links', () => {
       );
       expect(relabelThreadLinks(unbracketed, local, () => undefined)).toBe('Original');
     }
-    expect(threadLinkRefs('[Original](t3-thread://v2/there/feature\\(test\\))', local)).toEqual([
-      ref('there', 'feature(test)'),
-    ]);
+    expect(
+      threadLinkRefs(String.raw`[Original](t3-thread://v2/there/feature\(test\))`, local),
+    ).toEqual([ref('there', 'feature(test)')]);
     expect(
       relabelThreadLinks(
-        '[Original](t3-thread://v2/there/feature\\(test\\))',
+        String.raw`[Original](t3-thread://v2/there/feature\(test\))`,
         local,
         () => undefined,
       ),
@@ -527,7 +527,7 @@ describe('thread links', () => {
   });
 
   it('formats a label that would otherwise break the Markdown link', () => {
-    expect(formatThreadLink(ref('e', 't1'), 'Fix [ci] \\ build')).toBe(
+    expect(formatThreadLink(ref('e', 't1'), String.raw`Fix [ci] \ build`)).toBe(
       '[Fix ci build](t3-thread://v2/e/t1)',
     );
     expect(formatThreadLink(ref('e', 't1'), ' ] ')).toBe('<t3-thread://v2/e/t1>');
@@ -645,7 +645,7 @@ describe('hosted thread links', () => {
       [`\\\\\\\\[old](${hosted})`, `\\\\\\\\${relabeled}`],
       [`\\[old](${hosted})`, `\\[old](${relabeled})`],
       [`\\[ ${hosted} ](https://example.com)`, `\\[ ${relabeled} ](https://example.com)`],
-      ['\\[old](t3-thread://v2/there/t1) \\<t3-thread://v2/there/t1>'],
+      [String.raw`\[old](t3-thread://v2/there/t1) \<t3-thread://v2/there/t1>`],
     ] as const) {
       expect(relabelThreadLinks(markdown, local, title)).toBe(expected ?? markdown);
       expect(threadLinkRefs(markdown, local)).toEqual(

@@ -13,8 +13,8 @@ import {
   repositoryUrlFromPagePath,
   projectChangeRequestHost,
   remoteWebOrigin,
-  type SourceControlAppSignIn,
 } from '../core/definition.ts';
+import type { SourceControlAppSignIn } from '../core/definition.ts';
 
 import { gitHubMediaUrl, gitHubRawFileUrl } from './gitHubMedia.ts';
 import { icon } from './icon.ts';

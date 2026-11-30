@@ -4,7 +4,8 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from '../contracts/index.ts';
-import { SecretProviderId, UsageLimitSourceId, type ServerProvider } from '@consola/harness-core';
+import { SecretProviderId, UsageLimitSourceId } from '@consola/harness-core';
+import type { ServerProvider } from '@consola/harness-core';
 import { ProjectId, ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import * as Duration from 'effect/Duration';
 import * as Schema from 'effect/Schema';
@@ -785,7 +786,7 @@ describe('serverSettings helpers', () => {
       },
     });
     expect(next.backgroundActivityProfile).toBe('performance');
-    expect(Duration.toMillis(next.automaticGitFetchInterval)).toBe(7_000);
+    expect(Duration.toMillis(next.automaticGitFetchInterval)).toBe(7000);
     expect(Duration.toMillis(next.providerHealthRefreshInterval)).toBe(240_000);
   });
 

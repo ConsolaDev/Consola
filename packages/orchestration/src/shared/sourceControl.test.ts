@@ -26,7 +26,7 @@ describe('isSshRemoteUrl', () => {
     'ssh.dev.azure.com :v3/Org/MyProject/MyRepo',
     '-oProxyCommand=x@github.com:owner/repo.git',
     '@github.com:owner/repo.git',
-    '.\\dir@github.com:owner/repo',
+    String.raw`.\dir@github.com:owner/repo`,
   ])('does not read %s as SSH', (remoteUrl) => {
     expect(isSshRemoteUrl(remoteUrl)).toBe(false);
   });

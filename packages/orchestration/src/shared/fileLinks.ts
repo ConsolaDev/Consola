@@ -127,14 +127,12 @@ function pathParentSegments(path: string): string[] {
   return segments.slice(0, -1);
 }
 
-export function buildFileLinkParentSuffixByPath(
-  filePaths: ReadonlyArray<string>,
-): Map<string, string> {
+export function buildFileLinkParentSuffixByPath(filePaths: readonly string[]): Map<string, string> {
   const groups = new Map<string, Set<string>>();
   for (const filePath of filePaths) {
     const normalizedPath = filePath.replaceAll('\\', '/');
     const pathSegments = normalizedPath.split('/').filter((segment) => segment.length > 0);
-    const basename = pathSegments[pathSegments.length - 1];
+    const basename = pathSegments.at(-1);
     if (!basename) continue;
     const group = groups.get(basename) ?? new Set<string>();
     group.add(normalizedPath);

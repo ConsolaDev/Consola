@@ -256,7 +256,7 @@ export const PreviewAutomationResizeInput = Schema.Struct({
     } else if (!hasPreset || hasWidth || hasHeight) {
       return 'Preset mode requires a preset and does not accept custom dimensions.';
     }
-    if (hasWidth && hasHeight && input.width! * input.height! > PREVIEW_VIEWPORT_MAX_AREA) {
+    if (hasWidth && hasHeight && input.width * input.height > PREVIEW_VIEWPORT_MAX_AREA) {
       return `Custom viewport area must not exceed ${PREVIEW_VIEWPORT_MAX_AREA} pixels.`;
     }
     return true;
@@ -833,21 +833,28 @@ export class PreviewAutomationControlInterruptedError extends Schema.TaggedError
   },
 ) {
   override get message(): string {
-    if (this.reason === 'agentMismatch')
+    if (this.reason === 'agentMismatch') {
       return 'This browser tab belongs to another agent session or a human. Open your own tab.';
-    if (this.reason === 'unclaimedTab')
+    }
+    if (this.reason === 'unclaimedTab') {
       return 'This tab has no agent owner. Ask the user to close it in the browser panel.';
-    if (this.reason === 'humanControl')
+    }
+    if (this.reason === 'humanControl') {
       return 'A human controls this browser tab. Wait until they release control.';
-    if (this.reason === 'tabRequired')
+    }
+    if (this.reason === 'tabRequired') {
       return 'Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.';
-    if (this.reason === 'dialogPending')
+    }
+    if (this.reason === 'dialogPending') {
       return 'A browser dialog is pending. Read preview_status and resolve it with preview_dialog.';
-    if (this.reason === 'tabLimit')
+    }
+    if (this.reason === 'tabLimit') {
       return 'Too many server browser tabs are open. Close one with t3_preview_close, or reuse a tabId from preview_status tabs.';
+    }
     if (this.reason === 'closed') return 'This browser tab is closed. Call preview_open.';
-    if (this.reason === 'interrupted')
+    if (this.reason === 'interrupted') {
       return 'Browser control changed. Take a fresh snapshot before trying again.';
+    }
     return `Preview automation ${this.operation} was interrupted on client ${this.clientId}.`;
   }
 }
@@ -878,8 +885,9 @@ export class PreviewAutomationInvalidSelectorError extends Schema.TaggedError<Pr
   },
 ) {
   override get message(): string {
-    if (this.staleRef)
+    if (this.staleRef) {
       return 'This element ref is stale. Navigation, dialogs, and new snapshots replace refs; take a fresh snapshot and use its refs.';
+    }
     if (this.selectorKind !== undefined && this.selectorLength !== undefined) {
       const guidance =
         this.selectorKind === 'locator'

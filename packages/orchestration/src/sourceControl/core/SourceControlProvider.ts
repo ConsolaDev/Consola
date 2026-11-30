@@ -1,5 +1,5 @@
 import * as Context from 'effect/Context';
-import * as Effect from 'effect/Effect';
+import type * as Effect from 'effect/Effect';
 import type * as Option from 'effect/Option';
 import type {
   ChangeRequest,
@@ -60,7 +60,7 @@ export function transportSafeSourceControlErrorValue(value: string): string {
     const codePoint = character.codePointAt(0);
     printable += codePoint !== undefined && (codePoint < 32 || codePoint === 127) ? ' ' : character;
   }
-  const normalized = printable.trim().replace(/\s+/gu, ' ');
+  const normalized = printable.trim().replaceAll(/\s+/gu, ' ');
 
   let safe = normalized;
   try {
@@ -123,11 +123,11 @@ export class SourceControlProvider extends Context.Service<
     readonly kind: SourceControlProviderKind;
     /** The caller verifies owners, so hosts may drop unsupported `owner:branch` selectors. */
     readonly headBranchProbe?: (input: {
-      readonly headSelectors: ReadonlyArray<string>;
+      readonly headSelectors: readonly string[];
       readonly state: 'open' | 'all';
       /** `owner:branch` to read instead of bare names, when the caller knows the head's owner. */
       readonly ownerHeadSelector?: string | undefined;
-    }) => { readonly headSelectors: ReadonlyArray<string>; readonly limit: number };
+    }) => { readonly headSelectors: readonly string[]; readonly limit: number };
     readonly readChangeRequestTemplate?: (input: {
       readonly cwd: string;
       readonly treeish: string;
@@ -200,7 +200,7 @@ export class SourceControlProvider extends Context.Service<
        * host with `createsChangeRequestsIn` can target another repository, so others ignore it.
        */
       readonly repository?: string;
-    }) => Effect.Effect<ReadonlyArray<ChangeRequest>, SourceControlProviderError>;
+    }) => Effect.Effect<readonly ChangeRequest[], SourceControlProviderError>;
     readonly getChangeRequest: (input: {
       readonly cwd: string;
       readonly context?: SourceControlProviderContext;

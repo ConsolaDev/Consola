@@ -28,7 +28,7 @@ export type BrowserProfile = typeof BrowserProfile.Type;
 export const DEFAULT_BROWSER_PROFILE_ID: BrowserProfileId = 'default';
 export const INCOGNITO_BROWSER_PROFILE_ID: BrowserProfileId = 'incognito';
 
-export const BUILT_IN_BROWSER_PROFILES: ReadonlyArray<BrowserProfile> = [
+export const BUILT_IN_BROWSER_PROFILES: readonly BrowserProfile[] = [
   { id: DEFAULT_BROWSER_PROFILE_ID, name: 'Default', kind: 'persistent' },
   { id: INCOGNITO_BROWSER_PROFILE_ID, name: 'Incognito', kind: 'incognito' },
 ];
@@ -39,8 +39,8 @@ export function isBuiltInBrowserProfileId(id: string): boolean {
 
 /** Deduplicates ids sharing a partition; only the built-in incognito id is actually ephemeral. */
 export function resolveBrowserProfiles(
-  userProfiles: ReadonlyArray<BrowserProfile>,
-): ReadonlyArray<BrowserProfile> {
+  userProfiles: readonly BrowserProfile[],
+): readonly BrowserProfile[] {
   const seen = new Set(BUILT_IN_BROWSER_PROFILES.map((profile) => profile.id));
   const resolved = [...BUILT_IN_BROWSER_PROFILES];
   for (const profile of userProfiles) {
@@ -52,7 +52,7 @@ export function resolveBrowserProfiles(
 }
 
 export function findBrowserProfile(
-  profiles: ReadonlyArray<BrowserProfile>,
+  profiles: readonly BrowserProfile[],
   id: string | undefined,
 ): BrowserProfile | undefined {
   return id === undefined ? undefined : profiles.find((profile) => profile.id === id);

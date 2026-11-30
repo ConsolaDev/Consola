@@ -17,12 +17,12 @@ export const defineSecretProvider = <Config>(
 ): SecretProviderDefinition<Config> => definition;
 
 export interface SecretProviderDefinitionRegistry {
-  readonly definitions: ReadonlyArray<SecretProviderDefinition>;
+  readonly definitions: readonly SecretProviderDefinition[];
   readonly find: (kind: string) => SecretProviderDefinition | undefined;
 }
 
 export function makeSecretProviderDefinitionRegistry(
-  definitions: ReadonlyArray<SecretProviderDefinition>,
+  definitions: readonly SecretProviderDefinition[],
 ): SecretProviderDefinitionRegistry {
   const byKind = new Map<string, SecretProviderDefinition>();
   for (const definition of definitions) {

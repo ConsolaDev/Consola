@@ -5,10 +5,8 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
-import {
-  SourceControlProviderKind as SourceControlProviderKindSchema,
-  type SourceControlProviderKind,
-} from '@consola/conversation';
+import { SourceControlProviderKind as SourceControlProviderKindSchema } from '@consola/conversation';
+import type { SourceControlProviderKind } from '@consola/conversation';
 
 const FALLBACK_COOLDOWN = Duration.seconds(30);
 const MAX_FALLBACK_COOLDOWN = Duration.minutes(15);
@@ -88,7 +86,7 @@ export function retryAtFromHeader(value: string | undefined, now: number): numbe
   const normalized = value.trim();
   if (/^\d+$/u.test(normalized)) {
     const seconds = Number(normalized);
-    const retryAt = now + seconds * 1_000;
+    const retryAt = now + seconds * 1000;
     return Number.isSafeInteger(retryAt) ? retryAt : undefined;
   }
   const retryAt = Date.parse(normalized);

@@ -21,12 +21,11 @@ import {
   decodeOtlpTraceRecords,
   makeLocalFileTracer,
   makeTraceSink,
-  type EffectTraceRecord,
-  type TraceRecord,
   OtlpHeadersFromString,
   truncateTraceAttributes,
   processServiceInstanceId,
 } from './observability.ts';
+import type { EffectTraceRecord, TraceRecord } from './observability.ts';
 import { causeErrorTag, errorTag } from '@consola/harness-core/shared/observability';
 
 describe('processServiceInstanceId', () => {
@@ -121,17 +120,17 @@ const nodeServicesIt = it.layer(NodeServices.layer);
 
 describe('truncateTraceAttributes', () => {
   it('clamps oversized strings at any depth without mutating the input', () => {
-    const stack = 's'.repeat(2_000);
+    const stack = 's'.repeat(2000);
     const attributes = {
-      'db.query.text': 'q'.repeat(2_000),
+      'db.query.text': 'q'.repeat(2000),
       short: 'ok',
-      error: { name: 'Error', stack, nested: ['a'.repeat(2_000)] },
+      error: { name: 'Error', stack, nested: ['a'.repeat(2000)] },
     };
     const truncated = truncateTraceAttributes(attributes);
 
     assert.equal((truncated['db.query.text'] as string).length, 200 + '…[truncated]'.length);
     assert.equal(truncated['short'], 'ok');
-    const error = truncated['error'] as { stack: string; nested: Array<string> };
+    const error = truncated['error'] as { stack: string; nested: string[] };
     assert.equal(error.stack.length, 500 + '…[truncated]'.length);
     assert.equal(error.nested[0]?.length, 500 + '…[truncated]'.length);
     assert.equal(attributes.error.stack, stack);
@@ -143,8 +142,8 @@ describe('truncateTraceAttributes', () => {
   ])('never splits a surrogate pair with %s', (_, head) => {
     const nestedHead = `${'n'.repeat(300)}${head}`;
     const truncated = truncateTraceAttributes({
-      'db.query.text': `${head}😀${'x'.repeat(1_000)}`,
-      error: { stack: `${nestedHead}😀${'x'.repeat(1_000)}` },
+      'db.query.text': `${head}😀${'x'.repeat(1000)}`,
+      error: { stack: `${nestedHead}😀${'x'.repeat(1000)}` },
     });
 
     const query = truncated['db.query.text'] as string;
@@ -159,8 +158,8 @@ describe('truncateTraceAttributes', () => {
 describe('observability', () => {
   it.effect('samples only fast successful routine spans in the local file', () =>
     Effect.gen(function* () {
-      const names: Array<string> = [];
-      const delegates: Array<Tracer.Span> = [];
+      const names: string[] = [];
+      const delegates: Tracer.Span[] = [];
       const tracer = yield* makeLocalFileTracer({
         filePath: 'unused',
         maxBytes: 1024,
@@ -208,8 +207,8 @@ describe('observability', () => {
     () =>
       Effect.gen(function* () {
         for (const sampled of [true, false]) {
-          const delegates: Array<Tracer.Span> = [];
-          const records: Array<EffectTraceRecord> = [];
+          const delegates: Tracer.Span[] = [];
+          const records: EffectTraceRecord[] = [];
           const tracer = yield* makeLocalFileTracer({
             filePath: 'unused',
             maxBytes: 1024,
@@ -243,7 +242,7 @@ describe('observability', () => {
           );
           assert.strictEqual(result, payload);
           assert.isDefined(span);
-          for (const completed of [span!, ...delegates]) {
+          for (const completed of [span, ...delegates]) {
             assert.equal(completed.status._tag, 'Ended');
             if (completed.status._tag === 'Ended') {
               assert.deepStrictEqual(completed.status.exit, Exit.void);
@@ -258,7 +257,7 @@ describe('observability', () => {
   );
 
   it('normalizes circular arrays, maps, and sets without recursing forever', () => {
-    const array: Array<unknown> = ['alpha'];
+    const array: unknown[] = ['alpha'];
     array.push(array);
 
     const map = new Map<string, unknown>();
@@ -347,9 +346,10 @@ describe('observability', () => {
           sink.push(makeRecord('first'));
           const flushing = yield* Effect.forkChild(sink.flush);
           yield* Deferred.await(started);
-          for (let index = 0; index < 2_000; index++) sink.push(makeRecord('small', String(index)));
-          for (let index = 0; index < 3; index++)
+          for (let index = 0; index < 2000; index++) sink.push(makeRecord('small', String(index)));
+          for (let index = 0; index < 3; index++) {
             sink.push({ ...makeRecord('large'), attributes: { payload: 'x'.repeat(2_000_000) } });
+          }
           const closing = yield* Effect.forkChild(
             sink.close().pipe(Effect.tap(() => Ref.set(closed, true))),
           );
@@ -361,7 +361,7 @@ describe('observability', () => {
           const records = yield* readTraceRecords(tracePath);
           assert.deepStrictEqual(
             records.map((record) => record.name),
-            ['first', ...Array.from({ length: 2_000 }, () => 'small'), 'large', 'large'],
+            ['first', ...Array.from({ length: 2000 }, () => 'small'), 'large', 'large'],
           );
           assert.isTrue(yield* Ref.get(closed));
         }),
@@ -398,7 +398,7 @@ describe('observability', () => {
         const path = yield* Path.Path;
         const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 't3-trace-sink-' });
         const tracePath = path.join(tempDir, 'shared.trace.ndjson');
-        const maxBytes = 1_024;
+        const maxBytes = 1024;
 
         const sink = yield* makeTraceSink({
           filePath: tracePath,
@@ -429,7 +429,7 @@ describe('observability', () => {
         const path = yield* Path.Path;
         const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: 't3-trace-sink-' });
         const tracePath = path.join(tempDir, 'shared.trace.ndjson');
-        const maxBytes = 1_024;
+        const maxBytes = 1024;
 
         const sink = yield* makeTraceSink({
           filePath: tracePath,
@@ -464,7 +464,7 @@ describe('observability', () => {
           maxFiles: 2,
           batchWindowMs: 10_000,
         });
-        const delegates: Array<Tracer.NativeSpan> = [];
+        const delegates: Tracer.NativeSpan[] = [];
         const tracer = yield* makeLocalFileTracer({
           filePath: tracePath,
           maxBytes: 1024 * 1024,
@@ -531,7 +531,7 @@ describe('observability', () => {
           batchWindowMs: 10_000,
         });
 
-        const circular: Array<unknown> = [];
+        const circular: unknown[] = [];
         circular.push(circular);
 
         sink.push(makeRecord('alpha'));
@@ -540,7 +540,7 @@ describe('observability', () => {
           attributes: {
             circular,
           },
-        } as TraceRecord);
+        });
         sink.push(makeRecord('beta'));
         yield* sink.close();
 

@@ -706,7 +706,7 @@ export type PullRequestActivity = typeof PullRequestActivity.Type;
 
 export const pullRequestConversationThreads = (
   activity: Pick<PullRequestActivity, 'reviewThreads' | 'overviewThreads'>,
-): ReadonlyArray<PullRequestConversationThread> =>
+): readonly PullRequestConversationThread[] =>
   activity.overviewThreads === undefined || activity.overviewThreads.length === 0
     ? activity.reviewThreads
     : [...activity.reviewThreads, ...activity.overviewThreads];
@@ -1022,6 +1022,7 @@ export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestU
     return HttpServerResponse.schemaJson(PullRequestUnavailableError)(this, { status: 503 });
   }
 
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'cli-missing':

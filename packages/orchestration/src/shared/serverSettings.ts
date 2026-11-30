@@ -7,18 +7,13 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
-  type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
   ServerSettings,
-  type ServerSettingsPatch,
   withIdleCompaction,
 } from '../contracts/index.ts';
-import {
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from '@consola/conversation';
+import type { ProjectScopedServerSettingKey, ServerSettingsPatch } from '../contracts/index.ts';
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
+import type { ModelSelection, ProjectId } from '@consola/conversation';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -30,10 +25,9 @@ import {
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
-  type ServerProvider,
   globalIdleCompaction,
-  type IdleCompactionMode,
 } from '@consola/harness-core';
+import type { ServerProvider, IdleCompactionMode } from '@consola/harness-core';
 import { readCustomModelEntries } from '@consola/harness-core/shared/model';
 import {
   getBackgroundActivityBaseProfile,
@@ -124,7 +118,7 @@ function defaultTextGenerationModel(driver: ProviderDriverKind): string {
 /** A text generator, or a provider whose snapshot can generate text; no snapshots trusts settings. */
 function isTextGenerationTargetUsable(
   settings: ServerSettings,
-  providers: ReadonlyArray<ServerProvider> | undefined,
+  providers: readonly ServerProvider[] | undefined,
   instanceId: ProviderInstanceId,
 ): boolean {
   if (providers === undefined || textGeneratorForSelection(settings, instanceId) !== undefined) {
@@ -140,7 +134,7 @@ function isTextGenerationTargetUsable(
 
 export function resolveSourceControlWriterModelSelection(
   settings: ServerSettings,
-  providers: ReadonlyArray<ServerProvider> | undefined,
+  providers: readonly ServerProvider[] | undefined,
   projectId: ProjectId | null,
 ): ModelSelection {
   const selection = settings.sourceControlWriterModelSelection;
@@ -153,7 +147,7 @@ export function resolveSourceControlWriterModelSelection(
 
 export function resolveReviewGuideModelSelection(
   settings: ServerSettings,
-  providers: ReadonlyArray<ServerProvider> | undefined,
+  providers: readonly ServerProvider[] | undefined,
   projectId: ProjectId | null,
 ): ModelSelection {
   const selection = settings.reviewGuideModelSelection;
@@ -169,7 +163,7 @@ export function resolveReviewGuideModelSelection(
 /** Transcript cleanup follows the text generation model unless its own usable model is set. */
 export function resolveSpeechPostProcessingModelSelection(
   settings: ServerSettings,
-  providers?: ReadonlyArray<ServerProvider>,
+  providers?: readonly ServerProvider[],
 ): ModelSelection {
   const selection = settings.speechPostProcessingModelSelection;
   return selection &&
@@ -369,7 +363,7 @@ function translateLegacyProjectOverridePatch(
   return {
     ...rest,
     projectSettingsOverrides: Object.fromEntries(entries),
-  } as ServerSettingsPatch;
+  };
 }
 
 /**

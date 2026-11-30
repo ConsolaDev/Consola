@@ -1,10 +1,7 @@
 import { shouldPreserveAssistantLineBreaks } from './assistantInsights.ts';
 import { THREAD_FIND_BLOCK_TAGS } from './threadFindBlockTags.ts';
-import {
-  matchInlineSkills,
-  formatProviderSkillDisplayName,
-  type InlineSkill,
-} from './inlineSkills.ts';
+import { matchInlineSkills, formatProviderSkillDisplayName } from './inlineSkills.ts';
+import type { InlineSkill } from './inlineSkills.ts';
 import { renderCodexInlineDirectivesAsMarkdown } from './codexMarkdownDirectives.ts';
 import {
   artifactTemplateFromHastProperties,
@@ -36,8 +33,8 @@ import {
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
   chatMarkdownImageSource,
   decodeMarkdownLinkEscapes,
-  type ChatMarkdownImageProperties,
 } from './markdownPipeline.ts';
+import type { ChatMarkdownImageProperties } from './markdownPipeline.ts';
 import { isAttachmentOnlyBootstrapPrompt } from '@consola/harness-core/shared/composerContextReferences';
 import { parseAssistantCitationHref } from '@consola/harness-core/shared/assistantCitations';
 
@@ -69,7 +66,7 @@ interface TextTree {
     readonly href?: unknown;
     readonly dataInlineCode?: unknown;
   };
-  readonly children?: ReadonlyArray<TextTree>;
+  readonly children?: readonly TextTree[];
 }
 
 function markdownThreadFindText(
@@ -128,7 +125,7 @@ function markdownThreadFindText(
     if (citation) {
       // The quote card is not searched, and it splits the text before it from its comment.
       flush();
-      text += (citation.comment ?? '').replace(/\r?\n/g, ' ');
+      text += (citation.comment ?? '').replaceAll(/\r?\n/g, ' ');
       return;
     }
     {
@@ -189,14 +186,15 @@ function markdownThreadFindText(
         }
         value = rendered + value.slice(cursor);
       }
-      text += inPre ? value : value.replace(/\r\n|\r|\n/g, ' ');
+      text += inPre ? value : value.replaceAll(/\r\n|\r|\n/g, ' ');
     }
     const renderSkills =
       node.tagName === 'code' || node.tagName === 'a'
         ? false
         : inlineSkills || node.tagName === 'p' || node.tagName === 'li';
-    for (const child of node.children ?? [])
+    for (const child of node.children ?? []) {
       visit(child, inPre || node.tagName === 'pre', renderSkills);
+    }
     if (block) flush();
   };
   visit(tree);

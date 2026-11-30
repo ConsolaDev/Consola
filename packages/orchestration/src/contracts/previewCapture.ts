@@ -14,6 +14,7 @@ export class PreviewCaptureFailure extends Schema.TaggedError<PreviewCaptureFail
     stage: Schema.Literals(['screenshot', 'capture-page', 'recording-start']),
   },
 ) {
+  // biome-ignore lint/suspicious/useGetterReturn: the switch covers every case, which TypeScript checks
   override get message(): string {
     switch (this.reason) {
       case 'renderer-unavailable':

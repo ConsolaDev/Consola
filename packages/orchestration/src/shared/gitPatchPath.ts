@@ -1,13 +1,13 @@
 const ESCAPE_BY_CHARACTER = new Map([
-  ['"', '\\"'],
-  ['\\', '\\\\'],
-  ['\u0007', '\\a'],
-  ['\b', '\\b'],
-  ['\t', '\\t'],
-  ['\n', '\\n'],
-  ['\v', '\\v'],
-  ['\f', '\\f'],
-  ['\r', '\\r'],
+  ['"', String.raw`\"`],
+  ['\\', String.raw`\\`],
+  ['\u0007', String.raw`\a`],
+  ['\b', String.raw`\b`],
+  ['\t', String.raw`\t`],
+  ['\n', String.raw`\n`],
+  ['\v', String.raw`\v`],
+  ['\f', String.raw`\f`],
+  ['\r', String.raw`\r`],
 ]);
 
 const CHARACTER_BY_ESCAPE: Record<string, number> = {
@@ -56,7 +56,7 @@ export function quoteGitPatchPath(path: string): string {
 // Octal escapes represent bytes; rejoin before UTF-8 decoding.
 function unescapeBody(body: string): string {
   if (!body.includes('\\')) return body;
-  const bytes: Array<number> = [];
+  const bytes: number[] = [];
   // Encode literal runs together to preserve surrogate pairs.
   let literal = '';
   const flush = () => {

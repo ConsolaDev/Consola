@@ -68,7 +68,7 @@ const legacyScopes = new Set<AuthEnvironmentScope>([
   AuthRelayWriteScope,
 ]);
 
-export function authScopeResponse(scopes: ReadonlyArray<AuthEnvironmentScope>) {
+export function authScopeResponse(scopes: readonly AuthEnvironmentScope[]) {
   return { scopes: scopes.filter((scope) => legacyScopes.has(scope)), permissions: scopes };
 }
 
@@ -103,8 +103,8 @@ export function authScopeRequiredResponse(requiredPermission: AuthEnvironmentSco
 
 export interface SessionGrantInput {
   readonly authenticated: boolean;
-  readonly scopes?: ReadonlyArray<AuthEnvironmentScope> | undefined;
-  readonly permissions?: ReadonlyArray<AuthEnvironmentScope> | undefined;
+  readonly scopes?: readonly AuthEnvironmentScope[] | undefined;
+  readonly permissions?: readonly AuthEnvironmentScope[] | undefined;
   readonly auth?: { readonly serverUpdateScope?: string | undefined } | undefined;
 }
 
@@ -246,7 +246,7 @@ export type AuthWebSocketTicketUse = typeof AuthWebSocketTicketUse.Type;
 export const AuthWebSocketTicketParams = Schema.Struct({ use: AuthWebSocketTicketUse });
 
 /** The scopes an agent session gets for an access level, and a pairing code must carry. */
-export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<AuthGrantScope> =>
+export const mcpClientScopes = (access: AuthMcpClientAccess): readonly AuthGrantScope[] =>
   access === 'read-only'
     ? [AuthOrchestrationReadScope]
     : access === 'full-access'

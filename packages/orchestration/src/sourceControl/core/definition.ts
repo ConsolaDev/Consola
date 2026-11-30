@@ -1,15 +1,15 @@
-import {
-  type PullRequestAction,
-  type PullRequestReviewVerdict,
-  type SourceControlProviderInfo,
+import type {
+  PullRequestAction,
+  PullRequestReviewVerdict,
+  SourceControlProviderInfo,
 } from '../../contracts/index.ts';
 import { secretSetting, SettingsSecretValue } from '@consola/harness-core';
 import {
-  type RepositoryIdentity,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
   TrimmedString,
 } from '@consola/conversation';
+import type { RepositoryIdentity } from '@consola/conversation';
 import {
   canonicalRepositoryPath,
   normalizeGitRemoteUrl,
@@ -153,8 +153,8 @@ export interface ReferenceAutolink {
 export interface SourceControlIcon {
   readonly viewBox: string;
   /** Always in user space, as `gradientUnits="userSpaceOnUse"`. */
-  readonly gradients?: ReadonlyArray<SourceControlIconGradient>;
-  readonly paths: ReadonlyArray<SourceControlIconPath>;
+  readonly gradients?: readonly SourceControlIconGradient[];
+  readonly paths: readonly SourceControlIconPath[];
 }
 
 export interface SourceControlIconGradient {
@@ -222,7 +222,7 @@ export interface SourceControlHostCredentials {
 export interface SourceControlAppSignIn {
   /** The app's name on the forge, as the consent screen shows it. */
   readonly appName: string;
-  readonly hosts: ReadonlyArray<string>;
+  readonly hosts: readonly string[];
   /** Where an account or organization installs the app so it can reach its repositories. */
   readonly installUrl: string;
   /** Where the user revokes the app's access entirely. */
@@ -272,7 +272,7 @@ export interface SourceControlDefinition {
   /** Null for a host without a mark of its own; clients draw a generic change request glyph. */
   readonly icon: SourceControlIcon | null;
   /** Further words settings search finds this host by, besides its label. */
-  readonly searchKeywords?: ReadonlyArray<string>;
+  readonly searchKeywords?: readonly string[];
   readonly credentials?: SourceControlHostCredentials;
   readonly changeRequest: ChangeRequestTerminology;
   readonly repositoryPathHint: string;
@@ -329,7 +329,7 @@ export interface SourceControlDefinition {
   readonly referenceAutolinks?: (
     text: string,
     repositoryUrl: string,
-  ) => ReadonlyArray<ReferenceAutolink>;
+  ) => readonly ReferenceAutolink[];
   /** True when the host renders a single newline in change request text as a line break. */
   readonly hardLineBreaks?: boolean;
   /** Where the host lists a change request's checks. Absent means the change request's own page. */
@@ -693,7 +693,7 @@ export interface SourceControlMedia extends SourceControlMediaUrl {
 }
 
 export interface SourceControlDefinitionRegistry {
-  readonly definitions: ReadonlyArray<SourceControlDefinition>;
+  readonly definitions: readonly SourceControlDefinition[];
   readonly get: (kind: string | null | undefined) => SourceControlDefinition;
   readonly find: (kind: string) => SourceControlDefinition | undefined;
   readonly findByPublicHost: (hostname: string) => SourceControlDefinition | undefined;
@@ -737,7 +737,7 @@ export interface SourceControlDefinitionRegistry {
    */
   readonly issueBindings: (
     identity: RepositoryIdentity | null | undefined,
-  ) => ReadonlyArray<IssueBinding>;
+  ) => readonly IssueBinding[];
   readonly changeRequestHost: <const Kind extends string | undefined>(
     identity: ChangeRequestHostIdentity,
     kind: Kind,
@@ -756,9 +756,9 @@ function httpUrl(value: string): URL | null {
 }
 
 function inOrder(
-  definitions: ReadonlyArray<SourceControlDefinition>,
-  firstKinds: ReadonlyArray<SourceControlProviderKind> | undefined,
-): ReadonlyArray<SourceControlDefinition> {
+  definitions: readonly SourceControlDefinition[],
+  firstKinds: readonly SourceControlProviderKind[] | undefined,
+): readonly SourceControlDefinition[] {
   const first = (firstKinds ?? []).flatMap(
     (kind) => definitions.find((definition) => definition.kind === kind) ?? [],
   );
@@ -771,10 +771,10 @@ function inOrder(
  * Remote recognition needs a separate order because one hostname can carry several hosts' labels.
  */
 export function makeSourceControlDefinitionRegistry(
-  definitions: ReadonlyArray<SourceControlDefinition>,
+  definitions: readonly SourceControlDefinition[],
   options?: {
-    readonly claimChangeRequestUrlsFirst?: ReadonlyArray<SourceControlProviderKind>;
-    readonly recognizeRemotesIn?: ReadonlyArray<SourceControlProviderKind>;
+    readonly claimChangeRequestUrlsFirst?: readonly SourceControlProviderKind[];
+    readonly recognizeRemotesIn?: readonly SourceControlProviderKind[];
   },
 ): SourceControlDefinitionRegistry {
   const byKind = new Map<string, SourceControlDefinition>();
@@ -850,8 +850,9 @@ export function makeSourceControlDefinitionRegistry(
         projectChangeRequestHost(identity, undefined) ||
       (originUrl !== null &&
         (primaryUrl === null ? originUrl.host !== host : originUrl.origin !== primaryUrl.origin))
-    )
+    ) {
       return [primary];
+    }
     const originScope = issueScope({
       provider: tracker,
       canonicalKey: origin.canonicalKey,
@@ -981,7 +982,7 @@ export function readSourceControlHostSettings<S extends SourceControlHostSetting
   schema: S,
   saved: unknown,
 ): S['Type'] {
-  const decode = Schema.decodeUnknownOption(schema as Schema.Decoder<S['Type']>);
+  const decode = Schema.decodeUnknownOption(schema);
   const decoded = decode(saved ?? {});
   if (decoded._tag === 'Some') return decoded.value;
   const fallback = decode({});

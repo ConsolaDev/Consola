@@ -1,10 +1,10 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import type { RepositoryIdentity } from '@consola/conversation';
 import {
   EnvironmentId,
   ForwardCompatibleOptional,
   ProjectId,
-  RepositoryIdentity,
   ThreadId,
   TrimmedNonEmptyString,
 } from '@consola/conversation';

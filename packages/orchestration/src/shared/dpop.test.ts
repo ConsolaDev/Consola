@@ -8,9 +8,9 @@ import {
   computeDpopAccessTokenHash,
   computeDpopJwkThumbprint,
   normalizeDpopHtu,
-  type DpopPublicJwk,
   verifyDpopProof,
 } from './dpop.ts';
+import type { DpopPublicJwk } from './dpop.ts';
 
 function signDpopProof(input: {
   readonly method: string;
@@ -165,7 +165,7 @@ describe('verifyDpopProof', () => {
         proof,
         method: 'POST',
         url: 'https://example.com/oauth/token',
-        nowEpochSeconds: 1_000,
+        nowEpochSeconds: 1000,
         expectedThumbprint: thumbprint,
       }).ok,
       false,
@@ -178,7 +178,7 @@ describe('verifyDpopProof', () => {
       proof,
       method: 'POST',
       url: 'https://example.com/oauth/token',
-      nowEpochSeconds: 1_000,
+      nowEpochSeconds: 1000,
       expectedThumbprint: thumbprint,
     });
     if (outsideWindow.ok) {
@@ -200,7 +200,7 @@ describe('verifyDpopProof', () => {
       proof: invalidSignatureProof,
       method: 'POST',
       url: 'https://example.com/oauth/token',
-      nowEpochSeconds: 1_000,
+      nowEpochSeconds: 1000,
       expectedThumbprint: thumbprint,
     });
     if (invalidSignature.ok) {
