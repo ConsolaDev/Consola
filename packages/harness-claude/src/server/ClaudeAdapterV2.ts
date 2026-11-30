@@ -14452,7 +14452,8 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               : { mcpServers: mcpOverrides.mcpServers }),
             deviceToolsAvailable: mcpSession?.capabilities?.has('device') === true,
             orchestrationToolsAvailable:
-              mcpSession?.capabilities === undefined || mcpSession.capabilities.has('orchestration'),
+              mcpSession?.capabilities === undefined ||
+              mcpSession.capabilities.has('orchestration'),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}

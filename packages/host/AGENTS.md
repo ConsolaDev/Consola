@@ -28,15 +28,20 @@ below.
 
 - `src/core/` holds the pure decisions and the types they speak of: which
   commands a client may send and the ids the host keeps for its own
-  (`decideCommand`, `claimsHostId`, `commandPolicy.ts`) and what one session is
-  (`SessionSpec`: its id, harness, folder and model). No `node:` builtin, no
+  (`decideCommand`, `claimsHostId`, `commandPolicy.ts`), what one session is
+  (`SessionSpec`: its id, harness, folder and model), the little of MCP
+  Consola's MCP server speaks (`mcpProtocol.ts`) and Consola's own app tools,
+  their documents and answers (`consolaApps.ts`, `consolaAppDocuments.ts`;
+  "Consola's MCP server and its apps"). No `node:` builtin, no
   `effect/process`, `ws` or `jose`, and no global that touches the machine
   (`process`, `fetch`, `WebSocket`, timers). It may name
   `@consola/conversation`, `@consola/runner-protocol` and harness-core's
   contract side (below).
 - `src/runtime/` holds Effect services over Consola's packages: the thread
   runtime and its composition, the harnesses the host registers, the
-  CLI-credentials guard and the stand-ins ("The thread runtime"). It may import
+  CLI-credentials guard and the stand-ins ("The thread runtime"), and Consola's
+  MCP server's credentials and tools (`consolaMcp.ts`, with the checkout's
+  changes read with git, `checkoutChanges.ts`). It may import
   them (by package name, or `@consola/orchestration/<path>.ts` for a module of
   the orchestration, below) and `core/`, never `adapters/`.
 - `src/adapters/` is the server the programs share: the RPC server
@@ -54,20 +59,20 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `bind.ts`), when the host is idle (`isIdle`, `idle.ts`: no client, no running
   turn, nothing done for the idle minutes), what it runs (`SessionHostSpec`,
   `sessionHostSpec.ts`: the core's `SessionSpec`, which may be an agent run),
-  an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`,
-  `mcpProtocol.ts`, and `followUp.ts`, a person's follow-up as the orchestrator
+  an agent run's decisions (`agentRun.ts`, `agentRunTools.ts`, and
+  `followUp.ts`, a person's follow-up as the orchestrator
   reads it; "Agent runs"), and the record's copy on stdout (`recordCopy.ts`:
   which line may go next, and what `record-done` says; "The record").
-- `session/runtime/`: an agent run (`agentRun.ts`), its MCP credentials
-  (`agentRunMcp.ts`), and how the session host opens its session
-  (`agentRunSession.ts`: `openSession`, the core's session with the run added to
-  it, `SessionHandle`).
+- `session/runtime/`: an agent run (`agentRun.ts`), and how the session host
+  opens its session (`agentRunSession.ts`: `openSession`, the core's session
+  with Consola's MCP server and the run added to it, `SessionHandle`).
 - `session/adapters/`: its server behind a pass (`sessionServer.ts`,
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
   dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
-  session's record among them (`stdoutRecord.ts`, "The record"), and an agent
-  run's `/mcp` (`mcpHttp.ts`) and its follow-ups (`followUpHttp.ts`).
+  session's record among them (`stdoutRecord.ts`, "The record"), Consola's MCP
+  server at `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's
+  follow-ups (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
   bin and the entry its bundle is built from ("The bundle and the session
   template"). It listens for SIGTERM and SIGINT, then imports `bin.ts` beside it
@@ -96,7 +101,8 @@ core's, and its own bin and wiring ("The machine host", below):
   and whether an id is a saved app document of a session's thread
   (`appDocuments.ts`, over the orchestration's attachment ids).
 - `machine/adapters/`: its server on a Unix socket (`machineServer.ts`, over
-  the core's `listenHost`), and its state folder, made private and locked
+  the core's `listenHost`), Consola's MCP server on a loopback port of its own
+  (`mcpListener.ts`), and its state folder, made private and locked
   (`stateFolder.ts`).
 - `machine/main.ts`, its bin (`consola-machine-host`), which reaches
   `machine/bin.ts` alone, as `session/main.ts` reaches `session/bin.ts`; and
@@ -149,7 +155,12 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `CONSOLA_TEST_STATE_DIR` (where the orchestration saves the app's document,
   `userdata/attachments/<id>.html`); `rpcServer.test.ts` and
   `@consola/conversation-ui`'s browser tests (`src/testing/hostSession.ts`)
-  use both. `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
+  use both. `replayConsolaApps` makes the fixture's two recorded calls (its scrape, then its map)
+  Consola's own app tools on `t3-code` (42.47, CON-215), answered by Consola's own code
+  (`showChangesAnswer`, `writeArtifactAnswer`) and served by a stand-in with Consola's real
+  listings and documents, so Claude's adapter captures a `t3-code` tool's app; `replayMachine.ts`
+  reads the calls from the file `CONSOLA_TEST_CONSOLA_APP` names (`{ "calls": [...] }`), which the
+  desktop's `consola-apps.spec.ts` and the machine host's test hand it. `rpcServer.test.ts` also sends an MCP app's message (`context.app`)
   over the socket, as `@consola/conversation-client`'s `sendAppMessage` does,
   against a `simple` replay whose recorded prompt is replaced by the exact
   text Claude must be offered (the line naming the app, then the app's words
@@ -1183,10 +1194,13 @@ version that keeps what is built on it working.
   the host's Codex never runs that probe.
 - `layerMcp` for `McpSessionRegistry` and `McpProviderSessions`: t3 gives each
   provider session an MCP server of its own tools, served by its HTTP server
-  (`McpSessionRegistry.layer` needs `HttpServer`). The host serves none, so it
-  records no provider MCP session and a CLI starts without one. An agent run
-  replaces it with its own (`session/runtime/agentRunMcp.ts`, "Agent runs"), as
-  the MCP layer of its addition (`SessionAddition.mcp`).
+  (`McpSessionRegistry.layer` needs `HttpServer`). This stand-in serves none, so it
+  records no provider MCP session and a CLI starts without one. Each program
+  puts Consola's own in its place ("Consola's MCP server and its apps",
+  `runtime/consolaMcp.ts`): the session host as the MCP layer of a session's
+  addition (`SessionAddition.mcp`), the machine host as its composition's
+  (`CompositionOptions.mcp`). A replay keeps the stand-in: its recording holds
+  no MCP server.
 - `layerTerminals` for `TerminalManager`: t3's terminals are PTYs
   (`node-pty`), which the host does not carry; it runs no project setup script.
   Every terminal reads as not running, so the host fills none of the
@@ -1538,15 +1552,18 @@ and nobody approves.
   stored events and re-reads every thread after a quiet second, so a missed event costs a
   second. A follow-up (`t3_thread_send`) is the next turn of the same conversation, reported
   the same way. No tool call is held open for a turn, and nothing polls.
-- **`/mcp`** (`session/adapters/mcpHttp.ts`, one of the session access's routes): the run's
-  `McpSessionRegistry` (`session/runtime/agentRunMcp.ts`, in
+- **`/mcp`** (`adapters/mcpHttp.ts`, one of the session access's routes; "Consola's MCP server
+  and its apps"): the run's `McpSessionRegistry` (`runtime/consolaMcp.ts`, in
   place of `layerMcp`) gives each provider session t3's `t3-code` server at
   `http://127.0.0.1:<port>/mcp` with a random bearer token of its own thread, so t3's Claude and
   Codex adapters connect it and add t3's orchestration instructions. `POST` only (`405`
   otherwise), the token before the body (`401`), compared by SHA-256 in constant time, never
-  logged; no CORS. Stateless MCP over JSON (`session/core/mcpProtocol.ts`): `initialize`, `ping`,
-  `tools/list`, `tools/call`, notifications `202`. Another session has no `/mcp` (`404`).
-- **The tools** (`session/core/agentRunTools.ts`), named as t3's instructions teach:
+  logged; no CORS; a request with an `Origin`, or naming another `Host` than it was issued with,
+  `403`. Stateless MCP over JSON (`core/mcpProtocol.ts`): `initialize`, `ping`, `tools/list`,
+  `tools/call`, `resources/list` and `resources/read`, notifications `202`. A run's credentials say
+  they serve `orchestration` (`AGENT_RUN_CAPABILITIES`), so t3's Claude adapter adds t3's
+  orchestration instructions; its tools are listed after Consola's app tools.
+- **The run's tools** (`session/core/agentRunTools.ts`), named as t3's instructions teach:
   `orchestrator_capabilities`, `delegate_task({agent, task})`, `t3_thread_send({threadId,
   message})`, `task_status({taskId})` (recovery only), `task_cancel({taskId})` and
   `complete_task({summary})`. A dispatched agent may call none but the first ("You cannot
@@ -1616,10 +1633,80 @@ Tests: `session/core/agentRun.test.ts`, `session/core/followUp.test.ts`,
 refusals, a follow-up once and after the prompt, and never swallowed under a used key),
 `core/commandPolicy.test.ts` and `rpcServer.test.ts` (a client's command under the host's prefix
 refused), `core/commandPolicy.test.ts` and `runtime/threadRuntime.test.ts` (a client's removal or
-start of a queued report the host dispatched refused), `session/adapters/mcpHttp.test.ts`, `session/adapters/followUpHttp.test.ts` (the route
+start of a queued report the host dispatched refused), `adapters/mcpHttp.test.ts` and
+`session/adapters/mcpRoute.test.ts` (`/mcp`, "Consola's MCP server and its apps"), `session/adapters/followUpHttp.test.ts` (the route
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`).
+
+## Consola's MCP server and its apps
+
+Consola's own MCP tools for a conversation (42.47, CON-215): every session the session host runs
+on Claude or Codex (`CONSOLA_APP_HARNESSES`; an agent run on any harness, for its tools), and every
+session of the machine host, gets Consola's MCP server, which t3's Claude and Codex adapters
+connect as t3's `t3-code` server (the name their code knows), at `http://127.0.0.1:<port>/mcp`
+with a bearer token of the provider session's own (`runtime/consolaMcp.ts`, `makeConsolaMcp`, t3's
+`McpSessionRegistry` in place of the `layerMcp` stand-in). The endpoint and its answers are the
+core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling thread
+`consolaToolServer`'s.
+
+- **The apps** (`core/consolaApps.ts`): two tools, each declaring a `ui://` document
+  (`_meta.ui.resourceUri`) that the server answers over `resources/read`, which t3's adapters read
+  through the CLI's own MCP connection, the orchestration saves for the thread (`McpAppSnapshot`)
+  and a conversation draws in the tool's place (desktop main's scheme, the session gateway's app
+  origin). Each document declares no domain (its `_meta.ui` names no `csp`), so it is saved and
+  served under the strictest policy an app can have (`connect-src 'none'`, nothing from another
+  origin), at an opaque origin; and each tool is `visibility: ['model']`, so its app can call no
+  tool (the orchestration's `McpAppRequests` refuses one hidden from it). Each still answers the
+  model in text, so a client that draws no app, or a terminal, shows something.
+  - `consola_show_changes`: the uncommitted changes of the session's checkout (its folder: the
+    session host's `--cwd`, the machine host's open session's `cwd`), staged and unstaged, against
+    `HEAD` (the empty tree before a first commit), with the untracked files git does not ignore
+    (`runtime/checkoutChanges.ts`). Git runs in that folder with nothing the folder names run for
+    it: no external diff, text conversion or filesystem monitor, no optional locks, no lazy fetch,
+    no prompt, a timeout; a clean filter a `.gitattributes` names still runs, as for `git status`.
+    The model reads a line of counts, the untracked files and the diff, cut at a line past
+    `CHANGES_DIFF_MAX_BYTES` (256 KiB) and so said; the app reads the same as structure.
+  - `consola_write_artifact`: a document the agent writes for the person (a handover by default,
+    `name` `handover`; a plan, findings, a summary), at most 256 KiB, its name the steps' grammar.
+    It is kept where the conversation keeps its tool calls (the thread's record, and an ended
+    session's) and nowhere else: storing one for another agent to read is CON-158's. The model
+    reads a line saying it was written; the app reads the name and the text.
+- **The documents** (`core/consolaAppDocuments.ts`): one HTML file each, script and style inline.
+  Each speaks the MCP Apps bridge (`ui/initialize`, `ui/notifications/initialized`, its height),
+  hears its parent window alone, and draws only what its tool returned (its structured content,
+  else its text). Every piece of that is untrusted (an agent's words, a file's lines) and goes in as
+  a text node, never as markup: no `innerHTML`, nothing fetched, called or sent to the model
+  (`core/consolaApps.test.ts` holds that to the documents' text; the desktop's
+  `consola-apps.spec.ts` draws markup a tool returned as text, with nothing run).
+- **The session host** serves it on its own port, beside the pass's routes (`/mcp`, the session
+  access's `route`), an agent run's tools listed after the apps (`extra`). An interactive session's
+  credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so t3's Claude adapter
+  adds no orchestration instructions for tools it does not have
+  (`packages/harness-claude/AGENTS.md`, "MCP apps").
+- **The machine host** serves it on a loopback port of its own (`machine/adapters/mcpListener.ts`,
+  `127.0.0.1` and a port the system picks, listening before any session opens): a CLI's MCP
+  connection is HTTP to an address, never a Unix socket. That port serves `/mcp` alone: every
+  other path is a `404`, a socket is refused (`4401`), and no call before the socket is answered.
+  Any program or page on the Mac reaches a loopback port, so `/mcp` admits only a provider
+  session's token, which only the CLI it was issued to holds, refuses what a page sends (an
+  `Origin`) or a `Host` that is not `127.0.0.1:<port>` (a name rebound to loopback), and sends no
+  CORS. What a token reaches is its own session's checkout, read, and nothing else.
+- **Replays keep the stand-in**: a recording holds no MCP server, so `testing/replaySession.ts` and
+  `testing/replayMachine.ts` run with `consolaApps: false` (`SessionOptions`, `MachineOptions`).
+  Consola's apps are replayed as a stand-in server instead (`testing/mcpAppReplay.ts`,
+  `replayConsolaApps`, below).
+- **Tests**: `core/consolaApps.test.ts` (the listings, the documents, the answers),
+  `adapters/mcpHttp.test.ts` (the endpoint: refusals before the body, `Origin` and `Host`, the
+  resources, the answers), `runtime/checkoutChanges.test.ts` (a real checkout: staged, unstaged,
+  renamed, untracked and ignored files, no commit, no checkout, and a folder whose git config names
+  a filesystem monitor, an external diff and a text conversion, none of which runs),
+  `machine/adapters/mcpListener.test.ts` (the loopback port: a credential as t3 asks for one, the
+  changes of its session's checkout, refusals, every other path `404`, a revoked token),
+  `session/adapters/mcpRoute.test.ts` (the session host's route) and
+  `machine/adapters/machineServer.test.ts` (over the MCP app fixture with its calls made
+  Consola's: both apps captured from `t3-code`, saved, served with no domain in their policy, and
+  each row read whole with its tool's result).
 
 ## The runner
 
