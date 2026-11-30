@@ -98,12 +98,15 @@ const make = Effect.gen(function* () {
 
   const pendingPersists = new Set<Fiber.Fiber<void>>();
   const schedulePersist = Effect.forkDetach(persist).pipe(
-    Effect.flatMap((fiber) =>
-      Effect.sync(() => {
-        pendingPersists.add(fiber);
-        fiber.addObserver(() => pendingPersists.delete(fiber));
-      }),
-    ),
+    // Tracked in the step that forks it, never in an Effect.sync after it: no interrupt or yield
+    // comes between the two, so awaitPersisted cannot miss a persist that has started.
+    // oxlint-disable array-callback-return -- Effect.map, not Array#map: it maps the fiber to void.
+    // biome-ignore lint/suspicious/useIterableCallbackReturn: Effect.map, not Array#map: it maps the fiber to void.
+    Effect.map((fiber) => {
+      pendingPersists.add(fiber);
+      fiber.addObserver(() => pendingPersists.delete(fiber));
+    }),
+    // oxlint-enable array-callback-return
   );
   const awaitPersisted = Effect.suspend(() => Fiber.awaitAll([...pendingPersists])).pipe(
     Effect.asVoid,
