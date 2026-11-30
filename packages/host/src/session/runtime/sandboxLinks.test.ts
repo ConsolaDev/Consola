@@ -21,7 +21,10 @@ describe('sandboxLinkTools', () => {
   it('lists the tool, and asks the runner once per port', async () => {
     const { asked, tools, call } = recording();
     expect(tools.tools.map((tool) => tool.name)).toEqual([SANDBOX_LINK_TOOL]);
-    expect(await call({ port: 5173 })).toMatchObject({ isError: false, structured: { port: 5173 } });
+    expect(await call({ port: 5173 })).toMatchObject({
+      isError: false,
+      structured: { port: 5173 },
+    });
     expect(await call({ port: 5173 })).toMatchObject({
       isError: false,
       text: expect.stringContaining('has its link already'),

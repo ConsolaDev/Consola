@@ -112,12 +112,15 @@ describe('the session host’s /mcp route', () => {
         host: '127.0.0.1',
         sessionId: ORCHESTRATOR,
         publicKeyPem,
-        runtime: { agentRun: null, mcp: { server, setPort: () => Effect.void } } as unknown as SessionHandle,
+        runtime: {
+          agentRun: null,
+          mcp: { server, setPort: () => Effect.void },
+        } as unknown as SessionHandle,
       });
       port = listening.port;
       const listed = (yield* Effect.promise(() =>
         sendListTools(port, bearer).then((answer) => answer.json()),
-      )) as { result: { tools: { name: string }[] } };
+      )) as { result: { tools: Array<{ name: string }> } };
       expect(listed.result.tools.map((tool) => tool.name)).toEqual([
         ...CONSOLA_APP_TOOLS.map((tool) => tool.name),
         SANDBOX_LINK_TOOL,

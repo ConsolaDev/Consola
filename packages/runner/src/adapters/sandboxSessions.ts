@@ -535,7 +535,9 @@ export const makeSandboxSessions = (
           },
           port,
         );
-        if (refusal !== null) return log(`session ${sessionId}: port ${port} has no link: ${refusal}`);
+        if (refusal !== null) {
+          return log(`session ${sessionId}: port ${port} has no link: ${refusal}`);
+        }
         session.linksAsked.add(port);
         return linkPort(session, sandbox, port).pipe(Effect.forkChild, Effect.asVoid);
       });

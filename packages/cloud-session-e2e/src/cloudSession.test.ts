@@ -1561,9 +1561,9 @@ describe('a sandbox link through the session gateway', () => {
       expect(body).not.toContain(LINK_COOKIE);
       const pageCookies = page.headers.getSetCookie();
       expect(pageCookies.some((set) => set.startsWith('preview=sprocket'))).toBe(true);
-      expect(pageCookies.some((set) => set.toLowerCase().startsWith(LINK_COOKIE.toLowerCase()))).toBe(
-        false,
-      );
+      expect(
+        pageCookies.some((set) => set.toLowerCase().startsWith(LINK_COOKIE.toLowerCase())),
+      ).toBe(false);
       expect(pageCookies.some((set) => /domain=/i.test(set))).toBe(false);
       // A redirect to the sandbox's own address comes back as the link's.
       const away = await fetch(`${origin}/away`, { headers: { cookie }, redirect: 'manual' });
@@ -1609,7 +1609,10 @@ describe('a sandbox link through the session gateway', () => {
       const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
       expect(stopped.status).toBe(202);
       await noneAlive(sandbox, "the sandbox's processes to end");
-      const ended = await askApp<{ links: SandboxLink[] }>('GET', `/api/cloud-sessions/${id}/links`);
+      const ended = await askApp<{ links: SandboxLink[] }>(
+        'GET',
+        `/api/cloud-sessions/${id}/links`,
+      );
       expect(ended.body.links).toEqual([{ ...link, state: 'ended', canShare: false }]);
       const after = await askApp<unknown>(
         'POST',

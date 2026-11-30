@@ -36,7 +36,9 @@ const grant = {
 
 describe('the contract', () => {
   it('names an audience and a type no pass and no app document grant names', () => {
-    expect(new Set([SANDBOX_LINK_GRANT_AUDIENCE, PASS_AUDIENCE, APP_DOCUMENT_GRANT_AUDIENCE]).size).toBe(3);
+    expect(
+      new Set([SANDBOX_LINK_GRANT_AUDIENCE, PASS_AUDIENCE, APP_DOCUMENT_GRANT_AUDIENCE]).size,
+    ).toBe(3);
     expect(new Set([SANDBOX_LINK_GRANT_TYPE, PASS_TYPE, APP_DOCUMENT_GRANT_TYPE]).size).toBe(3);
     expect(SANDBOX_LINK_GRANT_MAX_LIFETIME_SECONDS).toBe(60);
     expect(SANDBOX_LINKS_PER_SESSION_MAX).toBe(8);
@@ -186,16 +188,17 @@ describe("the runner's report of a link", () => {
   };
 
   it('rides in session.update, read whole', () => {
-    expect(
-      readRunnerMessage(wire({ type: 'session.update', sessionId: SESSION, link })),
-    ).toEqual({ ok: true, value: { type: 'session.update', sessionId: SESSION, link } });
+    expect(readRunnerMessage(wire({ type: 'session.update', sessionId: SESSION, link }))).toEqual({
+      ok: true,
+      value: { type: 'session.update', sessionId: SESSION, link },
+    });
   });
 
   it('takes no headers for a public port, and a loopback address for a local sandbox', () => {
     const local = { ...link, url: 'http://127.0.0.1:5173', headers: {} };
-    expect(readRunnerMessage(wire({ type: 'session.update', sessionId: SESSION, link: local })).ok).toBe(
-      true,
-    );
+    expect(
+      readRunnerMessage(wire({ type: 'session.update', sessionId: SESSION, link: local })).ok,
+    ).toBe(true);
   });
 
   it.each([
@@ -206,7 +209,9 @@ describe("the runner's report of a link", () => {
     ['no end', { ...link, endsBy: 0 }, /endsBy/],
     ['a scope', { ...link, scope: 'workspace' }, /scope/],
   ])('refuses a report with %s, never quoting a header', (_name, value, reason) => {
-    const read = readRunnerMessage(wire({ type: 'session.update', sessionId: SESSION, link: value }));
+    const read = readRunnerMessage(
+      wire({ type: 'session.update', sessionId: SESSION, link: value }),
+    );
     expect(read.ok).toBe(false);
     if (!read.ok) {
       expect(read.reason).toMatch(reason);

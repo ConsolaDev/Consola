@@ -54,7 +54,10 @@ export function readSandboxLinkAsk(args: unknown): SandboxLinkAsk {
   }
   const extra = Object.keys(args).find((key) => key !== 'port');
   if (extra !== undefined) {
-    return { ok: false, error: `The tool takes a port and nothing else, not ${extra.slice(0, 32)}.` };
+    return {
+      ok: false,
+      error: `The tool takes a port and nothing else, not ${extra.slice(0, 32)}.`,
+    };
   }
   const { port } = args as { readonly port?: unknown };
   if (!isLinkPort(port)) return { ok: false, error: 'The port is a whole number from 1 to 65535.' };

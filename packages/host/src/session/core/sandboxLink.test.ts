@@ -25,7 +25,9 @@ describe('the sandbox link tool', () => {
   });
 
   it('names no one: who may open a link is the person’s to choose', () => {
-    expect(JSON.stringify(SANDBOX_LINK_TOOL_LISTING.inputSchema)).not.toMatch(/scope|share|workspace/);
+    expect(JSON.stringify(SANDBOX_LINK_TOOL_LISTING.inputSchema)).not.toMatch(
+      /scope|share|workspace/,
+    );
   });
 });
 
@@ -54,7 +56,9 @@ describe('decideSandboxLink', () => {
   const none: ReadonlySet<number> = new Set();
 
   it('asks the runner for a port the session has not linked', () => {
-    expect(decideSandboxLink({ hostPort: 7420, linked: none }, 5173)).toEqual({ kind: 'ask-runner' });
+    expect(decideSandboxLink({ hostPort: 7420, linked: none }, 5173)).toEqual({
+      kind: 'ask-runner',
+    });
   });
 
   it('answers a port linked before without asking again', () => {
@@ -72,7 +76,9 @@ describe('decideSandboxLink', () => {
   });
 
   it('refuses a port past the most a session may have', () => {
-    const full = new Set(Array.from({ length: SANDBOX_LINKS_PER_SESSION_MAX }, (_, at) => 3000 + at));
+    const full = new Set(
+      Array.from({ length: SANDBOX_LINKS_PER_SESSION_MAX }, (_, at) => 3000 + at),
+    );
     expect(decideSandboxLink({ hostPort: 7420, linked: full }, 9000)).toMatchObject({
       kind: 'refuse',
       text: expect.stringMatching(/the most it may have/),
