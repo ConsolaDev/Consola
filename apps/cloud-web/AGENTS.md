@@ -54,7 +54,11 @@ The app is built in layers, and imports point inward only.
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
   kinds of file a factory holds, their names and skeletons
   (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `skeletonFor`, `checkNaming`,
-  `NamingTarget`) and the files open as tabs (`factoryTabs.ts`), how
+  `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
+  Markdown file is shown and edited drawn (`markdownView.ts`: `MarkdownView`,
+  `MARKDOWN_VIEWS`, `isMarkdownPath`, a list item's line, `listLineOf`, with
+  what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
+  `toggledTaskBox` and `linkTarget`), how
   the sidebar and the address name them (`factoryNav.ts`:
   `FACTORY_PAGES`, `factoryRouteOfHash`, `hashOfFactoryPage`,
   `factoryLanding`, the fold rules `isUnfolded` and `withFold`, and a tile's
@@ -125,7 +129,8 @@ The app is built in layers, and imports point inward only.
   page is in view (`pageVisibility.ts`), and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
-  `definitionBanner.ts`, whether the definition's banner was hidden). A service
+  `definitionBanner.ts`, whether the definition's banner was hidden;
+  `markdownView.ts`, the view Markdown files open in). A service
   answers in domain types and sentences, never in a library's own, but one:
   `sessionChat.ts` hands the page the client's own `ConversationState`, which
   `@consola/conversation-ui` draws as it is.
@@ -147,7 +152,9 @@ The app is built in layers, and imports point inward only.
   Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
   and a factory's pages, `FactoryView.tsx` with `FactoryDefinitionPage` (its
-  `FactoryFileTree`, `EditorTabs`, `CodeEditor`, `ProblemsPanel` and the
+  `FactoryFileTree`, `EditorTabs`, `CodeEditor` with its languages,
+  `editorLanguages.ts`, and its rendered view of Markdown,
+  `markdownRendered.ts`, `MarkdownViewToggle`, `ProblemsPanel` and the
   edits it keeps while the person is away, `factoryDrafts.ts`),
   `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
   `SourceChoice`), Settings
@@ -192,7 +199,7 @@ The app is built in layers, and imports point inward only.
   service can call the API around `createApi`.
 - `ui` imports `domain`, `services`, `ui`, `react`, `@radix-ui/themes`,
   CodeMirror (`@codemirror/*` and `@lezer/*`, the definition's editor, in
-  `CodeEditor.tsx`) and `@consola/conversation-ui` with its stylesheet (the
+  `CodeEditor.tsx`, `editorLanguages.ts` and `markdownRendered.ts`) and `@consola/conversation-ui` with its stylesheet (the
   chat's view, in `SessionChat.tsx`, and its draft's types in
   `composerDrafts.ts`), never `better-auth`, `effect` or the chat's client,
   so it opens no socket. It refers to no `fetch`, `history`, `location`,
@@ -422,6 +429,29 @@ lists its factories, drawn as the desktop app draws its sidebar.
     front matter (from `@lezer/markdown` itself: CodeMirror's Markdown
     package brings HTML, CSS and JavaScript along), shaded in the run page's
     colours; its look is an `EditorView.theme` on the app's tokens.
+  - **A Markdown file is rendered, or source** (`MarkdownViewToggle` at the
+    tab bar's end while a `.md` file is in front, or ⌘E in it), one choice
+    for every Markdown file, kept in this browser (`services/markdownView.ts`)
+    and rendered when it holds none. Rendered (`markdownRendered.ts`) is the
+    same CodeMirror document drawn as it reads, never a second copy or a
+    preview, so the file holds exactly what is typed, and undo, search,
+    problems and reveals work as in source: headings at the scale's steps,
+    emphasis, links in the accent, lists with bullets and a hanging indent by
+    depth, tasks as boxes, quotes, code and the front matter on quiet panels
+    ("Properties"), with no gutter, in a 68ch column. Its marks (`#`, `**`,
+    `[…](…)`, a list's marker, the fences) are hidden by replace decorations
+    and show where the selection touches them, while the editor has the
+    keyboard: a block's on the caret's line, an inline span's inside it, a
+    list item's while the caret is before its text. Each hidden stretch stays
+    in one line, as a view plugin's must. `renderedDecorations` is a pure
+    function of the state, so `markdownRendered.test.ts` reads it with no
+    page. In it Enter goes on with a list and ends it on an empty item,
+    Backspace at an item's start takes its marker, ⌘Enter or a click ticks a
+    task's box, and ⌘B and ⌘I wrap the selection; none of it in code or the
+    front matter. A link opens only on ⌘-click (Ctrl-click), only to an
+    address written out in full (`linkTarget`), with `noopener`; an image
+    shows its description, never its picture. Turning the view keeps the line
+    at the editor's top where it was.
   - **Problems as the person types.** `factoryCheck.ts` runs factory-spec's
     `parseFactory` over the set as the API reads it (`storedFactoryFiles`),
     shortly after typing stops. A set holding an agent team (`hasAgentTeam`)
@@ -468,7 +498,10 @@ lists its factories, drawn as the desktop app draws its sidebar.
     asks first. Nothing is written to storage. Discard asks first, in place.
   - **Moments, once each**: Save turns green and its check draws itself as
     the version number rolls over; the last problem fixed draws a green
-    check in the panel's head. None plays under `prefers-reduced-motion`.
+    check in the panel's head; the Markdown switch's thumb slides to the view
+    chosen and the file settles into it; a task's box fills and its tick
+    draws itself as it is ticked, never as a file opens on ticked boxes. None
+    plays under `prefers-reduced-motion`.
 - **Settings** (`FactorySettingsPage`): Name, renamed in place; Team, moved
   to another of the person's teams by Move, which asks first, in place,
   since it changes who sees the factory; and Files, the source shown and not
@@ -1371,7 +1404,8 @@ test. `sessionChat.test.ts` also opens a chat for real, over Node's own
 asked) or cannot reach (retrying); a chat against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
-reads the drafts' store, with no React; `oldChatLeftovers.test.ts` sweeps
+reads the drafts' store, with no React; `ui/markdownRendered.test.ts` reads
+the rendered view's decorations from an editor state, with no view; `oldChatLeftovers.test.ts` sweeps
 stand-in stores; `build/thirdPartyNotices.test.ts` writes the notices of
 package folders it makes, and fails as the build does on each kind of
 missing licence. Screens are checked by running the
