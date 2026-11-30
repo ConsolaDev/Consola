@@ -57,7 +57,6 @@ const open = (
           defaultModel: thread.modelSelection,
           orchestrator: thread.orchestrator,
           providers: thread.providers,
-          commandOutput: thread.commandOutput,
         }).pipe(
           Effect.map(
             (agentRun): AgentRunSession => ({

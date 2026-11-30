@@ -85,7 +85,7 @@ type Replay = {
 };
 
 /** An addition that starts no thread of its own: the session opened as a program opens one. */
-const NO_CHILDREN: ThreadRuntime.ChildThreads = { children: () => [], child: () => undefined };
+const NO_CHILDREN: ThreadRuntime.ChildThreads = { child: () => undefined };
 
 /**
  * Opens a session on t3's production orchestration whose Claude driver replays the recorded

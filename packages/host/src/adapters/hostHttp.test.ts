@@ -12,10 +12,8 @@ const PASS = 'a-pass-for-session-sprocket';
 /** A host whose pass check itself breaks, quoting the pass it was handed. */
 const brokenHost: HostHttp = {
   environment: {} as HostHttp['environment'],
-  auth: {} as HostHttp['auth'],
   verify: (pass) => Effect.die(new Error(`the verifier broke on ${pass}`)),
   issueTicket: () => Effect.die(new Error('never reached')),
-  runtime: {} as HostHttp['runtime'],
 };
 
 describe('serveHostHttp', () => {
@@ -75,22 +73,20 @@ describe('serveHostHttp', () => {
     expect((await answerAt('/.well-known/t3/environment')).status).toBe(404);
   });
 
-  it.each([['/api/orchestration/shell'], ['/api/orchestration/threads/session-sprocket/bounded']])(
-    'reads nothing of the thread for %s until the pass is let in: a refused one is 401',
+  it.each([
+    ['/api/auth/session'],
+    ['/api/orchestration/shell'],
+    ['/api/orchestration/threads/session-sprocket/bounded'],
+  ])(
+    "no longer answers %s, which only t3's own client read: a 404, with no pass looked at",
     async (path) => {
-      let reads = 0;
-      const read = () => {
-        reads += 1;
-        throw new Error('the thread was read before the pass');
-      };
-      const refusing: HostHttp = {
+      let verified = 0;
+      const host: HostHttp = {
         ...brokenHost,
-        verify: () => Effect.fail({ missing: false }),
-        runtime: {
-          snapshot: read,
-          snapshotSequence: read,
-          shell: { snapshot: Effect.sync(read), thread: Effect.sync(read) },
-        } as unknown as HostHttp['runtime'],
+        verify: () => {
+          verified += 1;
+          return Effect.fail({ missing: false });
+        },
       };
       const url = new URL(`http://127.0.0.1:7420${path}`);
       const request = HttpServerRequest.fromWeb(
@@ -100,13 +96,13 @@ describe('serveHostHttp', () => {
       );
 
       const response = await Effect.runPromise(
-        serveHostHttp(refusing, url).pipe(
+        serveHostHttp(host, url).pipe(
           Effect.provideService(HttpServerRequest.HttpServerRequest, request),
         ),
       );
 
-      expect(HttpServerResponse.toWeb(response).status).toBe(401);
-      expect(reads).toBe(0);
+      expect(HttpServerResponse.toWeb(response).status).toBe(404);
+      expect(verified).toBe(0);
     },
   );
 });

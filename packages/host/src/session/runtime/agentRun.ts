@@ -22,14 +22,10 @@ import type { ServerProvider } from '@consola/harness-core';
 import type {
   ModelSelection,
   OrchestrationV2Command,
-  OrchestrationV2CommandOutputError,
-  OrchestrationV2CommandOutputFrame,
   OrchestrationV2Run,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
   ProjectId,
-  TurnItemId,
 } from '@consola/conversation';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
@@ -41,7 +37,6 @@ import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import type * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
 import type * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
@@ -98,7 +93,7 @@ export type PersonFollowUp = {
  */
 export type FollowUpDelivery = 'delivered' | 'already-delivered' | 'not-ready';
 
-/** What a dispatched agent's thread is read through, read-only (`rpcServer.ts`, `hostShell.ts`). */
+/** What a dispatched agent's thread is read through, read-only (`rpcServer.ts`). */
 export type ChildThreadView = {
   readonly threadId: ThreadId;
   readonly agent: string;
@@ -107,13 +102,6 @@ export type ChildThreadView = {
   events(
     afterSequence?: number,
   ): Stream.Stream<OrchestrationV2StoredEvent, Orchestrator.OrchestratorV2Error>;
-  commandOutput(
-    itemId: TurnItemId,
-  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
-  readonly shellRow: Effect.Effect<
-    OrchestrationV2ThreadShell | null,
-    Orchestrator.OrchestratorV2Error
-  >;
 };
 
 /** An agent run, as the session's handle carries it (`ThreadHandle.agentRun`). */
@@ -135,8 +123,6 @@ export type AgentRunHandle = {
   readonly tools: readonly ToolListing[];
   /** Answers one tool call made by `caller`'s thread (whose token the request carried). */
   callTool(caller: ThreadId, name: string, args: unknown): Effect.Effect<ToolAnswer>;
-  /** The dispatched agents' threads, in dispatch order. */
-  children(): readonly ChildThreadView[];
   /** One dispatched agent's thread, or undefined for any other id. */
   child(threadId: string): ChildThreadView | undefined;
 };
@@ -196,7 +182,6 @@ export type AgentRunInput = {
   readonly defaultModel: ModelSelection;
   readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
-  readonly commandOutput: CommandOutputHub.CommandOutputHub['Service'];
 };
 
 /**
@@ -608,8 +593,6 @@ export const openAgentRun = (
           threadId: child.id,
           ...(afterSequence === undefined ? {} : { afterSequence }),
         }),
-      commandOutput: (itemId) => input.commandOutput.subscribe({ threadId: child.id, itemId }),
-      shellRow: orchestrator.getThreadShell(child.id),
     });
 
     const handle: AgentRunHandle = {
@@ -644,7 +627,6 @@ export const openAgentRun = (
             ),
           );
       },
-      children: () => children.map(childView),
       child: (threadId) => {
         const found = findChild(threadId);
         return found === undefined ? undefined : childView(found);
