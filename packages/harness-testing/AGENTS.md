@@ -95,8 +95,8 @@ with these changes:
   copy of `shared`'s `testing/symlinks.ts`), for the harnesses' forked tests.
 - **New:** `src/testing/`, copies of the setup files t3's root test config ran
   for the package (`longTempDir.ts`, `providerEnv.ts`, `gitEnv.ts`), as
-  harness-core has; `vite.config.ts`, `tsconfig.json` and
-  `tsconfig.effect.json` (below); `src/boundary.test.ts` (below).
+  harness-core has; `vite.config.ts` and `tsconfig.json` (below);
+  `src/boundary.test.ts` (below).
 
 42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
 temporary folders' prefixes (`consola-provider-host-`). What keeps t3's name
@@ -141,12 +141,10 @@ root's `tsconfig.base.json`, as harness-core does:
 
 - `vite.config.ts`: t3's test settings (a node environment, 60 s timeouts, the
   timers it fakes, no retries) and its setup files, from `src/testing/`;
-- `tsconfig.json` extends the root's base, then `tsconfig.effect.json`, whose
-  `plugins` replace the base's whole: the same Effect language service rules,
-  declared again from this folder, since their overrides match paths from the
-  file that declares them. t3's named `packages/provider-testing/**/*` among
-  the test kits (`effectFnOpportunity` off); this one names `src/**/*` there,
-  since the whole package is one.
+- `tsconfig.json` extends the root's base alone. t3 named
+  `packages/provider-testing/**/*` among the test kits (`effectFnOpportunity`
+  off); the root's base names `packages/harness-testing/src/**/*` there, since
+  the whole package is one.
 
 ```bash
 pnpm --filter @consola/harness-testing test        # vp test run

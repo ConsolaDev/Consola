@@ -2,9 +2,8 @@
   // The compiler options and Effect language service rules of every package that typechecks
   // with `effect-tsgo`: t3code's, which the packages forked out of it brought with them, and so
   // Consola's own Effect packages too. The rules' `overrides` match paths from this file's
-  // folder, the repository's root, so they reach every package's tests and test kits; a package
-  // that declares `plugins` again (harness-testing, conversation-ui's browser program) replaces
-  // them whole.
+  // folder, the repository's root, so they reach every package's tests and test kits; a program
+  // that declares `plugins` again (conversation-ui's browser program) replaces them whole.
   "compilerOptions": {
     "target": "ESNext",
     "module": "NodeNext",
@@ -147,7 +146,9 @@
               "**/testkit/**/*",
               "**/testing/**/*",
               "**/fixtures/**/*",
-              "**/integration/**/*"
+              "**/integration/**/*",
+              // harness-testing is a test kit whole.
+              "packages/harness-testing/src/**/*"
             ],
             "options": { "diagnosticSeverity": { "effectFnOpportunity": "off" } }
           }

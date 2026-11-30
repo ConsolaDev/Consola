@@ -1,9 +1,5 @@
 {
-  // The root's compiler options, then its Effect language service rules again from this folder
-  // (tsconfig.effect.json), whose overrides match paths from the file that declares them: the
-  // whole package is a test kit, so its copy names `src/**/*` among the test kits, where t3's
-  // named `packages/provider-testing/**/*`.
-  "extends": ["../../tsconfig.base.json", "./tsconfig.effect.json"],
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"]
   },
