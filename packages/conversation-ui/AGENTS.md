@@ -47,7 +47,7 @@ import '@consola/conversation-ui/styles.css';
       draft={draftOf(sessionId)}        // optional: the app holds it per session (below)
       onDraftChange={(update) => setDraftOf(sessionId, update)}
       allowAttachments                  // default false: only where the host stores uploads
-      controls={<ModelPicker … />}      // optional: the app's own, in the box's bottom row
+      controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
       autoFocus={personAskedForIt}      // default false
     />
   </div>
@@ -351,9 +351,84 @@ run that carries it (`QueuedMessage`).
   offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
   Remove it and write it again), `@`
   mentions (a session's host serves its one
-  thread, so a thread mention names nothing it knows, and a model picker is the
-  app's, which hands the model in as `modelSelection`), and steering a running
-  turn.
+  thread, so a thread mention names nothing it knows, and the model is the
+  app's to pick, with `ModelPicker` in `controls`, and to hand in as
+  `modelSelection`), and steering a running turn.
+
+## The model picker
+
+`modelPicker/ModelPicker.tsx`, which an app puts in the composer's bottom row
+(`controls`): a chip naming the model the next message runs on (its provider's
+mark, its short name and its thinking level, "Opus 5.5 High"), which opens a
+panel above it, laid out as t3's chat has it. It does no I/O and keeps nothing:
+the app hands in what the host offers and what the thread runs on, and is told
+what the person picks.
+
+```tsx
+<ModelPicker
+  providers={[threadProvider]}      // the host's ServerProvider: the thread's own only
+  selection={picked ?? thread.modelSelection}
+  onSelectionChange={setPicked}     // then modelSelection={picked} on the composer
+  favourites={favourites}           // the app keeps them
+  onFavouritesChange={keepFavourites}
+  runtimeMode={thread.runtimeMode}  // said in the panel's foot
+  shortcutModifier="⌘"              // or "Ctrl+": how the shortcuts are written
+/>
+```
+
+- **A session keeps its harness**, so an app offers the thread's own provider
+  instance alone (`providers`). The host refuses a model of another instance
+  (`@consola/host`'s `otherInstanceNamed`), and t3's own picker locks every
+  other provider on a thread. The rail still draws Favourites and one button
+  per provider given, so it reads as t3's and grows if more are ever offered.
+- **The list**: a search box, then the provider's models (an older one,
+  `isLegacy`, only while it is the one picked), each its provider's mark, its
+  name, a check on the one picked, a star, and `⌘1`…`⌘9` on the first nine. A
+  search looks across every provider given, word by word, in a model's name,
+  short name and slug (`matchesSearch`). The search box keeps the keyboard
+  (`role="combobox"`, the rows its `aria-activedescendant`): Up and Down move,
+  Enter picks. `⌘` or Ctrl with a digit picks wherever the keyboard is in the
+  panel, and the panel stops the key there (`preventDefault`,
+  `stopPropagation`), so an app's own chord on it (the desktop's workspaces,
+  on `window`) does not fire too; closed, the chord is the app's again.
+- **Thinking Level**: the model's reasoning option (an option descriptor of
+  harness-core's whose id `conversation-client` reads as reasoning,
+  `REASONING_OPTION_IDS`, or one an agent marks `role: 'reasoning'`), its
+  choices less those a prompt injects, a check on the one the selection names,
+  else the model's default (`thinkingLevelsOf`). A model that offers none has
+  no column. The level goes out as the selection's `options`. A pick of
+  another model keeps each option the new model offers with the same value
+  (`withModel`), so the level stays where the person left it when it can. The
+  chip names no level for a choice of `default`, which sends none and lets the
+  CLI pick.
+- **What a pick does to the keyboard**: a model that has levels moves it to
+  them; a level, or a model with none, closes the panel and gives it back to
+  the chip, as Escape does. Each opening starts from the picked model, its
+  search empty.
+- **The access mode** (`RuntimeMode`) is said in the panel's foot, a lock for
+  "Approval required" and a shield for the others (`RUNTIME_MODE_WORDS`).
+  Only with `onRuntimeModeChange` is it a menu: no host serves
+  `thread.runtime-mode.set` today (`@consola/host`'s `OFFERED_COMMANDS`), so
+  neither app passes one, and a running thread's mode is read only.
+- **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
+  by a model's driver and slug (`ModelFavourite`), so a star holds in every
+  session of that harness; `modelFavouritesOf` reads them back from an app's
+  storage defensively. Without `onFavouritesChange` no star is drawn. A row's
+  star answers the pointer (the search box holds the keyboard).
+- **Marks**: Claude's asterisk, OpenAI's mark for Codex and Antigravity's arch,
+  as the desktop draws a harness (`marks.tsx`), any other harness's own icon
+  from its browser side (`conversation-client`'s `provider-clients`), else the
+  first letter of its name. A model's short name is harness-core's
+  `modelShortName` over its harness's families (`shortNameOf`).
+- **Where the model is not the person's** (a factory's agent run, whose agents
+  run on the models their files set) the app puts `ModelLabel` in `controls`
+  instead: the mark, the short name and where it is set ("set in
+  agents/orchestrator/agent.md"), with nothing to press, and sends no
+  `modelSelection`.
+- The panel is a Radix Themes `Popover` (a `DropdownMenu` for the modes), drawn
+  in a portal, outside the conversation: its content carries the root class
+  itself (`.consola-conversation.cui-model-popover`), and Radix Themes puts the
+  page's theme on it. The pure part is `modelPicker/models.ts`.
 
 ## MCP apps
 
@@ -463,6 +538,10 @@ follows the page's theme. Status chips are Radix `Badge`s.
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
 - One `@keyframes` (`cui-pulse`, a streaming answer's dot) is page-global, as
   every keyframe is; it is prefixed so no page's own collides.
+- The model picker's panel is drawn in a portal, so it carries
+  `.consola-conversation` itself (`.cui-model-popover`, `height: auto`). A
+  provider's mark keeps its brand's colour (Claude's, Antigravity's), as the
+  desktop draws a harness: the one literal colour beside Radix's tokens.
 
 ## The list
 
@@ -553,7 +632,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included), and
   when a draft's message is on its way (from its send until it is taken or
-  refused, not again as the person retypes it).
+  refused, not again as the person retypes it), and the model picker's logic
+  (`modelPicker/models.test.ts`: a model's thinking levels, under the ids
+  `conversation-client` reads as reasoning, a pick that keeps the level where
+  the new model offers it, the list without older models, the search, the
+  favourites read back defensively, the shortcut's key).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app without an app host is a plain
@@ -625,6 +708,19 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   keeps it on a pressed answer, and gets it back when Stop or an answered
   request goes; an ended or stored conversation shows only the line; both
   appearances read.
+  The model picker (`modelPicker/ModelPicker.browser.test.tsx`, at a desktop's
+  width): the chip names the model and its level, and none for a model with
+  none or left to its default; the panel opens above it with the search box
+  holding the keyboard, lists only the provider given (the rail its star and
+  that provider), filters as the person types, moves with Up and Down and picks
+  with Enter, and picks with ⌘ and a digit without the key reaching the page's
+  `window`, the keyboard then on the new model's level, or back on the chip for
+  a model with none; thinking levels show only for a model that offers them,
+  and a level picked changes the selection and closes the panel; the access
+  mode is said with no button, or a menu where the app can change it; a star
+  calls back with the favourites and fills the Favourites tab; Escape gives
+  the keyboard back to the chip; both appearances read; and an agent run's
+  label says the model and where it is set, with nothing to press.
 - **The hosts.** The browser project's global setup (`testing/hostSession.ts`)
   starts two of `@consola/host`'s replay sessions (`consola-host session
   --dev`, t3's recorded Claude `simple` fixture) on a machine of their own, as
