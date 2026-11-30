@@ -5,18 +5,27 @@
  * below it: a turn running with a message queued and the fixtures' approval and questions
  * waiting, a turn running alone, or no turn. No host: the projection is the fixtures', and the
  * composer's runner takes every command after a moment, or refuses it when its text says
- * `refuse`. The page's address can pick the first view (`?appearance=dark&turn=idle`).
+ * `refuse`. In the composer's bottom row, the model picker over the fixtures' Claude instance, its
+ * favourites kept in the page's memory, and the access mode said; a second composer below shows
+ * an agent run's read-only label. The page's address can pick the first view
+ * (`?appearance=dark&turn=idle`).
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
 
-import type { OrchestrationV2TurnItem } from '@consola/conversation';
-import { Button, Theme } from '@radix-ui/themes';
+import type { ModelSelection, OrchestrationV2TurnItem } from '@consola/conversation';
+import { Theme } from '@radix-ui/themes';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { ConversationComposer, ConversationTimeline } from '../src/index.ts';
-import type { ComposerCommandRunner } from '../src/index.ts';
+import {
+  ConversationComposer,
+  ConversationTimeline,
+  ModelLabel,
+  ModelPicker,
+} from '../src/index.ts';
+import type { ComposerCommandRunner, ModelFavourite } from '../src/index.ts';
+import { CLAUDE, OPUS_HIGH } from '../src/testing/models.ts';
 import { queuedMessage, runOf } from '../src/testing/composer.ts';
 import {
   ALLOWED_HTML,
@@ -84,6 +93,8 @@ function DevPage() {
   );
   const [turn, setTurn] = useState<Turn>(firstTurn);
   const projection = TURNS[turn];
+  const [selection, setSelection] = useState<ModelSelection>(OPUS_HIGH);
+  const [favourites, setFavourites] = useState<readonly ModelFavourite[]>([]);
   return (
     <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -111,10 +122,29 @@ function DevPage() {
         <ConversationComposer
           allowAttachments
           controls={
-            // Where an app's model picker goes: a stand-in, since the dev page has none.
-            <Button color="gray" size="1" type="button" variant="ghost">
-              Opus 4.5 · High
-            </Button>
+            <ModelPicker
+              favourites={favourites}
+              onFavouritesChange={setFavourites}
+              onSelectionChange={setSelection}
+              providers={[CLAUDE]}
+              runtimeMode="approval-required"
+              selection={selection}
+            />
+          }
+          modelSelection={selection}
+          projection={projection}
+          runCommand={runCommand}
+          status="live"
+          threadId={FIXTURE_THREAD}
+        />
+        <ConversationComposer
+          controls={
+            <ModelLabel
+              description="An agent run's model is its agent file's, part of the factory people approved."
+              note="set in agents/orchestrator/agent.md"
+              providers={[CLAUDE]}
+              selection={OPUS_HIGH}
+            />
           }
           projection={projection}
           runCommand={runCommand}

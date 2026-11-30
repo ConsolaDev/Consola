@@ -53,24 +53,6 @@ export type ChatConnection =
   | { kind: 'blocked'; words: string }
   | { kind: 'none' };
 
-/** A model the next message may run on: one the session's harness offers, by its slug. */
-export type ModelChoice = { slug: string; name: string };
-
-/**
- * The model the picker shows: the person's pick while the harness still offers it, else the
- * thread's own, else none (the thread has not loaded, or its model is not one offered).
- */
-export function shownModel(
-  choices: readonly ModelChoice[],
-  picked: string | null,
-  threadModel: string | null,
-): string | null {
-  const offered = (slug: string | null) => slug !== null && choices.some((c) => c.slug === slug);
-  if (offered(picked)) return picked;
-  if (offered(threadModel)) return threadModel;
-  return null;
-}
-
 /** Why a sealed record is not whole (`@consola/runner-protocol`'s cut-off reasons). */
 export type RecordCutOff = 'copy-fell-behind' | 'too-large' | 'unfinished';
 

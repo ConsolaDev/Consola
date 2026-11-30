@@ -463,23 +463,6 @@
   width: 100%;
 }
 
-.session-model {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.session-model .label {
-  margin: 0;
-}
-
-.session-model .select {
-  width: auto;
-  max-width: 260px;
-}
-
 .session-connection {
   display: flex;
   flex: none;

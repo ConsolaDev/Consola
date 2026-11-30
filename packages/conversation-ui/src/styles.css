@@ -857,3 +857,423 @@
   gap: var(--space-2);
   min-width: 0;
 }
+
+/*
+ * The model picker (`modelPicker/`): a chip in the composer's bottom row and the panel it opens
+ * above it, as t3's chat has them. The panel is drawn in a portal, outside the conversation, so it
+ * carries the root class itself (`.consola-conversation.cui-model-popover`) and Radix Themes puts
+ * the page's theme on it.
+ */
+
+/* A provider's mark keeps its brand's colour, as the desktop draws a harness; any other is the text's. */
+.consola-conversation .cui-provider-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-provider-mark > svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-provider-mark[data-driver="claudeAgent"] {
+  color: #c97858;
+}
+
+.consola-conversation .cui-provider-mark[data-driver="antigravity"] {
+  color: #4f86f7;
+}
+
+.consola-conversation .cui-provider-initial {
+  border-radius: var(--radius-1);
+  background: var(--gray-a4);
+  color: var(--gray-11);
+  font-size: 10px;
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+}
+
+.consola-conversation .cui-glyph {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-glyph-chevron {
+  width: 12px;
+  height: 12px;
+  color: var(--gray-a10);
+}
+
+/* The chip: ghost, small, naming the model and its thinking level. */
+.consola-conversation .cui-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 18rem;
+  height: var(--space-6);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-1);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-model-trigger:is(:hover, [data-state="open"]) {
+  background: var(--gray-a3);
+}
+
+.consola-conversation
+  :is(.cui-model-trigger, .cui-model-access, .cui-model-rail-button):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+.consola-conversation .cui-model-trigger-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.consola-conversation .cui-model-trigger-level {
+  color: var(--gray-11);
+}
+
+/* The panel: a rail, the models and their thinking levels side by side, the access mode below. */
+.consola-conversation.cui-model-popover {
+  --popover-content-padding: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-4);
+}
+
+.consola-conversation .cui-model-body {
+  display: flex;
+  height: 20rem;
+  max-height: calc(var(--radix-popover-content-available-height, 100vh) - 3rem);
+  min-height: 0;
+}
+
+.consola-conversation .cui-model-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: 44px;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border-right: 1px solid var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-model-rail-button {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-11);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-model-rail-button:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-model-rail-button[aria-pressed="true"] {
+  background: var(--gray-a4);
+  color: var(--gray-12);
+}
+
+/* The tab shown, marked at the rail's edge. */
+.consola-conversation .cui-model-rail-button[aria-pressed="true"]::after {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 3px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 9999px;
+  background: var(--accent-9);
+  content: "";
+}
+
+.consola-conversation .cui-model-rail-button > .cui-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+.consola-conversation .cui-model-rail-button .cui-provider-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.consola-conversation .cui-model-rail-button .cui-provider-mark > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.consola-conversation .cui-model-rail-rule {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--gray-a5);
+}
+
+.consola-conversation .cui-model-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 19.5rem;
+  min-width: 0;
+}
+
+/* The search row and the levels' heading share a height, so one rule runs across the panel. */
+.consola-conversation :is(.cui-model-search, .cui-model-levels-head) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-search {
+  color: var(--gray-a10);
+}
+
+.consola-conversation .cui-model-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+}
+
+.consola-conversation .cui-model-search-input::placeholder {
+  color: var(--gray-a9);
+}
+
+.consola-conversation :is(.cui-model-list, .cui-model-levels-list) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.consola-conversation :is(.cui-model-row, .cui-model-level) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-2);
+  color: var(--gray-12);
+  cursor: pointer;
+  user-select: none;
+}
+
+.consola-conversation .cui-model-row[aria-selected="true"],
+.consola-conversation .cui-model-level:is(:hover, :focus-visible) {
+  background: var(--gray-a3);
+}
+
+.consola-conversation :is(.cui-model-row-name, .cui-model-level-name) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A row's star shows on the row under the keys or the pointer, and always once starred. */
+.consola-conversation .cui-model-star {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--gray-a10);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.consola-conversation .cui-model-star > .cui-glyph {
+  width: 13px;
+  height: 13px;
+}
+
+.consola-conversation
+  :is(.cui-model-row[aria-selected="true"], .cui-model-row:hover)
+  .cui-model-star,
+.consola-conversation .cui-model-star[data-on] {
+  opacity: 1;
+}
+
+.consola-conversation .cui-model-star:hover {
+  background: var(--gray-a4);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-model-star[data-on] {
+  color: var(--amber-9);
+}
+
+.consola-conversation .cui-model-jump {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-1);
+  background: var(--gray-a2);
+  color: var(--gray-a11);
+  font-family: var(--default-font-family);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.consola-conversation .cui-model-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-model-levels {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 11.5rem;
+  border-left: 1px solid var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-model-levels-head {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-model-levels-model {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-size: var(--font-size-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-model-level {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.consola-conversation .cui-model-level:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+.consola-conversation .cui-model-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-access {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.consola-conversation button.cui-model-access {
+  cursor: pointer;
+}
+
+.consola-conversation button.cui-model-access:is(:hover, [data-state="open"]) {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+/* Said, not offered: the model an agent run's file sets, and where. */
+.consola-conversation .cui-model-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 30rem;
+  padding: 0 var(--space-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-model-label-name {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-model-label-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-a10);
+  text-overflow: ellipsis;
+}

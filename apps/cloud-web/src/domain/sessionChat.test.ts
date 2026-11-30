@@ -3,7 +3,6 @@ import {
   keptAppDocumentIds,
   keptAppDocumentsOf,
   recordNoticeOf,
-  shownModel,
   throughGateway,
 } from './sessionChat';
 
@@ -17,21 +16,6 @@ describe('whether the chat takes the address as the session gateway’s', () => 
     for (const via of ['Host', 'sandbox', '', undefined, null]) {
       expect(throughGateway({ via } as unknown as { via: 'gateway' })).toBe(true);
     }
-  });
-});
-
-describe('the model the picker shows', () => {
-  const choices = [
-    { slug: 'claude-opus', name: 'Claude Opus' },
-    { slug: 'claude-haiku', name: 'Claude Haiku' },
-  ];
-
-  it('is the person’s pick while it is offered, else the thread’s, else none', () => {
-    expect(shownModel(choices, 'claude-haiku', 'claude-opus')).toBe('claude-haiku');
-    expect(shownModel(choices, null, 'claude-opus')).toBe('claude-opus');
-    expect(shownModel(choices, 'gone', 'claude-opus')).toBe('claude-opus');
-    expect(shownModel(choices, null, 'not-offered')).toBeNull();
-    expect(shownModel([], 'claude-opus', 'claude-opus')).toBeNull();
   });
 });
 

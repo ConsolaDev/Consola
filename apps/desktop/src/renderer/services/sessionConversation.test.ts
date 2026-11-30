@@ -11,6 +11,8 @@ import {
   conversationKey,
   openSessionConversation,
   portProviderOf,
+  providerOf,
+  selectionToSend,
 } from './sessionConversation';
 import type { SessionConversation, SessionConversationView } from './sessionConversation';
 
@@ -215,5 +217,73 @@ describe('a refusal, which may not last', () => {
     } finally {
       conversation.close();
     }
+  });
+});
+
+describe('the models on offer, the thread’s own provider’s alone', () => {
+  const effort = {
+    optionDescriptors: [
+      {
+        id: 'effort',
+        label: 'Effort',
+        type: 'select',
+        options: [
+          { id: 'low', label: 'Low' },
+          { id: 'high', label: 'High', isDefault: true },
+        ],
+      },
+    ],
+  };
+  const model = (slug: string, capabilities: unknown = null) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities,
+  });
+  const providers = [
+    { instanceId: 'claude', models: [model('claude-opus', effort), model('claude-haiku')] },
+    { instanceId: 'codex', models: [model('gpt-codex')] },
+    { instanceId: 'pi', models: [] },
+  ] as unknown as Parameters<typeof providerOf>[0];
+  const claude = providerOf(providers, 'claude');
+  const pick = (
+    instanceId: string,
+    model: string,
+    options?: Array<{ id: string; value: string }>,
+  ) =>
+    ({ instanceId, model, ...(options ? { options } : {}) }) as unknown as Parameters<
+      typeof selectionToSend
+    >[1];
+
+  it('is the instance the thread runs on, never another, and none with no models', () => {
+    expect(claude?.instanceId).toBe('claude');
+    expect(providerOf(providers, undefined)).toBeNull();
+    expect(providerOf(providers, 'cursor')).toBeNull();
+    expect(providerOf(providers, 'pi')).toBeNull();
+  });
+
+  it('sends a pick with only the thinking level its model offers', () => {
+    const level = [{ id: 'effort', value: 'low' }];
+    expect(selectionToSend(claude, pick('claude', 'claude-opus', level))).toEqual({
+      instanceId: 'claude',
+      model: 'claude-opus',
+      options: level,
+    });
+    expect(selectionToSend(claude, pick('claude', 'claude-haiku', level))).toEqual({
+      instanceId: 'claude',
+      model: 'claude-haiku',
+    });
+    expect(
+      selectionToSend(claude, pick('claude', 'claude-opus', [{ id: 'effort', value: 'max' }])),
+    ).toEqual({
+      instanceId: 'claude',
+      model: 'claude-opus',
+    });
+  });
+
+  it('sends nothing for another instance’s model, one not listed, or before the provider is known', () => {
+    expect(selectionToSend(claude, pick('codex', 'gpt-codex'))).toBeUndefined();
+    expect(selectionToSend(claude, pick('claude', 'claude-gone'))).toBeUndefined();
+    expect(selectionToSend(null, pick('claude', 'claude-opus'))).toBeUndefined();
   });
 });

@@ -128,8 +128,17 @@ export function appsNotKeptWords(count: number): string {
     : `${count} apps in this conversation were not kept, so their tools show as plain rows.`;
 }
 
-/** The label of the picker of the model the next message runs on. */
-export const MODEL_PICKER_LABEL = 'Model';
+/**
+ * Where an agent run's model is set, beside its name in the composer: its agent's file, part of
+ * the factory version people saved, so the page offers no other.
+ */
+export function agentModelNote(agent: string): string {
+  return `set in agents/${agent}/agent.md`;
+}
+
+/** Why an agent run's model is said and not offered, for the pointer's hover and a screen reader. */
+export const AGENT_MODEL_WORDS =
+  "An agent run's agents run on the models their files set (the harness's default where a file sets none), in the factory version people saved.";
 
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 

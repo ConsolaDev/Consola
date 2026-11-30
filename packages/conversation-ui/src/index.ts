@@ -57,3 +57,32 @@ export {
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
 export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';
 export { appDocumentAddress } from './apps/documentAddress.ts';
+export {
+  ModelPicker,
+  type ModelPickerProps,
+  NO_FAVOURITES_WORDS,
+  NO_MATCH_WORDS,
+  SEARCH_MODELS_PLACEHOLDER,
+  THINKING_LEVEL_HEADING,
+} from './modelPicker/ModelPicker.tsx';
+export { ModelLabel, type ModelLabelProps } from './modelPicker/ModelLabel.tsx';
+export {
+  currentLevel,
+  FAVOURITES_KEPT,
+  isFavourite,
+  type ModelFavourite,
+  modelFavouritesOf,
+  type ModelPickerModel,
+  type ModelPickerProvider,
+  type ModelRow,
+  rowOf,
+  RUNTIME_MODE_WORDS,
+  RUNTIME_MODES,
+  shortNameOf,
+  type ThinkingLevel,
+  type ThinkingLevels,
+  thinkingLevelsOf,
+  toggledFavourite,
+  withModel,
+  withOption,
+} from './modelPicker/models.ts';

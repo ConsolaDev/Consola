@@ -2130,9 +2130,16 @@ Two invariants are load-bearing:
   session's `toolPolicy` (`read-only`, `edit` or `write`, set only on a
   session an automation starts): main replays it from the record on every launch, `TERMINAL_CREATE`
   included, and each driver enforces it with its CLI's own flags or refuses to
-  launch. The one way the harness and model change is a harness switch (see
+  launch. The one way the harness changes is a harness switch (see
   below), which gives the session a new conversation on the new harness in
-  the same move; the tool policy survives a switch unchanged.
+  the same move; the tool policy survives a switch unchanged. The model
+  changes that way too, with one exception: a conversation on the machine
+  host has the composer's model picker (`ConversationPane`, conversation-ui's
+  `ModelPicker`), which sends the person's pick with their next message, a
+  model of the thread's own provider instance only (the host refuses any
+  other, `otherInstanceNamed`), with its thinking level. The host keeps it on
+  the thread, which a reopen follows as recorded; the record's `model` stays
+  the one it opened on, never written.
 - **Deleting a harness archives it.** The record has to outlive removal, or
   every conversation started under it would resume against the wrong profile.
 
