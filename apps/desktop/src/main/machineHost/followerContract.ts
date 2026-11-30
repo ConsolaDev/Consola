@@ -24,10 +24,17 @@ export interface ConversationStop {
  */
 export interface ConversationFacts {
   /**
-   * A turn under way is `working`; one waiting on the person (an approval or a question the
-   * person answers) is `needs-attention`, whatever else runs; otherwise `ready`.
+   * A turn under way is `working`, and so is one whose run ended while the agent's background
+   * subagent (or work it awaits) runs on; one waiting on the person (an approval or a question
+   * the person answers) is `needs-attention`, whatever else runs; otherwise `ready`.
    */
   readonly status: ConversationStatus;
+  /**
+   * When the newest question the conversation waits on was asked (epoch ms), while it is
+   * `needs-attention`; else null. The thread keeps a question open across restarts, so a reading
+   * that opens on one says how old it is.
+   */
+  readonly askedAt: number | null;
   /** The latest run failed on a usage limit, and nothing has run since. */
   readonly limitStop: ConversationStop | null;
   /** The latest run failed on anything else. */

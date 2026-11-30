@@ -1403,7 +1403,10 @@ export function setupIpcHandlers(): boolean {
     heldSessionIds: () => new Set(attention.holds().keys()),
     // A new question ends a snooze before anything derives from it.
     hands: {
-      raised: (instanceId) => snoozer?.raisedHand(instanceId),
+      // A conversation's thread says when its question was asked (42.38), so one the person
+      // snoozed at is not taken for new when main follows the thread again after a restart.
+      raised: (instanceId) =>
+        snoozer?.raisedHand(instanceId, conversationAttention.askedAt(instanceId)),
       lowered: (instanceId) => snoozer?.loweredHand(instanceId),
     },
   });

@@ -19,6 +19,7 @@ import { respondToThreadApproval, startThreadTurn } from '@consola/conversation-
 import { followThread } from '@consola/conversation-client/state/thread';
 import type { ConversationThread } from '@consola/conversation-client/state/thread';
 import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -49,7 +50,7 @@ import type { UsageLimitsStateFile } from '../usageLimits/UsageLimitService';
 import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
-import { followConversation } from './follower/conversationFollower';
+import { conversationFacts, followConversation } from './follower/conversationFollower';
 import type { ConversationFacts } from './followerContract';
 import { machineHostFolders } from './hostProgram';
 import { MachineHostProcess } from './MachineHostProcess';
@@ -153,9 +154,26 @@ async function waitFor<A>(what: string, read: () => A, done: (value: A) => boole
   }
 }
 
+/** Polls `read`, which answers later, until `done` holds, or fails naming `what`. */
+async function waitForAsync<A>(
+  what: string,
+  read: () => Promise<A>,
+  done: (value: A) => boolean,
+): Promise<A> {
+  const deadline = Date.now() + WAIT_MS;
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}: ${String(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 interface Conversation {
   /** The fixture's first message. */
   text: string;
+  /** Every state of the thread the test window saw, in order. */
+  seen: OrchestrationV2ThreadProjection[];
   session(): Session;
   attention(): Attention | undefined;
   /** Every attention the session was derived to, in order, as main pushed it. */
@@ -174,6 +192,8 @@ interface Conversation {
   projection(): Promise<OrchestrationV2ThreadProjection | null>;
   /** The test window answers the pending approval. */
   decline(): Promise<void>;
+  /** Main stops following the conversation and follows it again, as after a restart. */
+  refollow(): void;
   /** A conductor's prompt, through main's follower (`ConversationFollowers.send`). */
   prompt(text: string): Promise<boolean>;
 }
@@ -185,7 +205,12 @@ const usedUpUntil = (resetsAt: number): HarnessLimits => ({
   windows: [{ id: 'five_hour', kind: 'session', usedPercent: 100, resetsAt }],
 });
 
-async function openConversation(fixture: string, mode: string): Promise<Conversation> {
+async function openConversation(
+  fixture: string,
+  mode: string,
+  /** Paces the recording's frames this many ms apart (`CONSOLA_TEST_REPLAY_PACE_MS`). */
+  paceMs?: number,
+): Promise<Conversation> {
   const scope = await Effect.runPromise(Scope.make());
   cleanups.push(() => Effect.runPromise(Scope.close(scope, Exit.void)));
   const { loadReplay } = (await import(REPLAY_KIT)) as ReplayKit;
@@ -263,7 +288,10 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     }),
     stateDir,
     socketPath,
-    env: () => process.env,
+    env: () =>
+      paceMs === undefined
+        ? process.env
+        : { ...process.env, CONSOLA_TEST_REPLAY_PACE_MS: String(paceMs) },
     log: () => undefined,
   });
   cleanups.push(() => host.stop());
@@ -299,7 +327,9 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
     terminalStatus: status,
     ledger,
     hands: {
-      raised: (instanceId) => snoozer?.raisedHand(instanceId),
+      // As ipc-handlers wires it: the thread says when its question was asked.
+      raised: (instanceId) =>
+        snoozer?.raisedHand(instanceId, conversationAttention.askedAt(instanceId)),
       lowered: (instanceId) => snoozer?.loweredHand(instanceId),
     },
   });
@@ -433,12 +463,18 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
   const thread: ConversationThread = await client.runPromise(
     followThread(threadId).pipe(Scope.provide(scope)),
   );
+  // Every state of the thread the window saw, to read as main's follower reads it.
+  const seen: OrchestrationV2ThreadProjection[] = [];
+  client.runFork(
+    thread.projections.pipe(Stream.runForEach((projection) => Effect.sync(() => seen.push(projection)))),
+  );
   const live = await client.runPromise(thread.live);
   const instanceId = live.thread.modelSelection.instanceId;
   let sent = 0;
 
   return {
     text: replay.text,
+    seen,
     session,
     attention: () => attention.get(session().id),
     attentions,
@@ -465,6 +501,10 @@ async function openConversation(fixture: string, mode: string): Promise<Conversa
       );
     },
     prompt: (text) => followers.send(session().id, text),
+    refollow() {
+      followers.dispose();
+      followers.start();
+    },
     projection: async () =>
       (await client.runPromise(SubscriptionRef.get(thread.state))).stream.projection,
     async decline() {
@@ -561,6 +601,21 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       );
       expect(conversation.notified).toEqual([sessionId]);
 
+      // Snoozed at the question, then followed again (main restarted): the thread still asks the
+      // same question, which is no new one, so the snooze holds.
+      conversation.snoozer.snooze('ws-sprocket', [sessionId], Date.now() + 24 * HOUR, {
+        by: 'person',
+      });
+      expect(conversation.attention()).toBe('snoozed');
+      const read = conversation.facts.length;
+      conversation.refollow();
+      await waitFor(
+        'the first reading of the new follower',
+        () => conversation.facts.slice(read),
+        (after) => after.some((facts) => facts.status === 'needs-attention'),
+      );
+      expect(conversation.attention()).toBe('snoozed');
+
       await conversation.decline();
       await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
       expect(conversation.facts.at(-1)?.personActions).toBeGreaterThanOrEqual(2);
@@ -592,6 +647,60 @@ describe('main follows a conversation on the machine host (replayed)', () => {
         () => conversation.session().name,
         (name) => name === projection?.thread.title && name !== standInName(conversation.text),
       );
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'reads working while a background subagent outlives its run, until the agent’s wake turn ends',
+    async () => {
+      // The root run ends at once; the subagent it launched works on, and the agent takes a turn
+      // on its result. Paced, so the subagent's work after the root run is long enough to read.
+      const conversation = await openConversation(
+        'claude_background_subagent_after_root',
+        'full-access',
+        25,
+      );
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
+      await conversation.send(conversation.text);
+
+      // The wake turn ends (the replay's wake turn sometimes fails against the recording; it has
+      // ended all the same, and whatever ended it, the root run's end was no finish).
+      const runs = await waitForAsync(
+        'the wake turn to end',
+        async () =>
+          ((await conversation.projection())?.runs ?? []).map((run) => `${run.ordinal}:${run.status}`),
+        (now) => now.length >= 2 && now.every((run) => /:(completed|failed)$/.test(run)),
+      );
+      expect(runs[0]).toBe('1:completed');
+      await waitFor('the turn to finish', conversation.attention, (now) => now === 'done');
+
+      // Every state in which the root run had ended with its subagent still out reads working, as
+      // main's follower reads it: the conversation was not finished then.
+      const subagentOut = conversation.seen.filter((projection) => {
+        const root = projection.runs.find((run) => run.ordinal === 1);
+        return (
+          root?.status === 'completed' &&
+          !projection.runs.some((run) => run.ordinal > 1) &&
+          projection.turnItems.some(
+            (item) => item.type === 'subagent' && item.runId === root.id && item.status === 'running',
+          )
+        );
+      });
+      for (const projection of subagentOut) {
+        expect(conversationFacts(projection).status).toBe('working');
+      }
+      // Main read it working, and it ends finished, with nothing rung. (The replay can end the
+      // subagent just before its root run: then the agent's wake turn is a turn of its own, as a
+      // terminal's hooks read it too, and main may read ready between the two.)
+      const statuses = conversation.facts.map((read) => read.status);
+      expect(statuses).toContain('working');
+      expect(statuses.at(-1)).toBe('ready');
+      expect(conversation.notified).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );

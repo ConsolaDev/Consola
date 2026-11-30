@@ -20,6 +20,7 @@ import type {
 } from '@consola/conversation-client/connection';
 import { startThreadTurn } from '@consola/conversation-client/operations';
 import { followThread } from '@consola/conversation-client/state/thread';
+import { backgroundWorkHoldsTurn } from '@consola/conversation-client/state/thread-execution';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -66,11 +67,11 @@ const epochMs = (at: DateTime.Utc | null, fallback: DateTime.Utc): number =>
   DateTime.toEpochMillis(at ?? fallback);
 
 /**
- * Whether the thread waits on the person: an approval or a question the composer would show,
- * still pending, that someone can still answer. Read as the composer reads it, over the items the
- * timeline shows, one request once.
+ * When the newest question the thread waits on was asked (epoch ms), or null when it waits on
+ * none: an approval or a question the composer would show, still pending, that someone can still
+ * answer. Read as the composer reads it, over the items the timeline shows, one request once.
  */
-function waitsOnPerson(projection: OrchestrationV2ThreadProjection): boolean {
+function askedAtOf(projection: OrchestrationV2ThreadProjection): number | null {
   const items = projection.visibleTurnItems.map((row) => row.item);
   const visible = createOrchestrationV2TurnItemVisibility({
     runs: projection.runs,
@@ -78,18 +79,20 @@ function waitsOnPerson(projection: OrchestrationV2ThreadProjection): boolean {
     items,
   });
   const requests = new Map(projection.runtimeRequests.map((request) => [request.id, request]));
+  let asked: number | null = null;
   for (const item of items) {
     if (item.type !== 'approval_request' && item.type !== 'user_input_request') continue;
     if (!WAITING_ITEM.has(item.status) || !visible(item)) continue;
     if (item.type === 'user_input_request' && item.questionAnswer !== undefined) continue;
     const request = requests.get(item.requestId);
     // A request the projection does not list yet is the provider's live one.
-    if (request === undefined) return true;
-    if (request.status !== 'pending') continue;
+    if (request !== undefined && request.status !== 'pending') continue;
     // One the provider can no longer take an answer for waits on nobody.
-    if (request.responseCapability.type !== 'not_resumable') return true;
+    if (request !== undefined && request.responseCapability.type === 'not_resumable') continue;
+    const at = epochMs(request?.createdAt ?? item.startedAt ?? null, item.updatedAt);
+    asked = asked === null ? at : Math.max(asked, at);
   }
-  return false;
+  return asked;
 }
 
 /** The text of the thread's first message: its first run's. */
@@ -137,8 +140,43 @@ function personActionsOf(projection: OrchestrationV2ThreadProjection): number {
   return acts;
 }
 
-/** The facts main reads of a thread's projection. Pure. */
-export function conversationFacts(projection: OrchestrationV2ThreadProjection): ConversationFacts {
+/**
+ * How long a subagent's result that came after its run ended holds the turn open for the agent's
+ * wake turn on it. The agent takes that turn on its own within moments; one that never comes (its
+ * provider session gone) leaves the conversation ready once this has passed.
+ */
+export const WAKE_GRACE_MS = 30_000;
+
+/**
+ * Until when (epoch ms) the agent owes a wake turn: the latest run completed while a subagent it
+ * launched worked on, and that subagent has since finished, so the agent takes a turn on its
+ * result. A hook's `Stop` holds a terminal there too, until a later `Stop` lists none. Null when no
+ * such result is waiting.
+ */
+function wakeDueUntil(projection: OrchestrationV2ThreadProjection): number | null {
+  const latest = latestExecutedRun(projection.runs);
+  if (latest?.status !== 'completed' || latest.completedAt === null) return null;
+  const ended = DateTime.toEpochMillis(latest.completedAt);
+  let due: number | null = null;
+  for (const item of projection.turnItems) {
+    if (item.type !== 'subagent' || item.runId !== latest.id || item.completedAt === null) continue;
+    const finished = DateTime.toEpochMillis(item.completedAt);
+    if (finished > ended) due = Math.max(due ?? 0, finished + WAKE_GRACE_MS);
+  }
+  return due;
+}
+
+/** A reading of a thread: its facts, and when to read it again (epoch ms) if time alone changes them. */
+export interface ConversationReading {
+  readonly facts: ConversationFacts;
+  readonly readAgainAt: number | null;
+}
+
+/** Reads a thread's projection at `now`. Pure. */
+export function readConversation(
+  projection: OrchestrationV2ThreadProjection,
+  now: number,
+): ConversationReading {
   // The thread's own instance's latest session, as t3's runtime summary reads its error.
   let sessionError: string | null = null;
   for (const session of projection.providerSessions) {
@@ -152,19 +190,40 @@ export function conversationFacts(projection: OrchestrationV2ThreadProjection): 
     runId: run.id,
     at: epochMs(run.completedAt, projection.updatedAt),
   });
+  const wakeDue = wakeDueUntil(projection);
+  const owesWake = wakeDue !== null && now < wakeDue;
+  const askedAt = askedAtOf(projection);
   return {
-    status: waitsOnPerson(projection)
-      ? 'needs-attention'
-      : projection.runs.some((run) => ACTIVE_RUN.has(run.status))
-        ? 'working'
-        : 'ready',
-    limitStop: limited === null ? null : stopOf(limited),
-    failure: limited === null && latest?.status === 'failed' ? stopOf(latest) : null,
-    firstMessage: firstMessageOf(projection),
-    generatedTitle: generatedTitleOf(projection),
-    personActions: personActionsOf(projection),
-    hasRuns: projection.runs.length > 0,
+    facts: {
+      status:
+        askedAt !== null
+        ? 'needs-attention'
+        : // A run that ended while the agent's background subagent (or work it awaits) runs on
+          // is a paused turn, as a hook's `Stop` listing it is: the agent takes a turn on each
+          // result, so the conversation reads working until that turn has run.
+          projection.runs.some((run) => ACTIVE_RUN.has(run.status)) ||
+            backgroundWorkHoldsTurn(projection) ||
+            owesWake
+          ? 'working'
+          : 'ready',
+      askedAt,
+      limitStop: limited === null ? null : stopOf(limited),
+      failure: limited === null && latest?.status === 'failed' ? stopOf(latest) : null,
+      firstMessage: firstMessageOf(projection),
+      generatedTitle: generatedTitleOf(projection),
+      personActions: personActionsOf(projection),
+      hasRuns: projection.runs.length > 0,
+    },
+    readAgainAt: owesWake ? wakeDue : null,
   };
+}
+
+/** The facts main reads of a thread's projection now. */
+export function conversationFacts(
+  projection: OrchestrationV2ThreadProjection,
+  now: number = Date.now(),
+): ConversationFacts {
+  return readConversation(projection, now).facts;
 }
 
 /** Whether two readings say the same. */
@@ -173,6 +232,7 @@ export function sameFacts(a: ConversationFacts, b: ConversationFacts): boolean {
     x === y || (x !== null && y !== null && x.runId === y.runId && x.at === y.at);
   return (
     a.status === b.status &&
+    a.askedAt === b.askedAt &&
     sameStop(a.limitStop, b.limitStop) &&
     sameStop(a.failure, b.failure) &&
     a.firstMessage === b.firstMessage &&
@@ -228,19 +288,27 @@ export function followConversation(options: FollowConversationOptions): Conversa
 
   let closed = false;
   let last: ConversationFacts | null = null;
+  /** A read again when time alone changes the facts (a wake turn that never came). */
+  let readAgain: ReturnType<typeof setTimeout> | null = null;
+  const read = (projection: OrchestrationV2ThreadProjection) => {
+    if (closed) return;
+    if (readAgain !== null) clearTimeout(readAgain);
+    readAgain = null;
+    const now = Date.now();
+    const { facts, readAgainAt } = readConversation(projection, now);
+    if (readAgainAt !== null) {
+      readAgain = setTimeout(() => read(projection), Math.max(0, readAgainAt - now) + 1);
+      readAgain.unref?.();
+    }
+    if (last !== null && sameFacts(last, facts)) return;
+    last = facts;
+    options.onFacts(facts);
+  };
   runtime.runFork(
     Effect.gen(function* () {
       const thread = yield* followThread(ThreadId.make(options.hostSessionId));
       yield* thread.projections.pipe(
-        Stream.runForEach((projection) =>
-          Effect.sync(() => {
-            if (closed) return;
-            const facts = conversationFacts(projection);
-            if (last !== null && sameFacts(last, facts)) return;
-            last = facts;
-            options.onFacts(facts);
-          }),
-        ),
+        Stream.runForEach((projection) => Effect.sync(() => read(projection))),
       );
     }).pipe(
       Effect.scoped,
@@ -278,6 +346,8 @@ export function followConversation(options: FollowConversationOptions): Conversa
     close() {
       if (closed) return;
       closed = true;
+      if (readAgain !== null) clearTimeout(readAgain);
+      readAgain = null;
       void runtime.dispose();
     },
   };

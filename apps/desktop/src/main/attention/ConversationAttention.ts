@@ -25,6 +25,9 @@ import type { ConversationFacts, ConversationStop } from '../machineHost/followe
  *   one whose reset has passed stays over.
  * - **The person.** A message the person sent, or a request they answered, ends a snooze as
  *   Enter in a terminal does (`personActed`). An agent's or an app's message never does.
+ * - **An old question.** The thread keeps a question open across a restart, so a follower's
+ *   first reading can be an edge into `needs-attention` for a question the person snoozed at.
+ *   `askedAt` says when it was asked, and the snoozer wakes only for one asked after the snooze.
  * - **Names.** The first message and the host's generated title go to the namer, which writes
  *   them by compare-and-set.
  */
@@ -60,6 +63,16 @@ export class ConversationAttention {
   /** The conversation's status, or undefined when it is not a conversation main follows. */
   public status(instanceId: string): TerminalStatus | undefined {
     return this.byInstance.get(instanceId)?.status;
+  }
+
+  /**
+   * When the question a followed conversation waits on was asked (epoch ms), or undefined when it
+   * waits on none or is not a conversation main follows. The snoozer reads it as the question's
+   * edge arrives, so a question asked before a snooze (one the host kept open while Consola or
+   * the host restarted) does not end it.
+   */
+  public askedAt(instanceId: string): number | undefined {
+    return this.byInstance.get(instanceId)?.askedAt ?? undefined;
   }
 
   /**

@@ -331,6 +331,17 @@ describe('Snoozer waking early', () => {
     expect(ledger.get('x')?.wakeCause).toBeUndefined();
   });
 
+  it('a question asked before the snooze leaves it alone; one asked after wakes it (42.38)', () => {
+    status('inst-x', 'needs-attention');
+    snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });
+    // Main follows the conversation again after a restart: the thread still asks the question
+    // the person snoozed at.
+    snoozer.raisedHand('inst-x', T0 - 1_000);
+    expect(attention('x')).toBe('snoozed');
+    snoozer.raisedHand('inst-x', T0 + 1);
+    expect(ledger.get('x')?.wakeCause).toBe('question');
+  });
+
   it('a new question forgets a key pressed at the last one', () => {
     status('inst-x', 'needs-attention');
     snoozer.snooze('w1', ['x'], T0 + DAY, { by: 'person' });

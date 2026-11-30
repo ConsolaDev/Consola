@@ -7,6 +7,7 @@ import { ConversationAttention } from './ConversationAttention';
 
 const FACTS: ConversationFacts = {
   status: 'ready',
+  askedAt: null,
   limitStop: null,
   failure: null,
   firstMessage: null,
@@ -58,6 +59,22 @@ beforeEach(() => {
 describe('ConversationAttention', () => {
   it('reads nothing for a session it does not follow', () => {
     expect(attention.status('inst-c')).toBeUndefined();
+  });
+
+  it('says when the question it waits on was asked, as its edge is told', () => {
+    const asked: Array<number | undefined> = [];
+    attention = new ConversationAttention({
+      getWorkspaces: () => [workspace],
+      // The snoozer reads it as the edge arrives (SessionSource's hands, in ipc-handlers).
+      emit: (instanceId) => asked.push(attention.askedAt(instanceId)),
+      usageLimits: { threadStopped: () => undefined, threadCleared: () => undefined },
+      snoozer: { turnFailed: () => undefined, personActed: () => undefined },
+      namer: { conversationChanged: () => undefined },
+    });
+    attention.facts('c', facts({ status: 'needs-attention', askedAt: 500 }));
+    attention.facts('c', facts({ status: 'working' }));
+    expect(asked).toEqual([500, undefined]);
+    expect(attention.askedAt('inst-other')).toBeUndefined();
   });
 
   it('emits each change of the thread’s status, and exited once nothing follows it', () => {

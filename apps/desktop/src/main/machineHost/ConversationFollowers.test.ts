@@ -5,6 +5,7 @@ import type { Relay, RelayPort } from './relay';
 
 const FACTS: ConversationFacts = {
   status: 'working',
+  askedAt: null,
   limitStop: null,
   failure: null,
   firstMessage: 'hi',
