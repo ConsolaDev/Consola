@@ -34,7 +34,8 @@ export const MCP_PATH = '/mcp';
 /**
  * The capability an interactive session's credential says it serves: Consola's own app tools
  * (`core/consolaApps.ts`) and nothing of t3's orchestration, so no adapter adds t3's orchestration
- * instructions for tools this server does not have (Claude's adds them only for `orchestration`).
+ * instructions for tools this server does not have: each adds them only where harness-core's
+ * `servesOrchestration` finds `orchestration`.
  */
 export const CONSOLA_APPS_CAPABILITY = 'consola-apps';
 /** An agent run's: its tools (`delegate_task`, ...) and Consola's app tools. */

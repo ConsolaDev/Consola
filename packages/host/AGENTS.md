@@ -1686,9 +1686,11 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   `consola-apps.spec.ts` draws markup a tool returned as text, with nothing run).
 - **The session host** serves it on its own port, beside the pass's routes (`/mcp`, the session
   access's `route`), an agent run's tools listed after the apps (`extra`). An interactive session's
-  credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so t3's Claude adapter
-  adds no orchestration instructions for tools it does not have
-  (`packages/harness-claude/AGENTS.md`, "MCP apps").
+  credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so no harness adds
+  t3's instructions for tools it does not have (`delegate_task`, `t3_background_wait`,
+  `t3_feedback`, ...): Claude, Codex, OpenCode, the ACP harnesses and Pi each give them only where
+  harness-core's `servesOrchestration` says the server serves them (t3's own, which states no
+  capabilities, or an agent run's). The machine host's sessions are the same.
 - **The machine host** serves it on a loopback port of its own (`machine/adapters/mcpListener.ts`,
   `127.0.0.1` and a port the system picks, listening before any session opens): a CLI's MCP
   connection is HTTP to an address, never a Unix socket. That port serves `/mcp` alone: every
