@@ -136,6 +136,48 @@ describe('the packed app check', () => {
     ]);
   });
 
+  it("fails on a closed-source SDK anywhere but the machine host's node_modules (CON-221)", async () => {
+    const { packedAppProblems } = await hooks();
+    const reason = 'desktop main reaches it only through the machine host.';
+    // In the archive, where main's own dependencies go, and nested in a package beside the host.
+    const inArchive = await packedApp({
+      asarHolds: {
+        [`node_modules/${SDK}/package.json`]: `{"name":"${SDK}"}`,
+        'node_modules/@cursor/sdk/package.json': '{"name":"@cursor/sdk"}',
+      },
+    });
+    pkg(path.join(inArchive.modules, 'sprocket-tool', 'node_modules', SDK), SDK);
+    expect(packedAppProblems(inArchive.appOutDir, ARM64)).toEqual([
+      `Consola.app/Contents/Resources/app.asar/node_modules/${SDK} is ${SDK}, a closed-source SDK, outside the machine host's node_modules: ${reason}`,
+      `Consola.app/Contents/Resources/app.asar/node_modules/@cursor/sdk is @cursor/sdk, a closed-source SDK, outside the machine host's node_modules: ${reason}`,
+      `Consola.app/Contents/Resources/machine-host/node_modules/sprocket-tool/node_modules/${SDK} is ${SDK}, a closed-source SDK, outside the machine host's node_modules: ${reason}`,
+    ]);
+    // Under another name (an `npm:` alias), and a Cursor platform package beside the app.
+    const aliased = await packedApp({
+      asarHolds: { 'node_modules/agent/package.json': `{"name":"${SDK}"}` },
+    });
+    pkg(
+      path.join(
+        aliased.appOutDir,
+        'Consola.app',
+        'Contents',
+        'Frameworks',
+        '@cursor',
+        'sdk-darwin-arm64',
+      ),
+      '@cursor/sdk-darwin-arm64',
+    );
+    expect(packedAppProblems(aliased.appOutDir, ARM64)).toEqual([
+      `Consola.app/Contents/Frameworks/@cursor/sdk-darwin-arm64 is @cursor/sdk-darwin-arm64, a closed-source SDK, outside the machine host's node_modules: ${reason}`,
+      `Consola.app/Contents/Resources/app.asar/node_modules/agent is ${SDK} (its package.json names it), a closed-source SDK under another name: ${reason}`,
+    ]);
+    // The Cursor SDK where the stage would carry it, once a host registers its harness, passes.
+    const staged = await packedApp();
+    pkg(path.join(staged.modules, '@cursor', 'sdk'), '@cursor/sdk');
+    pkg(path.join(staged.modules, '@cursor', 'sdk-darwin-arm64'), '@cursor/sdk-darwin-arm64');
+    expect(packedAppProblems(staged.appOutDir, ARM64)).toEqual([]);
+  });
+
   it('fails on a machine host that is missing, missing the SDK or a planned package, or holds a link', async () => {
     const { packedAppProblems } = await hooks();
     const none = await packedApp();

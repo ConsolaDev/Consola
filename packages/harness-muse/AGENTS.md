@@ -39,8 +39,11 @@ side, but the host hydrates only its session's harness (`hostDriverFor`,
   catalog, status, maintenance, usage limits, item presentation and text
   generation.
 
-A browser reads the client side only. `@consola/agent-ui`'s build refuses
-`@consola/harness-muse/server…` and `/testing`, naming the file (`serverSdkGuard`).
+A browser reads the client side only. Every browser build Consola makes
+refuses `@consola/harness-muse/server…` and `/testing`, and any file under
+`src/server…` or `src/testing…` however it was reached, naming the file
+(`browserBundleGuard`, `tools/closed-source-sdks.mjs`). It does not refuse a
+path to another file, so the Node side stays under those two folders.
 
 ## Where each file came from
 

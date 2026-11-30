@@ -73,9 +73,10 @@ contract other people build against (root `AGENTS.md`, "Licensing").
 
 A browser reads the contract side only. `conversation-client` (42.24) may read
 this package's root, `client` and `shared/` entry points, never `server/`, and
-`@consola/agent-ui`'s build refuses `@consola/harness-core/server/…` as it
-refuses a server SDK, naming the file (`serverSdkGuard`), so nothing a browser
-bundles reaches the Node side.
+every browser build Consola makes refuses `@consola/harness-core/server/…` as
+it refuses a closed-source SDK, naming the file (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`; `@consola/agent-ui`'s `serverSdkGuard` too,
+until it goes), so nothing a browser bundles reaches the Node side.
 
 ### What a harness reads of the host's settings
 

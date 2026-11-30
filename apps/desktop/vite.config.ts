@@ -1,9 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { browserBundleGuard } from '../../tools/closed-source-sdks.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  // `browserBundleGuard` first: no closed-source agent SDK and no harness's Node side reaches the
+  // renderer, its lazy chunks (a conversation's pane) included (tools/closed-source-sdks.mjs).
+  plugins: [browserBundleGuard(), react()],
+  worker: { plugins: () => [browserBundleGuard()] },
   root: './src/renderer',
   base: './',
   build: {

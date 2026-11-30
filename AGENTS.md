@@ -153,10 +153,13 @@ own scripts, in the `vendor` job. A package's job runs its typecheck, tests
 and build, and its `generate:check` when it has one (the protocol clients,
 whose code is checked against the release it is generated from, over the
 network, with the run's token), and first installs Chromium when its package
-has a `setup:browser` script (`@consola/conversation-ui`'s browser tests).
+has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
+and after its build runs its `check:browser-bundle` when it has one
+(cloud-web's: no closed-source agent SDK in what the build wrote; the
+desktop's and the website's jobs run theirs too).
 `@consola/agent-ui` has a job of its own, like the website, for its browser
 tests and the checks of its built library.
-The script also holds five rules the package graph cannot see:
+The script also holds six rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
   imports the desktop's renderer by path, not as a dependency.
@@ -172,6 +175,11 @@ The script also holds five rules the package graph cannot see:
   (and so the orchestration files that helper imports), while the
   orchestration depends on `ssh`, never the other way; until 42.54 (CON-222)
   takes both out.
+- A change to where the closed-source agent SDKs may go
+  (`tools/closed-source-sdks.mjs`, in no package) checks every package that
+  reads it: cloud-web, the desktop, the website and
+  `@consola/conversation-ui`, whose builds run its guard.
+  `ci-scope.test.mjs` fails when another package reads it.
 - A change to CI itself, the root `package.json`, `pnpm-workspace.yaml`,
   `turbo.json` or `patches/` checks everything.
 - A push to main checks everything.
@@ -190,9 +198,13 @@ ruleset requires. It passes when every job it waits on passed or was
 skipped. Desktop E2E runs but does not block a merge yet, because main has
 known failures. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
-(`.github/scripts/check-licenses.mjs`) and that no package lists one made for
+(`.github/scripts/check-licenses.mjs`), that no package lists one made for
 tests (`@consola/harness-testing`) outside `devDependencies`
-(`.github/scripts/check-test-only-packages.mjs`).
+(`.github/scripts/check-test-only-packages.mjs`), and that each closed-source
+agent SDK is a dependency of its own harness alone
+(`.github/scripts/check-closed-source-sdks.mjs`). Its tests of the
+repository's scripts include `tools/closed-source-sdks.test.mjs`, which
+builds fixtures through each browser app's own Vite config.
 
 ## Architecture Overview
 
@@ -766,6 +778,19 @@ the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
 (`tools/vercel-upload.mjs`), so it fails until it is.
 
+The demo has no machine host, so its conversation sessions draw recorded
+threads. Its Vite config (`demoConversations`) resolves every import of the
+renderer's `services/sessionConversation.ts` to a stand-in
+(`apps/website/demo/conversation/`) that hands the renderer's own pane a
+projection held in the page's memory: no port, no socket, no client
+connection. A message is answered with a line saying no agent runs there, and
+an approval's answer finishes its turn. No demo thread carries an MCP app, so
+the stand-in serves no app document and runs no app command. The stand-in is
+typed by the live module, so a change to what that module exports breaks the
+website's typecheck or build, and a bundle that holds the pane with no import
+replaced fails. The build also fails on any page that holds an agent SDK, a
+Node module or the client's connection (`refuseModules`).
+
 ### Labs Hide What Has Not Shipped
 
 A lab is a section that shows only on a computer that turns it on, in
@@ -940,8 +965,9 @@ socket is running any binary as the person, so:
   `loadRunnerProtocol` loads it once, warmed by `setupConversations`, and a
   failure stops only conversations, in words.
 - **The pane** (`components/Conversation/`, loaded only when a conversation is
-  shown, `React.lazy`, so a window of terminals and the website's demo never
-  load its client) draws it with `@consola/conversation-ui`'s timeline and
+  shown, `React.lazy`, so a window of terminals never loads its client, and
+  the website's demo draws it over recorded threads, with no client: "Electron
+  IPC Bridge Pattern") draws it with `@consola/conversation-ui`'s timeline and
   composer, inside the renderer's Radix `<Theme>`, from the client
   `services/sessionConversation.ts` holds (`@consola/conversation-client`'s
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
@@ -2255,16 +2281,36 @@ Consola is AGPL-3.0-only (`LICENSE`), and every `package.json` says so.
     person's own `claude` (`pathToClaudeCodeExecutable`), and the desktop
     build fails if one is anywhere in the app;
   - an SDK in a browser bundle: a browser reads only a harness's `client`
-    and `settings` (`@consola/agent-ui`'s bundle guard);
+    and `settings`. Every browser build Consola makes (cloud-web's, the
+    desktop renderer's with its lazy chunks, the website's, and
+    `@consola/conversation-ui` as an embedder builds it) runs one guard,
+    `browserBundleGuard`, which fails it on an import of an SDK, a
+    harness's Node side or what runs the harnesses, naming the importing
+    file, and on an SDK in what it writes; CI reads what each build wrote
+    again (`check:browser-bundle`). Both output checks find an SDK by its
+    name or by a string of its code (`SDK_FINGERPRINTS`), so a renamed copy
+    or a file dropped in `public/` fails them, but not a sliver of an SDK
+    tree-shaken down to code with no such string: the guard's import rules,
+    and the test that each app's config runs it first, are what hold;
   - a copy inside a published package, which declares the SDK as a
-    dependency instead.
+    dependency instead: each SDK is a `dependencies` entry of its own
+    harness and of no other package, in no field
+    (`.github/scripts/check-closed-source-sdks.mjs`, CI's lint job).
+
+  Desktop main reaches the Claude Agent SDK only through the machine host it
+  starts: main imports no SDK, harness, orchestration or host, and the
+  installer's `afterPack` fails on an SDK anywhere but the machine host's
+  `node_modules`. The runner and cloud-api never load agent code (their
+  boundary tests). `tools/closed-source-sdks.mjs` lists every place an SDK
+  may go and the check that holds each.
 
   Consola's own deployments (the runner, the `consola-session` template on
   Consola's E2B account) may bundle them inline. `LICENSE-EXCEPTION`, an
   additional permission under AGPL section 7, lets anyone combine Consola
   with them and pass the result on without their source. A new
-  closed-source SDK joins `CLOSED_SOURCE_SDKS` and `LICENSE-EXCEPTION`'s
-  list in the same commit.
+  closed-source SDK joins `SDK_HARNESSES` (`tools/closed-source-sdks.mjs`),
+  `CLOSED_SOURCE_SDKS` and `LICENSE-EXCEPTION`'s list in the same commit,
+  which `.github/scripts/check-closed-source-sdks.test.mjs` holds together.
 
 Outside contributions need a signed CLA (`CLA.md`, checked by
 `.github/workflows/cla.yml`). It is what keeps relicensing — a commercial
@@ -2286,7 +2332,9 @@ license, an MIT carve-out — possible, so never bypass it.
 
 - Main: `dist/main/main/index.js`
 - Preload: `dist/preload/preload/preload.js`
-- Renderer: `dist/renderer/`
+- Renderer: `dist/renderer/`, built through `browserBundleGuard` (no closed-source agent SDK, no
+  harness's Node side, its lazy chunks included; `tools/closed-source-sdks.mjs`), which
+  `pnpm --filter consola run check:browser-bundle` reads again for the SDKs' names and code
 - Machine host (the packaged app only, 42.34): `Contents/Resources/machine-host/`, outside the
   asar archive, holding `@consola/host`'s machine host bundle (`consola-machine-host.mjs`,
   `claude-history-worker.mjs`) and, as real files in `node_modules/`, the packages it loads from
@@ -2302,7 +2350,9 @@ license, an MIT carve-out — possible, so never bypass it.
   lockfile's overrides drop it with `'-'`. `afterPack` fails the build on Claude Code anywhere in
   the app, the asar archive included (any `@anthropic-ai/claude-agent-sdk-<platform>` or
   `@anthropic-ai/claude-code`, by folder or by a `package.json`'s `name`, and a `cli.js` in the
-  SDK's folder); on a machine host that is not there whole, which means every package the stage
+  SDK's folder); on a closed-source SDK anywhere but the machine host's `node_modules` (in the
+  archive, nested in another package, or under another name, CON-221); on a machine host that is
+  not there whole, which means every package the stage
   plans for the architecture (`planMachineStage`), the native builds among them; and on a native
   build in it for another architecture (each Mach-O's header, and any ELF). In development,
   `pnpm run dev` lays out the same stage in `dev-resources/machine-host/` (`stage:machine-host`,

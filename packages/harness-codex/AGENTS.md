@@ -134,9 +134,13 @@ harness only reads.
 
 The host's boundary test lists the package among the harnesses it registers
 (`HARNESSES`): the rings that run t3's runtime may name its entries, never
-`core`, and its `testing` entry stays a test kit. Agent-ui's build lets in a
-harness's `client` and `settings` entries alone (`serverSdkGuard`'s allow-list),
-so a browser reads `./client` and `./settings`, never `./server` or `./testing`.
+`core`, and its `testing` entry stays a test kit. Every browser build Consola
+makes lets in a harness's `client` and `settings` entries alone
+(`HARNESS_CLIENT_ENTRIES`), and refuses any file under its `src/server…` or
+`src/testing…` however it was reached (`browserBundleGuard`,
+`tools/closed-source-sdks.mjs`), so a browser reads `./client` and
+`./settings`, never `./server` or `./testing`. It does not refuse a path to
+another file, so the Node side stays under those two folders.
 
 ## Where each file came from
 

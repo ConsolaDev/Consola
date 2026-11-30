@@ -6,15 +6,18 @@
   "scripts": {
     "dev": "pnpm --filter @consola/runner-protocol build && vite --port 5174",
     "build": "pnpm --filter @consola/runner-protocol build && vite build",
+    "check:browser-bundle": "node ../../tools/closed-source-sdks.mjs dist",
     "test": "playwright test",
     "capture:demo": "node scripts/capture-demo.cjs",
     "preview": "vite preview --port 5174",
     "typecheck": "pnpm --filter @consola/factory-spec build && pnpm --filter @consola/automation-engine build && pnpm --filter @consola/runner-protocol build && tsc --noEmit"
   },
   "devDependencies": {
+    "@consola/conversation": "workspace:*",
     "@playwright/test": "^1.62.1",
     "@types/react": "^19.2.10",
     "@types/react-dom": "^19.2.3",
+    "effect": "catalog:",
     "typescript": "^5.9.3",
     "vite": "^7.3.7"
   },

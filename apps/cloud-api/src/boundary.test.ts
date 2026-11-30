@@ -1053,6 +1053,12 @@ const CONVERSATION_PACKAGES = [
   '@t3tools/*',
   '@consola/t3code-vendor',
   't3',
+  // The closed-source agent SDKs the harnesses drive, and their platform packages: the app loads
+  // no agent code (tools/closed-source-sdks.mjs).
+  '@anthropic-ai/claude-agent-sdk',
+  '@anthropic-ai/claude-agent-sdk-*',
+  '@cursor/sdk',
+  '@cursor/sdk-*',
 ];
 
 /** Their folders in the workspace, so a path into one is refused as the package is. */
@@ -1179,6 +1185,18 @@ describe('no conversation package', () => {
     }
   });
 
+  // An npm package, which the layer rules leave to each layer: the first test refuses it in every
+  // file, tests included.
+  it.each([
+    '@anthropic-ai/claude-agent-sdk',
+    '@anthropic-ai/claude-agent-sdk/browser',
+    '@anthropic-ai/claude-agent-sdk-darwin-arm64',
+    '@cursor/sdk',
+    '@cursor/sdk-darwin-arm64',
+  ])('is %s, a closed-source agent SDK', (specifier) => {
+    expect(readsConversations(specifier)).toBe(true);
+  });
+
   it.each([
     '@consola/runner-protocol',
     '@consola/factory-spec',
@@ -1187,6 +1205,7 @@ describe('no conversation package', () => {
     '../persistence/conversationRecords.js',
     '@t3tools-like/contracts',
     't3code',
+    '@anthropic-ai/sdk',
   ])('is %s', (specifier) => {
     expect(readsConversations(specifier)).toBe(false);
   });
