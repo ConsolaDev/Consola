@@ -81,14 +81,18 @@ import {
 import type { FactoryProblem } from '../domain/factoryProblems';
 import { closeTab, keptTabs, NO_TABS, openTab, renamedTabs } from '../domain/factoryTabs';
 import type { FactoryTabs } from '../domain/factoryTabs';
+import { isMarkdownPath, markdownViewSaid, otherView } from '../domain/markdownView';
+import type { MarkdownView } from '../domain/markdownView';
 import type { MyWorkspace } from '../domain/workspace';
 import { hideDefinitionBanner, isDefinitionBannerHidden } from '../services/definitionBanner';
 import { factoriesService } from '../services/factories';
+import { readMarkdownView, writeMarkdownView } from '../services/markdownView';
 import { CodeEditor } from './CodeEditor';
 import { EditorTabs } from './EditorTabs';
 import { FactoryFileTree } from './FactoryFileTree';
 import { FactoryTile } from './FactoryTile';
 import { keepDefinition, keptDefinition } from './factoryDrafts';
+import { MarkdownViewToggle } from './MarkdownViewToggle';
 import { ProblemsPanel } from './ProblemsPanel';
 import { useNow } from './usePoll';
 import './FactoryDefinition.css';
@@ -97,7 +101,8 @@ import './FactoryDefinition.css';
  * A factory's definition (`#/factories/<id>/definition`): the whole factory as files, where they
  * are made and kept. It takes the whole width beside the sidebar: a bar with the factory, its
  * version, what Save will do, "Add a template" and Save; the banner, until hidden; then the files
- * beside the editor, its tabs and the problems under it. Files are added by kind (an automation,
+ * beside the editor, its tabs and the problems under it. A Markdown file opens rendered, edited
+ * as it reads, or as source, as this browser last chose (`MarkdownViewToggle`). Files are added by kind (an automation,
  * an agent, a skill, a file inside a skill, `factory.yml`) or from a template, renamed and
  * removed in the tree, and edited in the editor, all a draft until Save sends the whole set as
  * the next version. A factory with no files offers the first ones where the editor would be.
@@ -261,6 +266,7 @@ function Workbench({
   const [editorMoves, setEditorMoves] = useState<EditorMoves | null>(null);
   const [templates, setTemplates] = useState<Templates>({ kind: 'closed' });
   const [templateAdded, setTemplateAdded] = useState<string | null>(null);
+  const [markdownView, setMarkdownView] = useState<MarkdownView>(readMarkdownView);
   const templatesAsked = useRef(0);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -460,6 +466,14 @@ function Workbench({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  /** The Markdown view chosen: every Markdown file takes it, and this browser keeps it. */
+  const chooseMarkdownView = (next: MarkdownView) => {
+    if (next === markdownView) return;
+    setMarkdownView(next);
+    writeMarkdownView(next);
+    setSaid(markdownViewSaid(next));
+  };
 
   const bringIn = async () => {
     if (!moved) return;
@@ -792,21 +806,32 @@ function Workbench({
           onRestore={restore}
         />
         <div className="editor-pane">
-          <EditorTabs
-            tabs={tabs}
-            changed={changed}
-            counts={counts}
-            onSelect={open}
-            onClose={(path) => setTabs((current) => closeTab(current, path))}
-          />
+          {tabs.open.length > 0 && (
+            <div className="editor-head">
+              <EditorTabs
+                tabs={tabs}
+                changed={changed}
+                counts={counts}
+                onSelect={open}
+                onClose={(path) => setTabs((current) => closeTab(current, path))}
+              />
+              <div className="editor-head-tools">
+                {active !== null && activeText !== undefined && isMarkdownPath(active) && (
+                  <MarkdownViewToggle view={markdownView} onChoose={chooseMarkdownView} />
+                )}
+              </div>
+            </div>
+          )}
           {active !== null && activeText !== undefined ? (
             <CodeEditor
               path={active}
               text={activeText}
+              markdownView={markdownView}
               problems={activeProblems}
               reveal={reveal}
               moves={editorMoves}
               onChange={edit}
+              onToggleMarkdownView={() => chooseMarkdownView(otherView(markdownView))}
               onRevealed={revealed}
             />
           ) : paths.length === 0 ? (
