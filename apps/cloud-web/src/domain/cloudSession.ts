@@ -9,6 +9,7 @@ import {
   NO_REPOSITORY_WORDS,
   PROMPT_FOLD_WORDS,
   SESSION_STATUS_WORDS,
+  WEB_REQUEST_WORDS,
   STARTING_WORDS,
   STOPPED_WORDS,
   UNPUSHED_CHANGES_WARNING,
@@ -47,8 +48,15 @@ export type AutomationOrigin = Schemas['CloudSessionOrigin'];
  */
 export type SlackOrigin = Schemas['SlackSessionOrigin'];
 /**
- * What started an agent run: an automation on a pull request, or a message in Slack. Every
- * reader branches on its `kind` (`originFacts`): only an automation's has a pull request.
+ * What started a person's session with a factory, from its New session page, with their first
+ * message: its orchestrator takes it, and the session and its run are the person's alone. `title`
+ * is the message's first line, shown as text.
+ */
+export type WebOrigin = Schemas['WebSessionOrigin'];
+/**
+ * What started an agent run: an automation on a pull request, a message in Slack, or a person's
+ * first message to a factory from the web app. Every reader branches on its `kind`
+ * (`originFacts`): only an automation's has a pull request.
  */
 export type AgentRunOrigin = NonNullable<CloudSession['origin']>;
 /** The runner's last report of an agent run. */
@@ -138,10 +146,16 @@ export type OriginFacts =
       via: string;
       title: string;
       url: string | null;
+    }
+  | {
+      kind: 'web';
+      factory: { id: string; name: string };
+      title: string;
     };
 
 export function originFacts(origin: AgentRunOrigin): OriginFacts {
   const factory = { id: origin.factoryId, name: origin.factoryName };
+  if (origin.kind === 'web') return { kind: 'web', factory, title: origin.title };
   if (origin.kind === 'slack') {
     return {
       kind: 'slack',
@@ -175,6 +189,10 @@ export type RequestFraming = { sender: string; lead: string | null; fold: string
 
 export function requestFramingOf(origin: AgentRunOrigin): RequestFraming {
   const facts = originFacts(origin);
+  if (facts.kind === 'web') {
+    const lead = facts.title.trim();
+    return { sender: WEB_REQUEST_WORDS, lead: lead === '' ? null : lead, fold: PROMPT_FOLD_WORDS };
+  }
   if (facts.kind === 'slack') {
     const lead = facts.title.trim();
     return { sender: facts.via, lead: lead === '' ? null : lead, fold: PROMPT_FOLD_WORDS };
@@ -251,12 +269,12 @@ export function repositoryTitle(repository: string | null): string {
 }
 
 /**
- * Whether a session's pages name its repository beside what started it: a person's session and a
- * request from Slack do, whether it has one or not; an automation's run on a pull request names
- * it in the pull request already (`pullRequestLabel`).
+ * Whether a session's pages name its repository beside what started it: a person's session, a
+ * request from Slack and a session with a factory do, whether it has one or not; an automation's
+ * run on a pull request names it in the pull request already (`pullRequestLabel`).
  */
 export function showsRepository(session: Pick<CloudSession, 'origin'>): boolean {
-  return session.origin === null || session.origin.kind === 'slack';
+  return session.origin === null || session.origin.kind !== 'automation';
 }
 
 /** What a session is called: its title, or "Session" and its id's first eight characters. */

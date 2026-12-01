@@ -32,8 +32,26 @@ export function AgentRunFacts({ run }: { run: AgentRun }) {
         <Workflow size={13} aria-hidden="true" />
         {AGENT_RUN_LABEL}
       </span>
-      {facts.kind === 'slack' ? <SlackFacts facts={facts} /> : <AutomationFacts facts={facts} />}
+      {facts.kind === 'web' ? (
+        <WebFacts facts={facts} />
+      ) : facts.kind === 'slack' ? (
+        <SlackFacts facts={facts} />
+      ) : (
+        <AutomationFacts facts={facts} />
+      )}
     </>
+  );
+}
+
+/** A session the person started with a factory from its New session page: private to them. */
+function WebFacts({ facts }: { facts: Extract<OriginFacts, { kind: 'web' }> }) {
+  return (
+    <span>
+      Your private session with{' '}
+      <a className="agent-run-link" href={hashOfFactoryPage(facts.factory.id)}>
+        {facts.factory.name}
+      </a>
+    </span>
   );
 }
 

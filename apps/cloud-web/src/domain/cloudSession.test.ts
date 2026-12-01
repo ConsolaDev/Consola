@@ -39,6 +39,7 @@ import type {
   Harness,
   SlackOrigin,
   StartRefusalCode,
+  WebOrigin,
 } from './cloudSession';
 import {
   AGENT_RUN_PHASE_WORDS,
@@ -456,6 +457,30 @@ describe('an agent run', () => {
     // A way of asking a newer API names is still from Slack.
     const newer = { ...slack, via: 'reaction' } as unknown as SlackOrigin;
     expect(originFacts(newer)).toMatchObject({ kind: 'slack', via: 'From Slack' });
+  });
+
+  const web: WebOrigin = {
+    kind: 'web',
+    factoryId: 'f-1',
+    factoryName: 'Code review',
+    agent: 'orchestrator',
+    title: 'Why does the checkout test flake?',
+  };
+
+  it('says what a session with a factory is: the person’s own, with its first line', () => {
+    expect(isAgentRun({ ...run, origin: web })).toBe(true);
+    expect(originFacts(web)).toEqual({
+      kind: 'web',
+      factory: { id: 'f-1', name: 'Code review' },
+      title: 'Why does the checkout test flake?',
+    });
+    expect(requestFramingOf(web)).toEqual({
+      sender: 'From you, privately',
+      lead: 'Why does the checkout test flake?',
+      fold: 'What the orchestrator was told',
+    });
+    expect(requestFramingOf({ ...web, title: ' ' }).lead).toBeNull();
+    expect(showsRepository({ origin: web })).toBe(true);
   });
 
   it('introduces its first message by what started it, never by the prompt’s words', () => {

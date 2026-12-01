@@ -46,10 +46,18 @@ const isTime = (value: unknown): value is number =>
 
 /**
  * What started an agent run, with the parts the pages read: the automation and its pull request,
- * or the Slack message a person asked in.
+ * the Slack message a person asked in, or a person's first message to a factory from the web app.
  */
 function isOrigin(value: unknown): value is AgentRunOrigin {
   if (isObject(value) && value.kind === 'slack') return isSlackOrigin(value);
+  if (isObject(value) && value.kind === 'web') {
+    return (
+      isText(value.factoryId) &&
+      isText(value.factoryName) &&
+      isText(value.agent) &&
+      isText(value.title)
+    );
+  }
   if (!isObject(value) || value.kind !== 'automation') return false;
   const { item } = value;
   return (

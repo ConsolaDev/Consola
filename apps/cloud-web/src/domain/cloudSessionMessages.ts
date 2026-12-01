@@ -220,6 +220,9 @@ export const NO_AGENT_REPORT = 'No report yet.';
 /** The fold that keeps Consola's prompt to an agent run's orchestrator, under its request. */
 export const PROMPT_FOLD_WORDS = 'What the orchestrator was told';
 
+/** Who a session with a factory, started from its New session page, came from, over its first message. */
+export const WEB_REQUEST_WORDS = 'From you, privately';
+
 /** Who an automation's agent run on a pull request came from, over its first message. */
 export function automationRequestWords(automation: string): string {
   return `The ${automation} automation, on a pull request`;
