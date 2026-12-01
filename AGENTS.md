@@ -2457,6 +2457,16 @@ limits by adding the `usageLimits` capability; the contract test
 (`drivers/usageLimits.test.ts`) needs its fixtures under
 `drivers/__fixtures__/usage-limits/<driverId>/`.
 
+Every window draws main's one answer (`usageLimitsStore`, pushed whole). A
+terminal session wears a strip above its terminal (`UsageLimitNotice`); a
+conversation's composer wears conversation-ui's usage-limit strip, attached to
+the top of its box (`components/Conversation/usageLimit.ts`,
+`composerUsageLimitOf`): when it resets as the CLI said, how long until then,
+and Snooze until reset (or, while snoozed until the reset, Wake now) through
+the Snoozer, as the terminal's strip offers it. A snooze the person chose for
+another time is theirs: the strip offers nothing over it. With no reset time
+it offers nothing that waits for one.
+
 ### Claude's Own Storage
 
 `ClaudeSessionIndex` reads transcripts under `$CLAUDE_CONFIG_DIR/projects`

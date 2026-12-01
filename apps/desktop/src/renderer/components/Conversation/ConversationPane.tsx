@@ -27,6 +27,7 @@ import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
+import { useComposerUsageLimit } from './usageLimit';
 
 /** What the pane says above the conversation when the host refused its thread. */
 export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
@@ -54,6 +55,11 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * does not fire too. A change of the access mode goes to the machine host at once
  * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
  * keeps it as the person's choice, which every new conversation opens in (`Preferences`).
+ *
+ * While the thread's harness is stopped on its usage limit, the composer wears conversation-ui's
+ * usage-limit strip (`useComposerUsageLimit`): when the limit resets, as main learned it from the
+ * harness's CLI, and Snooze until reset (or Wake now) through main's snoozer, as the terminal's
+ * strip offers it.
  *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
@@ -86,6 +92,8 @@ function ConversationView({
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
   const [draft, changeDraft] = useComposerDraft(sessionId);
+  // The harness stopped on its usage limit, as main learned it from the harness's CLI.
+  const usageLimit = useComposerUsageLimit(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
   // The composer's `/`, `$` and `@` menus, over the host (CON-262).
   const providerDriver = view.provider?.driver;
@@ -203,6 +211,7 @@ function ConversationView({
             allowAttachments
             autoFocus
             menus={state.phase === 'live' ? composerMenus : undefined}
+            usageLimit={usageLimit}
             controls={
               state.phase === 'live' ? (
                 <ModelControls
