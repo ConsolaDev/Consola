@@ -773,12 +773,14 @@ menu has it, with its words and page from the same `modes.ts`.
 - **A press changes it; the keyboard only looks.** Opened, the keyboard is on
   the chosen speed (Radix's popover moves it in, as the permissions
   switcher's); the arrows move between the speeds (Radix's roving focus) and
-  show that speed's words; a press, Enter or Space sets it. Nothing goes to a
-  host, since a change is the picker's selection alone, so nothing is ever on
-  its way, and the panel stays open after a press, on the speed set and its
-  words. Escape, or a press outside it (the picker's own panel included),
-  closes it, the keyboard back on its chip and the picker's panel still open.
-  It takes the keyboard on no other occasion.
+  show that speed's words; a press, Enter or Space sets it and closes the
+  panel, the keyboard back on its chip and the picker's panel still open, as
+  the permissions switcher closes once the host took its change. Nothing goes
+  to a host, since a change is the picker's selection alone, so nothing is
+  ever on its way and the panel closes at once. A press on the chosen speed
+  closes it too, and sends nothing. Escape, or a press outside it (the
+  picker's own panel included), closes it the same way, nothing changed. It
+  takes the keyboard on no other occasion.
 - **The words stay with what was looked at.** The pointer leaving a speed
   keeps its words until it is on another speed or leaves the panel, and the
   keyboard leaving one for its "Learn more" keeps them, so the link reached is
@@ -1302,8 +1304,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   radio group, each named and described), the chosen speed's words and page,
   and when a change applies, and no Ultracode; the keyboard lands on the
   chosen speed, the arrows show a speed's words without changing it and with
-  the panel's height kept, and Enter sets it with the panel left open, both
-  chips following; a press sets Fast or Standard (as `false`); a thread that
+  the panel's height kept, and Enter sets it and closes the panel, the
+  keyboard back on its chip and the picker still open, both chips following;
+  a press sets Fast or Standard (as `false`) and closes it the same way, and a
+  press on the chosen speed closes it with nothing changed; a thread that
   runs fast with Ultracode shows its speed there and its Ultracode on the
   model's chip alone; Escape gives the keyboard back to its chip with the
   picker still open and nothing changed, and a press outside closes it; Learn

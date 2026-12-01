@@ -23,9 +23,10 @@
  * - **The speed**, in the panel's foot on the left, for a model that offers one: a chip naming
  *   it, which opens the speed switcher (`ModesControl`), drawn as the access mode's on the right
  *   is: "Standard" or "Fast" (a service tier's choices, for a harness that has tiers), with what
- *   each does. A press sets the option on the selection. The picker's chip says the speed and
- *   Ultracode after the level: a bolt while a fast speed is on, a workflow glyph while Ultracode
- *   is, and in its name for a screen reader.
+ *   each does. A press sets the option on the selection and closes the switcher, the keyboard
+ *   back on its chip and this panel open. The picker's chip says the speed and Ultracode after
+ *   the level: a bolt while a fast speed is on, a workflow glyph while Ultracode is, and in its
+ *   name for a screen reader.
  * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
  *   unasked (`PermissionsControl`). Only when the app says it can change it
  *   (`onRuntimeModeChange`) is it a chip that opens the permissions switcher; otherwise it is

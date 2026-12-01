@@ -8,9 +8,9 @@
  * what it does and its page, which a press sets with the picker left open, beside a level and a
  * speed; the speed is a chip in the foot, only for a model that offers one, which opens the speed
  * switcher (a segmented control of speeds, the words and page of the speed looked at, and no
- * Ultracode), where the arrows look and a press sets it on the selection with the panel left open,
- * both chips say it, Escape gives the keyboard back to its chip, and the next message carries the
- * speed, Ultracode and the level; the access mode is said, or the permissions switcher where the
+ * Ultracode), where the arrows look and a press sets it on the selection and closes the switcher,
+ * the keyboard back on its chip and the picker open, both chips say it, Escape gives the keyboard
+ * back to its chip, and the next message carries the speed, Ultracode and the level; the access mode is said, or the permissions switcher where the
  * app can change it, of the modes the thread's provider offers; a star calls back with the
  * favourites; Escape gives the keyboard back to the chip, or to the composer's box, the caret
  * where it was, when `/model` opened the panel; and both appearances read, the Ultracode row's
@@ -480,7 +480,6 @@ describe('Ultracode', () => {
     await userEvent.click(modesChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
-    await userEvent.keyboard('{Escape}');
     await expect.poll(switcher).toBeNull();
     expect(ultracodeSwitch()?.getAttribute('aria-checked')).toBe('true');
     // A level closes the panel; Ultracode and Fast stay as they were set.
@@ -586,7 +585,7 @@ describe('the speed switcher', () => {
     expect(panel.textContent).toContain('A change applies from the next message.');
   });
 
-  it('lands the keyboard on the chosen speed; the arrows show a speed’s words without changing it; Enter sets it and the panel stays', async () => {
+  it('lands the keyboard on the chosen speed; the arrows show a speed’s words without changing it; Enter sets it and closes the switcher, the keyboard on its chip', async () => {
     const { told, container } = await switcherOpened();
     await expect.poll(() => document.activeElement).toBe(speeds()[0]);
     const before = (switcher() as HTMLElement).offsetHeight;
@@ -603,9 +602,10 @@ describe('the speed switcher', () => {
     expect(told.selections).toEqual([
       { ...OPUS_HIGH, options: [...(OPUS_HIGH.options ?? []), { id: 'fastMode', value: true }] },
     ]);
-    await expect.poll(checked).toEqual(['false', 'true']);
-    expect(switcher()).not.toBeNull();
-    expect(document.activeElement).toBe(speeds()[1]);
+    // The switcher closes, the keyboard back on its chip, and the picker stays open.
+    await expect.poll(switcher).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(modesChip());
+    expect(panel()).not.toBeNull();
     // Both chips say it.
     expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Fast');
     expect(modesChip()?.querySelector('.cui-glyph-bolt')).not.toBeNull();
@@ -614,15 +614,20 @@ describe('the speed switcher', () => {
     );
   });
 
-  it('sets a speed with a press, the panel left open, and Standard back as `false`', async () => {
+  it('sets a speed with a press, which closes the switcher, the keyboard on its chip and the picker open; Standard back as `false`', async () => {
     const { told } = await switcherOpened();
     await userEvent.click(speeds()[1] as HTMLElement);
     expect(told.selections.at(-1)?.options).toEqual([
       { id: 'effort', value: 'high' },
       { id: 'fastMode', value: true },
     ]);
-    await expect.poll(checked).toEqual(['false', 'true']);
-    expect(switcher()).not.toBeNull();
+    await expect.poll(switcher).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(modesChip());
+    expect(panel()).not.toBeNull();
+    // Opened again, it is on the speed set.
+    await userEvent.click(modesChip() as HTMLButtonElement);
+    await expect.poll(switcher).not.toBeNull();
+    expect(checked()).toEqual(['false', 'true']);
     await userEvent.click(speeds()[0] as HTMLElement);
     // Off is said, not left out, so a thread that ran fast stops.
     expect(told.selections.at(-1)?.options).toEqual([
@@ -660,6 +665,15 @@ describe('the speed switcher', () => {
     const { told } = await switcherOpened();
     await arrowTo('{ArrowRight}', () => speeds()[1]);
     await userEvent.keyboard('{Escape}');
+    await expect.poll(switcher).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(modesChip());
+    expect(panel()).not.toBeNull();
+    expect(told.selections).toEqual([]);
+  });
+
+  it('closes on a press of the chosen speed, the keyboard on its chip and nothing changed', async () => {
+    const { told } = await switcherOpened();
+    await userEvent.click(speeds()[0] as HTMLElement);
     await expect.poll(switcher).toBeNull();
     await expect.poll(() => document.activeElement).toBe(modesChip());
     expect(panel()).not.toBeNull();
@@ -820,7 +834,6 @@ describe('the next message', () => {
     await userEvent.click(modesChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
-    await userEvent.keyboard('{Escape}');
     await expect.poll(switcher).toBeNull();
     await userEvent.keyboard('{Escape}');
     await expect.poll(panel).toBeNull();

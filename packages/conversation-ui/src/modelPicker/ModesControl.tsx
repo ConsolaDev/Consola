@@ -16,10 +16,12 @@
  * has it.
  *
  * - **A press changes it; the keyboard only looks.** The arrows move between the speeds (Radix's
- *   roving focus) and show that speed's words; a press, Enter or Space sets it on the selection.
- *   The change is the picker's selection alone, sent with the next message, so nothing waits on a
- *   host, and the panel stays open on the speed set. Escape, or a press outside, closes it, the
- *   keyboard back on the chip.
+ *   roving focus) and show that speed's words; a press, Enter or Space sets it on the selection
+ *   and closes the panel, the keyboard back on the chip and the picker's panel still open, as the
+ *   permissions switcher closes once its change is taken. The change is the picker's selection
+ *   alone, sent with the next message, so nothing waits on a host. A press on the chosen speed
+ *   closes it too, sending nothing. Escape, or a press outside, closes it, the keyboard back on
+ *   the chip.
  * - **The words stay with what was looked at.** The pointer leaving a speed keeps its words until
  *   it is on another or leaves the panel, and the keyboard leaving one for its "Learn more" keeps
  *   them, so the link reached is that speed's.
@@ -36,7 +38,7 @@ import type { FocusEvent } from 'react';
 import { ChevronUpGlyph, ExternalGlyph, SpeedGlyph } from './marks.tsx';
 import { MODES_TIMING, SPEED_LABEL, speedChipName, speedWords } from './modes.ts';
 import { currentSpeed } from './models.ts';
-import type { ModelSpeed } from './models.ts';
+import type { ModelSpeed, SpeedChoice } from './models.ts';
 
 /** Sets option `id` to `value` on the selection. */
 type OptionChange = (id: string, value: string | boolean) => void;
@@ -62,13 +64,28 @@ export function ModesControl({ driver, speed, onChange }: ModesControlProps) {
           <ChevronUpGlyph />
         </button>
       </Popover.Trigger>
-      {panelOpen ? <ModesPanel driver={driver} onChange={onChange} speed={speed} /> : null}
+      {panelOpen ? (
+        <ModesPanel
+          close={() => setPanelOpen(false)}
+          driver={driver}
+          onChange={onChange}
+          speed={speed}
+        />
+      ) : null}
     </Popover.Root>
   );
 }
 
 /** The open panel: mounted only while open, so each opening starts on the chosen speed's words. */
-function ModesPanel({ driver, speed, onChange }: ModesControlProps) {
+function ModesPanel({
+  driver,
+  speed,
+  onChange,
+  close,
+}: ModesControlProps & {
+  /** Closes the panel: Radix's popover gives the keyboard back to the chip. */
+  readonly close: () => void;
+}) {
   const ids = useId();
   const headingId = `${ids}-heading`;
   const chosen = currentSpeed(speed);
@@ -108,6 +125,13 @@ function ModesPanel({ driver, speed, onChange }: ModesControlProps) {
     },
   });
 
+  // A press, Enter or Space on a speed (a button's click) sets it, then closes the panel; on the
+  // chosen speed it only closes, since the segmented control reports no change for it.
+  const choose = (choice: SpeedChoice) => {
+    if (choice.value !== speed.current) onChange(speed.id, choice.value);
+    close();
+  };
+
   const onPointerLeave = () => {
     pointerOn.current = null;
     if (keyboardOn.current !== null) setPreview(keyboardOn.current);
@@ -129,13 +153,6 @@ function ModesPanel({ driver, speed, onChange }: ModesControlProps) {
       <SegmentedControl.Root
         aria-labelledby={headingId}
         className="cui-modes-speeds"
-        onValueChange={(value) => {
-          // A segmented control's values are strings: a toggle's `false` and `true` written out.
-          const choice = speed.choices.find((each) => String(each.value) === value);
-          if (choice !== undefined && choice.value !== speed.current) {
-            onChange(speed.id, choice.value);
-          }
-        }}
         // Radix's single toggle group is a group of radios: name it a radio group.
         role="radiogroup"
         size="1"
@@ -148,6 +165,7 @@ function ModesPanel({ driver, speed, onChange }: ModesControlProps) {
             aria-label={choice.label}
             className="cui-modes-speed"
             key={key}
+            onClick={() => choose(choice)}
             value={key}
             {...lookingAt(key)}
           >
