@@ -12,7 +12,8 @@
  * controls sit in the box's bottom row; the keys are the box's description, never drawn. Files are
  * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
  * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
- * read a chunk at a time.
+ * read a chunk at a time. Under a timeline in a wide pane, the box is a little narrower than the
+ * timeline's items, both centred.
  */
 import {
   CommandId,
@@ -25,7 +26,7 @@ import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { useState } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
-import { userEvent } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import {
   APPROVAL,
@@ -37,7 +38,8 @@ import {
   runtimeRequestOf,
   threadWith,
 } from '../testing/composer.ts';
-import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
+import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
+import { assistantMessage, FIXTURE_THREAD, projectionOf, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
 import {
@@ -1128,5 +1130,50 @@ describe('light and dark', () => {
     expect(luminance(light.background)).toBeGreaterThan(0.8);
     expect(luminance(dark.text)).toBeGreaterThan(0.6);
     expect(luminance(dark.background)).toBeLessThan(0.1);
+  });
+});
+
+describe('under the timeline', () => {
+  it("is a little narrower than the timeline's items, both centred, and as wide in a narrow pane", async () => {
+    const answer = assistantMessage(
+      'assistant-1',
+      1,
+      `An answer. ${'A long line of text. '.repeat(40)}`,
+    );
+    const stacked = (
+      <>
+        <ConversationTimeline projection={projectionOf([answer])} />
+        <ConversationComposer
+          projection={threadWith([])}
+          runCommand={recordingRunner().run}
+          threadId={FIXTURE_THREAD}
+        />
+      </>
+    );
+    const measure = async () => {
+      const { container } = await render(stacked);
+      await expect.poll(() => container.querySelector('.cui-item')).not.toBeNull();
+      await frames();
+      const item = (container.querySelector('.cui-item') as HTMLElement).getBoundingClientRect();
+      const card = (
+        container.querySelector('.cui-composer-card') as HTMLElement
+      ).getBoundingClientRect();
+      return { item, card };
+    };
+    try {
+      await page.viewport(1400, 900);
+      const wide = await measure();
+      // `--space-7` wider: 20 pixels past the box on either side, at the apps' scaling.
+      expect(Math.round(wide.item.width - wide.card.width)).toBe(40);
+      expect(Math.round(wide.item.left + wide.item.width / 2)).toBe(
+        Math.round(wide.card.left + wide.card.width / 2),
+      );
+      // Narrower than both caps, both fill the pane less its gutter.
+      await page.viewport(600, 900);
+      const narrow = await measure();
+      expect(Math.round(narrow.item.width)).toBe(Math.round(narrow.card.width));
+    } finally {
+      await page.viewport(414, 896);
+    }
   });
 });

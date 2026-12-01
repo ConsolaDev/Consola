@@ -8,8 +8,10 @@
  */
 
 .consola-conversation {
-  /* How wide an item of the timeline is drawn, and the composer's parts under it. */
+  /* How wide the composer's parts are drawn. */
   --cui-content-width: 48rem;
+  /* How wide an item of the timeline is drawn: a little wider than the composer, both centred. */
+  --cui-timeline-width: calc(var(--cui-content-width) + var(--space-7));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -103,7 +105,7 @@
 /* One item. */
 
 .consola-conversation .cui-item {
-  max-width: var(--cui-content-width);
+  max-width: var(--cui-timeline-width);
   margin: 0 auto;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -780,7 +782,7 @@
   padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
-/* Each part as wide as the timeline's items, and centred under them (the rows' own gutter). */
+/* Each part a little narrower than the timeline's items, centred under them (the rows' own gutter). */
 .consola-conversation.cui-composer > * {
   box-sizing: border-box;
   width: 100%;

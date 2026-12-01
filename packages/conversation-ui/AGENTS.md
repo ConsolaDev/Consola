@@ -793,9 +793,11 @@ follows the page's theme. Status chips are Radix `Badge`s.
 
 - The composer's root is `.consola-conversation.cui-composer`, as tall as what
   it holds, on the page's own background (no fill, no border of its own: the
-  app's wrapper adds neither). Its parts are as wide as the timeline's items
-  (`--cui-content-width`, 48rem, which `.cui-item` reads too) and centred, in
-  the rows' own gutter (`--space-4`), so the box lines up with the messages.
+  app's wrapper adds neither). Its parts are at most `--cui-content-width`
+  (48rem) wide and centred, in the rows' own gutter (`--space-4`); the
+  timeline's items are a little wider (`--cui-timeline-width`, that plus
+  `--space-7`), centred over it, so the messages stand slightly out past the
+  box on either side. In a pane narrower than both caps, both fill it.
 - The message box is a card (`.cui-composer-card`): `--color-panel-solid` (a
   shade off a dark page, white on a light one) with a `--gray-a4` outline and
   a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
@@ -1032,7 +1034,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   cannot be answered says why; it takes the keyboard on mount only when asked,
   keeps it on a pressed answer, and gets it back when Stop or an answered
   request goes; an ended or stored conversation shows only the line; both
-  appearances read.
+  appearances read; and under a timeline in a wide pane its card is
+  `--space-7` narrower than the timeline's items, both centred, and as wide in
+  a narrow one.
   The menus (`composer/menus.browser.test.tsx`): `/` lists t3's own commands,
   the harness's and skills, narrows, moves with the arrows, picks with Enter,
   lists skills alone past a message's start, closes with Escape until another
