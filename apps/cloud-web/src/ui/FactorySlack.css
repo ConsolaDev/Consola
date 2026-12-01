@@ -121,6 +121,34 @@
   gap: 8px;
 }
 
+/* The steps that update an app made from an older manifest, for owners and admins. */
+.factory-slack-update {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.factory-slack-update-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.factory-slack-update-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.factory-slack-update-steps li::marker {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
 /* ---- The steps ---- */
 
 .factory-slack-steps {

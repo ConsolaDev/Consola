@@ -10,9 +10,11 @@ import {
 import type {
   ComposerMenusSource,
   ConversationAppHost,
+  HostMessagePresenter,
   ModelPickerProps,
 } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
+import type { RequestFraming } from '../domain/cloudSession';
 import {
   AGENT_MODEL_WORDS,
   agentModelNote,
@@ -67,6 +69,7 @@ export function SessionChat({
   ended,
   connect,
   agent = null,
+  request = null,
   readsLinks,
   onShowsConversation,
 }: {
@@ -81,6 +84,11 @@ export function SessionChat({
    * composer says the model and where it is set, and offers no other.
    */
   agent?: string | null;
+  /**
+   * How an agent run's first message reads (`requestFramingOf`): Consola's prompt to its
+   * orchestrator, introduced by what started the run, the prompt folded. None for a person's own.
+   */
+  request?: RequestFraming | null;
   /**
    * Whether its sandbox links are read for the cards of the agent's link tool (42.49, CON-217): a
    * person's own session. An agent run keeps none.
@@ -125,12 +133,33 @@ export function SessionChat({
           sessionId={sessionId}
           workspaceId={workspaceId}
           agent={agent}
+          request={request}
           ended={ended}
           readsLinks={readsLinks}
           onShowsConversation={onShowsConversation}
         />
       )}
     </div>
+  );
+}
+
+/**
+ * How the host's own messages read in an agent run's chat: the one that opens the thread is its
+ * prompt (the host sends it before anything else), introduced by what started the run, the prompt
+ * itself folded (`request`); every other one (an agent's report, a follow-up passed on) says
+ * Consola sent it, the timeline's own way. Made anew only when the words change, so the timeline's
+ * rows are not drawn again on every read of the session.
+ */
+function useRequestPresenter(request: RequestFraming | null): HostMessagePresenter | undefined {
+  const sender = request?.sender;
+  const lead = request?.lead ?? undefined;
+  const fold = request?.fold;
+  return useMemo(
+    () =>
+      sender === undefined
+        ? undefined
+        : (message) => (message.first ? { sender, lead, fold } : undefined),
+    [sender, lead, fold],
   );
 }
 
@@ -164,6 +193,7 @@ function ChatView({
   sessionId,
   workspaceId,
   agent,
+  request,
   ended,
   readsLinks,
   onShowsConversation,
@@ -172,6 +202,7 @@ function ChatView({
   sessionId: string;
   workspaceId: string;
   agent: string | null;
+  request: RequestFraming | null;
   ended: boolean;
   readsLinks: boolean;
   onShowsConversation: ((shows: boolean) => void) | undefined;
@@ -184,6 +215,7 @@ function ChatView({
     [chat, workspaceId, sessionId, kept],
   );
   const sandboxLinks = useSandboxLinks(workspaceId, sessionId, ended, readsLinks);
+  const hostMessages = useRequestPresenter(request);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
   const [favourites, changeFavourites] = useModelFavourites();
@@ -285,6 +317,7 @@ function ChatView({
             appHost={appHost}
             sandboxLinks={sandboxLinks}
             skills={view.composerCatalog.skills}
+            hostMessages={hostMessages}
           />
         </div>
         {conversation && (

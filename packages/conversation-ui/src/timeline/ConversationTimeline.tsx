@@ -21,10 +21,12 @@ import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
 import { timelineRows } from './rows.ts';
+import type { TimelineRow } from './rows.ts';
 
 /** How near the end, in pixels, still counts as at the end. */
 export const FOLLOW_SLACK_PX = 48;
@@ -62,6 +64,12 @@ export interface ConversationTimelineProps {
    * `$skill` of a person's message that names one is drawn as a chip (CON-262).
    */
   readonly skills?: readonly InlineSkill[] | undefined;
+  /**
+   * How the messages the host dispatched itself are drawn (`HostMessagePresenter`): an agent run's
+   * prompt introduced by what started it, its own text folded. Without it, each says "Sent by
+   * Consola" over its text.
+   */
+  readonly hostMessages?: HostMessagePresenter | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -69,6 +77,14 @@ const STATUS_LINES: Partial<Record<ConversationThreadStatus, string>> = {
   loading: 'Loading the conversation…',
   reconnecting: 'Reconnecting…',
 };
+
+/** The thread's first message, as the rows hold it: what a host's prompt is told it is. */
+function firstMessageIdOf(rows: readonly TimelineRow[]): string | undefined {
+  for (const row of rows) {
+    if (row.item.type === 'user_message') return row.item.messageId;
+  }
+  return undefined;
+}
 
 function atEnd(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
@@ -89,9 +105,11 @@ export function ConversationTimeline({
   appHost,
   sandboxLinks,
   skills,
+  hostMessages,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(() => timelineRows(projection), [projection]);
+  const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
   const imagePolicy = useMemo(
@@ -99,8 +117,24 @@ export function ConversationTimeline({
     [originsKey],
   );
   const settings = useMemo<ConversationViewSettings>(
-    () => ({ imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks, skills }),
-    [imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks, skills],
+    () => ({
+      imagePolicy,
+      attachmentPreviewUrl,
+      appHost,
+      sandboxLinks,
+      skills,
+      hostMessages,
+      firstMessageId,
+    }),
+    [
+      imagePolicy,
+      attachmentPreviewUrl,
+      appHost,
+      sandboxLinks,
+      skills,
+      hostMessages,
+      firstMessageId,
+    ],
   );
 
   const scroller = useRef<HTMLElement>(null);

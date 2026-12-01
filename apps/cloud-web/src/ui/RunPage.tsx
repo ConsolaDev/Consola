@@ -1,5 +1,6 @@
 import { ExternalLink, List } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { NO_FILTERS, withFactory } from '../domain/runFilters';
 import { messageForRunAnswer, runRefreshFailedWords } from '../domain/runMessages';
 import { RUN_POLL_WAITING_MS, runPollDelay, safeItemUrl } from '../domain/runs';
@@ -18,6 +19,8 @@ import { RunInfoPanel } from './RunInfoPanel';
 import type { RunInfoSectionId } from './RunInfoPanel';
 import { RequestPane, StepsPane } from './RunPanes';
 import { StatusGlyph } from './RunStatusIcon';
+import { useCloudSession } from './useCloudSession';
+import type { HeldSession } from './useCloudSession';
 import { useNow, usePoll } from './usePoll';
 import './RunPage.css';
 
@@ -211,51 +214,98 @@ export function RunPage({
       )}
 
       {view.kind === 'shown' && (
-        <div className="run-body" data-info={prefs.infoPanel || undefined}>
-          <section className="run-pane" aria-label={view.detail.request ? 'Conversation' : 'Steps'}>
-            {view.failedAt && (
-              <p className="run-stale" role="status">
-                {runRefreshFailedWords(view.failedAt)}
-              </p>
-            )}
-            {view.detail.request ? (
-              <RequestPane
-                detail={view.detail}
-                workspace={workspace}
-                members={members}
-                now={now}
-                place={place}
-                onPlace={(next) => showRunPlace(runId, next)}
-                reveal={childReveal}
-                lead={approval}
-              />
-            ) : (
-              <StepsPane
-                detail={view.detail}
-                now={now}
-                place={place}
-                onPlace={(next) => showRunPlace(runId, next)}
-                lead={approval}
-              />
-            )}
-          </section>
-          {prefs.infoPanel && (
-            <div className="run-info">
-              <RunInfoPanel
-                detail={view.detail}
-                onShowChild={showChild}
-                members={members}
-                latestVersion={latestVersion}
-                now={now}
-                isOpen={isOpen}
-                onToggle={toggleSection}
-              />
+        <WithHeldSession
+          workspace={workspace}
+          sessionId={view.detail.conversation?.sessionId ?? null}
+        >
+          {(held) => (
+            <div className="run-body" data-info={prefs.infoPanel || undefined}>
+              <section
+                className="run-pane"
+                aria-label={view.detail.request ? 'Conversation' : 'Steps'}
+              >
+                {view.failedAt && (
+                  <p className="run-stale" role="status">
+                    {runRefreshFailedWords(view.failedAt)}
+                  </p>
+                )}
+                {view.detail.request ? (
+                  <RequestPane
+                    detail={view.detail}
+                    held={held}
+                    members={members}
+                    now={now}
+                    place={place}
+                    onPlace={(next) => showRunPlace(runId, next)}
+                    reveal={childReveal}
+                    workspace={workspace}
+                    lead={approval}
+                  />
+                ) : (
+                  <StepsPane
+                    detail={view.detail}
+                    now={now}
+                    place={place}
+                    onPlace={(next) => showRunPlace(runId, next)}
+                    lead={approval}
+                  />
+                )}
+              </section>
+              {prefs.infoPanel && (
+                <div className="run-info">
+                  <RunInfoPanel
+                    detail={view.detail}
+                    session={held?.view.kind === 'shown' ? held.view.session : null}
+                    onShowChild={showChild}
+                    members={members}
+                    latestVersion={latestVersion}
+                    now={now}
+                    isOpen={isOpen}
+                    onToggle={toggleSection}
+                  />
+                </div>
+              )}
             </div>
           )}
-        </div>
+        </WithHeldSession>
       )}
     </div>
   );
+}
+
+/**
+ * The cloud session a request's conversation is held in (`RunDetail.conversation`), read for the
+ * whole page while it shows the run: its Conversation tab draws it, and its info panel says where
+ * it works and the agents it dispatched, whichever tab is in front. A run with none holds none.
+ */
+function WithHeldSession({
+  workspace,
+  sessionId,
+  children,
+}: {
+  workspace: MyWorkspace;
+  sessionId: string | null;
+  children: (held: HeldSession | null) => ReactNode;
+}) {
+  if (sessionId === null) return children(null);
+  return (
+    <ReadSession key={sessionId} workspace={workspace} sessionId={sessionId}>
+      {children}
+    </ReadSession>
+  );
+}
+
+function ReadSession({
+  workspace,
+  sessionId,
+  children,
+}: {
+  workspace: MyWorkspace;
+  sessionId: string;
+  children: (held: HeldSession) => ReactNode;
+}) {
+  const held = useCloudSession(workspace, sessionId);
+  return children(held);
 }
 
 /**

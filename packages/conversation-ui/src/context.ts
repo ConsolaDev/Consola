@@ -3,6 +3,7 @@ import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
 import type { ConversationAppHost } from './apps/appHost.ts';
+import type { HostMessagePresenter } from './items/hostMessages.ts';
 import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
@@ -32,6 +33,16 @@ export interface ConversationViewSettings {
    * one is drawn as a chip. Without it, only file links are.
    */
   readonly skills?: readonly InlineSkill[] | undefined;
+  /**
+   * How the messages the host dispatched itself are drawn (`items/hostMessages.ts`). Without it,
+   * each says "Sent by Consola" over its text, never as the person's own.
+   */
+  readonly hostMessages?: HostMessagePresenter | undefined;
+  /**
+   * The id of the thread's first message, which the timeline sets from its rows: a host's message
+   * with it is told it opens the thread (`HostMessage.first`).
+   */
+  readonly firstMessageId?: string | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

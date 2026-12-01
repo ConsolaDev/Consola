@@ -3,6 +3,7 @@ import {
   firstLineOf,
   fromAnotherWorkspace,
   inThread,
+  isAside,
   readSlackEnvelope,
   readSlackEvent,
 } from './slackEvents.js';
@@ -142,6 +143,73 @@ describe('readSlackEvent', () => {
     expect(inThread(first.message)).toBe(false);
   });
 
+  it('takes a plain reply in the thread of a public or private channel, as a reply', () => {
+    const plain = {
+      type: 'message',
+      channel_type: 'channel',
+      user: 'U0ALICE',
+      text: 'summarize what was said here',
+      ts: '1795000050.000100',
+      thread_ts: '1795000000.000100',
+      channel: 'C0CATALOG',
+    };
+    expect(readSlackEvent(plain, BOT)).toEqual({
+      kind: 'message',
+      message: {
+        via: 'reply',
+        userId: 'U0ALICE',
+        teams: [],
+        channelId: 'C0CATALOG',
+        ts: '1795000050.000100',
+        threadTs: '1795000000.000100',
+        text: 'summarize what was said here',
+      },
+    });
+    expect(readSlackEvent({ ...plain, channel_type: 'group' }, BOT)).toMatchObject({
+      message: { via: 'reply' },
+    });
+    // One that mentions the bot comes as an `app_mention` too, which is taken instead.
+    expect(readSlackEvent({ ...plain, text: 'and <@U0BOT|code-review> too' }, BOT)).toEqual({
+      kind: 'dropped',
+      reason: 'a mention of the bot, taken as its app_mention',
+    });
+    // Mentioning someone else is no mention of the bot.
+    expect(readSlackEvent({ ...plain, text: 'ask <@U0BOB>' }, BOT)).toMatchObject({
+      message: { via: 'reply', text: 'ask <@U0BOB>' },
+    });
+  });
+
+  it.each([
+    ['(aside) not for you', 'a mention'],
+    ['  !ASIDE between us', 'a mention'],
+    ['(Aside)', 'a direct message'],
+  ])('drops an aside, "%s", as %s too', (text) => {
+    expect(readSlackEvent({ ...mention, text: `<@U0BOT> ${text}` }, BOT)).toEqual({
+      kind: 'dropped',
+      reason: 'an aside',
+    });
+    expect(readSlackEvent({ ...dm, text }, BOT)).toEqual({ kind: 'dropped', reason: 'an aside' });
+    expect(
+      readSlackEvent(
+        {
+          ...dm,
+          channel_type: 'channel',
+          thread_ts: '1795000000.000100',
+          ts: '1795000001.0',
+          text,
+        },
+        BOT,
+      ),
+    ).toEqual({ kind: 'dropped', reason: 'an aside' });
+  });
+
+  it('reads an aside only at the start of a message', () => {
+    expect(isAside('(aside) hi')).toBe(true);
+    expect(isAside('\n !aside hi')).toBe(true);
+    expect(isAside('see the (aside) below')).toBe(false);
+    expect(isAside('aside from that')).toBe(false);
+  });
+
   it('takes a message with no text as one with none, and keeps its lines', () => {
     expect(readSlackEvent({ ...mention, text: undefined }, BOT)).toMatchObject({
       message: { text: '' },
@@ -171,13 +239,18 @@ describe('readSlackEvent', () => {
     ],
     ['an edited mention', { ...mention, edited: { user: 'U0ALICE', ts: '1' } }, 'an edit'],
     [
-      'a channel message',
+      'a channel message that starts no thread',
       { ...dm, channel_type: 'channel' },
       'a message in a channel, with no mention of the bot',
     ],
     [
-      'a private channel message',
+      'a private channel message that starts no thread',
       { ...dm, channel_type: 'group' },
+      'a message in a channel, with no mention of the bot',
+    ],
+    [
+      "a thread's first message, sent to the channel too",
+      { ...dm, channel_type: 'channel', thread_ts: dm.ts },
       'a message in a channel, with no mention of the bot',
     ],
     [
@@ -185,11 +258,26 @@ describe('readSlackEvent', () => {
       { ...dm, channel_type: 'mpim' },
       'a message in a channel, with no mention of the bot',
     ],
+    [
+      'a reply in a group DM',
+      { ...dm, channel_type: 'mpim', thread_ts: '1795000000.000100' },
+      'a message in a channel, with no mention of the bot',
+    ],
+    [
+      "a bot's reply in a thread",
+      { ...dm, channel_type: 'channel', thread_ts: '1795000000.000100', bot_id: 'B0OTHER' },
+      'a bot wrote it',
+    ],
     ['a reaction', { type: 'reaction_added', user: 'U0ALICE', reaction: 'eyes' }, 'a reaction'],
     [
       'a join to a channel',
       { type: 'member_joined_channel', user: 'U0ALICE' },
       'someone joined a channel',
+    ],
+    [
+      "an opening of the app's home",
+      { type: 'app_home_opened', user: 'U0ALICE', channel: 'D0ALICE', tab: 'messages' },
+      "someone opened the app's home",
     ],
     ['any other event', { type: 'team_join' }, 'an event Consola does not take'],
     [
@@ -236,6 +324,58 @@ describe('readSlackEvent', () => {
     expect(fromAnotherWorkspace(unnamed.message, 'T0SPROCKET', true)).toBe(true);
     expect(fromAnotherWorkspace(own.message, 'T0SPROCKET', true)).toBe(false);
     expect(fromAnotherWorkspace(shared.message, 'T0SPROCKET', true)).toBe(true);
+  });
+});
+
+describe("readSlackEvent, for Slack's Stop button", () => {
+  const BOT = 'U0BOT';
+  /** `agent_session_stopped` as Slack documents it: no `channel_id`, no team in the event. */
+  const stopped = {
+    type: 'agent_session_stopped',
+    user: 'U0FAY',
+    channel: 'C0CATALOG',
+    thread_ts: '1795000000.000100',
+    event_ts: '1795000090.000200',
+    streaming_message_ts: [],
+  };
+
+  it('reads who pressed it, in which channel and thread', () => {
+    expect(readSlackEvent(stopped, BOT)).toEqual({
+      kind: 'stop',
+      stop: {
+        userId: 'U0FAY',
+        teams: [],
+        channelId: 'C0CATALOG',
+        ts: '1795000090.000200',
+        threadTs: '1795000000.000100',
+      },
+    });
+  });
+
+  it("reads the channel from `channel_id` too, the thread's timestamp with no `event_ts`, and the teams it names", () => {
+    const { channel: _channel, event_ts: _at, ...rest } = stopped;
+    expect(readSlackEvent({ ...rest, channel_id: 'D0FAY', user_team: 'T0SPROCKET' }, BOT)).toEqual({
+      kind: 'stop',
+      stop: {
+        userId: 'U0FAY',
+        teams: ['T0SPROCKET'],
+        channelId: 'D0FAY',
+        ts: '1795000000.000100',
+        threadTs: '1795000000.000100',
+      },
+    });
+  });
+
+  it.each([
+    ['no person', { ...stopped, user: undefined }],
+    ['no channel', { ...stopped, channel: 7 }],
+    ['no thread', { ...stopped, thread_ts: undefined }],
+    ['a thread of no shape', { ...stopped, thread_ts: 'now' }],
+  ])('drops a stop with %s', (_kind, event) => {
+    expect(readSlackEvent(event, BOT)).toEqual({
+      kind: 'dropped',
+      reason: 'a stop that names no person, channel or thread Slack writes',
+    });
   });
 });
 

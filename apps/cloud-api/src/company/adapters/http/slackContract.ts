@@ -1,10 +1,12 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  SLACK_APP_BACKGROUND_COLOR,
   SLACK_APP_STATES,
   SLACK_BOT_EVENTS,
   SLACK_BOT_SCOPES,
   SLACK_CREDENTIAL_PROBLEMS,
   SLACK_OAUTH_CALLBACK_PATH,
+  SLACK_SUGGESTED_PROMPTS_MAX,
 } from '../../domain/slack.js';
 import { callerFailures, changeFailures } from './caller.js';
 
@@ -70,14 +72,32 @@ const factoryParams = z.object({ factoryId: FactoryId });
 
 export const SlackManifest = z
   .strictObject({
-    display_information: z.strictObject({ name: z.string() }),
+    display_information: z.strictObject({
+      name: z.string(),
+      description: z.string(),
+      long_description: z.string(),
+      background_color: z.literal(SLACK_APP_BACKGROUND_COLOR),
+    }),
     features: z.strictObject({
       app_home: z.strictObject({
         home_tab_enabled: z.literal(false),
         messages_tab_enabled: z.literal(true),
         messages_tab_read_only_enabled: z.literal(false),
+        agent_tasks_enabled: z.literal(false),
       }),
       bot_user: z.strictObject({ display_name: z.string(), always_online: z.literal(false) }),
+      agent_view: z
+        .strictObject({
+          agent_description: z.string(),
+          suggested_prompts: z
+            .array(z.strictObject({ title: z.string(), message: z.string() }))
+            .max(SLACK_SUGGESTED_PROMPTS_MAX),
+        })
+        .openapi({
+          description:
+            'Declares the app an agent, so it may show Slack’s own working status and its Stop ' +
+            'button in its threads, with the prompts it suggests in a direct message.',
+        }),
     }),
     oauth_config: z.strictObject({
       redirect_urls: z.array(z.string()),
@@ -127,6 +147,12 @@ export const SlackAppStatus = z
     }),
     team: z.union([SlackTeam, z.null()]),
     installedAt: z.union([time(), z.null()]),
+    nativeStatus: z.boolean().openapi({
+      description:
+        'Whether the bot shows Slack’s own working status in its threads: Slack granted it ' +
+        '`assistant:write` when it was added. Without it, the bot shows that it works with ' +
+        'reactions alone, until its app is updated from the manifest and added to Slack again.',
+    }),
     setup: z.strictObject({
       manifest: SlackManifest,
       createAppUrl: z.string().openapi({

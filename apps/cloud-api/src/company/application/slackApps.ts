@@ -4,6 +4,7 @@ import type { Factory } from '../domain/factory.js';
 import {
   checkSlackCredentials,
   createSlackAppUrl,
+  hasNativeStatus,
   newSlackInstallState,
   SLACK_OAUTH_CALLBACK_PATH,
   slackAppSettingsUrl,
@@ -62,6 +63,8 @@ export type SlackAppStatus = {
   appSettingsUrl: string | null;
   team: { id: string; name: string } | null;
   installedAt: Date | null;
+  /** Whether the bot may show Slack's own working status in its threads (`hasNativeStatus`). */
+  nativeStatus: boolean;
   setup: { manifest: SlackManifest; createAppUrl: string; requestUrl: string; redirectUrl: string };
 };
 
@@ -89,6 +92,7 @@ function statusOf(
     appSettingsUrl: install ? slackAppSettingsUrl(install.appId) : null,
     team: install ? { id: install.teamId, name: install.teamName } : null,
     installedAt: install?.installedAt ?? null,
+    nativeStatus: hasNativeStatus(install),
     setup: {
       manifest,
       createAppUrl: createSlackAppUrl(manifest),
@@ -312,6 +316,7 @@ export async function finishSlackInstall(
       botUserId: grant.botUserId,
       installedBy: personId,
       installedAt: new Date(now * 1000),
+      scopes: grant.scopes,
     },
     botToken: ports.sealer.seal(grant.botToken),
     handle,

@@ -1,11 +1,14 @@
 import { isDeadTokenError } from '../domain/slack.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
+import type { SlackThreadEntry } from '../domain/slackThread.js';
 import type {
   SecretSealer,
+  SlackAgentStatus,
   SlackAnswer,
   SlackApi,
   SlackAppStore,
   SlackBlock,
+  SlackError,
 } from './slackPorts.js';
 
 /*
@@ -41,9 +44,37 @@ export type Bot = {
   }): Promise<boolean>;
   /** Reacts to a message with the emoji `name` (`eyes`). */
   react(message: { channel: string; ts: string; name: string }): Promise<boolean>;
+  /** Takes its reaction `name` off a message. One that is not there is no failure. */
+  unreact(message: { channel: string; ts: string; name: string }): Promise<boolean>;
   /** A message's permalink. */
   permalink(message: { channel: string; ts: string }): Promise<string | null>;
+  /**
+   * A thread's messages before `before` (left out itself), oldest first, read page by page
+   * (`conversations.replies`) up to `THREAD_PAGES_MAX` pages; or why not: Slack's error code, or
+   * `thread_too_long` past the pages, `unavailable` when Slack did not answer.
+   */
+  thread(thread: {
+    channel: string;
+    threadTs: string;
+    before: string;
+  }): Promise<{ ok: true; entries: SlackThreadEntry[] } | { ok: false; code: string }>;
+  /**
+   * Sets the app's agent session's status in a thread (`agents.sessions.setStatus`): `set`, or
+   * Slack's error code, or `unavailable` when Slack did not answer.
+   */
+  setStatus(status: {
+    channel: string;
+    threadTs: string;
+    status: SlackAgentStatus;
+    title?: string;
+  }): Promise<'set' | { code: string }>;
 };
+
+/** How many messages one page of a thread holds, at most. */
+export const THREAD_PAGE_LIMIT = 200;
+
+/** How many pages of a thread the bot reads at most: past them, the thread is too long to read. */
+export const THREAD_PAGES_MAX = 10;
 
 /**
  * The factory's bot, or null when it cannot speak: its app needs adding to Slack again, or its
@@ -63,22 +94,26 @@ export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
     return null;
   }
 
-  async function said<T>(method: string, call: () => Promise<SlackAnswer<T>>): Promise<T | null> {
+  /** What Slack answered `method`, each failure logged, and a dead token marked. */
+  async function heard<T>(
+    method: string,
+    call: () => Promise<SlackAnswer<T>>,
+  ): Promise<SlackAnswer<T>> {
     let answer: SlackAnswer<T>;
     try {
       answer = await call();
     } catch {
       answer = { ok: false, error: { kind: 'unavailable', reason: 'the call threw' } };
     }
-    if (answer.ok) return answer.value;
+    if (answer.ok) return answer;
     const { error } = answer;
     if (error.kind === 'unavailable') {
       ports.report(`Slack did not answer ${method} for ${about}: ${error.reason}.`);
-      return null;
+      return answer;
     }
     if (!isDeadTokenError(error.code)) {
       ports.report(`Slack refused ${method} for ${about}: ${error.code}.`);
-      return null;
+      return answer;
     }
     ports.report(
       `Slack refused the bot token of ${about} on ${method} (${error.code}): its app needs adding to Slack again.`,
@@ -92,8 +127,23 @@ export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
     } catch {
       ports.report(`The app of ${about} could not be marked as needing adding to Slack again.`);
     }
-    return null;
+    return answer;
   }
+
+  async function said<T>(method: string, call: () => Promise<SlackAnswer<T>>): Promise<T | null> {
+    const answer = await heard(method, call);
+    return answer.ok ? answer.value : null;
+  }
+
+  /** Slack's error code, or `unavailable` when it did not answer. */
+  const codeOf = (error: SlackError): string =>
+    error.kind === 'refused' ? error.code : 'unavailable';
+
+  /** `answer`, with Slack's refusal `harmless` read as done. */
+  const unlessHarmless = (answer: SlackAnswer<null>, harmless: string): SlackAnswer<true> =>
+    answer.ok || (answer.error.kind === 'refused' && answer.error.code === harmless)
+      ? { ok: true, value: true }
+      : answer;
 
   return {
     async post(message) {
@@ -107,22 +157,56 @@ export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
       return posted !== null;
     },
     async react({ channel, ts, name }) {
-      const reacted = await said('reactions.add', async (): Promise<SlackAnswer<true>> => {
-        const answer = await ports.slack.addReaction(token, { channel, timestamp: ts, name });
-        if (answer.ok) return { ok: true, value: true };
-        // Reacting twice is no failure: the reaction is there.
-        const { error } = answer;
-        return error.kind === 'refused' && error.code === 'already_reacted'
-          ? { ok: true, value: true }
-          : answer;
-      });
+      // Reacting twice is no failure: the reaction is there.
+      const reacted = await said('reactions.add', async () =>
+        unlessHarmless(
+          await ports.slack.addReaction(token, { channel, timestamp: ts, name }),
+          'already_reacted',
+        ),
+      );
       return reacted !== null;
+    },
+    async unreact({ channel, ts, name }) {
+      // A reaction that is not there is gone already.
+      const removed = await said('reactions.remove', async () =>
+        unlessHarmless(
+          await ports.slack.removeReaction(token, { channel, timestamp: ts, name }),
+          'no_reaction',
+        ),
+      );
+      return removed !== null;
     },
     async permalink({ channel, ts }) {
       const found = await said('chat.getPermalink', () =>
         ports.slack.getPermalink(token, { channel, messageTs: ts }),
       );
       return found?.permalink ?? null;
+    },
+    async thread({ channel, threadTs, before }) {
+      const entries: SlackThreadEntry[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < THREAD_PAGES_MAX; page += 1) {
+        const answer = await heard('conversations.replies', () =>
+          ports.slack.threadReplies(token, {
+            channel,
+            ts: threadTs,
+            latest: before,
+            ...(cursor === undefined ? {} : { cursor }),
+            limit: THREAD_PAGE_LIMIT,
+          }),
+        );
+        if (!answer.ok) return { ok: false, code: codeOf(answer.error) };
+        entries.push(...answer.value.messages);
+        if (answer.value.nextCursor === null) return { ok: true, entries };
+        cursor = answer.value.nextCursor;
+      }
+      return { ok: false, code: 'thread_too_long' };
+    },
+    async setStatus(status) {
+      const answer = await heard('agents.sessions.setStatus', () =>
+        ports.slack.setAgentStatus(token, status),
+      );
+      return answer.ok ? 'set' : { code: codeOf(answer.error) };
     },
   };
 }

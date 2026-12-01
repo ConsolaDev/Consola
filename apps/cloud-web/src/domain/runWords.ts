@@ -227,18 +227,20 @@ export function itemLinkWords(item: RunItem): string {
 }
 
 /**
- * How a request from Slack came: the bot mentioned in a channel, or messaged directly, as its
- * session's origin names it (`via`).
+ * How a request from Slack came: the bot mentioned in a channel, messaged directly, or a reply in
+ * a thread where it answered before, as its session's origin names it (`via`).
  */
-export const SLACK_VIA_WORDS: Readonly<Record<'mention' | 'dm', string>> = {
+export const SLACK_VIA_WORDS: Readonly<Record<'mention' | 'dm' | 'reply', string>> = {
   mention: 'Mentioned in Slack',
   dm: 'Direct message in Slack',
+  reply: 'Reply in a Slack thread',
 };
 
 /** How a request from Slack came, by its run's `triggerDetail`: the same words. */
 export const SLACK_TRIGGER_WORDS = {
   slack_mention: SLACK_VIA_WORDS.mention,
   slack_dm: SLACK_VIA_WORDS.dm,
+  slack_reply: SLACK_VIA_WORDS.reply,
 } as const;
 
 /** Where a request came from in Slack: how, in words, and its message's permalink. */
@@ -246,8 +248,8 @@ export type SlackSource = { words: string; url: string | null };
 
 /**
  * Slack as a run's source, or null for a run that did not come from Slack: a request whose
- * trigger is a mention or a direct message (`slack_mention`, `slack_dm`), or whose item is the
- * message it came from. The permalink is a link only on `https:` (`safeItemUrl`).
+ * trigger is a mention, a direct message or a reply (`slack_mention`, `slack_dm`,
+ * `slack_reply`), or whose item is the message it came from. The permalink is a link only on `https:` (`safeItemUrl`).
  */
 export function slackSourceOf(run: {
   triggerDetail: string | null;

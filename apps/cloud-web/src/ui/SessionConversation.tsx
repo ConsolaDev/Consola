@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { isAgentRun, isEnded, sessionScreen } from '../domain/cloudSession';
+import { isAgentRun, isEnded, requestFramingOf, sessionScreen } from '../domain/cloudSession';
 import type { CloudSession } from '../domain/cloudSession';
 import {
   CHAT_NOT_LOADED_WORDS,
@@ -36,13 +36,17 @@ const SessionChat = lazy(() =>
 /**
  * What a session's status shows (`sessionScreen`), below whatever names it, and its conversation.
  * While it runs, the chat, connected to the session's host with the pass `access` holds, under the
- * warning that unpushed changes are lost when it stops. Once it has ended, its words in a line,
+ * warning that unpushed changes are lost when it stops (a person's own session: nobody types
+ * changes into an agent run, so one has no warning). Once it has ended, its words in a line,
  * and the same chat, which reads the conversation from the session's record: the chat the page
  * held while it ran stays mounted in the same place across the end, so the conversation on screen
  * does not change, and an ended session the page opens is read from its record alone. One that
  * never ran (its start failed: no host ever came up) has no conversation: its words alone. While it
- * starts, its words alone. An agent run adds the runner's last report of it (`AgentRunReport`:
- * the foreman's result and the agents it dispatched), above its conversation.
+ * starts, its words alone. An agent run's chat opens on its request, Consola's prompt to its
+ * orchestrator introduced by what started the run and folded (`requestFramingOf`), and the
+ * runner's last report of it (`AgentRunReport`: the foreman's result and the agents it
+ * dispatched) stands above its conversation on its session page; in its run's Conversation tab
+ * (`inRun`), whose info panel says the agents, the chat stands alone once there is one.
  *
  * Its session page and its run's Conversation tab both show a session this way, each from
  * `useCloudSession`.
@@ -53,6 +57,7 @@ export function SessionConversation({
   connect,
   onRetry,
   onShowsConversation,
+  inRun = false,
 }: {
   session: CloudSession;
   access: ChatAccess;
@@ -61,6 +66,12 @@ export function SessionConversation({
   onRetry: () => void;
   /** Told whether the chat has a conversation to show, as that changes. */
   onShowsConversation?: (shows: boolean) => void;
+  /**
+   * Shown in its run's Conversation tab, whose info panel says what the run reported and the
+   * agents it dispatched: a chat stands alone there, with no report above it, and a session that
+   * stopped as it should says so only in the chat's own ended line (a failure's words stay).
+   */
+  inRun?: boolean;
 }) {
   const screen = sessionScreen(session);
   const run = isAgentRun(session) ? session : null;
@@ -87,14 +98,14 @@ export function SessionConversation({
   // the end, so it is never mounted again.
   return (
     <>
-      {run && (
+      {run && !inRun && (
         <div className="agent-run-pane" data-with-chat="">
           <AgentRunReport run={run} />
         </div>
       )}
       {screen.kind === 'running' ? (
-        <p className="session-warning">{screen.warning}</p>
-      ) : (
+        run === null && <p className="session-warning">{screen.warning}</p>
+      ) : inRun && screen.kind === 'stopped' ? null : (
         <p className="session-ended" data-kind={screen.kind} role="status">
           {screen.words}
         </p>
@@ -115,6 +126,7 @@ export function SessionConversation({
                 ended={isEnded(session.status)}
                 connect={connect}
                 agent={run ? run.origin.agent : null}
+                request={run ? requestFramingOf(run.origin) : null}
                 readsLinks={run === null}
                 onShowsConversation={onShowsConversation}
               />

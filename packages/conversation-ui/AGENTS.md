@@ -42,6 +42,7 @@ import '@consola/conversation-ui/styles.css';
       imageOrigins={['https://assets.sprocket.test']}  // default: none
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
       skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
+      hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -114,7 +115,8 @@ composer in the same context the timeline makes.
 - The app's page should also set a content security policy with an `img-src`
   of the same origins, as a wall behind the view's own image policy (below).
 - `ConversationViewContext` carries the image policy, the attachment
-  preview, the app host and the sandbox links to every row; `Markdown` and `TurnItemView` read it, so a view
+  preview, the app host, the sandbox links, the skills and how the host's
+  messages read to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
 - `ConversationDropArea` is the element the app lays the conversation out in
   (a column, `className` the app's own), so files dropped anywhere on it
@@ -159,6 +161,20 @@ label, a question's answer).
 - **An app's message** (a user message whose `context.app` names one) says it
   was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
   never as the person's own.
+- **A host's message** (a user message whose id is one the host dispatched
+  itself, `HOST_MESSAGE_PREFIX`: an agent run's prompt to its first agent, its
+  reports of the agents that one dispatched, a person's follow-up it fenced)
+  is never drawn as the person's own either: it says "Sent by Consola"
+  (`HOST_SENDER`, `data-sender="host"`). The embedding app may say what it is
+  instead (`hostMessages`, a `HostMessagePresenter`, `items/hostMessages.ts`):
+  asked of each host's message, with whether it opens the thread (`first`, the
+  first user message of the rows, so an agent run's prompt is told by where it
+  is, never by its words), it answers a `sender` for over it, a `lead` drawn
+  above it as plain text (never markup), and a `fold` whose label keeps the
+  message's own text, closed. cloud-web introduces an agent run's prompt by
+  what started it (the Slack message, the pull request) and folds Consola's
+  instructions under "What the orchestrator was told"; the desktop hands none,
+  and its machine host dispatches no such message.
 - **A message's attachments** are drawn as the composer draws its own
   (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
   preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
@@ -568,7 +584,9 @@ const menus: ComposerMenusSource = {
   (`collectComposerInlineTokens`), the text itself still a `<textarea>`'s; in a
   person's sent message, a file link is a chip naming its file (its path the
   title, never a link) and a `$skill` the harness lists (the timeline's
-  `skills`) a chip naming the skill. On the wire both stay plain text.
+  `skills`) a chip naming the skill. Every user message draws them so, an
+  app's or the host's too, under the line that says who sent it, and inside a
+  host's message's fold. On the wire both stay plain text.
 
 ## Side chats
 

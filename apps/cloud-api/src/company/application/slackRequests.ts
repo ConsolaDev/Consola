@@ -3,26 +3,37 @@ import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
+import { admitCaller } from '../domain/caller.js';
 import { factoriesSeenBy } from '../domain/factory.js';
 import type { Factory } from '../domain/factory.js';
+import { followUpReach } from '../domain/followUp.js';
+import type { SlackRequestThread } from '../domain/slack.js';
 import { fromAnotherWorkspace, inThread, readSlackEvent } from '../domain/slackEvents.js';
-import type { InstalledSlackApp, SlackEventCallback, SlackMessage } from '../domain/slackEvents.js';
+import type {
+  InstalledSlackApp,
+  SlackEventCallback,
+  SlackMessage,
+  SlackStop,
+} from '../domain/slackEvents.js';
 import {
   factoryPageUrl,
   FOLLOW_UP_WORDS,
-  isOpenRequest,
   runPageUrl,
   SEEN_REACTION,
-  SLACK_FOLLOW_UP_AUTHOR,
+  slackFollowUpAuthor,
   slackFollowUpKey,
   slackOrigin,
   slackRequestStart,
   slackRequestTitle,
+  slackStatusTitle,
   START_WORDS,
+  STOP_WORDS,
+  takenEntry,
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
+import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
 import { recordAgentRun } from './agentRuns.js';
-import { handToRunner } from './cloudSessions.js';
+import { handToRunner, stopSession } from './cloudSessions.js';
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
 import { botOf } from './slackBot.js';
@@ -30,20 +41,33 @@ import { whatFailed } from './slackEvents.js';
 import type { Bot, BotPorts } from './slackBot.js';
 import { linkedPersonOf, requestSlackLink } from './slackLinks.js';
 import type { LinkTokens, SlackAppStore, SlackLinkStore, SlackRequestStore } from './slackPorts.js';
-import type { AgentRunPorts, FollowUpPorts, MembershipReader, TeamStore } from './ports.js';
+import { showStatus } from './slackStatus.js';
+import type { SlackStatusPorts } from './slackStatus.js';
+import type {
+  AgentRunPorts,
+  CloudSessionPorts,
+  FollowUpPorts,
+  MembershipReader,
+  TeamStore,
+} from './ports.js';
+import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 
 /*
  * Requests from Slack (CON-144). A person mentions a factory's bot, or sends it a direct message,
  * and that starts a request for the factory's orchestrator, which Consola answers in the same
- * thread; in the thread of a request still open, it is a follow-up for that orchestrator instead.
- * Who may talk comes first: a linked member of the workspace who can see the factory. Each
- * refusal is a reply only that person sees.
+ * thread. A thread with requests of the factory is one conversation with its bot: any message
+ * there, a plain reply included, goes to the latest request's run as a follow-up while its session
+ * runs, and otherwise starts a new request that is told what the thread said so far. Who may talk
+ * comes first: a linked member of the workspace who can see the factory. Each refusal is a reply
+ * only that person sees, but for a plain reply, which is ignored.
  */
 
-/** What handling Slack's events needs: starting a request, and following one up. */
+/** What handling Slack's events needs: starting a request, following one up, and stopping one. */
 export type SlackRequestPorts = AgentRunPorts &
   FollowUpPorts &
-  BotPorts & {
+  BotPorts &
+  SlackStatusPorts &
+  Pick<CloudSessionPorts, 'gateway'> & {
     apps: Pick<SlackAppStore, 'markNeedsReinstall'>;
     links: SlackLinkStore;
     requests: SlackRequestStore;
@@ -57,8 +81,9 @@ export type SlackRequestPorts = AgentRunPorts &
 /** What became of one message to a factory's bot. */
 export type SlackMessageOutcome =
   /**
-   * No message to take: a channel message, a bot's, an edit, a reaction, or the message that
-   * started a request in its thread, sent again.
+   * No message to take: a channel message, a bot's, an edit, a reaction, an aside, the message
+   * that started a request in its thread, sent again, or a plain reply from someone who may not
+   * talk to the factory.
    */
   | { kind: 'dropped'; reason: string }
   /** The bot cannot speak (its app needs adding to Slack again): nothing more is done. */
@@ -70,13 +95,17 @@ export type SlackMessageOutcome =
   /** The factory is gone. */
   | { kind: 'factory-gone' }
   /** The author may talk to the factory, and asked for something. */
-  | { kind: 'admitted'; personId: string; factory: Factory }
+  | { kind: 'admitted'; personId: string; role: WorkspaceRole; factory: Factory }
   /**
-   * A message in the thread of an open request, handed to its orchestrator as a follow-up: what
-   * `sendFollowUp` answered, or `failed` when it threw (the sessions could not be read, or no pass
-   * could be signed).
+   * A message in the thread of a request whose session runs, handed to its orchestrator as a
+   * follow-up: what `sendFollowUp` answered (`not_running` never: that starts a new request), or
+   * `failed` when it threw (the sessions could not be read, or no pass could be signed).
    */
-  | { kind: 'follow-up'; sessionId: string; answer: FollowUpAnswer['kind'] | 'failed' }
+  | {
+      kind: 'follow-up';
+      sessionId: string;
+      answer: Exclude<FollowUpAnswer['kind'], 'not_running'> | 'failed';
+    }
   /** Not started, with a reply in the thread that says why. */
   | { kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink' }
   /**
@@ -89,7 +118,11 @@ export type SlackMessageOutcome =
    * The session was recorded, but what had to follow failed (the database did not answer): the
    * session ended `failed`, so it is never left `starting`, and its run says why.
    */
-  | { kind: 'start-failed'; session: CloudSession };
+  | { kind: 'start-failed'; session: CloudSession }
+  /** Slack's Stop button stopped the latest request in its thread that was starting or running. */
+  | { kind: 'stopped'; sessionId: string }
+  /** Slack's Stop button, in a thread with no request of the factory starting or running. */
+  | { kind: 'nothing-running' };
 
 /**
  * A reply only the author sees. In a direct message the channel is theirs and the bot's alone, so
@@ -116,6 +149,9 @@ function replyToAuthor(bot: Bot, message: SlackMessage, text: string): Promise<b
  *
  * Each refusal is a reply only the author sees, in plain words. A message with no text is
  * answered the same way, asking for one.
+ *
+ * A plain reply in a thread (`via: reply`) is not addressed to the bot: people talk in threads.
+ * Its refusal is said to nobody, no link is made, and it is `dropped`, with the refusal in the log.
  */
 export async function admitSlackMessage(
   ports: SlackRequestPorts,
@@ -126,10 +162,17 @@ export async function admitSlackMessage(
 ): Promise<SlackMessageOutcome> {
   const { workspaceId, factoryId } = app;
   const about = `Slack user ${message.userId} of factory ${factoryId}`;
+  const quiet = message.via === 'reply';
+  /** A plain reply not taken: logged, and said to nobody. */
+  const ignore = (why: string): SlackMessageOutcome => {
+    ports.report(`Did not take the reply of ${about}: ${why}.`);
+    return { kind: 'dropped', reason: `a reply Consola does not take (${why})` };
+  };
   const refuse = async (
     kind: 'slack-connect' | 'link-sent' | 'link-pending' | 'not-a-member' | 'not-seen' | 'empty',
     text: string,
-  ) => {
+  ): Promise<SlackMessageOutcome> => {
+    if (quiet) return ignore(kind);
     await replyToAuthor(bot, message, text);
     ports.report(`Did not take the message of ${about}: ${kind}.`);
     return { kind };
@@ -144,6 +187,8 @@ export async function admitSlackMessage(
     slackUserId: message.userId,
   });
   if (personId === null) {
+    // A plain reply is never sent a link: its author did not write to the bot.
+    if (quiet) return ignore('not-linked');
     const writer = {
       workspaceId,
       factoryId,
@@ -170,26 +215,17 @@ export async function admitSlackMessage(
     return refuse('not-seen', WHO_MAY_TALK_WORDS.notSeen);
   }
   if (message.text === '') return refuse('empty', WHO_MAY_TALK_WORDS.empty);
-  return { kind: 'admitted', personId, factory };
-}
-
-/** What Consola tells only the author when their follow-up did not reach the run. */
-function followUpWordsFor(answer: FollowUpAnswer['kind'] | 'failed'): string {
-  switch (answer) {
-    case 'starting':
-      return FOLLOW_UP_WORDS.starting;
-    case 'not_running':
-      return FOLLOW_UP_WORDS.ended;
-    default:
-      return FOLLOW_UP_WORDS.unreachable;
-  }
+  return { kind: 'admitted', personId, role, factory };
 }
 
 /**
- * Hands a message in the thread of an open request to that request's orchestrator, as a follow-up
- * (`sendFollowUp`), for an author `admitSlackMessage` admitted first. Null when the thread holds no
- * open request of this factory, so the message starts one (`startSlackRequest`); a thread whose
- * requests have all ended starts a new one there, as before.
+ * Hands a message in a thread with requests of the factory (`threads`, oldest first) to the latest
+ * one's orchestrator, as a follow-up (`sendFollowUp`), for an author `admitSlackMessage` admitted
+ * first, while that request's session takes follow-ups (`followUpReach`: running, with a host
+ * address), whatever its run reads, a finished turn (`completed`) included. Null when it does
+ * not, so the message starts a new request in the thread (`startSlackRequest`): the thread holds
+ * none of the factory, its latest request's session has ended, or its host turned the follow-up
+ * away as running nothing (`not_running`, a host that went idle between the read and the send).
  *
  * Only the factory's own requests in the thread count (`SlackRequestStore.inThread`), so a mention
  * of another factory's bot in the same thread never reaches this one's run. It comes before the
@@ -201,10 +237,13 @@ function followUpWordsFor(answer: FollowUpAnswer['kind'] | 'failed'): string {
  * message (`slackFollowUpKey`), so the same message is delivered once, and its author is the
  * linked person with a nameless label (`SLACK_FOLLOW_UP_AUTHOR`). Then:
  *
- * - `delivered`: Consola reacts 👀 on the message, and says nothing more;
+ * - `delivered`: the request takes the message (`take`), for the next answer posted to mark;
+ *   Consola reacts 👀 on the message and shows Slack's own status, and says nothing more. It
+ *   opens no turn: the run seen working on it does;
  * - `already_delivered`: the same message reached it before, and nothing is said;
- * - anything else, or a throw: a reply only the author sees, in their thread (`FOLLOW_UP_WORDS`):
- *   still starting, ended, or could not be reached.
+ * - a session still `starting`, or a host not ready yet: a reply only the author sees, in their
+ *   thread, to send it again in a moment (`FOLLOW_UP_WORDS`);
+ * - anything else, or a throw: a reply only the author sees, that it could not be reached.
  *
  * The text goes only into the follow-up: the log hears ids and what became of it.
  */
@@ -214,13 +253,9 @@ export async function followUpInThread(
   bot: Bot,
   message: SlackMessage,
   admitted: { personId: string; factory: Factory },
+  threads: readonly SlackRequestThread[],
 ): Promise<SlackMessageOutcome | null> {
   const { factory, personId } = admitted;
-  const threads = await ports.requests.inThread({
-    factoryId: factory.id,
-    channelId: message.channelId,
-    threadTs: message.threadTs,
-  });
   if (threads.some((thread) => thread.messageTs === message.ts)) {
     const reason = 'the message that started a request in this thread, sent again';
     ports.report(
@@ -228,49 +263,147 @@ export async function followUpInThread(
     );
     return { kind: 'dropped', reason };
   }
-  let open: CloudSession | null = null;
-  for (const thread of threads) {
-    const held = await ports.sessions.find(thread.sessionId);
-    if (held !== null && isOpenRequest(held)) {
-      open = held;
-      break;
+  const latest = threads.at(-1);
+  if (latest === undefined) return null;
+  const session = await ports.sessions.find(latest.sessionId);
+  const reach = followUpReach(session, app.workspaceId);
+  if (reach.kind === 'not_running') return null;
+
+  const sessionId = latest.sessionId;
+  const about = `run ${sessionId} with the message of Slack user ${message.userId} to factory ${factory.id}`;
+  let answer: FollowUpAnswer['kind'] | 'failed';
+  if (reach.kind === 'starting') {
+    answer = 'starting';
+    ports.report(`Did not follow up ${about}: starting.`);
+  } else {
+    try {
+      const sent = await sendFollowUp(
+        ports,
+        { workspaceId: app.workspaceId, sessionId },
+        {
+          key: slackFollowUpKey(message),
+          text: message.text,
+          author: { personId, label: slackFollowUpAuthor(message.via) },
+        },
+      );
+      answer = sent.kind;
+      ports.report(`Followed up ${about}: ${answer}.`);
+    } catch (error) {
+      ports.report(`Could not follow up ${about}: ${whatFailed(error)}.`);
+      answer = 'failed';
     }
   }
-  if (open === null) return null;
-
-  const about = `run ${open.id} with the message of Slack user ${message.userId} to factory ${factory.id}`;
-  let answer: FollowUpAnswer['kind'] | 'failed';
-  try {
-    const sent = await sendFollowUp(
-      ports,
-      { workspaceId: app.workspaceId, sessionId: open.id },
-      {
-        key: slackFollowUpKey(message),
-        text: message.text,
-        author: { personId, label: SLACK_FOLLOW_UP_AUTHOR },
-      },
-    );
-    answer = sent.kind;
-    ports.report(`Followed up ${about}: ${answer}.`);
-  } catch (error) {
-    ports.report(`Could not follow up ${about}: ${whatFailed(error)}.`);
-    answer = 'failed';
+  switch (answer) {
+    case 'not_running':
+      // Its host is gone: the message starts a new request in the thread.
+      return null;
+    case 'delivered':
+      // The next answer posted answers it: the turn under way, which the host keeps working until
+      // a message queued behind it is answered too, or the next one once the run takes it. The
+      // delivery opens no turn: the run seen working again does (`answerInThread`).
+      await ports.requests.take(sessionId, takenEntry(message.ts, message.via));
+      await bot.react({ channel: message.channelId, ts: message.ts, name: SEEN_REACTION });
+      await showStatus(
+        ports,
+        app,
+        bot,
+        { sessionId, channel: message.channelId, threadTs: message.threadTs },
+        'processing',
+        { fresh: true },
+      );
+      break;
+    case 'already_delivered':
+      break;
+    case 'starting':
+      await replyToAuthor(bot, message, FOLLOW_UP_WORDS.starting);
+      break;
+    default:
+      await replyToAuthor(bot, message, FOLLOW_UP_WORDS.unreachable);
   }
-  if (answer === 'delivered') {
-    await bot.react({ channel: message.channelId, ts: message.ts, name: SEEN_REACTION });
-  } else if (answer !== 'already_delivered') {
-    await replyToAuthor(bot, message, followUpWordsFor(answer));
-  }
-  return { kind: 'follow-up', sessionId: open.id, answer };
+  return { kind: 'follow-up', sessionId, answer };
 }
 
 /** When an agent run started, as its run records it: an ISO 8601 time. */
 const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 /**
+ * What a request is told of the thread its message was written in: its earlier messages, read
+ * from Slack (`Bot.thread`) and kept to what fits (`slackThreadOf`). None for a message that
+ * starts a thread; and none, with the failure logged by ids and Slack's code, when Slack would not
+ * give it: the request starts without it. A message Slack says is from another organisation is
+ * left out, and each author the run is told of who may not talk to the factory (`membersOf`) is
+ * marked so: the thread is anyone's words, never only the factory's people's.
+ */
+async function threadContextOf(
+  ports: SlackRequestPorts,
+  app: InstalledSlackApp,
+  bot: Bot,
+  message: SlackMessage,
+  factory: Factory,
+  about: string,
+  sharedChannel: boolean,
+): Promise<{ thread?: ReturnType<typeof slackThreadOf> }> {
+  if (!inThread(message)) return {};
+  const read = await bot.thread({
+    channel: message.channelId,
+    threadTs: message.threadTs,
+    before: message.ts,
+  });
+  if (!read.ok) {
+    ports.report(`Read no thread for ${about}: ${read.code}. It starts without it.`);
+    return {};
+  }
+  const context = {
+    botUserId: app.install.botUserId,
+    appTeamId: app.install.teamId,
+    sharedChannel,
+    before: message.ts,
+  };
+  const members = await membersOf(ports, app, factory, slackThreadAuthors(read.entries, context));
+  return { thread: slackThreadOf(read.entries, context, members) };
+}
+
+/**
+ * Which of the Slack users `authors` may talk to the factory, as `admitSlackMessage` judges an
+ * author: linked to a person (`linkedPersonOf`) who is a member of the workspace, read live, and
+ * sees the factory (`factoriesSeenBy`). Each is asked once, by ids alone, and nothing is logged; a
+ * store that does not answer leaves that author out, so they read as not a member.
+ */
+async function membersOf(
+  ports: SlackRequestPorts,
+  app: InstalledSlackApp,
+  factory: Factory,
+  authors: readonly string[],
+): Promise<Set<string>> {
+  const members = new Set<string>();
+  if (authors.length === 0) return members;
+  const { workspaceId } = app;
+  try {
+    const teams = await ports.teams.list(workspaceId);
+    for (const slackUserId of authors) {
+      const personId = await linkedPersonOf(ports.links, {
+        workspaceId,
+        slackTeamId: app.install.teamId,
+        slackUserId,
+      });
+      if (personId === null) continue;
+      const role = await ports.membership.roleOf(personId, workspaceId);
+      if (role === null) continue;
+      if (factoriesSeenBy({ personId, role }, teams, [factory]).length > 0) {
+        members.add(slackUserId);
+      }
+    }
+  } catch {
+    // Unread: whoever was not found yet reads as not a member, which is the safe side.
+  }
+  return members;
+}
+
+/**
  * Starts a request from Slack for an admitted author, per the design's "Starting a request", once
- * `followUpInThread` found no open request of the factory in the thread. The checks come first,
- * each refusal said in the thread in words, and nothing is recorded or sent:
+ * `followUpInThread` found no request of the factory in the thread whose session still runs
+ * (`threads` are the factory's requests there, oldest first). The checks come first, each refusal
+ * said in the thread in words, and nothing is recorded or sent:
  *
  * 1. the factory's latest files hold an agent team with no issues and an orchestrator, and every
  *    server its agents name resolves (`serversForRun`; the first problem is what the thread hears);
@@ -279,13 +412,16 @@ const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
  * 3. the workspace's runner offers that repository, if there is one (in any case), and the
  *    orchestrator's harness (`claude` when it names none), in the words `startAgentRun` records;
  * 4. Slack gives the message's permalink, which the run names;
- * 5. the plan reads (`slackRequestStart`).
+ * 5. the plan reads (`slackRequestStart`), told what the thread said before the message when it
+ *    was written in one (`threadContextOf`).
  *
  * Then the session is recorded (an agent run, `personId` null, its origin the message), the
- * thread with it (`slack_request`, which the session's row must hold first), and its run, a
- * request started by the author's person (`recordAgentRun`); the start is handed to the runner
- * (`handToRunner`); and, if it went, Consola reacts 👀 on the message and says in the thread where
- * to follow along. Its title is `<factory> · Slack: <first line>`.
+ * thread with it (`slack_request`, which the session's row must hold first, its first turn taking
+ * the message), and its run, a request started by the author's person (`recordAgentRun`); the
+ * start is handed to the runner (`handToRunner`); and, if it went, Consola reacts 👀 on the
+ * message, shows Slack's own status in the thread, and, for the first request of the factory in
+ * the thread alone, says there where to follow along: only the first thing Consola posts in a
+ * thread links its run. Its title is `<factory> · Slack: <first line>`.
  */
 export async function startSlackRequest(
   ports: SlackRequestPorts,
@@ -293,6 +429,8 @@ export async function startSlackRequest(
   bot: Bot,
   message: SlackMessage,
   admitted: { personId: string; factory: Factory },
+  threads: readonly SlackRequestThread[] = [],
+  where: { sharedChannel: boolean } = { sharedChannel: false },
 ): Promise<SlackMessageOutcome> {
   const { workspaceId } = app;
   const { factory, personId } = admitted;
@@ -352,6 +490,7 @@ export async function startSlackRequest(
       channelId: message.channelId,
       permalink,
       repository,
+      ...(await threadContextOf(ports, app, bot, message, factory, about, where.sharedChannel)),
     },
     id,
   );
@@ -401,7 +540,9 @@ export async function startSlackRequest(
       threadTs: message.threadTs,
       messageTs: message.ts,
       startedBy: personId,
+      turn: 0,
       posted: null,
+      taken: [takenEntry(message.ts, message.via)],
       createdAt: new Date(now * 1000),
     });
     threadRecorded = true;
@@ -419,8 +560,18 @@ export async function startSlackRequest(
   );
   if (held.status === 'failed') return { kind: 'started', session: held };
 
+  const first = threads.length === 0;
   await bot.react({ channel: message.channelId, ts: message.ts, name: SEEN_REACTION });
-  await say(START_WORDS.onIt(runPageUrl(ports.publicUrl, id)));
+  if (first) await say(START_WORDS.onIt(runPageUrl(ports.publicUrl, id)));
+  await showStatus(
+    ports,
+    app,
+    bot,
+    { sessionId: id, channel: message.channelId, threadTs: message.threadTs },
+    'processing',
+    // Slack names the thread's agent session as it makes it: for the first request there.
+    first ? { fresh: true, title: slackStatusTitle(message.text) } : { fresh: true },
+  );
   return { kind: 'started', session: held };
 }
 
@@ -455,13 +606,95 @@ async function failStart(
 }
 
 /**
- * Handles one event a factory's app received, after Slack had its answer: a mention of the bot or
- * a direct message to it (`readSlackEvent`) whose author may talk to the factory
- * (`admitSlackMessage`, always first) is a follow-up for the request open in its thread, if there
- * is one (`followUpInThread`), and otherwise starts a request for its orchestrator
- * (`startSlackRequest`). Anything else is dropped, and said in the log. Whatever fails is logged
- * with ids, never thrown, and the person is told in the thread, as far as Slack answers: Slack has
- * had its answer, and will not send the event again.
+ * The session id of the caller a stop from Slack is made as (`Caller.sessionId`). Only a GitHub
+ * Connect reads a caller's session id, to bind it to the browser it began in, and a stop never
+ * reaches one, so a fixed id that names no session serves.
+ */
+const SLACK_STOP_SESSION_ID = 'slack-stop';
+
+/**
+ * The latest request in the thread (`threads`, oldest first) whose session, in the app's
+ * workspace, is starting or running; null when none is.
+ */
+async function latestRunningOf(
+  ports: SlackRequestPorts,
+  workspaceId: string,
+  threads: readonly SlackRequestThread[],
+): Promise<CloudSession | null> {
+  for (const thread of threads.toReversed()) {
+    const session = await ports.sessions.find(thread.sessionId);
+    if (session === null || session.workspaceId !== workspaceId) continue;
+    if (session.status === 'starting' || session.status === 'running') return session;
+  }
+  return null;
+}
+
+/**
+ * Stops the work in a thread where someone pressed Slack's Stop button (`agent_session_stopped`).
+ * The person is admitted as a mention's author is (`admitSlackMessage`: Slack Connect refused,
+ * linked, a member, who sees the factory), each refusal said to them alone. Then the latest
+ * request of the factory in the thread whose session is starting or running is stopped as a
+ * person's stop stops it (`stopSession`), as that person: the session's follower then says in the
+ * thread that the run stopped, and the thread's status goes back to `active` with it. With no
+ * such request (none in the thread, or each one ended), the thread's status alone goes back to
+ * `active`: Slack leaves it `processing` until the app moves it.
+ */
+export async function stopInThread(
+  ports: SlackRequestPorts,
+  app: InstalledSlackApp,
+  bot: Bot,
+  stop: SlackStop,
+  where: { sharedChannel: boolean },
+): Promise<SlackMessageOutcome> {
+  // Admitted as a mention is. Its text is never read: it only must not be empty, which a mention's
+  // refusal would ask the person to fix.
+  const asMention: SlackMessage = { ...stop, via: 'mention', text: 'stop' };
+  const admitted = await admitSlackMessage(ports, app, bot, asMention, where);
+  if (admitted.kind !== 'admitted') return admitted;
+  const { personId, role, factory } = admitted;
+  const place = { channel: stop.channelId, threadTs: stop.threadTs };
+  const about = `Slack user ${stop.userId} of factory ${factory.id}`;
+
+  const threads = await ports.requests.inThread({
+    factoryId: factory.id,
+    channelId: stop.channelId,
+    threadTs: stop.threadTs,
+  });
+  const running = await latestRunningOf(ports, app.workspaceId, threads);
+  if (running !== null) {
+    const admission = admitCaller({
+      signedIn: {
+        personId,
+        sessionId: SLACK_STOP_SESSION_ID,
+        activeWorkspaceId: app.workspaceId,
+      },
+      shownWorkspaceId: app.workspaceId,
+      role,
+    });
+    // Always admitted: the person is signed in as themselves, in the app's workspace, with a role.
+    if (admission.ok) {
+      const stopped = await stopSession(ports, admission.caller, running.id);
+      ports.report(`Stopped run ${running.id} for ${about}: ${stopped.kind}.`);
+      if (stopped.kind === 'ok') return { kind: 'stopped', sessionId: running.id };
+    }
+  }
+  ports.report(`Stopped nothing for ${about}: no run of the factory starts or runs in the thread.`);
+  // No session shows `processing` here, so the one named is only forgotten, if remembered at all.
+  const sessionId = threads.at(-1)?.sessionId ?? '';
+  await showStatus(ports, app, bot, { sessionId, ...place }, 'active');
+  return { kind: 'nothing-running' };
+}
+
+/**
+ * Handles one event a factory's app received, after Slack had its answer: a mention of the bot, a
+ * direct message to it, or a plain reply in a thread with a request of the factory
+ * (`readSlackEvent`), whose author may talk to the factory (`admitSlackMessage`, always first), is
+ * a follow-up for the latest request in its thread while its session runs (`followUpInThread`),
+ * and otherwise starts a request for its orchestrator (`startSlackRequest`). A press of Slack's
+ * Stop button stops the request working in its thread (`stopInThread`). Anything else is dropped,
+ * and said in the log. Whatever fails is logged with ids, never thrown, and the person is told,
+ * in the thread or, for a stop, to them alone, as far as Slack answers: Slack has had its answer,
+ * and will not send the event again.
  */
 export async function handleSlackEvent(
   ports: SlackRequestPorts,
@@ -476,15 +709,42 @@ export async function handleSlackEvent(
   }
   const bot = botOf(ports, app);
   if (bot === null) return { kind: 'no-bot' };
+  if (read.kind === 'stop') {
+    const { stop } = read;
+    try {
+      return await stopInThread(ports, app, bot, stop, { sharedChannel: callback.sharedChannel });
+    } catch (error) {
+      ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);
+      await bot.whisper({
+        channel: stop.channelId,
+        user: stop.userId,
+        threadTs: stop.threadTs,
+        text: STOP_WORDS.failed,
+      });
+      return { kind: 'failed' };
+    }
+  }
   const { message } = read;
   try {
     const admitted = await admitSlackMessage(ports, app, bot, message, {
       sharedChannel: callback.sharedChannel,
     });
     if (admitted.kind !== 'admitted') return admitted;
-    const followedUp = await followUpInThread(ports, app, bot, message, admitted);
+    const threads = await ports.requests.inThread({
+      factoryId: admitted.factory.id,
+      channelId: message.channelId,
+      threadTs: message.threadTs,
+    });
+    if (message.via === 'reply' && threads.length === 0) {
+      const reason = 'a reply in a thread that holds no request of this factory';
+      ports.report(`Dropped ${about}: ${reason}.`);
+      return { kind: 'dropped', reason };
+    }
+    const followedUp = await followUpInThread(ports, app, bot, message, admitted, threads);
     if (followedUp !== null) return followedUp;
-    return await startSlackRequest(ports, app, bot, message, admitted);
+    return await startSlackRequest(ports, app, bot, message, admitted, threads, {
+      sharedChannel: callback.sharedChannel,
+    });
   } catch (error) {
     // Slack has its answer and will not send the event again: the person hears that it failed.
     ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);

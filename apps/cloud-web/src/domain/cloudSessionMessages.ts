@@ -217,6 +217,14 @@ export function noAgentsWords(phase: AgentRunPhase, agent: string): string {
 /** A dispatched agent that has sent no report. */
 export const NO_AGENT_REPORT = 'No report yet.';
 
+/** The fold that keeps Consola's prompt to an agent run's orchestrator, under its request. */
+export const PROMPT_FOLD_WORDS = 'What the orchestrator was told';
+
+/** Who an automation's agent run on a pull request came from, over its first message. */
+export function automationRequestWords(automation: string): string {
+  return `The ${automation} automation, on a pull request`;
+}
+
 /** How many agents the run dispatched, as the section's head counts them. */
 export function dispatchedCount(count: number): string {
   return count === 1 ? '1 agent' : `${count} agents`;

@@ -13,6 +13,7 @@ import {
   messageForSlackResult,
   messagesForCredentialsAnswer,
   messagesForCredentialsProblems,
+  NATIVE_STATUS_STEPS,
   otherWorkspaceWords,
   SLACK_STATE_WORDS,
   createStepHint,
@@ -36,6 +37,16 @@ describe('the setup’s words', () => {
       installedWhere({ handle: 'code-review', team: { id: 'T024BE7LD', name: 'Sprocket' } }),
     ).toBe('@code-review in Sprocket');
     expect(installedWhere({ handle: 'code-review', team: null })).toBe('@code-review');
+  });
+});
+
+describe('the words that update an app made from an older manifest', () => {
+  it('are three steps: copy, replace on the App Manifest page, and add to Slack again', () => {
+    expect(Object.keys(NATIVE_STATUS_STEPS)).toEqual(['copy', 'replace', 'install']);
+    expect(NATIVE_STATUS_STEPS.replace).toContain('App Manifest');
+    expect(NATIVE_STATUS_STEPS.replace).toContain('Save Changes');
+    expect(NATIVE_STATUS_STEPS.replace).toContain('Request URL');
+    expect(NATIVE_STATUS_STEPS.install).toContain('Add it to Slack again');
   });
 });
 

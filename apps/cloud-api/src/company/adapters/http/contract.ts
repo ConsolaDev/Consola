@@ -651,7 +651,7 @@ export const RunSummary = z
     trigger: RunTrigger,
     triggerDetail: z.string().nullable().openapi({
       description:
-        "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention` or `slack_dm`), the cron schedule, or the poll's check.",
+        "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check.",
     }),
     startedBy: z.string().nullable().openapi({
       description:
@@ -1103,8 +1103,10 @@ export const SlackSessionOrigin = z
     agent: z
       .string()
       .openapi({ description: 'The agent that takes the first turn: the orchestrator.' }),
-    via: z.enum(['mention', 'dm']).openapi({
-      description: '`mention`: the bot was mentioned in a channel; `dm`: sent a direct message.',
+    via: z.enum(['mention', 'dm', 'reply']).openapi({
+      description:
+        '`mention`: the bot was mentioned in a channel; `dm`: sent a direct message; `reply`: a ' +
+        'plain reply in a channel’s thread where the bot answered before.',
     }),
     message: z
       .strictObject({

@@ -8,6 +8,7 @@ import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
+import { hostPresentation } from './hostMessages.ts';
 import { Disclosure, formatBytes, ItemHeader, ItemRow, StatusBadge, Tag } from './parts.tsx';
 
 export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
@@ -55,22 +56,30 @@ const NO_SKILLS: readonly InlineSkill[] = [];
 
 export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'> }) {
   // The person's skills and file links as chips, as the composer drew them (CON-262).
-  const { skills = NO_SKILLS } = useConversationView();
+  const { skills = NO_SKILLS, hostMessages, firstMessageId } = useConversationView();
   const chips = useMemo(() => ({ skills }), [skills]);
-  // An MCP app's message (`context.app`) is the app's words, which the person let through: it is
-  // never drawn as the person's own.
+  // An MCP app's message (`context.app`) is the app's words, which the person let through, and a
+  // message the host dispatched itself (`hostMessages.ts`) is Consola's: neither is ever drawn as
+  // the person's own.
   const app = item.context?.app;
-  const sender = app === undefined ? SENDERS[item.createdBy] : `Sent by the ${app.server} app`;
+  const host = app === undefined ? hostPresentation(item, firstMessageId, hostMessages) : undefined;
+  const sender =
+    app !== undefined ? `Sent by the ${app.server} app` : (host?.sender ?? SENDERS[item.createdBy]);
+  const text = <Markdown chips={chips} text={item.text} />;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <div className="cui-user-message" data-sender={app === undefined ? undefined : 'mcp-app'}>
+      <div
+        className="cui-user-message"
+        data-sender={app !== undefined ? 'mcp-app' : host === undefined ? undefined : 'host'}
+      >
         {sender === undefined ? null : <div className="cui-item-detail">{sender}</div>}
-        {item.workflowScript === true ? (
-          <Disclosure summary="A workflow's script">
-            <Markdown chips={chips} text={item.text} />
-          </Disclosure>
+        {host?.lead === undefined ? null : <p className="cui-message-lead">{host.lead}</p>}
+        {host?.fold !== undefined ? (
+          <Disclosure summary={host.fold}>{text}</Disclosure>
+        ) : item.workflowScript === true ? (
+          <Disclosure summary="A workflow's script">{text}</Disclosure>
         ) : (
-          <Markdown chips={chips} text={item.text} />
+          text
         )}
         <Attachments attachments={item.attachments} />
         {item.status === 'failed' ? <StatusBadge status="failed" /> : null}

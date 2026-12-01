@@ -58,6 +58,7 @@ function ports(over: Partial<SlackEventPorts> = {}): SlackEventPorts {
     apps: stores.apps,
     factories: createDrizzleStores(db).factories,
     events: stores.events,
+    requests: stores.requests,
     sealer: markingSealer,
     signatures: slackSignatures,
     clock: { nowSeconds: () => NOW },
@@ -102,6 +103,7 @@ async function install() {
       botUserId: 'U0BOT',
       installedBy: 'person-dana',
       installedAt: new Date(NOW * 1000),
+      scopes: null,
     },
     botToken: markingSealer.seal('xoxb-sprocket'),
     handle: 'code-review',
@@ -266,7 +268,27 @@ describe('receiveSlackEvent, once the app is added to a Slack workspace', () => 
     });
   });
 
-  it('ignores what release 1 does not handle before recording anything, and hands nothing on', async () => {
+  it("records a press of Slack's Stop button and hands it on, in any thread, as it records every event", async () => {
+    const event = {
+      type: 'agent_session_stopped',
+      user: 'U0ALICE',
+      channel: 'C0CATALOG',
+      thread_ts: '1795000500.000100',
+      event_ts: '1795000590.000100',
+    };
+    const sent = request(callback({ event_id: 'Ev0STOP', event }));
+    expect(await receiveSlackEvent(ports(), sent)).toEqual({
+      kind: 'accepted',
+      factoryId: factory.id,
+      eventId: 'Ev0STOP',
+      eventType: 'agent_session_stopped',
+    });
+    await afterTheAnswer();
+    expect(handled.map(([, each]) => each.eventId)).toEqual(['Ev0STOP']);
+    expect(await receiveSlackEvent(ports(), sent)).toMatchObject({ kind: 'duplicate' });
+  });
+
+  it('ignores what Consola does not handle before recording anything, and hands nothing on', async () => {
     const posted = {
       type: 'message',
       channel_type: 'channel',
@@ -279,6 +301,10 @@ describe('receiveSlackEvent, once the app is added to a Slack workspace', () => 
     for (const [event, reason] of [
       [{ type: 'reaction_added', user: 'U0ALICE', reaction: 'eyes' }, 'a reaction'],
       [{ type: 'member_joined_channel', user: 'U0ALICE' }, 'someone joined a channel'],
+      [
+        { type: 'app_home_opened', user: 'U0ALICE', tab: 'messages' },
+        "someone opened the app's home",
+      ],
       [posted, 'a message in a channel, with no mention of the bot'],
       [fromTheBot, 'a bot wrote it'],
     ] as const) {
@@ -299,6 +325,72 @@ describe('receiveSlackEvent, once the app is added to a Slack workspace', () => 
     ).toMatchObject({
       kind: 'accepted',
     });
+  });
+
+  it('takes a plain reply only in a thread that holds a request of the factory, recording nothing else', async () => {
+    const reply = {
+      type: 'message',
+      channel_type: 'channel',
+      user: 'U0ALICE',
+      text: 'summarize what was said here',
+      ts: '1795000050.000100',
+      thread_ts: '1795000000.000100',
+      channel: 'C0CATALOG',
+    };
+    const asReply = request(callback({ event_id: 'Ev0REPLY', event: reply }));
+    expect(await receiveSlackEvent(ports(), asReply)).toEqual({
+      kind: 'ignored',
+      factoryId: factory.id,
+      type: 'message',
+      reason: 'a reply in a thread that holds no request of this factory',
+    });
+
+    await createDrizzleStores(db).cloudSessions.insert({
+      id: 'session-1',
+      workspaceId: 'sprocket',
+      personId: null,
+      repository: null,
+      harness: 'claude',
+      status: 'running',
+      title: null,
+      hostUrl: null,
+      error: null,
+      errorCode: null,
+      runnerId: 'runner-1',
+      createdAt: NOW,
+      endedAt: null,
+      origin: null,
+      agentRun: null,
+    });
+    await stores.requests.record({
+      workspaceId: 'sprocket',
+      sessionId: 'session-1',
+      factoryId: factory.id,
+      slackTeamId: 'T0SPROCKET',
+      channelId: 'C0CATALOG',
+      threadTs: '1795000000.000100',
+      messageTs: '1795000000.000100',
+      startedBy: 'person-alice',
+      turn: 0,
+      posted: null,
+      taken: [],
+      createdAt: new Date(NOW * 1000),
+    });
+    // Nothing was recorded of it before: the same event is new, and taken now.
+    expect(await receiveSlackEvent(ports(), asReply)).toEqual({
+      kind: 'accepted',
+      factoryId: factory.id,
+      eventId: 'Ev0REPLY',
+      eventType: 'message',
+    });
+    // Another thread of the channel is still people's own.
+    const elsewhere = { ...reply, thread_ts: '1795000077.000100' };
+    expect(
+      await receiveSlackEvent(
+        ports(),
+        request(callback({ event_id: 'Ev0ELSE', event: elsewhere })),
+      ),
+    ).toMatchObject({ kind: 'ignored' });
   });
 
   it('changes nothing for an event Slack sends again, however it was signed', async () => {

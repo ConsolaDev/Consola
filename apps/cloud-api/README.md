@@ -315,6 +315,28 @@ addresses, both on Slack's public address: the factory's events
    factory's settings with `?slack=<result>` (`installed`, or why not).
 
 Then invite the bot to the channels it should listen in: `/invite @<handle>`.
+A mention of the bot, or a direct message to it, starts a request; in its
+thread any reply carries on with it, with no mention needed, and a message
+that starts with `(aside)` or `!aside` is left alone. The bot shows that it
+works with 👀 on each message it took, which becomes ✅ or ❌ once that turn
+is answered.
+
+The manifest declares the app an agent (`features.agent_view`, scope
+`assistant:write`), so it also shows Slack's own working status in its
+threads, where the Slack workspace's plan allows it, with Slack's Stop
+button (event `agent_session_stopped`), which stops the run working in the
+thread for a person who may talk to the factory. It also describes the app,
+suggests one prompt in a direct message, turns the Tasks tab off and
+subscribes to `app_home_opened`, which Slack asks of an agent's app.
+
+A change to the manifest reaches an app already made only by hand. An app
+made from an older manifest shows reactions alone, and the factory's
+settings show its owners and admins the steps: copy the manifest, replace
+the one on the app's App Manifest page in Slack and press Save Changes
+(verify the Request URL if Slack asks), then Add to Slack again, which is
+what records the new scopes. The settings stop saying so once Slack granted
+`assistant:write` (`nativeStatus`).
+
 Disconnect (`DELETE /api/factories/<id>/slack`) revokes the bot token and
 forgets everything kept for the app; the app itself stays in Slack until it
 is deleted on its page there (`https://api.slack.com/apps/<app id>`).
