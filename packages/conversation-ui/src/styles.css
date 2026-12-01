@@ -11,7 +11,7 @@
   /* How wide an item of the timeline is drawn. */
   --cui-content-width: 48rem;
   /* How wide the composer's parts are drawn: a little wider than the timeline, both centred. */
-  --cui-composer-width: calc(var(--cui-content-width) + var(--space-7));
+  --cui-composer-width: calc(var(--cui-content-width) + 2 * var(--space-8));
   position: relative;
   display: flex;
   flex-direction: column;

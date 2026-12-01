@@ -1163,8 +1163,8 @@ describe('under the timeline', () => {
     try {
       await page.viewport(1400, 900);
       const wide = await measure();
-      // `--space-7` wider: the box stands 20 pixels past the items on either side, at the apps' scaling.
-      expect(Math.round(wide.card.width - wide.item.width)).toBe(40);
+      // Twice `--space-8` wider: the box stands 48 pixels past the items on either side, at the apps' scaling.
+      expect(Math.round(wide.card.width - wide.item.width)).toBe(96);
       expect(Math.round(wide.item.left + wide.item.width / 2)).toBe(
         Math.round(wide.card.left + wide.card.width / 2),
       );
