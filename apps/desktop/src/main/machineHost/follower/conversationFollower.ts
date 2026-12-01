@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import { CommandId, EnvironmentId, MessageId, RunId, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import {
   latestExecutedRun,
@@ -51,8 +51,9 @@ import type {
  *
  * Bundled on its own (`scripts/bundle-follower.mjs`), since main's CommonJS cannot load the
  * client's TypeScript source; `followerContract.ts` is the seam. It sends the host nothing of its
- * own: no answer, no stop. Only the person answers a conversation. The one command it carries is
- * a conductor's prompt (`send`), queued behind whatever runs.
+ * own: no answer, no stop. Only the person answers a conversation. It carries two commands: a
+ * conductor's prompt (`send`), queued behind whatever runs, and the person's resume of a run a
+ * usage limit stopped, once the limit reset (`resumeAfterLimit`).
  */
 
 /** How the client names the host in its sentences. */
@@ -425,6 +426,32 @@ export function followConversation(options: FollowConversationOptions): Conversa
           Effect.timeoutOrElse({
             duration: SEND_TIMEOUT,
             orElse: () => Effect.fail(new Error('The conversation did not take the message.')),
+          }),
+        ),
+      );
+    },
+    async resumeAfterLimit(runId) {
+      if (closed) throw new Error('The conversation is no longer followed.');
+      await runtime.runPromise(
+        startThreadTurn({
+          threadId: ThreadId.make(options.hostSessionId),
+          // Made of the run's id: a resume the host took already is not run again.
+          commandId: CommandId.make(`resume-at-reset:${runId}`),
+          // Empty: the client sends t3's own words, and the orchestrator draws it as a resume.
+          message: {
+            messageId: MessageId.make(`resume-at-reset:${runId}`),
+            role: 'user',
+            text: '',
+            attachments: [],
+          },
+          manualContinuationOfRunId: RunId.make(runId),
+          // The person's own act: they chose it from the conversation's strip.
+          creationSource: 'web',
+          dispatchMode: 'start',
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: SEND_TIMEOUT,
+            orElse: () => Effect.fail(new Error('The conversation did not take the resume.')),
           }),
         ),
       );

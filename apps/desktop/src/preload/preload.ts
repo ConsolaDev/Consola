@@ -11,7 +11,7 @@ import type {
   SnoozeBatchResult,
 } from '../shared/preferences';
 import type { SnoozePresetSetting, SnoozeWhen } from '../shared/snooze';
-import type { UsageLimitsState } from '../shared/usageLimits';
+import type { ResumeAtResetAnswer, UsageLimitsState } from '../shared/usageLimits';
 import type {
   CleanupHistoryEntry,
   CleanupPreview,
@@ -563,6 +563,12 @@ contextBridge.exposeInMainWorld('attentionAPI', {
 contextBridge.exposeInMainWorld('usageLimitsAPI', {
   getSnapshot: (): Promise<UsageLimitsState> =>
     ipcRenderer.invoke(IPC_CHANNELS.USAGE_LIMITS_SNAPSHOT),
+  resumeAtReset: (
+    workspaceId: string,
+    sessionId: string,
+    on: boolean,
+  ): Promise<ResumeAtResetAnswer> =>
+    ipcRenderer.invoke(IPC_CHANNELS.USAGE_LIMITS_RESUME_AT_RESET, workspaceId, sessionId, on),
   onChanged: (callback: (state: UsageLimitsState) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: UsageLimitsState) =>
       callback(state);

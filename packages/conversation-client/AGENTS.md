@@ -25,8 +25,11 @@ Desktop main follows each conversation open on the machine host over it too, hea
 on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
 for main's CommonJS), for attention, snoozes, usage limits and names. It keeps only what those
 read of each thread (`followThread`'s `retain`), since it follows every open conversation for as
-long as Consola runs. The one command it sends is a conductor's prompt, queued behind whatever
-runs (`startThreadTurn`, `creationSource: 'mcp'`); it never answers a request or stops a turn.
+long as Consola runs. It sends two commands: a conductor's prompt, queued behind whatever runs
+(`startThreadTurn`, `creationSource: 'mcp'`), and the person's resume of a run a usage limit
+stopped, once the limit reset (`startThreadTurn` with `manualContinuationOfRunId`, started at
+once, `creationSource: 'web'`, which the orchestrator refuses while a request is pending); it
+never answers a request or stops a turn.
 `@consola/cloud-session-e2e` drives a cloud session end to end through it as a
 page does (the built cloud app's pass and record routes, the session gateway, a
 runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change

@@ -1,6 +1,7 @@
 import type { ComposerUsageLimit } from '@consola/conversation-ui';
 import { sessionLabel } from '../../../shared/sessionLabel';
 import { useSessionAttention, useSessionSnooze } from '../../stores/attentionStore';
+import { usageLimitsBridge } from '../../services/usageLimitsBridge';
 import { useSessionUsageLimit } from '../../stores/usageLimitsStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { snoozeWithUndo, wakeWithUndo } from '../../utils/snoozeActions';
@@ -36,6 +37,10 @@ export function useComposerUsageLimit(sessionId: string): ComposerUsageLimit | n
             ),
           wake: () =>
             wakeWithUndo(workspaceId, [sessionId], { [sessionId]: sessionLabel(session) }),
+          resumeAtReset: async (on) => {
+            const answer = await usageLimitsBridge.resumeAtReset(workspaceId, sessionId, on);
+            if (!answer.ok) throw new Error(answer.reason);
+          },
         };
   return composerUsageLimitOf({ limit, attention, snooze, actions });
 }

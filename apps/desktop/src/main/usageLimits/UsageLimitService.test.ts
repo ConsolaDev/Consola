@@ -12,7 +12,7 @@ import type { HarnessDriver } from '../drivers';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { HarnessLimitsCache } from './HarnessLimitsCache';
 import { UsageLimitService } from './UsageLimitService';
-import type { UsageLimitsStateFile } from './UsageLimitService';
+import type { ResumeOutcome, UsageLimitsStateFile } from './UsageLimitService';
 
 const HOUR = 60 * 60 * 1000;
 const T0 = 10_000_000;
@@ -27,6 +27,9 @@ let snoozer: {
   usageLimitHit: Mock<Snoozer['usageLimitHit']>;
 };
 let service: UsageLimitService;
+/** What main's resume answers next, and every resume it was asked for. */
+let resumeAnswer: ResumeOutcome | Error;
+let resumes: Array<[string, string]>;
 
 const driver = {
   id: 'claude',
@@ -59,6 +62,11 @@ function build() {
     snoozer,
     terminalStatus: (instanceId) => terminals.get(instanceId) ?? 'exited',
     file: new JsonStateFile<UsageLimitsStateFile>(path.join(dir, 'usage-limits.json')),
+    resume: async (sessionId, runId) => {
+      resumes.push([sessionId, runId]);
+      if (resumeAnswer instanceof Error) throw resumeAnswer;
+      return resumeAnswer;
+    },
   });
   service.load();
 }
@@ -85,6 +93,8 @@ beforeEach(() => {
   terminals = new Map([['inst-1', 'ready']]);
   answer = usedUp(T0 + 2 * HOUR);
   reads = 0;
+  resumeAnswer = 'sent';
+  resumes = [];
   snoozer = {
     usageLimitStopped: vi.fn<Snoozer['usageLimitStopped']>(),
     usageLimitHit: vi.fn<Snoozer['usageLimitHit']>(() => 'snoozed'),
@@ -253,6 +263,147 @@ describe('when the reset passes', () => {
       resetsAt: T0 + 5 * HOUR,
       newStop: false,
     });
+  });
+});
+
+describe('resuming at the reset, as the person asked (a conversation)', () => {
+  /** The session as a conversation on the machine host, stopped by its thread on run-1. */
+  const conversationStopped = async () => {
+    workspace.sessions[0] = { ...workspace.sessions[0], onMachineHost: true };
+    service.threadStopped('inst-1', { runId: 'run-1', at: T0 });
+    await settle();
+  };
+
+  it('is asked for and taken back by the person, and said in the state', async () => {
+    await conversationStopped();
+    expect(service.resumeAtReset('s1', true)).toEqual({ ok: true });
+    expect(service.state().sessions.s1).toMatchObject({ resumeAtReset: true });
+    // Kept across a restart.
+    build();
+    expect(service.state().sessions.s1).toMatchObject({ resumeAtReset: true });
+    expect(service.resumeAtReset('s1', false)).toEqual({ ok: true });
+    expect(service.state().sessions.s1?.resumeAtReset).toBeUndefined();
+  });
+
+  it('resumes the run that stopped once the CLI says the reset came, and then the limit is over', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([['s1', 'run-1']]);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('waits for a reset that moved later, still asked for', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = usedUp(T0 + 5 * HOUR);
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([]);
+    expect(service.state().sessions.s1).toMatchObject({
+      resetsAt: T0 + 5 * HOUR,
+      resumeAtReset: true,
+    });
+    answer = below;
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect(resumes).toEqual([['s1', 'run-1']]);
+  });
+
+  it('sends nothing at the reset unless asked', async () => {
+    await conversationStopped();
+    answer = below;
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([]);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('tries again when the conversation is next read, while it cannot be sent now', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    resumeAnswer = 'wait';
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toHaveLength(1);
+    // Kept, and the timer does not spin on a reset that has passed.
+    expect(service.state().sessions.s1).toMatchObject({ resumeAtReset: true });
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(resumes).toHaveLength(1);
+    expect(reads).toBe(2);
+    // Kept across a restart too, and sent once its conversation is read.
+    build();
+    resumeAnswer = 'sent';
+    service.conversationRead('s1');
+    await settle();
+    expect(resumes).toEqual([
+      ['s1', 'run-1'],
+      ['s1', 'run-1'],
+    ]);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('lets a resume go when something ran since', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    resumeAnswer = 'stale';
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([['s1', 'run-1']]);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('lets a resume go that the host refused', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    resumeAnswer = new Error('This thread can no longer be resumed from that run.');
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([['s1', 'run-1']]);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('lets a resume go that comes due over a day past its reset', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    resumeAnswer = 'wait';
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 25 * HOUR);
+    service.conversationRead('s1');
+    await settle();
+    expect(resumes).toHaveLength(1);
+    expect(service.state().sessions).toEqual({});
+  });
+
+  it('is offered only to a conversation stopped by its thread, with a reset ahead', async () => {
+    // A terminal session's limit: no conversation to carry on.
+    service.hookStopped('inst-1');
+    await settle();
+    expect(service.resumeAtReset('s1', true)).toEqual({
+      ok: false,
+      reason: 'Only a conversation can carry on by itself at the reset.',
+    });
+    service.hookCleared('inst-1');
+    // No reset time from the CLI: nothing to wait for.
+    answer = usedUp();
+    await conversationStopped();
+    expect(service.resumeAtReset('s1', true)).toEqual({
+      ok: false,
+      reason: 'No reset time is known for its usage limit.',
+    });
+    expect(service.resumeAtReset('nobody', true)).toEqual({
+      ok: false,
+      reason: 'It is not stopped on a usage limit.',
+    });
+  });
+
+  it('is forgotten with its stop when a later turn runs', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    service.threadCleared('inst-1');
+    answer = below;
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([]);
   });
 });
 

@@ -1181,7 +1181,8 @@ socket is running any binary as the person, so:
   has open (`openSessions`, `onOpenedChange`) a headless
   `@consola/conversation-client` on ports of main's own, relayed to the
   session's socket as a window's are; it sends nothing of its own (a
-  conductor's prompt is the one command it carries, below). Main's CommonJS
+  conductor's prompt and the person's resume at a usage limit's reset are
+  the two commands it carries, below). Main's CommonJS
   cannot load the client's TypeScript source, so the follower
   (`machineHost/follower/conversationFollower.ts`) is one CommonJS bundle of
   its own (`scripts/bundle-follower.mjs`, run by `build:main`, beside main's
@@ -1208,18 +1209,27 @@ socket is running any binary as the person, so:
   recorded before main began following it; the first message and title to
   the `SessionNamer`; the person's act to the `Snoozer`. `sessionStatus`
   reads a followed conversation's status before any terminal's, and one main
-  does not follow is `exited`, as a terminal that is not running is. The one
-  command a follower carries is a conductor's `send_prompt` to a conversation
-  in its group (`ConversationFollowers.send`): queued behind whatever runs
-  (`dispatchMode: 'queue'`), so it never steers a turn or answers a
-  question, and sent as `creationSource: 'mcp'`, so it is never the person's
-  act; a conversation not open on the host refuses it.
+  does not follow is `exited`, as a terminal that is not running is. A
+  follower carries two commands. One is a conductor's `send_prompt` to a
+  conversation in its group (`ConversationFollowers.send`): queued behind
+  whatever runs (`dispatchMode: 'queue'`), so it never steers a turn or
+  answers a question, and sent as `creationSource: 'mcp'`, so it is never the
+  person's act. The other is the person's resume of a run a usage limit
+  stopped, which they asked for from the conversation's strip ("Resume at
+  reset", below in "Usage Limits Are Asked of the CLI";
+  `ConversationFollowers.resumeAfterLimit`): t3's Continue, a
+  `message.dispatch` with `manualContinuationOfRunId` started at once, ids
+  made of the run's so it runs once, sent as the person's
+  (`creationSource: 'web'`). The orchestrator takes it only while that run is
+  still the thread's latest and no request is pending, so it never answers a
+  question either. A conversation not open on the host refuses both.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
   window, `machineConversation.test.ts`; main's attention, snoozes, usage
   limits and names from replays of t3's `simple`, `tool_call_denied_write`
-  and `usage_limit` fixtures, `conversationFollower.test.ts`), which main's
+  and `usage_limit` fixtures, the last with a resume at its reset that the
+  host takes as t3's Continue, `conversationFollower.test.ts`), which main's
   CommonJS resolution cannot, so `tsconfig.main.json` leaves them out, with
   the follower's source, and `tsconfig.machine-tests.json` checks them. The
   desktop E2E `machine-host.spec.ts` runs the port's whole way in the real app, over a
@@ -2466,6 +2476,26 @@ and Snooze until reset (or, while snoozed until the reset, Wake now) through
 the Snoozer, as the terminal's strip offers it. A snooze the person chose for
 another time is theirs: the strip offers nothing over it. With no reset time
 it offers nothing that waits for one.
+
+A conversation's strip also offers **Resume at reset** (t3's, whose server
+armed it on the thread and resumed by the thread's own reset time; Consola's
+host composes no such worker, and reads no thread's time). The person's press
+asks main (`usage-limits:resume-at-reset`, `UsageLimitService.resumeAtReset`),
+which takes it only for a conversation main follows, stopped by its thread,
+with a reset ahead the CLI gave, and keeps it on the stop
+(`usage-limits.json`, `resumeAtReset`, shown back as Cancel resume). When the
+known reset comes, main asks the CLI again, as for any limit; once it no
+longer binds (or the CLI does not answer), the stop's run is resumed through
+main's follower (`deps.resume`, then `ConversationFollowers.resumeAfterLimit`,
+above), only while the follower reads that very stop as the thread's latest
+and the conversation at rest: no turn under way, no approval or question
+waiting. Not now (the conversation not open on the host, a side chat's turn
+running, a question waiting), the limit stays, marked due, and main tries
+again each time it reads the conversation (`conversationRead`); a resume due
+over a day past its reset is let go (`MAX_OVERDUE_RESUME_MS`, as t3's
+recovery lets one go). A later turn, a new stop, the conversation replaced or
+the host's refusal ends it. Nothing types for a terminal session: its strip
+offers no resume.
 
 ### Claude's Own Storage
 

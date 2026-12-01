@@ -260,7 +260,7 @@ import { Snoozer } from './attention/Snoozer';
 import { HarnessLimitsCache } from './usageLimits/HarnessLimitsCache';
 import { UsageLimitService } from './usageLimits/UsageLimitService';
 import type { HarnessTarget, UsageLimitsStateFile } from './usageLimits/UsageLimitService';
-import type { UsageLimitsState } from '../shared/usageLimits';
+import type { ResumeAtResetAnswer, UsageLimitsState } from '../shared/usageLimits';
 import { launchFieldsFor as harnessLaunchFields } from '../shared/harness';
 import { PreferencesService } from './state/PreferencesService';
 import type {
@@ -1633,6 +1633,18 @@ export function setupIpcHandlers(): boolean {
     file: new JsonStateFile<UsageLimitsStateFile>(
       path.join(app.getPath('userData'), 'usage-limits.json'),
     ),
+    // "Resume at reset": the person's own resume of the run their conversation stopped on,
+    // sent through main's follower once the limit reset. Only while that run is still the
+    // thread's latest stop and the conversation is at rest (no turn, no question waiting); the
+    // orchestrator checks both again. Not now, it is tried again when the conversation is read.
+    resume: async (sessionId, runId) => {
+      const followers = conversations?.followers;
+      const facts = followers?.facts(sessionId) ?? null;
+      if (!followers || facts === null) return 'wait';
+      if (facts.limitStop?.runId !== runId) return 'stale';
+      if (facts.status !== 'ready') return 'wait';
+      return (await followers.resumeAfterLimit(sessionId, runId)) ? 'sent' : 'wait';
+    },
   });
   usageLimitService = usageLimits;
   usageLimits.load();
@@ -1642,6 +1654,23 @@ export function setupIpcHandlers(): boolean {
     }
   });
   ipcMain.handle(IPC_CHANNELS.USAGE_LIMITS_SNAPSHOT, (): UsageLimitsState => usageLimits.state());
+  ipcMain.handle(
+    IPC_CHANNELS.USAGE_LIMITS_RESUME_AT_RESET,
+    (_event, workspaceId: unknown, sessionId: unknown, on: unknown): ResumeAtResetAnswer => {
+      if (
+        typeof workspaceId !== 'string' ||
+        typeof sessionId !== 'string' ||
+        typeof on !== 'boolean'
+      ) {
+        return { ok: false, reason: 'That is not a session.' };
+      }
+      const workspace = workspaces.getAll().find((candidate) => candidate.id === workspaceId);
+      if (!workspace?.sessions.some((session) => session.id === sessionId)) {
+        return { ok: false, reason: 'It no longer exists.' };
+      }
+      return usageLimits.resumeAtReset(sessionId, on);
+    },
+  );
   workspaces.onChange(() => usageLimits.sync());
   const limitResetFor = (sessionId: string) => usageLimits.resetFor(sessionId);
 
@@ -1774,9 +1803,11 @@ export function setupIpcHandlers(): boolean {
   });
   manager.addStatusListener((instanceId, status) => sessionNamer.statusChanged(instanceId, status));
   // Every conversation main follows on the machine host, as its follower reads it.
-  conversations?.followers.onFacts((sessionId, facts, since) =>
-    conversationAttention.facts(sessionId, facts, since),
-  );
+  conversations?.followers.onFacts((sessionId, facts, since) => {
+    conversationAttention.facts(sessionId, facts, since);
+    // A resume at a limit's reset that could not be sent then may be sent now.
+    if (facts !== null) usageLimitService?.conversationRead(sessionId);
+  });
   // A notice on screen prompts a read of the harness's limits.
   manager.addLimitNoticeListener((instanceId, showing) =>
     usageLimitService?.noticeChanged(instanceId, showing),

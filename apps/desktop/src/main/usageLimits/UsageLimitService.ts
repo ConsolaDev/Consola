@@ -1,6 +1,11 @@
 import type { TerminalStatus } from '../../shared/terminalStatus';
 import { exhaustedWindows, harnessLimitedUntil, limitResetAt } from '../../shared/usageLimits';
-import type { HarnessLimits, SessionUsageLimit, UsageLimitsState } from '../../shared/usageLimits';
+import type {
+  HarnessLimits,
+  ResumeAtResetAnswer,
+  SessionUsageLimit,
+  UsageLimitsState,
+} from '../../shared/usageLimits';
 import type { Session, Workspace } from '../../shared/workspace';
 import { findSessionById, findSessionByInstanceId } from '../attention';
 import type { Snoozer } from '../attention/Snoozer';
@@ -16,6 +21,20 @@ export const MIN_AUTO_SNOOZE_MS = 60_000;
 /** Changes inside this window go out as one push, as attention's do. */
 const PUSH_MS = 100;
 
+/**
+ * How long past its reset a resume the person asked for may still be sent: one that comes due
+ * later (Consola closed, the conversation not opened again) is let go, as t3's recovery lets an
+ * overdue one go (`MAX_OVERDUE_ARM_MS`), rather than starting a turn a day late.
+ */
+export const MAX_OVERDUE_RESUME_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * What became of a resume main tried to send: taken, not now (nothing follows the conversation,
+ * or it is working or waits on the person: tried again when it is next read), or no longer the
+ * stop it was for (something ran since).
+ */
+export type ResumeOutcome = 'sent' | 'wait' | 'stale';
+
 /** Where a session's terminal has come to rest: the turn the limit stopped is over on screen. */
 const AT_REST: ReadonlySet<TerminalStatus> = new Set(['ready', 'needs-attention', 'exited']);
 
@@ -27,6 +46,8 @@ interface StoredLimit extends SessionUsageLimit {
   newStop: boolean;
   /** The conversation's run that stopped, for a stop its thread recorded: one stop per run. */
   runId?: string;
+  /** Its reset came and the person asked to carry on: main resumes it as soon as it can. */
+  resumeDue?: boolean;
 }
 
 export interface UsageLimitsStateFile {
@@ -48,6 +69,12 @@ export interface UsageLimitServiceDeps {
   snoozer: Pick<Snoozer, 'usageLimitStopped' | 'usageLimitHit'>;
   terminalStatus(instanceId: string): TerminalStatus;
   file: JsonStateFile<UsageLimitsStateFile>;
+  /**
+   * Resumes a conversation's run that stopped on its limit, once the limit reset and the person
+   * asked for it ("Resume at reset", `ConversationFollowers.resumeAfterLimit`). Without it, no
+   * conversation is offered that. A rejection is a refusal: the resume is let go.
+   */
+  resume?: (sessionId: string, runId: string) => Promise<ResumeOutcome>;
   now?: () => number;
   arm?: typeof armAt;
 }
@@ -69,6 +96,13 @@ export interface UsageLimitServiceDeps {
  * Owns when to offer an automatic snooze (the answer is in and the terminal
  * has come to rest, with the reset more than a minute away). The Snoozer
  * owns whether.
+ *
+ * And, for a conversation on the machine host whose person asked for it
+ * ("Resume at reset", `resumeAtReset`), when to carry on: once the reset the
+ * CLI gave has come and the CLI no longer says it binds, the run that stopped
+ * is resumed (`deps.resume`), if it is still the thread's latest and nothing
+ * waits on the person; not now, it is tried again each time main reads the
+ * conversation (`conversationRead`), for a day at most past the reset.
  */
 export class UsageLimitService {
   private readonly sessions = new Map<string, StoredLimit>();
@@ -78,6 +112,8 @@ export class UsageLimitService {
   private readonly arm: typeof armAt;
   private timer?: ArmedTimer;
   private push?: ReturnType<typeof setTimeout>;
+  /** Sessions whose resume is on its way to the host. */
+  private readonly resuming = new Set<string>();
 
   constructor(private readonly deps: UsageLimitServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -112,8 +148,10 @@ export class UsageLimitService {
 
   public state(): UsageLimitsState {
     const sessions: UsageLimitsState['sessions'] = {};
-    for (const [sessionId, { conversationId: _c, newStop: _n, runId: _r, ...limit }] of this
-      .sessions) {
+    for (const [
+      sessionId,
+      { conversationId: _c, newStop: _n, runId: _r, resumeDue: _d, ...limit },
+    ] of this.sessions) {
       sessions[sessionId] = limit;
     }
     return { sessions, harnesses: Object.fromEntries(this.harnesses) };
@@ -137,6 +175,50 @@ export class UsageLimitService {
   public limitedUntil(harnessId: string): number | undefined {
     const resetsAt = this.harnesses.get(harnessId)?.resetsAt;
     return resetsAt !== undefined && resetsAt > this.now() ? resetsAt : undefined;
+  }
+
+  /**
+   * The person asked a conversation to carry on by itself once its limit resets, or no longer
+   * (the strip's "Resume at reset" and "Cancel resume"). Only a conversation main follows on the
+   * machine host, stopped by its thread, with a reset ahead the CLI gave; nothing is guessed.
+   */
+  public resumeAtReset(sessionId: string, on: boolean): ResumeAtResetAnswer {
+    const limit = this.sessions.get(sessionId);
+    if (!limit) return { ok: false, reason: 'It is not stopped on a usage limit.' };
+    if (!on) {
+      if (limit.resumeAtReset) {
+        const { resumeAtReset: _armed, ...rest } = limit;
+        this.sessions.set(sessionId, rest);
+        this.changed();
+      }
+      return { ok: true };
+    }
+    const session = findSessionById(this.deps.getWorkspaces(), sessionId)?.session;
+    if (
+      !this.deps.resume ||
+      !session?.onMachineHost ||
+      limit.signal !== 'thread' ||
+      limit.runId === undefined ||
+      session.claudeSessionId !== limit.conversationId
+    ) {
+      return { ok: false, reason: 'Only a conversation can carry on by itself at the reset.' };
+    }
+    if (limit.resetsAt === undefined || limit.resetsAt <= this.now()) {
+      return { ok: false, reason: 'No reset time is known for its usage limit.' };
+    }
+    if (!limit.resumeAtReset) {
+      this.sessions.set(sessionId, { ...limit, resumeAtReset: true });
+      this.changed();
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Main read a conversation it follows: a resume that came due while it could not be sent (the
+   * conversation not open on the host, a turn under way, a question waiting) is tried again.
+   */
+  public conversationRead(sessionId: string): void {
+    if (this.sessions.get(sessionId)?.resumeDue) void this.resumeNow(sessionId);
   }
 
   /** The CLI's hook said a turn stopped on a usage limit: the session is limited now, time or none. */
@@ -335,7 +417,9 @@ export class UsageLimitService {
     this.timer?.cancel();
     this.timer = undefined;
     const times = [
-      ...[...this.sessions.values()].map((limit) => limit.resetsAt),
+      ...[...this.sessions.values()]
+        .filter((limit) => !limit.resumeDue)
+        .map((limit) => limit.resetsAt),
       ...[...this.harnesses.values()].map((harness) => harness.resetsAt),
     ].filter((at): at is number => at !== undefined);
     if (times.length === 0) return;
@@ -374,7 +458,7 @@ export class UsageLimitService {
     const dueHarnesses = [...this.harnesses].filter(([, harness]) => harness.resetsAt <= now);
     for (const [harnessId] of dueHarnesses) this.harnesses.delete(harnessId);
     const due = [...this.sessions].filter(
-      ([, limit]) => limit.resetsAt !== undefined && limit.resetsAt <= now,
+      ([, limit]) => !limit.resumeDue && limit.resetsAt !== undefined && limit.resetsAt <= now,
     );
     if (dueHarnesses.length > 0) this.changed();
     const asked = new Map<string, Promise<HarnessLimits | undefined>>();
@@ -400,15 +484,54 @@ export class UsageLimitService {
           stoppedAt: limit.stoppedAt,
           model: located.session.model,
         });
-      // Passed and confirmed, or no answer to keep it on: the limit is over.
-      if (resetsAt === undefined || resetsAt <= later) this.sessions.delete(sessionId);
-      else {
+      // Passed and confirmed, or no answer to keep it on: the limit is over. A conversation whose
+      // person asked to carry on then is resumed first, and its limit kept until it is.
+      if (resetsAt === undefined || resetsAt <= later) {
+        if (limit.resumeAtReset && limit.runId !== undefined) {
+          this.sessions.set(sessionId, { ...limit, resumeDue: true });
+          void this.resumeNow(sessionId);
+        } else this.sessions.delete(sessionId);
+      } else {
         this.sessions.set(sessionId, { ...limit, resetsAt });
         this.offerSnooze(sessionId);
       }
     }
     this.changed();
     this.rearm();
+  }
+
+  /**
+   * Resume a conversation whose reset came and whose person asked to carry on: taken, the limit
+   * is over; not now, it waits for the next reading; no longer that stop, refused, or over a day
+   * past its reset, it is let go. One at a time per session.
+   */
+  private async resumeNow(sessionId: string): Promise<void> {
+    const limit = this.sessions.get(sessionId);
+    const resume = this.deps.resume;
+    if (!limit?.resumeDue || limit.runId === undefined || !resume) return;
+    if (this.resuming.has(sessionId)) return;
+    if (limit.resetsAt !== undefined && this.now() - limit.resetsAt > MAX_OVERDUE_RESUME_MS) {
+      console.info("A resume at a usage limit's reset came over a day late, and was let go.");
+      this.sessions.delete(sessionId);
+      this.changed();
+      return;
+    }
+    this.resuming.add(sessionId);
+    let outcome: ResumeOutcome | 'refused';
+    try {
+      outcome = await resume(sessionId, limit.runId);
+    } catch (error) {
+      console.warn("A resume at a usage limit's reset was not taken:", error);
+      outcome = 'refused';
+    } finally {
+      this.resuming.delete(sessionId);
+    }
+    const current = this.sessions.get(sessionId);
+    // Superseded meanwhile (a new stop, a later turn, the session gone): nothing left to do.
+    if (!current?.resumeDue || current.runId !== limit.runId) return;
+    if (outcome === 'wait') return;
+    this.sessions.delete(sessionId);
+    this.changed();
   }
 
   /** One line per stop with no time, naming why. */
@@ -460,5 +583,7 @@ function normalize(value: unknown): StoredLimit | null {
   }
   if (typeof row.window === 'string') limit.window = row.window;
   if (typeof row.runId === 'string') limit.runId = row.runId;
+  if (row.resumeAtReset === true) limit.resumeAtReset = true;
+  if (row.resumeDue === true) limit.resumeDue = true;
   return limit;
 }

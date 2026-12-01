@@ -8,6 +8,11 @@ export interface UsageLimitActions {
   snoozeUntilReset(): Promise<void>;
   /** Wake the session now. */
   wake(): Promise<void>;
+  /**
+   * Ask main to carry the conversation on by itself once the limit resets, or no longer. Rejects
+   * with main's words when it may not.
+   */
+  resumeAtReset(on: boolean): Promise<void>;
 }
 
 /**
@@ -15,10 +20,11 @@ export interface UsageLimitActions {
  * main's one answer: the limit as main learned it from the harness's own CLI (`usageLimitsStore`),
  * and the session's snooze as main derives it (`attentionStore`). Null while no limit holds.
  *
- * Snooze until reset is offered while the session is not snoozed; Wake now while it is snoozed
- * until its limit resets. A snooze the person chose for another time is theirs: the strip offers
- * nothing over it (the sidebar wakes it). Without a reset time nothing is offered, as the strip
- * itself offers nothing that waits for one.
+ * Resume at reset (Cancel resume once asked) is offered for a stop the conversation's thread
+ * recorded, which main can resume. Snooze until reset is offered while the session is not
+ * snoozed; Wake now while it is snoozed until its limit resets. A snooze the person chose for
+ * another time is theirs: the strip offers nothing over it (the sidebar wakes it). Without a reset
+ * time nothing is offered, as the strip itself offers nothing that waits for one.
  */
 export function composerUsageLimitOf({
   limit,
@@ -34,15 +40,22 @@ export function composerUsageLimitOf({
   if (limit === undefined) return null;
   const resetsAt = limit.resetsAt ?? null;
   if (actions === null || resetsAt === null) return { resetsAt };
+  const resume: ComposerUsageLimit['resume'] =
+    limit.signal === 'thread'
+      ? { on: limit.resumeAtReset === true, change: (on) => actions.resumeAtReset(on) }
+      : undefined;
   const snoozed = attention === 'snoozed';
   const untilReset = snoozed && snooze?.reason === 'usage-limit';
   // A snooze the person chose for another time is theirs: nothing is offered over it.
-  if (snoozed && !untilReset) return { resetsAt };
+  const offersSnooze = !snoozed || untilReset;
   return {
     resetsAt,
-    snooze: {
-      on: untilReset,
-      change: (on: boolean) => (on ? actions.snoozeUntilReset() : actions.wake()),
-    },
+    resume,
+    snooze: offersSnooze
+      ? {
+          on: untilReset,
+          change: (on: boolean) => (on ? actions.snoozeUntilReset() : actions.wake()),
+        }
+      : undefined,
   };
 }

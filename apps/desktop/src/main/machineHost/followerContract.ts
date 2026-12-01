@@ -74,6 +74,16 @@ export interface ConversationFollower {
    * when it could not be sent.
    */
   send(text: string): Promise<void>;
+  /**
+   * Carries on the run that stopped on a usage limit, once the limit has reset, as the person
+   * asked from the conversation's usage-limit strip ("Resume at reset"): t3's Continue, a
+   * `message.dispatch` with `manualContinuationOfRunId` started at once, which the orchestrator
+   * takes only while that run is still the thread's latest and no approval or question waits, so
+   * it never answers one. It is the person's own act, chosen earlier (`creationSource: 'web'`),
+   * and its ids are made of the run's, so a resume sent twice runs once. Rejects, in words, when
+   * it was not taken.
+   */
+  resumeAfterLimit(runId: string): Promise<void>;
   /** Stops following: the client stops, and its port closes. The conversation runs on. */
   close(): void;
 }

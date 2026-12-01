@@ -16,6 +16,9 @@ const recording = (): UsageLimitActions & { calls: string[] } => {
     wake: vi.fn(async () => {
       calls.push('wake');
     }),
+    resumeAtReset: vi.fn(async (on: boolean) => {
+      calls.push(on ? 'resume' : 'cancel resume');
+    }),
   };
 };
 
@@ -63,7 +66,38 @@ describe('composerUsageLimitOf', () => {
       snooze: { until: resetsAt + 86_400_000 },
       actions,
     });
-    expect(ownTime).toEqual({ resetsAt });
+    expect(ownTime?.snooze).toBeUndefined();
+    expect(ownTime?.resume?.on).toBe(false);
+  });
+
+  it('offers Resume at reset for a stop the thread recorded, and Cancel resume once asked', async () => {
+    const actions = recording();
+    const limit = composerUsageLimitOf({
+      limit: stopped,
+      attention: 'ready',
+      snooze: undefined,
+      actions,
+    });
+    expect(limit?.resume?.on).toBe(false);
+    await limit?.resume?.change(true);
+    const asked = composerUsageLimitOf({
+      limit: { ...stopped, resumeAtReset: true },
+      attention: 'ready',
+      snooze: undefined,
+      actions,
+    });
+    expect(asked?.resume?.on).toBe(true);
+    await asked?.resume?.change(false);
+    expect(actions.calls).toEqual(['resume', 'cancel resume']);
+    // A stop a terminal's hook or notice said: no conversation for main to resume.
+    expect(
+      composerUsageLimitOf({
+        limit: { ...stopped, signal: 'hook' },
+        attention: 'ready',
+        snooze: undefined,
+        actions,
+      })?.resume,
+    ).toBeUndefined();
   });
 
   it('offers nothing with no reset time, or no workspace to act in', () => {

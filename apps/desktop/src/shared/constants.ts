@@ -83,6 +83,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_SNOOZE_PRESETS: 'preferences:set-snooze-presets',
   USAGE_LIMITS_SNAPSHOT: 'usage-limits:snapshot', // Which sessions stopped on a usage limit, and which harnesses are limited
   USAGE_LIMITS_CHANGED: 'usage-limits:changed', // main -> renderer: the full usage-limit state, coalesced
+  USAGE_LIMITS_RESUME_AT_RESET: 'usage-limits:resume-at-reset', // A conversation carries on once its limit resets, or not
   PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT: 'preferences:set-snooze-at-usage-limit',
   PREFERENCES_CHANGED: 'preferences:changed', // main -> renderer: the full preferences, to every window
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',

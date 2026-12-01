@@ -44,7 +44,15 @@ export interface SessionUsageLimit {
   signal: 'hook' | 'notice' | 'thread';
   /** The binding window's id, when one was found. */
   window?: string;
+  /**
+   * The person asked a conversation on the machine host to carry on by itself once its limit
+   * resets ("Resume at reset"): main resumes the run that stopped then, if nothing ran since.
+   */
+  resumeAtReset?: boolean;
 }
+
+/** What became of asking a conversation to carry on at its limit's reset, or not to. */
+export type ResumeAtResetAnswer = { ok: true } | { ok: false; reason: string };
 
 export interface UsageLimitsState {
   sessions: Record<string /* sessionId */, SessionUsageLimit>;
