@@ -682,16 +682,22 @@ the factory's orchestrator; the automations it starts are its children.
     (nobody types changes into an agent run), and no outcome under it: a
     session that failed says why in its ended line, and one that stopped as
     it should says nothing beside the chat's own ended line.
-  - **The chat fills the pane** (`.run-conversation[data-chat]`, while the
-    session runs and once the chat shows the conversation; an ended one whose
-    record is still read, or was never kept, keeps a frame of its own height
-    under the request): the page is the window's height
-    (`.run-page:has(…)`), and the chat takes
-    what the header, the approval card and the tabs leave, with no box of its
-    own, scrolling inside itself, its composer at its foot, opening at its
-    latest message. At 960px and narrower, where the info panel stands above
-    the pane, the page scrolls again and the chat keeps a window's height less
-    the header and the tabs.
+  - **The chat fills the pane, laid out as the desktop's session**
+    (`.run-conversation[data-chat]`, while the session runs and once the chat
+    shows the conversation; an ended one whose record is still read, or was
+    never kept, keeps a frame of its own height under the request): the page
+    is the window's height (`.run-page:has(…)`), the pane drops its gutter,
+    and the chat spans it whole, with no box of its own, so its scrollbar sits
+    at the pane's edge beside the info panel; conversation-ui centres the
+    items and the composer in the conversation's measure
+    (`--cui-content-width`, 48rem), and the tabs, the approval card and a
+    stale read's line keep that column above it (`.run-request-pane` is 48rem
+    wide whatever its tab shows, so the tabs never move). It opens at its
+    latest message. Nothing in the pane reaches past it (`overflow-x: clip`),
+    so the info panel keeps its 300px in the window at every width. At 960px
+    and narrower, where the info panel stands above the pane, the page
+    scrolls again and the chat keeps a window's height less the header and
+    the tabs.
   - **Its first message is the request** (`requestFramingOf`, see "Agent
     runs").
   - **The agents it dispatched** are the info panel's Agents section, after
