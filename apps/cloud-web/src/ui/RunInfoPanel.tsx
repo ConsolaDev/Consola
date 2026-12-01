@@ -11,6 +11,7 @@ import {
   GitCommitVertical,
   GitPullRequest,
   Link2,
+  Lock,
   MessageCircleQuestion,
   Radar,
   ShieldCheck,
@@ -50,6 +51,7 @@ import {
   costInWords,
   durationInWords,
   fullTime,
+  isWebRequest,
   itemLabel,
   lookOf,
   progressWords,
@@ -60,6 +62,9 @@ import {
   statusWords,
   triggerWords,
   versionWords,
+  WEB_SOURCE_PRIVATE_WORDS,
+  WEB_SOURCE_TITLE,
+  WEB_SOURCE_WORDS,
   workedFor,
 } from '../domain/runWords';
 import type { RunLook } from '../domain/runWords';
@@ -390,6 +395,9 @@ function StarterRow({
     );
   }
   const slack = slackSourceOf(run);
+  if (isWebRequest(run)) {
+    return <InfoRow icon={<Lock size={ICON} />} label={WEB_SOURCE_WORDS} value={when} title={at} />;
+  }
   return (
     <InfoRow
       icon={TRIGGER_ICONS[run.trigger] ?? <Timer size={ICON} />}
@@ -425,11 +433,22 @@ function FactoryRow({ run, latestVersion }: { run: RunSummary; latestVersion: nu
 }
 
 /**
- * The run's pull request or issue, a link to it on its own site; or, for a request from Slack,
- * how it came (a mention, a direct message), a link to its message in Slack.
+ * The run's pull request or issue, a link to it on its own site; for a request from Slack, how it
+ * came (a mention, a direct message), a link to its message in Slack; for a request from the web
+ * app, which is about no item, that it was started in Consola and is private to its person.
  */
 function ItemRow({ run }: { run: RunSummary }) {
   const { item } = run;
+  if (isWebRequest(run)) {
+    return (
+      <InfoRow
+        icon={<Lock size={ICON} />}
+        label={WEB_SOURCE_WORDS}
+        value={WEB_SOURCE_PRIVATE_WORDS}
+        title={WEB_SOURCE_TITLE}
+      />
+    );
+  }
   const slack = slackSourceOf(run);
   if (slack) {
     return (

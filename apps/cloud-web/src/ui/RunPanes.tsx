@@ -17,7 +17,13 @@ import { starterOf } from '../domain/runs';
 import type { RunDetail, RunSummary } from '../domain/runs';
 import { placeOfTrace, traceOfPlace } from '../domain/runsRoute';
 import type { RunPlace } from '../domain/runsRoute';
-import { agoInWords, fullTime, triggerWords } from '../domain/runWords';
+import {
+  agoInWords,
+  fullTime,
+  isWebRequest,
+  triggerWords,
+  WEB_SOURCE_WORDS,
+} from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { Avatar } from './Avatar';
@@ -288,15 +294,18 @@ function RequestMessage({
   const { run, request } = detail;
   if (!request) return null;
   const starter = starterOf(run, members);
-  // A request no person started was handed over by its trigger: an agent run's, by an event.
+  // A request no person started was handed over by its trigger: an agent run's, by an event. One
+  // from the web app always names its person; were it not to, it says where it came from.
   const name =
     starter.kind === 'member'
       ? starter.member.name
       : starter.kind === 'left'
         ? 'Someone who left'
-        : starter.kind === 'none' && run.trigger !== 'manual'
-          ? triggerWords(run.trigger)
-          : 'Someone';
+        : starter.kind === 'none' && isWebRequest(run)
+          ? WEB_SOURCE_WORDS
+          : starter.kind === 'none' && run.trigger !== 'manual'
+            ? triggerWords(run.trigger)
+            : 'Someone';
   return (
     <ol className="run-messages" aria-label="Conversation">
       <li className="run-message">

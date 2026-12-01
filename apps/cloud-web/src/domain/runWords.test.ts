@@ -20,6 +20,8 @@ import {
   runnerWords,
   shareOf,
   slackSourceOf,
+  isWebRequest,
+  WEB_SOURCE_WORDS,
   statusWords,
   stepKindWords,
   stepLook,
@@ -259,6 +261,24 @@ describe('Slack as a run’s source', () => {
     expect(slackSourceOf({ triggerDetail: null, item: { ...slackItem, kind: 'pr' } })).toBeNull();
     // A property of every object is no trigger.
     expect(slackSourceOf({ triggerDetail: 'toString', item: null })).toBeNull();
+  });
+});
+
+describe('a request from the web app', () => {
+  it('is a request whose trigger detail is `web`', () => {
+    expect(isWebRequest({ kind: 'request', triggerDetail: 'web' })).toBe(true);
+    expect(WEB_SOURCE_WORDS).toBe('Started in Consola');
+  });
+
+  it('is none for any other detail, or an automation run', () => {
+    for (const triggerDetail of [null, 'slack_mention', 'Web', 'web_hook', 'pull_request']) {
+      expect(isWebRequest({ kind: 'request', triggerDetail }), String(triggerDetail)).toBe(false);
+    }
+    expect(isWebRequest({ kind: 'automation', triggerDetail: 'web' })).toBe(false);
+  });
+
+  it('is never Slack', () => {
+    expect(slackSourceOf({ triggerDetail: 'web', item: null })).toBeNull();
   });
 });
 
