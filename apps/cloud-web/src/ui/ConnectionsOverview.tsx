@@ -131,7 +131,7 @@ function CatalogueRow({
   const connected = status.kind === 'connected';
   return (
     <a className="connections-entry" href={hashOfConnectionPage(page)}>
-      <ServiceTile service={service.id} live={connected} />
+      <ServiceTile service={service.id} />
       <div className="connections-text">
         <span className="connections-name">{service.name}</span>
         <StatusLine page={page} status={status} />

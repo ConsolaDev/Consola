@@ -180,18 +180,6 @@
   color: var(--gray-a10);
 }
 
-/* The green dot of a service that is connected, ringed in the group's own colour. */
-.connections-presence {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--green-9);
-  box-shadow: 0 0 0 2px var(--gray-2);
-}
-
 .connections-text {
   display: flex;
   flex-direction: column;
@@ -317,7 +305,7 @@ a.connections-entry:hover .connections-entry-go svg {
 
 /* A service that comes later: there, so the catalogue is whole, but quiet and no link. */
 .connections-entry.later .connections-tile {
-  opacity: 0.5;
+  opacity: 0.6;
 }
 
 .connections-entry.later .connections-name {
@@ -359,11 +347,16 @@ a.connections-entry:hover .connections-entry-go svg {
   outline-offset: 1px;
 }
 
+/* Top-aligned, so the mark, the name and the status share a line however long the purpose. */
 .connections-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   column-gap: 14px;
+}
+
+.connections-head .connections-aside {
+  min-height: 24px;
 }
 
 .connections-head .connections-text {
@@ -372,11 +365,6 @@ a.connections-entry:hover .connections-entry-go svg {
 
 .connections-head .connections-description {
   margin: 0;
-}
-
-/* The connected dot, ringed in the page's colour rather than a card's. */
-.connections-head .connections-presence {
-  box-shadow: 0 0 0 2px var(--color-background);
 }
 
 /* A card that only says something, with what to do beside it. */
@@ -604,13 +592,18 @@ a.connections-entry:hover .connections-entry-go svg {
 }
 
 /* An account with no service row above it (a service's page lists its accounts under the page's
-   own head) sits at the list's own edge. */
+   own head) sits at the list's own edge, divided from the next across the list, as every row of
+   such a list is. */
 .connections-account-row {
   padding-left: 16px;
 }
 
+.connections-list > .connections-account-row + .connections-account-row {
+  border-top: 1px solid var(--gray-a4);
+}
+
 .connections-account-row + .connections-account-row::before {
-  left: 16px;
+  content: none;
 }
 
 /* A factory's app's state: green once installed, yellow while it waits on someone. */

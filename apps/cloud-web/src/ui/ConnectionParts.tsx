@@ -17,12 +17,14 @@ export function rise(index: number): CSSProperties {
   return style;
 }
 
-/** A service's mark on its tile; a live one carries a green dot, as a person who is online. */
-export function ServiceTile({ service, live = false }: { service: string; live?: boolean }) {
+/**
+ * A service's mark on its tile. Whether it is connected is the status line's to say, in its green
+ * dot and words, so the tile carries no mark of its own for it.
+ */
+export function ServiceTile({ service }: { service: string }) {
   return (
     <span className="connections-tile">
       <ServiceMark service={service} />
-      {live && <span className="connections-presence" aria-hidden="true" />}
     </span>
   );
 }
@@ -122,7 +124,7 @@ export function ServiceHead({
         Connections
       </a>
       <div className="connections-head">
-        <ServiceTile service={service} live={status.kind === 'connected'} />
+        <ServiceTile service={service} />
         <div className="connections-text">
           <h2 ref={titleRef} tabIndex={-1} className="settings-section-title">
             {name}
