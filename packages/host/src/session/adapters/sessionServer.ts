@@ -93,17 +93,30 @@ const SESSION_HOST_AUTH: HostAccess['auth'] = {
 const namesMachine = (options: Pick<SessionServerOptions, 'host' | 'dev'>): boolean =>
   options.dev === true || isLoopback(options.host);
 
-/** The session host as a t3 environment (`hostEnvironment`), for where it is bound. */
+/**
+ * The session host as a t3 environment (`hostEnvironment`), for where it is bound, saying whether
+ * its session offers side chats (an agent run's does not: `ThreadHandle.sideChats`).
+ */
 export const sessionHostEnvironment = (
-  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev'>,
-) => hostEnvironment({ sessionId: options.sessionId, namesMachine: namesMachine(options) });
+  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev'> & {
+    readonly sideChats: boolean;
+  },
+) =>
+  hostEnvironment({
+    sessionId: options.sessionId,
+    namesMachine: namesMachine(options),
+    sideChats: options.sideChats,
+  });
 
 /** The one session the session host serves: every socket, and t3's calls before the socket. */
 export const sessionHostServed = (
   options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev' | 'runtime'>,
 ): ServedSession => ({
   sessionId: options.sessionId,
-  environment: sessionHostEnvironment(options),
+  environment: sessionHostEnvironment({
+    ...options,
+    sideChats: options.runtime.sideChats !== null,
+  }),
   runtime: options.runtime,
 });
 

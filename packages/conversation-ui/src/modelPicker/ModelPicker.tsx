@@ -13,29 +13,56 @@
  *   it does not fire too.
  * - **Thinking Level**, beside them, for a model that offers levels: its levels, a check on the
  *   one chosen. Picking a model that has levels moves the keyboard to them; picking a level, or a
- *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does.
- * - **The access mode**, in the panel's foot, as t3's has it: what the thread may do unasked
- *   (`PermissionsControl`). Only when the app says it can change it (`onRuntimeModeChange`) is it
- *   a chip that opens the permissions switcher; otherwise it is said, not offered.
+ *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does;
+ *   to the composer's box instead, the caret where it was, when its `/model` opened the panel.
+ * - **Ultracode**, under the levels after a divider, for a model that offers it, as the Claude
+ *   app's Effort menu has it: its name and a switch, then a muted line of what it does and "Learn
+ *   more" on its CLI's page (`modes.ts`). It is independent of the level: a press sets it on the
+ *   selection and the panel stays open. Tab reaches it from the levels (one stop, whose arrows move
+ *   between them alone). A model with Ultracode and no levels has a column of it alone.
+ * - **The speed**, in the panel's foot on the left, for a model that offers one: a chip naming
+ *   it, which opens the speed switcher (`SpeedControl`), drawn as the access mode's on the right
+ *   is: "Standard" or "Fast" (a service tier's choices, for a harness that has tiers), with what
+ *   each does. A press sets the option on the selection and closes the switcher, the keyboard
+ *   back on its chip and this panel open. The picker's chip says the speed and Ultracode after
+ *   the level: a bolt while a fast speed is on, a workflow glyph while Ultracode is, and in its
+ *   name for a screen reader.
+ * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
+ *   unasked (`PermissionsControl`). Only when the app says it can change it
+ *   (`onRuntimeModeChange`) is it a chip that opens the permissions switcher; otherwise it is
+ *   said, not offered.
  *
  * It does no I/O and keeps nothing: what the person picks goes to the app
- * (`onSelectionChange`, a whole `ModelSelection` on the provider offered, the thinking level as
- * its options), which hands it to the composer as `modelSelection`; the favourites are the app's
- * to keep (`favourites`, `onFavouritesChange`).
+ * (`onSelectionChange`, a whole `ModelSelection` on the provider offered, the thinking level,
+ * speed and Ultracode as its options), which hands it to the composer as `modelSelection`; the
+ * favourites are the app's to keep (`favourites`, `onFavouritesChange`).
  */
-import type { ModelSelection, RuntimeMode } from '@consola/conversation';
-import { Popover } from '@radix-ui/themes';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ModelSelection, ProviderDriverKind, RuntimeMode } from '@consola/conversation';
+import { Popover, Switch } from '@radix-ui/themes';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 
-import { CheckGlyph, ChevronGlyph, ProviderMark, SearchGlyph, StarGlyph } from './marks.tsx';
+import { ComposerModelPickerContext } from '../composer/menus.tsx';
+import {
+  BoltGlyph,
+  CheckGlyph,
+  ChevronGlyph,
+  ExternalGlyph,
+  ProviderMark,
+  SearchGlyph,
+  StarGlyph,
+  WorkflowGlyph,
+} from './marks.tsx';
 import {
   currentLevel,
+  currentSpeed,
   isFavourite,
   JUMP_KEYS,
   jumpIndexOf,
   listedModels,
   matchesSearch,
+  modelModesOf,
+  modesWords,
   rowKey,
   rowOf,
   shortNameOf,
@@ -48,11 +75,14 @@ import type {
   ModelFavourite,
   ModelPickerProvider,
   ModelRow,
+  ModelToggle,
   ThinkingLevel,
   ThinkingLevels,
 } from './models.ts';
+import { ultracodeWords } from './modes.ts';
 import { PermissionsControl } from './PermissionsControl.tsx';
 import { runtimeModesOffered } from './permissions.ts';
+import { SpeedControl } from './SpeedControl.tsx';
 
 /** The heading of the column of a model's thinking levels. */
 export const THINKING_LEVEL_HEADING = 'Thinking Level';
@@ -119,22 +149,46 @@ export function ModelPicker({
   shortcutModifier = '⌘',
 }: ModelPickerProps) {
   const [panelOpen, setPanelOpen] = useState(false);
+  // The composer's `/model` opens the panel (CON-262), when the picker is in its row. No chip was
+  // pressed then, so the panel gives the keyboard back to the composer's box as it closes
+  // (`returnFocusRef`), where Radix would focus the chip. Opened from the chip, it is the chip's.
+  const composer = useContext(ComposerModelPickerContext);
+  const returnFocusRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () =>
+      composer?.register((giveBack) => {
+        returnFocusRef.current = giveBack;
+        setPanelOpen(true);
+      }),
+    [composer],
+  );
   const current = rowOf(providers, selection);
   const provider =
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
   const levels = current === null ? null : thinkingLevelsOf(current.model, selection);
   const level = shownLevel(levels);
+  const modes = current === null ? null : modelModesOf(current.model, selection);
+  const speed = modes?.speed ?? null;
+  const bolt = speed === null ? null : (currentSpeed(speed)?.bolt ?? null);
   const name =
     current === null ? selection.model : shortNameOf(current.model, current.provider.driver);
+  const chipName = [
+    `Model: ${name}`,
+    ...(level === undefined ? [] : [`${levels?.label ?? THINKING_LEVEL_HEADING} ${level.label}`]),
+    ...modesWords(modes),
+  ].join(', ');
 
   return (
-    <Popover.Root onOpenChange={setPanelOpen} open={panelOpen}>
+    <Popover.Root
+      onOpenChange={(opening) => {
+        // Only the chip opens it through here: the panel is then the chip's to close.
+        if (opening) returnFocusRef.current = null;
+        setPanelOpen(opening);
+      }}
+      open={panelOpen}
+    >
       <Popover.Trigger>
-        <button
-          aria-label={`Model: ${name}${level === undefined ? '' : `, ${levels?.label ?? THINKING_LEVEL_HEADING} ${level.label}`}`}
-          className="cui-model-trigger"
-          type="button"
-        >
+        <button aria-label={chipName} className="cui-model-trigger" type="button">
           {provider === undefined ? null : (
             <ProviderMark driver={provider.driver} name={providerName(provider)} />
           )}
@@ -142,6 +196,8 @@ export function ModelPicker({
           {level === undefined ? null : (
             <span className="cui-model-trigger-level">{level.label}</span>
           )}
+          {bolt === null ? null : <BoltGlyph ultra={bolt === 'ultrafast'} />}
+          {modes?.ultracode?.on === true ? <WorkflowGlyph /> : null}
           <ChevronGlyph />
         </button>
       </Popover.Trigger>
@@ -153,6 +209,7 @@ export function ModelPicker({
           onRuntimeModeChange={onRuntimeModeChange}
           onSelectionChange={onSelectionChange}
           providers={providers}
+          returnFocusRef={returnFocusRef}
           runtimeMode={runtimeMode}
           selection={selection}
           shortcutModifier={shortcutModifier}
@@ -173,9 +230,12 @@ function ModelPickerPanel({
   onRuntimeModeChange,
   shortcutModifier,
   close,
+  returnFocusRef,
 }: Omit<ModelPickerProps, 'shortcutModifier'> & {
   readonly shortcutModifier: string;
   readonly close: () => void;
+  /** Where the keyboard goes as the panel closes, when `/model` opened it; else the chip. */
+  readonly returnFocusRef: RefObject<(() => void) | null>;
 }) {
   const ids = useId();
   const listId = `${ids}-models`;
@@ -289,16 +349,32 @@ function ModelPickerPanel({
   };
 
   const shownLevels = current === null ? null : thinkingLevelsOf(current.model, selection);
+  const shownModes = current === null ? null : modelModesOf(current.model, selection);
+  const shownSpeed = shownModes?.speed ?? null;
+  const shownUltracode = shownModes?.ultracode ?? null;
   // The thread's mode is its own provider's: the one the selection runs on.
   const threadProvider =
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
 
   return (
     <Popover.Content
-      align="start"
+      // Held by the chip's right edge, which its row's end holds still: the chip grows and shrinks
+      // leftwards as a pick changes what it says (a level, Fast's bolt, Ultracode's glyph).
+      align="end"
       aria-label="Model for the next message"
       className="consola-conversation cui-model-popover"
       onKeyDown={onPanelKeyDown}
+      onCloseAutoFocus={(event) => {
+        const giveBack = returnFocusRef.current;
+        returnFocusRef.current = null;
+        if (giveBack === null) return;
+        event.preventDefault();
+        giveBack();
+      }}
+      // A press or focus outside the panel is the person going there: the keyboard stays.
+      onInteractOutside={() => {
+        returnFocusRef.current = null;
+      }}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         search.current?.focus();
@@ -421,42 +497,71 @@ function ModelPickerPanel({
             ) : null}
           </div>
         </div>
-        {shownLevels === null || current === null ? null : (
+        {current === null || (shownLevels === null && shownUltracode === null) ? null : (
           <LevelsColumn
             column={levelsColumn}
+            driver={current.provider.driver}
             levels={shownLevels}
             modelName={shortNameOf(current.model, current.provider.driver)}
-            onPick={(value) => pickLevel(shownLevels, value)}
+            onPick={(value) => {
+              if (shownLevels !== null) pickLevel(shownLevels, value);
+            }}
+            onUltracodeChange={(on) => {
+              if (shownUltracode !== null) {
+                onSelectionChange(withOption(selection, shownUltracode.id, on));
+              }
+            }}
+            ultracode={shownUltracode}
           />
         )}
       </div>
-      {runtimeMode === undefined ? null : (
+      {runtimeMode === undefined && shownSpeed === null ? null : (
         <div className="cui-model-foot">
-          <PermissionsControl
-            onRuntimeModeChange={onRuntimeModeChange}
-            runtimeMode={runtimeMode}
-            runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
-          />
+          {shownSpeed === null || current === null ? null : (
+            <SpeedControl
+              driver={current.provider.driver}
+              onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
+              speed={shownSpeed}
+            />
+          )}
+          {runtimeMode === undefined ? null : (
+            <PermissionsControl
+              onRuntimeModeChange={onRuntimeModeChange}
+              runtimeMode={runtimeMode}
+              runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
+            />
+          )}
         </div>
       )}
     </Popover.Content>
   );
 }
 
-/** A model's thinking levels, one radio each; Up and Down move between them. */
+/**
+ * A model's thinking levels, one radio each, Up and Down moving between them; then, after a
+ * divider, Ultracode where the model offers it (`UltracodeRow`), which Tab reaches from the levels.
+ * A model with Ultracode and no levels has the column for it alone, under the model's name.
+ */
 function LevelsColumn({
   levels,
+  ultracode,
+  driver,
   modelName,
   onPick,
+  onUltracodeChange,
   column,
 }: {
-  readonly levels: ThinkingLevels;
+  readonly levels: ThinkingLevels | null;
+  readonly ultracode: ModelToggle | null;
+  /** The harness the model runs on, whose docs say what Ultracode does. */
+  readonly driver: ProviderDriverKind;
   readonly modelName: string;
   readonly onPick: (value: string | boolean) => void;
+  readonly onUltracodeChange: (on: boolean) => void;
   readonly column: RefObject<HTMLDivElement | null>;
 }) {
   const headingId = useId();
-  const chosen = levels.levels.some((level) => level.value === levels.current);
+  const chosen = levels?.levels.some((level) => level.value === levels.current) ?? false;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
@@ -470,36 +575,101 @@ function LevelsColumn({
   return (
     <div className="cui-model-levels">
       <div className="cui-model-levels-head">
-        <span id={headingId}>{THINKING_LEVEL_HEADING}</span>
+        {levels === null ? null : <span id={headingId}>{THINKING_LEVEL_HEADING}</span>}
         <span className="cui-model-levels-model">{modelName}</span>
       </div>
-      <div
-        aria-labelledby={headingId}
-        className="cui-model-levels-list"
-        onKeyDown={onKeyDown}
-        ref={column}
-        role="radiogroup"
-      >
-        {levels.levels.map((level, index) => {
-          const checked = level.value === levels.current;
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: a level is picked as it is pressed, and the panel closes; a native radio would pick as the arrows move.
-            <button
-              aria-checked={checked}
-              className="cui-model-level"
-              key={String(level.value)}
-              onClick={() => onPick(level.value)}
-              role="radio"
-              tabIndex={checked || (!chosen && index === 0) ? 0 : -1}
-              title={level.description}
-              type="button"
-            >
-              <span className="cui-model-level-name">{level.label}</span>
-              {checked ? <CheckGlyph /> : null}
-            </button>
-          );
-        })}
+      {levels === null ? null : (
+        <div
+          aria-labelledby={headingId}
+          className="cui-model-levels-list"
+          onKeyDown={onKeyDown}
+          ref={column}
+          role="radiogroup"
+        >
+          {levels.levels.map((level, index) => {
+            const checked = level.value === levels.current;
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: a level is picked as it is pressed, and the panel closes; a native radio would pick as the arrows move.
+              <button
+                aria-checked={checked}
+                className="cui-model-level"
+                key={String(level.value)}
+                onClick={() => onPick(level.value)}
+                role="radio"
+                tabIndex={checked || (!chosen && index === 0) ? 0 : -1}
+                title={level.description}
+                type="button"
+              >
+                <span className="cui-model-level-name">{level.label}</span>
+                {checked ? <CheckGlyph /> : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {levels === null || ultracode === null ? null : <hr className="cui-model-levels-rule" />}
+      {ultracode === null ? null : (
+        <UltracodeRow driver={driver} onChange={onUltracodeChange} toggle={ultracode} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Ultracode, as the Claude app's Effort menu has it: its name on the left and a switch on the
+ * right, the whole row pressing it, then a muted line of what it does (`ultracodeWords`: the
+ * harness's own words, else its CLI's docs) and "Learn more" on the page they are from, which
+ * opens apart. A press sets it and leaves the panel open; nothing waits on a host.
+ */
+function UltracodeRow({
+  toggle,
+  driver,
+  onChange,
+}: {
+  readonly toggle: ModelToggle;
+  readonly driver: ProviderDriverKind;
+  readonly onChange: (on: boolean) => void;
+}) {
+  const ids = useId();
+  const switchId = `${ids}-switch`;
+  const wordsId = `${ids}-words`;
+  const words = ultracodeWords(driver, toggle);
+  return (
+    <div className="cui-model-ultracode">
+      <div className="cui-model-ultracode-row">
+        <label className="cui-model-ultracode-label" htmlFor={switchId}>
+          <WorkflowGlyph />
+          {toggle.label}
+        </label>
+        <Switch
+          aria-describedby={words.description === undefined ? undefined : wordsId}
+          checked={toggle.on}
+          className="cui-model-ultracode-switch"
+          id={switchId}
+          onCheckedChange={onChange}
+          size="1"
+        />
       </div>
+      {words.description === undefined && words.href === undefined ? null : (
+        <p className="cui-model-ultracode-words">
+          {words.description === undefined ? null : <span id={wordsId}>{words.description}</span>}
+          {words.description === undefined || words.href === undefined ? null : ' '}
+          {words.href === undefined ? null : (
+            // biome-ignore lint/a11y/noAmbiguousAnchorText: its name is its words and the option's ("Learn more about Ultracode"), from a template the rule cannot read.
+            <a
+              aria-label={`Learn more about ${words.name}`}
+              className="cui-model-ultracode-learn"
+              href={words.href}
+              rel="noopener noreferrer"
+              target="_blank"
+              title={words.href}
+            >
+              Learn more
+              <ExternalGlyph />
+            </a>
+          )}
+        </p>
+      )}
     </div>
   );
 }

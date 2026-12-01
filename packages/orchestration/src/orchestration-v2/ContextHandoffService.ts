@@ -88,7 +88,6 @@ export interface ContextHandoffServiceV2Shape {
   /** Parent activity after the fork point, prepended to a side chat's first provider turn. */
   readonly prepareSideChatContext: (input: {
     readonly threadId: ThreadId;
-    readonly parentThreadId: ThreadId;
     readonly targetRunId: RunId;
     readonly transferId: NonNullable<OrchestrationV2ContextHandoff['transferId']>;
     readonly toProviderThreadId: ProviderThreadId;
@@ -272,14 +271,16 @@ const SIDE_CHAT_CONTEXT_MAX_CHARS = 8000;
 
 /** Oldest first; raw parent items are summarized only until the context cap is reached. */
 export function makeSideChatContext(input: {
-  readonly parentThreadId: ThreadId;
   readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
 }): string {
   const framing =
     "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
   const header = "Main thread activity since this side chat's starting point:";
   const truncated = '- Earlier items truncated.';
-  const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
+  // t3 sent the agent to `t3_thread_read` here, which no Consola session has (a conversation's
+  // MCP server serves Consola's app tools alone), so it says what the side chat does have.
+  const footer =
+    'You cannot read the main thread from here: this note is all you have of it. For anything newer, look at the worktree you share with it, or say you cannot tell.';
   const kept: string[] = [];
   let omitted = false;
   // The cap covers the whole block, so the fixed lines are reserved before any digest line.
@@ -621,10 +622,7 @@ const makeContextHandoffService = Effect.fn('orchestrationV2.ContextHandoffServi
         strategy: 'manual_context',
         status: 'ready',
         summaryMessageId: null,
-        summaryText: makeSideChatContext({
-          parentThreadId: input.parentThreadId,
-          digest: input.parentItems,
-        }),
+        summaryText: makeSideChatContext({ digest: input.parentItems }),
         createdByProviderInstanceId: null,
         createdAt: input.createdAt,
         updatedAt: input.createdAt,

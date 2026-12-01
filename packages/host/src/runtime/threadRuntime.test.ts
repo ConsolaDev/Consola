@@ -1,4 +1,10 @@
-import { CommandId, MessageId, ProviderInstanceId, ThreadId } from '@consola/conversation';
+import {
+  CheckpointId,
+  CommandId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+} from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
@@ -796,30 +802,231 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
 
+    /** A side chat's start, as `/side` sends it (conversation-client `forkSideChat`). */
+    const sideChatFork = (
+      spec: SessionSpec,
+      key: string,
+      extra: Partial<Extract<OrchestrationV2Command, { type: 'thread.fork' }>> = {},
+    ): OrchestrationV2Command => ({
+      type: 'thread.fork',
+      createdBy: 'user',
+      creationSource: 'web',
+      commandId: CommandId.make(`command:${spec.sessionId}:fork-${key}`),
+      sourceThreadId: ThreadId.make(spec.sessionId),
+      targetThreadId: ThreadId.make(`${spec.sessionId}-side-${key}`),
+      sourcePoint: { type: 'latest_stable' },
+      title: 'Side chat',
+      sideChat: true,
+      ...extra,
+    });
+
+    /** What `dispatch` failed with, or undefined when it did not. */
+    const refusalOf = <A, E>(effect: Effect.Effect<A, E>) =>
+      effect.pipe(
+        Effect.exit,
+        Effect.map((exit) =>
+          Exit.isFailure(exit) ? Option.getOrUndefined(Exit.findErrorOption(exit)) : undefined,
+        ),
+      );
+
     it(
-      'refuses thread.fork with NotOfferedError, before the orchestrator sees it',
+      'starts a side chat of the session’s own thread, lists it, serves it and takes its message',
+      () =>
+        withHostSession({}, ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const sideChats = handle.sideChats;
+            if (sideChats === null) return yield* Effect.die(new Error('no side chats'));
+            expect(yield* sideChats.list).toEqual([]);
+
+            yield* handle.dispatch(sideChatFork(spec, '1'));
+            const sideChatId = ThreadId.make(`${spec.sessionId}-side-1`);
+            const listed = yield* sideChats.list;
+            expect(listed).toEqual([
+              { threadId: sideChatId, title: 'Side chat', createdAt: expect.any(String) },
+            ]);
+            // The list a client follows says it too.
+            const followed = yield* sideChats.changes.pipe(
+              Stream.filter((chats) => chats.length > 0),
+              Stream.runHead,
+              Effect.timeout(Duration.seconds(10)),
+            );
+            expect(Option.getOrUndefined(followed)).toEqual(listed);
+            expect(yield* sideChats.has(sideChatId)).toBe(true);
+
+            // Read as the session's own thread is: a fork of it, on its instance and in its mode.
+            const readable = yield* sideChats.readable(sideChatId);
+            const forked = readable?.snapshot().thread;
+            expect(forked?.lineage).toMatchObject({
+              parentThreadId: spec.sessionId,
+              sideChat: true,
+            });
+            expect(forked?.providerInstanceId).toBe(handle.snapshot().thread.providerInstanceId);
+            expect(forked?.runtimeMode).toBe(handle.snapshot().thread.runtimeMode);
+
+            // A message goes to the side chat, never to the session's thread.
+            yield* handle.dispatch({
+              type: 'message.dispatch',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(`command:${spec.sessionId}:side-message`),
+              threadId: sideChatId,
+              messageId: MessageId.make(`message:${spec.sessionId}:side-message`),
+              text: 'Which file holds the parser?',
+              attachments: [],
+              dispatchMode: { type: 'start_immediately' },
+            });
+            const after = yield* sideChats.readable(sideChatId);
+            expect(after?.snapshot().messages.map((message) => message.text)).toEqual([
+              'Which file holds the parser?',
+            ]);
+            expect(handle.snapshot().messages).toEqual([]);
+
+            // A side chat that got a message stays: t3 deletes only an unused one.
+            yield* handle.dispatch({
+              type: 'thread.delete',
+              commandId: CommandId.make(`command:${spec.sessionId}:delete-used`),
+              threadId: sideChatId,
+              onlyIfUnused: true,
+            });
+            expect(yield* sideChats.has(sideChatId)).toBe(true);
+          }),
+        ),
+      REPLAY_TIMEOUT_MS,
+    );
+
+    it(
+      'refuses every fork but a side chat of the session’s own thread, before the orchestrator sees it',
       () =>
         withHostSession({}, ({ spec, handle }) =>
           Effect.gen(function* () {
             const before = handle.snapshotSequence();
-            const exit = yield* handle
-              .dispatch({
-                type: 'thread.fork',
-                createdBy: 'user',
-                creationSource: 'web',
-                commandId: CommandId.make(`command:${spec.sessionId}:fork-1`),
-                sourceThreadId: ThreadId.make(spec.sessionId),
-                targetThreadId: ThreadId.make(`${spec.sessionId}-fork`),
-                sourcePoint: { type: 'latest_stable' },
-              })
-              .pipe(Effect.exit);
-
-            const error = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
-            expect(Option.getOrUndefined(error)).toBeInstanceOf(ThreadRuntime.NotOfferedError);
-            expect(Option.getOrUndefined(error)).toMatchObject({ commandType: 'thread.fork' });
+            const refusals = [
+              yield* refusalOf(handle.dispatch(sideChatFork(spec, 'plain', { sideChat: false }))),
+              yield* refusalOf(
+                handle.dispatch(
+                  sideChatFork(spec, 'other', { sourceThreadId: ThreadId.make('session-other') }),
+                ),
+              ),
+              yield* refusalOf(
+                handle.dispatch(
+                  sideChatFork(spec, 'checkpoint', {
+                    sourcePoint: { type: 'checkpoint', checkpointId: CheckpointId.make('c-1') },
+                  }),
+                ),
+              ),
+              yield* refusalOf(
+                handle.dispatch(
+                  sideChatFork(spec, 'host-id', {
+                    targetThreadId: ThreadId.make('consola-host:thread:taken'),
+                  }),
+                ),
+              ),
+            ];
+            for (const refusal of refusals) {
+              expect(refusal).toBeInstanceOf(ThreadRuntime.SideChatRefused);
+            }
+            expect(
+              yield* refusalOf(
+                handle.dispatch(
+                  sideChatFork(spec, 'command-id', {
+                    commandId: CommandId.make('consola-host:command:taken'),
+                  }),
+                ),
+              ),
+            ).toBeInstanceOf(ThreadRuntime.HostIdRefused);
+            expect(yield* handle.sideChats?.list ?? Effect.succeed(null)).toEqual([]);
             expect(handle.snapshotSequence()).toBe(before);
           }),
         ),
+      REPLAY_TIMEOUT_MS,
+    );
+
+    it(
+      'deletes an unused side chat of the session, and nothing else: not its own thread, a used one or another thread',
+      () =>
+        withHostSession({}, ({ spec, handle }) =>
+          Effect.gen(function* () {
+            const sideChats = handle.sideChats;
+            if (sideChats === null) return yield* Effect.die(new Error('no side chats'));
+            const deleting = (threadId: string, key: string, onlyIfUnused = true) =>
+              handle.dispatch({
+                type: 'thread.delete',
+                commandId: CommandId.make(`command:${spec.sessionId}:delete-${key}`),
+                threadId: ThreadId.make(threadId),
+                onlyIfUnused,
+              });
+            yield* handle.dispatch(sideChatFork(spec, '1'));
+            yield* handle.dispatch(sideChatFork(spec, '2'));
+            const first = `${spec.sessionId}-side-1`;
+            const second = `${spec.sessionId}-side-2`;
+
+            // The session's own thread, never; a delete that is not `onlyIfUnused`, never.
+            expect(yield* refusalOf(deleting(spec.sessionId, 'own'))).toBeInstanceOf(
+              ThreadRuntime.SideChatRefused,
+            );
+            expect(yield* refusalOf(deleting(second, 'whole', false))).toBeInstanceOf(
+              ThreadRuntime.SideChatRefused,
+            );
+            // A thread that is no side chat of the session is not served at all.
+            expect(yield* refusalOf(deleting('session-other', 'other'))).toBeInstanceOf(
+              ThreadRuntime.ThreadNotServed,
+            );
+
+            // An unused one goes, and with it every command to it.
+            yield* deleting(first, 'unused');
+            expect((yield* sideChats.list).map((chat) => chat.threadId)).toEqual([second]);
+            expect(yield* sideChats.has(ThreadId.make(first))).toBe(false);
+            expect(yield* sideChats.readable(ThreadId.make(first))).toBeUndefined();
+            expect(
+              yield* refusalOf(
+                handle.dispatch({
+                  type: 'message.dispatch',
+                  createdBy: 'user',
+                  creationSource: 'web',
+                  commandId: CommandId.make(`command:${spec.sessionId}:to-deleted`),
+                  threadId: ThreadId.make(first),
+                  messageId: MessageId.make(`message:${spec.sessionId}:to-deleted`),
+                  text: 'Still there?',
+                  attachments: [],
+                  dispatchMode: { type: 'start_immediately' },
+                }),
+              ),
+            ).toBeInstanceOf(ThreadRuntime.ThreadNotServed);
+          }),
+        ),
+      REPLAY_TIMEOUT_MS,
+    );
+
+    it(
+      'offers no side chat in a session a program added threads to (an agent run’s): no fork, and no write to another thread',
+      () =>
+        withState((stateDir) =>
+          Effect.gen(function* () {
+            const spec = sessionSpec('host', stateDir);
+            const { handle } = yield* (yield* ThreadRuntime.ThreadRuntime).openWith(spec, {
+              open: () => Effect.succeed(NO_CHILDREN),
+            });
+            expect(handle.sideChats).toBeNull();
+            expect(yield* refusalOf(handle.dispatch(sideChatFork(spec, '1')))).toBeInstanceOf(
+              ThreadRuntime.NotOfferedError,
+            );
+            expect(
+              yield* refusalOf(
+                handle.dispatch({
+                  type: 'message.dispatch',
+                  createdBy: 'user',
+                  creationSource: 'web',
+                  commandId: CommandId.make(`command:${spec.sessionId}:to-child`),
+                  threadId: ThreadId.make(`${spec.sessionId}-agent-1`),
+                  messageId: MessageId.make(`message:${spec.sessionId}:to-child`),
+                  text: 'Stop that.',
+                  attachments: [],
+                  dispatchMode: { type: 'start_immediately' },
+                }),
+              ),
+            ).toBeInstanceOf(ThreadRuntime.ThreadNotServed);
+          }).pipe(Effect.scoped, Effect.provide(ThreadRuntime.layer({ stateDir }))),
+        ).pipe(Effect.runPromise),
       REPLAY_TIMEOUT_MS,
     );
 

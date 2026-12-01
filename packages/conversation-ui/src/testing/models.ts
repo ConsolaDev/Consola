@@ -1,8 +1,8 @@
 /**
  * The model picker's fixtures: Claude's instance as a host lists it (its models, Opus and Sonnet
- * with thinking levels, Haiku with none, an older Opus), the thread's selection on it, and Codex's
- * instance for a test that offers a second provider. The unit and browser tests and the dev page
- * draw them.
+ * with thinking levels, Opus with Fast mode and Ultracode too, Haiku with none, an older Opus),
+ * the thread's selection on it, and Codex's instance for a test that offers a second provider.
+ * The unit and browser tests and the dev page draw them.
  */
 import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import type { ModelSelection } from '@consola/conversation';
@@ -27,13 +27,25 @@ const claudeEffort = (levels: readonly string[]) => ({
   ],
 });
 
+/**
+ * Claude's Opus as its catalog lists it: its levels, then Ultracode (`withUltracodeToggle` puts it
+ * after the levels) and Fast mode, both toggles.
+ */
+const claudeOpus = () => ({
+  optionDescriptors: [
+    ...claudeEffort(['low', 'medium', 'high', 'xhigh']).optionDescriptors,
+    { id: 'ultracode', label: 'Ultracode', type: 'boolean' as const },
+    { id: 'fastMode', label: 'Fast Mode', type: 'boolean' as const },
+  ],
+});
+
 export const CLAUDE_INSTANCE = ProviderInstanceId.make('claude');
 export const CODEX_INSTANCE = ProviderInstanceId.make('codex');
 
 export const OPUS: ModelPickerModel = {
   slug: 'claude-opus-5-5',
   name: 'Claude Opus 5.5',
-  capabilities: claudeEffort(['low', 'medium', 'high', 'xhigh']),
+  capabilities: claudeOpus(),
 };
 export const SONNET: ModelPickerModel = {
   slug: 'claude-sonnet-5-5',

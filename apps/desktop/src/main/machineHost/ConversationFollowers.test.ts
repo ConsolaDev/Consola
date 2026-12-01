@@ -57,6 +57,12 @@ function setup() {
           sent.push(`${options.hostSessionId}: ${text}`);
           if (text === 'refused') throw new Error('The conversation did not take the message.');
         },
+        resumeAfterLimit: async (runId) => {
+          sent.push(`${options.hostSessionId}: resume ${runId}`);
+          if (runId === 'run-moved-on') {
+            throw new Error('This thread can no longer be resumed from that run.');
+          }
+        },
         close: () => closed.push(options.hostSessionId),
       };
     },
@@ -172,6 +178,22 @@ describe('ConversationFollowers', () => {
     );
     expect(t.logged).toEqual([
       'A prompt to a conversation was not delivered: The conversation did not take the message.',
+    ]);
+  });
+
+  it('resumes a run a usage limit stopped through the session’s follower, and none nothing follows', async () => {
+    const t = setup();
+    t.opened.set('host-a', { sessionId: 'a' });
+    t.followers.start();
+    await expect(t.followers.resumeAfterLimit('a', 'run-limited')).resolves.toBe(true);
+    expect(t.sent).toEqual(['host-a: resume run-limited']);
+    await expect(t.followers.resumeAfterLimit('b', 'run-limited')).resolves.toBe(false);
+    // One the host refused (something ran since) is said, and logged.
+    await expect(t.followers.resumeAfterLimit('a', 'run-moved-on')).rejects.toThrow(
+      'The conversation did not take the resume: This thread can no longer be resumed from that run.',
+    );
+    expect(t.logged).toEqual([
+      "A resume at a usage limit's reset was not taken: This thread can no longer be resumed from that run.",
     ]);
   });
 

@@ -12,7 +12,8 @@
  * controls sit in the box's bottom row; the keys are the box's description, never drawn. Files are
  * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
  * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
- * read a chunk at a time.
+ * read a chunk at a time. Under a timeline in a wide pane, the box is a little wider than the
+ * timeline's items, both centred.
  */
 import {
   CommandId,
@@ -25,7 +26,7 @@ import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { useState } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
-import { userEvent } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import {
   APPROVAL,
@@ -37,7 +38,8 @@ import {
   runtimeRequestOf,
   threadWith,
 } from '../testing/composer.ts';
-import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
+import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
+import { assistantMessage, FIXTURE_THREAD, projectionOf, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
 import {
@@ -448,6 +450,7 @@ describe('while a turn runs', () => {
       composer({ projection: running, runCommand: runner.run, allowAttachments: true }),
     );
     expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    // No menus handed in: the box names none.
     expect(boxIn(container).placeholder).toBe('Queue a message for after this turn');
 
     await userEvent.fill(boxIn(container), 'And run the whole suite');
@@ -1054,8 +1057,8 @@ describe('the keyboard and the end', () => {
     const drawn = hint?.getBoundingClientRect();
     expect((drawn?.width ?? 0) <= 1 && (drawn?.height ?? 0) <= 1).toBe(true);
     expect(getComputedStyle(hint as HTMLElement).clipPath).toBe('inset(50%)');
-    // The box promises nothing it does not offer.
-    expect(box.placeholder).toBe('Write a message');
+    // The box promises nothing it does not offer: no menus handed in, none named.
+    expect(box.placeholder).toBe('Ask anything');
   });
 
   it("draws the app's own controls in the box's bottom row, before Send and Stop", async () => {
@@ -1108,6 +1111,28 @@ function luminance(color: string): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
+/**
+ * What the eye sees of an element's fill, as `rgb(…)`: its colour laid over each fill behind it,
+ * up to the first opaque one. The card's own fill is a faint tint of the page, so its colour
+ * alone reads as neither light nor dark.
+ */
+function seenFill(element: HTMLElement): string {
+  const layers: Array<[number, number, number, number]> = [];
+  for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
+    const [r = 0, g = 0, b = 0, a = 1] = (
+      getComputedStyle(node).backgroundColor.match(/[\d.]+/g) ?? []
+    ).map(Number);
+    if (a === 0) continue;
+    layers.push([r, g, b, a]);
+    if (a >= 1) break;
+  }
+  let seen: [number, number, number] = [255, 255, 255];
+  for (const [r, g, b, a] of layers.reverse()) {
+    seen = [r * a + seen[0] * (1 - a), g * a + seen[1] * (1 - a), b * a + seen[2] * (1 - a)];
+  }
+  return `rgb(${seen.map(Math.round).join(', ')})`;
+}
+
 async function drawnIn(appearance: Appearance) {
   const runner = recordingRunner();
   const { container } = await render(composer({ runCommand: runner.run }), { appearance });
@@ -1115,8 +1140,7 @@ async function drawnIn(appearance: Appearance) {
   const box = boxIn(container);
   return {
     text: getComputedStyle(box).color,
-    background: getComputedStyle(container.querySelector('.cui-composer-card') as HTMLElement)
-      .backgroundColor,
+    background: seenFill(container.querySelector('.cui-composer-card') as HTMLElement),
   };
 }
 
@@ -1128,5 +1152,50 @@ describe('light and dark', () => {
     expect(luminance(light.background)).toBeGreaterThan(0.8);
     expect(luminance(dark.text)).toBeGreaterThan(0.6);
     expect(luminance(dark.background)).toBeLessThan(0.1);
+  });
+});
+
+describe('under the timeline', () => {
+  it("is a little wider than the timeline's items, both centred, and as wide in a narrow pane", async () => {
+    const answer = assistantMessage(
+      'assistant-1',
+      1,
+      `An answer. ${'A long line of text. '.repeat(40)}`,
+    );
+    const stacked = (
+      <>
+        <ConversationTimeline projection={projectionOf([answer])} />
+        <ConversationComposer
+          projection={threadWith([])}
+          runCommand={recordingRunner().run}
+          threadId={FIXTURE_THREAD}
+        />
+      </>
+    );
+    const measure = async () => {
+      const { container } = await render(stacked);
+      await expect.poll(() => container.querySelector('.cui-item')).not.toBeNull();
+      await frames();
+      const item = (container.querySelector('.cui-item') as HTMLElement).getBoundingClientRect();
+      const card = (
+        container.querySelector('.cui-composer-card') as HTMLElement
+      ).getBoundingClientRect();
+      return { item, card };
+    };
+    try {
+      await page.viewport(1400, 900);
+      const wide = await measure();
+      // Twice `--space-8` wider: the box stands 48 pixels past the items on either side, at the apps' scaling.
+      expect(Math.round(wide.card.width - wide.item.width)).toBe(96);
+      expect(Math.round(wide.item.left + wide.item.width / 2)).toBe(
+        Math.round(wide.card.left + wide.card.width / 2),
+      );
+      // Narrower than both caps, both fill the pane less its gutter.
+      await page.viewport(600, 900);
+      const narrow = await measure();
+      expect(Math.round(narrow.item.width)).toBe(Math.round(narrow.card.width));
+    } finally {
+      await page.viewport(414, 896);
+    }
   });
 });

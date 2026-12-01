@@ -55,6 +55,7 @@ import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegis
 import * as PullRequestProviderRegistry from '@consola/orchestration/pullRequest/PullRequestProviderRegistry.ts';
 import * as PullRequestReadCache from '@consola/orchestration/pullRequest/PullRequestReadCache.ts';
 import * as PullRequestService from '@consola/orchestration/pullRequest/PullRequestService.ts';
+import * as WorkspaceEntries from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import * as WorkspacePaths from '@consola/orchestration/workspace/WorkspacePaths.ts';
 import * as IdAllocator from '@consola/harness-core/server/IdAllocator';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
@@ -342,6 +343,9 @@ const makeOrchestration = <R>(
         ProjectFaviconResolver.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
       ),
     ),
+    // Merged: `projects.searchEntries` searches the session's folder with it (t3's `ws.ts`
+    // handler), over the fff index `WorkspaceSearchIndex.ts` loads.
+    Layer.provideMerge(WorkspaceEntries.layer),
     Layer.provide(WorkspacePaths.layer),
     // Merged, not only provided: the server-config RPCs read t3's provider list from it.
     Layer.provideMerge(ProviderRegistry.layer),

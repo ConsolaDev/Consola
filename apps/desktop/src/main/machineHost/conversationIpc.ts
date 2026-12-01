@@ -200,6 +200,8 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
         ? followerModule.followConversation(options)
         : {
             send: () => Promise.reject(new Error('Conversations are not followed in this build.')),
+            resumeAfterLimit: () =>
+              Promise.reject(new Error('Conversations are not followed in this build.')),
             close: () => undefined,
           },
   });

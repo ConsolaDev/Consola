@@ -16,6 +16,25 @@ import type {
 } from '@consola/conversation-client/connection';
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
+import { makeSideChatStarter } from '@consola/conversation-client/operations/side-chat';
+import type {
+  SideChatMessage,
+  SideChatStart,
+} from '@consola/conversation-client/operations/side-chat';
+import { followSideChats } from '@consola/conversation-client/state/side-chats';
+import type { SessionSideChat } from '@consola/conversation-client/state/side-chats';
+import { followThread } from '@consola/conversation-client/state/thread';
+import type { ConversationThreadState } from '@consola/conversation-client/state/thread';
+import type { ComposerPathEntry } from '@consola/conversation-client/composer-menu';
+import {
+  EMPTY_COMPOSER_CATALOG,
+  makeSessionComposerCatalog,
+  searchComposerPaths,
+} from '@consola/conversation-client/state/composer-catalog';
+import type {
+  ComposerCatalog,
+  ComposerCatalogKeeper,
+} from '@consola/conversation-client/state/composer-catalog';
 import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import type {
   McpAppCommand,
@@ -103,7 +122,34 @@ export type SessionChatView = {
    * (a cloud session's mode is not set in its chat).
    */
   readonly runtimeMode: RuntimeMode | null;
+  /**
+   * What the composer's `/` and `$` menus list for the session's folder (CON-262): its commands
+   * and skills, kept fresh by `conversation-client`'s composer catalog on the thread's provider.
+   */
+  readonly composerCatalog: ComposerCatalog;
+  /** The host starts a fresh context in the same thread (`/clear`): its config says so. */
+  readonly freshContext: boolean;
+  /**
+   * Whether the host offers side chats (`/side` and `/btw`, CON-262): its config says so (an
+   * agent run's does not). Null until its config has come; false once the session has ended.
+   */
+  readonly sideChatsOffered: boolean | null;
+  /** The session's side chats, oldest first, as its host lists them. */
+  readonly sideChats: readonly SessionSideChat[];
+  /** The side chat the panel beside the chat shows, or null for none chosen. */
+  readonly selectedSideChat: ThreadId | null;
 };
+
+/** One side chat's thread as the page follows it (`SessionChat.sideChat`). */
+export type SideChatFollow = {
+  /** Its thread now: null until the follower has a state. */
+  readonly view: () => ConversationThreadState | null;
+  /** Calls `onChange` after each change; answers the way to stop. */
+  readonly subscribe: (onChange: () => void) => () => void;
+};
+
+/** A side chat the page does not follow: an ended session's, or none chosen. */
+export const NO_SIDE_CHAT: SideChatFollow = { view: () => null, subscribe: () => () => {} };
 
 export type SessionChat = {
   /** The view now: the same object until something in it changes. */
@@ -126,6 +172,15 @@ export type SessionChat = {
    * are known.
    */
   readonly modelSelection: (picked: ModelSelection) => ModelSelection | undefined;
+  /** The composer's catalog looks again: a scan when the folder's is missing or stale. */
+  readonly checkComposerCatalog: () => void;
+  /** The composer's catalog scans the folder again (after `/reload-skills`). */
+  readonly reloadComposerCatalog: () => void;
+  /** The session folder's files and folders for the `@` menu (120 ms after the query). */
+  readonly searchComposerPaths: (
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<readonly ComposerPathEntry[]>;
   /** Tries to connect again now: the person's Try again, for a connection that is blocked. */
   readonly retry: () => void;
   /** Follows the thread again now: the person's Try again, for a thread the host refused. */
@@ -138,6 +193,20 @@ export type SessionChat = {
   readonly ended: () => void;
   /** Reads the record again now: the person's Try again, once the session has ended. */
   readonly readRecordNow: () => void;
+  /**
+   * Starts a side chat of the session's thread (`/side`, `/btw`): with `message`, or empty
+   * without, in `runtimeMode`, on `modelSelection` when given. One at a time; once started it is
+   * the one the panel shows.
+   */
+  readonly startSideChat: (input: {
+    readonly message: SideChatMessage | undefined;
+    readonly runtimeMode: RuntimeMode;
+    readonly modelSelection: ModelSelection | undefined;
+  }) => Promise<SideChatStart>;
+  /** Chooses the side chat the panel shows. */
+  readonly selectSideChat: (threadId: ThreadId) => void;
+  /** One side chat's thread, followed over the chat's connection from the first ask on. */
+  readonly sideChat: (threadId: ThreadId) => SideChatFollow;
   /** Lets the conversation go: the socket closes, the record's reads stop, and no pass is asked for. */
   readonly close: () => void;
 };
@@ -447,15 +516,27 @@ export function openSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    composerCatalog: EMPTY_COMPOSER_CATALOG,
+    freshContext: false,
+    sideChatsOffered: null,
+    sideChats: [],
+    selectedSideChat: null,
   });
   const { show } = holder;
   let providers: HostProviders = [];
+  let catalog: ComposerCatalogKeeper | null = null;
+  const sideChatStarter = makeSideChatStarter();
+  const sideChatFollows = new Map<string, SideChatFollow>();
   // Once the page said the session ended there is no host left, and the connection says nothing.
   let ended = false;
   const thread = () => holder.view().conversation?.stream.projection?.thread;
   const showModels = () => {
     const provider = providerOf(providers, thread()?.providerInstanceId);
     if (provider !== holder.view().provider) show({ provider });
+    // The composer's catalog follows the thread's provider as the host lists it.
+    if (catalog !== null && !holder.isClosed() && !ended) {
+      runtime.runFork(catalog.provider(provider));
+    }
   };
 
   // A failure is logged as it first shows, and again only once it says something else: the
@@ -482,9 +563,21 @@ export function openSessionChat(
         Stream.runForEach((state) => Effect.sync(() => onConnection(state))),
         Effect.forkScoped,
       );
+      catalog = yield* makeSessionComposerCatalog();
+      yield* SubscriptionRef.changes(catalog.catalog).pipe(
+        Stream.runForEach((composerCatalog) => Effect.sync(() => show({ composerCatalog }))),
+        Effect.forkScoped,
+      );
       yield* subscribe(HOST_WS_METHODS.subscribeServerConfig, {}).pipe(
         Stream.runForEach((event) =>
           Effect.sync(() => {
+            if (event.type === 'snapshot') {
+              const capabilities = event.config.environment.capabilities;
+              const freshContext = capabilities?.freshContext === true;
+              if (freshContext !== holder.view().freshContext) show({ freshContext });
+              const sideChatsOffered = capabilities?.sideChats === true;
+              if (sideChatsOffered !== holder.view().sideChatsOffered) show({ sideChatsOffered });
+            }
             const next = providersIn(event);
             if (next === undefined) return;
             providers = next;
@@ -492,6 +585,11 @@ export function openSessionChat(
           }),
         ),
         Effect.ignore,
+        Effect.forkScoped,
+      );
+      const sideChats = yield* followSideChats();
+      yield* SubscriptionRef.changes(sideChats.sideChats).pipe(
+        Stream.runForEach((listed) => Effect.sync(() => show({ sideChats: listed }))),
         Effect.forkScoped,
       );
       const live = yield* openLiveConversation(ThreadId.make(sessionId), {
@@ -517,6 +615,18 @@ export function openSessionChat(
     runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection: (picked) =>
       thread() === undefined ? undefined : selectionToSend(holder.view().provider, picked),
+    checkComposerCatalog() {
+      if (catalog !== null && !holder.isClosed() && !ended) runtime.runFork(catalog.check);
+    },
+    reloadComposerCatalog() {
+      if (catalog !== null && !holder.isClosed() && !ended) runtime.runFork(catalog.reload);
+    },
+    searchComposerPaths(query, signal) {
+      if (holder.isClosed() || ended) return Promise.resolve([]);
+      return runtime
+        .runPromise(searchComposerPaths(query), { signal })
+        .then((answer) => answer.entries);
+    },
     retry() {
       if (holder.isClosed() || ended) return;
       runtime.runFork(
@@ -527,10 +637,71 @@ export function openSessionChat(
       );
     },
     followAgain: () => onceOpen(holder, runtime, (live) => live.followAgain),
+    async startSideChat({ message, runtimeMode, modelSelection }) {
+      if (holder.isClosed() || ended) {
+        return { started: false, reason: 'This session has ended: it starts no side chat.' };
+      }
+      // A conversation that has ended starts none, and says so in its words.
+      const started: SideChatStart = await holder.conversation
+        .then((open) =>
+          runtime.runPromise(
+            open.command(
+              sideChatStarter.start({
+                sourceThreadId: ThreadId.make(sessionId),
+                runtimeMode,
+                modelSelection,
+                message,
+              }),
+            ),
+          ),
+        )
+        .catch((error: unknown) => ({
+          started: false,
+          reason: errorDisplayMessage(error) ?? 'Could not start a side chat.',
+        }));
+      if (started.started) show({ selectedSideChat: started.threadId });
+      return started;
+    },
+    selectSideChat(threadId) {
+      if (threadId !== holder.view().selectedSideChat) show({ selectedSideChat: threadId });
+    },
+    sideChat(threadId) {
+      const known = sideChatFollows.get(threadId);
+      if (known !== undefined) return known;
+      if (holder.isClosed() || ended) return NO_SIDE_CHAT;
+      let state: ConversationThreadState | null = null;
+      const listeners = new Set<() => void>();
+      runtime.runFork(
+        Effect.gen(function* () {
+          const followed = yield* followThread(threadId);
+          yield* SubscriptionRef.changes(followed.state).pipe(
+            Stream.runForEach((next) =>
+              Effect.sync(() => {
+                state = next;
+                for (const listener of listeners) listener();
+              }),
+            ),
+          );
+        }).pipe(Effect.scoped),
+      );
+      const follow: SideChatFollow = {
+        view: () => state,
+        subscribe(onChange) {
+          listeners.add(onChange);
+          return () => {
+            listeners.delete(onChange);
+          };
+        },
+      };
+      sideChatFollows.set(threadId, follow);
+      return follow;
+    },
     ended() {
       if (holder.isClosed() || ended) return;
       ended = true;
-      show({ connection: NO_CONNECTION });
+      // The host is gone: its side chats can be neither started nor followed. The ended
+      // session's record keeps its own thread alone.
+      show({ connection: NO_CONNECTION, sideChatsOffered: false });
       onceOpen(holder, runtime, (live) => live.ended);
     },
     readRecordNow: () => onceOpen(holder, runtime, (live) => live.readRecordNow),
@@ -569,6 +740,11 @@ export function openStoredSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    composerCatalog: EMPTY_COMPOSER_CATALOG,
+    freshContext: false,
+    sideChatsOffered: false,
+    sideChats: [],
+    selectedSideChat: null,
   });
   const endedAt = DateTime.makeUnsafe(
     options.endedAt === null ? Date.now() : options.endedAt * 1000,
@@ -594,8 +770,19 @@ export function openStoredSessionChat(
     runCommand: (command) => runThrough(holder, runtime, command),
     runAppCommand: (command) => runAppThrough(holder, runtime, command),
     modelSelection: () => undefined,
+    // An ended session's chat has no host: no folder to scan or search.
+    checkComposerCatalog: () => {},
+    reloadComposerCatalog: () => {},
+    searchComposerPaths: async () => [],
     retry: () => {},
     followAgain: () => {},
+    // An ended session's record keeps its own thread alone: no side chat is kept, started or read.
+    startSideChat: async () => ({
+      started: false,
+      reason: 'This session has ended: it starts no side chat.',
+    }),
+    selectSideChat: () => {},
+    sideChat: () => NO_SIDE_CHAT,
     ended: () => {},
     readRecordNow: () => onceOpen(holder, runtime, (stored) => stored.readRecordNow),
     close() {

@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
+import { CommandId, EnvironmentId, MessageId, RunId, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import {
   latestExecutedRun,
@@ -19,14 +19,17 @@ import type {
   PortProvider,
 } from '@consola/conversation-client/connection';
 import { startThreadTurn } from '@consola/conversation-client/operations';
+import { followSideChats } from '@consola/conversation-client/state/side-chats';
 import { followThread } from '@consola/conversation-client/state/thread';
 import { backgroundWorkHoldsTurn } from '@consola/conversation-client/state/thread-execution';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import { isPersonMessage, retainForFacts, WAITING_ITEM } from './retainForFacts';
 import type {
@@ -48,8 +51,9 @@ import type {
  *
  * Bundled on its own (`scripts/bundle-follower.mjs`), since main's CommonJS cannot load the
  * client's TypeScript source; `followerContract.ts` is the seam. It sends the host nothing of its
- * own: no answer, no stop. Only the person answers a conversation. The one command it carries is
- * a conductor's prompt (`send`), queued behind whatever runs.
+ * own: no answer, no stop. Only the person answers a conversation. It carries two commands: a
+ * conductor's prompt (`send`), queued behind whatever runs, and the person's resume of a run a
+ * usage limit stopped, once the limit reset (`resumeAfterLimit`).
  */
 
 /** How the client names the host in its sentences. */
@@ -224,6 +228,43 @@ export function conversationFacts(
   return readConversation(projection, now).facts;
 }
 
+/** How much each status asks of the person: a question first, then a turn under way. */
+const URGENCY = { 'needs-attention': 2, working: 1, ready: 0 } as const;
+
+/**
+ * The session's facts with its side chats' (CON-262): a side chat is the session's own, and an
+ * approval or a question in one waits on the person as one in its thread does, so the session
+ * needs attention while any of them asks (since the newest question), and is working while any
+ * of them runs. The person's act in a side chat (a message, an answer) is theirs too. Everything
+ * else (a usage-limit stop, a failure, the first message, the title, whether it ran) is the
+ * session's thread's alone: a side chat's turn neither names nor stops the session.
+ */
+export function withSideChats(
+  session: ConversationFacts,
+  sideChats: readonly ConversationFacts[],
+): ConversationFacts {
+  if (sideChats.length === 0) return session;
+  const all = [session, ...sideChats];
+  const status = all.reduce(
+    (most, facts) => (URGENCY[facts.status] > URGENCY[most] ? facts.status : most),
+    session.status,
+  );
+  const newest = (values: ReadonlyArray<number | null>) =>
+    values.reduce<number | null>(
+      (latest, value) => (value !== null && (latest === null || value > latest) ? value : latest),
+      null,
+    );
+  return {
+    ...session,
+    status,
+    askedAt:
+      status === 'needs-attention'
+        ? newest(all.filter((facts) => facts.status === 'needs-attention').map((f) => f.askedAt))
+        : null,
+    lastPersonActAt: newest(all.map((facts) => facts.lastPersonActAt)),
+  };
+}
+
 /** Whether two readings say the same. */
 export function sameFacts(a: ConversationFacts, b: ConversationFacts): boolean {
   const sameStop = (x: ConversationStop | null, y: ConversationStop | null) =>
@@ -286,6 +327,16 @@ export function followConversation(options: FollowConversationOptions): Conversa
 
   let closed = false;
   let last: ConversationFacts | null = null;
+  /** The session's thread's own facts, and each side chat's, as last read. */
+  let sessionFacts: ConversationFacts | null = null;
+  const sideChatFacts = new Map<string, ConversationFacts>();
+  const emit = () => {
+    if (closed || sessionFacts === null) return;
+    const facts = withSideChats(sessionFacts, [...sideChatFacts.values()]);
+    if (last !== null && sameFacts(last, facts)) return;
+    last = facts;
+    options.onFacts(facts);
+  };
   /** A read again when time alone changes the facts (a wake turn that never came). */
   let readAgain: ReturnType<typeof setTimeout> | null = null;
   const read = (projection: OrchestrationV2ThreadProjection) => {
@@ -298,9 +349,8 @@ export function followConversation(options: FollowConversationOptions): Conversa
       readAgain = setTimeout(() => read(projection), Math.max(0, readAgainAt - now) + 1);
       readAgain.unref?.();
     }
-    if (last !== null && sameFacts(last, facts)) return;
-    last = facts;
-    options.onFacts(facts);
+    sessionFacts = facts;
+    emit();
   };
   runtime.runFork(
     Effect.gen(function* () {
@@ -308,6 +358,42 @@ export function followConversation(options: FollowConversationOptions): Conversa
       const thread = yield* followThread(ThreadId.make(options.hostSessionId), {
         retain: retainForFacts,
       });
+      // Each of the session's side chats, followed as its thread is, for as long as the host
+      // lists it (CON-262): a side chat's question waits on the person too.
+      const followed = new Map<string, Fiber.Fiber<void>>();
+      const sideChats = yield* followSideChats();
+      yield* SubscriptionRef.changes(sideChats.sideChats).pipe(
+        Stream.runForEach((listed) =>
+          Effect.gen(function* () {
+            const ids = new Set<string>(listed.map((chat) => chat.threadId));
+            for (const [id, fiber] of followed) {
+              if (ids.has(id)) continue;
+              followed.delete(id);
+              sideChatFacts.delete(id);
+              yield* Fiber.interrupt(fiber);
+            }
+            for (const chat of listed) {
+              if (followed.has(chat.threadId)) continue;
+              const fiber = yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const sideChat = yield* followThread(chat.threadId, { retain: retainForFacts });
+                  yield* sideChat.projections.pipe(
+                    Stream.runForEach((projection) =>
+                      Effect.sync(() => {
+                        sideChatFacts.set(chat.threadId, conversationFacts(projection));
+                        emit();
+                      }),
+                    ),
+                  );
+                }),
+              ).pipe(Effect.forkScoped);
+              followed.set(chat.threadId, fiber);
+            }
+            emit();
+          }),
+        ),
+        Effect.forkScoped,
+      );
       yield* thread.projections.pipe(
         Stream.runForEach((projection) => Effect.sync(() => read(projection))),
       );
@@ -340,6 +426,32 @@ export function followConversation(options: FollowConversationOptions): Conversa
           Effect.timeoutOrElse({
             duration: SEND_TIMEOUT,
             orElse: () => Effect.fail(new Error('The conversation did not take the message.')),
+          }),
+        ),
+      );
+    },
+    async resumeAfterLimit(runId) {
+      if (closed) throw new Error('The conversation is no longer followed.');
+      await runtime.runPromise(
+        startThreadTurn({
+          threadId: ThreadId.make(options.hostSessionId),
+          // Made of the run's id: a resume the host took already is not run again.
+          commandId: CommandId.make(`resume-at-reset:${runId}`),
+          // Empty: the client sends t3's own words, and the orchestrator draws it as a resume.
+          message: {
+            messageId: MessageId.make(`resume-at-reset:${runId}`),
+            role: 'user',
+            text: '',
+            attachments: [],
+          },
+          manualContinuationOfRunId: RunId.make(runId),
+          // The person's own act: they chose it from the conversation's strip.
+          creationSource: 'web',
+          dispatchMode: 'start',
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: SEND_TIMEOUT,
+            orElse: () => Effect.fail(new Error('The conversation did not take the resume.')),
           }),
         ),
       );

@@ -61,9 +61,37 @@ const terminalKind = tabKind('terminal')!;
 const pullRequestKind = tabKind('pull-request')!;
 const frontOnly: TabKind = { ...changesKind, mount: 'front' };
 
+describe('the side chats kind', () => {
+  const sideChatsKind = tabKind('side-chats')!;
+
+  it('is a conversation’s, and says why for a terminal session', () => {
+    expect(sideChatsKind.availability(factsFor(mainCheckout, { onMachineHost: true }))).toEqual({
+      available: true,
+    });
+    const terminal = sideChatsKind.availability(inGit);
+    expect(terminal.available).toBe(false);
+    expect(terminal.available ? '' : terminal.reason).toContain('runs in a terminal');
+  });
+
+  it('needs no folder: a removed worktree keeps its side chats', () => {
+    expect(
+      sideChatsKind.availability(
+        factsFor(mainCheckout, { onMachineHost: true, cwd: '/tmp/wt', removedWorktree }),
+      ),
+    ).toEqual({ available: true });
+  });
+});
+
 describe('the registry', () => {
   it('lists the kinds in registry order with unique one-letter keys', () => {
-    expect(TAB_KIND_IDS).toEqual(['changes', 'files', 'terminal', 'browser', 'pull-request']);
+    expect(TAB_KIND_IDS).toEqual([
+      'changes',
+      'files',
+      'terminal',
+      'browser',
+      'pull-request',
+      'side-chats',
+    ]);
     expect(TAB_KINDS.map((kind) => kind.id)).toEqual(TAB_KIND_IDS);
     const keys = TAB_KINDS.map((kind) => kind.key);
     for (const key of keys) expect(key).toMatch(/^[A-Z]$/);

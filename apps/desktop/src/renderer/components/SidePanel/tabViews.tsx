@@ -6,6 +6,7 @@ import { sessionItemOf } from '../../sidePanel/tabKinds';
 import type { TabFacts, TabKindId } from '../../sidePanel/tabKinds';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { BrowserPanel } from '../Browser';
+import { SessionSideChatsPane } from '../Conversation';
 import { GitReviewPanel } from '../GitReviewPanel';
 import { ShellPanel } from '../Terminal/ShellPanel';
 import { WorkItemPanel } from '../WorkItemPanel';
@@ -111,4 +112,6 @@ export const TAB_VIEWS: Record<TabKindId, ComponentType<TabViewProps>> = {
   terminal: TerminalView,
   browser: BrowserView,
   'pull-request': PullRequestView,
+  // Side chats is unavailable but for a conversation, whose client the window holds.
+  'side-chats': ({ facts }) => <SessionSideChatsPane session={facts.session} />,
 };

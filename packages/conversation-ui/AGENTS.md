@@ -41,6 +41,7 @@ import '@consola/conversation-ui/styles.css';
       error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
+      skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
       hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
     />
     <ConversationComposer
@@ -54,6 +55,8 @@ import '@consola/conversation-ui/styles.css';
       onDraftChange={(update) => setDraftOf(sessionId, update)}
       allowAttachments                  // default false: only where the host stores uploads
       controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
+      menus={menus}                     // optional: the `/`, `$` and `@` menus ("The menus")
+      usageLimit={limit}                // optional: the harness stopped on its limit ("The usage limit")
       autoFocus={personAskedForIt}      // default false
     />
   </ConversationDropArea>
@@ -112,7 +115,8 @@ composer in the same context the timeline makes.
 - The app's page should also set a content security policy with an `img-src`
   of the same origins, as a wall behind the view's own image policy (below).
 - `ConversationViewContext` carries the image policy, the attachment
-  preview, the app host and the sandbox links to every row; `Markdown` and `TurnItemView` read it, so a view
+  preview, the app host, the sandbox links, the skills and how the host's
+  messages read to every row; `Markdown` and `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
 - `ConversationDropArea` is the element the app lays the conversation out in
   (a column, `className` the app's own), so files dropped anywhere on it
@@ -294,8 +298,12 @@ run that carries it (`QueuedMessage`).
   a tooltip, so the names stay "Attach", "Send", "Queue", "Send again" and
   "Stop". The keys are not drawn: they are the text's description
   (`KEYS_HINT`, `aria-describedby`), for a screen reader. Its placeholder
-  says only what the box does ("Write a message", "Queue a message for after
-  this turn"): it offers no `@` files, skills or `/` commands.
+  is t3's (`composer/placeholder.ts`, `composerPlaceholder`): what the box is
+  for, then the words that open its menus, "Ask anything. @ files, $ skills,
+  / commands", and while a turn runs "Queue a message for after this turn"
+  before them. It names only a menu that opens: none where the app hands no
+  `menus` in (an ended session, the website's demo: "Ask anything"), and no
+  `@` without its `searchPaths` ("The menus", below).
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
   `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
@@ -438,17 +446,178 @@ run that carries it (`QueuedMessage`).
   offers them), editing a queued message or making it a steer (the host
   offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
   Remove it and write it again), `@`
-  mentions (a session's host serves its one
+  mentions of threads, machines or models (a session's host serves its one
   thread, so a thread mention names nothing it knows, and the model is the
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
-  `modelSelection`), and steering a running turn.
+  `modelSelection`; `@` lists the session folder's files), t3's `#` pull
+  requests, and steering a running turn.
+
+## The usage limit
+
+`composer/UsageLimitBanner.tsx`, with its words and data in `composer/usageLimit.ts`:
+while the conversation's harness is stopped on its usage limit, a strip
+attached to the top of the message box says so, as t3's chat drew one
+(`UsageLimitRecoveryBanner`). The app hands the facts in (`usageLimit`,
+`ComposerUsageLimit`); the view decides nothing about the limit itself.
+
+```tsx
+<ConversationComposer
+  usageLimit={{
+    resetsAt,                                   // epoch ms, or null: the harness gave no time
+    resume: { on: armed, change: setArmed },    // optional: carry on by itself at the reset
+    snooze: { on: snoozed, change: setSnoozed }, // optional: out of the way until the reset
+  }}
+  …
+/>
+```
+
+- **What it says.** A gauge read to the full, "Usage limit reached"
+  (`USAGE_LIMIT_TITLE`), then "Resets at 18:00 · in 2h 14m": the time in the
+  page's own words (the clock alone today, the weekday within the week, else
+  the date, `resetClockWords`) as a `<time>`, and how long until then in whole
+  minutes, hours and days (`untilWords`), "any moment now" in the last minute.
+  Once the person chose to carry on, "Picks up where it left off at 18:00";
+  snoozed, "Snoozed until it resets at 18:00". With no reset time, "The CLI gave
+  no reset time" (`NO_RESET_TIME_WORDS`): nothing here guesses one.
+- **The choices** are the app's, each drawn only where handed in: "Resume at
+  reset" and "Cancel auto-resume" (`resume`), "Snooze until reset" and "Wake now"
+  (`snooze`), quiet grey text buttons on the right (Radix ghost buttons, size 1,
+  wrapping below the words on a narrow pane). Neither shows with no reset time,
+  or once the reset has come: each waits for it. A press calls `change` with
+  the other state; one at a time, the pressed button `aria-disabled` until it
+  settles (never `disabled`), its words following the app's next facts. A
+  rejection is said in the app's words under the strip (`role="alert"`).
+  Which choices there are is the app's rule, not the view's: the desktop hands
+  in no `resume` for a settled conversation, which it never resumes, as t3's
+  chat offered no resume for a settled thread.
+- **Calm.** The countdown reads again only as each minute passes (`nextTick`,
+  one timer), never by the second. It comes in once, rising 4px from behind the
+  box as it fades in (`cui-limit-in`, 220 ms), and the needle settles against
+  the end of its dial (`cui-gauge-settle`); with `prefers-reduced-motion` it is
+  simply there.
+- **For a screen reader** the composer keeps a polite status region of its own
+  on the page while live, empty until a limit comes, so the strip's words are
+  announced as it comes (`usageLimitAnnouncement`: the title and when it
+  resets, never the countdown, which is `aria-hidden`); the strip itself is a
+  labelled `section` ("Usage limit"), no live region.
+- **The keyboard.** The strip takes none as it comes. Drawn before the box,
+  its choices come before the box in the keyboard's order. A pressed choice
+  keeps the keyboard as its words change, and when the strip goes with the
+  keyboard in it, the keyboard goes to the box (its layout cleanup, as the
+  composer's other parts that go).
+- An ended or stored conversation draws no strip.
+
+## The menus
+
+`composer/menus.tsx` (CON-262): t3's chat's `/`, `$` and `@` menus, which an
+app turns on by handing the composer `menus` (`ComposerMenusSource`). What they
+list and do is `conversation-client`'s (`./composer-menu`: t3's trigger
+rules, scores, labels, words and inserted text); the view draws them and keeps
+the keys.
+
+```tsx
+const menus: ComposerMenusSource = {
+  provider: thread.provider.driver,          // each row's id, as t3's
+  catalog,                                   // conversation-client's composer catalog, as it changes
+  checkCatalog: () => run(keeper.check),     // looks again as the person types in a menu
+  reloadCatalog: () => run(keeper.reload),   // after `/reload-skills` or `/reload-plugins` is sent
+  searchPaths: (query, signal) => runtime.runPromise(searchComposerPaths(query), { signal }),
+  freshContext: config.environment.capabilities?.freshContext === true,
+};
+```
+
+- **Which word opens which**: `/` the commands (not for a path such as
+  `/usr/bin`), `$` the skills (not for money, `$5`, `$10k`, `€9.99`), `@` the
+  files. Typing opens the menu of the word at the caret, moving the caret only
+  closes it, and Escape dismisses it until another word is typed (t3 knows a
+  word by where it starts, so the same word growing stays closed).
+- **`/`** lists `/model`, `/clear` (only once the thread has messages, no
+  request waits and the host has `freshContext`; it hides the harness's own
+  `/clear`), the harness's commands for the session's folder (only at the very
+  start of a message; `/compact` only standing alone) and its skills as
+  `/skill:name`. Anywhere else `/` lists skills alone. **`$`** lists the
+  skills a person may run, once each, with their source's badge. **`@`** lists
+  the folder's files and folders, each by its name with its folder beside it,
+  searched by the app as the word changes (the client waits 120 ms; an older
+  search is aborted), a bare `@` too.
+- **Keys**: ↑ and ↓ move round the rows, Enter or Tab picks the highlighted
+  row, else the first, Escape closes; a click picks (the press keeps the
+  keyboard in the box), the pointer highlights. The box keeps the keyboard and
+  names the highlighted row (`aria-activedescendant`, the rows a `listbox`),
+  which scrolls into view. With no rows, the menu says t3's words: "Searching
+  workspace skills..." while the folder is scanned, "No matching command.",
+  "No skills found. Try / to browse provider commands." and "No matching files
+  or folders.".
+- **A pick** writes `/name `, `$name ` or a Markdown link to the file
+  (`[name](relative/path) `), swallowing one space already after the word, and
+  leaves the caret after it. `/model` removes its word and opens the model
+  picker drawn in `controls` (`ModelPicker` registers with
+  `ComposerModelPickerContext`). No chip was pressed then, so as the panel
+  closes (Escape, a model or a level picked) the keyboard goes back to the box,
+  the caret where it was (`returnFocusRef`), where Radix would focus the chip; a
+  press outside the panel leaves the keyboard where it went, and a panel the
+  chip opened still gives it back to the chip. `/clear`, chosen or sent alone, arms a fresh
+  context (`ComposerDraft.freshContext`, so it outlives a remount with the
+  draft): a banner says "Your next message starts a fresh session", with "Keep
+  the current session" to undo it, and the next message carries
+  `freshContext: true`, so the harness starts a new context in the same
+  thread, the earlier messages still drawn. A message that carried the arm
+  spends it.
+- **`/side` and `/btw`** (CON-262's second phase), where the app starts side
+  chats (`menus.sideChat`, `ComposerSideChats`: why not now, t3's
+  `sideChatDisabledReason`, or null, and `start`, which the app runs with
+  `conversation-client`'s `startSideChat`): listed at a message's start only,
+  "Ask a side question in a new side chat" and "Same as /side", or the reason
+  side chats are not available, and a pick writes `/side ` (or nothing, while
+  they say why not). Sent, `/side <text>` or `/btw <text>` starts a side chat
+  with the text and the draft's attachments (its title seeded by the text, or
+  the first file's name), before anything else the text could be: never a
+  message to the thread, whatever waits in it (a question, an approval), and
+  never `/clear`'s arm, which stays. The box clears as it starts and is read-only
+  until it settles; one that did not start gives the draft back and says
+  `SIDE_CHAT_NOT_STARTED` with the reason (none where another start was under
+  way), and where side chats say why not, the draft stays and the reason is
+  said, so `/side` text is never lost. A bare `/side` starts an empty side
+  chat, as t3's did. The app opens the side chat once started.
+- **Chips** (`composer/chips.tsx`): in the box, a backdrop laid out as the text
+  is draws a chip under each `$skill` and file link followed by a space
+  (`collectComposerInlineTokens`), the text itself still a `<textarea>`'s; in a
+  person's sent message, a file link is a chip naming its file (its path the
+  title, never a link) and a `$skill` the harness lists (the timeline's
+  `skills`) a chip naming the skill. Every user message draws them so, an
+  app's or the host's too, under the line that says who sent it, and inside a
+  host's message's fold. On the wire both stay plain text.
+
+## Side chats
+
+`sideChats/SideChatView.tsx` (CON-262): a session's side chats as an app shows
+them beside its conversation (the desktop's side panel tab, cloud-web's panel
+beside the chat). t3 gave each side chat its own tab of its right panel
+(`RightPanelTabs.tsx`); here they are one view: a `tablist` with a tab per side
+chat, oldest first (several titled alike, t3's "Side chat", are numbered), and
+the chosen one's timeline and composer, the conversation's own, in a drop area
+of its own. The app follows the chosen side chat's thread
+(`conversation-client`'s `followSideChats` and `followThread`) and hands the
+view the timeline's and the composer's props as it does the conversation's;
+the view opens no connection. ← and → move between the tabs (round, Home and
+End to the ends), choosing as they move; the view takes the keyboard on no
+other occasion, so a side chat started from the conversation's composer leaves
+the keyboard there. With none, it says how to start one (`NO_SIDE_CHATS_WORDS`).
+A side chat's own composer gets no `/side` (side chats do not nest: the app
+hands it a reason). Tests: `sideChats/sideChats.browser.test.tsx` (the rows and
+their reason, the send path before a waiting question, a failed start's draft
+given back, a draft kept where side chats say why not, a bare `/side`; the
+view's tabs, numbering and keys).
 
 ## The model picker
 
 `modelPicker/ModelPicker.tsx`, which an app puts in the composer's bottom row
 (`controls`): a chip naming the model the next message runs on (its provider's
-mark, its short name and its thinking level, "Opus 5.5 High"), which opens a
-panel above it, laid out as t3's chat has it. It does no I/O and keeps nothing:
+mark, its short name and its thinking level, "Opus 5.5 High", then a bolt
+while it runs fast and a workflow glyph while Ultracode is on), which opens a
+panel above it, laid out as t3's chat has it, held by the chip's right edge
+(`align="end"`): the chip sits at its row's end and grows leftwards as a pick
+changes what it says, so the panel stays where it is. It does no I/O and keeps nothing:
 the app hands in what the host offers and what the thread runs on, and is told
 what the person picks.
 
@@ -485,15 +654,54 @@ what the person picks.
   `REASONING_OPTION_IDS`, or one an agent marks `role: 'reasoning'`), its
   choices less those a prompt injects, a check on the one the selection names,
   else the model's default (`thinkingLevelsOf`). A model that offers none has
-  no column. The level goes out as the selection's `options`. A pick of
-  another model keeps each option the new model offers with the same value
-  (`withModel`), so the level stays where the person left it when it can. The
-  chip names no level for a choice of `default`, which sends none and lets the
-  CLI pick.
+  no column, unless it offers Ultracode (below). The level goes out as the
+  selection's `options`. A pick of another model keeps each option the new
+  model offers with the same value (`withModel`), so the level stays where the
+  person left it when it can. The chip names no level for a choice of
+  `default`, which sends none and lets the CLI pick.
 - **What a pick does to the keyboard**: a model that has levels moves it to
   them; a level, or a model with none, closes the panel and gives it back to
   the chip, as Escape does. Each opening starts from the picked model, its
   search empty.
+- **Ultracode** sits in the Thinking Level column, under the levels after a
+  divider, as the Claude app's Effort menu has it (CON-262): its name (with
+  the workflow glyph the picker's chip shows for it) on the left and a Radix
+  Themes `Switch` (`role="switch"`, named "Ultracode" by its label) on the
+  right, the whole row its label, so a press anywhere on it toggles it; then a
+  muted line of what it does with "Learn more ↗" on its CLI's page
+  (`ultracodeWords`, "The speed" below for where the words come from), which
+  opens apart. It is independent of the level: a press sets it on the
+  selection and leaves the panel open, the level as it was, and a level picked
+  after keeps it. The keyboard reaches it by Tab from the levels, which stay
+  one stop whose Up and Down move among the levels alone, then its link; Space
+  or Enter toggles it. A model with Ultracode and no levels has the column for
+  it alone, under the model's name with no Thinking Level heading; picking
+  such a model still closes the panel, as for any model with no levels. The
+  switch describes itself by the words (`aria-describedby`).
+- **The speed** sits in the panel's foot on the left, the access mode on its
+  right, where t3's chat puts it (its `ComposerPickerFooter`: `SpeedControl`,
+  then `PermissionsMenu`; t3 had `UltracodeControl` there too, which Consola
+  draws under the levels instead), as a chip that opens a switcher of its own,
+  drawn as the access mode's is ("The speed" below). t3 never draws the speed
+  or Ultracode in the composer's row, at any width: the row has the picker's
+  chip, which says them with a bolt (an echoed one for Ultrafast) and a
+  workflow glyph, and in its name for a screen reader ("Fast mode on",
+  "Ultracode on", as t3 words them). They are read from the model's option
+  descriptors by id, as t3's `splitSpeed` reads them, never from a driver
+  (`modelModesOf`): a `serviceTier` select (Codex's tiers, and those a Pi
+  provider advertises) or else a `fastMode` boolean (Claude's Fast mode, as
+  "Standard" and "Fast") is the speed, a bolt on a choice labelled Fast and an
+  echoed one on Ultrafast; an `ultracode` boolean is Ultracode. Any harness
+  that declares one of those ids gets the control; a model that declares no
+  speed has no chip in the foot (one with Ultracode alone included), and a
+  foot with neither it nor an access mode is not drawn. A press on either sets
+  the option on the selection (`withOption`, off as `false`, never left out,
+  so a thread that ran fast, or with Ultracode, stops). The options go out
+  with the next message's `modelSelection`, as the level does, and stay on the
+  thread with it; `withModel` keeps them across a model that offers them too.
+  Ultracode a thread still holds as a Claude level (`effort: ultracode`, the
+  catalog before `withUltracodeToggle`) reads as on, through harness-core's
+  `withLegacyUltracodeEffort`.
 - **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
   it ("The access mode" below).
 - **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
@@ -509,8 +717,8 @@ what the person picks.
 - **Where the model is not the person's** (a factory's agent run, whose agents
   run on the models their files set) the app puts `ModelLabel` in `controls`
   instead: the mark, the short name and where it is set ("set in
-  agents/orchestrator/agent.md"), with nothing to press, and sends no
-  `modelSelection`.
+  agents/orchestrator/agent.md"), with nothing to press, no speed or
+  Ultracode, and sends no `modelSelection`.
 - The panel is a Radix Themes `Popover`, drawn in a portal, outside the
   conversation: its content carries the root class itself
   (`.consola-conversation.cui-model-popover`), and Radix Themes puts the page's
@@ -556,6 +764,81 @@ check) and Full access (a shield struck through).
 - The panel is a Radix Themes `Popover` of its own, nested in the picker's,
   drawn in a portal: its content carries the root class
   (`.consola-conversation.cui-permissions-popover`).
+
+## The speed
+
+`modelPicker/SpeedControl.tsx`, in the model picker's foot on the left, with
+its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
+drawn the way the access mode is ("The access mode" above), so the foot holds
+two chips alike. t3's chat drew it as a control in its foot; this puts it
+behind a chip with what each speed does. Ultracode is not here: it sits in the
+Thinking Level column ("The model picker" above), as the Claude app's Effort
+menu has it, with its words and page from the same `modes.ts`.
+
+- **The chip** names the speed chosen, its glyph (a ring for Standard, or for
+  any tier that is not a fast one, a bolt for Fast, a bolt and its echo for
+  Ultrafast) and its name, and a chevron up, never Ultracode. It is named for a
+  screen reader by the heading and the speed (`speedChipName`: "Speed: Fast").
+  Only a model that offers a speed has it.
+- **The panel** opens above it: the heading, "Speed", which names the panel
+  and its Radix Themes `SegmentedControl` (`role="radiogroup"`) of the model's
+  speeds, a glyph and a short name each, each named and described by what it
+  does for a screen reader; then the name and words of the speed the keyboard
+  or the pointer is on, else the chosen one's, with "Learn more ↗" after them;
+  and when a change applies (`MODES_TIMING`: from the next message, which
+  carries the options in its model selection). Every speed's words are laid in
+  one grid cell, the shown one alone visible, so the panel is as tall as the
+  longest and never moves as they change, two lines kept at least, as the
+  permissions switcher keeps them.
+- **A press changes it; the keyboard only looks.** Opened, the keyboard is on
+  the chosen speed (Radix's popover moves it in, as the permissions
+  switcher's); the arrows move between the speeds (Radix's roving focus) and
+  show that speed's words; a press, Enter or Space sets it and closes the
+  panel, the keyboard back on its chip and the picker's panel still open, as
+  the permissions switcher closes once the host took its change. Nothing goes
+  to a host, since a change is the picker's selection alone, so nothing is
+  ever on its way and the panel closes at once. A press on the chosen speed
+  closes it too, and sends nothing. Escape, or a press outside it (the
+  picker's own panel included), closes it the same way, nothing changed. It
+  takes the keyboard on no other occasion.
+- **The words stay with what was looked at.** The pointer leaving a speed
+  keeps its words until it is on another speed or leaves the panel, and the
+  keyboard leaving one for its "Learn more" keeps them, so the link reached is
+  that speed's: Tab goes from the speed the keyboard is on to its link; the
+  pointer reaches any speed's.
+- **What it says** (`modes.ts`), as the Ultracode row under the levels does,
+  is a harness's own words first (each of Codex's tiers as its harness lists
+  them, from Codex's catalog, but Fast and Ultrafast in
+  `@consola/harness-codex`'s `SERVICE_TIER_DESCRIPTIONS`, so both say what
+  they use in the speed page's word: Fast the page's own "1.5x speed, more
+  usage." where the catalog says "increased usage", Ultrafast OpenAI's
+  sentence with that word, "The fastest available responses for
+  latency-sensitive work, with more usage."; Pi's from the provider that
+  advertises them),
+  else its CLI's docs
+  (`MODE_DOCS`), each sentence taken from the page "Learn more" opens, checked
+  on 2026-12-01: Claude Code's fast mode page for
+  Standard and Fast, its dynamic workflows page at "Let Claude decide with
+  ultracode" for Ultracode, and Codex's "Fast and Ultrafast modes" for its
+  Standard, Fast and Ultrafast, at their sections (`developers.openai.com/codex/speed`
+  answers with a permanent redirect to its `learn.chatgpt.com` address, which
+  is the one linked). The docs are keyed by the harness's driver and the
+  option, since a page describes its own product: Pi's `serviceTier` gets none
+  of Codex's words or pages, whatever its tiers' ids. An option no harness
+  describes and no page covers shows its name alone (Pi's Standard), and one
+  no page covers has no link (Pi's tiers, Codex's Flex). Check the pages again
+  when a CLI renames or reprices an option.
+- **Learn more**, here and on the Ultracode row, opens apart from the page
+  (`target="_blank" rel="noopener noreferrer"`, which the boundary test
+  checks), its address its title, named "Learn more about <option>". In the
+  desktop, main hands every http or https `window.open` of a window to the
+  system browser (`shell.openExternal` in `setWindowOpenHandler`,
+  `window-manager.ts`) and opens no Electron window, and `will-navigate` keeps
+  the window on its own page, so the renderer's hash route is never replaced;
+  in cloud-web the browser opens a tab.
+- The panel is a Radix Themes `Popover` of its own, nested in the picker's,
+  drawn in a portal: its content carries the root class
+  (`.consola-conversation.cui-speed-popover`).
 
 ## MCP apps
 
@@ -704,15 +987,19 @@ follows the page's theme. Status chips are Radix `Badge`s.
 
 - The composer's root is `.consola-conversation.cui-composer`, as tall as what
   it holds, on the page's own background (no fill, no border of its own: the
-  app's wrapper adds neither). Its parts are as wide as the timeline's items
-  (`--cui-content-width`, 48rem, which `.cui-item` reads too) and centred, in
-  the rows' own gutter (`--space-4`), so the box lines up with the messages.
-- The message box is a card (`.cui-composer-card`): `--color-panel-solid` (a
-  shade off a dark page, white on a light one) with a `--gray-a4` outline and
-  a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
-  a theme of radius "none"). The text is borderless and transparent inside it;
+  app's wrapper adds neither). Its parts are wider than the timeline's
+  items (`--cui-composer-width`: the items' `--cui-content-width`, 52rem, plus
+  twice `--space-8`, 96px at the apps' scaling) and centred under them, in the
+  rows' own gutter (`--space-4`), so the box stands 48px out past the messages
+  on either side. In a pane narrower than both caps, both fill it.
+- The message box is a card (`.cui-composer-card`) that blends with the page,
+  as the desktop's settings buttons do: a faint lift off it (`--gray-a2`,
+  drawn inside the outline only, `background-clip: padding-box`) with a
+  `--gray-a4` outline and no shadow, its corners `--radius-6` (16px at the
+  apps' radius, none for a theme of radius "none"). The text is borderless and
+  transparent inside it;
   the card shows the keyboard in the text by darkening its outline
-  (`--gray-a8`, no ring, as t3's card does), so the text draws no outline of
+  (`--gray-a7`, no ring, as t3's card does), so the text draws no outline of
   its own. The text grows with what is typed
   (`field-sizing: content`) from two lines to `40vh`.
 - The card's buttons are Radix `IconButton`s, 32px and round: Send and Queue
@@ -726,8 +1013,20 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
-- Two `@keyframes` (`cui-pulse`, a streaming answer's dot, and `cui-fade-in`,
-  the lightbox opening) are page-global, as every keyframe is; they are
+- The usage-limit strip (`.cui-usage-limit`) is a tab on the card: inset
+  `--space-4` on either side, its top corners `--radius-5`, no bottom border,
+  tucked 1px under the card's top edge so the card's own outline is the seam,
+  on a dim amber over a dark page (`--amber-a2`, a `--amber-a4` outline) and a
+  warm grey over a light one (`--sand-a2`, a `--sand-a4` outline), where that
+  amber reads yellow, its gauge `--amber-11` in both, its title `--gray-12`,
+  its words `--gray-11` and its countdown `--gray-10` in tabular figures, all
+  at `--font-size-1`. It tells the appearances apart with `light-dark()`,
+  which follows the page's `color-scheme`: Radix Themes sets that on the root
+  from its root theme's appearance, so the rule names no element outside the
+  view (a theme nested in another appearance would get the page's tint).
+- Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+  the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
+  usage-limit strip coming in) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
@@ -746,9 +1045,30 @@ follows the page's theme. Status chips are Radix `Badge`s.
   app draws in it. Its outline is 2px dashed in `--accent-9`, inset
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
-- The model picker's panel, and the permissions switcher's, are drawn in a
-  portal, so each carries `.consola-conversation` itself (`.cui-model-popover`,
-  `.cui-permissions-popover`, `height: auto`). Its
+- The model picker's foot holds two chips alike, the speed's
+  (`.cui-speed-chip`) on its left and the access mode's on its right (ghost,
+  26px, `--gray-11`, on `--gray-a3` under the pointer or while open), and
+  wraps on a narrow panel. The picker's own chip draws its bolt and workflow
+  glyph at 12px in `--gray-11`, as its level's words.
+- The Ultracode row (`.cui-model-ultracode`) sits under the levels after a
+  1px `--gray-a4` divider inset as a level's row is, its row a level's height
+  (32px, `--gray-a3` under the pointer), its name `--gray-12` with the
+  workflow glyph at 12px in `--gray-11`, Radix's small `Switch` on the right;
+  its words `--gray-11` at `--font-size-1`, "Learn more" `--accent-11`. The
+  levels take the height they need (a long list scrolls), so it sits right
+  under them. The column keeps its own width with it (as wide as its heading,
+  its least, 184px, for Opus 5.5): the words wrap within it and never widen
+  it, and Claude's ("Plans workflows; uses more tokens.") keep to two lines
+  there with their link.
+- The speed switcher's speeds are Radix's small segmented control
+  (`size="1"`), equal segments that narrow and cut their names short rather
+  than scroll sideways in a narrow window; "Learn more" is `--accent-11`. Its
+  panel is 288px, as the permissions switcher's, or as wide as its speeds need
+  (Codex's three); its words wrap within that width and never widen it.
+- The model picker's panel, the permissions switcher's and the speed
+  switcher's are drawn in a portal, so each carries `.consola-conversation`
+  itself (`.cui-model-popover`, `.cui-permissions-popover`,
+  `.cui-speed-popover`, `height: auto`). Its
   sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
   its root to 14px, which would narrow the columns and leave the text as
   wide. One rule runs across it under the search row (the rail's under
@@ -847,16 +1167,29 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
-  previews), a link's host, the rows and the composer's facts (a running turn,
+  previews), a link's host, the usage limit's words (`composer/usageLimit.test.ts`:
+  how long until a reset, when it is in the page's words, the line once a
+  choice is on, what a screen reader is told, when the countdown reads again),
+  the rows and the composer's facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included), and
   when a draft's message is on its way (from its send until it is taken or
   refused, not again as the person retypes it), and the model picker's logic
   (`modelPicker/models.test.ts`: a model's thinking levels, under the ids
-  `conversation-client` reads as reasoning, a pick that keeps the level where
-  the new model offers it, the list without older models, the search, the
-  favourites read back defensively, the shortcut's key).
+  `conversation-client` reads as reasoning, its speed and Ultracode (Claude's
+  Fast mode and Ultracode, off by default, as the selection chose them, a
+  legacy Ultracode level, a service tier's choices with their bolts and words,
+  none for a model without them), a pick that keeps the level and Fast mode
+  where the new model offers them, the list without older models, the search, the
+  favourites read back defensively, the shortcut's key), and the words of the
+  speed switcher and the Ultracode row (`modelPicker/modes.test.ts`: the
+  switcher's heading and its chip's name, never Ultracode's, Claude's words
+  and pages, Codex's harness's own words first (its Fast and Ultrafast each
+  with "more usage"), else its page's, at their sections, and no page for its Flex, a Pi
+  provider's own words alone with none of Codex's for the same ids, nothing a
+  record's prototype answers, and every page on its CLI's docs host over
+  https).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
   draws, an unknown kind is a plain row, an app without an app host is a plain
@@ -943,7 +1276,34 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   cannot be answered says why; it takes the keyboard on mount only when asked,
   keeps it on a pressed answer, and gets it back when Stop or an answered
   request goes; an ended or stored conversation shows only the line; both
-  appearances read.
+  appearances read; and under a timeline in a wide pane its card is
+  twice `--space-8` wider than the timeline's items, both centred, and as wide in a
+  narrow one.
+  The usage-limit strip (`composer/UsageLimitBanner.browser.test.tsx`): on
+  the card like a tab (its bottom on the card's top edge, inset, its top
+  corners round), after its entrance; the title, when it resets as a `<time>`
+  and how long until then, hidden from a screen reader; announced once,
+  politely, through a status region there before it, without the countdown,
+  and taking no keyboard; a choice pressed once at a time, `aria-disabled`
+  while the app has it, its words changed with the keyboard still on it; a
+  snooze and a wake through the app; a refusal in the app's words; no choice
+  with no reset time or once it has come; the countdown reading "any moment
+  now" in the last minute; the keyboard to the box when the strip goes with
+  it; none without a limit or once ended; a tint in both appearances, each
+  drawn alone (the page's `color-scheme` is its root theme's), a warm grey
+  with no yellow over a light page as the eye sees it, the dark page's very
+  `--amber-a2` and `--amber-a4`, the gauge amber in both.
+  The menus (`composer/menus.browser.test.tsx`): the placeholder names the
+  menus that open in t3's words, `@` only with a file search, none without
+  `menus`, the queue's words first while a turn runs; `/` lists t3's own commands,
+  the harness's and skills, narrows, moves with the arrows, picks with Enter,
+  lists skills alone past a message's start, closes with Escape until another
+  word, opens for no path; t3's words while scanned and with none; `$` lists
+  skills with their badges, Tab picks the first and its chip is drawn; money
+  opens nothing; `@` searches as the word changes and a click writes the link,
+  the keyboard after it; `/model` opens the picker in the row; `/clear` arms,
+  undoes, arms when sent alone and the next message carries `freshContext`;
+  `/clear` offered only once there are messages; a sent message's chips.
   The model picker (`modelPicker/ModelPicker.browser.test.tsx`, at a desktop's
   width): the chip names the model and its level, and none for a model with
   none or left to its default; the panel opens above it with the search box
@@ -952,13 +1312,48 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   with Enter, and picks with ⌘ and a digit without the key reaching the page's
   `window`, the keyboard then on the new model's level, or back on the chip for
   a model with none; thinking levels show only for a model that offers them,
-  and a level picked changes the selection and closes the panel; the access
-  mode is said with no button, or the permissions switcher where the app can
-  change it, of every mode a provider that lists none offers or of the modes
-  its provider lists; a star
-  calls back with the favourites and fills the Favourites tab; Escape gives
-  the keyboard back to the chip; both appearances read; and an agent run's
-  label says the model and where it is set, with nothing to press.
+  and a level picked changes the selection and closes the panel; Ultracode
+  sits in their column after the divider, a switch named and described, with
+  its words and Claude Code's page opening apart, the words and their link on
+  two lines at the column's own width, never widened, only for a model that
+  offers it, and alone (under the model's name, no heading) for a model with
+  no levels; a press, or one on its name, turns it on with the level kept,
+  the picker open and the keyboard on the switch, the model's chip saying it,
+  and Space turns it off (as `false`); Tab reaches it from the levels, whose
+  arrows stay among them, then its link; it works with a level and with Fast,
+  each its own option; the speed chip sits in the foot, left of the access
+  mode, naming the speed ("Speed: Standard"), with no inline control left
+  there and never Ultracode's glyph; its panel opens above it, in a portal
+  carrying the root class, with its heading, "Speed", naming the speeds (a
+  radio group, each named and described), the chosen speed's words and page,
+  and when a change applies, and no Ultracode; the keyboard lands on the
+  chosen speed, the arrows show a speed's words without changing it and with
+  the panel's height kept, and Enter sets it and closes the panel, the
+  keyboard back on its chip and the picker still open, both chips following;
+  a press sets Fast or Standard (as `false`) and closes it the same way, and a
+  press on the chosen speed closes it with nothing changed; a thread that
+  runs fast with Ultracode shows its speed there and its Ultracode on the
+  model's chip alone; Escape gives the keyboard back to its chip with the
+  picker still open and nothing changed, and a press outside closes it; Learn
+  more opens apart at the shown speed's page, its address its title, the only
+  link visible, and keeps its speed's words when the keyboard comes from that
+  speed or the pointer from another; Codex's tiers (its own words first, else
+  its page's, at their sections) and a Pi provider's (its own words, no
+  page); no chip for a model that offers Ultracode and no speed, nor for one
+  that offers neither, and the chip coming and going as a model is picked;
+  both chips inside the foot in a narrow panel, and no foot where the app
+  names no access mode and the model offers no speed; and a message sent from
+  a composer the picker sits in carries the speed and Ultracode with the
+  level; the access mode is said with no button, or the permissions switcher
+  where the app can change it, of every mode a provider that lists none
+  offers or of the modes its provider lists;
+  a star calls back with the favourites and fills the Favourites tab; Escape
+  gives the keyboard back to the chip, and, in a composer's row where `/model`
+  opened it, Escape or a pick gives it back to the box with the caret where it
+  was; both appearances read, the Ultracode row's too (its name, its muted
+  words, its link and the divider) and the speed switcher's (its words, its
+  link and its filled speed); and an agent run's label says the model and
+  where it is set, with nothing to press.
   Attachments (`attachments/AttachmentStrip.browser.test.tsx`): an image in
   the composer's draft is a thumbnail with no text, named by its buttons and
   its alt text, from a `blob:` URL, and a file a tile with its name and size;

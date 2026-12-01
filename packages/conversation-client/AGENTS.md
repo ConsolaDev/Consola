@@ -25,8 +25,11 @@ Desktop main follows each conversation open on the machine host over it too, hea
 on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
 for main's CommonJS), for attention, snoozes, usage limits and names. It keeps only what those
 read of each thread (`followThread`'s `retain`), since it follows every open conversation for as
-long as Consola runs. The one command it sends is a conductor's prompt, queued behind whatever
-runs (`startThreadTurn`, `creationSource: 'mcp'`); it never answers a request or stops a turn.
+long as Consola runs. It sends two commands: a conductor's prompt, queued behind whatever runs
+(`startThreadTurn`, `creationSource: 'mcp'`), and the person's resume of a run a usage limit
+stopped, once the limit reset (`startThreadTurn` with `manualContinuationOfRunId`, started at
+once, `creationSource: 'web'`, which the orchestrator refuses while a request is pending, and
+which main never sends for a settled conversation); it never answers a request or stops a turn.
 `@consola/cloud-session-e2e` drives a cloud session end to end through it as a
 page does (the built cloud app's pass and record routes, the session gateway, a
 runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
@@ -91,7 +94,28 @@ There is no root export; import the narrowest subpath, as in t3.
   `@consola/conversation-ui`'s composer names by type alone
   (this module reaches the socket client) and the app runs with
   `composerCommand`, through `Conversation.command`. The composer names every
-  `commandId` itself, so its retry sends the same command again.
+  `commandId` itself, so its retry sends the same command again. A side
+  chat's start and the removal of an unused one are t3's `forkSideChat` and
+  `deleteThread` (`onlyIfUnused`).
+- `./operations/side-chat` (CON-262): `/side` and `/btw` as t3's chat's
+  `useSideChat` ran them, without its atoms (`startSideChat`): fork the
+  session's thread at its last settled point into a thread titled "Side chat",
+  follow it until the host has served it (`SIDE_CHAT_ARRIVAL_WAIT`, 15 s), set
+  its access mode to the parent composer's where the fork's differs, and start
+  its first turn with the message on the parent's model; a step that fails
+  after the fork removes the empty side chat it left (`deleteThread`,
+  `onlyIfUnused`, so one that got its message stays), and the start answers
+  why in the host's words or t3's (`SIDE_CHAT_WORDS`). It never fails.
+  `makeSideChatStarter` lets one start run at a time: one asked for meanwhile
+  answers `{ started: false, reason: null }`, as t3's started nothing and said
+  nothing. The app runs it through its conversation, as it runs a composer's
+  commands.
+- `./state/side-chats` (CON-262): `followSideChats`, the session's side chats
+  as its host lists them (`sideChats.subscribe`, Consola's own,
+  `@consola/conversation/sideChats`), followed on every session: t3's client
+  found them in its shell, which a session's host no longer serves. A side
+  chat's thread is followed as the session's is, `followThread(threadId)`
+  over the same connection.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
@@ -105,6 +129,24 @@ There is no root export; import the narrowest subpath, as in t3.
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
   picker ranks them): the composer's helpers.
+- The composer's menus (CON-262), as t3's chat had them: `./composer-menu`
+  (the word under the caret, `detectComposerTrigger`; what the `/`, `$` and
+  `@` menus list, `composerMenu`, with t3's scores, labels and words; what a
+  pick puts in the text, `composerPick`; the highlight's moves), pure, which
+  `@consola/conversation-ui`'s composer draws; `./provider-skills` (t3's
+  skill filters, a skill's source, the folder's commands and skills read from
+  a provider's snapshot, and the plan its refresh runs by);
+  `./state/composer-catalog` (`makeSessionComposerCatalog`, the session
+  folder's commands and skills kept fresh as t3 kept them: a scan on the
+  thread's own instance when the folder's snapshot is missing or stale, none
+  repeated inside its TTL, a 10 s cooldown after a failed one, three tries at
+  most; and `searchComposerPaths`, the `@` menu's search, 120 ms after the
+  query, 80 entries, the query trimmed and cut to 256 characters, an empty one
+  asked too), which the app runs and hands the composer as values and
+  callbacks, since they reach the socket client; and
+  `./shared/composer-inline-tokens`, `./shared/inline-skills` (the `$skill`
+  and file-link tokens a message holds, which the composer and a sent message
+  draw as chips).
 - `./mcp-apps` (`mcpApps/host.ts`, t3's postMessage bridge to an app's frame,
   and `decideMcpAppToolCall`: an app's tool call is refused when its host says
   the app may not call it, runs when the tool is marked read-only, and asks the
@@ -261,11 +303,15 @@ thread's snapshot can join larger): parts that would join past it are dropped
 as they come and the socket fails (close `1009`), so a host that keeps sending
 parts cannot fill the page's memory; the session ends and the supervisor
 connects again. It speaks `ConversationRpcGroup`:
-`@consola/conversation`'s `WsThreadRpcGroup` and two of t3's session methods
-(`subscribeServerConfig`, `server.probe`), declared in `rpc/hostWire.ts` with
+`@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
+(`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
+(`server.refreshProviders` for the session folder's snapshot,
+`projects.searchEntries` for its files: CON-262), with Consola's own upload and
+the session's side chats (`sideChats.subscribe`, CON-262) merged beside them, declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
-(the host's environment, its folder, its providers, its clock: Effect's
-structs ignore the rest of t3's `ServerConfig`).
+(the host's environment and the capabilities a view reads of it, `freshContext`
+and `sideChats`, its folder, its providers, its clock: Effect's structs ignore
+the rest of t3's `ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
 `afterSequence` once it holds a projection (a snapshot first), applies each
@@ -442,8 +488,12 @@ fork drops or what a browser bundle may not hold:
   without t3's source-control registry),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
-  `i18n.ts`, and the tests: `conversation.test.ts` (the client against a
-  host's replay session, below), `conversationPort.test.ts` (the same over a
+  `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
+  Consola's: t3's `useSideChat` without its atoms, and the host's list of a
+  session's side chats), and the tests: `conversation.test.ts` (the client against a
+  host's replay session, below), `sideChat.test.ts` (a side chat started on a
+  replay host with its message and listed, one start at a time, a failed start's
+  empty side chat removed, a fork of another thread refused), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
   stored record's every state, on the test clock), `state/thread.test.ts`
   (`followThread`'s `retain`), `gateway.test.ts` (through
@@ -466,7 +516,19 @@ fork drops or what a browser bundle may not hold:
   reference inside a code fence too: t3 skips those with remark, which a browser
   bundle of this package may not hold), `filePreview`, `image`, `searchRanking`,
   `path` and `orchestrationTimingCopy`, each saying in its header what it leaves
-  out. `Date.parse`, a machine global here, gives way to `DateTime.make` in
+  out. For the composer's menus (CON-262), whole: `composerTrigger.ts`,
+  `searchRanking.ts`, `composerInlineTokens.ts` and `inlineSkills.ts`, with
+  their tests (less the cases that read formulas or a link's label with
+  remark, which this package does not hold), and `markdownFileLinks.ts`
+  (`parseMarkdownFileLink` with what it reads of `markdownLinks.ts`,
+  `fileLinks.ts` and `path.ts`). From `client-runtime`, `providerSkills.ts`
+  with its tests, its refresh atom family turned into the plan it decided by,
+  which `state/composerCatalog.ts` runs (its tests are the atom's, on the test
+  clock); from t3's web app, `composerMenu.ts` (`composer-logic.ts`'s trigger
+  helpers, `composerSlashCommandSearch.ts`, `providerSkillSearch.ts`,
+  `composerMenuHighlight.ts` and the `/`, `$` and `@` branches of
+  `useComposerMenuItems.ts` and `ChatComposer.tsx`'s pick), with tests of its
+  own. `Date.parse`, a machine global here, gives way to `DateTime.make` in
   `state/threadExecution.ts`. The `dynamic_tool` case of `turnItemOutputText`
   moved to `@consola/harness-core/shared/toolOutputText` instead, so
   `@consola/harness-pi`'s adapter test reads the same copy.

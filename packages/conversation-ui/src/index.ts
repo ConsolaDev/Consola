@@ -36,12 +36,47 @@ export {
   ConversationComposer,
   type ConversationComposerProps,
   ENDED_LINE,
+  FRESH_SESSION_DESCRIPTION,
+  FRESH_SESSION_TITLE,
+  KEEP_SESSION_WORDS,
+  SIDE_CHAT_NOT_STARTED,
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
+export { ASK_ANYTHING, composerPlaceholder, QUEUE_FOR_AFTER_TURN } from './composer/placeholder.ts';
+export {
+  CANCEL_AUTO_RESUME,
+  type ComposerUsageLimit,
+  type ComposerUsageLimitChoice,
+  NO_RESET_TIME_WORDS,
+  RESUME_AT_RESET,
+  SNOOZE_UNTIL_RESET,
+  untilWords,
+  USAGE_LIMIT_TITLE,
+  usageLimitAnnouncement,
+  WAKE_NOW,
+} from './composer/usageLimit.ts';
+export {
+  ComposerMenu,
+  ComposerModelPickerContext,
+  type ComposerModelPickerOpener,
+  type ComposerMenusSource,
+  type ComposerSideChatMessage,
+  type ComposerSideChatOutcome,
+  type ComposerSideChats,
+} from './composer/menus.tsx';
+export {
+  NO_SIDE_CHATS_WORDS,
+  type SideChatTab,
+  SideChatView,
+  type SideChatViewProps,
+} from './sideChats/SideChatView.tsx';
+export { ComposerChips, FileChip, SkillChip } from './composer/chips.tsx';
 export {
   type ComposerAttachment,
   type ComposerDraft,
   type DraftUpdate,
+  armedFresh,
+  disarmedFresh,
   EMPTY_DRAFT,
   isEmptyDraft,
   messageOnItsWay,

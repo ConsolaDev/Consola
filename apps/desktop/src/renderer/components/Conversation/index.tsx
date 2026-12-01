@@ -14,6 +14,8 @@ import './styles.css';
  * (`services/sessionConversation.ts`; `apps/website/vite.config.mjs`).
  */
 const ConversationPane = lazy(() => import('./ConversationPane'));
+/** The session's side chats (CON-262), in the side panel: loaded as the pane is, when shown. */
+const SideChatsPane = lazy(() => import('./SideChatsPane'));
 
 /** What the pane says when its code could not load. */
 export const PANE_NOT_LOADED_WORDS =
@@ -28,6 +30,21 @@ export function SessionConversationPane({
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
         <ConversationPane session={session} />
+      </Suspense>
+    </PaneBoundary>
+  );
+}
+
+/** The session's side chats, for the side panel's Side chats tab. */
+export function SessionSideChatsPane({
+  session,
+}: {
+  session: Pick<Session, 'id' | 'claudeSessionId'>;
+}) {
+  return (
+    <PaneBoundary>
+      <Suspense fallback={<div className="conversation-pane-loading" />}>
+        <SideChatsPane session={session} />
       </Suspense>
     </PaneBoundary>
   );

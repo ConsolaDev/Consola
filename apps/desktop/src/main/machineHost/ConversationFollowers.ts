@@ -101,6 +101,27 @@ export class ConversationFollowers {
     return false;
   }
 
+  /**
+   * Carries on a session's run that stopped on a usage limit, as the person asked once the limit
+   * reset (`ConversationFollower.resumeAfterLimit`): false at once when nothing follows it (it is
+   * not open on the host), true once the host has taken it. One the host refused, or did not take
+   * in time, rejects, in words.
+   */
+  public async resumeAfterLimit(sessionId: string, runId: string): Promise<boolean> {
+    for (const following of this.following.values()) {
+      if (following.sessionId !== sessionId) continue;
+      try {
+        await following.follower.resumeAfterLimit(runId);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.log(`A resume at a usage limit's reset was not taken: ${reason}`);
+        throw new Error(`The conversation did not take the resume: ${reason}`);
+      }
+      return true;
+    }
+    return false;
+  }
+
   /** Stops every follower; the conversations run on. */
   public dispose(): void {
     this.stopListening?.();

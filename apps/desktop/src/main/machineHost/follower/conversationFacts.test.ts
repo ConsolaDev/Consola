@@ -1,11 +1,13 @@
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import { describe, expect, it } from 'vitest';
+import type { ConversationFacts } from '../followerContract';
 import {
   conversationFacts,
   readConversation,
   sameFacts,
   WAKE_GRACE_MS,
+  withSideChats,
 } from './conversationFollower';
 
 /**
@@ -254,5 +256,59 @@ describe('conversationFacts', () => {
     expect(failed.limitStop).toBeNull();
     expect(sameFacts(failed, { ...failed })).toBe(true);
     expect(sameFacts(failed, { ...failed, failure: null })).toBe(false);
+  });
+});
+
+describe("a session's side chats (CON-262)", () => {
+  const facts = (changes: Partial<ConversationFacts> = {}): ConversationFacts => ({
+    status: 'ready',
+    askedAt: null,
+    limitStop: null,
+    failure: null,
+    firstMessage: 'Fix the flaky search test',
+    generatedTitle: 'Flaky search test',
+    lastPersonActAt: 1000,
+    hasRuns: true,
+    ...changes,
+  });
+
+  it('are the session’s alone where it has none', () => {
+    const session = facts();
+    expect(withSideChats(session, [])).toBe(session);
+  });
+
+  it('need the person while one asks, since its newest question, and work while one runs', () => {
+    expect(
+      withSideChats(facts(), [
+        facts({ status: 'working' }),
+        facts({ status: 'needs-attention', askedAt: 2000 }),
+      ]),
+    ).toMatchObject({ status: 'needs-attention', askedAt: 2000 });
+    expect(
+      withSideChats(facts({ status: 'needs-attention', askedAt: 3000 }), [
+        facts({ status: 'needs-attention', askedAt: 2000 }),
+      ]),
+    ).toMatchObject({ status: 'needs-attention', askedAt: 3000 });
+    expect(withSideChats(facts(), [facts({ status: 'working' })])).toMatchObject({
+      status: 'working',
+      askedAt: null,
+    });
+  });
+
+  it('count the person’s act in one, and leave the rest the session thread’s own', () => {
+    const combined = withSideChats(facts({ lastPersonActAt: 1000 }), [
+      facts({
+        lastPersonActAt: 5000,
+        firstMessage: 'Which file holds the parser?',
+        generatedTitle: 'Parser question',
+        limitStop: { runId: 'run-side', at: 4000 },
+      }),
+    ]);
+    expect(combined).toMatchObject({
+      lastPersonActAt: 5000,
+      firstMessage: 'Fix the flaky search test',
+      generatedTitle: 'Flaky search test',
+      limitStop: null,
+    });
   });
 });

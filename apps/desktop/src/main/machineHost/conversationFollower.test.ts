@@ -215,6 +215,10 @@ interface Conversation {
   refollow(): void;
   /** A conductor's prompt, through main's follower (`ConversationFollowers.send`). */
   prompt(text: string): Promise<boolean>;
+  /** What the harness's CLI answers about its usage from now on. */
+  answerUsage(limits: HarnessLimits): void;
+  /** Moves main's usage-limit clock this far ahead, as if that much time had passed. */
+  passTime(ms: number): void;
 }
 
 /** The usage the fake harness's CLI answers with: its five-hour window spent until `resetsAt`. */
@@ -369,10 +373,11 @@ async function openConversation(
       : undefined,
   );
   // The harness's CLI answers its usage: the five-hour window, spent for two more hours.
-  const resetsAt = Date.now() + 2 * HOUR;
+  let usage = usedUpUntil(Date.now() + 2 * HOUR);
+  let clockAhead = 0;
   const driver = {
     id: 'claude',
-    usageLimits: { read: async () => usedUpUntil(resetsAt) },
+    usageLimits: { read: async () => usage },
   } as unknown as HarnessDriver;
   const usageLimits = new UsageLimitService({
     getWorkspaces,
@@ -381,6 +386,15 @@ async function openConversation(
     snoozer,
     terminalStatus: status,
     file: new JsonStateFile<UsageLimitsStateFile>(join(dir, 'usage-limits.json')),
+    // As ipc-handlers wires it: the person's resume at the reset, through main's follower.
+    resume: async (sessionId, runId) => {
+      const read = followers.facts(sessionId);
+      if (read === null) return 'wait';
+      if (read.limitStop?.runId !== runId) return 'stale';
+      if (read.status !== 'ready') return 'wait';
+      return (await followers.resumeAfterLimit(sessionId, runId)) ? 'sent' : 'wait';
+    },
+    now: () => Date.now() + clockAhead,
   });
   usageLimits.load();
   const names: string[] = [];
@@ -435,6 +449,7 @@ async function openConversation(
   followers.onFacts((sessionId, read, since) => {
     if (read) facts.push(read);
     conversationAttention.facts(sessionId, read, since);
+    if (read !== null) usageLimits.conversationRead(sessionId);
   });
   followers.start();
   cleanups.push(async () => {
@@ -522,6 +537,12 @@ async function openConversation(
       );
     },
     prompt: (text) => followers.send(session().id, text),
+    answerUsage(limits) {
+      usage = limits;
+    },
+    passTime(ms) {
+      clockAhead += ms;
+    },
     refollow() {
       followers.dispose();
       followers.start();
@@ -762,6 +783,71 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       expect(conversation.usageLimits.resetFor(sessionId)).toBe(limit?.resetsAt);
       expect(conversation.facts.filter((read) => read.limitStop !== null)).not.toEqual([]);
       expectKeptReadsTheSame(conversation);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'resumes the run a usage limit stopped once the CLI says the limit reset, as the person asked',
+    async () => {
+      const conversation = await openConversation('usage_limit', 'full-access');
+      await waitFor(
+        'the first facts',
+        () => conversation.facts.length,
+        (count) => count > 0,
+      );
+      await conversation.send(conversation.text);
+      const sessionId = conversation.session().id;
+      await waitFor(
+        'the usage limit',
+        () => conversation.usageLimits.state().sessions[sessionId],
+        (now) => now?.resetsAt !== undefined,
+      );
+      const limited = conversation.facts.at(-1)?.limitStop?.runId;
+      expect(limited).toBeDefined();
+      expect(conversation.usageLimits.resumeAtReset(sessionId, true)).toEqual({ ok: true });
+
+      // Before the reset nothing is sent.
+      conversation.usageLimits.recheck();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect((await conversation.projection())?.runs).toHaveLength(1);
+
+      // The reset comes, and the CLI no longer counts the window spent.
+      conversation.answerUsage({
+        available: true,
+        checkedAt: Date.now(),
+        windows: [{ id: 'five_hour', kind: 'session', usedPercent: 3 }],
+      });
+      conversation.passTime(3 * HOUR);
+      conversation.usageLimits.recheck();
+
+      // The run that stopped is resumed, as t3's Continue resumes it, and as the person's own.
+      const resumed = await waitForAsync(
+        'the resumed run',
+        async () =>
+          (await conversation.projection())?.runs.find(
+            (run) => run.manualContinuationOfRunId === limited,
+          ),
+        (run) => run !== undefined,
+      );
+      const projection = await conversation.projection();
+      const message = projection?.messages.find((each) => each.id === resumed?.userMessageId);
+      expect(message).toMatchObject({
+        role: 'user',
+        createdBy: 'user',
+        creationSource: 'web',
+        notification: { summary: 'Resumed thread' },
+      });
+      expect(String(message?.id)).toBe(`resume-at-reset:${limited}`);
+      // Sent once, and the limit is over.
+      await waitFor(
+        'the limit to end',
+        () => conversation.usageLimits.state().sessions[sessionId],
+        (now) => now === undefined,
+      );
+      expect(
+        projection?.runs.filter((run) => run.manualContinuationOfRunId === limited),
+      ).toHaveLength(1);
     },
     TEST_TIMEOUT_MS,
   );

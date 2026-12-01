@@ -20,6 +20,7 @@ import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
+import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
@@ -58,6 +59,11 @@ export interface ConversationTimelineProps {
    * read them (`ConversationSandboxLinks`, 42.49, CON-217). Without it, that tool is a plain row.
    */
   readonly sandboxLinks?: ConversationSandboxLinks | undefined;
+  /**
+   * The skills the thread's harness lists for the session's folder (the composer's catalog): a
+   * `$skill` of a person's message that names one is drawn as a chip (CON-262).
+   */
+  readonly skills?: readonly InlineSkill[] | undefined;
   /**
    * How the messages the host dispatched itself are drawn (`HostMessagePresenter`): an agent run's
    * prompt introduced by what started it, its own text folded. Without it, each says "Sent by
@@ -98,6 +104,7 @@ export function ConversationTimeline({
   attachmentPreviewUrl,
   appHost,
   sandboxLinks,
+  skills,
   hostMessages,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
@@ -115,10 +122,19 @@ export function ConversationTimeline({
       attachmentPreviewUrl,
       appHost,
       sandboxLinks,
+      skills,
       hostMessages,
       firstMessageId,
     }),
-    [imagePolicy, attachmentPreviewUrl, appHost, sandboxLinks, hostMessages, firstMessageId],
+    [
+      imagePolicy,
+      attachmentPreviewUrl,
+      appHost,
+      sandboxLinks,
+      skills,
+      hostMessages,
+      firstMessageId,
+    ],
   );
 
   const scroller = useRef<HTMLElement>(null);

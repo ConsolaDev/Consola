@@ -36,6 +36,17 @@
  *   message's frame. An image shows as a thumbnail from a `blob:` URL of its own file, which opens
  *   the lightbox. A drop counts anywhere in the `ConversationDropArea` around the composer
  *   (`dropArea.tsx`), else on its card; while files are dragged over, the card says it takes them.
+ * - **Menus** (CON-262, `menus.tsx`), where the app hands them in (`menus`): `/` lists t3's own
+ *   commands and the harness's for the session's folder, `$` its skills and `@` its files, as
+ *   t3's chat did; a pick writes `/name `, `$name ` or a file link, shown as a chip behind the
+ *   text (`chips.tsx`). `/model` opens the model picker in the box's row, and `/clear` (chosen, or
+ *   sent alone) arms a fresh context: a banner says the next message starts one, with an undo,
+ *   and that message carries `freshContext: true`. `/side` and `/btw` (where the app starts side
+ *   chats, `menus.sideChat`) start a side chat with the text after them, before anything else the
+ *   text could be: the draft clears as it starts and comes back, with the reason, if it does not.
+ * - **A usage limit** (`usageLimit`, the app's facts): a strip attached to the top of the box says
+ *   the harness stopped on its limit, when it resets and how long until then, with the app's
+ *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:
@@ -46,6 +57,12 @@ import type {
   OrchestrationV2ThreadProjection,
   ThreadId,
 } from '@consola/conversation';
+import {
+  isClearComposerCommand,
+  isSkillReloadCommand,
+  parseSideChatCommand,
+  replaceTextRange,
+} from '@consola/conversation-client/composer-menu';
 import type { StartThreadTurnInput } from '@consola/conversation-client/operations';
 import { resolveComposerDispatchMode } from '@consola/conversation-client/state/composer-dispatch';
 import type { ConversationPhase } from '@consola/conversation-client/state/conversation';
@@ -62,11 +79,14 @@ import type {
 } from 'react';
 
 import { attachFiles, ComposerAttachments } from './attachments.tsx';
+import { ComposerChips } from './chips.tsx';
 import {
+  armedFresh,
   attached,
   carriesAttachments,
   confirmed,
   detached,
+  disarmedFresh,
   EMPTY_DRAFT,
   refused,
   sent,
@@ -81,6 +101,12 @@ import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
+import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
+import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
+import { composerPlaceholder } from './placeholder.ts';
+import { UsageLimitBanner } from './UsageLimitBanner.tsx';
+import { usageLimitAnnouncement } from './usageLimit.ts';
+import type { ComposerUsageLimit } from './usageLimit.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
@@ -92,6 +118,14 @@ export const ENDED_LINE =
 
 /** Which keys send: the message box's description, read by a screen reader and never drawn. */
 export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
+
+/** What the composer says when `/side` or `/btw` started no side chat, before t3's reason. */
+export const SIDE_CHAT_NOT_STARTED = 'Side chat not started';
+
+/** t3's banner while `/clear` is armed, and its undo, which keeps the current session. */
+export const FRESH_SESSION_TITLE = 'Your next message starts a fresh session';
+export const FRESH_SESSION_DESCRIPTION = "The agent won't see earlier messages in this thread.";
+export const KEEP_SESSION_WORDS = 'Keep the current session';
 
 export interface ConversationComposerProps {
   /** The thread the session's host serves (`ConversationState.threadId`). */
@@ -132,6 +166,17 @@ export interface ConversationComposerProps {
    * them: what they choose reaches it as `modelSelection`.
    */
   readonly controls?: ReactNode | undefined;
+  /**
+   * The `/`, `$` and `@` menus (CON-262): what the session's folder offers and the `@` search,
+   * which the app reads through `conversation-client`. Without it, no menu opens.
+   */
+  readonly menus?: ComposerMenusSource | undefined;
+  /**
+   * The conversation's harness stopped on its usage limit, as the app knows it (when it resets,
+   * and the choices it offers): a strip attached to the top of the box says so
+   * (`UsageLimitBanner.tsx`). Null or left out, none.
+   */
+  readonly usageLimit?: ComposerUsageLimit | null | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -297,6 +342,8 @@ export function ConversationComposer({
   autoFocus = false,
   allowAttachments = false,
   controls,
+  menus: menusSource,
+  usageLimit = null,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -314,6 +361,9 @@ export function ConversationComposer({
   const [lengthRefused, setLengthRefused] = useState(false);
   // What refused the last files attached, until the person attaches or removes one again.
   const [attachRefusal, setAttachRefusal] = useState<string | null>(null);
+  // A side chat starting (`/side`), and why the last did not, until the person types again.
+  const [sideChatBusy, setSideChatBusy] = useState(false);
+  const [sideChatRefusal, setSideChatRefusal] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
@@ -323,6 +373,61 @@ export function ConversationComposer({
   const focusBox = useCallback(() => box.current?.focus(), []);
   // Read as it mounts only: a later change of `autoFocus` takes nothing.
   const focusOnMount = useRef(autoFocus);
+  // What a usage limit's announcement reads "today" from: an older time only names a reset's day
+  // where today's clock would do, never a wrong one (the reset is always ahead of it).
+  const [mountedAt] = useState(() => Date.now());
+  const chipsScroller = useRef<HTMLDivElement>(null);
+  // Where the caret goes once a pick's text is drawn.
+  const caretAfter = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const caret = caretAfter.current;
+    if (caret === null || box.current === null) return;
+    caretAfter.current = null;
+    box.current.setSelectionRange(caret, caret);
+  });
+  // `/model` opens the model picker the app put in the box's row, which registers here.
+  const openModelPicker = useRef<((returnFocus: () => void) => void) | null>(null);
+  // The picker `/model` opened hands the keyboard back here as it closes. A box keeps its
+  // selection while blurred, so the caret goes back where the pick left it.
+  const focusBoxAgain = () => {
+    const element = box.current;
+    if (element === null) return;
+    const { selectionStart, selectionEnd } = element;
+    element.focus();
+    element.setSelectionRange(selectionStart, selectionEnd);
+  };
+  const modelPickerOpener = useMemo<ComposerModelPickerOpener>(
+    () => ({
+      register(opensPicker) {
+        openModelPicker.current = opensPicker;
+        return () => {
+          if (openModelPicker.current === opensPicker) openModelPicker.current = null;
+        };
+      },
+    }),
+    [],
+  );
+  const hasMessages = (projection?.messages.length ?? 0) > 0;
+  // t3's fresh session: the host has it and the thread has messages (`/clear` typed alone arms
+  // it), and its command is offered while no approval or question waits.
+  const freshAvailable = menusSource?.freshContext === true && hasMessages;
+  const menus = useComposerMenus({
+    source: menusSource,
+    text: draft.text,
+    hasAttachments: draft.attachments.length > 0,
+    freshSession: freshAvailable && facts.requests.length === 0,
+    box,
+    replace: (rangeStart, rangeEnd, replacement) => {
+      const next = replaceTextRange(draft.text, rangeStart, rangeEnd, replacement);
+      caretAfter.current = next.cursor;
+      changeDraft(typed(next.text));
+      box.current?.focus();
+    },
+    onCommand: (command) => {
+      if (command === 'model') openModelPicker.current?.(focusBoxAgain);
+      else changeDraft(armedFresh);
+    },
+  });
 
   useEffect(() => {
     // The person asked for the composer: it takes the keyboard once, as it mounts.
@@ -363,7 +468,8 @@ export function ConversationComposer({
 
   const text = draft.text.trim();
   const ready = projection !== null && status !== 'failed';
-  const canSend = ready && (text.length > 0 || attachments.length > 0) && !message.busy;
+  const busy = message.busy || sideChatBusy;
+  const canSend = ready && (text.length > 0 || attachments.length > 0) && !busy;
   const resending =
     draft.unconfirmed !== null &&
     draft.unconfirmed.text === text &&
@@ -394,6 +500,8 @@ export function ConversationComposer({
     const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
     if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
+    // `/clear` armed it: the harness starts a new context in the same thread.
+    if (freshAvailable && draft.freshContext === true) command = { ...command, freshContext: true };
     return {
       text: body,
       attachmentIds: attachments.map((attachment) => attachment.uploadId),
@@ -410,10 +518,61 @@ export function ConversationComposer({
     attach(files);
   };
 
+  /**
+   * `/side` or `/btw` (t3's `useComposerSend`): the text after it starts a side chat, with what the
+   * message carries, never a message to this thread. The draft is cleared as it starts, as a
+   * message's is, and given back if it did not start; where side chats say why not, the draft is
+   * kept and the reason said.
+   */
+  const startSideChat = async (prompt: string) => {
+    const sideChat = menusSource?.sideChat;
+    if (sideChat === undefined) return;
+    if (sideChat.disabledReason !== null) {
+      setSideChatRefusal(`${SIDE_CHAT_NOT_STARTED}. ${sideChat.disabledReason}`);
+      return;
+    }
+    const kept = { text: draft.text, attachments };
+    const sendsContent = prompt.length > 0 || attachments.length > 0;
+    setSideChatBusy(true);
+    setSideChatRefusal(null);
+    const settle = changeDraft;
+    settle((current) => ({ ...current, text: '', attachments: [], unconfirmed: null }));
+    try {
+      const outcome = await sideChat.start(
+        sendsContent
+          ? {
+              text: prompt,
+              attachments: kept.attachments.map(toUpload),
+              titleSeed: prompt === '' ? (kept.attachments[0]?.name ?? '') : prompt,
+            }
+          : undefined,
+      );
+      if (!outcome.started) {
+        settle((current) => ({ ...current, text: kept.text, attachments: kept.attachments }));
+        if (outcome.reason !== null) {
+          setSideChatRefusal(`${SIDE_CHAT_NOT_STARTED}. ${outcome.reason}`);
+        }
+      }
+    } finally {
+      setSideChatBusy(false);
+    }
+  };
+
   const submit = async () => {
     if (!canSend) return;
     if (tooLong(text) !== null) {
       setLengthRefused(true);
+      return;
+    }
+    // `/side` beats everything else: its text never goes to this thread by mistake.
+    const sideChatCommand = menusSource?.sideChat === undefined ? null : parseSideChatCommand(text);
+    if (sideChatCommand !== null) {
+      await startSideChat(sideChatCommand.prompt);
+      return;
+    }
+    // `/clear` sent alone arms a fresh context instead of being sent (t3's `useComposerSend`).
+    if (freshAvailable && attachments.length === 0 && isClearComposerCommand(text)) {
+      changeDraft((current) => armedFresh(typed('')(current)));
       return;
     }
     // The same text and attachments again, unconfirmed, are the same message: the very command,
@@ -423,8 +582,11 @@ export function ConversationComposer({
     const settle = changeDraft;
     settle(sent(sending));
     const outcome = await message.send({ type: 'send-message', input: sending.command });
-    if (outcome.sent) settle(confirmed(sending));
-    else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
+    if (outcome.sent) {
+      settle(confirmed(sending));
+      // The agent reloads its skills on these; the menus' list of them is kept apart (t3).
+      if (isSkillReloadCommand(sending.text)) menusSource?.reloadCatalog?.();
+    } else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -436,6 +598,11 @@ export function ConversationComposer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // The input method's Enter picks a character; it sends nothing.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // An open menu's keys are the menu's: move, pick, or dismiss it.
+    if (menus.onKeyDown(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void submit();
@@ -456,6 +623,11 @@ export function ConversationComposer({
   };
 
   const refusal = draft.unconfirmed?.reason ?? null;
+  // An approval's answer goes to the approval; the armed session waits for the next message.
+  const freshBanner =
+    draft.freshContext === true &&
+    freshAvailable &&
+    !facts.requests.some((request) => request.kind === 'approval');
 
   return (
     <div className="consola-conversation cui-composer" data-composer="live">
@@ -506,13 +678,36 @@ export function ConversationComposer({
           </ol>
         </section>
       )}
+      {freshBanner ? (
+        <section aria-label="Fresh session" className="cui-composer-fresh" role="status">
+          <div className="cui-composer-fresh-text">
+            <strong>{FRESH_SESSION_TITLE}</strong>
+            <span>{FRESH_SESSION_DESCRIPTION}</span>
+          </div>
+          <Button
+            color="gray"
+            onClick={() => {
+              changeDraft(disarmedFresh);
+              focusBox();
+            }}
+            size="1"
+            type="button"
+            variant="soft"
+          >
+            {KEEP_SESSION_WORDS}
+          </Button>
+        </section>
+      ) : null}
       <form
         {...(area === null ? ownDropHandlers : {})}
-        aria-busy={message.busy}
+        aria-busy={busy}
         className="cui-composer-form"
         onSubmit={onSubmit}
         ref={form}
       >
+        {usageLimit === null ? null : (
+          <UsageLimitBanner limit={usageLimit} onGoneWithFocus={focusBox} />
+        )}
         <div className="cui-composer-card" data-dragging-files={filesOver ? '' : undefined}>
           {filesOver ? (
             <div aria-hidden="true" className="cui-composer-drop">
@@ -522,6 +717,7 @@ export function ConversationComposer({
               </span>
             </div>
           ) : null}
+          <ComposerMenu menus={menus} />
           {allowAttachments ? (
             <ComposerAttachments
               attachments={attachments}
@@ -533,24 +729,48 @@ export function ConversationComposer({
               }}
             />
           ) : null}
-          <textarea
-            aria-describedby={hintId}
-            aria-label={ariaLabel}
-            className="cui-composer-input"
-            onChange={(event) => {
-              changeDraft(typed(event.currentTarget.value));
-              setLengthRefused(false);
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            placeholder={facts.running ? 'Queue a message for after this turn' : 'Write a message'}
-            readOnly={message.busy}
-            ref={box}
-            rows={2}
-            value={draft.text}
-          />
+          <div className="cui-composer-field">
+            <ComposerChips scroller={chipsScroller} text={draft.text} />
+            <textarea
+              aria-activedescendant={menus.optionId}
+              aria-controls={menus.shown && menus.menu.items.length > 0 ? menus.listId : undefined}
+              aria-describedby={hintId}
+              aria-label={ariaLabel}
+              className="cui-composer-input"
+              onChange={(event) => {
+                const { value, selectionStart } = event.currentTarget;
+                changeDraft(typed(value));
+                setLengthRefused(false);
+                setSideChatRefusal(null);
+                menus.edited(value, selectionStart);
+              }}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              onScroll={(event) => {
+                if (chipsScroller.current !== null) {
+                  chipsScroller.current.scrollTop = event.currentTarget.scrollTop;
+                }
+              }}
+              onSelect={(event) => {
+                menus.caretMoved(event.currentTarget.value, event.currentTarget.selectionStart);
+              }}
+              placeholder={composerPlaceholder({
+                running: facts.running,
+                menus: menusSource !== undefined,
+                files: menusSource?.searchPaths !== undefined,
+              })}
+              readOnly={busy}
+              ref={box}
+              rows={2}
+              value={draft.text}
+            />
+          </div>
           <span className="cui-visually-hidden" id={hintId}>
             {KEYS_HINT}
+          </span>
+          {/* Always on the page while live, so what the usage-limit strip says is announced. */}
+          <span className="cui-visually-hidden" role="status">
+            {usageLimit === null ? '' : usageLimitAnnouncement(usageLimit, mountedAt)}
           </span>
           {refusal === null && lengthProblem === null ? null : (
             <div className="cui-composer-error" role="alert">
@@ -560,6 +780,11 @@ export function ConversationComposer({
           {attachRefusal === null ? null : (
             <div className="cui-composer-error" role="alert">
               {attachRefusal}
+            </div>
+          )}
+          {sideChatRefusal === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {sideChatRefusal}
             </div>
           )}
           {stop.error === null ? null : (
@@ -598,7 +823,9 @@ export function ConversationComposer({
               </>
             ) : null}
             {controls === undefined ? null : (
-              <div className="cui-composer-controls">{controls}</div>
+              <ComposerModelPickerContext.Provider value={modelPickerOpener}>
+                <div className="cui-composer-controls">{controls}</div>
+              </ComposerModelPickerContext.Provider>
             )}
             {/* While a turn runs, the box's Queue shows only once there is something to queue. */}
             {facts.running && !hasContent ? null : (

@@ -1133,6 +1133,25 @@ socket is running any binary as the person, so:
   naming its tools, in every harness. `consola-apps.spec.ts` draws both in the
   real app over the host's replay, with markup in what the tools returned
   shown as text and nothing run.
+- **Side chats** (CON-262): `/side` or `/btw` and a question in a
+  conversation's composer forks its thread on the host into a side chat
+  (`SessionConversation.startSideChat`, `conversation-client`'s
+  `startSideChat`: in the thread's access mode, on the next message's model,
+  on the session's instance and folder, so the folder answer holds), and
+  brings the side panel's Side chats tab forward on it (`openKind`), the
+  keyboard left in the composer. The tab
+  (`components/Conversation/SideChatsPane.tsx`, loaded with the pane) is one
+  kind for every side chat (a kind appears once): `conversation-ui`'s
+  `SideChatView`, a tab per side chat as t3's right panel had, and the chosen
+  one's timeline and composer, followed over the conversation's own port
+  (`SessionConversation.sideChat`), which the window holds, so a side chat
+  runs on behind the tab. The host lists them from its record, so they come
+  back after a restart; only a conversation has the kind (a terminal session
+  says why). An MCP app in a side chat draws as its tool's row: main serves an
+  app's document for the session's own thread alone. `side-chats.spec.ts`
+  runs it in the real app on the real host over a replay: `/side` offered,
+  the side chat started with its message in the Side chats tab, the
+  conversation unchanged and the keyboard still in its composer.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1163,7 +1182,8 @@ socket is running any binary as the person, so:
   has open (`openSessions`, `onOpenedChange`) a headless
   `@consola/conversation-client` on ports of main's own, relayed to the
   session's socket as a window's are; it sends nothing of its own (a
-  conductor's prompt is the one command it carries, below). Main's CommonJS
+  conductor's prompt and the person's resume at a usage limit's reset are
+  the two commands it carries, below). Main's CommonJS
   cannot load the client's TypeScript source, so the follower
   (`machineHost/follower/conversationFollower.ts`) is one CommonJS bundle of
   its own (`scripts/bundle-follower.mjs`, run by `build:main`, beside main's
@@ -1176,25 +1196,41 @@ socket is running any binary as the person, so:
   a turn that failed on a usage limit, or on anything else; the first
   message; the title the host generated (the one that sets `titleRenamed`
   false); and when the person last acted (a message sent from a composer, a
-  request answered). `attention/ConversationAttention` hands them on: a
+  request answered). The session's side chats (CON-262, `/side` and `/btw`)
+  are followed the same way, each for as long as the host lists it
+  (`followSideChats`), and fold into the session's facts (`withSideChats`): a
+  question in one makes the session `needs-attention` (since the newest one
+  asked), a turn in one makes it `working`, and the person's act in one is
+  theirs; a usage-limit stop, a failure, the first message, the title and
+  whether it ran stay the session thread's own, since a side chat neither
+  names nor stops the session. `attention/ConversationAttention` hands them on: a
   status change to the receivers a terminal's steady status has
   (`TurnActivity`, `SessionSource`, `UsageLimitService`), unheld, since a
   thread is exact; a usage-limit stop once per run, and a failure, but none
   recorded before main began following it; the first message and title to
   the `SessionNamer`; the person's act to the `Snoozer`. `sessionStatus`
   reads a followed conversation's status before any terminal's, and one main
-  does not follow is `exited`, as a terminal that is not running is. The one
-  command a follower carries is a conductor's `send_prompt` to a conversation
-  in its group (`ConversationFollowers.send`): queued behind whatever runs
-  (`dispatchMode: 'queue'`), so it never steers a turn or answers a
-  question, and sent as `creationSource: 'mcp'`, so it is never the person's
-  act; a conversation not open on the host refuses it.
+  does not follow is `exited`, as a terminal that is not running is. A
+  follower carries two commands. One is a conductor's `send_prompt` to a
+  conversation in its group (`ConversationFollowers.send`): queued behind
+  whatever runs (`dispatchMode: 'queue'`), so it never steers a turn or
+  answers a question, and sent as `creationSource: 'mcp'`, so it is never the
+  person's act. The other is the person's resume of a run a usage limit
+  stopped, which they asked for from the conversation's strip ("Resume at
+  reset", below in "Usage Limits Are Asked of the CLI";
+  `ConversationFollowers.resumeAfterLimit`): t3's Continue, a
+  `message.dispatch` with `manualContinuationOfRunId` started at once, ids
+  made of the run's so it runs once, sent as the person's
+  (`creationSource: 'web'`). The orchestrator takes it only while that run is
+  still the thread's latest and no request is pending, so it never answers a
+  question either. A conversation not open on the host refuses both.
 - **Tests.** The machine host's tests in main read the host's and the
   conversation packages' TypeScript source (the host's open-request reader,
   the frame cap, a conversation run through `conversation-client` in a test
   window, `machineConversation.test.ts`; main's attention, snoozes, usage
   limits and names from replays of t3's `simple`, `tool_call_denied_write`
-  and `usage_limit` fixtures, `conversationFollower.test.ts`), which main's
+  and `usage_limit` fixtures, the last with a resume at its reset that the
+  host takes as t3's Continue, `conversationFollower.test.ts`), which main's
   CommonJS resolution cannot, so `tsconfig.main.json` leaves them out, with
   the follower's source, and `tsconfig.machine-tests.json` checks them. The
   desktop E2E `machine-host.spec.ts` runs the port's whole way in the real app, over a
@@ -1403,7 +1439,7 @@ Beside each session's conversation sits its side panel: one group of tabs,
 or two, stacked or side by side. It is not the Automations overlay's own
 side panel (`components/Automations/SidePanel.tsx`,
 `.automations-side-panel`). Each tab is a kind (Changes, Files, Terminal,
-Browser, Pull request) or the "+" list's placeholder (`NEW_TAB`). It is
+Browser, Pull request, Side chats) or the "+" list's placeholder (`NEW_TAB`). It is
 view state, kept in the renderer, never on a `Workspace` or `Session`
 record.
 
@@ -2205,9 +2241,11 @@ Two invariants are load-bearing:
   host has the composer's model picker (`ConversationPane`, conversation-ui's
   `ModelPicker`), which sends the person's pick with their next message, a
   model of the thread's own provider instance only (the host refuses any
-  other, `otherInstanceNamed`), with its thinking level. The host keeps it on
-  the thread, which a reopen follows as recorded; the record's `model` stays
-  the one it opened on, never written.
+  other, `otherInstanceNamed`), with its thinking level and, where the model
+  offers them, its speed and Ultracode (Claude's Fast mode and Ultracode, read
+  from the model's option descriptors, never a driver id). The host keeps it
+  on the thread, which a reopen follows as recorded; the record's `model`
+  stays the one it opened on, never written.
 - **Deleting a harness archives it.** The record has to outlive removal, or
   every conversation started under it would resume against the wrong profile.
 
@@ -2362,8 +2400,15 @@ The probe is the harness's, not a terminal's, so it serves conversations on
 the machine host too: the New session dialog lists its models for a session
 that will be a conversation as for one that will be a terminal (main opens
 the conversation on the model picked there), and the info panel shows its
-account and model for either. A conversation's composer has no `/` menu of
-its own; whatever the CLI runs there is the host's harness's business.
+account and model for either. A conversation's composer does not read this
+probe for its menus (CON-262): its `/` and `$` menus list what the host's
+harness found in the session's folder (`server.refreshProviders`, the thread's
+own instance and the folder's snapshot, which loads only what the person's
+folder answer lets it: `nofolder-<id>` lists no project command or skill), and
+its `@` menu the folder's files (`projects.searchEntries`), each through
+`conversation-client`'s composer catalog (`@consola/conversation-ui`'s
+`AGENTS.md`, "The menus"). Whatever the CLI runs for a command or skill sent
+is the host's harness's business.
 
 ### Snooze Is Derived in Main, and Never Hides a Question
 
@@ -2424,6 +2469,47 @@ decides whether, and never replaces a time the person chose. A driver reports
 limits by adding the `usageLimits` capability; the contract test
 (`drivers/usageLimits.test.ts`) needs its fixtures under
 `drivers/__fixtures__/usage-limits/<driverId>/`.
+
+Every window draws main's one answer (`usageLimitsStore`, pushed whole). A
+terminal session wears a strip above its terminal (`UsageLimitNotice`); a
+conversation's composer wears conversation-ui's usage-limit strip, attached to
+the top of its box (`components/Conversation/usageLimit.ts`,
+`composerUsageLimitOf`): when it resets as the CLI said, how long until then,
+and Snooze until reset (or, while snoozed until the reset, Wake now) through
+the Snoozer, as the terminal's strip offers it. A snooze the person chose for
+another time is theirs: the strip offers nothing over it. With no reset time
+it offers nothing that waits for one.
+
+A conversation's strip also offers **Resume at reset** (t3's, whose server
+armed it on the thread and resumed by the thread's own reset time; Consola's
+host composes no such worker, and reads no thread's time). The person's press
+asks main (`usage-limits:resume-at-reset`, `UsageLimitService.resumeAtReset`),
+which takes it only for a conversation main follows, stopped by its thread,
+with a reset ahead the CLI gave, and keeps it on the stop
+(`usage-limits.json`, `resumeAtReset`, shown back as Cancel auto-resume, t3's
+words). When the known reset comes, main asks the CLI again, as for any
+limit; once it no longer binds (or the CLI does not answer), the stop's run is
+resumed through main's follower (`deps.resume`, then
+`ConversationFollowers.resumeAfterLimit`, above), only while the follower
+reads that very stop as the thread's latest and the conversation at rest: no
+turn under way, no approval or question waiting. Not now (the conversation not open on the host, a side chat's turn
+running, a question waiting), the limit stays, marked due, and main tries
+again each time it reads the conversation (`conversationRead`); a resume due
+over a day past its reset is let go (`MAX_OVERDUE_RESUME_MS`, as t3's
+recovery lets one go). A later turn, a new stop, the conversation replaced or
+the host's refusal ends it. Nothing types for a terminal session: its strip
+offers no resume.
+
+**A settled conversation is not resumed**, as t3's recovery resumes no settled
+thread (`UsageLimitRecoveryWorker` skips one at every sweep, and its settle
+disarms the resume). Settled is main's derived attention (`deps.settled`,
+`attention.get(id) === 'settled'`: on the Settled shelf, by hand or by
+auto-settle). Main asks it when the resume comes due, at the reset and at every
+try after it, and a settled conversation's resume is let go there, not kept:
+moving it back to the list afterwards starts nothing. While it is settled the
+strip offers no resume (`composerUsageLimitOf`), and main refuses one asked
+anyway ("Move it back to the list to resume at the reset", as t3's server
+refuses it).
 
 ### Claude's Own Storage
 

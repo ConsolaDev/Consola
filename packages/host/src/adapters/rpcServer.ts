@@ -4,6 +4,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  ProjectSearchEntriesError,
   serverProviderDeltas,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   WS_METHODS,
@@ -27,11 +28,13 @@ import type {
   ServerConfig,
   ServerConfigStreamEvent,
 } from '@consola/orchestration/serverWire.ts';
+import { ProviderSetupError } from '@consola/harness-core';
 import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadStreamItem,
+  ProviderInstanceId,
 } from '@consola/conversation';
 import {
   ATTACHMENT_UPLOAD_WS_METHODS,
@@ -39,6 +42,7 @@ import {
   AttachmentUploadRpcGroup,
 } from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
+import { SIDE_CHATS_WS_METHODS, SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
@@ -85,8 +89,10 @@ import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
+import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
+import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import { readableThread } from '../runtime/threadRuntime.ts';
-import type { ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { ReadableThread, ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
 import { prepareSocketPath, sealSocket } from './socketPath.ts';
@@ -97,8 +103,12 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * `@consola/conversation-ui` draws over, in the cloud web app and the desktop):
  *
  * - `orchestration.subscribeThread`, `orchestration.dispatchCommand`: the thread and its
- *   commands (`decideCommand` offers four) (conversation-client `state/thread.ts`,
- *   `operations/commands.ts`).
+ *   commands (`decideCommand` over the program's list) (conversation-client `state/thread.ts`,
+ *   `operations/commands.ts`), and the same for each of the session's side chats (CON-262,
+ *   `ThreadHandle.sideChats`: a thread t3 forked from the session's as a side chat, read from the
+ *   record), with `thread.fork` to start one from the session's thread alone and `thread.delete`
+ *   to remove an unused one (conversation-client `operations/sideChat.ts`). An agent run's
+ *   dispatched agents' threads are read, never written.
  * - `subscribeServerConfig`: the client's session (`rpc/session.ts`) subscribes as it connects
  *   and is ready only once its first snapshot arrives; it carries the host's provider list.
  * - `server.probe`: the session's liveness check (`rpc/session.ts`).
@@ -113,13 +123,25 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
+ * - `server.refreshProviders`: the session folder's slash commands and skills, which the
+ *   composer's `/` and `$` menus list (CON-262; conversation-client `state/composerCatalog.ts`).
+ *   The host refused it from CON-222 until then. It refreshes the thread's own instance alone
+ *   and scans the session's own folder alone: a folder's probe loads the instance's setting
+ *   sources, so another instance's (on the machine host `harness-<id>` beside a no's
+ *   `nofolder-<id>`) would load what the person's no kept out.
+ * - `projects.searchEntries`: the files and folders of the session's own folder, which the
+ *   composer's `@` menu lists (CON-262; conversation-client `state/composerCatalog.ts`), over t3's
+ *   workspace index (`ThreadServerView.searchEntries`). Any other folder is refused.
+ * - `sideChats.subscribe`: Consola's own (`@consola/conversation/sideChats`, CON-262): the
+ *   session's side chats, then the list again each time it changes (conversation-client
+ *   `state/sideChats.ts`), which a client finds them by: t3's client read them from its shell,
+ *   which the host no longer serves (CON-222). A session that offers none lists none.
  *
- * t3's client called three more, which the host served until no client called them (42.55,
+ * t3's client called two more, which the host served until no client called them (42.55,
  * CON-223, removed it) and refuses like any other since (CON-222):
  * `orchestration.subscribeCommandOutput` (a command row's live output; conversation-client keeps
- * the fold of its frames, `state/commandOutput.ts`, but subscribes to none),
- * `orchestration.subscribeShell` (the thread list's shell) and `server.refreshProviders` (the
- * provider list again, with the session folder's slash commands and skills).
+ * the fold of its frames, `state/commandOutput.ts`, but subscribes to none) and
+ * `orchestration.subscribeShell` (the thread list's shell).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -132,6 +154,9 @@ export const SERVED_METHODS = [
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
   MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
   ATTACHMENT_UPLOAD_WS_METHODS.upload,
+  WS_METHODS.serverRefreshProviders,
+  WS_METHODS.projectsSearchEntries,
+  SIDE_CHATS_WS_METHODS.subscribe,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -294,8 +319,8 @@ export const HOST_VERSION = '0.0.0';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-/** t3's `WsRpcGroup`, with Consola's upload beside it. */
-const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup);
+/** t3's `WsRpcGroup`, with Consola's upload and the session's side chats beside it. */
+const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup).merge(SideChatsRpcGroup);
 
 type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -356,7 +381,10 @@ export const GENERIC_SERVER_VERSION = 'unknown';
 /**
  * The host as a t3 environment: one per session, so the session id is its environment id (the
  * id a client checks the config against). It advertises no optional capability but the one every
- * protocol-2 server sends: what it does not serve, t3's UI does not offer.
+ * protocol-2 server sends, `freshContext` (a message sent with `freshContext: true` starts a
+ * new provider session in the same thread, which the composer's `/clear` arms: CON-262) and,
+ * where the session offers them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what
+ * it does not serve, a client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
@@ -368,6 +396,8 @@ export const hostEnvironment = (options: {
   readonly sessionId: string;
   /** Whether it names this machine's platform and the host's version (on loopback, say). */
   readonly namesMachine: boolean;
+  /** Whether the session offers side chats (`ThreadHandle.sideChats`): `/side` and `/btw`. */
+  readonly sideChats: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
   return {
@@ -376,15 +406,19 @@ export const hostEnvironment = (options: {
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
     serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-    capabilities: { repositoryIdentity: false, inlineMessageContext: true },
+    capabilities: {
+      repositoryIdentity: false,
+      inlineMessageContext: true,
+      freshContext: true,
+      ...(options.sideChats ? { sideChats: true } : {}),
+    },
   };
 };
 
 /**
  * Providers without their workspace snapshots, for a client that asks for them on demand (t3's
- * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches). t3's client
- * asked with `server.refreshProviders`, which the host no longer serves (CON-222), so such a client
- * gets none.
+ * `ws.ts` `withoutWorkspaceSnapshots`, less its on-demand machine-catalog branches): such a
+ * client asks for the session folder's with `server.refreshProviders`.
  */
 const withoutWorkspaceSnapshots = (providers: readonly ServerProvider[]): ServerProvider[] =>
   providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
@@ -421,6 +455,110 @@ export const withProviderStatusDeltas =
     );
 
 type StreamItem = OrchestrationV2ThreadStreamItem;
+
+/** t3's failure kinds for a workspace search that could not run, by the orchestration's error. */
+const SEARCH_FAILURES = {
+  WorkspaceEntriesReadDirectoryError: 'directory_list_failed',
+  WorkspaceRootNotExistsError: 'workspace_root_not_found',
+  WorkspaceRootCreateFailedError: 'workspace_root_create_failed',
+  WorkspaceRootStatFailedError: 'workspace_root_stat_failed',
+  WorkspaceRootNotDirectoryError: 'workspace_root_not_directory',
+  WorkspaceSearchIndexCreateFailed: 'search_index_create_failed',
+  WorkspaceSearchIndexScanTimedOut: 'search_index_scan_timed_out',
+  WorkspaceSearchIndexSearchFailed: 'search_index_search_failed',
+} as const satisfies Record<WorkspaceEntriesError['_tag'], ProjectSearchEntriesError['failure']>;
+
+/** What `projects.searchEntries` says of a folder that is not the session's. */
+export const SEARCHES_ONLY_ITS_FOLDER = 'This host searches only its session’s folder.';
+
+/** What `server.refreshProviders` says of a folder that is not the session's. */
+export const SCANS_ONLY_ITS_FOLDER = 'This host scans only its session’s folder.';
+
+/**
+ * t3's `server.refreshProviders` flags that act past one folder's snapshot: a model rediscovery, the
+ * model manifest, usage limits, secret references (the host keeps none), the machine catalogs and a
+ * reply with no providers. No client of the host's sends them (the composer asks only for its
+ * folder's snapshot, `fresh` after `/reload-skills`), so each is refused rather than run on every
+ * instance a composition holds.
+ */
+export const REFUSED_REFRESH_FLAGS = [
+  'refreshModels',
+  'modelCatalogOnly',
+  'limitsOnly',
+  'reloadSecrets',
+  'usageLimitsCommand',
+  'providerCatalogsOnDemand',
+  'omitProviders',
+  'machineCatalog',
+] as const;
+
+/** What a client may ask `server.refreshProviders` (t3's payload, as far as the host reads it). */
+export type RefreshProvidersInput = {
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly cwd?: string | undefined;
+  readonly fresh?: boolean | undefined;
+  readonly workspaceSnapshotsOnDemand?: boolean | undefined;
+} & { readonly [Flag in (typeof REFUSED_REFRESH_FLAGS)[number]]?: boolean | undefined };
+
+/**
+ * What `server.refreshProviders` may reach of a session: its thread's own instance, its folder, and
+ * the registry's scan of one folder on one instance. Nothing else of the registry is handed in, so
+ * no refresh can fall back to one that acts on every instance a composition holds.
+ */
+export interface RefreshedSession {
+  readonly instanceId: ProviderInstanceId;
+  readonly cwd: string;
+  readonly refreshWorkspaceSnapshot: ProviderRegistry.ProviderRegistry['Service']['refreshWorkspaceSnapshot'];
+}
+
+/**
+ * The composer's folder snapshot (t3's `ws.ts` handler, cut down to the one refresh a client of
+ * the host makes): the slash commands and skills of the session's own folder, scanned on the
+ * thread's own instance. An instance or folder left out is the session's; any other is refused,
+ * as is every flag of `REFUSED_REFRESH_FLAGS`. A folder's probe loads the instance's setting
+ * sources, so another instance's (on the machine host, `harness-<id>` beside a no's
+ * `nofolder-<id>`) would load the folder's settings, and run the commands they name. The answer
+ * names the session's instance alone; with `workspaceSnapshotsOnDemand`, only its folder's
+ * snapshot, as t3 answers it (the config stream carries the rest).
+ */
+export const refreshSessionProviders = Effect.fn('host.refreshSessionProviders')(function* (
+  session: RefreshedSession,
+  input: RefreshProvidersInput,
+) {
+  const instanceId = input.instanceId ?? session.instanceId;
+  const refused = (detail: string) =>
+    new ProviderSetupError({ instanceId, operation: 'refresh', detail });
+  if (instanceId !== session.instanceId) {
+    return yield* refused(
+      `This session runs on ${session.instanceId}; it refreshes no other instance.`,
+    );
+  }
+  const cwd = input.cwd ?? session.cwd;
+  if (cwd !== session.cwd) return yield* refused(SCANS_ONLY_ITS_FOLDER);
+  const flags = REFUSED_REFRESH_FLAGS.filter((flag) => input[flag] === true);
+  if (flags.length > 0) {
+    return yield* refused(
+      `This host refreshes only its session’s folder, not ${flags.join(', ')}.`,
+    );
+  }
+  const providers = (yield* session.refreshWorkspaceSnapshot({
+    instanceId,
+    cwd,
+    fresh: input.fresh === true,
+  })).filter((provider) => provider.instanceId === instanceId);
+  if (input.workspaceSnapshotsOnDemand !== true) return { providers };
+  return {
+    providers: providers.map((provider) => ({
+      ...provider,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      workspaceSnapshots: (provider.workspaceSnapshots ?? []).filter(
+        (snapshot) => snapshot.cwd === cwd,
+      ),
+    })),
+  };
+});
 
 /** One connection's handlers: the served methods for its session's thread, and the refusals. */
 const layerHandlers = (
@@ -480,13 +618,34 @@ const layerHandlers = (
           ...(cause === undefined ? {} : { cause }),
         });
 
+      // The thread a client may read by id: the session's, an agent run's dispatched agent's
+      // (read-only), or one of the session's side chats, read from the record now.
+      const servedThread = Effect.fn('host.servedThread')(function* (id: ThreadId) {
+        const own = readableThread(runtime, sessionId, id);
+        if (own !== undefined) return own;
+        if (runtime.sideChats === null) return undefined;
+        return yield* runtime.sideChats
+          .readable(id)
+          .pipe(Effect.orElseSucceed((): ReadableThread | undefined => undefined));
+      });
+
+      // The thread an MCP app's request or an item's read may reach: the session's own, or one of
+      // its side chats (whose MCP apps a side chat's provider sessions ran).
+      const ownOrSideChat = (id: ThreadId) =>
+        id === threadId
+          ? Effect.succeed(true)
+          : runtime.sideChats === null
+            ? Effect.succeed(false)
+            : runtime.sideChats.has(id).pipe(Effect.orElseSucceed(() => false));
+
       // t3's `ws.ts` `subscribeOrchestrationV2Thread`, over the session's handle (or, for an agent
-      // run, a dispatched agent's thread, read-only): a snapshot and the live events after its
-      // sequence, or a replay of what followed a client's cursor.
+      // run, a dispatched agent's thread, read-only, or one of the session's side chats): a
+      // snapshot and the live events after its sequence, or a replay of what followed a client's
+      // cursor.
       const subscribeThread = (input: OrchestrationV2SubscribeThreadInput) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const thread = readableThread(runtime, sessionId, input.threadId);
+            const thread = yield* servedThread(input.threadId);
             if (thread === undefined) {
               return Stream.fail(
                 new OrchestrationV2GetThreadProjectionError({
@@ -593,9 +752,7 @@ const layerHandlers = (
             message,
             ...(cause === undefined ? {} : { cause }),
           });
-        if ('threadId' in command && command.threadId !== threadId) {
-          return Effect.fail(refused(`This host runs one thread, not ${command.threadId}.`));
-        }
+        // Which thread it may name (the session's, or one of its side chats) is the handle's.
         return runtime
           .dispatch(
             withCreationProvenance(command, {
@@ -609,6 +766,8 @@ const layerHandlers = (
               if (
                 error._tag === 'NotOfferedError' ||
                 error._tag === 'HostIdRefused' ||
+                error._tag === 'ThreadNotServed' ||
+                error._tag === 'SideChatRefused' ||
                 error._tag === 'QueuedRunRefused' ||
                 error._tag === 'RuntimeModeChangeRefused' ||
                 error._tag === 'InstanceRefused' ||
@@ -643,27 +802,37 @@ const layerHandlers = (
         input: { readonly threadId: ThreadId; readonly conversationThreadId?: ThreadId },
         request: () => Effect.Effect<A, McpAppRequestError>,
       ): Effect.Effect<A, McpAppRequestError> =>
-        input.threadId === threadId &&
-        (input.conversationThreadId === undefined || input.conversationThreadId === threadId)
-          ? request()
-          : Effect.fail(new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }));
+        Effect.flatMap(ownOrSideChat(input.threadId), (served) =>
+          served &&
+          (input.conversationThreadId === undefined ||
+            input.conversationThreadId === input.threadId)
+            ? request()
+            : Effect.fail(
+                new McpAppRequestError({ threadId: input.threadId, reason: 'not-an-app' }),
+              ),
+        );
 
       const served = ServedRpcGroup.of({
-        // t3's `ws.ts` handler, for the session's own thread alone.
+        // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
-          input.threadId === threadId
-            ? runtime.turnItem(input.itemId).pipe(
-                Effect.map((item) => ({ item })),
-                Effect.mapError((cause) =>
-                  projectionError(`Failed to read item ${input.itemId}`, cause),
+          Effect.flatMap(ownOrSideChat(input.threadId), (served) =>
+            !served
+              ? Effect.fail(
+                  new OrchestrationV2GetThreadProjectionError({
+                    threadId: input.threadId,
+                    message: `This host serves one thread, not ${input.threadId}.`,
+                  }),
+                )
+              : (input.threadId === threadId || runtime.sideChats === null
+                  ? runtime.turnItem(input.itemId)
+                  : runtime.sideChats.turnItem(input.threadId, input.itemId)
+                ).pipe(
+                  Effect.map((item) => ({ item })),
+                  Effect.mapError((cause) =>
+                    projectionError(`Failed to read item ${input.itemId}`, cause),
+                  ),
                 ),
-              )
-            : Effect.fail(
-                new OrchestrationV2GetThreadProjectionError({
-                  threadId: input.threadId,
-                  message: `This host serves one thread, not ${input.threadId}.`,
-                }),
-              ),
+          ),
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
         [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>
@@ -674,16 +843,60 @@ const layerHandlers = (
           ownApp(input, () => runtime.mcpApps.updateModelContext(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: subscribeThread,
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: dispatchCommand,
-        // An attachment's chunks, for the session's own thread alone.
-        [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
-          chunk.threadId === threadId
-            ? runtime.attachments.receive(chunk)
-            : Effect.fail(
-                new AttachmentUploadError({
-                  reason: 'not-this-thread',
-                  message: `This host runs one thread, not ${chunk.threadId}.`,
+        // t3's `ws.ts` handler, for the session's own folder alone: the composer's `@` menu.
+        [WS_METHODS.projectsSearchEntries]: (input) => {
+          const asked = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          if (input.cwd !== server.cwd) {
+            // t3's error has no kind for a folder a host does not serve; its message says so.
+            const refusal = {
+              ...asked,
+              failure: 'workspace_root_not_found' as const,
+              message: SEARCHES_ONLY_ITS_FOLDER,
+            };
+            return Effect.fail(new ProjectSearchEntriesError(refusal));
+          }
+          return server.searchEntries(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectSearchEntriesError({
+                  ...asked,
+                  failure: SEARCH_FAILURES[cause._tag],
+                  cause,
                 }),
-              ),
+            ),
+          );
+        },
+        // The session folder's slash commands and skills, on the thread's own instance alone
+        // (`refreshSessionProviders`).
+        [WS_METHODS.serverRefreshProviders]: (input) =>
+          refreshSessionProviders(
+            {
+              instanceId: server.instanceId,
+              cwd: server.cwd,
+              refreshWorkspaceSnapshot: server.providers.refreshWorkspaceSnapshot,
+            },
+            input,
+          ),
+        // An attachment's chunks, for the session's own thread alone.
+        // For the session's thread or one of its side chats: a message to a side chat names
+        // what was uploaded for it.
+        [ATTACHMENT_UPLOAD_WS_METHODS.upload]: (chunk) =>
+          Effect.flatMap(ownOrSideChat(chunk.threadId), (served) =>
+            served
+              ? runtime.attachments.receive(chunk)
+              : Effect.fail(
+                  new AttachmentUploadError({
+                    reason: 'not-this-thread',
+                    message: `This host runs one thread, not ${chunk.threadId}.`,
+                  }),
+                ),
+          ),
+        // Consola's own: the session's side chats, then the list each time it changes; none for a
+        // session that offers none.
+        [SIDE_CHATS_WS_METHODS.subscribe]: () =>
+          runtime.sideChats === null
+            ? Stream.make({ sideChats: [] })
+            : Stream.map(runtime.sideChats.changes, (sideChats) => ({ sideChats })),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),

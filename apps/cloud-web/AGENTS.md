@@ -689,11 +689,12 @@ the factory's orchestrator; the automations it starts are its children.
     is the window's height (`.run-page:has(…)`), the pane drops its gutter,
     and the chat spans it whole, with no box of its own, so its scrollbar sits
     at the pane's edge beside the info panel; conversation-ui centres the
-    items and the composer in the conversation's measure
-    (`--cui-content-width`, 48rem), and the tabs, the approval card and a
-    stale read's line keep that column above it (`.run-request-pane` is 48rem
-    wide whatever its tab shows, so the tabs never move). It opens at its
-    latest message. Nothing in the pane reaches past it (`overflow-x: clip`),
+    items in the conversation's measure (`--cui-content-width`, 52rem) and the
+    composer under them, 96px wider (`--cui-composer-width`), and the tabs,
+    the approval card and a stale read's line keep the items' column above it
+    (`.run-request-pane` is 52rem wide whatever its tab shows, so the tabs
+    never move). It opens at its latest message. Nothing in the pane reaches
+    past it (`overflow-x: clip`),
     so the info panel keeps its 300px in the window at every width. At 960px
     and narrower, where the info panel stands above the pane, the page
     scrolls again and the chat keeps a window's height less the header and
@@ -940,6 +941,22 @@ id, and every status is the API's.
   (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
   (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
   policy, with the app's own sources (avatars) beside it.
+- **Side chats** (CON-262): `/side` or `/btw` and a question in the composer
+  start a side chat of the session's thread (`SessionChat.startSideChat`,
+  `conversation-client`'s `startSideChat`, one at a time, in the thread's
+  access mode and on the next message's model), and open the side chats'
+  panel beside the chat (`SideChatsPanel` in `SessionChat.tsx`, a column of at
+  most two fifths of the row): `@consola/conversation-ui`'s `SideChatView`, a
+  tab per side chat (the host's list, `SessionChatView.sideChats`, followed
+  over the chat's own connection) and the chosen one's timeline and composer,
+  that thread followed over the same connection (`SessionChat.sideChat`).
+  Hide puts the panel away, and "Side chats (n)" at the chat's top right
+  shows it again while the session has some. A side chat's composer offers no
+  `/side` (they do not nest). The host says whether it offers side chats in
+  its config (`sideChatsOffered`: an agent run's does not, and the composer
+  says why); once the session has ended there are none to start or read, as
+  an ended session's record keeps its own thread alone. An MCP app in a side
+  chat draws as its tool's row.
 - **The model picker** is `@consola/conversation-ui`'s `ModelPicker`, in the
   composer's bottom row (`controls`, `ModelControls` in `SessionChat.tsx`),
   while the session runs: a chip naming the model the next message runs on,

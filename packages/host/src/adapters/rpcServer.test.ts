@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { dirname } from 'node:path';
 import {
   EnvironmentHttpApi,
   ExecutionEnvironmentDescriptor,
@@ -16,6 +17,7 @@ import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -25,6 +27,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
+import type { ServerProvider } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -100,6 +103,10 @@ import {
   SERVED_METHODS,
   GENERIC_SERVER_VERSION,
   HOST_VERSION,
+  REFUSED_REFRESH_FLAGS,
+  refreshSessionProviders,
+  SCANS_ONLY_ITS_FOLDER,
+  SEARCHES_ONLY_ITS_FOLDER,
   withProviderStatusDeltas,
 } from './rpcServer.ts';
 
@@ -492,6 +499,115 @@ it("names the host's own version (packages/host/package.json), not t3's server's
   expect(HOST_VERSION).not.toBe(t3.version);
 });
 
+describe("server.refreshProviders reaches the session's own instance and folder alone", () => {
+  const own = ProviderInstanceId.make('nofolder-personal');
+  const other = ProviderInstanceId.make('harness-personal');
+  const folder = '/srv/sprocket/catalog-portal';
+  const snapshotOf = (cwd: string) => ({
+    cwd,
+    checkedAt: '2026-11-30T09:00:00.000Z',
+    slashCommands: [{ name: 'review' }],
+    skills: [],
+  });
+  // A composition of two instances, as the machine host's is with a yes and a no in one folder.
+  const providerOn = (instanceId: ProviderInstanceId) =>
+    ({
+      instanceId,
+      driver: 'claudeAgent',
+      models: [{ slug: 'claude-opus-5-5' }],
+      slashCommands: [{ name: 'machine' }],
+      skills: [],
+      workspaceSnapshots: [snapshotOf(folder), snapshotOf('/srv/sprocket/elsewhere')],
+    }) as unknown as ServerProvider;
+  const sessionWith = () => {
+    const scans: Array<{ instanceId: string; cwd: string; fresh?: boolean }> = [];
+    return {
+      scans,
+      session: {
+        instanceId: own,
+        cwd: folder,
+        refreshWorkspaceSnapshot: (input: {
+          instanceId: ProviderInstanceId;
+          cwd: string;
+          fresh?: boolean;
+        }) =>
+          Effect.sync(() => {
+            scans.push(input);
+            return [providerOn(own), providerOn(other)];
+          }),
+      },
+    };
+  };
+
+  it('scans the session’s folder on its own instance when neither is named, and answers that instance alone', async () => {
+    const { scans, session } = sessionWith();
+    const answer = await Effect.runPromise(refreshSessionProviders(session, {}));
+    expect(scans).toEqual([{ instanceId: own, cwd: folder, fresh: false }]);
+    expect(answer.providers.map((provider) => provider.instanceId)).toEqual([own]);
+    const fresh = await Effect.runPromise(
+      refreshSessionProviders(session, { instanceId: own, cwd: folder, fresh: true }),
+    );
+    expect(scans.at(-1)).toEqual({ instanceId: own, cwd: folder, fresh: true });
+    expect(fresh.providers.map((provider) => provider.instanceId)).toEqual([own]);
+  });
+
+  it('answers only the folder’s snapshot to a client that asks for snapshots on demand', async () => {
+    const { session } = sessionWith();
+    const answer = await Effect.runPromise(
+      refreshSessionProviders(session, { workspaceSnapshotsOnDemand: true }),
+    );
+    expect(answer.providers).toEqual([
+      expect.objectContaining({
+        instanceId: own,
+        models: [],
+        slashCommands: [],
+        skills: [],
+        workspaceSnapshots: [snapshotOf(folder)],
+      }),
+    ]);
+  });
+
+  it('refuses another instance or folder, named or not, and scans nothing', async () => {
+    const { scans, session } = sessionWith();
+    for (const input of [
+      { instanceId: other },
+      { instanceId: other, cwd: folder },
+      { cwd: '/srv/sprocket/elsewhere' },
+      { instanceId: own, cwd: '/srv/sprocket/elsewhere' },
+    ]) {
+      const refused = await Effect.runPromise(Effect.flip(refreshSessionProviders(session, input)));
+      expect(refused).toMatchObject({ _tag: 'ProviderSetupError', operation: 'refresh' });
+    }
+    const named = await Effect.runPromise(
+      Effect.flip(refreshSessionProviders(session, { instanceId: other })),
+    );
+    expect(named.detail).toBe(`This session runs on ${own}; it refreshes no other instance.`);
+    const elsewhere = await Effect.runPromise(
+      Effect.flip(refreshSessionProviders(session, { cwd: '/srv/sprocket/elsewhere' })),
+    );
+    expect(elsewhere.detail).toBe(SCANS_ONLY_ITS_FOLDER);
+    expect(scans).toEqual([]);
+  });
+
+  it.each(REFUSED_REFRESH_FLAGS)(
+    'refuses %s, which would act past one folder, and scans nothing',
+    async (flag) => {
+      const { scans, session } = sessionWith();
+      const refused = await Effect.runPromise(
+        Effect.flip(refreshSessionProviders(session, { [flag]: true })),
+      );
+      expect(refused).toMatchObject({
+        _tag: 'ProviderSetupError',
+        detail: `This host refreshes only its session’s folder, not ${flag}.`,
+      });
+      expect(scans).toEqual([]);
+      // Saying no to one is asking for nothing more.
+      await Effect.runPromise(refreshSessionProviders(session, { [flag]: false }));
+      expect(scans).toHaveLength(1);
+    },
+  );
+});
+
 describe('the session host, served over the core (listenSessionHost)', () => {
   it('fails to start, naming the problem and never the key, when the pass key is not an Ed25519 key', async () => {
     const ed448 = generateKeyPairSync('ed448')
@@ -518,15 +634,20 @@ describe('the session host, served over the core (listenSessionHost)', () => {
   it.each(['0.0.0.0', '::', '10.0.0.5', 'sandbox.sprocket.test'])(
     'names no platform or version in its unauthenticated descriptor when bound to %s',
     (host) => {
-      const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', host });
+      const environment = sessionHostEnvironment({
+        sessionId: 'session-sprocket-env',
+        host,
+        sideChats: true,
+      });
       expect(environment.platform).toEqual({ os: 'unknown', arch: 'other' });
       expect(environment.serverVersion).toBe(GENERIC_SERVER_VERSION);
       expect(environment.serverVersion).not.toBe(HOST_VERSION);
-      // What a client needs is still there.
+      // What a client needs is still there, side chats among it.
       expect(environment).toMatchObject({
         environmentId: 'session-sprocket-env',
         label: 'Consola host',
         orchestrationProtocolVersion: 2,
+        capabilities: { freshContext: true, sideChats: true },
       });
     },
   );
@@ -536,7 +657,11 @@ describe('the session host, served over the core (listenSessionHost)', () => {
     ['localhost', { host: 'localhost' }],
     ['a dev host', { host: '127.0.0.1', dev: true }],
   ])('names its platform and version on %s', (_name, bind) => {
-    const environment = sessionHostEnvironment({ sessionId: 'session-sprocket-env', ...bind });
+    const environment = sessionHostEnvironment({
+      sessionId: 'session-sprocket-env',
+      ...bind,
+      sideChats: false,
+    });
     expect(environment.serverVersion).toBe(HOST_VERSION);
     expect(environment.platform.os).toBe(
       process.platform === 'darwin'
@@ -567,7 +692,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
   });
 
   it(
-    "refuses another thread with t3's own errors, and sends provider changes as deltas",
+    "refuses another thread, folder or instance with t3's own errors, and sends provider changes as deltas",
     () =>
       withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
         Effect.gen(function* () {
@@ -584,6 +709,49 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             runId: RunId.make('run:sprocket:other'),
           }).pipe(Effect.flip);
           expect(dispatched).toMatchObject({ _tag: 'OrchestrationV2DispatchCommandError' });
+          const elsewhere = yield* client[WS_METHODS.serverRefreshProviders]({
+            instanceId: handle.server.instanceId,
+            cwd: '/srv/sprocket/elsewhere',
+          }).pipe(Effect.flip);
+          expect(elsewhere).toMatchObject({
+            _tag: 'ProviderSetupError',
+            operation: 'refresh',
+            detail: SCANS_ONLY_ITS_FOLDER,
+          });
+          // Another instance's probe of the session's own folder, or any refresh of it, is
+          // refused too: the probe loads that instance's setting sources, not the thread's.
+          for (const input of [
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent'), cwd: spec.cwd },
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent') },
+            { instanceId: ProviderInstanceId.make('nofolder-claudeAgent'), limitsOnly: true },
+          ]) {
+            const another = yield* client[WS_METHODS.serverRefreshProviders](input).pipe(
+              Effect.flip,
+            );
+            expect(another).toMatchObject({
+              _tag: 'ProviderSetupError',
+              operation: 'refresh',
+              detail: `This session runs on ${handle.server.instanceId}; it refreshes no other instance.`,
+            });
+          }
+          // A folder that is not the session's is refused whether or not an instance is named.
+          const unnamed = yield* client[WS_METHODS.serverRefreshProviders]({
+            cwd: '/srv/sprocket/elsewhere',
+          }).pipe(Effect.flip);
+          expect(unnamed).toMatchObject({ _tag: 'ProviderSetupError', operation: 'refresh' });
+          // So is a search of any folder but the session's: its parent, or one beside it.
+          for (const cwd of ['/srv/sprocket/elsewhere', dirname(spec.cwd)]) {
+            const searched = yield* client[WS_METHODS.projectsSearchEntries]({
+              cwd,
+              query: 'README',
+              limit: 80,
+            }).pipe(Effect.flip);
+            expect(searched).toMatchObject({
+              _tag: 'ProjectSearchEntriesError',
+              cwd,
+              message: SEARCHES_ONLY_ITS_FOLDER,
+            });
+          }
 
           // t3's `withProviderStatusDeltas`: a snapshot passes, provider lists become deltas
           // from the list the client last received.
@@ -605,6 +773,60 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             },
           ]);
           yield* runTheTurn(handle, prompt);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    "serves the composer's menus for its own folder: the folder's snapshot, its files, and a fresh context",
+    () =>
+      withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
+        Effect.gen(function* () {
+          const { client, initialConfig } = yield* connect();
+          // `/clear` arms a message that starts a new provider session in the same thread.
+          expect(initialConfig.environment.capabilities.freshContext).toBe(true);
+          // The `/` and `$` menus: the session's folder, on the thread's own instance, answered
+          // with that folder's snapshot alone.
+          const refreshed = yield* client[WS_METHODS.serverRefreshProviders]({
+            instanceId: handle.server.instanceId,
+            cwd: spec.cwd,
+            workspaceSnapshotsOnDemand: true,
+          });
+          expect(refreshed.providers.map((provider) => provider.instanceId)).toEqual([
+            handle.server.instanceId,
+          ]);
+          expect(
+            refreshed.providers.flatMap((provider) =>
+              (provider.workspaceSnapshots ?? []).map((snapshot) => snapshot.cwd),
+            ),
+          ).toEqual([spec.cwd]);
+          // The `@` menu: the folder's files, an empty query included.
+          const found = yield* client[WS_METHODS.projectsSearchEntries]({
+            cwd: spec.cwd,
+            query: 'READ',
+            limit: 80,
+          });
+          expect(found.entries).toContainEqual(
+            expect.objectContaining({ path: 'README.md', kind: 'file' }),
+          );
+          const all = yield* client[WS_METHODS.projectsSearchEntries]({
+            cwd: spec.cwd,
+            query: '',
+            limit: 80,
+          });
+          expect(all.entries.map((entry) => entry.path)).toContain('README.md');
+          // A message sent fresh reaches the orchestration as one: its run starts a new context.
+          expect(prompt.type).toBe('message.dispatch');
+          if (prompt.type !== 'message.dispatch') return;
+          yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            ...prompt,
+            freshContext: true,
+          });
+          const done = yield* waitForSnapshot(handle, (current) =>
+            statuses(current).includes('completed'),
+          );
+          expect(done.runs.map((run) => run.freshContext)).toEqual([true]);
         }),
       ),
     REPLAY_TIMEOUT_MS,
@@ -1028,7 +1250,8 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
             ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
             ORCHESTRATION_V2_WS_METHODS.subscribeShell,
-            WS_METHODS.serverRefreshProviders,
+            WS_METHODS.projectsSearchContents,
+            WS_METHODS.projectsListEntries,
           ]) {
             expect(SERVED_METHODS).not.toContain(method);
           }
@@ -1067,10 +1290,17 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             requestCompletionMarker: true,
           }).pipe(Stream.runDrain, Effect.exit);
           notOffered(shell, ORCHESTRATION_V2_WS_METHODS.subscribeShell);
-          const refreshed = yield* client[WS_METHODS.serverRefreshProviders]({
+          // The composer searches the folder's paths (`projects.searchEntries`), never its files'
+          // contents, for the session's own folder too.
+          const contents = yield* client[WS_METHODS.projectsSearchContents]({
             cwd: spec.cwd,
+            query: 'sprocket',
+            limit: 10,
+            caseSensitive: false,
+            wholeWord: false,
+            useRegex: false,
           }).pipe(Effect.exit);
-          notOffered(refreshed, WS_METHODS.serverRefreshProviders);
+          notOffered(contents, WS_METHODS.projectsSearchContents);
           // The connection still serves after a refused call.
           expect(yield* client[WS_METHODS.serverProbe]({})).toEqual({
             serverTime: expect.any(String),

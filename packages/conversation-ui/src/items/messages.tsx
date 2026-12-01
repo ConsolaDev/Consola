@@ -1,6 +1,9 @@
 /** What people and agents say: messages, thinking, plans, to-do lists and notifications. */
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
+import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import { useMemo } from 'react';
+
 import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
@@ -49,8 +52,12 @@ const SENDERS: Partial<Record<ItemOf<'user_message'>['createdBy'], string>> = {
   system: 'Sent by Consola',
 };
 
+const NO_SKILLS: readonly InlineSkill[] = [];
+
 export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'> }) {
-  const { hostMessages, firstMessageId } = useConversationView();
+  // The person's skills and file links as chips, as the composer drew them (CON-262).
+  const { skills = NO_SKILLS, hostMessages, firstMessageId } = useConversationView();
+  const chips = useMemo(() => ({ skills }), [skills]);
   // An MCP app's message (`context.app`) is the app's words, which the person let through, and a
   // message the host dispatched itself (`hostMessages.ts`) is Consola's: neither is ever drawn as
   // the person's own.
@@ -58,7 +65,7 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
   const host = app === undefined ? hostPresentation(item, firstMessageId, hostMessages) : undefined;
   const sender =
     app !== undefined ? `Sent by the ${app.server} app` : (host?.sender ?? SENDERS[item.createdBy]);
-  const text = <Markdown text={item.text} />;
+  const text = <Markdown chips={chips} text={item.text} />;
   return (
     <ItemRow kind={item.type} status={item.status}>
       <div

@@ -65,3 +65,20 @@ export function StopIcon() {
     </Icon>
   );
 }
+
+/**
+ * A usage limit: a gauge read to the full, its needle laid against the end of its dial. The needle
+ * is its own group (`cui-gauge-needle`), so the banner can let it settle there as it appears.
+ */
+export function GaugeFullIcon() {
+  return (
+    <Icon>
+      <path {...stroke} d="M2.5 11.5a5.5 5.5 0 0 1 11 0" opacity={0.4} strokeWidth={1.4} />
+      <path {...stroke} d="M11.4 7.6a5.5 5.5 0 0 1 2.1 3.9" strokeWidth={1.6} />
+      <g className="cui-gauge-needle">
+        <path {...stroke} d="M8 11.5 12.6 9.3" strokeWidth={1.5} />
+      </g>
+      <circle cx="8" cy="11.5" fill="currentColor" r="1.25" />
+    </Icon>
+  );
+}

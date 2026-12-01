@@ -46,7 +46,11 @@ describe('serveHostHttp', () => {
   const answerAt = async (path: string) => {
     const host: HostHttp = {
       ...brokenHost,
-      environment: hostEnvironment({ sessionId: 'session-sprocket', namesMachine: false }),
+      environment: hostEnvironment({
+        sessionId: 'session-sprocket',
+        namesMachine: false,
+        sideChats: false,
+      }),
     };
     const url = new URL(`http://127.0.0.1:7420${path}`);
     const request = HttpServerRequest.fromWeb(new Request(url));

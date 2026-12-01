@@ -12,7 +12,14 @@
  *
  * No components and no stores, so the node test environment can import it.
  */
-import { Diff, FolderTree, GitPullRequest, Globe, TerminalSquare } from 'lucide-react';
+import {
+  Diff,
+  FolderTree,
+  GitPullRequest,
+  Globe,
+  MessagesSquare,
+  TerminalSquare,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CheckoutInfo } from '../../shared/sessionCheckout';
 import type { WorkItemRef } from '../../shared/workItems';
@@ -21,7 +28,13 @@ import type { Session, Workspace } from '../../shared/workspace';
 import { BROWSER_SHORTCUT_LABEL, FILES_SHORTCUT_LABEL, isMac } from '../utils/platform';
 import { SHELL_SHORTCUT_LABEL } from '../utils/shellShortcut';
 
-export type TabKindId = 'changes' | 'files' | 'terminal' | 'browser' | 'pull-request';
+export type TabKindId =
+  | 'changes'
+  | 'files'
+  | 'terminal'
+  | 'browser'
+  | 'pull-request'
+  | 'side-chats';
 
 export interface TabFacts {
   workspace: Workspace;
@@ -62,6 +75,8 @@ const NOT_A_REPOSITORY = 'This folder is not a git repository.';
 const NO_FOLDER = 'This session has no folder.';
 const NOT_LINKED = 'This session is not linked to a pull request or issue.';
 const NO_ACCOUNT = 'This workspace has no account to read it with. Add one in Workspace settings.';
+const NOT_A_CONVERSATION =
+  'Side chats belong to a conversation, and this session runs in a terminal.';
 
 const unavailable = (reason: string): Availability => ({ available: false, reason });
 
@@ -166,6 +181,18 @@ export const TAB_KINDS: readonly TabKind[] = [
       if (!facts.workspace.provider) return unavailable(NO_ACCOUNT);
       return { available: true };
     },
+    mount: 'keep',
+  },
+  {
+    // The session's side chats (CON-262), which `/side` and `/btw` start in its conversation:
+    // every one in one tab, as tabs of their own inside it (a kind appears at most once). Only a
+    // conversation on the machine host has them: a terminal session's CLI has none.
+    id: 'side-chats',
+    key: 'S',
+    icon: MessagesSquare,
+    title: () => 'Side chats',
+    availability: (facts) =>
+      facts.session.onMachineHost === true ? { available: true } : unavailable(NOT_A_CONVERSATION),
     mount: 'keep',
   },
 ];

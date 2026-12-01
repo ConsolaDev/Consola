@@ -21,7 +21,7 @@ import type {
   SnoozeBatchResult,
 } from '../../shared/preferences';
 import type { SnoozePresetSetting, SnoozeWhen } from '../../shared/snooze';
-import type { UsageLimitsState } from '../../shared/usageLimits';
+import type { ResumeAtResetAnswer, UsageLimitsState } from '../../shared/usageLimits';
 import type { CheckoutInfo } from '../../shared/sessionCheckout';
 import type { BranchFacts } from '../../shared/branchFacts';
 export interface FolderInfo {
@@ -95,6 +95,12 @@ export interface AttentionAPI {
 
 export interface UsageLimitsAPI {
   getSnapshot: () => Promise<UsageLimitsState>;
+  /** A conversation carries on by itself once its usage limit resets, or no longer. */
+  resumeAtReset: (
+    workspaceId: string,
+    sessionId: string,
+    on: boolean,
+  ) => Promise<ResumeAtResetAnswer>;
   onChanged: (callback: (state: UsageLimitsState) => void) => () => void;
 }
 

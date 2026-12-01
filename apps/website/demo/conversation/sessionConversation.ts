@@ -202,8 +202,30 @@ function viewOf(thread: DemoThread): Live.SessionConversationView {
     provider: null,
     threadModel: modelSelection,
     runtimeMode,
+    // No host lists a folder's commands, skills or files here: the composer opens no menu (the
+    // pane offers menus only with a provider), and `/clear` is not offered.
+    composerCatalog: NO_COMPOSER_CATALOG,
+    freshContext: false,
+    // No host here forks a thread: the pane offers menus only with a provider, so `/side` is not
+    // listed, and the side panel's Side chats tab says the host offers none.
+    sideChatsOffered: false,
+    sideChats: [],
+    selectedSideChat: null,
   };
 }
+
+/** The demo's side chats: none, and none followed. */
+const NO_SIDE_CHAT: ReturnType<Live.SessionConversation['sideChat']> = {
+  view: () => null,
+  subscribe: () => () => {},
+};
+
+/** The demo's composer catalog: nothing listed, nothing coming. */
+const NO_COMPOSER_CATALOG: Live.SessionConversationView['composerCatalog'] = {
+  slashCommands: [],
+  skills: [],
+  scanning: false,
+};
 
 /** Opens a session's conversation on the demo's thread for it. */
 function openDemoConversation(session: SessionRef): Live.SessionConversation {
@@ -233,6 +255,14 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     appDocumentUrl: async () => undefined,
     // The demo's threads never ask about a folder, refuse, or lose their connection.
     answerFolder: async () => {},
+    // No folder to scan or search.
+    checkComposerCatalog: () => {},
+    reloadComposerCatalog: () => {},
+    searchComposerPaths: async () => [],
+    // No side chats in the demo.
+    startSideChat: async () => ({ started: false, reason: NOT_IN_THE_DEMO }),
+    selectSideChat: () => {},
+    sideChat: () => NO_SIDE_CHAT,
     retry: () => {},
     followAgain: () => {},
     close() {

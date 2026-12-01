@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import {
   historyCost,
+  OMITTED_HISTORY_NOTE,
   renderHistory,
   selectHistory,
 } from '@consola/harness-core/server/handoffBudget';
@@ -49,18 +50,20 @@ export const deliverContextHandoffs = Effect.fn('orchestrationV2.deliverContextH
       return { context: '', delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     }
     const budget = typeof input.budget === 'number' ? input.budget : yield* input.budget;
+    // No Consola session can read a thread back (t3's `t3_thread_read` is served to none), so the
+    // coverage never points the agent at a tool for what it leaves out (`OMITTED_HISTORY_NOTE`).
     let coverage = pending
       .map(
         (handoff) =>
           `Context handoff (${handoff.strategy === 'fork_delta_summary' ? 'merge_back / fork_delta_summary' : handoff.strategy}):\n${
             handoff.history?.coverage ??
-            `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
+            `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. ${OMITTED_HISTORY_NOTE}`
           }`,
       )
       .join('\n');
     if (historyCost([], coverage) > Math.min(4000, budget / 2)) {
       const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
-      coverage = `Context handoff (${strategies.join(', ')}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
+      coverage = `Context handoff (${strategies.join(', ')}). ${pending.length} handoff records; detailed coverage references omitted. ${OMITTED_HISTORY_NOTE}`;
     }
     const seen = new Set(input.alreadyDeliveredItemIds);
     const messages = pending

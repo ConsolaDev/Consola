@@ -21,7 +21,9 @@ import {
   HOST_WS_METHODS,
   HostConfigStreamEvent,
   HostEnvironmentDescriptor,
+  WsProjectsSearchEntriesRpc,
   WsServerProbeRpc,
+  WsServerRefreshProvidersRpc,
 } from './hostWire.ts';
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -31,6 +33,18 @@ const decodeTicket = Schema.decodeUnknownSync(Schema.toCodecJson(AuthWebSocketTi
 const decodeRefusal = Schema.decodeUnknownSync(Schema.toCodecJson(EnvironmentAuthInvalidBody));
 const decodeConfigEvent = Schema.decodeUnknownSync(Schema.toCodecJson(HostConfigStreamEvent));
 const decodeProbe = Schema.decodeUnknownSync(Schema.toCodecJson(WsServerProbeRpc.successSchema));
+const decodeRefreshed = Schema.decodeUnknownSync(
+  Schema.toCodecJson(WsServerRefreshProvidersRpc.successSchema),
+);
+const decodeSearched = Schema.decodeUnknownSync(
+  Schema.toCodecJson(WsProjectsSearchEntriesRpc.successSchema),
+);
+const decodeSearchRefusal = Schema.decodeUnknownSync(
+  Schema.toCodecJson(WsProjectsSearchEntriesRpc.errorSchema),
+);
+/** The failure a refused request's exit carries, as Effect's RPC writes it. */
+const failureOf = (exit: unknown): unknown =>
+  (exit as { readonly cause?: ReadonlyArray<{ readonly error?: unknown }> }).cause?.[0]?.error;
 
 interface RpcAnswer {
   readonly _tag: string;
@@ -172,6 +186,57 @@ describe("the host's answers, read with hostWire's schemas", () => {
         const probe = answers.find((answer) => answer.requestId === '2' && answer._tag === 'Exit');
         expect(probe?.exit?._tag).toBe('Success');
         expect(() => decodeProbe(probe?.exit?.value)).not.toThrow();
+
+        // The composer's two (CON-262), on a socket of their own: its folder's snapshot, its files,
+        // and another folder's search refused in words.
+        const cwd = first?.type === 'snapshot' ? first.config.cwd : '';
+        const again = yield* ask('/api/auth/websocket-ticket/rpc', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${host.pass}` },
+        });
+        socketUrl.searchParams.set('wsTicket', Redacted.value(decodeTicket(again.body).ticket));
+        const composer = yield* Effect.promise(() =>
+          askOverSocket(
+            socketUrl.toString(),
+            [
+              {
+                id: '3',
+                tag: HOST_WS_METHODS.serverRefreshProviders,
+                payload: { cwd, workspaceSnapshotsOnDemand: true },
+              },
+              {
+                id: '4',
+                tag: HOST_WS_METHODS.projectsSearchEntries,
+                payload: { cwd, query: '', limit: 80 },
+              },
+              {
+                id: '5',
+                tag: HOST_WS_METHODS.projectsSearchEntries,
+                payload: { cwd: '/srv/sprocket/elsewhere', query: '', limit: 80 },
+              },
+            ],
+            (received) =>
+              ['3', '4', '5'].every((id) =>
+                received.some((answer) => answer.requestId === id && answer._tag === 'Exit'),
+              ),
+          ),
+        );
+        const exitOf = (id: string) =>
+          composer.find((answer) => answer.requestId === id && answer._tag === 'Exit')?.exit;
+        expect(exitOf('3')?._tag).toBe('Success');
+        const refreshed = decodeRefreshed(exitOf('3')?.value);
+        expect(
+          refreshed.providers.flatMap((provider) =>
+            (provider.workspaceSnapshots ?? []).map((snapshot) => snapshot.cwd),
+          ),
+        ).toEqual([cwd]);
+        expect(exitOf('4')?._tag).toBe('Success');
+        expect(Array.isArray(decodeSearched(exitOf('4')?.value).entries)).toBe(true);
+        expect(exitOf('5')?._tag).toBe('Failure');
+        expect(decodeSearchRefusal(failureOf(exitOf('5')))).toMatchObject({
+          _tag: 'ProjectSearchEntriesError',
+          message: 'This host searches only its session’s folder.',
+        });
       }).pipe(Effect.scoped),
     120_000,
   );

@@ -361,12 +361,12 @@
 /* ---- A request: its two tabs, the conversation and the automations it started ---- */
 
 /* A request's pane keeps the conversation's measure (conversation-ui's `--cui-content-width`,
-   48rem, the desktop's), so its tabs, the approval card and the conversation's items line up. */
+   52rem, the desktop's), so its tabs, the approval card and the conversation's items line up. */
 .run-request-pane {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 48rem;
+  max-width: 52rem;
   margin: 0 auto;
 }
 
@@ -733,9 +733,9 @@
 
 /* A chat on screen, laid out as the desktop's session: the page is the window's height, the pane
    has no gutter of its own, and the chat spans it whole, so its scrollbar sits at the pane's edge
-   beside the info panel, while conversation-ui centres the items and the composer in the
-   conversation's measure (48rem). The tabs, the approval card and a stale read's line keep that
-   column above it. On a narrow window the page scrolls again (below). */
+   beside the info panel, while conversation-ui centres the items in the conversation's measure
+   (52rem) and the composer under them, 96px wider. The tabs, the approval card and a stale read's
+   line keep the items' column above it. On a narrow window the page scrolls again (below). */
 .run-page:has(.run-conversation[data-chat]) {
   height: 100dvh;
   min-height: 0;
@@ -754,7 +754,7 @@
 }
 
 .run-page:has(.run-conversation[data-chat]) .run-stale {
-  width: min(48rem, calc(100% - 32px));
+  width: min(52rem, calc(100% - 32px));
   max-width: none;
   margin: 12px auto 0;
 }
@@ -769,7 +769,7 @@
 
 .run-page:has(.run-conversation[data-chat]) .run-request-pane > :not(.request-panel) {
   box-sizing: border-box;
-  width: min(48rem, calc(100% - 32px));
+  width: min(52rem, calc(100% - 32px));
   margin-inline: auto;
 }
 

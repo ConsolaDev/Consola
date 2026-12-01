@@ -15,7 +15,14 @@ import {
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import {
+  CommandId,
+  MessageId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
+  ThreadId,
+} from '@consola/conversation';
+import { WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import { readMachineRefusal } from '@consola/runner-protocol';
 import type {
   ModelSelection,
@@ -23,6 +30,7 @@ import type {
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
+import { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
@@ -39,6 +47,7 @@ import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.
 import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
 import {
   connectMachineSession,
+  connectMachineSideChats,
   connectMachineUploads,
   machineSocketUrl,
 } from '../../testing/hostClient.ts';
@@ -594,6 +603,20 @@ describe('the machine host', () => {
         'This session runs on nofolder-personal and stays there: message.dispatch may not move it to harness-personal. Start a new session to use another harness.',
         'This session runs on nofolder-personal and stays there: thread.model-selection.set may not move it to harness-personal. Start a new session to use another harness.',
       ]);
+      // Nor may it have the folder scanned for the composer's `/` and `$` menus on that instance
+      // (`server.refreshProviders`): the probe loads its instance's setting sources, so the
+      // folder's commands and skills, and what its settings run, would reach the no's session.
+      const scanned = await withSession(socketPath, sessionId, (client) =>
+        client.client[WS_METHODS.serverRefreshProviders]({
+          instanceId: ProviderInstanceId.make('harness-personal'),
+          cwd: replay.cwd,
+          workspaceSnapshotsOnDemand: true,
+        }).pipe(Effect.flip),
+      );
+      expect(scanned).toMatchObject({
+        _tag: 'ProviderSetupError',
+        detail: 'This session runs on nofolder-personal; it refreshes no other instance.',
+      });
       const projection = await converse(socketPath, spec, replay.text, modelSelection);
       expect(projection.thread.modelSelection.instanceId).toBe('nofolder-personal');
       expect(conversationOf(projection)[1]?.text).toContain('fixture simple ok');
@@ -868,7 +891,9 @@ describe('the machine host', () => {
           runtimeMode: 'approval-required',
         }).pipe(Effect.flip),
       );
-      expect(elsewhere.message).toBe('This host runs one thread, not session-sprocket-edits.');
+      expect(elsewhere.message).toBe(
+        'This host runs its session’s thread and its side chats, not session-sprocket-edits.',
+      );
       expect(await stopMachine(started)).toBe(0);
 
       // After a restart a recorded thread keeps the mode it had, whatever main asks for now.
@@ -877,6 +902,147 @@ describe('the machine host', () => {
         (await open('session-sprocket-edits', { runtimeMode: 'approval-required' })).status,
       ).toBe(201);
       expect(await modeOf('session-sprocket-edits')).toBe('full-access');
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'serves a session’s side chats to its own socket alone, finds them again after a restart, and starts or deletes none for another session',
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const folders = new Map<string, string>();
+      const open = (sessionId: string) => {
+        const cwd = folders.get(sessionId) ?? folder('mh-side-');
+        folders.set(sessionId, cwd);
+        return call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd,
+          harness,
+          folderAnswer: 'no',
+        });
+      };
+      const sideChatsOf = (sessionId: string) =>
+        Effect.runPromise(
+          Effect.scoped(
+            connectMachineSideChats(socketPath, sessionId).pipe(
+              Effect.flatMap((client) =>
+                client[SIDE_CHATS_WS_METHODS.subscribe]({}).pipe(Stream.runHead),
+              ),
+              Effect.map((head) => Option.getOrThrow(head).sideChats),
+              Effect.timeout(Duration.seconds(60)),
+            ),
+          ),
+        );
+      const sideChatId = ThreadId.make('session-sprocket-asks-side-1');
+
+      const started = await startMachine(stateDir, socketPath, 'none');
+      expect((await open('session-sprocket-asks')).status).toBe(201);
+      expect((await open('session-sprocket-elsewhere')).status).toBe(201);
+
+      // Another session's socket forks nothing of this session's thread.
+      const foreignFork = await withSession(socketPath, 'session-sprocket-elsewhere', (client) =>
+        client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: 'thread.fork',
+          commandId: CommandId.make('command-sprocket-foreign-fork'),
+          createdBy: 'user',
+          creationSource: 'web',
+          sourceThreadId: ThreadId.make('session-sprocket-asks'),
+          targetThreadId: ThreadId.make('session-sprocket-elsewhere-side-1'),
+          sourcePoint: { type: 'latest_stable' },
+          sideChat: true,
+        }).pipe(Effect.flip),
+      );
+      expect(foreignFork.message).toBe(
+        'This host starts side chats of its session’s own thread alone.',
+      );
+
+      // Its own socket starts one, on the session's instance (a no's, `nofolder-`).
+      const forked = await withSession(socketPath, 'session-sprocket-asks', (client) =>
+        Effect.gen(function* () {
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'thread.fork',
+            commandId: CommandId.make('command-sprocket-fork'),
+            createdBy: 'user',
+            creationSource: 'web',
+            sourceThreadId: ThreadId.make('session-sprocket-asks'),
+            targetThreadId: sideChatId,
+            sourcePoint: { type: 'latest_stable' },
+            title: 'Side chat',
+            sideChat: true,
+          });
+          return yield* projectionOf(client, sideChatId);
+        }),
+      );
+      expect(forked.thread.lineage).toMatchObject({
+        parentThreadId: 'session-sprocket-asks',
+        sideChat: true,
+      });
+      expect(forked.thread.providerInstanceId).toBe('nofolder-personal');
+      expect(await sideChatsOf('session-sprocket-asks')).toEqual([
+        { threadId: sideChatId, title: 'Side chat', createdAt: expect.any(String) },
+      ]);
+
+      // Another session lists none, reads none, writes none and deletes none of it.
+      expect(await sideChatsOf('session-sprocket-elsewhere')).toEqual([]);
+      const foreign = await withSession(socketPath, 'session-sprocket-elsewhere', (client) =>
+        Effect.gen(function* () {
+          const read = yield* projectionOf(client, sideChatId).pipe(Effect.flip);
+          const write = yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'message.dispatch',
+            commandId: CommandId.make('command-sprocket-foreign-write'),
+            createdBy: 'user',
+            creationSource: 'web',
+            threadId: sideChatId,
+            messageId: MessageId.make('message-sprocket-foreign-write'),
+            text: 'Hello from elsewhere',
+            attachments: [],
+            dispatchMode: { type: 'start_immediately' },
+          }).pipe(Effect.flip);
+          const remove = yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: 'thread.delete',
+            commandId: CommandId.make('command-sprocket-foreign-delete'),
+            threadId: sideChatId,
+            onlyIfUnused: true,
+          }).pipe(Effect.flip);
+          return { read, write, remove };
+        }),
+      );
+      expect(String(foreign.read)).toContain(sideChatId);
+      for (const refusal of [foreign.write, foreign.remove]) {
+        expect(refusal.message).toBe(
+          `This host runs its session’s thread and its side chats, not ${sideChatId}.`,
+        );
+      }
+      expect(await stopMachine(started)).toBe(0);
+
+      // After a restart the record holds it, and the session, opened again, serves it again.
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect((await open('session-sprocket-asks')).status).toBe(201);
+      expect((await sideChatsOf('session-sprocket-asks')).map((chat) => chat.threadId)).toEqual([
+        sideChatId,
+      ]);
+      const reread = await withSession(socketPath, 'session-sprocket-asks', (client) =>
+        projectionOf(client, sideChatId),
+      );
+      expect(reread.thread.lineage.sideChat).toBe(true);
+      // A side chat is never opened as a session of its own, even in its session's folder.
+      folders.set(sideChatId, folders.get('session-sprocket-asks') ?? '');
+      expect((await open(sideChatId)).status).not.toBe(201);
       expect(await stopMachine(again)).toBe(0);
     },
     TEST_TIMEOUT_MS,

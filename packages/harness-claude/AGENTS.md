@@ -160,9 +160,11 @@ A thread's MCP session that names its capabilities and leaves `orchestration`
 out (the Consola host's interactive sessions, whose server serves Consola's
 app tools alone) gets no orchestration instructions in its system prompt
 (`makeClaudeQueryOptions`' `orchestrationToolsAvailable`): t3's instructions
-teach `delegate_task` and the rest, which that server does not have. A session
-with none named (t3's own server) or with `orchestration` (an agent run) gets
-them as before.
+teach `delegate_task` and the rest, which that server does not have. Nor does
+it get the agent feedback line (`t3_feedback`) or the pull request linking
+block (`link_pull_request`, `watch_pull_request`, ...), whose tools are t3's
+too. A session with none named (t3's own server) or with `orchestration` (an
+agent run) gets them as before.
 
 ### The Claude Agent SDK
 
