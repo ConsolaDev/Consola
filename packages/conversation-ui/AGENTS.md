@@ -798,12 +798,14 @@ follows the page's theme. Status chips are Radix `Badge`s.
   twice `--space-8`, 96px at the apps' scaling) and centred under them, in the
   rows' own gutter (`--space-4`), so the box stands 48px out past the messages
   on either side. In a pane narrower than both caps, both fill it.
-- The message box is a card (`.cui-composer-card`): `--color-panel-solid` (a
-  shade off a dark page, white on a light one) with a `--gray-a4` outline and
-  a soft shadow, its corners `--radius-6` (16px at the apps' radius, none for
-  a theme of radius "none"). The text is borderless and transparent inside it;
+- The message box is a card (`.cui-composer-card`) that blends with the page,
+  as the desktop's settings buttons do: a faint lift off it (`--gray-a2`,
+  drawn inside the outline only, `background-clip: padding-box`) with a
+  `--gray-a4` outline and no shadow, its corners `--radius-6` (16px at the
+  apps' radius, none for a theme of radius "none"). The text is borderless and
+  transparent inside it;
   the card shows the keyboard in the text by darkening its outline
-  (`--gray-a8`, no ring, as t3's card does), so the text draws no outline of
+  (`--gray-a7`, no ring, as t3's card does), so the text draws no outline of
   its own. The text grows with what is typed
   (`field-sizing: content`) from two lines to `40vh`.
 - The card's buttons are Radix `IconButton`s, 32px and round: Send and Queue

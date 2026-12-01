@@ -810,20 +810,20 @@
  * row of its buttons. It shows the keyboard in its text by its own outline.
  */
 .consola-conversation .cui-composer-card {
-  --cui-composer-shadow: 0 1px 2px var(--black-a1), 0 6px 20px -8px var(--black-a3);
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A faint lift off the page and a faint line, so the card blends with what it sits on. */
   border: 1px solid var(--gray-a4);
   border-radius: var(--radius-6);
-  background: var(--color-panel-solid);
-  box-shadow: var(--cui-composer-shadow);
+  background: var(--gray-a2);
+  background-clip: padding-box;
 }
 
 /* The keyboard in the text: the outline only darkens, as t3's card does, with no ring around it. */
 .consola-conversation .cui-composer-card:has(.cui-composer-input:focus) {
-  border-color: var(--gray-a8);
+  border-color: var(--gray-a7);
   /* Drawn only where the system forces its own colours, which keep no border colour change. */
   outline: 1px solid transparent;
 }
