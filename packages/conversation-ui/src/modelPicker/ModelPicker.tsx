@@ -144,10 +144,10 @@ export function ModelPicker({
 
   return (
     <Popover.Root
-      onOpenChange={(open) => {
+      onOpenChange={(opening) => {
         // Only the chip opens it through here: the panel is then the chip's to close.
-        if (open) returnFocusRef.current = null;
-        setPanelOpen(open);
+        if (opening) returnFocusRef.current = null;
+        setPanelOpen(opening);
       }}
       open={panelOpen}
     >

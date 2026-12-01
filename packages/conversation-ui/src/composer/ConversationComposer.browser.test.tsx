@@ -1111,6 +1111,28 @@ function luminance(color: string): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
+/**
+ * What the eye sees of an element's fill, as `rgb(…)`: its colour laid over each fill behind it,
+ * up to the first opaque one. The card's own fill is a faint tint of the page, so its colour
+ * alone reads as neither light nor dark.
+ */
+function seenFill(element: HTMLElement): string {
+  const layers: Array<[number, number, number, number]> = [];
+  for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
+    const [r = 0, g = 0, b = 0, a = 1] = (
+      getComputedStyle(node).backgroundColor.match(/[\d.]+/g) ?? []
+    ).map(Number);
+    if (a === 0) continue;
+    layers.push([r, g, b, a]);
+    if (a >= 1) break;
+  }
+  let seen: [number, number, number] = [255, 255, 255];
+  for (const [r, g, b, a] of layers.reverse()) {
+    seen = [r * a + seen[0] * (1 - a), g * a + seen[1] * (1 - a), b * a + seen[2] * (1 - a)];
+  }
+  return `rgb(${seen.map(Math.round).join(', ')})`;
+}
+
 async function drawnIn(appearance: Appearance) {
   const runner = recordingRunner();
   const { container } = await render(composer({ runCommand: runner.run }), { appearance });
@@ -1118,8 +1140,7 @@ async function drawnIn(appearance: Appearance) {
   const box = boxIn(container);
   return {
     text: getComputedStyle(box).color,
-    background: getComputedStyle(container.querySelector('.cui-composer-card') as HTMLElement)
-      .backgroundColor,
+    background: seenFill(container.querySelector('.cui-composer-card') as HTMLElement),
   };
 }
 
