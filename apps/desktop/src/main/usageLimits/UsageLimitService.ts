@@ -75,6 +75,12 @@ export interface UsageLimitServiceDeps {
    * conversation is offered that. A rejection is a refusal: the resume is let go.
    */
   resume?: (sessionId: string, runId: string) => Promise<ResumeOutcome>;
+  /**
+   * Whether main derives the session as settled: on the Settled shelf, by hand or by auto-settle
+   * (`AttentionService`, from the ledger). A settled conversation is not resumed, and a resume
+   * asked for it is let go when it comes due, as t3's recovery resumes no settled thread.
+   */
+  settled?: (sessionId: string) => boolean;
   now?: () => number;
   arm?: typeof armAt;
 }
@@ -102,7 +108,10 @@ export interface UsageLimitServiceDeps {
  * CLI gave has come and the CLI no longer says it binds, the run that stopped
  * is resumed (`deps.resume`), if it is still the thread's latest and nothing
  * waits on the person; not now, it is tried again each time main reads the
- * conversation (`conversationRead`), for a day at most past the reset.
+ * conversation (`conversationRead`), for a day at most past the reset. A
+ * conversation settled when its resume comes due, at the reset or at any try
+ * after it, is not resumed, and its resume is let go (`deps.settled`), as
+ * t3's recovery resumes no settled thread and keeps no resume for one.
  */
 export class UsageLimitService {
   private readonly sessions = new Map<string, StoredLimit>();
@@ -180,7 +189,8 @@ export class UsageLimitService {
   /**
    * The person asked a conversation to carry on by itself once its limit resets, or no longer
    * (the strip's "Resume at reset" and "Cancel resume"). Only a conversation main follows on the
-   * machine host, stopped by its thread, with a reset ahead the CLI gave; nothing is guessed.
+   * machine host, stopped by its thread, with a reset ahead the CLI gave; nothing is guessed. Not
+   * one that is settled, which would not be resumed: t3 refuses it the same way.
    */
   public resumeAtReset(sessionId: string, on: boolean): ResumeAtResetAnswer {
     const limit = this.sessions.get(sessionId);
@@ -202,6 +212,12 @@ export class UsageLimitService {
       session.claudeSessionId !== limit.conversationId
     ) {
       return { ok: false, reason: 'Only a conversation can carry on by itself at the reset.' };
+    }
+    if (this.deps.settled?.(sessionId)) {
+      return {
+        ok: false,
+        reason: 'It is settled. Move it back to the list to resume at the reset.',
+      };
     }
     if (limit.resetsAt === undefined || limit.resetsAt <= this.now()) {
       return { ok: false, reason: 'No reset time is known for its usage limit.' };
@@ -502,14 +518,23 @@ export class UsageLimitService {
 
   /**
    * Resume a conversation whose reset came and whose person asked to carry on: taken, the limit
-   * is over; not now, it waits for the next reading; no longer that stop, refused, or over a day
-   * past its reset, it is let go. One at a time per session.
+   * is over; not now, it waits for the next reading; no longer that stop, refused, settled, or
+   * over a day past its reset, it is let go. One at a time per session.
    */
   private async resumeNow(sessionId: string): Promise<void> {
     const limit = this.sessions.get(sessionId);
     const resume = this.deps.resume;
     if (!limit?.resumeDue || limit.runId === undefined || !resume) return;
     if (this.resuming.has(sessionId)) return;
+    // Asked at the reset and at every try after it, as t3's recovery asks at every sweep. Settled,
+    // it is let go, not kept for later: t3 keeps no resume for a settled thread (settling one
+    // disarms it), so moving the session back to the list afterwards does not start it.
+    if (this.deps.settled?.(sessionId)) {
+      console.info("A resume at a usage limit's reset was let go: the conversation is settled.");
+      this.sessions.delete(sessionId);
+      this.changed();
+      return;
+    }
     if (limit.resetsAt !== undefined && this.now() - limit.resetsAt > MAX_OVERDUE_RESUME_MS) {
       console.info("A resume at a usage limit's reset came over a day late, and was let go.");
       this.sessions.delete(sessionId);

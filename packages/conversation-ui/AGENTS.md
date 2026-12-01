@@ -471,6 +471,9 @@ attached to the top of the message box says so, as t3's chat drew one
   the other state; one at a time, the pressed button `aria-disabled` until it
   settles (never `disabled`), its words following the app's next facts. A
   rejection is said in the app's words under the strip (`role="alert"`).
+  Which choices there are is the app's rule, not the view's: the desktop hands
+  in no `resume` for a settled conversation, which it never resumes, as t3's
+  chat offered no resume for a settled thread.
 - **Calm.** The countdown reads again only as each minute passes (`nextTick`,
   one timer), never by the second. It comes in once, rising 4px from behind the
   box as it fades in (`cui-limit-in`, 220 ms), and the needle settles against

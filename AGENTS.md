@@ -2497,6 +2497,17 @@ recovery lets one go). A later turn, a new stop, the conversation replaced or
 the host's refusal ends it. Nothing types for a terminal session: its strip
 offers no resume.
 
+**A settled conversation is not resumed**, as t3's recovery resumes no settled
+thread (`UsageLimitRecoveryWorker` skips one at every sweep, and its settle
+disarms the resume). Settled is main's derived attention (`deps.settled`,
+`attention.get(id) === 'settled'`: on the Settled shelf, by hand or by
+auto-settle). Main asks it when the resume comes due, at the reset and at every
+try after it, and a settled conversation's resume is let go there, not kept:
+moving it back to the list afterwards starts nothing. While it is settled the
+strip offers no resume (`composerUsageLimitOf`), and main refuses one asked
+anyway ("Move it back to the list to resume at the reset", as t3's server
+refuses it).
+
 ### Claude's Own Storage
 
 `ClaudeSessionIndex` reads transcripts under `$CLAUDE_CONFIG_DIR/projects`

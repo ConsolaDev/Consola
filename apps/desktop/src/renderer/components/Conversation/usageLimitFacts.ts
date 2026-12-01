@@ -21,7 +21,8 @@ export interface UsageLimitActions {
  * and the session's snooze as main derives it (`attentionStore`). Null while no limit holds.
  *
  * Resume at reset (Cancel resume once asked) is offered for a stop the conversation's thread
- * recorded, which main can resume. Snooze until reset is offered while the session is not
+ * recorded, which main can resume, unless the session is settled: main resumes no settled
+ * conversation, and t3's chat offered no resume for a settled thread. Snooze until reset is offered while the session is not
  * snoozed; Wake now while it is snoozed until its limit resets. A snooze the person chose for
  * another time is theirs: the strip offers nothing over it (the sidebar wakes it). Without a reset
  * time nothing is offered, as the strip itself offers nothing that waits for one.
@@ -41,7 +42,7 @@ export function composerUsageLimitOf({
   const resetsAt = limit.resetsAt ?? null;
   if (actions === null || resetsAt === null) return { resetsAt };
   const resume: ComposerUsageLimit['resume'] =
-    limit.signal === 'thread'
+    limit.signal === 'thread' && attention !== 'settled'
       ? { on: limit.resumeAtReset === true, change: (on) => actions.resumeAtReset(on) }
       : undefined;
   const snoozed = attention === 'snoozed';

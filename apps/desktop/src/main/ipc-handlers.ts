@@ -1645,6 +1645,8 @@ export function setupIpcHandlers(): boolean {
       if (facts.status !== 'ready') return 'wait';
       return (await followers.resumeAfterLimit(sessionId, runId)) ? 'sent' : 'wait';
     },
+    // Settled, as main derives it (by hand or by auto-settle): such a conversation is not resumed.
+    settled: (sessionId) => attention.get(sessionId) === 'settled',
   });
   usageLimitService = usageLimits;
   usageLimits.load();

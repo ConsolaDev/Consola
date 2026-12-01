@@ -30,6 +30,8 @@ let service: UsageLimitService;
 /** What main's resume answers next, and every resume it was asked for. */
 let resumeAnswer: ResumeOutcome | Error;
 let resumes: Array<[string, string]>;
+/** The sessions main derives as settled. */
+let settledSessions: Set<string>;
 
 const driver = {
   id: 'claude',
@@ -67,6 +69,7 @@ function build() {
       if (resumeAnswer instanceof Error) throw resumeAnswer;
       return resumeAnswer;
     },
+    settled: (sessionId) => settledSessions.has(sessionId),
   });
   service.load();
 }
@@ -95,6 +98,7 @@ beforeEach(() => {
   reads = 0;
   resumeAnswer = 'sent';
   resumes = [];
+  settledSessions = new Set();
   snoozer = {
     usageLimitStopped: vi.fn<Snoozer['usageLimitStopped']>(),
     usageLimitHit: vi.fn<Snoozer['usageLimitHit']>(() => 'snoozed'),
@@ -373,6 +377,66 @@ describe('resuming at the reset, as the person asked (a conversation)', () => {
     await settle();
     expect(resumes).toHaveLength(1);
     expect(service.state().sessions).toEqual({});
+  });
+
+  it('lets a resume go, unsent, when the conversation is settled at its reset', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    settledSessions.add('s1');
+    answer = below;
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toEqual([]);
+    expect(service.state().sessions).toEqual({});
+    // Let go, not kept: moving it back to the list sends nothing.
+    settledSessions.delete('s1');
+    service.conversationRead('s1');
+    await settle();
+    expect(resumes).toEqual([]);
+  });
+
+  it('lets a waiting resume go when it is tried again with the conversation settled', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    answer = below;
+    resumeAnswer = 'wait';
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(resumes).toHaveLength(1);
+    expect(service.state().sessions.s1).toMatchObject({ resumeAtReset: true });
+    settledSessions.add('s1');
+    resumeAnswer = 'sent';
+    service.conversationRead('s1');
+    await settle();
+    expect(resumes).toHaveLength(1);
+    expect(service.state().sessions).toEqual({});
+    settledSessions.delete('s1');
+    service.conversationRead('s1');
+    await settle();
+    expect(resumes).toHaveLength(1);
+  });
+
+  it('asks whether it is settled when the resume comes due, not before', async () => {
+    await conversationStopped();
+    service.resumeAtReset('s1', true);
+    // Settled for an hour, and moved back to the list before the reset.
+    settledSessions.add('s1');
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(service.state().sessions.s1).toMatchObject({ resumeAtReset: true });
+    settledSessions.delete('s1');
+    answer = below;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(resumes).toEqual([['s1', 'run-1']]);
+  });
+
+  it('is not asked for while the conversation is settled', async () => {
+    await conversationStopped();
+    settledSessions.add('s1');
+    expect(service.resumeAtReset('s1', true)).toEqual({
+      ok: false,
+      reason: 'It is settled. Move it back to the list to resume at the reset.',
+    });
+    expect(service.state().sessions.s1?.resumeAtReset).toBeUndefined();
+    settledSessions.delete('s1');
+    expect(service.resumeAtReset('s1', true)).toEqual({ ok: true });
   });
 
   it('is offered only to a conversation stopped by its thread, with a reset ahead', async () => {

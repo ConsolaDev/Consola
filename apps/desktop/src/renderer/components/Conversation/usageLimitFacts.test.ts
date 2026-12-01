@@ -100,6 +100,21 @@ describe('composerUsageLimitOf', () => {
     ).toBeUndefined();
   });
 
+  it('offers no resume for a settled conversation, armed or not, which main would not resume', () => {
+    for (const limit of [stopped, { ...stopped, resumeAtReset: true }]) {
+      const settled = composerUsageLimitOf({
+        limit,
+        attention: 'settled',
+        snooze: undefined,
+        actions: recording(),
+      });
+      expect(settled?.resume).toBeUndefined();
+      // The rest of the strip stays: when it resets, and the snooze.
+      expect(settled?.resetsAt).toBe(resetsAt);
+      expect(settled?.snooze?.on).toBe(false);
+    }
+  });
+
   it('offers nothing with no reset time, or no workspace to act in', () => {
     const { resetsAt: _gone, ...noTime } = stopped;
     expect(
