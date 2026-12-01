@@ -634,36 +634,53 @@ what the person picks.
   `REASONING_OPTION_IDS`, or one an agent marks `role: 'reasoning'`), its
   choices less those a prompt injects, a check on the one the selection names,
   else the model's default (`thinkingLevelsOf`). A model that offers none has
-  no column. The level goes out as the selection's `options`. A pick of
-  another model keeps each option the new model offers with the same value
-  (`withModel`), so the level stays where the person left it when it can. The
-  chip names no level for a choice of `default`, which sends none and lets the
-  CLI pick.
+  no column, unless it offers Ultracode (below). The level goes out as the
+  selection's `options`. A pick of another model keeps each option the new
+  model offers with the same value (`withModel`), so the level stays where the
+  person left it when it can. The chip names no level for a choice of
+  `default`, which sends none and lets the CLI pick.
 - **What a pick does to the keyboard**: a model that has levels moves it to
   them; a level, or a model with none, closes the panel and gives it back to
   the chip, as Escape does. Each opening starts from the picked model, its
   search empty.
-- **The speed and Ultracode** sit in the panel's foot on the left, the access
-  mode on its right, where t3's chat puts them (its `ComposerPickerFooter`:
-  `SpeedControl`, `UltracodeControl`, then `PermissionsMenu`), as a chip that
-  opens a switcher of their own, drawn as the access mode's is ("The speed and
-  mode" below). t3 never draws them in the composer's row, at any width: the
-  row has the picker's chip, which says them with a bolt (an echoed one for
-  Ultrafast) and a workflow glyph, and in its name for a screen reader ("Fast
-  mode on", "Ultracode on", as t3 words them). They are read from the model's
-  option descriptors by id, as t3's `splitSpeed` reads them, never from a
-  driver (`modelModesOf`): a `serviceTier` select (Codex's tiers, and those a
-  Pi provider advertises) or else a `fastMode` boolean (Claude's Fast mode, as
+- **Ultracode** sits in the Thinking Level column, under the levels after a
+  divider, as the Claude app's Effort menu has it (CON-262): its name (with
+  the workflow glyph the picker's chip shows for it) on the left and a Radix
+  Themes `Switch` (`role="switch"`, named "Ultracode" by its label) on the
+  right, the whole row its label, so a press anywhere on it toggles it; then a
+  muted line of what it does with "Learn more ↗" on its CLI's page
+  (`ultracodeWords`, "The speed" below for where the words come from), which
+  opens apart. It is independent of the level: a press sets it on the
+  selection and leaves the panel open, the level as it was, and a level picked
+  after keeps it. The keyboard reaches it by Tab from the levels, which stay
+  one stop whose Up and Down move among the levels alone, then its link; Space
+  or Enter toggles it. A model with Ultracode and no levels has the column for
+  it alone, under the model's name with no Thinking Level heading; picking
+  such a model still closes the panel, as for any model with no levels. The
+  switch describes itself by the words (`aria-describedby`).
+- **The speed** sits in the panel's foot on the left, the access mode on its
+  right, where t3's chat puts it (its `ComposerPickerFooter`: `SpeedControl`,
+  then `PermissionsMenu`; t3 had `UltracodeControl` there too, which Consola
+  draws under the levels instead), as a chip that opens a switcher of its own,
+  drawn as the access mode's is ("The speed" below). t3 never draws the speed
+  or Ultracode in the composer's row, at any width: the row has the picker's
+  chip, which says them with a bolt (an echoed one for Ultrafast) and a
+  workflow glyph, and in its name for a screen reader ("Fast mode on",
+  "Ultracode on", as t3 words them). They are read from the model's option
+  descriptors by id, as t3's `splitSpeed` reads them, never from a driver
+  (`modelModesOf`): a `serviceTier` select (Codex's tiers, and those a Pi
+  provider advertises) or else a `fastMode` boolean (Claude's Fast mode, as
   "Standard" and "Fast") is the speed, a bolt on a choice labelled Fast and an
   echoed one on Ultrafast; an `ultracode` boolean is Ultracode. Any harness
-  that declares one of those ids gets the chip; a model that declares none has
-  none, and a foot with neither it nor an access mode is not drawn. A press
-  sets the option on the selection (`withOption`, off as `false`, never left
-  out, so a thread that ran fast stops). The options go out with the next
-  message's `modelSelection`, as the level does, and stay on the thread with
-  it; `withModel` keeps them across a model that offers them too. Ultracode a
-  thread still holds as a Claude level (`effort: ultracode`, the catalog
-  before `withUltracodeToggle`) reads as on, through harness-core's
+  that declares one of those ids gets the control; a model that declares no
+  speed has no chip in the foot (one with Ultracode alone included), and a
+  foot with neither it nor an access mode is not drawn. A press on either sets
+  the option on the selection (`withOption`, off as `false`, never left out,
+  so a thread that ran fast, or with Ultracode, stops). The options go out
+  with the next message's `modelSelection`, as the level does, and stay on the
+  thread with it; `withModel` keeps them across a model that offers them too.
+  Ultracode a thread still holds as a Claude level (`effort: ultracode`, the
+  catalog before `withUltracodeToggle`) reads as on, through harness-core's
   `withLegacyUltracodeEffort`.
 - **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
   it ("The access mode" below).
@@ -728,54 +745,50 @@ check) and Full access (a shield struck through).
   drawn in a portal: its content carries the root class
   (`.consola-conversation.cui-permissions-popover`).
 
-## The speed and mode
+## The speed
 
 `modelPicker/ModesControl.tsx`, in the model picker's foot on the left, with
-its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed and
-Ultracode, drawn the way the access mode is ("The access mode" above), so the
-foot holds two chips alike. t3's chat drew them as controls in its foot; this
-puts them behind a chip with what each does.
+its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
+drawn the way the access mode is ("The access mode" above), so the foot holds
+two chips alike. t3's chat drew it as a control in its foot; this puts it
+behind a chip with what each speed does. Ultracode is not here: it sits in the
+Thinking Level column ("The model picker" above), as the Claude app's Effort
+menu has it, with its words and page from the same `modes.ts`.
 
 - **The chip** names the speed chosen, its glyph (a ring for Standard, or for
   any tier that is not a fast one, a bolt for Fast, a bolt and its echo for
-  Ultrafast) and its name, then Ultracode's workflow glyph while it is on, and
-  a chevron up. It is named for a screen reader by the heading and both
-  ("Speed and mode: Fast, Ultracode on"). A model that offers Ultracode alone
-  says it in words ("Ultracode off").
-- **The panel** opens above it: the heading ("Speed & mode", or "Speed" or
-  "Mode" for a model that offers one alone); "Speed", a Radix Themes
-  `SegmentedControl` (`role="radiogroup"`) of the model's speeds, a glyph and
-  a short name each, each named and described by what it does for a screen
-  reader; "Ultracode", a Radix Themes `Switch` (`role="switch"`) named by its
-  row's label, which a press toggles too; then the name and words of the
-  option the keyboard or the pointer is on, else the chosen speed's, with
-  "Learn more ↗" after them; and when a change applies (`MODES_TIMING`: from
-  the next message, which carries the options in its model selection). Every
-  option's words are laid in one grid cell, the shown one alone visible, so
-  the panel is as tall as the longest and never moves as they change, two
-  lines kept at least, as the permissions switcher keeps them.
-- **The speed and Ultracode are independent.** Both can be on, and each press
-  sets its own option.
+  Ultrafast) and its name, and a chevron up, never Ultracode. It is named for a
+  screen reader by the heading and the speed (`speedChipName`: "Speed: Fast").
+  Only a model that offers a speed has it.
+- **The panel** opens above it: the heading, "Speed", which names the panel
+  and its Radix Themes `SegmentedControl` (`role="radiogroup"`) of the model's
+  speeds, a glyph and a short name each, each named and described by what it
+  does for a screen reader; then the name and words of the speed the keyboard
+  or the pointer is on, else the chosen one's, with "Learn more ↗" after them;
+  and when a change applies (`MODES_TIMING`: from the next message, which
+  carries the options in its model selection). Every speed's words are laid in
+  one grid cell, the shown one alone visible, so the panel is as tall as the
+  longest and never moves as they change, two lines kept at least, as the
+  permissions switcher keeps them.
 - **A press changes it; the keyboard only looks.** Opened, the keyboard is on
   the chosen speed (Radix's popover moves it in, as the permissions
   switcher's); the arrows move between the speeds (Radix's roving focus) and
-  show that speed's words; a press, Enter or Space sets it; the switch takes a
-  press, Enter or Space. Nothing goes to a host, since a change is the
-  picker's selection alone, so nothing is ever on its way, and the panel stays
-  open after a press, so the speed and Ultracode can both be set. Escape, or a
-  press outside it (the picker's own panel included), closes it, the keyboard
-  back on its chip and the picker's panel still open. It takes the keyboard on
-  no other occasion.
-- **The words stay with what was looked at.** The pointer leaving an option
-  keeps its words until it is on another option or leaves the panel, and the
+  show that speed's words; a press, Enter or Space sets it. Nothing goes to a
+  host, since a change is the picker's selection alone, so nothing is ever on
+  its way, and the panel stays open after a press, on the speed set and its
+  words. Escape, or a press outside it (the picker's own panel included),
+  closes it, the keyboard back on its chip and the picker's panel still open.
+  It takes the keyboard on no other occasion.
+- **The words stay with what was looked at.** The pointer leaving a speed
+  keeps its words until it is on another speed or leaves the panel, and the
   keyboard leaving one for its "Learn more" keeps them, so the link reached is
-  that option's. Tab goes from the speeds to the switch, then to the link, so
-  by keyboard the link reached is Ultracode's where the model offers it, and
-  the chosen speed's where it does not; the pointer reaches any option's.
-- **What it says** (`modes.ts`) is a harness's own words first (each of
-  Codex's tiers from Codex's catalog, Pi's from the provider that advertises
-  them), else its CLI's docs (`MODE_DOCS`), each sentence taken from the page
-  "Learn more" opens, checked on 2026-12-01: Claude Code's fast mode page for
+  that speed's: Tab goes from the speed the keyboard is on to its link; the
+  pointer reaches any speed's.
+- **What it says** (`modes.ts`), as the Ultracode row under the levels does,
+  is a harness's own words first (each of Codex's tiers from Codex's catalog,
+  Pi's from the provider that advertises them), else its CLI's docs
+  (`MODE_DOCS`), each sentence taken from the page "Learn more" opens, checked
+  on 2026-12-01: Claude Code's fast mode page for
   Standard and Fast, its dynamic workflows page at "Let Claude decide with
   ultracode" for Ultracode, and Codex's "Fast and Ultrafast modes" for its
   Standard, Fast and Ultrafast, at their sections (`developers.openai.com/codex/speed`
@@ -786,14 +799,14 @@ puts them behind a chip with what each does.
   describes and no page covers shows its name alone (Pi's Standard), and one
   no page covers has no link (Pi's tiers, Codex's Flex). Check the pages again
   when a CLI renames or reprices an option.
-- **Learn more** opens apart from the page (`target="_blank"
-  rel="noopener noreferrer"`, which the boundary test checks), its address its
-  title, named "Learn more about <option>". In the desktop, main hands every
-  http or https `window.open` of a window to the system browser
-  (`shell.openExternal` in `setWindowOpenHandler`, `window-manager.ts`) and
-  opens no Electron window, and `will-navigate` keeps the window on its own
-  page, so the renderer's hash route is never replaced; in cloud-web the
-  browser opens a tab.
+- **Learn more**, here and on the Ultracode row, opens apart from the page
+  (`target="_blank" rel="noopener noreferrer"`, which the boundary test
+  checks), its address its title, named "Learn more about <option>". In the
+  desktop, main hands every http or https `window.open` of a window to the
+  system browser (`shell.openExternal` in `setWindowOpenHandler`,
+  `window-manager.ts`) and opens no Electron window, and `will-navigate` keeps
+  the window on its own page, so the renderer's hash route is never replaced;
+  in cloud-web the browser opens a tab.
 - The panel is a Radix Themes `Popover` of its own, nested in the picker's,
   drawn in a portal: its content carries the root class
   (`.consola-conversation.cui-modes-popover`).
@@ -1003,18 +1016,27 @@ follows the page's theme. Status chips are Radix `Badge`s.
   app draws in it. Its outline is 2px dashed in `--accent-9`, inset
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
-- The model picker's foot holds two chips alike, the speed and mode's
+- The model picker's foot holds two chips alike, the speed's
   (`.cui-modes-chip`) on its left and the access mode's on its right (ghost,
   26px, `--gray-11`, on `--gray-a3` under the pointer or while open), and
   wraps on a narrow panel. The picker's own chip draws its bolt and workflow
   glyph at 12px in `--gray-11`, as its level's words.
-- The speed and mode switcher's speeds are Radix's small segmented control
+- The Ultracode row (`.cui-model-ultracode`) sits under the levels after a
+  1px `--gray-a4` divider inset as a level's row is, its row a level's height
+  (32px, `--gray-a3` under the pointer), its name `--gray-12` with the
+  workflow glyph at 12px in `--gray-11`, Radix's small `Switch` on the right;
+  its words `--gray-11` at `--font-size-1`, "Learn more" `--accent-11`. The
+  levels take the height they need (a long list scrolls), so it sits right
+  under them. The column is 304px wide with it, so Claude's words and their
+  link keep to two lines (they wrap within it and never widen it); in a
+  narrow window it gives way with the models' list, down to its least width
+  (184px), where the words take more lines.
+- The speed switcher's speeds are Radix's small segmented control
   (`size="1"`), equal segments that narrow and cut their names short rather
-  than scroll sideways in a narrow window; Ultracode is Radix's small
-  `Switch`; its row labels are `--gray-12` and "Learn more" `--accent-11`. Its
+  than scroll sideways in a narrow window; "Learn more" is `--accent-11`. Its
   panel is 288px, as the permissions switcher's, or as wide as its speeds need
   (Codex's three); its words wrap within that width and never widen it.
-- The model picker's panel, the permissions switcher's and the speed and mode
+- The model picker's panel, the permissions switcher's and the speed
   switcher's are drawn in a portal, so each carries `.consola-conversation`
   itself (`.cui-model-popover`, `.cui-permissions-popover`,
   `.cui-modes-popover`, `height: auto`). Its
@@ -1131,9 +1153,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   legacy Ultracode level, a service tier's choices with their bolts and words,
   none for a model without them), a pick that keeps the level and Fast mode
   where the new model offers them, the list without older models, the search, the
-  favourites read back defensively, the shortcut's key), and the speed and mode
-  switcher's words (`modelPicker/modes.test.ts`: the heading for what a model
-  offers, the chip's name, Claude's words and pages, Codex's own words first,
+  favourites read back defensively, the shortcut's key), and the words of the
+  speed switcher and the Ultracode row (`modelPicker/modes.test.ts`: the
+  switcher's heading and its chip's name, never Ultracode's, Claude's words
+  and pages, Codex's own words first,
   else its page's, at their sections, and no page for its Flex, a Pi
   provider's own words alone with none of Codex's for the same ids, nothing a
   record's prototype answers, and every page on its CLI's docs host over
@@ -1260,35 +1283,44 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   with Enter, and picks with ⌘ and a digit without the key reaching the page's
   `window`, the keyboard then on the new model's level, or back on the chip for
   a model with none; thinking levels show only for a model that offers them,
-  and a level picked changes the selection and closes the panel; the speed
-  and mode chip sits in the foot, left of the access mode, naming the speed
-  and named for both, with no inline control left there; its panel opens
-  above it, in a portal carrying the root class, with its heading, "Speed"
-  and the speeds (a radio group, each named and described), Ultracode's
-  switch (named and described), the chosen speed's words and page, and when a
-  change applies; the keyboard lands on the chosen speed, the arrows show a
-  speed's words without changing it and with the panel's height kept, and
-  Enter sets it with the panel left open, both chips following; a press sets
-  Fast or Standard (as `false`); Ultracode turns on beside Fast, both kept,
-  the keyboard staying on the switch, and off with Space; a thread that runs
-  fast with Ultracode shows so; Escape gives the keyboard back to its chip
-  with the picker still open and nothing changed, and a press outside closes
-  it; Learn more opens apart at the shown option's page, its address its
-  title, the only link visible, and keeps its option's words when the
-  keyboard comes from the switch or the pointer from a speed; Codex's tiers
-  (the heading "Speed" alone, its own words first, else its page's, at their
-  sections) and a Pi provider's (its own words, no page); Ultracode's row
-  alone for a model that offers it alone; no chip for a model that offers
-  neither, and the chip coming and going as a model is picked; both chips
-  inside the foot in a narrow panel; and a message sent from a composer the
-  picker sits in carries them with the level; the access mode is said with no
-  button, or the permissions switcher where the app can change it, of every
-  mode a provider that lists none offers or of the modes its provider lists;
+  and a level picked changes the selection and closes the panel; Ultracode
+  sits in their column after the divider, a switch named and described, with
+  its words and Claude Code's page opening apart, only for a model that
+  offers it, and alone (under the model's name, no heading) for a model with
+  no levels; a press, or one on its name, turns it on with the level kept,
+  the picker open and the keyboard on the switch, the model's chip saying it,
+  and Space turns it off (as `false`); Tab reaches it from the levels, whose
+  arrows stay among them, then its link; it works with a level and with Fast,
+  each its own option; the speed chip sits in the foot, left of the access
+  mode, naming the speed ("Speed: Standard"), with no inline control left
+  there and never Ultracode's glyph; its panel opens above it, in a portal
+  carrying the root class, with its heading, "Speed", naming the speeds (a
+  radio group, each named and described), the chosen speed's words and page,
+  and when a change applies, and no Ultracode; the keyboard lands on the
+  chosen speed, the arrows show a speed's words without changing it and with
+  the panel's height kept, and Enter sets it with the panel left open, both
+  chips following; a press sets Fast or Standard (as `false`); a thread that
+  runs fast with Ultracode shows its speed there and its Ultracode on the
+  model's chip alone; Escape gives the keyboard back to its chip with the
+  picker still open and nothing changed, and a press outside closes it; Learn
+  more opens apart at the shown speed's page, its address its title, the only
+  link visible, and keeps its speed's words when the keyboard comes from that
+  speed or the pointer from another; Codex's tiers (its own words first, else
+  its page's, at their sections) and a Pi provider's (its own words, no
+  page); no chip for a model that offers Ultracode and no speed, nor for one
+  that offers neither, and the chip coming and going as a model is picked;
+  both chips inside the foot in a narrow panel, and no foot where the app
+  names no access mode and the model offers no speed; and a message sent from
+  a composer the picker sits in carries the speed and Ultracode with the
+  level; the access mode is said with no button, or the permissions switcher
+  where the app can change it, of every mode a provider that lists none
+  offers or of the modes its provider lists;
   a star calls back with the favourites and fills the Favourites tab; Escape
   gives the keyboard back to the chip, and, in a composer's row where `/model`
   opened it, Escape or a pick gives it back to the box with the caret where it
-  was; both appearances read, the speed and mode switcher's too (its words,
-  its link and its filled speed); and an agent run's label says the model and
+  was; both appearances read, the Ultracode row's too (its name, its muted
+  words, its link and the divider) and the speed switcher's (its words, its
+  link and its filled speed); and an agent run's label says the model and
   where it is set, with nothing to press.
   Attachments (`attachments/AttachmentStrip.browser.test.tsx`): an image in
   the composer's draft is a thumbnail with no text, named by its buttons and
